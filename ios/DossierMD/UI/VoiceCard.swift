@@ -648,23 +648,21 @@ extension VoiceApplyRequest {
     ///
     /// The server cannot append to sealed prose: a sealed request REPLACES the day's prose. So the
     /// request carries the day's WHOLE text, `dayText` (what the day already holds) with the note
-    /// added, bound to `entryId` once the day has an entry. `sealDictatedNotes` supplies both.
+    /// added. `sealDictatedNotes` supplies it.
     /// Mood and tags carry no prose and are untouched.
     /// TWIN: Android ui/VoiceCard.kt `sealedJournal` ↔ web lib/api.ts `sealVoiceJournalAction`.
     func sealedJournal(
-        familyId: String,
         sealAuthorUserId: String?,
         entryDayIso: String,
         occurredAtIso: String,
         dayText: String = "",
-        entryId: String? = nil,
-        seal: (_ authorUserId: String, _ entryDayIso: String, _ text: String, _ familyId: String, _ entryId: String?) -> String? = { author, day, text, family, entry in
-            VaultCustody.encryptJournalText(authorUserId: author, entryDateIso: day, plaintext: text, familyId: family, entryId: entry)
+        seal: (_ authorUserId: String, _ entryDayIso: String, _ text: String) -> String? = { author, day, text in
+            VaultCustody.encryptJournalText(authorUserId: author, entryDateIso: day, plaintext: text)
         }
     ) throws -> VoiceApplyRequest {
         guard let author = sealAuthorUserId, needsJournalSeal(author) else { return self }
         let whole = joinedJournalText(dayText, journal_text ?? "")
-        guard let sealed = seal(author, entryDayIso, whole, familyId, entryId) else { throw JournalKeyLocked() }
+        guard let sealed = seal(author, entryDayIso, whole) else { throw JournalKeyLocked() }
         var out = self
         out.journal_text = nil
         out.encrypted_text = sealed
@@ -704,8 +702,8 @@ func sealDictatedNotes(
     hasKey: (String) -> Bool = { VaultCustody.hasJournalKey($0) },
     dayEntry: (_ memberId: String, _ dayIso: String) async throws -> JournalEntryOut?
 ) async throws -> [VoiceApplyRequest] {
-    // "person|day" -> the prose that day holds so far, its entry id and that entry's revision.
-    var held: [String: (text: String, entryId: String?, revision: String?)] = [:]
+    // "person|day" -> the prose that day holds so far and its entry's revision.
+    var held: [String: (text: String, revision: String?)] = [:]
     var out: [VoiceApplyRequest] = []
     for (index, request) in requests.enumerated() {
         guard let author = sealAuthors[index], request.needsJournalSeal(author) else {
@@ -715,7 +713,7 @@ func sealDictatedNotes(
         guard hasKey(author) else { throw JournalKeyLocked() }
         let day = entryDays[index]
         let slot = "\(request.member_id)|\(day)"
-        let before: (text: String, entryId: String?, revision: String?)
+        let before: (text: String, revision: String?)
         if let known = held[slot] {
             before = known
         } else {
@@ -732,12 +730,11 @@ func sealDictatedNotes(
             if let entry, entry.isLocked { throw JournalDayUnread() }
             // It can't be opened, so it reads as empty: the note would replace it unseen.
             if entry?.unreadable != nil { throw LocalWriteRefusal(message: JournalUnreadableCopy.REFUSED) }
-            before = (text: entry?.text ?? "", entryId: entry?.id, revision: entry?.updated_at)
+            before = (text: entry?.text ?? "", revision: entry?.updated_at)
         }
-        held[slot] = (text: joinedJournalText(before.text, request.journal_text ?? ""), entryId: before.entryId, revision: before.revision)
+        held[slot] = (text: joinedJournalText(before.text, request.journal_text ?? ""), revision: before.revision)
         var sealed = try request.sealedJournal(
-            familyId: familyId, sealAuthorUserId: author, entryDayIso: day, occurredAtIso: occurredAtIso,
-            dayText: before.text, entryId: before.entryId
+            sealAuthorUserId: author, entryDayIso: day, occurredAtIso: occurredAtIso, dayText: before.text
         )
         sealed.journal_expected_updated_at = before.revision
         out.append(sealed)

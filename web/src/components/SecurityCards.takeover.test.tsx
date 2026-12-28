@@ -20,10 +20,10 @@ import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
 import { demoUnit } from "../../.storybook/withApp";
 import { DevicesCard, EmailCard, PasskeysCard, RecoveryPhraseCard, ResetHoldBanner, SecurityActivityCard, TwoFactorCard } from "./SecurityCards";
-import { passwordHashAccount } from "@/test/accountMode";
-import { beforeEach as beforeEachAccountMode } from "vitest";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEachAccountMode(() => { passwordHashAccount(); });
+import { proofOf } from "@/test/passwordProof";
+
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
 
 afterEach(() => { cleanup(); clearTokens(); vi.restoreAllMocks(); vi.mocked(toast.error).mockClear(); vi.mocked(toast.success).mockClear(); });
 
@@ -61,7 +61,7 @@ describe("the reset hold banner", () => {
     expect(cancel).not.toHaveBeenCalled();
     await userEvent.type(screen.getByLabelText("Current password"), "current password");
     await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
-    await waitFor(() => expect(cancel).toHaveBeenCalledWith({ current_password: "current password" }));
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith(proofOf("current password")));
     await waitFor(() => expect(auth.refreshUser).toHaveBeenCalled());
     expect(toast.success).toHaveBeenCalledWith("Password reset cancelled");
   });
@@ -74,7 +74,7 @@ describe("the reset hold banner", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel recovery" }));
     await userEvent.type(await screen.findByLabelText("Current password"), "current password");
     await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
-    await waitFor(() => expect(cancel).toHaveBeenCalledWith({ current_password: "current password" }));
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith(proofOf("current password")));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Recovery cancelled"));
   });
 
@@ -136,7 +136,7 @@ describe("a passkey-only account", () => {
     expect(await screen.findByText("You'll also confirm with your passkey.")).toBeTruthy();
     fireEvent.change(await screen.findByLabelText("Current password"), { target: { value: "current password" } });
     fireEvent.click(await screen.findByRole("button", { name: "Remove passkey" }));
-    await waitFor(() => expect(remove).toHaveBeenCalledWith("key", { current_password: "current password", passkey_handle: "h9", passkey_assertion: { id: "cred" } }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("key", { current_password: "", ...proofOf("current password"), passkey_handle: "h9", passkey_assertion: { id: "cred" } }));
     expect(begin).toHaveBeenCalledWith({ purpose: "reauth", family_id: demoUnit.id });
     await waitFor(() => expect(auth.refreshUser).toHaveBeenCalled());
   });
@@ -229,7 +229,7 @@ describe("a security_hold refusal", () => {
   it("change email", async () => {
     await establishSession({ access_token: "access", token_type: "bearer" });
     vi.spyOn(api, "changeEmail").mockRejectedValue(hold());
-    mount(<EmailCard />);
+    mount(<EmailCard />, { email: "ada@example.com" });
     fireEvent.change(screen.getByLabelText("New email address"), { target: { value: "next@example.com" } });
     fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "current password" } });
     fireEvent.click(screen.getByRole("button", { name: "Change email" }));

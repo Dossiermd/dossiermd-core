@@ -33,7 +33,7 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
     - Tier-0: status, trust, counts, `expires_at`, `dedup_hash`.
     - Tier-1: the raw email (`raw_ciphertext`, or `raw_storage_backend`/`raw_storage_ref` — the
       `MealPhoto` pattern, because the `db` blob backend can't `put`) and `summary_ciphertext`.
-      Both use AAD `inbound:<id>` and are registered in `ENCRYPTED_MODELS`, so `rotate-dek`
+      Both use AAD `inbound:<id>` and are registered in `ENCRYPTED_MODELS`, so a key change
       covers them.
     - Excluded from backup and the portable archive: it is transient staging, and filed items
       ride the archive as documents.

@@ -133,6 +133,7 @@ class FileWorld:
         from app.config import get_settings
         from app.models.document import Document, DocumentType, ScanStatus
         from app.security.principal import Principal
+        from app.security.tno_metadata import hydrate_document_names
         from app.services.documents import UploadedFile, store_documents
         from tests.test_malware_scan import _auth, _upload
 
@@ -176,7 +177,9 @@ class FileWorld:
                 assert response.status_code == 200, response.text
             else:
                 from app import cli
+                from tests.device_transport import open_families_on_the_server
 
+                open_families_on_the_server(self.monkeypatch.setattr)
                 self.monkeypatch.setattr(cli, "SessionLocal", db.SessionLocal)
                 path = self.tmp_path / "archive.zip"
                 path.write_bytes(archive)
@@ -195,11 +198,13 @@ class FileWorld:
                     )
                 )
             async with db.SessionLocal() as session:
-                return (
+                doc = (
                     await session.scalars(
                         select(Document).where(Document.family_id == UUID(self.family))
                     )
                 ).one()
+                await hydrate_document_names(session, doc.family_id, [doc])
+                return doc
         if via == "pat":
             minted = await self.client.post(
                 "/me/api-tokens",
@@ -239,7 +244,9 @@ class FileWorld:
         if isinstance(rows, dict):
             rows = [rows]
         async with db.SessionLocal() as session:
-            return await session.get(Document, UUID(rows[0]["id"]))
+            doc = await session.get(Document, UUID(rows[0]["id"]))
+            await hydrate_document_names(session, doc.family_id, [doc])
+            return doc
 
     async def decrypt_original(self, file_id):
         import app.db as db

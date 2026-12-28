@@ -245,14 +245,14 @@ async def test_lifecycle_rejects_related_only_selection(client):
 
 @pytest.mark.parametrize("kind", ["record", "lab_panel", "supplement", "document"])
 async def test_actual_rotation_preserves_current_read_and_queued_request_binding(client, kind):
-    from app.security.rotation import rotate_family_dek
     from app.services.record_explanations.lifecycle import load_request
+    from tests.key_change_helpers import change_family_keys
 
     ctx, uid, ref = await _setup(client, kind=kind)
     async with db.SessionLocal() as session:
         row, sources, _ = await _persist(session, ctx, uid, ref)
         before = row.request_ciphertext, row.payload_ciphertext
-        await rotate_family_dek(session, UUID(ctx[1]), Principal.user(str(uid)))
+        await change_family_keys(session, UUID(ctx[1]), Principal.user(str(uid)))
         await session.commit()
         # The rotation's custody preflight ends the caller's idle transaction (a rollback),
         # which expires rows loaded before it: reload before reading attributes.

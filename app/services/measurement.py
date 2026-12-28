@@ -322,36 +322,7 @@ async def custom_metric_names(
 
     ``reminders`` adds the names reminders have there, so only a save that folds a typed name may
     ask for them."""
-    from app.security.tno_metadata import is_tno_v3_family
-
-    if await is_tno_v3_family(session, family_id):
-        return await _sealed_custom_metric_names(
-            session, family_id, member_id, principal, reminders
-        )
-    stmt = (
-        select(Measurement.custom_metric)
-        .where(
-            Measurement.family_id == family_id,
-            Measurement.member_id == member_id,
-            Measurement.metric_type == MetricType.other,
-            Measurement.custom_metric.is_not(None),
-        )
-        .distinct()
-    )
-    if await chunks_available(session):
-        stmt = stmt.union(
-            select(MeasurementChunk.custom_metric)
-            .where(
-                MeasurementChunk.family_id == family_id,
-                MeasurementChunk.member_id == member_id,
-                MeasurementChunk.metric_type == MetricType.other,
-                MeasurementChunk.custom_metric.is_not(None),
-            )
-            .distinct()
-        )
-    return sorted(
-        {n for (n,) in (await session.execute(stmt)).all() if n is not None and not is_blinded(n)}
-    )
+    return await _sealed_custom_metric_names(session, family_id, member_id, principal, reminders)
 
 
 # A name sealed in a reading that can't be decrypted is looked for in the series' next ones.
@@ -572,8 +543,7 @@ async def create_measurement(
     )
     from typing import cast
 
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3, open_public_family_cipher
+    from app.security.boundary import open_public_family_cipher
     from app.security.grant_context import (
         has_active_vault_bundle_or_grant,
         keyless_write_permitted,
@@ -582,17 +552,11 @@ async def create_measurement(
     # The one-way path is for a mirror into a family whose keys this request does not hold,
     # or a deliberate keyless write (worker, write-only token, accepted background upload).
     # An interactive write without keys takes the keyed path and gets its 428 ``vault_locked``.
-    use_blind_pub = False
-    if (
+    use_blind_pub = (
         cipher is None
         and not has_active_vault_bundle_or_grant(family_id)
         and (origin_id is not None or keyless_write_permitted())
-    ):
-        custody = await session.scalar(
-            select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
-        )
-        if custody == CUSTODY_TNO_V3:
-            use_blind_pub = True
+    )
 
     if use_blind_pub:
         async with open_public_family_cipher(session, family_id, member_id=member_id) as pub_c:
@@ -892,25 +856,18 @@ async def create_measurements_bulk(
         )
     from typing import cast
 
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3, open_public_family_cipher
+    from app.security.boundary import open_public_family_cipher
     from app.security.grant_context import (
         has_active_vault_bundle_or_grant,
         keyless_write_permitted,
     )
 
     # Same rule as ``create_measurement``: mirrors and deliberate keyless writes only.
-    use_blind_pub = False
-    if (
+    use_blind_pub = (
         cipher is None
         and not has_active_vault_bundle_or_grant(family_id)
         and (all(d.origin_id is not None for d in drafts) or keyless_write_permitted())
-    ):
-        custody = await session.scalar(
-            select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
-        )
-        if custody == CUSTODY_TNO_V3:
-            use_blind_pub = True
+    )
 
     if use_blind_pub:
         # One batch per person: a person's graduation link opens only batches of their own.
@@ -1410,7 +1367,6 @@ async def find_overwrite_measurements(
     is known from plain columns and is replaced whether or not its value can be read."""
     from app.security.tno_metadata import (
         is_blinded,
-        is_tno_v3_family,
         open_tno_grant_cipher,
     )
 
@@ -1429,7 +1385,7 @@ async def find_overwrite_measurements(
             Measurement.source_app == source_app,
         )
     tc: FamilyCipher | None = None
-    if eff_cm is not None and not is_blinded(eff_cm) and await is_tno_v3_family(session, family_id):
+    if eff_cm is not None and not is_blinded(eff_cm):
         # The writer's own principal names the key_unwrap audit row (the request's bearer is
         # not the actor of a write-only token or a worker).
         tc = await open_tno_grant_cipher(session, family_id, principal)
@@ -1546,21 +1502,14 @@ def measurement_writer_source(source: ObservationSource) -> ObservationSource:
 
 
 async def lacks_keys_to_replace(session: AsyncSession, family_id: uuid.UUID) -> bool:
-    """True when this request (or job) holds no usable keys for a ``tno_v3`` family.
+    """True when this request (or job) holds no usable keys for the family.
 
     Such a caller — the background-write marker, a write-only token, a worker, or simply no
     grant for THIS family — may only add through the one-way path: it must never delete or
-    replace a stored reading. False for a family the server holds the key of."""
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3
+    replace a stored reading."""
     from app.security.grant_context import has_active_vault_bundle_or_grant
 
-    if has_active_vault_bundle_or_grant(family_id):
-        return False
-    custody = await session.scalar(
-        select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
-    )
-    return custody == CUSTODY_TNO_V3
+    return not has_active_vault_bundle_or_grant(family_id)
 
 
 async def require_keys_to_replace(session: AsyncSession, family_id: uuid.UUID) -> None:
@@ -2179,14 +2128,10 @@ async def measurement_candidate_count(
     """Upper bound, including whole overlapping chunks and row/chunk duplicates."""
     from fastapi import HTTPException
 
-    from app.security.tno_metadata import is_blinded, is_tno_v3_family, open_tno_grant_cipher
+    from app.security.tno_metadata import is_blinded, open_tno_grant_cipher
 
     tc: FamilyCipher | None = None
-    if (
-        custom_metric is not None
-        and not is_blinded(custom_metric)
-        and await is_tno_v3_family(session, family_id)
-    ):
+    if custom_metric is not None and not is_blinded(custom_metric):
         try:
             tc = await open_tno_grant_cipher(session, family_id)
         except HTTPException:
@@ -3191,7 +3136,6 @@ async def families_needing_rollups(session: AsyncSession, *, limit: int = 50) ->
     from app.models.clinical_data_repair import ClinicalDataRepairState
     from app.models.family import Family
     from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3
 
     if await chunks_available(session):
         # UNION (not UNION ALL) keeps a mixed raw+chunk family to one sweep entry.
@@ -3224,9 +3168,7 @@ async def families_needing_rollups(session: AsyncSession, *, limit: int = 50) ->
             (state.c.family_id.is_(None)) | (state.c.version != ROLLUP_PAYLOAD_VERSION),
             *_rollup_eligible(),
             # The worker holds no key for these: selected, they would fill the limit every run.
-            ~select(FamilyKey.id)
-            .where(FamilyKey.family_id == Family.id, FamilyKey.custody_mode == CUSTODY_TNO_V3)
-            .exists(),
+            ~select(FamilyKey.id).where(FamilyKey.family_id == Family.id).exists(),
             ~resting.exists(),
         )
         .order_by(case((paused.exists(), 1), else_=0))
@@ -3697,10 +3639,7 @@ async def rebuild_sealed_rollups(
     from fastapi import HTTPException
 
     from app.security.boundary import may_write_on_read
-    from app.security.tno_metadata import is_tno_v3_family
 
-    if not await is_tno_v3_family(session, family_id):
-        return
     if not await may_write_on_read(session, family_id, principal):
         return
     if not await _rollups_available(session) or not await _rollup_state_available(session):
@@ -4046,7 +3985,7 @@ def rollup_stats(payload: dict) -> dict:
     are returned and named, because they are different
     statistics and conflating them is how a "spread" number silently changes meaning:
     ``sd`` is the POPULATION SD of the bucket's readings (the bucket IS the population),
-    ``sd_sample`` is the sample SD the clients' ``analyzeSeries`` computes. ``None`` for
+    ``sd_sample`` is the sample SD the measurement summary reports. ``None`` for
     a single reading.
     """
 

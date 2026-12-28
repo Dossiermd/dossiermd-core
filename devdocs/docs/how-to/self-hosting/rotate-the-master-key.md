@@ -10,9 +10,9 @@ description: "Replace DM_MASTER_KEY with a new key by re-wrapping every family's
 This guide replaces the master key, `DM_MASTER_KEY`, with a new one. Do it if the old key may have
 been exposed, or on a schedule you have chosen.
 
-The master key does not encrypt records. It wraps each legacy family's data key, each stored
+The master key does not encrypt records. It wraps each stored
 authenticator-app secret, each Email-in address token and the key of each connector's stored
-sign-in for a zero-standing-key family. The `rewrap-master` command unwraps
+sign-in. It does not open any family's data. The `rewrap-master` command unwraps
 each of these with the old key and wraps it again with the new key. The records themselves stay
 as they are, so the command touches only these small wrapped keys. The code is
 [`rewrap_all`](gh:app/security/rotation.py#rewrap_all) and the command is
@@ -24,12 +24,12 @@ authenticates each family's public vault key from a seed, `DM_KHS_SEED`
 ([`kms/main.py`](gh:kms/main.py)). When `DM_KHS_SEED` is blank the seed is the master key itself.
 These keys are derived, not wrapped, so `rewrap-master` cannot move them: with the seed unpinned,
 a new master key would stop every OPAQUE account from signing in. So when the installation holds
-any zero-standing-key family or OPAQUE sign-in, `rewrap-master` stops with an error before it
+any family or login, `rewrap-master` stops with an error before it
 changes anything unless `DM_KHS_SEED` is set where the master key lives. Step 1 below pins it.
 :::
 
 :::danger[Keep both keys until the end]
-Until the last step, the database holds a mix of data keys wrapped by the old key and by the new
+Until the last step, the database holds a mix of secrets wrapped by the old key and by the new
 key. If the command stops part way, you need both keys to finish. Do not delete or change the old
 key in `.env` until the command has succeeded.
 :::
@@ -39,11 +39,8 @@ key in `.env` until the command has succeeded.
 - Make a database dump, as in [Back up and restore](back-up-and-restore.md#make-a-database-dump).
 - Choose a quiet time. The API and the worker are stopped during the rotation.
 - Your installation runs the key service, which is the Compose default. The commands below use
-  the `worker` service, because the key service's limit on how many families one window may open
-  (`DM_KMS_API_SPREAD_LIMIT`) applies only to the API's token. If the key service answers that it
-  is busy, the command waits and tries again.
-- The command opens every family's key. If you set canary families or turned on security
-  operations, expect their alerts during the run.
+  the `worker` service, because the key service answers the command's first question only to the
+  worker's token. If the key service answers that it is busy, the command waits and tries again.
 
 ## 1. Pin the sign-in key seed
 

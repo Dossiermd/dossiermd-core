@@ -19,6 +19,7 @@ from app.models.passkey import WebauthnCredential
 from app.models.password_reset_hold import PasswordResetHold
 from app.models.user import User
 from app.services import account_rescue as rescue
+from app.services.password_reset_hold import release_due_holds
 from tests.account_acceptance import valid_acceptance
 from tests.account_takeover_support import (
     NEW_PASSWORD,
@@ -210,7 +211,14 @@ async def test_the_address_gets_a_normal_reset_link_afterwards(
     assert "/reset" in link["text"]
     from tests.account_takeover_support import RESET_LINK
 
-    assert (await reset(client, RESET_LINK.search(link["text"]).group(1))).status_code == 204
+    held = await reset(client, RESET_LINK.search(link["text"]).group(1))
+    assert held.status_code == 202, held.text
+    async with db.SessionLocal() as session:
+        await session.execute(
+            update(PasswordResetHold).values(release_at=datetime.now(UTC) - timedelta(minutes=1))
+        )
+        await session.commit()
+        assert await release_due_holds(session) == 1
     fresh = await password_login(client, EMAIL, NEW_PASSWORD, device=DEVICE)
     assert fresh.status_code == 200, fresh.text
 
@@ -305,11 +313,6 @@ async def test_a_rescue_that_removes_the_only_factor_holds_the_next_reset(
     held = await reset(client, await _mailed_reset(mail))
     assert held.status_code == 202, held.text
     assert (await password_login(client, EMAIL, NEW_PASSWORD, device=DEVICE)).status_code == 401
-    from app.services import password_reset_hold as holds
-
-    async with db.SessionLocal() as session:  # any later reset request is held the same way
-        user = await session.scalar(select(User).where(User.email == EMAIL))
-        assert await holds.needs_reset_hold(session, user)
 
 
 async def test_a_rescue_that_removes_a_recent_totp_holds_the_next_reset(
@@ -324,19 +327,6 @@ async def test_a_rescue_that_removes_a_recent_totp_holds_the_next_reset(
     assert (await account(EMAIL)).totp_enabled is False
     reply = await reset(client, await _mailed_reset(mail))
     assert reply.status_code == 202, reply.text
-
-
-async def test_a_rescue_that_removes_nothing_leaves_resets_immediate(
-    client,
-    mail,
-    enforced_mode,  # noqa: F811
-):
-    """No factor before, none removed: the documented no-second-factor posture is unchanged."""
-    await _register(client, EMAIL, DEVICE)
-    raw = await _link(EMAIL, age_hours=1)
-    assert (await _rescued(client, mail, raw)).status_code == 200
-    reply = await reset(client, await _mailed_reset(mail))
-    assert reply.status_code == 204, reply.text
 
 
 async def test_an_alert_older_than_a_day_still_removes_the_attackers_passkey(

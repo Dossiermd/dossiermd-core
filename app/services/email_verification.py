@@ -436,16 +436,6 @@ def check_code(ch: EmailChallenge, raw_code: str) -> bool:
     return False
 
 
-def apply_signup_password_result(ch: EmailChallenge, verified: bool) -> bool:
-    """Apply a captured password proof only to the refreshed, still-live challenge."""
-    if not is_live(ch):
-        return False
-    if verified:
-        return True
-    _count_miss(ch)
-    return False
-
-
 async def challenge_for_link(
     session: AsyncSession, raw_token: str, *, lock: bool = True
 ) -> EmailChallenge | None:
@@ -496,33 +486,23 @@ _PURPOSE_LINE = {
 }
 
 
-def is_opaque_signup(ch: EmailChallenge) -> bool:
-    """A password-never-sent sign-up (``/auth/opaque/register/start``): the server holds no
-    password to ask for, and only the browser or app that started it can finish it."""
-    return ch.purpose == ChallengePurpose.signup.value and "opaque_ceremony" in (ch.payload or {})
-
-
 def spawn_code_mail(issued: IssuedChallenge) -> None:
     ch = issued.challenge
-    password_line = (
-        "If you use the link, you'll be asked for the password you chose when you signed up.\n"
-        if ch.purpose == ChallengePurpose.signup.value
-        else ""
-    )
-    text = (
-        f"Enter this code to {_PURPOSE_LINE[ch.purpose]}: {issued.code}\n\nOr open this "
-        f"link:\n{verify_email_link(issued.link_token)}\n{password_line}\n"
-        "The code and link "
-        f"expire in 30 minutes. If this wasn't you, you can ignore this email."
-    )
-    if is_opaque_signup(ch):
-        # The mailed link asks for a sign-up password this flow never sent, so it could not
-        # finish the account: the code alone, entered where the sign-up began.
-        text = (
-            f"Enter this code to {_PURPOSE_LINE[ch.purpose]}: {issued.code}\n\n"
+    if ch.purpose == ChallengePurpose.signup.value:
+        # Only the browser or app that started the sign-up can finish it: the code alone.
+        rest = (
             "Enter it in the browser or app where you started signing up.\n\n"
-            "The code expires in 30 minutes. If this wasn't you, you can ignore this email."
+            "The code expires in 30 minutes."
         )
+    else:
+        rest = (
+            f"Or open this link:\n{verify_email_link(issued.link_token)}\n\n"
+            "The code and link expire in 30 minutes."
+        )
+    text = (
+        f"Enter this code to {_PURPOSE_LINE[ch.purpose]}: {issued.code}\n\n{rest} "
+        "If this wasn't you, you can ignore this email."
+    )
     spawn_email(
         retiring_previous(
             issued,

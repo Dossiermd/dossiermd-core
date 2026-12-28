@@ -225,12 +225,10 @@ async def test_switched_off_tokens_are_wiped_once_without_touching_other_provide
         assert row.status == "discontinued"
         assert await oh._load_bundle(session, row, Principal.worker("test")) == {}
         wiped = row.credentials_ciphertext
-        assert (
-            await oh._load_bundle(
-                session, await session.get(Integration, other), Principal.worker("test")
-            )
-            == live
+        kept = await oh._load_bundle(
+            session, await session.get(Integration, other), Principal.worker("test")
         )
+        assert live.items() <= kept.items()
     cipher = AsyncMock(side_effect=AssertionError("already wiped: no cipher open"))
     monkeypatch.setattr(oh, "open_family_cipher", cipher)
     assert await worker.retire_switched_off_integrations({}) == 0

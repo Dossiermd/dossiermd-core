@@ -341,7 +341,7 @@ it("a reveal refused because monitoring is off says so", async () => {
 
 it("a reissued recovery phrase is called out, and only then", () => {
   show(ACCOUNT_ENTITY, ALERT);
-  expect(screen.queryByText(/rotate-dek/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/reissued recovery phrase/)).not.toBeInTheDocument();
   cleanup();
   show(
     {
@@ -351,7 +351,7 @@ it("a reissued recovery phrase is called out, and only then", () => {
     ALERT,
   );
   expect(screen.getByText(/does not end a reissued recovery phrase/)).toHaveTextContent(
-    "python -m app.cli rotate-dek --family <id>",
+    "An owner of the family should change its keys in the app, under Security.",
   );
   expect(screen.getByText("Recovery phrase reissued")).toBeInTheDocument();
 });

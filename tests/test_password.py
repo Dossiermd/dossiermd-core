@@ -71,20 +71,7 @@ async def test_wrong_current_password_rejected(client):
 
 
 @pytest.mark.asyncio
-async def test_new_password_min_length_enforced(client):
-    token = await _register(client, "r@example.com", "correct horse battery")
-    resp = await client.post(
-        "/auth/change-password",
-        json={"current_password": "correct horse battery", "new_password": "short"},
-        headers=_auth(token),
-    )
-    assert resp.status_code == 422
-
-
-@pytest.mark.asyncio
 async def test_change_password_requires_auth(client):
-    resp = await client.post(
-        "/auth/change-password",
-        json={"current_password": "x", "new_password": "a long enough password"},
-    )
-    assert resp.status_code == 401
+    for step in ("start", "finish"):
+        resp = await client.post(f"/auth/opaque/change-password/{step}", json={})
+        assert resp.status_code == 401

@@ -276,7 +276,7 @@ class DeviceClockWrongException :
 class ServerNeedsNewerAppException :
     com.dossiermd.security.VaultCustody.ServerKeyUnverifiedException(SERVER_NEEDS_NEWER_APP)
 
-/** "compat" and "enforce" pass; anything else raises [ClientUpgradeState] and refuses. */
+/** "enforce" passes; anything else raises [ClientUpgradeState] and refuses. */
 internal fun requireKnownTnoMode(value: Any?) {
     if (tnoModeOf(value) != TnoMode.UPDATE_REQUIRED) return
     ClientUpgradeState.raise()
@@ -511,16 +511,6 @@ class DossierMDRepository(
 
     suspend fun hasSession(): Boolean = tokens.hasSession()
 
-    /**
-     * Whether the signed-in account is a password-never-sent one: its session came from the OPAQUE sign-in or
-     * sign-up this app performs. Its password is never sent to the server: a re-auth form's password
-     * becomes its proof in the network layer, and the password and email changes run their own
-     * exchanges ([changeOpaquePassword], [opaqueEmailChange]).
-     * TWIN: iOS Data/DossierMDRepository.swift.
-     */
-    fun zeroKnowledgeAccount(): Boolean =
-        com.dossiermd.security.VaultCustody.isZeroKnowledgeAccount(appContext ?: tokens.appContext)
-
     suspend fun requestSigninLink(email: String) = rawApi.requestSigninLink(SigninLinkRequest(email.trim()))
     suspend fun exchangeSigninLink(body: SigninLinkExchangeRequest): AttemptGrantOut = rawApi.exchangeSigninLink(body)
 
@@ -598,16 +588,12 @@ class DossierMDRepository(
         }
     }
 
-    /** Every sign-in and sign-up is saved here. Its password must never be sent, and that is
-     *  recorded first, so no saved session is ever without the mark. Not cancellable once begun:
-     *  a caller that is timed out meanwhile must learn the login that was saved, to give it up.
+    /** Every sign-in and sign-up is saved here. Not cancellable once begun: a caller that is timed
+     *  out meanwhile must learn the login that was saved, to give it up.
      *  TWIN: iOS `saveSignIn`. */
     private suspend fun saveSignIn(pair: TokenPair, login: Int): Int {
         currentCoroutineContext().ensureActive()
-        return withContext(kotlinx.coroutines.NonCancellable) {
-            com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
-            tokens.save(pair, login)
-        }
+        return withContext(kotlinx.coroutines.NonCancellable) { tokens.save(pair, login) }
     }
 
     /**
@@ -1102,7 +1088,7 @@ class DossierMDRepository(
 
     /**
      * Call `POST /auth/strict-tno` and atomically swap tokens if the server rotated `token_version`
-     * and returned a fresh `TokenPair` (mirroring [changePassword]).
+     * and returned a fresh `TokenPair` (mirroring [changeOpaquePassword]).
      */
     suspend fun setStrictTno(body: StrictTnoIn): StrictTnoOut = credentialChangeLock.withLock {
         withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
@@ -1148,31 +1134,19 @@ class DossierMDRepository(
      * credential this device will get, so a dialog closed mid-flight must not abandon it. Bounded
      * by [OfflinePolicy.FORM_WRITE_DEADLINE_MS] instead. What a failure means is the
      * dialog's to say (`changePasswordFailureMessage`): a timeout, a 5xx or an answer that is not a
-     * pair (a proxy's HTML 200 throws from Gson here) leaves the outcome unknown, and an older
-     * server's 204 changed the password without sending a pair ([PasswordChangedWithoutTokens]).
+     * pair (a proxy's HTML 200 throws from Gson here) leaves the outcome unknown.
      *
      * One change at a time ([credentialChangeLock], shared with factor changes): the fence holds one slot per login, and the
      * dialog can be cancelled and reopened while a change is still on the wire. A second change
      * reset the first's fence and, failing, applied a refusal the first's pair was about to make
      * stale, wiping the session and its unsent work. The second now waits for the first to end
      * (bounded by its deadline), and the wait itself stays cancellable: nothing was sent yet.
-     * TWIN: iOS Data/DossierMDRepository.swift changePassword must serialise the same way.
+     * TWIN: iOS Data/DossierMDRepository.swift changeOpaquePassword must serialise the same way.
      */
-    suspend fun changePassword(body: ChangePasswordRequest): Unit = credentialChangeLock.withLock {
-        // An earlier change with no known outcome first: a second one would replace its ID.
-        if (!settlePendingChange()) throw IOException("an earlier change is unsettled")
-        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-            sendPasswordChange { id -> api.changePassword(body.copy(change_id = id)) }
-        }
-    }
-
     private suspend fun sendPasswordChange(send: suspend (changeId: String) -> retrofit2.Response<TokenPair>) {
         sendChange("change-password", com.dossiermd.ui.PASSWORD_NOT_CHANGED) { id ->
             val r = send(id)
-            when {
-                r.code() == 204 -> throw PasswordChangedWithoutTokens()
-                !r.isSuccessful -> throw retrofit2.HttpException(r)
-            }
+            if (!r.isSuccessful) throw retrofit2.HttpException(r)
             Unit to (r.body() ?: throw IOException("change-password answer carried no tokens"))
         }
     }
@@ -1245,12 +1219,20 @@ class DossierMDRepository(
         tokens.pendingChange() == null
     }
 
+    /** Test seams: a change already built, for the tests of how it is sent. */
+    @androidx.annotation.VisibleForTesting
+    internal var preparedPasswordChange:
+        (() -> Pair<VaultKeysOut, Pair<OpaqueChangePasswordFinishIn, com.dossiermd.security.OpaqueAccount.Credential>>)? = null
+
+    @androidx.annotation.VisibleForTesting
+    internal var preparedEmailChange: (() -> com.dossiermd.security.OpaqueAccount.EmailChange)? = null
+
     /**
      * The password change of a login whose password is never sent: an OPAQUE exchange on
      * this device proves [current], the record is rebuilt for [next] and the SAME keys are wrapped
      * again ([com.dossiermd.security.OpaqueAccount.changePasswordFinish]); neither password leaves
      * the device. [secondFactor] gives the enrolled factor right before the finish, which answers
-     * with this device's replacement pair (published through the fence, as [changePassword]). A
+     * with this device's replacement pair (published through the fence, [sendPasswordChange]). A
      * `stale_credential_version` refusal (another change landed first) runs the exchange once more.
      * Afterwards the vault is opened again with the new wraps; a failure there leaves the unlock
      * prompt, never an error.
@@ -1265,7 +1247,7 @@ class DossierMDRepository(
         // An earlier change with no known outcome first: a second one would replace its ID.
         if (!settlePendingChange()) throw IOException("an earlier change is unsettled")
         suspend fun attempt() {
-            val (vaultKeys, prepared) = beforeChange(com.dossiermd.security.OpaqueAccount.PASSWORD_CHANGE_NOT_PREPARED) {
+            val (vaultKeys, prepared) = preparedPasswordChange?.invoke() ?: beforeChange(com.dossiermd.security.OpaqueAccount.PASSWORD_CHANGE_NOT_PREPARED) {
                 val vaultKeys = api.vaultKeys()
                 if (vaultKeys.has_secret_key) throw com.dossiermd.security.OpaqueAccount.Refusal(com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE)
                 vaultKeys to withContext(Dispatchers.Default) {
@@ -1310,7 +1292,7 @@ class DossierMDRepository(
      */
     suspend fun opaqueEmailChange(email: String, body: ChangeEmailRequest): retrofit2.Response<ChangeEmailStartOut> {
         val newEmail = com.dossiermd.security.OpaqueAccount.storedEmail(body.new_email)
-        val change = beforeChange(com.dossiermd.security.OpaqueAccount.EMAIL_CHANGE_NOT_PREPARED) {
+        val change = preparedEmailChange?.invoke() ?: beforeChange(com.dossiermd.security.OpaqueAccount.EMAIL_CHANGE_NOT_PREPARED) {
             val vaultKeys = api.vaultKeys()
             if (vaultKeys.has_secret_key) throw com.dossiermd.security.OpaqueAccount.Refusal(com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE)
             withContext(Dispatchers.Default) {
@@ -2575,7 +2557,6 @@ class DossierMDRepository(
         explicitKey: String? = null,
         observeSend: Boolean = false,
         awaitSync: Boolean = false,
-        sealedEntryId: String? = null,
         replaces: String? = null,
         attempt: suspend (captured: OfflineQueue.PendingWrite) -> Any,
     ): QuickLogOutcome {
@@ -2600,7 +2581,7 @@ class DossierMDRepository(
             throw kotlinx.coroutines.CancellationException("Capture scope changed")
         val entry = OfflineQueue.PendingWrite(idempotencyKey, kind, familyId, pathSuffix,
             identity?.frozenBodyJson ?: frozenBodyJson ?: gson.toJson(body), identity?.capturedAtEpochMs ?: queue?.retryClock?.wallMs() ?: System.currentTimeMillis(), method = method,
-            notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId, sealedEntryId = sealedEntryId)
+            notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId)
         fun current() = tokens.formEpoch.value == generation && offlineScope() == owner && offlineQueue() === queue && publication.active
         if (!current() || (owner != null && owner.second != familyId)) throw kotlinx.coroutines.CancellationException("Capture owner changed")
         if (queue == null) {
@@ -2849,24 +2830,18 @@ class DossierMDRepository(
         body: JournalEntryUpsert,
         idempotencyKey: String? = null,
         sealAuthorUserId: String? = null,
-        // The day's existing entry, when there is one: it is part of the sealed note's
-        // authenticated data, exactly as on the journal screen and in web `api.putJournalEntry`.
-        entryId: String? = null,
     ): QuickLogOutcome {
         val wireBody = if (!sealAuthorUserId.isNullOrBlank() && body.text.isNotEmpty() && body.encrypted_text.isNullOrBlank()) {
             val sealed = com.dossiermd.security.VaultCustody.encryptJournalText(
                 sealAuthorUserId,
                 body.entry_date,
                 body.text,
-                familyId = familyId,
-                entryId = entryId,
             ) ?: throw IOException(com.dossiermd.security.VaultCustody.JOURNAL_KEY_LOCKED)
             body.copy(text = "", encrypted_text = sealed)
         } else {
             body
         }
-        return quickLog(familyId, "journal_entry", "journal-entries", wireBody, method = "PUT", explicitKey = idempotencyKey,
-            sealedEntryId = entryId.takeUnless { wireBody.encrypted_text.isNullOrBlank() }) { captured ->
+        return quickLog(familyId, "journal_entry", "journal-entries", wireBody, method = "PUT", explicitKey = idempotencyKey) { captured ->
             api.upsertJournalEntry(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() }
         }
     }

@@ -81,12 +81,10 @@ Medical data is among the most sensitive there is. This project treats
 encryption and auditability as essential architecture, not a feature:
 
 - **Per-family envelope encryption, with no standing key on the server.** Each
-  family (tenant) has its own AES-256 keys. With the shipped settings
-  (`DM_TNO_MODE=enforce`) the server stores no copy it can open: members' devices
-  hold the keys and send the one a request needs, and sign-in never sends the
-  password. It is not end-to-end encryption; the server decrypts while a key is in
-  reach (ADR-0059). Families created under the older `compat` mode keep a key
-  wrapped by the KMS master key.
+  family (tenant) has its own AES-256 keys. The server stores no copy it can
+  open: members' devices hold the keys and send the one a request needs, and
+  sign-in never sends the password. It is not end-to-end encryption; the server
+  decrypts while a key is in reach (ADR-0059).
 - **Pluggable KMS.** Docker Compose keeps the master key in a separate `kms`
   container, so the api and worker never hold it; running the app outside Compose
   uses the `local` backend, which holds it in process
@@ -217,9 +215,8 @@ arq app.worker.main.WorkerSettings   # background worker, separate terminal
 
 ## Try it
 
-Sign-up happens in the web app: with the shipped `DM_TNO_MODE=enforce`, the browser makes your
-family's keys and never sends the password, so a plain `curl` to `/auth/register` is refused
-with `opaque_required`. Create the account at http://localhost:7401/register, then make a
+Sign-up happens in the web app: the browser makes your family's keys and never sends the
+password, so there is no plain `curl` sign-up. Create the account at http://localhost:7401/register, then make a
 personal access token and call the public API as
 [Make your first API call](devdocs/docs/tutorials/first-api-call.mdx) shows:
 
@@ -232,6 +229,9 @@ curl -s -H "Authorization: Bearer $DOSSIERMD_TOKEN" http://localhost:7400/api/v1
 On **Your data**, choose **Download my archive** for a readable ZIP with original
 files and an offline viewer, or **Download encrypted backup** for operator recovery.
 Backup and export are always available; **Plan & limits** shows your current allowances.
+
+In a family that holds its own keys, the app adds the words of your own journal to the
+archive on your device, because the server cannot read them.
 
 An optional archive passphrase is separate from your recovery phrase and cannot be
 recovered if forgotten. A protected download opens on a computer with the
@@ -250,8 +250,8 @@ medical records. Neither includes original files or promises every modern domain
 The operator commands run in the `worker` container. Inside it only `/tmp` is writable.
 
 ```bash
-# Operator readable export (JSON or FHIR), decrypted and audited. A zero-standing-key (tno_v3)
-# family, the default, also needs its recovery phrase: "-" reads it from standard input.
+# Operator readable export (JSON or FHIR), decrypted and audited. It needs the family's
+# recovery phrase: "-" reads it from standard input.
 # With no --out the export is printed, so the shell writes it to your computer;
 # umask 077 keeps that file readable by you only.
 (umask 077; docker compose exec -T worker python -m app.cli export --family <id> --format fhir \

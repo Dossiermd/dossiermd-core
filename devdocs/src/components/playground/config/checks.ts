@@ -150,12 +150,6 @@ export function parseUuid(raw: string): string | undefined {
   return raw.replace(/^urn:uuid:/, "").replace(/[{}-]/g, "").toLowerCase();
 }
 
-/** Python's uuid.UUID(), which the key service uses for canary ids: more forgiving. */
-function isPythonUuid(raw: string): boolean {
-  const hex = raw.replace(/urn:/gi, "").replace(/uuid:/gi, "").replace(/^\{+|\}+$/g, "").replace(/-/g, "");
-  return /^[0-9a-f]{32}$/i.test(hex);
-}
-
 /** Python's int() of a string. */
 function pyInt(raw: string): number | undefined {
   const v = raw.trim();
@@ -587,9 +581,6 @@ function productionRound(v: View, file: Env, component: Component): Problem[] {
   if (databasePassword(v.str("DM_DATABASE_URL")) === "dossiermd") {
     add("DM_DATABASE_URL", "uses the published development database password.", `Set DM_POSTGRES_PASSWORD in .env; Compose builds the address from it. Generate one: ${GENERATE_TOKEN}`);
   }
-  if (v.str("DM_TNO_MODE") !== "enforce") {
-    add("DM_TNO_MODE", "is not enforce. Production and staging keep no standing family key on the server.", "Set DM_TNO_MODE=enforce, or remove the line under Compose, which uses enforce.");
-  }
   const recoveryToken = v.str("DM_RECOVERY_HSM_TOKEN").trim();
   if (recoveryToken && ([...recoveryToken].length < 32 || recoveryToken.startsWith("dev-only"))) {
     add("DM_RECOVERY_HSM_TOKEN", "is shorter than 32 characters or the published development value.", `Generate one: ${GENERATE_TOKEN}. Leave it empty to keep 72-hour recovery off.`);
@@ -730,18 +721,11 @@ function kmsRound(env: Env): Problem | null {
     const dev = ["DM_KMS_SERVICE_TOKEN", "DM_KMS_WORKER_TOKEN", "DM_KMS_PROBE_TOKEN"].find((k) => get(k).startsWith("dev-only"));
     if (dev) return { setting: dev, reason: "is a published development value, which staging and production refuse.", fix: tokenFix };
   }
-  const spread: Record<string, number> = {};
-  for (const key of ["DM_KMS_SPREAD_WINDOW_SECONDS", "DM_KMS_API_SPREAD_ALERT", "DM_KMS_API_SPREAD_LIMIT"]) {
+  for (const key of ["DM_KMS_SPREAD_WINDOW_SECONDS", "DM_KMS_API_SPREAD_ALERT"]) {
     const n = env[key] ? pyInt(env[key]) : 0;
     if (n === undefined) return { setting: key, reason: "is not a whole number.", fix: "Use digits only, or remove the line to use the default." };
     if (n < 0) return { setting: key, reason: "is negative.", fix: "Use 0 or more." };
-    spread[key] = n;
   }
-  if (spread.DM_KMS_API_SPREAD_LIMIT && !worker) {
-    return { setting: "DM_KMS_API_SPREAD_LIMIT", reason: "is on, but DM_KMS_WORKER_TOKEN is empty, so the worker's nightly jobs would be capped too.", fix: "Set DM_KMS_WORKER_TOKEN, or set the limit to 0." };
-  }
-  const canaries = (env.DM_KMS_CANARY_FAMILIES ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  if (!canaries.every(isPythonUuid)) return { setting: "DM_KMS_CANARY_FAMILIES", reason: "holds an entry that is not a family id.", fix: "List family ids (UUIDs), separated by commas." };
   const rate = get("DM_KMS_RATE_LIMIT_PER_MIN") || "6000";
   if (!/^[0-9]+$/.test(rate) || Number(rate) < 601 || Number(rate) > 6000) {
     return { setting: "DM_KMS_RATE_LIMIT_PER_MIN", reason: "must be a whole number from 601 to 6000.", fix: "Remove the line to use 6000." };

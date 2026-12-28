@@ -478,7 +478,7 @@ async def test_queued_archive_uses_execution_authority(client, monkeypatch, entr
 @pytest.mark.asyncio
 async def test_filtered_ready_archive_stays_filtered_after_promotion(client):
     from app.models.export_job import ExportJob
-    from app.services.export_jobs import capture_archive_authorization
+    from app.services.export_jobs import capture_archive_authorization, store_artifact
 
     case = await intake_egress_case(client, "viewer")
     response = await client.get(f"/families/{case.family_id}/archive", headers=case.egress_headers)
@@ -495,9 +495,10 @@ async def test_filtered_ready_archive_stays_filtered_after_promotion(client):
             status="ready",
             # Only an archive stamped with the current file policy is released.
             viewer_context={"_file_policy_version": 1, "_authorization": snapshot},
-            artifact_bytes=response.content,
         )
         session.add(job)
+        await session.flush()
+        await store_artifact(session, job, response.content)
         await session.commit()
         job_id = job.id
     await case.set_role("member")

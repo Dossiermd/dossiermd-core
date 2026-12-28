@@ -22,8 +22,11 @@ def main():
         filename, name = frame.f_code.co_filename, frame.f_code.co_name
         if event == "call":
             key = None
-            if filename.endswith("/security/recovery.py"):
-                key = {"unwrap_dek_prepared": "unwrap_calls", "_derive_key": "kdf_calls"}.get(name)
+            if filename.endswith("/security/opaque.py"):
+                key = {
+                    "unwrap_recovery_v4": "unwrap_calls",
+                    "derive_recovery_key": "kdf_calls",
+                }.get(name)
             if filename.endswith("/security/kms.py") and name in {"wrap", "wrap_async"}:
                 key = "kms_wrap_calls"
             if key:

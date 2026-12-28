@@ -1,7 +1,7 @@
 """New-sign-in detection: the device registry upsert + the security bell notification.
 
 Called from every path that mints a session token pair (password login, 2FA verify,
-passkey login, register, register-and-accept). Password reset and account recovery
+passkey login, sign-up, invitation). Password reset and account recovery
 revoke sessions without minting one. The rules (see app/models/device.py):
 
 - A request with a valid ``X-Device-Id`` upserts that install's row; a KNOWN, active

@@ -1,8 +1,8 @@
 """Scaling-infrastructure regressions: recovery-phrase reissue, the shared SSE
 pub/sub subscriber, and the async (off-loop) Argon2id auth path.
 
-- Reissue: POST /units/{id}/recovery-phrase rotates the recovery wrap of the family
-  DEK — the new phrase unwraps it, the old one no longer does, and the rotation is
+- Reissue: POST /units/{id}/recovery-phrase rotates the recovery copy of the family
+  keys — the new phrase opens it, the old one no longer does, and the rotation is
   audited. Password re-auth gates it.
 - RealtimeSubscriber (app/realtime.py): ONE pub/sub connection per process,
   demultiplexed to per-stream queues — exercised here with a fake pubsub (no Redis).
@@ -22,7 +22,7 @@ from app import db
 from app.models.audit import AuditAction, AuditLog
 from app.models.family_key import FamilyKey
 from app.realtime import RealtimeSubscriber
-from app.security import recovery
+from app.security.opaque import unwrap_recovery_v4
 from tests.account_acceptance import valid_acceptance
 from tests.session_cases import refresh
 
@@ -64,18 +64,16 @@ async def test_recovery_reissue_rotates_the_wrap_and_invalidates_the_old_phrase(
     assert resp.status_code == 200, resp.text
     new_phrase = resp.json()["recovery_phrase"]
     assert new_phrase != old_phrase
-    assert len(new_phrase.split()) == 24  # a fresh BIP39 mnemonic (256-bit)
-    assert recovery.is_valid_recovery_code(new_phrase)
+    assert len(new_phrase.split()) == 24
 
     fam = uuid.UUID(unit_id)
     async with db.SessionLocal() as s:
         row = (await s.execute(select(FamilyKey).where(FamilyKey.family_id == fam))).scalar_one()
-        # The NEW phrase unwraps the stored recovery wrap (restore path stays whole)…
-        dek = recovery.unwrap_dek(row.recovery_wrapped_dek, new_phrase, row.recovery_salt, fam)
-        assert len(dek) == 32
+        # The NEW phrase opens the stored copy of the keys (restore path stays whole)…
+        assert len(unwrap_recovery_v4(fam, new_phrase, row.recovery_wrapped_dek)) == 128
         # …and the OLD phrase no longer restores anything.
         with pytest.raises(InvalidTag):
-            recovery.unwrap_dek(row.recovery_wrapped_dek, old_phrase, row.recovery_salt, fam)
+            unwrap_recovery_v4(fam, old_phrase, row.recovery_wrapped_dek)
         # The rotation is audited as a key event.
         audits = (
             (
@@ -108,43 +106,7 @@ async def test_recovery_reissue_requires_the_current_password(client):
     fam = uuid.UUID(unit_id)
     async with db.SessionLocal() as s:
         row = (await s.execute(select(FamilyKey).where(FamilyKey.family_id == fam))).scalar_one()
-        assert (
-            len(recovery.unwrap_dek(row.recovery_wrapped_dek, old_phrase, row.recovery_salt, fam))
-            == 32
-        )
-
-
-@pytest.mark.asyncio
-async def test_recovery_phrase_verify(client):
-    """The redemption path: a user can confirm their saved phrase unwraps the key (read-only).
-    Correct → valid; a well-formed-but-wrong phrase → invalid+well_formed; garbage → not
-    well_formed. Verifying never mutates the stored wrap."""
-    body = await _register(client, "verify@example.com")
-    token, phrase = body["access_token"], body["recovery_code"]
-    unit_id = (await client.get("/me", headers=_auth(token))).json()["units"][0]["id"]
-    url = f"/units/{unit_id}/recovery-phrase/verify"
-
-    ok = await client.post(url, json={"phrase": phrase}, headers=_auth(token))
-    assert ok.status_code == 200, ok.text
-    assert ok.json() == {"valid": True, "well_formed": True}
-
-    # A different valid BIP39 phrase is well-formed but doesn't unwrap this key.
-    other = recovery.generate_recovery_code()
-    wrong = await client.post(url, json={"phrase": other}, headers=_auth(token))
-    assert wrong.json() == {"valid": False, "well_formed": True}
-
-    # Gibberish fails the BIP39 checksum.
-    bad = await client.post(url, json={"phrase": "not a real phrase at all"}, headers=_auth(token))
-    assert bad.json() == {"valid": False, "well_formed": False}
-
-    # The correct phrase STILL works afterwards — verifying changed nothing.
-    again = await client.post(url, json={"phrase": phrase}, headers=_auth(token))
-    assert again.json()["valid"] is True
-
-    # A legacy family serves no wrap: its phrase is checked here, not on the device.
-    wrap = await client.get(f"/units/{unit_id}/recovery-phrase/wrap", headers=_auth(token))
-    assert wrap.status_code == 200, wrap.text
-    assert wrap.json() == {"recovery_wrapped": None, "pub_vault": None}
+        assert len(unwrap_recovery_v4(fam, old_phrase, row.recovery_wrapped_dek)) == 128
 
 
 # --- Shared realtime subscriber (fake pubsub, no Redis) ----------------------------

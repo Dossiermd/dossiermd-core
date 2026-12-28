@@ -427,7 +427,7 @@ export function SystemMap({ defaultPart = "api" }: { defaultPart?: string }) {
                   <Datum tier={0} state="plain">metadata</Datum>
                   <Datum tier={1} state="cipher">content</Datum>
                   <Datum tier={2} state="cipher">private items</Datum>
-                  <Key wrapped>family DEKs</Key>
+                  <Key wrapped>family keys, sealed</Key>
                 </Node>
               </Cell>
               <Cell id="redis">

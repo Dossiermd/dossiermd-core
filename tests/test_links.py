@@ -82,12 +82,11 @@ async def test_propose_and_confirm_link(client):
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["status"] == "confirmed"
     assert confirmed.json()["b_member_id"] == b_self
-    # Both members' display names are resolved for the UI.
-    assert confirmed.json()["a_member_name"] == "Brother"
-    assert confirmed.json()["b_member_name"] == "bob"  # Bob's self person
+    # The server can't read a name that a family's own key seals, so it sends it empty.
+    assert confirmed.json()["a_member_name"] == confirmed.json()["b_member_name"] == ""
 
     listed = (await client.get(f"/connections/{conn_id}/links", headers=_auth(a_token))).json()
-    assert listed[0]["a_member_name"] == "Brother" and listed[0]["b_member_name"] == "bob"
+    assert [row["id"] for row in listed] == [link["id"]]
 
 
 @pytest.mark.asyncio

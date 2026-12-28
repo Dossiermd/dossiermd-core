@@ -73,7 +73,7 @@ async def test_expired_mail_sends_fresh_reset_without_reviving_old_authority(
         next(m["text"] for m in mail.sent if "Reset your" in m["subject"]),
     )[1]
     done = await reset_password(client, fresh, "a replacement password safe for testing")
-    assert done.status_code == 204, done.text
+    assert done.status_code == 202, done.text
     if alias == "reset_token":
         assert old != fresh
         expired = await reset_password(client, old, PASSWORD)
@@ -147,7 +147,6 @@ async def test_reset_evidence_fields_are_exclusive_and_bounded(client):
 
 
 async def test_a_signed_reset_token_without_its_stored_row_opens_nothing(client, mail):
-    from app.api.auth import _pw_fingerprint
     from app.security.tokens import create_token
 
     await _register(client, EMAIL)
@@ -157,14 +156,12 @@ async def test_a_signed_reset_token_without_its_stored_row_opens_nothing(client,
     token = re.search(r"/reset[?#]token=([^\s&]+)", mail.sent[-1]["text"])[1]
     async with db.SessionLocal() as session:
         user = await session.scalar(select(User).where(User.email == EMAIL))
-        unrecorded = create_token(
-            str(user.id), "reset", token_version=0, pwf=_pw_fingerprint(user.password_hash)
-        )
+        unrecorded = create_token(str(user.id), "reset", token_version=0)
         await session.commit()
     refused = await reset_password(client, unrecorded, "replacement password phrase in tests")
     assert refused.status_code == 404, refused.text
     done = await reset_password(client, token, "replacement password phrase in tests")
-    assert done.status_code == 204, done.text
+    assert done.status_code == 202, done.text
 
 
 async def test_reset_and_signin_share_coalescing_but_inbox_has_its_own_pool(

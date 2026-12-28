@@ -15,7 +15,7 @@ export const NOTICE_COPY: Record<NoticeOutcome, string> = {
 };
 
 export const REISSUED_PHRASE_NOTE =
-  "Securing does not end a reissued recovery phrase. Run python -m app.cli rotate-dek --family <id> to void it.";
+  "Securing does not end a reissued recovery phrase. An owner of the family should change its keys in the app, under Security.";
 
 export interface SecureAccountDialogProps {
   open: boolean;

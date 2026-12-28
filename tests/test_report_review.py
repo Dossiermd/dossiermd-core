@@ -59,13 +59,13 @@ class Case:
             return await real_kdf(*args, **kwargs)
 
         monkeypatch.setattr(share_link, "hash_share_password_async", counting_kdf)
-        import app.api.members as members_api
+        from app.services import report_schedule
 
         async def sent(**kwargs):
             self.mail.append(kwargs["url"])
             return True
 
-        monkeypatch.setattr(members_api, "send_link_email", sent)
+        monkeypatch.setattr(report_schedule, "send_link_email", sent)
 
     async def setup(self) -> Case:
         created = await self.client.post(
@@ -286,7 +286,6 @@ async def test_current_review_mints_one_reviewed_link_matching_the_preview(repor
             "window_days": 30,
             "review_token": preview["review_token"],
             "label": "  Dr Fixture  ",
-            "recipient_email": "gp@example.com",
         }
     )
     assert response.status_code == 201, response.text
@@ -295,9 +294,7 @@ async def test_current_review_mints_one_reviewed_link_matching_the_preview(repor
     assert link["label"] == "Dr Fixture"
     assert link["review_required"] is False
     links, schedules, kdf, mail = await c.snapshot_effects()
-    assert (links, schedules, kdf, mail) == (before[0] + 1, before[1], before[2] + 1, before[3] + 1)
-    # The mail carries the link only — the password is shown once, to the creator.
-    assert c.mail == [link["url"]] and link["password"] not in c.mail[0]
+    assert (links, schedules, kdf, mail) == (before[0] + 1, *before[1:])
     async with db.SessionLocal() as session:
         row = await session.get(ProfileShareLink, uuid.UUID(link["id"]))
         assert row.token == share_link.hash_token(link["token"])
@@ -637,7 +634,6 @@ def test_preview_route_is_reviewed_with_the_closed_report_work_budget():
     }
     assert {ref.call_chain[0] for ref in budget.enforcement} == {
         "app.api.reports.create_report_preview",
-        "app.api.members.create_member_report_link",
         "app.api.reports.create_report_template",
         "app.api.reports.update_report_template",
         "app.api.outward.prepare_report_link",
@@ -646,26 +642,12 @@ def test_preview_route_is_reviewed_with_the_closed_report_work_budget():
     }
 
 
-def test_the_http_mint_reviews_before_the_low_level_constructor():
-    """No ordinary HTTP caller reaches create_report_link without require_review first."""
-    import ast
-    import inspect
-
-    import app.api.members as members_api
-
-    source = inspect.getsource(members_api.create_member_report_link)
-    calls = [
-        node.func.id
-        for node in ast.walk(ast.parse(source.lstrip()))
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-    ]
-    assert "require_review" in calls and "create_report_link" in calls
-    assert source.index("require_review(") < source.index("create_report_link(")
+def test_no_route_reaches_the_low_level_constructor():
+    """No HTTP caller reaches create_report_link: a device seals each share."""
     import pathlib
 
     for path in pathlib.Path("app/api").rglob("*.py"):
-        if path.name != "members.py":
-            assert "create_report_link" not in path.read_text(), path
+        assert "create_report_link" not in path.read_text(), path
 
 
 # --- regressions -------------------------------------------------------------------------
@@ -844,27 +826,6 @@ async def test_mint_holds_no_transaction_across_its_report_work_admission(report
     response = await c.mint({"sections": ["records"], "review_token": token})
     assert response.status_code == 201, response.text
     assert seen == [False]
-
-
-async def test_a_receipt_expiring_during_password_work_mints_nothing(report_review_case):
-    """The post-KDF recheck reads the review clock afresh."""
-    c = report_review_case
-    token = (await c.preview({"sections": ["records"]})).json()["review_token"]
-    counting = share_link.hash_share_password_async
-
-    async def slow_kdf(*args, **kwargs):
-        c.now = T0 + report_review.REVIEW_TTL  # the receipt lapses while the hash runs
-        return await counting(*args, **kwargs)
-
-    c.monkeypatch.setattr(share_link, "hash_share_password_async", slow_kdf)
-    links, schedules, kdf, mail_sent = await c.snapshot_effects()
-    response = await c.mint(
-        {"sections": ["records"], "review_token": token, "recipient_email": "gp@example.com"}
-    )
-    assert response.status_code == 409, response.text
-    assert response.json()["detail"]["code"] == "report_review_required"
-    # The discarded hash ran; no link, schedule or mail followed it.
-    assert await c.snapshot_effects() == (links, schedules, kdf + 1, mail_sent)
 
 
 @pytest.mark.parametrize("change", ["member", "family", "user"])

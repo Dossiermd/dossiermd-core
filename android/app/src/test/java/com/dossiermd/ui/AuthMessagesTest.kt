@@ -2,10 +2,8 @@ package com.dossiermd.ui
 
 import com.google.gson.JsonParser
 import org.junit.Assert.*
-import java.io.File
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -29,33 +27,12 @@ class AuthMessagesTest {
         }
     }
 
-    @Test fun sharedVectorsKeepFieldsAndCopyIdentical() {
-        val fixture = sequenceOf(File("../tests/fixtures/password_policy_errors.json"), File("../../tests/fixtures/password_policy_errors.json"))
-            .first { it.exists() }
-        val vectors = JSONObject(fixture.readText())
-        assertEquals(vectors.getString("hint"), AuthMessages.PASSWORD_HINT)
-        assertEquals("Use 12 to 256 characters.", AuthMessages.PASSWORD_LENGTH_MESSAGE)
-        val cases = vectors.getJSONArray("cases")
-        for (i in 0 until cases.length()) {
-            val vector = cases.getJSONObject(i)
-            val issue = AuthMessages.passwordPolicyError(vector.getInt("status"), vector.opt("detail"))
-            if (vector.isNull("expected")) assertNull("case $i", issue)
-            else {
-                val expected = vector.getJSONObject("expected")
-                assertEquals("case $i", expected.getString("field"), issue?.field)
-                assertEquals("case $i", expected.getString("message"), issue?.message)
-            }
+    /** No server sees the password, so its length is checked on the device. */
+    @Test fun aNewPasswordsLengthIsCheckedInUtf16Units() {
+        for (ok in listOf("a".repeat(12), "a".repeat(256), "\uD83D\uDD11".repeat(6))) assertNull(ok, AuthMessages.newPasswordLengthError(ok))
+        for (bad in listOf("", "a".repeat(11), "a".repeat(257), "\uD83D\uDD11".repeat(5))) {
+            assertEquals(bad, AuthMessages.PASSWORD_LENGTH_MESSAGE, AuthMessages.newPasswordLengthError(bad))
         }
-    }
-
-    @Test fun policy422DoesNotBlameTheCurrentPassword() {
-        val body = """{"detail":{"code":"password_contains_context","field":"new_password","message":"untrusted"}}"""
-        val error = HttpException(Response.error<Any>(422, body.toResponseBody("application/json".toMediaType())))
-        assertEquals(AuthMessages.PASSWORD_PREDICTABLE_MESSAGE, changePasswordFailureMessage(error))
-        val detail = JSONObject(body).getJSONObject("detail")
-        assertNull(AuthMessages.passwordPolicyError(403, detail))
-        assertNull(AuthMessages.passwordPolicyError(HttpException(Response.error<Any>(422,
-            "not JSON".toResponseBody("application/json".toMediaType())))))
     }
 
     @Test fun requiredAndInvalidFactorsUseTheServerDetail() {
@@ -90,6 +67,8 @@ class AuthMessagesTest {
         val constants = json["constants"].asJsonObject
         for ((key, value) in mapOf(
             "INVALID_SIGNIN" to INVALID_SIGNIN,
+            "PASSWORD_HINT" to AuthMessages.PASSWORD_HINT,
+            "PASSWORD_LENGTH_MESSAGE" to AuthMessages.PASSWORD_LENGTH_MESSAGE,
             "EMAIL_ALTERNATIVE" to EMAIL_ALTERNATIVE,
             "EMAIL_LINK_REQUESTED" to EMAIL_LINK_REQUESTED,
             "PASSKEY_CANCELLED" to PASSKEY_CANCELLED,

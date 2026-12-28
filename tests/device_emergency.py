@@ -214,6 +214,9 @@ class EmergencyDevice:
         if not _REQUESTS.fullmatch(request.url.path) or not answer.is_success:
             return answer
         await answer.aread()
+        acting = request.url.params.get("family_id")
+        if acting and uuid.UUID(acting) not in device.families:
+            await self._find_keys(device, uuid.UUID(acting))  # type: ignore[attr-defined]
         rows = answer.json()
         for row in rows if isinstance(rows, list) else [rows]:
             release = row.get("emergency")

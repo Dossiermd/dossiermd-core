@@ -24,7 +24,7 @@ import java.time.temporal.ChronoUnit
  *
  * Two rules ride along with a bucketed series: the chart MUST draw the bucket's exact min–max band
  * and be labelled as aggregated ([grainLabel]) — a bare mean line hides every excursion — and any
- * statistic that can't be computed from buckets is HIDDEN, never computed over bucket means (see
+ * statistic comes from the server's complete summary, never from bucket means (see
  * [MetricAnalyticsPanel]).
  *
  * TWINS — keep the thresholds, the coverage gate and the bucket→point mapping identical:
@@ -48,14 +48,6 @@ const val HOUR_MAX_DAYS = 90L
 /** Server bound on GET /measurements/daily (`Settings.rollup_max_days`) — a wider span 422s, so
  *  an "All" window must be clamped to it before fetching buckets. */
 const val BUCKET_MAX_DAYS = 3660L
-
-/** Reading-level analytics (distribution, median/IQR, time-of-day) run over a bounded RAW window
- *  — never the whole span — so a decade-wide selection stays one cheap request. */
-const val RAW_ANALYTICS_DAYS = 30L
-
-/** Time-in-range integrates between consecutive readings, so it is RAW at every window; this is
- *  the widest raw trace it will pull (matches the 90-day AGP report window). */
-const val RAW_TIR_DAYS = 90L
 
 /**
  * Below this many readings in the visible window a series is SPARSE: the chart spans the window
@@ -206,8 +198,7 @@ fun rawRefusedNote(grain: Grain): String =
     "Too many readings to chart individually — showing ${grainAdjective(grain)} summaries."
 
 /** Clamp a fetch window to at most [maxDays], keeping its END. Used for the server-bounded bucket
- *  fetch and for the bounded RAW windows that reading-level analytics run over. Twin: web
- *  `clampWindow` (which returns the whole window; only the start can move). */
+ *  fetch. Twin: web `clampWindow` (which returns the whole window; only the start can move). */
 fun clampWindowStart(start: LocalDate?, end: LocalDate, maxDays: Long): LocalDate {
     val floor = end.minusDays(maxDays)
     return if (start != null && !start.isBefore(floor)) start else floor
@@ -234,21 +225,6 @@ fun bandRuns(bands: List<ChartBand>, gapThreshold: Long): List<List<ChartBand>> 
         else runs.add(mutableListOf(b))
     }
     return runs
-}
-
-/**
- * The window's exact mean OF READINGS across a bucketed series: Σ(bucket totals) / Σ(bucket
- * counts). Averaging the bucket MEANS instead weights a day holding 2 readings the same as a day
- * holding 288 — a different statistic reported under the same name. Null when the buckets hold no
- * readings at all, so the caller falls back to what it does have.
- * Twin: web `bucketWeightedMean` (which reads the same total/count off `BucketPoint`).
- */
-fun bucketWeightedMean(days: List<MeasurementDailyOut>): Double? {
-    val included = days.filter { it.count > 0 }
-    if (included.any { it.total?.isFinite() != true || it.unavailable_reason != null || it.mixed_units }) return null
-    val count = included.sumOf { it.count }
-    val totals = included.mapNotNull { it.total }
-    return if (count > 0) totals.sum() / count else null
 }
 
 /** A first or last UTC bucket that an account window covers only in part: the bucket's own UTC
@@ -323,9 +299,8 @@ fun windowBuckets(days: List<MeasurementDailyOut>, win: MeasurementWindow, edges
     (days.filter { bucketWithin(it, win) } + edges).sortedBy { bucketSpan(it).first }
 
 /**
- * Map one bucket to a chart point. CHART ONLY — never feed these to reading-level analytics (a
- * bucket is not a reading; see [MetricAnalyticsPanel]'s gating). An hour bucket is stamped at its
- * own UTC hour, a day bucket at midday so it can't slide onto the neighbouring calendar day; the
+ * Map one bucket to a chart point. CHART ONLY — never work a statistic out from these (a bucket is not a
+ * reading). An hour bucket is stamped at its own UTC hour, a day bucket at midday so it can't slide onto the neighbouring calendar day; the
  * bucket's unit rides along, and a cumulative metric (steps/distance/calories) plots the bucket's
  * exact SUM instead of its mean, with no range band (a total has no spread). [within] (the window
  * the buckets were planned over) clamps the stamp into it: an edge bucket's midday can fall outside

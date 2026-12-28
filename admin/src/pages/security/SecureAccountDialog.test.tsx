@@ -77,7 +77,7 @@ it("shows both fixed warnings and the recovery phrase limit", () => {
   expect(
     screen.getByText("Their two-factor setup stays. If an attacker enrolled it, the person will need support."),
   ).toBeInTheDocument();
-  expect(screen.getByText(/python -m app\.cli rotate-dek --family <id>/)).toBeInTheDocument();
+  expect(screen.getByText(/An owner of the family should change its keys in the app/)).toBeInTheDocument();
 });
 
 it("steps up against the account and names the alert as evidence", async () => {

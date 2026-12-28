@@ -33,10 +33,10 @@ from app import db
 from app.models.measurement import Measurement, MeasurementChunk, MetricType, ObservationSource
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
-from app.security.rotation import rotate_family_dek
 from app.services.measurement import MeasurementValue, create_measurement
 from app.services.measurement_compaction import compact_family
 from tests.account_acceptance import valid_acceptance
+from tests.key_change_helpers import change_family_keys
 from tests.measurement_helpers import derived_pair
 
 pytestmark = pytest.mark.pg
@@ -160,7 +160,7 @@ async def test_rotation_and_compaction_are_mutually_excluded(pg_client):
         async with db.SessionLocal() as sc:
             await sc.execute(text("SET LOCAL lock_timeout = '100ms'"))
             with pytest.raises(RuntimeError, match="busy"):
-                await rotate_family_dek(sc, fid, Principal.worker("test"), prepared=prepared)
+                await change_family_keys(sc, fid, Principal.worker("test"), prepared=prepared)
 
         await holder.rollback()  # release the lock
 
@@ -173,7 +173,7 @@ async def test_rotation_and_compaction_are_mutually_excluded(pg_client):
     # Rotate for real, then read the packed day back — the chunk must have been
     # re-encrypted under the new DEK by the ENCRYPTED_MODELS registry.
     async with db.SessionLocal() as s:
-        phrase = await rotate_family_dek(s, fid, Principal.worker("test"))
+        phrase = await change_family_keys(s, fid, Principal.worker("test"))
         await s.commit()
     assert phrase  # a fresh recovery phrase was minted
 

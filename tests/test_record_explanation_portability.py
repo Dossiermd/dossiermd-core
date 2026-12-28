@@ -592,6 +592,8 @@ async def test_pg_atomic_moveout_preserves_unverified_copy_and_never_indexes_it(
             select(RecordExplanation).where(RecordExplanation.family_id == outcome.new_family_id)
         )
         assert imported.state == "historical"
+        # The person's own device takes up the new family's keys with its first request.
+        await pg_client.get(f"/families/{outcome.new_family_id}/members", headers=_auth(target[0]))
         saved = await load_request(session, imported, principal)
         assert saved.portable_origin.disposition == "generation_verification_unavailable"
         assert _dataset(archives[-1])[0]["result"]["historical"] is True

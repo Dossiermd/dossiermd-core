@@ -1056,6 +1056,12 @@ final class RepoStubURLProtocol: URLProtocol {
         for session in takeSessions() { for task in await session.allTasks { task.cancel() } }
     }
 
+    /// The same for every test, called before each one starts (`TestBundleSetup`). A cancelled task
+    /// may still start late: its session is refused from now on, so it is never counted.
+    static func retireSessions() {
+        for session in takeSessions() { session.getAllTasks { $0.forEach { $0.cancel() } } }
+    }
+
     private static func takeSessions() -> [URLSession] {
         lock.lock(); defer { lock.unlock() }
         defer { sessions = [:] }
@@ -1160,7 +1166,9 @@ final class RepoStubURLProtocol: URLProtocol {
         Self.lock.lock()
         if !settled {
             settled = true
-            Self.abortedRequests.append(request)
+            // The cancel of a retired session can arrive after the next test has reset the counts.
+            let id = request.value(forHTTPHeaderField: Self.sessionHeader)
+            if id.map(Self.retired.contains) != true { Self.abortedRequests.append(request) }
         }
         Self.lock.unlock()
         pending?.cancel()

@@ -122,7 +122,7 @@ async def test_genetics_off_mid_session_denies_before_decryption(client, monkeyp
     assert allowed.json()[0]["variant"] == "synthetic-variant-1"
     assert allowed.json()[0]["exclude_from_processing"] is True
     assert positive.boundary_opens == 1
-    assert positive.kms_unwraps == 1
+    assert positive.kms_unwraps == 0  # the family holds its own keys
     decrypt.assert_called_once()
     read_audit.assert_awaited_once()
     assert read_audit.await_args.kwargs["action"] is AuditAction.genetic_variant_read

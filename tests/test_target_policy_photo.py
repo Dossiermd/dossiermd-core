@@ -170,7 +170,7 @@ async def test_allowed_photo_observes_real_read_unwrap_and_vision(client, monkey
         response = await case.post_estimate()
     assert response.status_code == 200, response.text
     assert effects.photo_reads == effects.vision_calls == 1
-    assert effects.effects.boundary_opens == effects.effects.kms_unwraps == 1
+    assert effects.effects.boundary_opens == 1
     assert effects.effects.vendor_calls == 1
     assert len(await case.unwrap_rows() - case.baseline) == 1
     assert model_transactions == [False]
@@ -206,7 +206,7 @@ async def test_photo_flag_flip_stops_before_model(client, monkeypatch, external,
                 flipping = True
                 await case.set_photo_flag(False)
                 suffix_baseline = await case.unwrap_rows()
-                before = (effects.photo_reads, effects.effects.kms_unwraps)
+                before = effects.photo_reads
                 effects.photo_reads = effects.effects.boundary_opens = (
                     effects.effects.kms_unwraps
                 ) = 0
@@ -217,7 +217,7 @@ async def test_photo_flag_flip_stops_before_model(client, monkeypatch, external,
         response = await case.post_estimate()
     assert response.status_code == 404, response.text
     assert response.json()["detail"] == "feature not available"
-    assert before == (1, 1)
+    assert before == 1
     effects.assert_zero()
     assert len(suffix_baseline - case.baseline) == 1
     assert await case.unwrap_rows() == suffix_baseline

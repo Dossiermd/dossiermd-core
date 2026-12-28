@@ -93,8 +93,8 @@ inject their already-open cipher — one unwrap preserved); on an exact-timestam
 ROW wins, the same dedup rule rollup maintenance applies (`_refresh_rollups`/`backfill_rollups`
 are chunk-aware — the rollup always equals the merged view; a day with a reading that can't be
 read is never summed without it: the write goes ahead, the day's buckets are dropped and the
-family's cache is marked stale, while the rebuild still stops there). On a `tno_v3` family the
-worker holds no key, so `rebuild_sealed_rollups` rebuilds a stale cache inside a keyed
+family's cache is marked stale, while the rebuild still stops there). The
+worker holds no family key, so `rebuild_sealed_rollups` rebuilds a stale cache inside a keyed
 `GET /measurements/daily`: a bounded slice per read, only for a login that may write, committed
 window by window before the request takes a lock. When readings stored without keys wait and the
 grant left out the ingest seed, that read (and a save of a typed series name) answers the 428
@@ -107,14 +107,14 @@ extract to an ordinary row), so per-reading affordances and GDPR erasure keep wo
 sources pack; noted rows, mirrors (`origin_id`), primaries with live mirrors, demo families, and
 groups < 24 readings never pack. The compactor (`app/services/measurement_compaction.py`)
 verifies every chunk in memory before commit, takes the per-family advisory crypto lock that
-`rotate_family_dek` also takes (`app/security/locks.py` — never interleave chunking with DEK
-rotation), and opens a fresh lease for each group, committing that group's `key_unwrap` audit
+`rotate_tno_family_keys` also takes (`app/security/locks.py` — never interleave chunking with a
+key change), and opens a fresh lease for each group, committing that group's `key_unwrap` audit
 through an independent Session BEFORE decrypting (shadow mode rolls every group back but keeps
-the audit trail). The cron leaves `tno_v3` families out: `pack_on_read` packs theirs inside a keyed
+the audit trail). `pack_on_read` packs a family inside a keyed
 `GET /measurements/daily` whose cache is complete, for about a second at most once a minute, for a
 login that may write, under the same worker principal and audit rows. A group too small to pack is
 left out at discovery, so it never uses up a run's group cap. Chunks are **primary data**: in `BACKUP_TABLES` (ciphertext
-verbatim, ids preserved), in `ENCRYPTED_MODELS` (DEK rotation), and the portable archive
+verbatim, ids preserved), in `ENCRYPTED_MODELS` (the key change), and the portable archive
 **explodes them into plain readings** (import recreates rows; the compactor re-packs). Bulk
 `DELETE /measurements?source=` deletes matching chunks too. When adding a new raw-row reader
 over measurements, go through `read_series` or it silently misses compacted history.
@@ -128,8 +128,8 @@ closed per-family budget `measurements.latest.family` rather than cost debt.)
 tiles share it. A window of at most 1,000 readings comes back whole (`complete`). A larger one comes back as the
 first and newest nine readings of every series, the newest in each unit, and every weight, height, waist or hip
 reading left out of calculations, so the picker, the latest figures, the person card's list and the body
-composition come out as they would from the whole window. Every weight, height, waist and hip reading, and on
-`tno_v3` every custom one, is still opened, because only opening a reading tells whether it needs review or which
+composition come out as they would from the whole window. Every weight, height, waist, hip and
+custom reading is still opened, because only opening a reading tells whether it needs review or which
 name it carries. A new use of the index must be added to `_part_of` first: `tests/test_measurement_index.py`
 compares it with the full read. Both phones use it too: the Measurements screen for a window inside the 90 days,
 and the person page through `personReadings` (Android `ui/TileSeries.kt` ↔ iOS `UI/TileSeries.swift`), with day
@@ -162,13 +162,11 @@ neither from a bucket nor from a `max_points` response. Siblings on the same rou
 `GET /measurement-bounds` (the plausibility table the clients validate against — hard bounds
 reject, soft bounds only flag) and `GET .../measurements/outliers` (readings outside their metric's
 *soft* band, honouring a personal `MetricRange` override). Clients: web `MetricAnalyticsPanel` /
-`GlucoseAnalyticsCard` / `AgpChart`; Android computes the equivalent on-device from the raw
-readings it already holds (`ui/Analytics.kt`, `ui/GlucoseAnalytics.kt`, `ui/AgpChart.kt`) — see the
-`shared/TWINS.md`. Android and iOS call the summary only on the Measurements screen, for a
-raw (≤14-day) window over exactly the chart fetch's start/end, and read only `n` (a
-`SeriesSummaryOut(metric_type, custom_metric, n)` subset DTO): the chart's true reading count
-("n = 3948 (showing 950)") and the panel's header/tier/"Readings". The person card, hubs and the
-coverage-fallback path make no summary call (tracked as an issue).
+`GlucoseAnalyticsCard` / `AgpChart` ↔ Android `ui/Analytics.kt` / `ui/GlucoseAnalytics.kt` / `ui/AgpChart.kt` ↔ iOS
+`UI/Analytics.swift` / `UI/GlucoseAnalytics.swift` / `UI/AgpChart.swift`. The phones read it for the exact window on
+screen on the Measurements screen, the person page's glucose card and the hub glucose panel, with 48 AGP slots for
+glucose. They work out no reading-level figure themselves: while it loads, when it fails (with **Try again**) or
+offline, a message stands in place of the figures.
 
 **Dedicated Measurements page + per-person reference ranges (built).** A standalone
 **Measurements** page/screen (web `pages/MeasurementsPage.tsx` + nav; Android
@@ -245,12 +243,12 @@ to be under 18 (at death for the deceased) gets the average alone. The server su
 (`is_known_minor`: `bp_below_stage1` null, no stage verdict, only the person's own range judges;
 twin `isKnownMinor` in `web/src/lib/analytics.ts` (web and viewer) and both phone apps), so web, shared reports and the AI connector
 follow it, and the phones pass `minor` to `metricInsightTiles`;
-heart_rate → resting/peak/% in 60–100; weight → net change + lowest; bmi → category (adult cut-points, so only for an adult or an unknown age —
+heart_rate → resting/peak; weight → net change + lowest; bmi → category (adult cut-points, so only for an adult or an unknown age —
 a known child under 18 — aged at death for the deceased — gets `BMI_CHILD_NOTE` pointing to Growth instead, here and on the body-composition
 tile; `bmiCategory(bmi, minor)` twin in `web/src/lib/analytics.ts` ↔ Android `ui/Analytics.kt` ↔ iOS
 `UI/Analytics.swift`. The tile card's `whtrCategory`/`whrCategory`/`briCategory` take the same `minor`
 (`isKnownMinor`; phones `minorIfRead`, null while the row is unread: no category and no note) and return none for a known child, with one `SHAPE_CHILD_NOTE` under the figures); temperature →
-feverish-reading count; oxygen_saturation → lowest + #below-95; respiratory_rate → % in 12–20); **custom**
+highest; oxygen_saturation → lowest; inr → share in the person's own range); **custom**
 metrics (and presets without a block) get generic stats + reference-range adherence. **Panel layout is
 progressive-disclosure (all three clients, kept in lockstep; tiered by how many readings the window holds —
 see "Sparse series" below):** it **leads with the plain-language insight**
@@ -264,15 +262,12 @@ percentage would depend on the unit), and the **value-distribution histogram** +
 population-percentile block collapse under **"Distribution & patterns"** (web `Disclosure` ↔ Android
 `ExpandSection`, collapsed by default). Charts carry axis labels + a text alternative (histogram/pattern bars set
 `role="img"`/`contentDescription`). Shared math is a twin: web `lib/analytics.ts` +
-`components/MetricAnalyticsPanel.tsx` ↔ Android `ui/Analytics.kt` ↔ iOS `UI/Analytics.swift` (`analyzeSeries`,
-`seriesValues`, `histogram`/`histogramBins`, `rangeDistribution`, `bpCategory`, `bmiCategory`,
-`analyticsTier`/`analyticsTierCount`/`sparseStatsHint`) wired in `MeasurementsScreen`. **Blood
+`components/MetricAnalyticsPanel.tsx` ↔ Android `ui/Analytics.kt` ↔ iOS `UI/Analytics.swift` (`bpCategory`,
+`bmiCategory`, the `*FromSummary` mappers; `sparseStatsHint` on the phones) wired in `MeasurementsScreen`. **Blood
 pressure is a pair:** paired key figures (Latest "120/80 mmHg" from one reading, and Range;
-the average shows once, as the "Average BP" insight; on web the Range, Average BP and Category come from the server summary when
-there is one), a range bar judged on both bands with a caption, six titled systolic/diastolic
-distribution and pattern charts (web reads the diastolic ones from `summary.value2`), " (systolic)" on the "More
-statistics" labels; web hides the paired shares when the payload is decimated. Panel props gain
-`low2`/`high2` (the diastolic band) and, on mobile, `readingCount`. A generic panel (not BP,
+the average shows once, as the "Average BP" insight), a range bar judged on both bands with a caption, six titled
+systolic/diastolic distribution and pattern charts (the diastolic ones from `summary.value2`), " (systolic)" on the
+"More statistics" labels. A generic panel (not BP,
 cumulative, bucketed or sparse) notes when extreme readings pull the average (C4 fences), and the
 shared chart offers "Focus on usual readings" on raw non-cumulative charts — see the root
 CLAUDE.md twins.
@@ -381,19 +376,18 @@ fetch, plus one additive filter. The constants are twins — `SPARSE_READINGS = 
   `PersonScreen.kt` / `PersonSections.swift`) are uncontrolled charts whose presets anchor on the latest
   reading and clamp to the first, so they never open empty; they get no domain, so one reading there
   still reads "Add another reading to see a trend." (tracked as an issue).
-- **Analytics tiers** (`analyticsTier`/`analyticsTierCount`/`sparseStatsHint`). n = the summary's `n` when
-  given, else the raw count — DAYS for a cumulative metric. `hidden` (n < 2): the panel renders nothing and
+- **Analytics tiers** (the summary's `analytics_tier`, from its `analytics_count`: readings, or DAYS for a
+  cumulative metric). `hidden` (n < 2): the panel renders nothing and
   the page renders no analytics column at all (no stray disclaimer or window note). `sparse` (2 ≤ n < 5):
   header count, insight block, key figures and the `sparseStatsHint` line; the trend pill, time-in-range
   bar, "More statistics" and "Distribution & patterns" are hidden, and the insight block keeps its
   categories, counts, extremes and ratios but drops every percentage-of-readings share — BP "Below
-  130/80" (was "Readings in normal" / mobile "In normal" until 2026-09-27), heart-rate "In 60–100 bpm", respiratory "In 12–20 /min", INR TTR +
-  "Interpolated over" (a Rosendaal interpolation across 2–4 readings; "Latest INR" stays) and the generic
+  130/80", INR "In range" ("Latest INR" stays) and the generic
   "Within range" — because "100% · Within range" of three readings is the claim the hidden time-in-range
   bar avoids; a block left with nothing renders nothing. Twin: web `MetricAnalyticsPanel` `Insights`
   (`sparse` prop) ↔ Android `ui/Analytics.kt` ↔ iOS `UI/Analytics.swift` `metricInsightTiles`, pinned by
-  `MetricAnalyticsPanel.test.tsx` ↔ `SparseSeriesTest.kt` ↔ `SparseSeriesTests.swift`. `full`: unchanged. A
-  bucketed panel is never tiered, and the glucose card has no tier. The clinician report (`ReportView` —
+  `MetricAnalyticsPanel.test.tsx` ↔ `AnalyticsPanelTest.kt` ↔ `AnalyticsPanelTests.swift`. `full`: everything.
+  The tier is the same whether the chart draws readings or buckets. The clinician report (`ReportView` —
   share link, print, PDF) passes `sparseHint={false}`: the tiers apply there too, but "appear once there
   are 5 readings in this window" means nothing in a report.
 - **Single-reading tile.** A sparkline tile with fewer than 2 values shows a muted
@@ -427,7 +421,7 @@ fetch, plus one additive filter. The constants are twins — `SPARSE_READINGS = 
   bucket points while the promoted raw read is in flight. No auto-fit, no nudge, no empty-window line.
 
 **Extended analytics (built).** The Measurements analytics also show **time-of-day** + **day-of-week**
-pattern bars (`partOfDayAverages`/`dayOfWeekAverages`), an optional **7-day moving-average overlay** on the
+pattern bars (`partOfDayFromSummary`/`weekdayFromSummary`), an optional **7-day moving-average overlay** on the
 chart (`trendLine` prop + a toggle; trailing window, dashed line; both withheld below `SPARSE_READINGS` points),
 and a **workout-type breakdown** (`ActivityBreakdownCard` — sessions per `activity_type` over 90 days).
 (**Not built:** a general cross-metric correlations card. The primitives exist and are twinned —
@@ -654,12 +648,11 @@ reading; counts from plain columns (hub catalog, MCP series list, data quality) 
 manual/companion paths (`log`/`batch`/`import`) AND the server-pull connectors
 (`oauth_health.sync_oauth_integration`, mirrored on the
 stored `Integration.connected_by_user_id` actor, rechecked before credentials/vendor work
-and again before persistence); `POST .../profile-sync` backfills currently readable history
-(idempotent), surfaced as Settings → "Your profile across units" (`ProfileSyncCard`,
-shown only for >1 co-membership). **One `measurements` event per family per write:** the mirror
+and again before persistence); `POST .../profile-sync` copies the caller's history in the family it
+names to their other families (idempotent; a request carries the keys of one family, so a client
+calls it once per family). **One `measurements` event per family per write:** the mirror
 fan-out `publish_member_families(..., skip=family_id)` skips the writing unit, which already got
-its own publish (single create, batch, one-shot import, import commit); profile-sync passes no
-`skip`, because its backfill can write into the calling unit too. The web client's own-write echo
+its own publish (single create, batch, one-shot import, import commit, profile-sync). The web client's own-write echo
 coalescing (`web/CLAUDE.md` → `lib/realtime.ts` `ownWrite`) relies on exactly one echo. Pinned by
 `tests/test_measurements.py::test_mirrored_create_publishes_once_per_family`. **Scope today: measurements only** — records/
 documents/labs/events follow the same shape (tracked as an issue); managed

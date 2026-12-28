@@ -9,11 +9,10 @@ Key properties:
 * **The archive carries only ciphertext.** Record content is copied out exactly
   as stored (already AES-GCM encrypted under the family DEK). The archive builder
   never opens the crypto boundary, so producing a backup reveals no plaintext.
-* **The DEK travels recovery-wrapped, not KMS-wrapped.** We include the
-  recovery-code wrapping of the DEK. On restore, the target instance re-derives
-  the DEK from the recovery code and re-wraps it under ITS own KMS master key
-  (see ``rewrap_from_recovery``). This is what makes a backup restorable on a
-  fresh box / new SaaS tenant.
+* **The family's keys travel wrapped under the recovery phrase, and no other way.**
+  The server never holds them, so the target instance opens the wrap with the
+  phrase for the length of the restore and stores the same wrap again. This is
+  what makes a backup restorable on a fresh box / new SaaS tenant.
 * **Record ids are preserved on restore.** Field encryption binds ciphertext to
   ``record:<id>`` via GCM AAD, so the original id must survive the round trip or
   decryption would fail.
@@ -25,9 +24,7 @@ restoring a backup never holds the document corpus in RAM. A generic column dump
 covers (nearly) every family-scoped health domain;
 :data:`BACKUP_EXCLUDED_TABLES` names the deliberate exceptions, and the coverage
 test in ``tests/test_scaling_backup.py`` fails when a new family-scoped model is
-neither covered nor excluded. A zero-standing-key family writes format v3, whose
-key block differs; every other family writes v2.
-
+neither covered nor excluded.
 Without the recovery code, the archive is inert — it is encrypted at rest by
 construction.
 """
@@ -120,12 +117,9 @@ from app.models.supplement import (
     SupplementStockEvent,
 )
 from app.models.treatment import TreatmentCycle
-from app.security import recovery
 from app.security.boundary import (
     open_family_cipher,
-    recovery_preparation_engine,
     require_recovery_preparation_phase,
-    rewrap_from_recovery,
 )
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
@@ -134,7 +128,6 @@ from app.services.erasure.guard import assert_not_erased
 from app.services.measurement import listed_once, mark_rollups_stale
 from app.services.zip_build import AsyncZipWriter, ZipBuildSlot, build_entrance
 
-ARCHIVE_FORMAT_V2 = "dossiermd.backup.v2"
 ARCHIVE_FORMAT_V3 = "dossiermd.backup.v3"
 
 # In-RAM cap before the spooled zip spills to disk.
@@ -498,18 +491,12 @@ async def _family_and_key(session: AsyncSession, family_id: uuid.UUID) -> tuple[
             .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
-    from app.security.boundary import CUSTODY_TNO_V3
-
-    if key is None:
-        raise ValueError("family has no recovery-wrapped key; cannot build a portable backup")
-    if key.custody_mode == CUSTODY_TNO_V3:
-        if (
-            not key.recovery_wrapped_dek
-            or key.recovery_wrapped_dek[0] != 0x04
-            or len(key.recovery_wrapped_dek) != 173
-        ):
-            raise ValueError("family has no recovery-wrapped key; cannot build a portable backup")
-    elif not key.recovery_wrapped_dek or not key.recovery_salt:
+    if (
+        key is None
+        or not key.recovery_wrapped_dek
+        or key.recovery_wrapped_dek[0] != 0x04
+        or len(key.recovery_wrapped_dek) != 173
+    ):
         raise ValueError("family has no recovery-wrapped key; cannot build a portable backup")
     return family, key
 
@@ -598,39 +585,25 @@ async def preflight_backup(
     counts = {}
     created = datetime.datetime.now(tz=datetime.UTC).isoformat(timespec="microseconds")
     try:
-        from app.security.boundary import CUSTODY_TNO_V3
-
-        if key.custody_mode == CUSTODY_TNO_V3:
-            envelope = {
-                "format": ARCHIVE_FORMAT_V3,
-                "encrypted": True,
-                "created_at": created,
-                "family": {"id": str(family.id), "name": family.name},
-                "key": {
-                    "custody_mode": CUSTODY_TNO_V3,
-                    "key_epoch": int(key.key_epoch),
-                    "pub_vault": _b64(key.pub_vault),
-                    "pub_vault_sig": _b64(key.pub_vault_sig),
-                    "pub_vault_private": _b64(key.pub_vault_private),
-                    "pub_vault_private_sig": _b64(key.pub_vault_private_sig),
-                    "recovery_salt": _b64(key.recovery_salt),
-                    "recovery_wrapped_dek": _b64(key.recovery_wrapped_dek),
-                    "strict_tno": bool(key.strict_tno),
-                    "kc_std": _b64(key.kc_std),
-                    "kc_priv": _b64(key.kc_priv),
-                },
-            }
-        else:
-            envelope = {
-                "format": ARCHIVE_FORMAT_V2,
-                "encrypted": True,
-                "created_at": created,
-                "family": {"id": str(family.id), "name": family.name},
-                "key": {
-                    "recovery_salt": _b64(key.recovery_salt),
-                    "recovery_wrapped_dek": _b64(key.recovery_wrapped_dek),
-                },
-            }
+        envelope = {
+            "format": ARCHIVE_FORMAT_V3,
+            "encrypted": True,
+            "created_at": created,
+            "family": {"id": str(family.id), "name": family.name},
+            "key": {
+                "custody_mode": "tno_v3",  # part of the v3 file format, not a setting
+                "key_epoch": int(key.key_epoch),
+                "pub_vault": _b64(key.pub_vault),
+                "pub_vault_sig": _b64(key.pub_vault_sig),
+                "pub_vault_private": _b64(key.pub_vault_private),
+                "pub_vault_private_sig": _b64(key.pub_vault_private_sig),
+                "recovery_salt": _b64(key.recovery_salt),
+                "recovery_wrapped_dek": _b64(key.recovery_wrapped_dek),
+                "strict_tno": bool(key.strict_tno),
+                "kc_std": _b64(key.kc_std),
+                "kc_priv": _b64(key.kc_priv),
+            },
+        }
 
         def write(raw: bytes) -> None:
             budget.consume(len(raw))
@@ -816,9 +789,7 @@ async def _emit_backup(
             actor_id=principal.actor_id,
             action=AuditAction.backup_create,
             family_id=family_id,
-            reason=(
-                f"backup v2: {sum(plan.counts.values())} rows across {len(plan.counts)} tables"
-            ),
+            reason=(f"backup: {sum(plan.counts.values())} rows across {len(plan.counts)} tables"),
         )
         filename = f"dossiermd-backup-{family_id}-{plan.created_at[:10]}.zip"
     await slot.confirm()
@@ -828,7 +799,7 @@ async def _emit_backup(
 def _restored_commitments(
     family_id: uuid.UUID, key_epoch: int, meta: Mapping[str, Any]
 ) -> tuple[bytes, bytes]:
-    """The key commitments a restored ``tno_v3`` family is written with.
+    """The key commitments a restored family is written with.
 
     They are computed from the bundle the recovery phrase opened, which this restore installed.
     A backup that carries commitments must match it: one whose commitments name other keys than
@@ -859,29 +830,21 @@ async def apply_validated_backup(
     session: AsyncSession,
     backup: ValidatedBackup,
     blobs: Mapping[str, BinaryIO],
-    recovery: recovery.PreparedRecoveryUnwrap | None,
     principal: Principal,
     *,
     member_seats: int | None = None,
     storage_mb: int | None = None,
 ) -> uuid.UUID:
-    """Apply one admitted graph atomically; the caller owns the root transaction.
+    """Apply one admitted graph atomically; the caller owns the root transaction and has
+    installed the keys its recovery phrase opened (:func:`_restore_validated`).
 
     ``member_seats`` and ``storage_mb`` are the operator's limits for the restored family;
     None takes the installation's default."""
     if set(blobs) != set(backup.document_paths.values()):
         raise BackupValidationError()
-    if backup.tno_key_metadata is None and (
-        recovery is None
-        or recovery.family_id != backup.family_id
-        or recovery.salt != backup.recovery_salt
-        or recovery.wrapped != backup.recovery_wrapped_dek
-        or recovery._closed
-    ):
-        raise BackupValidationError()
     from app.services.erasure.restore import mark_restore_pending, require_recovery_lease
 
-    # Both formats land here: refuse a caller without this task's exclusive recovery
+    # Refuse a caller without this task's exclusive recovery
     # scope before any lock or write.
     await require_recovery_lease(session)
     family_id = backup.family_id
@@ -939,64 +902,49 @@ async def apply_validated_backup(
         # The fence commits WITH the restored rows: no restored byte is visible without
         # an incomplete generation keeping ordinary serving closed until replay verifies.
         await mark_restore_pending(session, family_id=family_id)
-        if backup.tno_key_metadata is not None:
-            from app.security.boundary import (
-                CURRENT_KEY_VERSION,
-                CUSTODY_TNO_V3,
-                compute_pub_vault_mac,
-            )
-            from app.security.envelope import SLOT_PRIVATE, SLOT_STANDARD
+        from app.security.boundary import (
+            CURRENT_KEY_VERSION,
+            compute_pub_vault_mac,
+        )
+        from app.security.envelope import SLOT_PRIVATE, SLOT_STANDARD
 
-            meta = backup.tno_key_metadata
-            key_epoch = int(meta["key_epoch"])
-            pv = cast(bytes | None, meta["pub_vault"])
-            pv_sig_raw = cast(bytes | None, meta["pub_vault_sig"])
-            pvp = cast(bytes | None, meta["pub_vault_private"])
-            pvp_sig_raw = cast(bytes | None, meta["pub_vault_private_sig"])
-            new_pv_sig = None
-            if pv is not None:
-                owner_sig = (
-                    pv_sig_raw[:64] if pv_sig_raw and len(pv_sig_raw) >= 64 else b"\x00" * 64
-                )
-                new_pv_sig = owner_sig + await compute_pub_vault_mac(
-                    family_id, key_epoch=key_epoch, slot=SLOT_STANDARD, pub_vault=pv
-                )
-            new_pvp_sig = None
-            if pvp is not None:
-                owner_psig = (
-                    pvp_sig_raw[:64] if pvp_sig_raw and len(pvp_sig_raw) >= 64 else b"\x00" * 64
-                )
-                new_pvp_sig = owner_psig + await compute_pub_vault_mac(
-                    family_id, key_epoch=key_epoch, slot=SLOT_PRIVATE, pub_vault=pvp
-                )
-            kc_std, kc_priv = _restored_commitments(family_id, key_epoch, meta)
-            session.add(
-                FamilyKey(
-                    family_id=family_id,
-                    wrapped_dek=b"",
-                    key_version=CURRENT_KEY_VERSION,
-                    custody_mode=CUSTODY_TNO_V3,
-                    key_epoch=key_epoch,
-                    pub_vault=pv,
-                    pub_vault_sig=new_pv_sig,
-                    pub_vault_private=pvp,
-                    pub_vault_private_sig=new_pvp_sig,
-                    recovery_salt=backup.recovery_salt or None,
-                    recovery_wrapped_dek=backup.recovery_wrapped_dek or None,
-                    strict_tno=bool(meta["strict_tno"]),
-                    kc_std=kc_std,
-                    kc_priv=kc_priv,
-                )
+        meta = backup.tno_key_metadata
+        key_epoch = int(meta["key_epoch"])
+        pv = cast(bytes | None, meta["pub_vault"])
+        pv_sig_raw = cast(bytes | None, meta["pub_vault_sig"])
+        pvp = cast(bytes | None, meta["pub_vault_private"])
+        pvp_sig_raw = cast(bytes | None, meta["pub_vault_private_sig"])
+        new_pv_sig = None
+        if pv is not None:
+            owner_sig = pv_sig_raw[:64] if pv_sig_raw and len(pv_sig_raw) >= 64 else b"\x00" * 64
+            new_pv_sig = owner_sig + await compute_pub_vault_mac(
+                family_id, key_epoch=key_epoch, slot=SLOT_STANDARD, pub_vault=pv
             )
-        else:
-            await rewrap_from_recovery(
-                session,
-                family_id,
-                "",
-                wrapped_recovery_dek=backup.recovery_wrapped_dek,
-                recovery_salt=backup.recovery_salt,
-                prepared=recovery,
+        new_pvp_sig = None
+        if pvp is not None:
+            owner_psig = (
+                pvp_sig_raw[:64] if pvp_sig_raw and len(pvp_sig_raw) >= 64 else b"\x00" * 64
             )
+            new_pvp_sig = owner_psig + await compute_pub_vault_mac(
+                family_id, key_epoch=key_epoch, slot=SLOT_PRIVATE, pub_vault=pvp
+            )
+        kc_std, kc_priv = _restored_commitments(family_id, key_epoch, meta)
+        session.add(
+            FamilyKey(
+                family_id=family_id,
+                key_version=CURRENT_KEY_VERSION,
+                key_epoch=key_epoch,
+                pub_vault=pv,
+                pub_vault_sig=new_pv_sig,
+                pub_vault_private=pvp,
+                pub_vault_private_sig=new_pvp_sig,
+                recovery_salt=backup.recovery_salt or None,
+                recovery_wrapped_dek=backup.recovery_wrapped_dek or None,
+                strict_tno=bool(meta["strict_tno"]),
+                kc_std=kc_std,
+                kc_priv=kc_priv,
+            )
+        )
         await session.flush()  # The reconstructed key must exist before the boundary.
         # ONE transaction-local cipher for the whole apply — the disconnected
         # connectors, measurement validation and private reminder titles all reuse
@@ -1056,21 +1004,20 @@ async def apply_validated_backup(
                 await session.execute(
                     model.__table__.update().where(model.id == row_id).values({field: value})
                 )
-            if backup.tno_key_metadata is not None:
-                from app.security.boundary import _preload_vault_batches
-                from app.security.grant_context import resolve_vault_bundle_for_family
+            from app.security.boundary import _preload_vault_batches
+            from app.security.grant_context import resolve_vault_bundle_for_family
 
-                v3_bundle = resolve_vault_bundle_for_family(family_id)
-                try:
-                    await _preload_vault_batches(
-                        session,
-                        family_id,
-                        restore_cipher,
-                        priv_vault_seed=v3_bundle.priv_vault_seed,
-                        priv_vault_private_seed=v3_bundle.priv_vault_private_seed,
-                    )
-                finally:
-                    v3_bundle.zeroize()
+            bundle = resolve_vault_bundle_for_family(family_id)
+            try:
+                await _preload_vault_batches(
+                    session,
+                    family_id,
+                    restore_cipher,
+                    priv_vault_seed=bundle.priv_vault_seed,
+                    priv_vault_private_seed=bundle.priv_vault_private_seed,
+                )
+            finally:
+                bundle.zeroize()
             from app.services.measurement import write_measurement_value
 
             for model in (Measurement, MeasurementChunk):
@@ -1181,48 +1128,30 @@ async def _restore_validated(
     # Erasure is checked before KDF and again under the family lock. This read
     # introduces no write transaction and preserves the existing mirror safeguard.
     await assert_not_erased(session, backup.family_id)
-    if backup.tno_key_metadata is not None:
-        import asyncio
+    import asyncio
 
-        from app.security.grant_context import with_vault_bundle
+    from app.security.grant_context import with_vault_bundle
 
-        bundle = await asyncio.to_thread(
-            _unwrap_v3_recovery_sync,
-            backup.family_id,
-            recovery_code,
-            backup.recovery_salt,
-            backup.recovery_wrapped_dek,
-            backup.tno_key_metadata,
-        )
-        try:
-            with with_vault_bundle(bundle):
-                return await apply_validated_backup(
-                    session,
-                    backup,
-                    blobs,
-                    None,
-                    principal,
-                    member_seats=member_seats,
-                    storage_mb=storage_mb,
-                )
-        finally:
-            bundle.zeroize()
-    with await recovery.prepare_recovery_unwrap(
+    bundle = await asyncio.to_thread(
+        _unwrap_v3_recovery_sync,
         backup.family_id,
         recovery_code,
         backup.recovery_salt,
         backup.recovery_wrapped_dek,
-        family_engine=recovery_preparation_engine(session),
-    ) as prepared:
-        return await apply_validated_backup(
-            session,
-            backup,
-            blobs,
-            prepared,
-            principal,
-            member_seats=member_seats,
-            storage_mb=storage_mb,
-        )
+        backup.tno_key_metadata,
+    )
+    try:
+        with with_vault_bundle(bundle):
+            return await apply_validated_backup(
+                session,
+                backup,
+                blobs,
+                principal,
+                member_seats=member_seats,
+                storage_mb=storage_mb,
+            )
+    finally:
+        bundle.zeroize()
 
 
 async def restore_backup_archive(

@@ -20,7 +20,7 @@ final class PersonErasureTests: XCTestCase {
         configuration.protocolClasses = [AuthStubURLProtocol.self]
         let api = ApiService(tokens: tokens, session: URLSession(configuration: configuration), baseURL: { URL(string: "http://localhost/")! })
         AuthStubURLProtocol.respond { _ in .init(status: 202, contentType: "application/json", body: #"{"request_id":"person-request"}"#) }
-        let result = try await api.deleteMember("family-1", "member-1", MemberDeleteRequest(password: "pw"))
+        let result = try await api.provingPasswords().deleteMember("family-1", "member-1", MemberDeleteRequest(password: "pw"))
         XCTAssertEqual(result?.request_id, "person-request")
         XCTAssertEqual(AuthStubURLProtocol.requests.last?.httpMethod, "DELETE")
         XCTAssertEqual(AuthStubURLProtocol.requests.last?.url?.path, "/families/family-1/members/member-1")
@@ -36,7 +36,7 @@ final class PersonErasureTests: XCTestCase {
         configuration.protocolClasses = [AuthStubURLProtocol.self]
         let api = ApiService(tokens: tokens, session: URLSession(configuration: configuration), baseURL: { URL(string: "http://localhost/")! })
         AuthStubURLProtocol.respond { _ in .init(status: 204, contentType: "application/json", body: "") }
-        let result = try await api.deleteMember("family-1", "member-1", MemberDeleteRequest(password: "pw"))
+        let result = try await api.provingPasswords().deleteMember("family-1", "member-1", MemberDeleteRequest(password: "pw"))
         XCTAssertNil(result)
     }
 

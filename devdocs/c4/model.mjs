@@ -296,7 +296,7 @@ export const containers = [
     shape: "key",
     tech: "Python, FastAPI",
     summary:
-      "Holds the master key away from the API. It wraps and unwraps legacy families' keys and the server's own secrets, counts those requests and raises alerts on unusual patterns. For zero-standing-key families it issues the short-lived keys that grants and job tickets are sealed to.",
+      "Holds the master key away from the API. It wraps and unwraps the server's own secrets, never a family's keys, and raises an alert when it is asked for one. It issues the short-lived keys that grants and job tickets are sealed to.",
     code: ["kms/"],
     docs: "/explanation/architecture/sidecars#kms-the-key-service",
     evidence: ["kms/main.py", "app/security/kms.py"],
@@ -611,7 +611,6 @@ export const relations = [
   { from: "clamav-update", to: "clamav", label: "fills the signature volume", via: "volume" },
   { from: "restore-job", to: "restore", label: "streams the backup to check", via: "volume" },
   { from: "restore-job", to: "db", label: "writes the restored family" },
-  { from: "restore-job", to: "kms", label: "wraps an older family's key" },
 
   // Out of the server.
   { from: "worker", to: "wearables", label: "pulls readings" },
@@ -685,6 +684,7 @@ export const unmapped = {
   dependsOn: {
     "worker>api": "start order only: the worker waits until the api has created the tables",
     "restore>api": "start order only, as the worker it extends",
+    "restore>kms": "start order only, as the worker it extends: a backup is opened with its recovery phrase",
     "restore>redis": "start order only, as the worker it extends",
   },
 };

@@ -35,7 +35,9 @@
     "RESET_HOLD_PROOF_REQUIRED": "Enter your password or use a passkey to cancel the reset.",
     "RESET_HOLD_PASSKEY_TOO_NEW": "That passkey was added after the reset was requested. Use your password or an older passkey.",
     "REAUTH_WRONG_PASSWORD": "That password didn't match.",
-    "DEVICE_CLOCK_WRONG": "Check your device's date and time, then try again. Sign-in needs them to be set correctly."
+    "DEVICE_CLOCK_WRONG": "Check your device's date and time, then try again. Sign-in needs them to be set correctly.",
+    "PASSWORD_HINT": "Use at least 12 characters. Several unrelated words work well. Avoid common passwords and personal details.",
+    "PASSWORD_LENGTH_MESSAGE": "Use 12 to 256 characters."
   },
   "cases": [
     {
