@@ -19,6 +19,7 @@ from app.db import engine
 from app.deps import get_redis
 from app.models.document import Document, ScanStatus
 from app.models.family import FamilyMember
+from app.observability.build import build_revision
 from app.security.kms import get_readiness_kms
 
 logger = logging.getLogger(__name__)
@@ -134,7 +135,10 @@ async def readyz(redis: Any = Depends(get_redis)) -> dict[str, str]:
     routing to an instance that cannot open the crypto boundary, never restart it.
 
     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
-    (no live updates, background work inline, most rate limits open), so it only shows here."""
+    (no live updates, background work inline, most rate limits open), so it only shows here.
+
+    ``build`` is the commit the image was built from, or ``unknown``: an operator compares it
+    with the code they pulled."""
     from app.security.locks import RESTORE_REPLAY_LOCK_KEY
     from app.services.erasure import restore
 
@@ -177,4 +181,4 @@ async def readyz(redis: Any = Depends(get_redis)) -> dict[str, str]:
                     )
     if not await kms_ready():
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "kms unavailable")
-    return {"status": "ready", "redis": await redis_status(redis)}
+    return {"status": "ready", "redis": await redis_status(redis), "build": build_revision()}

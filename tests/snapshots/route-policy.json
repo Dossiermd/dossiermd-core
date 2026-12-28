@@ -52,6 +52,7 @@
         "app.api.health.kms_ready",
         "app.api.health.redis_status",
         "app.config.get_settings",
+        "app.observability.build.build_revision",
         "app.services.erasure.restore.replay_incomplete_predicate"
       ],
       "endpoint": "app.api.health.readyz",
@@ -66,6 +67,7 @@
         "app.api.health.kms_ready",
         "app.api.health.redis_status",
         "app.config.get_settings",
+        "app.observability.build.build_revision",
         "app.services.erasure.restore.replay_incomplete_predicate"
       ],
       "endpoint": "app.api.health.readyz",

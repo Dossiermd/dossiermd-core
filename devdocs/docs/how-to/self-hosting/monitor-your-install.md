@@ -31,6 +31,9 @@ answer within a second. The API keeps serving without it, so the status code sta
 updates stop, background jobs wait or run inside requests, and most rate limits are not enforced.
 Alert on the word `degraded` as well if your checker can match text.
 
+It also carries `build`, the commit the API image was built from, or `unknown` when a build from
+source did not name one. Use it to [check an upgrade](upgrade.md#6-start-the-new-release).
+
 To be alerted when the installation is down, point an uptime checker that runs somewhere other than
 your server at:
 
@@ -87,10 +90,11 @@ sent, including sign-up codes and invitation links. Keep that log as private as 
 | Service | Line | Meaning |
 | --- | --- | --- |
 | `api` | `Insecure production configuration:` | The API refused to start. See [Troubleshooting](troubleshooting.md#insecure-production-configuration). |
+| `api`, `worker` | `starting process=` | The build and the newest database migration of the image that started. |
 | `api` | `ARQ unavailable (…); running background tasks inline and retrying Redis` | Redis is down. Background work runs inside requests until it is back. |
 | `api` | `readiness: KMS probe failed` | The API cannot reach the key service. |
 | `kms` | `kms.alert` | The key service saw unusual key use. [Sidecars and isolated runners](../../explanation/architecture/sidecars.md) explains the alerts. |
-| `worker` | `job skipped: family keys unavailable` | A background job found no usable ticket for a family and did nothing. This is expected while no member has been active. See [background jobs](../../explanation/architecture/background-jobs.md#jobs-and-family-keys). |
+| `worker` | `job skipped: family keys unavailable` | A background job found no usable ticket for a family and did nothing. This is expected while no member has been active. `GET /admin/observability` counts these per job kind, as `jobs.locked_by_kind`. See [background jobs](../../explanation/architecture/background-jobs.md#jobs-and-family-keys). |
 | `worker` | `scan pending too long` | With malware scanning on, files have waited hours for a scan. Check `clamav`. |
 
 ### Keep the logs from filling the disk
