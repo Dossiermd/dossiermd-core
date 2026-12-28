@@ -216,6 +216,8 @@ async def request_session() -> AsyncIterator[AsyncSession]:
     the ``idle_in_transaction_session_timeout`` GUC is the last-resort backstop.
 
     One ``key_unwrap`` entry counts the family keys the request opened, and it outlives a rollback.
+    A request cancelled while its commit is on the way may log that entry twice: nobody knows then
+    whether the commit landed, and one entry too many is better than none.
     """
     from app.audit.log import activate_key_unwrap_aggregation
 
