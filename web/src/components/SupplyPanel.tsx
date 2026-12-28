@@ -199,7 +199,9 @@ function StockDialog({
               {copy.button}
             </Button>
           </fieldset>
-          <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
+          {write.error && <div className="mt-3">
+            <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
+          </div>}
         </form>
       </DialogContent>
     </GuardedDialog>
