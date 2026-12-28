@@ -1143,6 +1143,26 @@ final class ReminderPollTests: XCTestCase {
         XCTAssertTrue(queued.isEmpty)
     }
 
+    /// These two zones never share a date, so the device's own zone can match at most one of them.
+    func testATapThatStartsTheAppUsesTheStoredAccountZone() async throws {
+        addTeardownBlock { WidgetSnapshotStore.clear() }
+        for name in ["Pacific/Kiritimati", "Pacific/Pago_Pago"] {
+            RepoStubURLProtocol.reset()
+            RepoStubURLProtocol.respond { _ in .init(status: 201, contentType: "application/json", body: Self.intakeJson) }
+            var snapshot = WidgetSnapshotStore.read()
+            snapshot.zone = name
+            WidgetSnapshotStore.write(snapshot)
+            let today = isoDate(in: try XCTUnwrap(TimeZone(identifier: name)))
+            for (day, timed) in [(minusDays(today, 1), false), (today, true)] {
+                _ = await Reminders.logTakenAction(takenRepo(withVault: false), familyId: "family-1", supplementId: "s", dueOn: day)
+                let sent = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/supplements/s/log", method: "POST").last)
+                let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: XCTUnwrap(sent.body)) as? [String: Any])
+                XCTAssertEqual(body["taken_on"] as? String, day, name)
+                XCTAssertEqual(body["taken_at"] is String, timed, name)
+            }
+        }
+    }
+
     /// A proxy's 503 mid-deploy is "could not reach DossierMD": the dose is captured under the key
     /// the attempt carried and counts as recorded. It used to be `try?`-ed away.
     func testATakenTapThatCannotReachDossierMDIsCapturedAndRecorded() async throws {

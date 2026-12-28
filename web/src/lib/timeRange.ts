@@ -4,7 +4,7 @@
  * presets (7D / 14D / 30D / 90D / 1Y / All) plus a custom date range. Mirrors the
  * presets baked into MeasurementChart. The Android twin is `ui/TimeRange.kt`.
  */
-import { addDaysIso, effectiveTimeZone, isoDateInZone, localDaysAgo, zonedIso } from "@/lib/utils";
+import { addDaysIso, effectiveTimeZone, isoDateInZone, localDaysAgo, today, zonedIso } from "@/lib/utils";
 
 export interface TimeRangeSel {
   preset: string; // "7d" | "14d" | "30d" | "90d" | "1y" | "all" | "custom"
@@ -51,9 +51,11 @@ export function inRange(ms: number, sel: TimeRangeSel, now: number = Date.now())
   return (start == null || ms >= start) && ms <= end;
 }
 
-/** Is a whole day (a night, a collection date) within the selected range? By its start: its noon may still be ahead of now. */
+/** Is a whole day (a night, a collection date) within the selected range? Twins: `inRange` in Android and iOS TimeRange. */
 export function dayInRange(day: string, sel: TimeRangeSel): boolean {
-  return inRange(dayStartMs(day), sel);
+  const days = TIME_RANGE_PRESETS.find((x) => x.key === sel.preset)?.days;
+  if (days == null) return inRange(dayStartMs(day), sel);
+  return day >= localDaysAgo(days) && day <= today();
 }
 
 /** The presets a page may auto-fit to, narrowest first. 7D is deliberately absent: auto-fit

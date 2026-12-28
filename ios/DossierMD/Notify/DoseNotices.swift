@@ -171,7 +171,7 @@ func staleDoseNotices(_ onScreen: [String], feed: [NotificationOut], recent: Set
 /// The day and time a "✓ Taken" tap records. The dose is filed on the day the notice was for, so a tap
 /// on yesterday's is not one more today; when it was taken is then not known. A notice shown ahead
 /// of its day is a dose taken now. TWIN: Android notify/SupplementActionReceiver.kt.
-func takenIntake(dueOn: String?, reminderTime: String? = nil, now: Date, zone: TimeZone = displayZone()) -> SupplementIntakeCreate {
+func takenIntake(dueOn: String?, reminderTime: String? = nil, now: Date, zone: TimeZone) -> SupplementIntakeCreate {
     let today = isoDate(now, in: zone)
     let day = dueOn.flatMap { $0 <= today ? $0 : nil }
     let past = day.map { $0 < today } ?? false

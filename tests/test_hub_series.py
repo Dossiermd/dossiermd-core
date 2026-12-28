@@ -523,8 +523,9 @@ def test_a_long_blood_pressure_series_keeps_its_diastolic_extremes():
     assert readings[1900] in kept
 
 
+@pytest.mark.parametrize("cumulative", [False, True])
 @pytest.mark.parametrize("tz", ["Pacific/Auckland", "America/Los_Angeles", "UTC"])
-def test_a_day_bucket_is_drawn_inside_its_own_account_day(tz):
+def test_a_day_bucket_is_drawn_inside_its_own_account_day(tz, cumulative):
     from app.models.measurement import MetricType
 
     zone = ZoneInfo(tz)
@@ -541,7 +542,7 @@ def test_a_day_bucket_is_drawn_inside_its_own_account_day(tz):
         metric=MetricType.heart_rate,
         custom=None,
         label="Heart rate",
-        cumulative=False,
+        cumulative=cumulative,
         unit="bpm",
         grain="day",
         window=win,
@@ -562,7 +563,10 @@ def test_a_day_bucket_is_drawn_inside_its_own_account_day(tz):
             context, ms, SeriesRef(domain="measurement", key="heart_rate")
         ).points
     ]
-    assert all(win.start <= t <= win.end for t in drawn)
     assert drawn == sorted(set(drawn))
+    if cumulative:  # the clients add up the totals of one day
+        assert [t.astimezone(zone).date() for t in drawn] == days
+    else:
+        assert all(win.start <= t <= win.end for t in drawn)
     for day, at in zip(days[1:-1], drawn[1:-1], strict=True):
         assert at.astimezone(zone) == datetime.datetime.combine(day, datetime.time(12), tzinfo=zone)

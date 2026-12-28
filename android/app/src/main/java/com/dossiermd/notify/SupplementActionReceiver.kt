@@ -41,11 +41,6 @@ class SupplementActionReceiver : BroadcastReceiver() {
         val supplementId = intent.getStringExtra(EXTRA_SUPPLEMENT_ID).orEmpty()
         if (familyId.isBlank() || supplementId.isBlank()) return
         val now = Instant.now()
-        // The dose is filed on the day the notice was for, so a tap on yesterday's is not one more today;
-        // when it was taken is then not known. A notice shown ahead of its day is a dose taken now.
-        val today = com.dossiermd.ui.accountDay(now.toEpochMilli()).toString()
-        val dueOn = intent.getStringExtra(EXTRA_DUE_ON)?.takeIf { it <= today }
-        val takenAt = if (dueOn != null && dueOn < today) null else now.toString()
         val app = context.applicationContext as? DossierMDApp ?: return
         val repo = app.repository
         // TWIN: iOS NotificationDelegate captures bound/cold-start/rejected ownership BEFORE Task
@@ -73,6 +68,12 @@ class SupplementActionReceiver : BroadcastReceiver() {
                         clock = com.dossiermd.data.lockClock(context),
                     )) return@launch
                 if (!publication.withActionOwner(owner) {}) return@launch
+                // The dose is filed on the day the notice was for, so a tap on yesterday's is not one more today;
+                // when it was taken is then not known. A notice shown ahead of its day is a dose taken now.
+                // The stored account zone: a tap can start this process, before any screen has set it.
+                val today = com.dossiermd.ui.todayAt(now.toEpochMilli(), repo.storedDisplayContext())
+                val dueOn = intent.getStringExtra(EXTRA_DUE_ON)?.takeIf { it <= today }
+                val takenAt = if (dueOn != null && dueOn < today) null else now.toString()
                 // SAVED_OFFLINE counts as recorded: the intake is durable in the encrypted queue
                 // and will replay. Only an outright failure — a 4xx because the supplement was
                 // deleted on another device, a 5xx mid-deploy — leaves the reminder unserved,

@@ -536,11 +536,14 @@ enum Reminders {
         reminderTime: String? = nil,
         idempotencyKey: String = UUID().uuidString
     ) async -> Bool {
-        guard WidgetSnapshotStore.read().appCanWrite(lockArmed: repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled(),
-                                                     hasSession: repo.hasSession()) else { return false }
+        let snapshot = WidgetSnapshotStore.read()
+        guard snapshot.appCanWrite(lockArmed: repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled(),
+                                   hasSession: repo.hasSession()) else { return false }
+        // The snapshot's account zone: a tap can start this process, before any screen has set it.
+        let zone = snapshot.zone.flatMap { TimeZone(identifier: $0) } ?? displayZone()
         do {
             _ = try await repo.logSupplementIntake(
-                familyId, supplementId, takenIntake(dueOn: dueOn, reminderTime: reminderTime, now: Date()), headless: true,
+                familyId, supplementId, takenIntake(dueOn: dueOn, reminderTime: reminderTime, now: Date(), zone: zone), headless: true,
                 idempotencyKey: idempotencyKey
             )
             return true
