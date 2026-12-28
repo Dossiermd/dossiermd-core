@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -301,12 +302,15 @@ class QuickLogWidget : GlanceAppWidget() {
     }
 }
 
-/** The privacy mode depends on the options (which screen the widget is on), and Glance only recomposes a
- *  live session when they change. So a change resolves the [Ctx] again, as [updateAllWidgets] does. */
+/** The privacy mode depends on the options (which screen the widget is on), so a change of them draws the
+ *  widget again: the revision for a live session, [onUpdate] for a widget without one. From Android 13 on
+ *  Glance itself does nothing then, because a [SizeMode.Responsive] widget already holds every size. */
 abstract class LiveWidgetReceiver : GlanceAppWidgetReceiver() {
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, newOptions: Bundle) {
         widgetRevision.update { it + 1 }
-        super.onAppWidgetOptionsChanged(context, manager, id, newOptions)
+        // Not both: each finishes the broadcast.
+        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.S) onUpdate(context, manager, intArrayOf(id))
+        else super.onAppWidgetOptionsChanged(context, manager, id, newOptions)
     }
 }
 

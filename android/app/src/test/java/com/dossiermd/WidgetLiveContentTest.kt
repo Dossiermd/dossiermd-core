@@ -173,7 +173,7 @@ class WidgetLiveContentTest {
         assertNotNull("the button must open the app", shadowOf(appContext).nextStartedActivity)
     }
 
-    /** The system stores the new options, then sends them to the receiver; Glance itself only recomposes. */
+    /** The system stores the new options, then sends them to the receiver. */
     @Test fun aLiveWidgetMovedToTheLockScreenHidesItsDetail() {
         runBlocking {
             tokens.setLockScreenDetail(false)
@@ -189,8 +189,16 @@ class WidgetLiveContentTest {
                 android.appwidget.AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD)
         }
         manager.updateAppWidgetOptions(7, options)
-        com.dossiermd.widget.CalendarWidgetReceiver().onAppWidgetOptionsChanged(context, manager, 7, options)
+        var drawnAgain = intArrayOf()
+        object : com.dossiermd.widget.LiveWidgetReceiver() {
+            override val glanceAppWidget = com.dossiermd.widget.CalendarWidget()
+            override fun onUpdate(context: Context, appWidgetManager: android.appwidget.AppWidgetManager, appWidgetIds: IntArray) {
+                drawnAgain = appWidgetIds
+            }
+        }.onAppWidgetOptionsChanged(context, manager, 7, options)
 
+        // A widget whose session has ended gets a new one.
+        org.junit.Assert.assertArrayEquals(intArrayOf(7), drawnAgain)
         awaitShown("1 appointment coming up")
         assertFalse(shown(), "Blood test" in shown())
     }

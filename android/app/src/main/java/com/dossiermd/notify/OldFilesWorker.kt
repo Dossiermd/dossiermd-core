@@ -19,9 +19,9 @@ import java.util.concurrent.TimeUnit
  */
 class OldFilesWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        // A preview open on the screen still reads its file.
+        // What the person is looking at may still offer its file.
         if (!ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            LocalPhi.clearOldFiles(applicationContext)
+            LocalPhi.clearOldFiles(applicationContext, keepOwnSince = LocalPhi.startedAt)
         }
         return Result.success()
     }
