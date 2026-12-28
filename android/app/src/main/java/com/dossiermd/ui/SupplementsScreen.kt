@@ -2876,7 +2876,7 @@ internal fun AddSupplementDialog(
             schedule = toSave,
             supply = if (draftMode) null else (supplyBody(supply, supplyForm, asNeeded) as? SupplyBody.Track)?.supply,
             // Stored with the entry, by the same request: a corrected entry corrects it too.
-            save_to_catalog = (saveToCatalog && mode == "custom" && !draftMode).takeIf { it },
+            save_to_catalog = (saveToCatalog && mode == "custom" && !draftMode && !keepPrivate).takeIf { it },
         )
     }
 
@@ -3210,7 +3210,8 @@ internal fun AddSupplementDialog(
 
                     // Custom tab only — mirror the web "Save to my supplements/medications for
                     // next time". Not on a draft: saving to the catalogue is a write of its own.
-                    if (mode == "custom" && !draftMode) {
+                    // Nor on a private item: the catalogue is the whole family's.
+                    if (mode == "custom" && !draftMode && !keepPrivate) {
                         ToggleRow(
                             "Save to my ${noun}s for next time",
                             saveToCatalog,

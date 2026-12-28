@@ -707,7 +707,8 @@ struct AddSupplementDialog: View {
 
         // Custom tab only — mirror the web "Save to my supplements/medications for next time".
         // Hidden in draft mode, which writes nothing before File.
-        if mode == "custom" && !draftMode {
+        // Nor on a private item: the catalogue is the whole family's.
+        if mode == "custom" && !draftMode && !keepPrivate {
             ToggleRow(
                 label: "Save to my \(noun)s for next time",
                 checked: saveToCatalog,
@@ -754,7 +755,7 @@ struct AddSupplementDialog: View {
             // Present only while Track supply is on, with the count; never in a draft.
             supply: draftMode ? nil : supplyBody(supply, form: supplyForm, asNeeded: asNeeded).tracked,
             // Stored with the entry, by the same request: a corrected entry corrects it too.
-            save_to_catalog: saveToCatalog && mode == "custom" && !draftMode ? true : nil
+            save_to_catalog: saveToCatalog && mode == "custom" && !draftMode && !keepPrivate ? true : nil
         )
         // A draft is the Inbox's to file: nothing is written here.
         if let onDraft {

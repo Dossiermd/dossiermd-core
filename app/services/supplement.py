@@ -539,11 +539,10 @@ def _canonical_intent(value: dict[str, Any]) -> dict[str, Any]:
 
 
 def _create_intent(req: SupplementCreate) -> dict[str, Any]:
-    """The creation-intent snapshot a create stores and its replay compares. A create without
-    supply has no ``supply`` key, so it stores exactly what it did before supply tracking."""
-    return _canonical_intent(
-        req.model_dump(mode="json", exclude={"supply"} if req.supply is None else None)
-    )
+    """The creation-intent snapshot a create stores and its replay compares. A field added later
+    is left out while it is unused, so a create stores exactly what it did before."""
+    unused = {name for name in ("supply", "save_to_catalog") if not getattr(req, name)}
+    return _canonical_intent(req.model_dump(mode="json", exclude=unused))
 
 
 def _intent_digest(value: Any) -> str:
@@ -964,8 +963,9 @@ async def create_supplement(
     # Record the first period. A course carries its planned end from the start.
     if supp.started_on is not None:
         await open_span(session, supp, supp.started_on, supp.ended_on)
-    if req.save_to_catalog:
-        # In the item's own transaction: neither is stored without the other.
+    if req.save_to_catalog and not private:
+        # In the item's own transaction: neither is stored without the other. The catalogue is the
+        # whole family's and not encrypted, so a private item never leaves a copy there.
         session.add(
             SupplementCatalogItem(
                 family_id=family_id,

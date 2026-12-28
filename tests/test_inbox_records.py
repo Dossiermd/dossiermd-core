@@ -1550,6 +1550,12 @@ async def test_a_possible_duplicate_is_reviewed_and_then_filed(client, monkeypat
         assert [(c["id"], c["dose"]) for c in detail["candidates"]] == [(existing, 250)]
         return {"confirm_duplicate": True, "review_version": detail["review_version"]}
 
+    # A change to the entry they have, in the same email, does not hide it from the review.
+    both = [{"supplement_id": existing, "update": {"notes": "With food"}}, {"create": stronger}]
+    asked = review(await _file(client, ctx, msg, medications=both), 1)
+    both[1] = {"create": {**stronger, **asked}}
+    review(await _file(client, ctx, msg, medications=[both[0], {"create": stronger}]), 1)
+
     first = review(await file({}, {}, {}), 1)
     second = review(await file({}, first, {}), 2)
     await _still_ready(ctx)

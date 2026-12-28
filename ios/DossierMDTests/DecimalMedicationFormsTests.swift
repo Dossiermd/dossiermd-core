@@ -345,9 +345,10 @@ import UIKit
             // Exercise the same editing lock for both the amount and custom-unit fields.
             try await host.activate("Other…")
             try await host.paste("mg", into: host.field("Custom unit"))
-            let toggle = try XCTUnwrap(host.accessibleObjects.first {
-                $0.accessibilityLabel == "Save to my \(kind)s for next time"
-            })
+            let toggleLabel = "Save to my \(kind)s for next time"
+            // Shown once the family's default is known not to be private.
+            try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel == toggleLabel } }
+            let toggle = try XCTUnwrap(host.accessibleObjects.first { $0.accessibilityLabel == toggleLabel })
             XCTAssertTrue(toggle.accessibilityActivate())
             try await host.activate("Add \(kind)")
             try await host.waitFor { gate.isPending }

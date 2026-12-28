@@ -183,6 +183,18 @@ describe("saving a custom regimen for next time", () => {
     await waitFor(() => expect(state.addSupplement).toHaveBeenCalledTimes(1));
     expect(createBody()).not.toHaveProperty("save_to_catalog");
   });
+
+  it("offers no copy of a private item, and sends none ticked before", async () => {
+    await open("medication");
+    const box = { name: "Save to my medications for next time" };
+    fireEvent.click(await screen.findByRole("checkbox", box));
+    fireEvent.click(screen.getByRole("switch", { name: /Keep private/ }));
+    expect(screen.queryByRole("checkbox", box)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add medication" }));
+    await waitFor(() => expect(state.addSupplement).toHaveBeenCalledTimes(1));
+    expect(createBody()).toMatchObject({ exclude_from_processing: true });
+    expect(createBody()).not.toHaveProperty("save_to_catalog");
+  });
 });
 
 // DECIMAL_FORM_CASE D07.dose

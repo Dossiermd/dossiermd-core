@@ -6272,6 +6272,7 @@ class SupplementCreate(BaseModel):
     # Supply tracking (Tier-1 settings plus a first count); omitted = not tracked.
     supply: SupplyIn | None = None
     # Also keep the name, dose, form and class in the family's own catalogue, for next time.
+    # Ignored for a private item: the catalogue is the whole family's.
     save_to_catalog: bool = False
 
     @model_validator(mode="after")

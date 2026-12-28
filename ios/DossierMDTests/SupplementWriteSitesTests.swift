@@ -44,6 +44,14 @@ final class SupplementWriteSitesTests: XCTestCase {
         )
     }
 
+    /// The family's catalogue is readable by every member, so a private item offers and sends no copy.
+    /// The server ignores one too. Twin: web AddSupplementDialog.test.tsx, Android DecimalMedicationFormsTest.
+    func testAPrivateItemLeavesNoCatalogueCopy() throws {
+        let source = try screen("SupplementDialogs.swift")
+        XCTAssertTrue(source.contains("if mode == \"custom\" && !draftMode && !keepPrivate {"))
+        XCTAssertTrue(source.contains("save_to_catalog: saveToCatalog && mode == \"custom\" && !draftMode && !keepPrivate ? true : nil"))
+    }
+
     /// The edit parent awaits the real PATCH and lets the form keep itself open on a
     /// failure; it used to `try?` the write and then close and refresh regardless, so a typed timing
     /// refusal (or any failure) vanished with the user's edits. A tripwire only — the runtime proof is

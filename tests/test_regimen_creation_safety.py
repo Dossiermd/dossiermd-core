@@ -331,6 +331,27 @@ async def test_the_catalogue_item_is_stored_with_the_entry_it_came_from(creation
     ]
 
 
+async def test_a_private_item_leaves_no_copy_in_the_familys_catalogue(creation_case):
+    case = creation_case
+    added = await case.client.post(
+        case.url,
+        json=case.body(name="Lisinopril", exclude_from_processing=True, save_to_catalog=True),
+        headers=case.auth("private-catalogue-key"),
+    )
+    assert added.status_code == 201, added.text
+    assert await _own_catalogue(case) == []
+
+
+def test_an_unticked_catalogue_box_leaves_the_stored_intent_as_it_was():
+    from app.schemas import SupplementCreate
+    from app.services.supplement import _create_intent
+
+    req = SupplementCreate(member_id=uuid.uuid4(), name="Lisinopril")
+    assert not {"save_to_catalog", "supply"} & _create_intent(req).keys()
+    ticked = req.model_copy(update={"save_to_catalog": True})
+    assert _create_intent(ticked)["save_to_catalog"] is True
+
+
 @pytest.mark.parametrize("restart", [False, True])
 @pytest.mark.parametrize(("zone", "instant", "end", "included"), ZONE_CASES)
 async def test_candidate_course_expiry_uses_each_schedule_day(

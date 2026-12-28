@@ -668,7 +668,9 @@ async def file_item(
         supplement_ids: list[uuid.UUID] = []
         med_now = datetime.datetime.now(datetime.UTC)
         today = account_day(current.user.timezone, med_now)
-        for position, med in enumerate(req.medications):
+        # New ones first, so a review names the entries as the person has them, not as this filing
+        # changes them: a refusal rolls that change back, and the review could never be confirmed.
+        for position, med in sorted(enumerate(req.medications), key=lambda m: m[1].create is None):
             try:
                 if med.create is not None:
                     supp = await create_supplement(

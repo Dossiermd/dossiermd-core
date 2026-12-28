@@ -1143,7 +1143,7 @@ function CustomTab({
       onSubmitDraft(body);
       return;
     }
-    const captured: { payload: SupplementWriteBody } = { payload: { ...body, ...(saveToCatalog ? { save_to_catalog: true } : {}) } };
+    const captured: { payload: SupplementWriteBody } = { payload: { ...body, ...(saveToCatalog && !keepPrivate ? { save_to_catalog: true } : {}) } };
     // A sent value stays on the toggle, whatever the default does meanwhile.
     setRegimen((r) => ({ ...r, keepPrivate }));
     add.correct(captured); void add.submit(captured);
@@ -1228,8 +1228,9 @@ function CustomTab({
           </Field>
         </div>
       </Disclosure>
-      {/* The server keeps the catalogue copy with the entry, in one write. A draft is never kept there. */}
-      {!onSubmitDraft && (
+      {/* The server keeps the catalogue copy with the entry, in one write. A draft is never kept there,
+          nor is a private item: the catalogue is the whole family's. */}
+      {!onSubmitDraft && !keepPrivate && (
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"

@@ -396,6 +396,29 @@ class DecimalMedicationFormsTest {
         } finally { gate.complete(Unit) }
     }
 
+    /** The catalogue is the whole family's. Twin: web AddSupplementDialog.test.tsx. */
+    @Test fun aPrivateItemOffersAndSendsNoCatalogueCopy() {
+        api.onMethod("$base/supplements", "POST", Gson().toJson(supplement("medication", 500.0)))
+        var completed = false
+        compose.renderScreen {
+            AddSupplementDialog(api.repository(), FAMILY_ID, "mem-1", listOf(MemberDto("mem-1", "Robin")),
+                {}, "medication", false, { false }, {}, { completed = true })
+        }
+        compose.onNodeWithText("Custom").performClick()
+        replace("Name", "Synthetic medicine")
+        replace("Dose", "500")
+        compose.onNode(hasText("mg", substring = false) and isSelectable()).performScrollTo().performClick()
+        val box = "Save to my medications for next time"
+        compose.onNodeWithContentDescription(box).performScrollTo().performClick().assertIsOn()
+        compose.onNodeWithContentDescription("Keep private").performScrollTo().performClick().assertIsOn()
+        compose.onNodeWithContentDescription(box).assertDoesNotExist()
+        compose.onNode(hasText("Add medication", substring = false) and hasClickAction()).performClick()
+        compose.waitUntil(10_000) { completed }
+        val saved = body("POST", "/supplements")
+        assertTrue(saved["exclude_from_processing"].asBoolean)
+        assertFalse(saved.has("save_to_catalog"))
+    }
+
     @Test fun catalogDosePrefillAndCorrectionReachTheRealSave() {
         val values = listOf(0.0001, 1e-7, 6.2, 1e18, 1e20)
         val cases = listOf("medication", "supplement").flatMap { kind -> values.map { kind to it } }
