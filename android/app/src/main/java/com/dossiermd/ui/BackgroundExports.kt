@@ -39,6 +39,7 @@ import com.dossiermd.data.isMetered
 import com.dossiermd.data.journalWordsNote
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.shouldConfirmLargeTransfer
+import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.TextButton
@@ -144,6 +145,8 @@ fun BackgroundExports(
     val inFlight = jobs.any { it.status == "pending" || it.status == "running" }
     // An import job's suggested "is this you?" person, once one is picked — opens ClaimSelfDialog.
     var claimMemberId by remember { mutableStateOf<String?>(null) }
+    var confirmDeleteJob by remember { mutableStateOf<ExportJobOut?>(null) }
+    var deletingJobId by remember { mutableStateOf<String?>(null) }
     // "Sync only on Wi-Fi" (Data & background settings) — a finished job knows its real size,
     // so the prompt can quote it.
     var wifiOnly by remember { mutableStateOf(false) }
@@ -184,6 +187,7 @@ fun BackgroundExports(
     }
 
     fun deleteJob(job: ExportJobOut) {
+        deletingJobId = job.id
         scope.launch {
             try {
                 withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) {
@@ -195,6 +199,8 @@ fun BackgroundExports(
             } catch (e: Exception) {
                 writeError = friendlyWriteError(e, "Could not delete the export.")
             } finally {
+                deletingJobId = null
+                confirmDeleteJob = null
                 refresh++
             }
         }
@@ -260,7 +266,7 @@ fun BackgroundExports(
                 }
                 ExportJobRow(
                     job,
-                    saving = ready?.saving == true,
+                    saving = ready?.saving == true || deletingJobId == job.id,
                     editable,
                     auth,
                     onDownload = { trigger ->
@@ -270,7 +276,7 @@ fun BackgroundExports(
                             download(trigger)
                         }
                     },
-                    onDelete = { deleteJob(job) },
+                    onDelete = { confirmDeleteJob = job },
                     onClaim = { claimMemberId = job.suggested_self_member_id },
                 )
                 ready?.let { ReadyExportActions(it, "Export") }
@@ -295,6 +301,19 @@ fun BackgroundExports(
             memberId = id,
             onDismiss = { claimMemberId = null },
             onClaimed = onClaimed,
+        )
+    }
+    confirmDeleteJob?.let { job ->
+        ConfirmDialog(
+            title = "Delete this ${job.kind}?",
+            // Copy TWIN: web BackgroundExports.tsx ↔ iOS Screens/BackgroundExports.swift.
+            body = if (job.kind == "import") "This removes the import from the list and deletes its uploaded file. Anything already imported stays in your records."
+                else "This deletes the prepared file. Your records in DossierMD aren't affected.",
+            confirmLabel = "Delete",
+            destructive = true,
+            busy = deletingJobId == job.id,
+            onDismiss = { if (deletingJobId == null) confirmDeleteJob = null },
+            onConfirm = { deleteJob(job) },
         )
     }
 }

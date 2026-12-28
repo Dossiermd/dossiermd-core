@@ -693,7 +693,7 @@ private fun GrantDialog(
                 if (subjectOnly != null) MutedText(includePrivateSubjectOnly(subjectOnly.display_name))
                 else ToggleRow("Include private items", includePrivate) { includePrivate = it }
                 if (subjectOnly == null) MutedText(
-                    "Off by default. When on, records and documents you marked private (Tier-2) " +
+                    "Off by default. When on, records and documents you marked private " +
                         "are included in the emergency report. Genetic data is never included.",
                 )
             }

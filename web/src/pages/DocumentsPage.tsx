@@ -20,7 +20,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Disclosure } from "@/components/ui/disclosure";
-import { BlurredPreview, LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
+import { BlurredPreview, EmptyState, LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/input";
 import { api, ApiError } from "@/lib/api";
 import { scanRefetchInterval } from "@/lib/fileScan";
@@ -312,12 +312,14 @@ export function DocumentsPage() {
           <UploadDocumentDialog
             familyId={activeUnit.id}
             members={members.data}
+            defaultMemberId={memberId || undefined}
             open={uploadDocOpen}
             onOpenChange={setUploadDocOpen}
           />
           <UploadCollectionDialog
             familyId={activeUnit.id}
             members={members.data}
+            defaultMemberId={memberId || undefined}
             open={uploadCollectionOpen}
             onOpenChange={setUploadCollectionOpen}
           />
@@ -459,6 +461,25 @@ export function DocumentsPage() {
         ) : (
           <div className="grid gap-3">{feed.map(renderItem)}</div>
         )
+      ) : (docYears.data?.length || collections.data?.length) && (type || year || conditionIds.size > 0) ? (
+        <EmptyState
+          icon={<FileText />}
+          title="No documents match these filters"
+          description="Try a different type, year or condition."
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setType("");
+                setYear("");
+                setSelection({ familyId, ids: new Set() });
+              }}
+            >
+              Clear filters
+            </Button>
+          }
+        />
       ) : (
         <BlurredPreview
           icon={<FileText />}
@@ -468,7 +489,11 @@ export function DocumentsPage() {
           action={
             members.data ? (
               <WriteGate>
-                <UploadDocumentDialog familyId={activeUnit.id} members={members.data} />
+                <UploadDocumentDialog
+                  familyId={activeUnit.id}
+                  members={members.data}
+                  defaultMemberId={memberId || undefined}
+                />
               </WriteGate>
             ) : undefined
           }

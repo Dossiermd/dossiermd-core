@@ -377,7 +377,7 @@ private struct GrantDialog: View {
                 } else {
                     ToggleRow(label: "Include private items", checked: includePrivate) { includePrivate = $0 }
                     MutedText(
-                        "Off by default. When on, records and documents you marked private (Tier-2) " +
+                        "Off by default. When on, records and documents you marked private " +
                         "are included in the emergency report. Genetic data is never included."
                     )
                 }

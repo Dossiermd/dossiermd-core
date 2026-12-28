@@ -25,6 +25,8 @@ import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material3.Icon
 import com.dossiermd.data.AppGson
 import com.dossiermd.ui.design.ModalBottomSheet
+import com.dossiermd.ui.design.WriteError
+import com.dossiermd.ui.design.plural
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
 import androidx.compose.foundation.layout.Box
@@ -344,7 +346,7 @@ internal fun UploadDocumentDialog(
                     }
                     Box(Modifier.weight(1f)) { SearchablePickerField("Type", type, DOC_TYPES, { if (!locked) type = it }, enabled = !locked) }
                 }
-                transferError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                WriteError(transferError)
                 FormActionMessage(write.error, onRetry = write.retryAction, failureRevision = write.failureRevision,
                     onStartNewAfterReview = write.startNewAction)
                 pickedLabel?.let { MutedText("Ready to upload: $it") }
@@ -470,7 +472,7 @@ internal fun UploadCollectionDialog(
             ) {
                 Text(
                     if (busy) "Uploading…"
-                    else "Upload ${uris.size.takeIf { it > 0 }?.let { "$it file(s)" } ?: "study"}",
+                    else "Upload ${uris.size.takeIf { it > 0 }?.let { plural(it, "file") } ?: "study"}",
                 )
             }
         },
@@ -482,15 +484,15 @@ internal fun UploadCollectionDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 MutedText(
-                    "Pick the files of a scan (e.g. DICOM slices) or a .zip — they're stored " +
-                        "together as one study and encrypted before upload.",
+                    "Pick the files of a scan (e.g. DICOM slices) or a .zip — they're kept " +
+                        "together as one study and encrypted before they're stored.",
                 )
                 OutlinedButton(
                     onClick = { pick.launch("*/*") },
                     enabled = !locked,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Choose files or a .zip") }
-                if (uris.isNotEmpty()) MutedText("${uris.size} file(s) selected")
+                if (uris.isNotEmpty()) MutedText("${plural(uris.size, "file")} selected")
                 field(name, "Study name (e.g. Brain MRI 2024)", enabled = !locked) { name = it }
                 if (members.isNotEmpty()) {
                     MutedText("For")
