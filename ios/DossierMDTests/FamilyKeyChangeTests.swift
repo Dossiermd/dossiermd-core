@@ -653,7 +653,7 @@ final class FamilyKeyChangeTests: XCTestCase {
         XCTAssertEqual(live()?.selfLocked, true)
         XCTAssertEqual(live()?.selfUnknown, true)
 
-        RecoveryURLProtocol.route("/families/\(family)/members", .init(body: #"[{"id":"mem-1","display_name":"Robert","is_self":true}]"#))
+        RecoveryURLProtocol.route("/families/\(family)/members", .init(body: #"[{"id":"mem-1","display_name":"Robert","is_self":true,"journal_visibility":"private"}]"#))
         XCTAssertEqual(try VaultCustody.unlockFromVaultKeys(try vaultKeys(2), muk: try unlockKey(), baseURL: Network.baseURL), 1)
         vm.onAppForegrounded(); vm.reloadSession()
         try await wait("the person") { live()?.selfLocked == false }
