@@ -16,7 +16,7 @@ import {
   isAllergyEmergency,
   isAllergyRecord,
 } from "@/lib/allergies";
-import { api } from "@/lib/api";
+import { personRecordsQuery, recordRows } from "@/lib/allRecords";
 import { PRIVATE_NONE_SHOWN, usePrivateOmitted } from "@/lib/privateOmitted";
 import { readState, sectionReadError } from "@/lib/readState";
 import type { Member, MedicalRecord } from "@/lib/types";
@@ -29,8 +29,7 @@ export function AllergiesCard({ familyId, member }: { familyId: string; member: 
   // Scope to this person's records (not the whole family's) — allergies/intolerances are two
   // record types, so we can't push a single record_type filter, but member_id already bounds it.
   const records = useFeatureQuery([], {
-    queryKey: ["records", familyId, member.id],
-    queryFn: ({ signal }) => api.listRecords(familyId, { member_id: member.id }, signal),
+    ...personRecordsQuery(familyId, member.id), select: recordRows,
     enabled: !!familyId,
   });
 

@@ -64,6 +64,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState, LoadingScreen } from "@/components/ui/feedback";
 import { DividedList, Dot, SectionCard, type Tone } from "@/components/ui/section";
 import { ageInYears, formatAge, lifespan } from "@/lib/age";
+import { personRecordsQuery, recordRows } from "@/lib/allRecords";
 import { api, ApiError } from "@/lib/api";
 import { scanRefetchInterval } from "@/lib/fileScan";
 import { useUnitCapabilities } from "@/lib/capabilities";
@@ -524,8 +525,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
     enabled: !!familyId && !!memberId && !leaveOpen,
   });
   const records = useFeatureQuery([], {
-    queryKey: ["records", familyId, memberId],
-    queryFn: ({ signal }) => api.listRecords(familyId!, { member_id: memberId! }, signal),
+    ...personRecordsQuery(familyId!, memberId!), select: recordRows,
     enabled: !!familyId && !!memberId,
   });
   // Allergy/intolerance records have a canonical card on this page. Legacy MedicalRecord

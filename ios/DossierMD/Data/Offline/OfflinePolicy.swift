@@ -135,6 +135,12 @@ enum OfflinePolicy {
         return api.structuredDetail?["code"] as? String == "security_hold"
     }
 
+    /// DossierMD itself said the person asked for is gone (404) or not this login's to see (403).
+    /// Android twin: same name.
+    static func isPersonRefusal(_ error: Error?) -> Bool {
+        isApiRejection(error, statusCodes: [403, 404]) && !isSecurityHold(error)
+    }
+
     /// True when a 401/403 came from DossierMD ITSELF rather than from a network appliance in
     /// front of it.
     ///

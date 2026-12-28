@@ -119,6 +119,21 @@ describe("AllergiesPage over failed reads", () => {
     expect(screen.queryByText(NO_ALLERGIES)).toBeNull();
   });
 
+  it("shows an allergy older than the newest 2,000 records", async () => {
+    globalMember = "m1";
+    vi.mocked(api.listMembers).mockResolvedValue([jane, john] as never);
+    const rows = [
+      ...Array.from({ length: 2_100 }, (_, i) => ({ ...allergy(`v${i}`, "m1", `Visit ${i}`), record_type: "visit" })),
+      allergy("old", "m1", "Penicillin"),
+    ];
+    // The server's cap: 2,000 rows unless the caller asks for a later page.
+    vi.mocked(api.listRecords).mockImplementation(async (_family, page) =>
+      rows.slice(page?.offset ?? 0, (page?.offset ?? 0) + (page?.limit ?? 2_000)) as never);
+    page();
+    expect(await screen.findByText("Penicillin")).toBeTruthy();
+    expect(screen.queryByText(NO_ALLERGIES)).toBeNull();
+  });
+
   it("shows only the person's own allergies once both reads land", async () => {
     globalMember = "m2";
     vi.mocked(api.listMembers).mockResolvedValue([jane, john] as never);

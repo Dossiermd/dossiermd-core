@@ -86,7 +86,7 @@ struct DocumentsScreen: View {
     @State private var tagFilter = "" // "" = all folders/tags
 
     @State private var members: LoadState<[MemberDto]> = .loading
-    @State private var records: LoadState<[RecordOut]> = .loading
+    @State private var records: LoadState<RecordsRead> = .loading
     @State private var collections: LoadState<[CollectionOut]> = .loading
     @State private var docs: LoadState<[DocumentOut]> = .loading
     @State private var inboxCounts: LoadState<InboxCountsOut> = .loading
@@ -123,7 +123,7 @@ struct DocumentsScreen: View {
         let names = Dictionary(
             uniqueKeysWithValues: (members.value ?? []).map { ($0.id, $0.display_name) }
         )
-        let recordList = records.value ?? []
+        let recordList = records.value?.rows ?? []
 
         // Years available across loaded docs (for the year filter), newest first.
         let years = Array(
@@ -224,12 +224,12 @@ struct DocumentsScreen: View {
                 // paperwork before sharing). Mirrors the web Documents condition chips.
                 // Twin: web DocumentsPage — person-scoped options, ID identity, intersected selection.
                 let conditions = conditionOptions(recordList, names: names)
-                let effective = validConditionSelection(conditionIds, conditions)
+                let effective = keptConditionSelection(conditionIds, records: records, conditions)
                 if records.error != nil {
                     MutedText("Could not load condition filters. Try again.")
                     Button("Try again") { OfflineState.shared.retry(); recordsRetry += 1 }
                 }
-                if !conditions.isEmpty {
+                if !conditions.isEmpty || !effective.isEmpty {
                     MutedText("Conditions")
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -327,6 +327,8 @@ struct DocumentsScreen: View {
         .onChange(of: preselectMemberId) { _, memberId in
             self.memberId = memberId ?? ""
         }
+        // One person's picked conditions never filter another's documents.
+        .onChange(of: "\(fid)|\(memberId)") { _, _ in conditionIds = [] }
         .loadTask(id: fid, into: $members) { try await vm.repo.api.members(fid) }
         .loadTask(id: inboxKey, session: session, flags: ["email_in"], into: $inboxCounts) {
             if editable && session.flag("email_in") { return try await vm.repo.api.inboxCounts(fid) }
@@ -334,7 +336,7 @@ struct DocumentsScreen: View {
         }
         // Scoped to the addressed person, so chips never offer another person's conditions.
         .loadTask(id: "\(fid)|\(memberId)|\(upload.message ?? "")|\(recordsRetry)", session: session, flags: [], into: $records) {
-            try await vm.repo.api.records(fid, memberId: memberId.isEmpty ? nil : memberId)
+            try await readRecordsOrSaved(vm.repo.api, fid, memberId: memberId.isEmpty ? nil : memberId)
         }
         // Re-load after an upload finishes (its message changes) or a filter changes.
         .loadTask(id: "\(documentsKey)|\(upload.message ?? "")|\(memberId)", session: session, flags: ["documents"], into: $collections) {
@@ -380,7 +382,7 @@ struct DocumentsScreen: View {
     /// The stored selection only filters while the current person's options still offer it.
     private func matchesCondition(_ linked: [String]) -> Bool {
         let names = Dictionary((members.value ?? []).map { ($0.id, $0.display_name) }, uniquingKeysWith: { first, _ in first })
-        let effective = validConditionSelection(conditionIds, conditionOptions(records.value ?? [], names: names))
+        let effective = keptConditionSelection(conditionIds, records: records, conditionOptions(records.value?.rows ?? [], names: names))
         return effective.isEmpty || linked.contains { effective.contains($0) }
     }
 
@@ -422,7 +424,7 @@ struct CollectionDetailScreen: View {
 
     @State private var detail: LoadState<CollectionDetailOut> = .loading
     @State private var detailRetry = 0
-    @State private var ownerRecords: LoadState<[RecordOut]> = .loading
+    @State private var ownerRecords: LoadState<RecordsRead> = .loading
     @State private var linkOpen = false
     @State private var ownerRetry = 0
     @State private var collectionMembers: LoadState<[MemberDto]> = .loading
@@ -469,7 +471,7 @@ struct CollectionDetailScreen: View {
                     linkedIds: c.linked_record_ids,
                     memberId: c.member_id,
                     memberName: (collectionMembers.value ?? []).first { $0.id == c.member_id }?.display_name,
-                    records: ownerRecords,
+                    records: ownerRecords.map(\.rows),
                     onRetry: { ownerRetry += 1 },
                     onOpen: onOpenLinkedRecord,
                     hasAction: canEdit(session) && ownerRecords.value != nil
@@ -503,8 +505,8 @@ struct CollectionDetailScreen: View {
         // The owner's records: read once per person (and on Try again) — a link change only
         // re-reads the collection, in place, so the rows and an open dialog keep their list.
         .loadTask(id: "\(fid)|\(c?.member_id ?? "")|\(ownerRetry)", session: session, flags: [], into: $ownerRecords) {
-            guard let owner = c?.member_id else { return [] }
-            return try await repo.api.records(fid, memberId: owner)
+            guard let owner = c?.member_id else { return RecordsRead(rows: [], complete: true, observation: ReadObservation()) }
+            return try await readRecordsOrSaved(repo.api, fid, memberId: owner)
         }
         .loadTask(id: fid, into: $collectionMembers) { try await repo.api.members(fid) }
         .sheet(isPresented: $linkOpen) {
@@ -513,7 +515,8 @@ struct CollectionDetailScreen: View {
                     repo: repo,
                     familyId: fid,
                     collection: c,
-                    records: ownerRecords.value ?? [],
+                    records: ownerRecords.value?.rows ?? [],
+                    recordsComplete: ownerRecords.value?.complete != false,
                     onDismiss: { linkOpen = false },
                     onChanged: {
                         // Re-read in place (scanRefresh keeps the loaded value until the answer lands).
@@ -579,7 +582,7 @@ struct DocumentDetailScreen: View {
     @State private var refresh = 0
     @State private var renameOpen = false
     @State private var doc: LoadState<DocumentOut> = .loading
-    @State private var records: LoadState<[RecordOut]> = .loading
+    @State private var records: LoadState<RecordsRead> = .loading
     @State private var recordsRetry = 0
     @State private var members: LoadState<[MemberDto]> = .loading
 
@@ -613,7 +616,7 @@ struct DocumentDetailScreen: View {
                     linkedIds: d.linked_record_ids,
                     memberId: d.member_id,
                     memberName: names[d.member_id],
-                    records: records,
+                    records: records.map(\.rows),
                     onRetry: { recordsRetry += 1 },
                     onOpen: onOpenLinkedRecord
                 )
@@ -678,7 +681,8 @@ struct DocumentDetailScreen: View {
                             doc: d,
                             explanationSession: session,
                             who: names[d.member_id],
-                            records: records.value ?? [],
+                            records: records.value?.rows ?? [],
+                            recordsComplete: records.value?.complete != false,
                             editable: editable,
                             labExtractionEnabled: session.flag("lab_extraction"),
                             imagingViewerEnabled: session.flag("imaging_viewer"),
@@ -701,7 +705,7 @@ struct DocumentDetailScreen: View {
         .scanPolling(session.flag("documents") && d?.scan_status == "pending" && d?.file_available != false, scope: "\(session.featureReadKey)|\(documentId)") {
             await scanRefresh($doc, session: session, flags: ["documents"], currentSession: currentSession) { try await repo.api.document(fid, documentId) }
         }
-        .loadTask(id: "\(fid)|\(recordsRetry)", session: session, flags: [], into: $records) { try await repo.api.records(fid) }
+        .loadTask(id: "\(fid)|\(recordsRetry)", session: session, flags: [], into: $records) { try await readRecordsOrSaved(repo.api, fid) }
         .loadTask(id: fid, into: $members) { try await repo.api.members(fid) }
     }
 }

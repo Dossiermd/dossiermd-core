@@ -32,7 +32,7 @@ const meta = {
     withActiveMember,
     withApp((qc) => {
       qc.setQueryData(["members", "fam_demo"], demoMembers);
-      qc.setQueryData(["records", "fam_demo", { memberId: "mem_self" }], demoRecords);
+      qc.setQueryData(["records", "fam_demo", "complete", "mem_self"], { rows: demoRecords, privateLeftOut: false });
       qc.setQueryData(
         ["documents", "fam_demo", { memberId: "mem_self", type: "", year: "", sortKey: "document_date:newest", ungrouped: true }],
         demoDocuments,

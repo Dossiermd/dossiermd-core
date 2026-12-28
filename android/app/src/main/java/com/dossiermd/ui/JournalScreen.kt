@@ -400,10 +400,10 @@ fun JournalScreen(
     // The person's records — linkable conditions + name resolution for linked ids.
     var recordsRetry by remember { mutableStateOf(0) }
     val recordsState by androidx.compose.runtime.key(fid, memberId, mayRead) { featureLoad(session, emptyList(), listOf(fid, memberId, refresh, recordsRetry, mayRead)) {
-        if (memberId == null || !mayRead) emptyList<RecordOut>() else repo.api.records(fid, memberId)
+        if (memberId == null || !mayRead) RecordsRead(emptyList(), complete = true) else readRecordsOrSaved(repo.api, fid, memberId)
     } }
     // Read-safe: the picker shows its own failure; saved links stay.
-    val records = (recordsState?.getOrNull()) ?: emptyList()
+    val records = recordsState?.getOrNull()?.rows ?: emptyList()
     fun recordName(id: String): String = records.firstOrNull { it.id == id }?.title ?: "Linked condition"
 
     val logged = entries.map { it.entry_date }.toSet()
@@ -732,7 +732,7 @@ fun JournalScreen(
                     ReadFactSection(recordsState.readFact(), "this person's conditions", onRetry = { recordsRetry++ }) {}
                 } else if (records.isEmpty()) {
                     Text(
-                        "No conditions recorded for this person yet.",
+                        if (recordsState?.getOrNull()?.complete == false) EMERGENCY_INCOMPLETE else "No conditions recorded for this person yet.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

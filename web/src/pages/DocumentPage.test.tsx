@@ -59,7 +59,7 @@ describe("DocumentPage extraction action", () => {
     try {
       const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
       queryClient.setQueryData(["document", "family-1", "document-1"], { ...document, extracted_count: 0 });
-      queryClient.setQueryData(["records", "family-1"], []);
+      queryClient.setQueryData(["records", "family-1", "complete", "all"], []);
       queryClient.setQueryData(["members", "family-1"], [{ id: "person-2", display_name: "Bob" }]);
       queryClient.setQueryData(["lab-catalog", "family-1"], { analytes: [], panels: [{ key: "custom", label: "Custom / other", analytes: [] }] });
       render(<QueryClientProvider client={queryClient}><ResolvedFlagFixture familyId="family-1" userId="user-1" flags={{documents: true, labs: true, lab_extraction: access.extraction, imaging_viewer: true}}><MemoryRouter initialEntries={["/documents/document-1"]}>
@@ -88,7 +88,7 @@ describe("DocumentPage extraction action", () => {
       defaultOptions: { queries: { staleTime: Infinity, retry: false } },
     });
     queryClient.setQueryData(["document", "family-1", "document-1"], document);
-    queryClient.setQueryData(["records", "family-1"], []);
+    queryClient.setQueryData(["records", "family-1", "complete", "all"], []);
     queryClient.setQueryData(["members", "family-1"], []);
 
     render(
@@ -114,7 +114,7 @@ describe("DocumentPage extraction action", () => {
       defaultOptions: { queries: { staleTime: Infinity, retry: false } },
     });
     queryClient.setQueryData(["document", "family-1", "document-1"], document);
-    queryClient.setQueryData(["records", "family-1"], []);
+    queryClient.setQueryData(["records", "family-1", "complete", "all"], []);
     queryClient.setQueryData(["members", "family-1"], []);
 
     render(
@@ -148,7 +148,7 @@ describe("DocumentPage after the readings are reviewed", () => {
       ...document,
       extraction_reviewed_at: "2026-09-02T10:00:00Z",
     });
-    queryClient.setQueryData(["records", "family-1"], []);
+    queryClient.setQueryData(["records", "family-1", "complete", "all"], []);
     queryClient.setQueryData(["members", "family-1"], []);
 
     render(
@@ -176,7 +176,7 @@ describe("DocumentPage when the document read fails", () => {
 
   function renderPage() {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    queryClient.setQueryData(["records", "family-1"], []);
+    queryClient.setQueryData(["records", "family-1", "complete", "all"], []);
     queryClient.setQueryData(["members", "family-1"], []);
     render(
       <QueryClientProvider client={queryClient}><ResolvedFlagFixture familyId="family-1" userId="user-1" flags={{documents: true, labs: true, lab_extraction: access.extraction, imaging_viewer: true}}>
@@ -238,7 +238,7 @@ it.each(["svg", "html"])("savesHostileOriginalAsOpaqueBin: %s", async (suffix) =
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   const qc = new QueryClient({defaultOptions: {queries: {staleTime: Infinity, retry: false}}});
   qc.setQueryData(["document", "family-1", id], {...document, id, filename: `result.${suffix}`, content_type: "image/png"});
-  qc.setQueryData(["records", "family-1"], []); qc.setQueryData(["members", "family-1"], []);
+  qc.setQueryData(["records", "family-1", "complete", "all"], []); qc.setQueryData(["members", "family-1"], []);
   render(<QueryClientProvider client={qc}><ResolvedFlagFixture familyId="family-1" userId="user-1"><MemoryRouter initialEntries={[`/documents/${id}`]}>
     <Routes><Route path="/documents/:documentId" element={<DocumentPage />} /></Routes>
   </MemoryRouter></ResolvedFlagFixture></QueryClientProvider>);
@@ -261,7 +261,7 @@ describe("DocumentPage linked records and missing originals", () => {
   function mount(doc: DocumentMeta) {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData(["document", "family-1", doc.id], doc);
-    qc.setQueryData(["records", "family-1"], [
+    qc.setQueryData(["records", "family-1", "complete", "all"], [
       { id: "rec-1", member_id: "person-2", record_type: "condition", title: "Asthma" },
     ]);
     qc.setQueryData(["members", "family-1"], [{ id: "person-2", display_name: "Alex Morgan" }]);
@@ -298,7 +298,7 @@ describe("DocumentPage record dialog scope and roles", () => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData(["document", "family-1", "document-1"], { ...document, linked_record_ids: ["rec-1", "rec-2"] });
     qc.setQueryData(["document", "family-1", "document-2"], { ...document, id: "document-2" });
-    qc.setQueryData(["records", "family-1"], [
+    qc.setQueryData(["records", "family-1", "complete", "all"], [
       { id: "rec-1", member_id: "person-2", record_type: "condition", title: "Asthma", occurred_on: "2020-04-03" },
       { id: "rec-2", member_id: "person-2", record_type: "condition", title: "Asthma", occurred_on: null },
       // Another person's record, wrongly listed as linked, never becomes a chip.
@@ -352,7 +352,7 @@ describe("DocumentPage review with extraction off", () => {
     };
     const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     queryClient.setQueryData(["document", "family-1", "document-1"], { ...document, extraction_review_version: version });
-    queryClient.setQueryData(["records", "family-1"], []);
+    queryClient.setQueryData(["records", "family-1", "complete", "all"], []);
     queryClient.setQueryData(["members", "family-1"], [{ id: "person-2", display_name: "Bob" }, { id: "person-3", display_name: "Sam" }]);
     queryClient.setQueryData(["lab-catalog", "family-1"], { analytes: [{ key: "hba1c", label: "HbA1c", unit: "mmol/mol", category: "diabetes" }], panels: [{ key: "custom", label: "Custom / other", analytes: [] }] });
     const page = () => <QueryClientProvider client={queryClient}><ResolvedFlagFixture familyId="family-1" userId="user-1" flags={{ documents: true, labs: true, lab_extraction: false, imaging_viewer: true }}><MemoryRouter initialEntries={["/documents/document-1"]}>
