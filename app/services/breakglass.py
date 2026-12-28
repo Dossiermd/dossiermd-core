@@ -221,7 +221,16 @@ async def create_request(
 async def veto_request(
     session: AsyncSession, *, req: BreakGlassRequest, actor_user_id: uuid.UUID
 ) -> None:
-    if req.status != "pending":
+    # A release locks this row too, so a veto that loses the race reads "released" instead of
+    # overwriting it. Only this row: a family freeze is refused while any connected family
+    # changes its keys, and that must never refuse a veto.
+    locked = await session.scalar(
+        select(BreakGlassRequest)
+        .where(BreakGlassRequest.id == req.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked is None or locked.status != "pending":
         return
     req.status = "vetoed"
     from app.services.recovery_hsm_client import get_recovery_hsm_client

@@ -12,7 +12,6 @@ import com.dossiermd.ui.theme.Tone
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,6 +25,7 @@ import com.dossiermd.data.MemberDto
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.Session
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
 
 // Patient-friendly labels come from the shared roleLabel in ui/Roles.kt (web twin:
 // lib/roles.ts). Only an owner may grant the "owner" role — mirrors web `canGrantOwner`.

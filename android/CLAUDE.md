@@ -191,8 +191,13 @@ at a 56dp target. Status tags keep their tone and their size.
   supporting lines, never for a value.
 - **Empty states.** Name what would be here and what puts it there. Never apologise for an empty screen.
 - **Errors.** Say what failed, whether the data is safe, and what the one action is. A failed refresh
-  never wipes a list the user could still read; date it instead.
-- **Loading.** The layout with its text removed, not a spinner. Row heights match the real rows.
+  never wipes a list the user could still read; date it instead. A message for a whole form or action
+  is `design/WriteError.kt` (a tinted banner, spoken); a check on one field is that field's
+  `supportingText`.
+- **Fields.** `design/TextField.kt`: `DossierTextField`, or its `OutlinedTextField` for several lines,
+  supporting text or an icon. Never Material's own (`FieldRuleTest`).
+- **Loading.** The layout with its text removed, not a spinner (`design/ListReadStates.kt`
+  `SectionLoading` or `ListReadLoading`). Row heights match the real rows.
 - **Offline is not an error.** Reading works from the local copy; writing queues and says so. Queued
   entries stay in the feed in position.
 - **Copy.** Plain sentences, British spelling, no exclamation marks. An encrypted name never appears

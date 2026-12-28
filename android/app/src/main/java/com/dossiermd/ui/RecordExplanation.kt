@@ -34,6 +34,8 @@ import com.dossiermd.ui.design.ScreenHeader
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Space
 import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.CancellationException
@@ -606,7 +608,7 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
                     }
                 }
                 if (read?.isSaved == true || (showSaved && (offline || savedFromCache))) MutedText(SAVED_EXPLANATION_BANNER)
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                error?.let { WriteError(it) }
                 SectionCard {
                     val canOpenOriginal = preview?.source != null || read?.out?.result != null
                     RowItem(

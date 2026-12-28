@@ -2,7 +2,8 @@
 
 **`Hub`** (`app/models/hub.py`): Tier-0 `family_id`/`member_id`/
 `record_id` (the linked condition — an id only, SET NULL)/`position`/`hidden`/`customized`/
-`version`/`inherited_private` (read-only, permanently ORed with source privacy); everything that could name a condition, metric, medication or analyte (title,
+`version`/`inherited_private` (read-only, permanently ORed with source privacy; such a hub's
+payload is sealed under the private key); everything that could name a condition, metric, medication or analyte (title,
 `template_key`, every tile) is ONE Tier-1 `payload_ciphertext` (AAD `hub:<id>`,
 `ENCRYPTED_MODELS`, `BACKUP_TABLES` minus `created_by_user_id`, `ARCHIVE_TABLES` →
 `data/hubs.json`; the move-out purge sweeps it mechanically). Contract: `app/schemas/hubs.py`

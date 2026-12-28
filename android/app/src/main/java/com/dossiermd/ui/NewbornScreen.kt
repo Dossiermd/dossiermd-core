@@ -18,7 +18,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
@@ -45,6 +44,8 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -194,7 +195,7 @@ fun NewbornScreen(
 
     if (memberId == null) {
         ScreenColumn("Newborn log", eyebrow = "Track · Life stages") {
-            ListState(members, empty = "Add a person first.", onRetry = { membersRetry++ }) { CenteredLoader() }
+            ListState(members, empty = "Add a person first.", onRetry = { membersRetry++ }) { SectionLoading() }
         }
         return
     }
@@ -273,7 +274,7 @@ private fun NewbornContent(
                 // One failure belongs to ONE action: the other quick logs stay tappable.
                 writes.failures().forEach { failure ->
                     if (bottleOpen && failure.key == BOTTLE_ACTION) return@forEach
-                    Text("${failure.label} — ${failure.error}", color = MaterialTheme.colorScheme.error)
+                    WriteError("${failure.label} — ${failure.error}")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { writes.retry(failure.key) }, enabled = !failure.busy) {
                             Text(if (failure.busy) "Saving…" else "Retry")
@@ -399,7 +400,7 @@ private fun NewbornContent(
 
         val readFailed = logs?.isFailure == true
         if (logs == null) {
-            CenteredLoader()
+            SectionLoading()
         } else if (readFailed && all.isEmpty()) {
             MutedText("Couldn't load — pull again later.")
         } else {

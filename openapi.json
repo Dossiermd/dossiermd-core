@@ -278,7 +278,8 @@
             "enum": [
               "email_restored",
               "account_secured",
-              "reset_cancelled"
+              "reset_cancelled",
+              "keys_released"
             ],
             "title": "Outcome",
             "type": "string"
@@ -21736,6 +21737,31 @@
         "title": "KeyChangeMemberCopy",
         "type": "object"
       },
+      "KeysReleasedOut": {
+        "properties": {
+          "can_change": {
+            "title": "Can Change",
+            "type": "boolean"
+          },
+          "family_id": {
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          },
+          "released_at": {
+            "format": "date-time",
+            "title": "Released At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family_id",
+          "released_at",
+          "can_change"
+        ],
+        "title": "KeysReleasedOut",
+        "type": "object"
+      },
       "LabPanelCreate": {
         "properties": {
           "collected_on": {
@@ -23318,6 +23344,14 @@
             "default": false,
             "title": "Is Superuser",
             "type": "boolean"
+          },
+          "keys_released": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/KeysReleasedOut"
+            },
+            "title": "Keys Released",
+            "type": "array"
           },
           "location_cell": {
             "anyOf": [
@@ -36326,6 +36360,20 @@
           "sole_key_holder"
         ],
         "title": "ResetFamilyOut",
+        "type": "object"
+      },
+      "ResetHoldCancelOut": {
+        "description": "``keys_released``: a 72-hour recovery had already given its device the family keys, so\nthis cancel stopped only the reset they were for.",
+        "properties": {
+          "keys_released": {
+            "title": "Keys Released",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "keys_released"
+        ],
+        "title": "ResetHoldCancelOut",
         "type": "object"
       },
       "ResetHoldCancelRequest": {
@@ -62981,8 +63029,15 @@
           }
         },
         "responses": {
-          "204": {
-            "description": "No password reset is waiting."
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetHoldCancelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
           },
           "400": {
             "description": "The credential or ceremony could not be verified."

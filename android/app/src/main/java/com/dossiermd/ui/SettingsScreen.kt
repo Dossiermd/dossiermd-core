@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -51,6 +50,7 @@ import com.dossiermd.ui.design.RowTrail
 import com.dossiermd.ui.design.ScreenTitleVariant
 import com.dossiermd.ui.design.SegmentedControl
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
 import com.dossiermd.ui.theme.ThemeMode
 
 /** The coding systems the backend accepts for a unit, in the web settings page's order

@@ -38,6 +38,8 @@ import androidx.compose.ui.semantics.contentDescription
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.WriteError
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -405,8 +407,7 @@ fun AddMeasurementDialog(
                 SegmentedControl(timeOptions.map { it.instantMs.toString() to "${fmtTime(it.time)} ${utcOffsetLabel(it.offsetMinutes)}" },
                     offsetAt?.toString().orEmpty(), onSelect = { if (!locked) offsetAt = it.toLong() })
             }
-            if (gapError != null) Text(gapError, color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            if (gapError != null) WriteError(gapError)
             savedNote?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             if (creates) {
                 // Create-only: keeps the person, series and unit for the next reading.
@@ -564,8 +565,7 @@ private fun ManualReadingPage(
     val switchableMembers = memberOptions.filter { it.id != memberId }
     val takenProblem: @Composable () -> Unit = {
         takenError?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            WriteError(it)
         }
     }
 
@@ -634,7 +634,7 @@ private fun ManualReadingPage(
                 metricExtras()
             }
         }
-        if (!errorInFooter) error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        if (!errorInFooter) error?.let { WriteError(it) }
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
