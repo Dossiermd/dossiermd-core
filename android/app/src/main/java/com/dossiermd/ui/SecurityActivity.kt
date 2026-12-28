@@ -16,11 +16,14 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.FamilyKeyChange
+import com.dossiermd.data.FlagResolution
 import com.dossiermd.data.ResetHoldCancelRequest
 import com.dossiermd.data.StepUpPasskeys
 import androidx.compose.ui.platform.LocalContext
 import android.widget.Toast
 import com.dossiermd.data.SecurityActivityOut
+import com.dossiermd.data.Session
 import com.dossiermd.ui.design.ListReadError
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
@@ -150,6 +153,18 @@ internal fun SecurityActivityCard(repo: DossierMDRepository, accountId: String) 
     }
 }
 
+/** A 72-hour recovery gave a device this person's family keys. It stays until the keys change: no
+ *  cancel, and no finished reset, takes the copy back. So it has no "dismiss".
+ *  TWIN: web SecurityCards.tsx ↔ iOS UI/SecurityActivity.swift. */
+@Composable
+internal fun KeysReleasedNotice(session: Session) {
+    val changeOff = session.flagResolution == FlagResolution.RESOLVED && !session.operatorFlag(FamilyKeyChange.FLAG)
+    for ((familyId, releasedAt, canChange) in session.me.keys_released.orEmpty()) SectionCard(tone = Tone.CLAY) {
+        val family = session.me.units.firstOrNull { it.id == familyId }?.name ?: "your family"
+        Text(keysReleasedNotice(fmtDate(releasedAt), family, familyId == session.activeFamilyId, canChange, changeOff))
+    }
+}
+
 /** A held password reset, and the one way to stop it from here. The rescue link in the mail opens
  *  on the web. Cancelling proves it's you: the password, or a passkey older than the
  *  reset, through the canonical re-auth prompt. TWIN: web SecurityCards.tsx ↔ iOS UI/SecurityActivity.swift. */
@@ -159,6 +174,8 @@ internal fun ResetHoldBanner(vm: MainViewModel, releaseAt: String?, passkeys: St
     // hold. The sentence and button come from the recovery twin (`ui/RecoveryEscrow.kt` holdBanner).
     val holdKind = kind ?: if (releaseAt != null) "reset" else null
     val banner = holdBanner(holdKind, releaseAt?.let { fmtDateTime(it) }) ?: return
+    // Set by the answer of the cancel; [KeysReleasedNotice] stays on the page with the next step.
+    var keysReleased by remember { mutableStateOf(false) }
     val write = rememberFormWrite(releaseAt to holdKind)
     val context = LocalContext.current
     val adapter = remember(passkeys) { passkeys ?: StepUpPasskeys.platform(context) }
@@ -173,9 +190,9 @@ internal fun ResetHoldBanner(vm: MainViewModel, releaseAt: String?, passkeys: St
                     val passkey = if (password != null) null else reauthPasskeyProof(vm.repo.api,
                         (vm.auth as? AuthState.LoggedIn)?.session?.activeFamilyId ?: throw ReauthPasskeyRefusal(RECENT_AUTH_FAILED), adapter)
                     owner.attempt { proof ->
-                        vm.repo.api.cancelResetHold(ResetHoldCancelRequest(current_password = password,
+                        keysReleased = vm.repo.api.cancelResetHold(ResetHoldCancelRequest(current_password = password,
                             passkey_handle = passkey?.handle, passkey_assertion = passkey?.assertion,
-                            preauth_nonce = proof?.nonce, attempt_grant = proof?.grant))
+                            preauth_nonce = proof?.nonce, attempt_grant = proof?.grant)).keys_released
                     }
                 }
                 // Either way /me knows whether a hold is still waiting.
@@ -186,7 +203,11 @@ internal fun ResetHoldBanner(vm: MainViewModel, releaseAt: String?, passkeys: St
             }
         }, onSuccess = {
             proving = false
-            Toast.makeText(context, if (holdKind == "reset") RecoveryEscrowCopy.cancelled_reset else RecoveryEscrowCopy.cancelled_recovery, Toast.LENGTH_SHORT).showUnlessLocked()
+            Toast.makeText(context, when {
+                keysReleased -> RecoveryEscrowCopy.cancelled_keys_released
+                holdKind == "reset" -> RecoveryEscrowCopy.cancelled_reset
+                else -> RecoveryEscrowCopy.cancelled_recovery
+            }, Toast.LENGTH_LONG).showUnlessLocked()
         }, deadlineMs = SHARING_WRITE_DEADLINE_MS)
     }
     SectionCard(tone = Tone.CLAY) {

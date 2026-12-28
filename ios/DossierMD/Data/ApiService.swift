@@ -1185,8 +1185,8 @@ class ApiService: @unchecked Sendable {
     }
 
     // The body proves it's you (password, or a passkey older than the reset).
-    func cancelResetHold(_ body: ResetHoldCancelRequest) async throws {
-        try await requestVoid("DELETE", "auth/reset-hold", body: body)
+    func cancelResetHold(_ body: ResetHoldCancelRequest) async throws -> ResetHoldCancelOut {
+        try await request("DELETE", "auth/reset-hold", body: body)
     }
 
     func securityActivity(limit: Int? = nil, before: String? = nil) async throws -> [SecurityActivityOut] {

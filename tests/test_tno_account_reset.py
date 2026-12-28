@@ -312,7 +312,7 @@ async def test_cancelling_the_hold_leaves_the_credential_and_wraps_untouched(cli
         headers=bearer(account["tokens"]),
         json=await reauth_proof(client, account),
     )
-    assert cancelled.status_code == 204, cancelled.text
+    assert cancelled.status_code == 200, cancelled.text
 
     after = await _snapshot(uid)
     assert after == before  # byte for byte, and the stage is gone

@@ -4,6 +4,7 @@ import {
   DevicesCard,
   EmailCard,
   EncryptionKeysCard,
+  KeysReleasedNotice,
   PasskeysCard,
   PasswordCard,
   RecoveryPhraseCard,
@@ -24,6 +25,7 @@ export function SecurityPage() {
     <div className="mx-auto max-w-[1000px]">
       <PageHeader title="Security" />
       <ResetHoldBanner />
+      <KeysReleasedNotice />
       {/* Two fixed stacks, not rows: the cards differ too much in height to share a row, and a card
           never changes column when a form in it opens. */}
       <div className="grid items-start gap-4 md:grid-cols-2">
