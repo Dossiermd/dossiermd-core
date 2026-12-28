@@ -538,15 +538,13 @@ class HeldKeysDispatcher(InlineDispatcher):
                 return
             await asyncio.sleep(wait)
             silent = 0
-            for file in list(self.unscanned):
-                scanner = self.unscanned.pop(file)
-                try:
-                    scanned = False
-                    scanned = await self._scan(session_factory, *file, scanner)
-                finally:
-                    if not scanned:  # behind the files that were not tried yet
-                        self.unscanned[file] = scanner
-                silent = 0 if scanned else silent + 1
+            for file, scanner in list(self.unscanned.items()):
+                if await self._scan(session_factory, *file, scanner):
+                    del self.unscanned[file]
+                    silent = 0
+                else:  # goes behind the files that were not tried yet
+                    self.unscanned[file] = self.unscanned.pop(file)
+                    silent += 1
                 if silent == self.SILENT_AFTER:
                     break
 
