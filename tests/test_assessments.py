@@ -1469,6 +1469,45 @@ async def test_same_day_takes_keep_their_order_through_an_archive(client):
     assert [a["score"] for a in r.json()] == [27, 9, 0]
 
 
+async def test_an_archive_carries_the_warnings_of_a_take(client):
+    """The offline viewer has no catalogue to work them out from."""
+    token, unit, me = await _ctx(client, "assess-archive-flags@example.com")
+    answers = {q.id: 0 for q in qcatalog.get("phq9").questions}
+    flag = qcatalog.get("phq9").item_flags[0]
+    r = await client.post(
+        f"/families/{unit}/assessments",
+        json={
+            "member_id": me,
+            "questionnaire_key": "phq9",
+            "taken_on": "2026-06-01",
+            "answers": answers | {flag.question_id: 3},
+        },
+        headers=_auth(token),
+    )
+    assert r.status_code == 201, r.text
+    archive = await client.get(
+        f"/families/{unit}/archive", headers=await proof_headers(client, _auth(token), unit)
+    )
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as z:
+        (row,) = json.loads(z.read("data/assessments.json"))
+    assert {k: row.get(k) for k in ("severity", "band_severity", "flags")} == {
+        k: r.json()[k] for k in ("severity", "band_severity", "flags")
+    }
+
+    target_token, target, _ = await _ctx(client, "assess-archive-flags-target@example.com")
+    imported = await client.post(
+        f"/families/{target}/archive/import",
+        files={"file": ("archive.zip", archive.content, "application/zip")},
+        headers=_auth(target_token),
+    )
+    assert imported.status_code == 200, imported.text
+    listed = await client.get(f"/families/{target}/assessments", headers=_auth(target_token))
+    (copy,) = listed.json()
+    assert {k: copy[k] for k in ("severity", "band_severity", "flags")} == {
+        k: r.json()[k] for k in ("severity", "band_severity", "flags")
+    }
+
+
 @pytest.mark.parametrize("value", ["0001-01-01T00:00+14:00", "yesterday"])
 def test_an_archive_with_an_impossible_recorded_time_is_refused(value):
     with pytest.raises(ValueError, match="Invalid recorded time"):
