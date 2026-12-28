@@ -151,6 +151,10 @@ data class HealthSyncResult(
     val refused: List<RefusedHealthItem> = emptyList(),
     /** False when a part could not be read, or did not reach the server and still can. */
     val complete: Boolean = true,
+    /** Older days are left: a later sync goes on with them. */
+    val moreToSend: Boolean = false,
+    /** What ended the sync before the older days were sent, if a try soon after may get further. */
+    val blockedBy: Exception? = null,
 )
 
 /** One reading, night or workout DossierMD refused, on [day] (or at that instant), and the reason it gave. */
@@ -3307,8 +3311,10 @@ class DossierMDRepository(
             tokens.setLastSync(DateTimeFormatter.ISO_INSTANT.format(it), pending.map { days -> days.encoded() }.toSet())
         }
         var complete = true
+        // Of the last days: what the person started the sync for, so it is reported as a failed sync.
+        var failure: Exception? = null
         if (cursor == null) {
-            addChangedHealthDays(run, pending, today)
+            addChangedHealthDays(run, pending)
         } else {
             // Overlap the incremental window by a few days. Health Connect source apps (watches,
             // Fitbit, Oura, OMRON, Google Fit…) commonly write readings LATER but stamped with an
@@ -3316,10 +3322,26 @@ class DossierMDRepository(
             // sync, with `overwrite` so re-reads replace rather than duplicate, catches them. The
             // changes feed names the older days; where it has expired, this window is what is left.
             val since = minOf(cursor, run.until.minus(BACKFILL_LOOKBACK_DAYS, ChronoUnit.DAYS))
-            addChangedHealthDays(run, pending, since.atZone(zone).toLocalDate())
-            complete = importHealthWindow(run, since, run.until, HealthImportMode.INCREMENTAL)
-            if (complete && run.foundAny) {
-                synced = run.until
+            addChangedHealthDays(run, pending)
+            complete = try {
+                importHealthWindow(run, since, run.until, HealthImportMode.INCREMENTAL)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                run.failed(e)
+                if (run.blockedBy != null) throw e
+                failure = e
+                false
+            }
+            failure = failure ?: run.readFailure
+            if (complete) {
+                if (run.foundAny) synced = run.until
+                // The late records of the last days went up with them.
+                val sinceDay = since.atZone(zone).toLocalDate()
+                pending.filter { it.changedSince != null && it.last > sinceDay }.forEach {
+                    pending -= it
+                    if (it.first <= sinceDay) pending += it.copy(last = sinceDay)
+                }
                 save()
             }
         }
@@ -3327,16 +3349,25 @@ class DossierMDRepository(
         // gets through does not keep the rest of the year away. Part of it may be stored already: by an
         // earlier login or another app, or from an archive. Nobody asked to replace it, so it stays as
         // it is, corrections included, and only what is missing is added.
-        run.blocked = false
+        run.blockedBy = null
         for (days in pending.sortedWith(compareBy({ it.failed }, { -it.last.toEpochDay() }))) {
             var rest: PendingHealthDays? = days
-            while (rest != null && !run.blocked && run.heldForKeys == 0) {
+            while (rest != null && run.blockedBy == null && run.heldForKeys == 0) {
                 val first = maxOf(rest.last.minusDays(HEALTH_SLICE_DAYS - 1), rest.first)
-                val sent = importHealthWindow(
-                    run, startOf(first), minOf(startOf(rest.last.plusDays(1)), run.until),
-                    HealthImportMode.ADD_MISSING, rest.changedSince,
-                )
-                if (!sent) complete = false
+                var refused: Exception? = null
+                val sent = try {
+                    importHealthWindow(
+                        run, startOf(first), minOf(startOf(rest.last.plusDays(1)), run.until),
+                        HealthImportMode.ADD_MISSING, rest.changedSince,
+                    )
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    run.failed(e)
+                    refused = e
+                    false
+                }
+                if (cursor == null && rest.last == today) failure = refused ?: run.readFailure
                 // All of it waits for the keys.
                 if (run.heldForKeys > 0) break
                 pending -= rest
@@ -3345,13 +3376,12 @@ class DossierMDRepository(
                 if (rest != null) pending += rest
                 // An empty sync must NOT pin the window to "now", or history that an app writes
                 // later is never seen.
-                if (synced == null && run.foundAny) synced = run.until
+                if (synced == null && run.foundAny && refused == null) synced = run.until
                 save()
             }
         }
-        if (pending.isNotEmpty()) complete = false
-        run.readFailure?.let { throw it }
-        return run.result(incremental = cursor != null, complete = complete)
+        failure?.let { throw it }
+        return run.result(incremental = cursor != null, complete = complete && pending.isEmpty(), moreToSend = pending.isNotEmpty())
     }
 
     /** Local days still to send. With [changedSince], only what an app wrote after that: the rest of
@@ -3383,17 +3413,17 @@ class DossierMDRepository(
         }
     }
 
-    /** Adds to [pending] the days up to [until] on which Health Connect says records were added or
+    /** Adds to [pending] the days of the last year on which Health Connect says records were added or
      *  changed, and moves on in its feed. */
-    private suspend fun addChangedHealthDays(run: HealthRun, pending: MutableSet<PendingHealthDays>, until: java.time.LocalDate) {
+    private suspend fun addChangedHealthDays(run: HealthRun, pending: MutableSet<PendingHealthDays>) {
         val types = health.changeTypes(run.granted)
         // The feed names what was written after the last look at it. An hour more, in case the phone's clock was set back.
         val since = tokens.healthChangesAt()?.minus(1, ChronoUnit.HOURS) ?: Instant.EPOCH
         val at = Instant.now()
         val changes = health.changesSince(tokens.healthChangesToken(), tokens.healthChangesTypes() == types, run.granted) ?: return
-        val yearStart = run.until.atZone(java.time.ZoneId.systemDefault()).toLocalDate().minusDays(365)
+        val today = run.until.atZone(java.time.ZoneId.systemDefault()).toLocalDate()
         val days = changes.days.filterTo(java.util.TreeSet()) { day ->
-            day in yearStart..until && pending.none { day in it.first..it.last }
+            day in today.minusDays(365)..today && pending.none { day in it.first..it.last }
         }
         while (days.isNotEmpty()) {
             val first = days.first()
@@ -3435,14 +3465,14 @@ class DossierMDRepository(
         var workoutsFailed = 0
         val refused = mutableListOf<RefusedHealthItem>()
 
-        /** The server cannot be reached or takes nothing now, so further slices would fail too. */
-        var blocked = false
+        /** Set when the server cannot be reached or takes nothing now, so further slices would fail too. */
+        var blockedBy: Exception? = null
 
         /** Health Connect could not read the nights or workouts of a window. The rest is still sent first. */
         var readFailure: Exception? = null
 
         fun failed(error: Exception) {
-            if (error !is retrofit2.HttpException || error.code() in setOf(401, 403, 408, 428, 429, 502, 503, 504)) blocked = true
+            if (error !is retrofit2.HttpException || error.code() in setOf(401, 403, 404, 408, 428, 429, 502, 503, 504)) blockedBy = error
         }
 
         fun refuse(what: String, day: String, error: retrofit2.HttpException) {
@@ -3452,7 +3482,7 @@ class DossierMDRepository(
         /** Nights count: a phone that shares only sleep has no readings. */
         val foundAny get() = found > 0 || sleepFound
 
-        fun result(incremental: Boolean, complete: Boolean) = HealthSyncResult(
+        fun result(incremental: Boolean, complete: Boolean, moreToSend: Boolean = false) = HealthSyncResult(
             count = accepted,
             incremental = incremental,
             submitted = found - readingsSkippedCloud - skippedStored - heldForKeys,
@@ -3465,6 +3495,8 @@ class DossierMDRepository(
             heldForKeys = heldForKeys,
             refused = refused,
             complete = complete,
+            moreToSend = moreToSend,
+            blockedBy = blockedBy,
         )
     }
 
@@ -3594,8 +3626,10 @@ class DossierMDRepository(
         // sleep is offered first. A session without stages counts for half its length: a similar one
         // with stages wins over it, a nap with stages does not.
         // A night belongs to the window it ends in, and may begin before it.
+        // From midnight, or a nap after [since] would take the place of that day's night.
+        val sleepSince = since.atZone(zone).toLocalDate().atStartOfDay(zone).toInstant()
         val sessions = try {
-            health.readSleepSessions(since.minus(1, ChronoUnit.DAYS), until, run.granted, changedSince)
+            health.readSleepSessions(sleepSince.minus(1, ChronoUnit.DAYS), until, run.granted, changedSince)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (e: Exception) {
@@ -3603,7 +3637,7 @@ class DossierMDRepository(
             unsent++
             emptyList()
         }
-            .filter { it.end >= since && (until == run.until || it.end < until) }
+            .filter { it.end >= sleepSince && (until == run.until || it.end < until) }
             .sortedByDescending { asleepMinutes(it) ?: (java.time.Duration.between(it.start, it.end).seconds / 120.0) }
         val firstDay = since.atZone(zone).toLocalDate().toString()
         val lastDay = until.atZone(zone).toLocalDate().toString()

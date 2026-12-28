@@ -334,11 +334,11 @@ class HealthSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         if (!runCatching { repo.health.canReadInBackground() }.getOrDefault(false)) return Result.success()
         val session = runCatching { repo.loadSession(callDeadlineMs = OfflinePolicy.READ_DEADLINE_MS, background = true) }.getOrElse { return failedRun(it, runAttemptCount) }
         if (session.selfMemberId == null) return Result.success()
-        runCatching { repo.syncHealth(session) }.getOrElse { return failedRun(it, runAttemptCount) }
+        val result = runCatching { repo.syncHealth(session) }.getOrElse { return failedRun(it, runAttemptCount) }
         // Same reasoning as the CGM worker: a wearable's readings should reach the widgets and the
         // wrist when they land, not at the next 3-hourly reminder tick.
         runCatching { com.dossiermd.widget.refreshMeasurements(applicationContext, repo, session) }
-        return Result.success()
+        return result.blockedBy?.let { failedRun(it, runAttemptCount) } ?: Result.success()
     }
 }
 

@@ -386,10 +386,10 @@ class MainViewModel(
     internal var lastHealthSync by mutableStateOf<HealthSyncPresentation?>(null)
         private set
 
-    internal fun recordHealthSync(session: Session, count: Int, incremental: Boolean, completedAt: java.time.Instant = java.time.Instant.now(), nights: Int = 0) {
+    internal fun recordHealthSync(session: Session, count: Int, incremental: Boolean, completedAt: java.time.Instant = java.time.Instant.now(), nights: Int = 0, moreToSend: Boolean = false) {
         val member = session.selfMemberId ?: return
         val current = (auth as? AuthState.LoggedIn)?.session ?: return
-        val receipt = HealthSyncPresentation(session.me.id, session.activeFamilyId, member, count, incremental, completedAt, nights)
+        val receipt = HealthSyncPresentation(session.me.id, session.activeFamilyId, member, count, incremental, completedAt, nights, moreToSend)
         if (receipt.matches(current)) lastHealthSync = receipt
     }
 
@@ -3681,7 +3681,7 @@ class MainViewModel(
             }
             result
                 .onSuccess { r ->
-                    recordHealthSync(session, r.count, r.incremental, nights = r.sleepImported)
+                    recordHealthSync(session, r.count, r.incremental, nights = r.sleepImported, moreToSend = r.moreToSend)
                     syncMessage = healthSyncMessage(r)
                 }
                 .onFailure { syncMessage = friendlyWriteError(it, "Sync failed.") }
@@ -3699,8 +3699,8 @@ class MainViewModel(
     }
 
     private fun healthSyncMessage(r: com.dossiermd.data.HealthSyncResult): String = when {
-        healthSyncHasFigure(r) -> "Synced ${healthSyncFigure(r)} from Health Connect." + healthRefusedNote(r)
-        else -> healthSyncNothingNew(r) ?:
+        healthSyncHasFigure(r) -> "Synced ${healthSyncFigure(r)} from Health Connect." + healthMoreNote(r) + healthRefusedNote(r)
+        else -> healthSyncNothingNew(r)?.plus(healthMoreNote(r)) ?:
             "Health Connect has no data yet — no app has written to it. In your " +
                 "health app (Samsung Health, OMRON connect, Google Fit, Fitbit…) turn " +
                 "ON Health Connect sharing and open it once to sync. Tip: confirm in " +
@@ -3758,9 +3758,9 @@ class MainViewModel(
                 loginResult { repo.syncHealth(session) }
                     .also { ensureActive() }
                     .onSuccess { r ->
-                        recordHealthSync(session, r.count, r.incremental, nights = r.sleepImported)
+                        recordHealthSync(session, r.count, r.incremental, nights = r.sleepImported, moreToSend = r.moreToSend)
                         if (autoSyncReports) syncMessage = healthSyncMessage(r)
-                        else if (healthSyncHasFigure(r)) syncMessage = "Synced ${healthSyncFigure(r)}." + healthRefusedNote(r)
+                        else if (healthSyncHasFigure(r)) syncMessage = "Synced ${healthSyncFigure(r)}." + healthMoreNote(r) + healthRefusedNote(r)
                     }
                     .onFailure { if (autoSyncReports) syncMessage = friendlyWriteError(it, "Sync failed.") }
                 syncing = false

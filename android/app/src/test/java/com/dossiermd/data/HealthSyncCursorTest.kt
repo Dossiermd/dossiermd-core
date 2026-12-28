@@ -1365,8 +1365,8 @@ class HealthSyncCursorTest {
         assertStillToSend("the cursor moved past a night the next unlocked sync could send")
 
         sleepFailure = null
-        assertEquals("the next sync with the keys files it", 1, repo.syncHealth(session).sleepImported)
-        assertNotNull(repo.tokens.lastSync())
+        val next = repo.syncHealth(session)
+        assertTrue("the next sync with the keys files it", next.sleepImported > 0 && next.complete)
     }
 
     @Test fun theLongestSessionOfABrokenNightIsTheOneKept() = runBlocking {
@@ -1578,7 +1578,10 @@ class HealthSyncCursorTest {
     @Test fun aFirstImportCutShortGoesOnWhereItStopped() = runBlocking {
         heartRatePages = listOf(listOf(1L, 20L, 40L, 200L).map { heartRateAt(it) })
         onRequest = { if (it == "batch" && sentHeartRates().size == 3) batchFailure = IOException("link lost") }
-        assertTrue(runCatching { repo.syncHealth(session) }.isFailure)
+        val first = repo.syncHealth(session)
+        assertTrue(first.moreToSend)
+        assertTrue("the worker tries again soon", first.blockedBy is IOException)
+        assertEquals(" Older data is still to come with the next sync.", com.dossiermd.ui.healthMoreNote(first))
         assertNotNull("the newest days are in", repo.tokens.lastSync())
         assertTrue(repo.tokens.healthPending().isNotEmpty())
         assertEquals("newest first", sentHeartRates().map { it.measured_at }.sortedByDescending { it }, sentHeartRates().map { it.measured_at })
@@ -1648,6 +1651,55 @@ class HealthSyncCursorTest {
         assertTrue(repo.tokens.healthPending().isEmpty())
     }
 
+    /** The same for readings, which go up in batches. */
+    @Test fun aBatchThatAlwaysFailsDoesNotHoldBackTheRestOfTheYear() = runBlocking {
+        heartRatePages = listOf(listOf(heartRateAt(1), heartRateAt(20), heartRateAt(200)))
+        onRequest = { if (it == "batch") batchFailure = httpError(500).takeIf { sentHeartRates().size == 2 } }
+        val result = repo.syncHealth(session)
+        assertTrue(result.moreToSend)
+        assertNull(result.blockedBy)
+        assertEquals(3, sentHeartRates().size)
+        assertEquals(1, repo.tokens.healthPending().size)
+    }
+
+    /** The feed names a record once, so it is kept until the last days are in. */
+    @Test fun aLateRecordOfTheLastDaysOutlivesAFailedSync() = runBlocking {
+        repo.syncHealth(session)
+        val late = heartRateAt(2).writtenNow()
+        heartRatePages = listOf(listOf(late))
+        changedRecords = listOf(late)
+        batchFailure = IOException("link lost")
+        assertTrue(runCatching { repo.syncHealth(session) }.isFailure)
+        assertEquals(1, repo.tokens.healthPending().size)
+        batchFailure = null
+        assertTrue(repo.syncHealth(session).complete)
+        assertTrue(repo.tokens.healthPending().isEmpty())
+    }
+
+    /** One old workout Health Connect can't read must not turn each later sync into a failed one. */
+    @Test fun anOldSliceThatCannotBeReadDoesNotFailTheSync() = runBlocking {
+        repo.syncHealth(session)
+        repo.tokens.setLastSync(repo.tokens.lastSync()!!, setOf(pendingDays(40, 30)))
+        exerciseRecords = listOf(run(Instant.now().minus(Duration.ofDays(35)), "old"))
+        workoutAggregateFailure = IllegalStateException("broken")
+        val result = repo.syncHealth(session)
+        assertTrue(result.moreToSend)
+        assertEquals(1, repo.tokens.healthPending().size)
+    }
+
+    /** The last days begin at a clock time, so a nap could be read without the night before it. */
+    @Test fun aNapOnTheFirstOfTheLastDaysDoesNotReplaceTheNight() = runBlocking {
+        val zone = java.time.ZoneId.systemDefault()
+        val since = Instant.now().minus(Duration.ofDays(3))
+        val midnight = since.atZone(zone).toLocalDate().atStartOfDay(zone).toInstant()
+        val night = SleepSessionRecord(midnight.minusSeconds(25_000), null, midnight.plusSeconds(1), null, originMetadata("fi.polar.polarflow"))
+        val nap = SleepSessionRecord(since.plusSeconds(1), null, since.plusSeconds(2), null, originMetadata("fi.polar.polarflow"))
+        sleepRecords = listOf(nap, night)
+        repo.tokens.setLastSync(Instant.now().minus(Duration.ofDays(1)).toString())
+        repo.syncHealth(session)
+        assertEquals(listOf("${midnight.plusSeconds(1)}"), sleepBodies.filter { it.night_of == workoutDay(since) }.map { it.sleep_end })
+    }
+
     /** What failed before goes last, or it would keep the rest away for good. */
     @Test fun aSliceThatNeverGetsThroughGoesLast() = runBlocking {
         heartRatePages = listOf(listOf(heartRateAt(200)))
@@ -1697,6 +1749,10 @@ class HealthSyncCursorTest {
         stepRecords = listOf(walk)
         changedRecords = listOf(walk, walk)
         repo.syncHealth(session)
+        assertTrue("a record can begin on the evening before", recordReads.any {
+            it.recordType == StepsRecord::class && rangeOf(it).startTime == java.time.LocalDate.parse(workoutDay(at)).minusDays(1)
+                .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()
+        })
         val totals = batches.flatMap { it.measurements }.filter { it.metric_type == "steps" && it.total_day == workoutDay(at) }
         assertEquals(1, totals.size)
         assertTrue(totals.single().overwrite)
@@ -1741,7 +1797,7 @@ class HealthSyncCursorTest {
         changedRecords = listOf(late)
         onRequest = { if (it == "batch" && sentHeartRates().isNotEmpty()) batchFailure = IOException("link lost") }
         batches.clear()
-        assertTrue(runCatching { repo.syncHealth(session) }.isFailure)
+        assertTrue(repo.syncHealth(session).moreToSend)
         onRequest = {}; batchFailure = null; batches.clear()
         repo.syncHealth(session)
         assertEquals(1, sentHeartRates().size)
@@ -1825,10 +1881,12 @@ class HealthSyncCursorTest {
     }
 }
 
+private fun rangeOf(request: ReadRecordsRequest<*>) = ReadRecordsRequest::class.java.getDeclaredField("timeRangeFilter")
+    .apply { isAccessible = true }.get(request) as TimeRangeFilter
+
 /** What Health Connect answers [request] with: only the records that begin in the asked range. */
 internal fun recordsInRange(request: ReadRecordsRequest<*>, records: List<Record>): List<Record> {
-    val range = ReadRecordsRequest::class.java.getDeclaredField("timeRangeFilter")
-        .apply { isAccessible = true }.get(request) as TimeRangeFilter
+    val range = rangeOf(request)
     val beginsAt = records.map { it.javaClass }.distinct().associateWith { type ->
         type.methods.first { it.name == "getStartTime" || it.name == "getTime" }
     }

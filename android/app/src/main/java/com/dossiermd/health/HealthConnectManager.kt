@@ -818,7 +818,8 @@ class HealthConnectManager(private val context: Context) {
             try {
                 val changed = changedSince?.let {
                     val written = mutableSetOf<LocalDate>()
-                    readAllRecords(type, TimeRangeFilter.between(since, until)).filter { it.writtenAfter(changedSince) }
+                    // A record can begin on the evening before.
+                    readAllRecords(type, TimeRangeFilter.between(since.minus(1, ChronoUnit.DAYS), until)).filter { it.writtenAfter(changedSince) }
                         .forEach { rec -> addDays(rec, zone, written) }
                     written
                 }
