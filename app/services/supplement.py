@@ -314,6 +314,12 @@ def _active_days(supp: Supplement, today: datetime.date, window: int = _ADHERENC
     return (eff_end - eff_start).days + 1
 
 
+def _in_a_period(spans: Sequence[SupplementSpan], day: datetime.date) -> bool:
+    return not spans or any(
+        s.started_on <= day and (s.ended_on is None or day <= s.ended_on) for s in spans
+    )
+
+
 def _in_force(supp: Supplement, spans: Sequence[SupplementSpan], day: datetime.date) -> bool:
     """Whether ``day`` is inside a recorded period (a pause between two periods expects nothing;
     an item without period rows has only its dates) and under the current schedule
@@ -321,9 +327,7 @@ def _in_force(supp: Supplement, spans: Sequence[SupplementSpan], day: datetime.d
     ui/RegimenPresentation.kt and iOS Screens/SupplementDialogs.swift ``inForce``."""
     if supp.schedule_from is not None and day < supp.schedule_from:
         return False
-    return not spans or any(
-        s.started_on <= day and (s.ended_on is None or day <= s.ended_on) for s in spans
-    )
+    return _in_a_period(spans, day)
 
 
 def scored_days(
@@ -1156,20 +1160,20 @@ async def open_span(
     return span
 
 
-def _nearest_dose_day(
-    schedule: DoseSchedule, at: datetime.datetime, days: tuple[datetime.date, datetime.date]
-) -> datetime.date | None:
-    """Which of ``days`` has the dose time closest to ``at`` (in the schedule's own zone), the
-    first on a tie; None when neither is a dose day. A dose without a time counts as midday."""
+def _nearest_dose(
+    schedule: DoseSchedule, at: datetime.datetime, days: list[datetime.date]
+) -> datetime.datetime | None:
+    """The dose time on one of ``days`` closest to ``at``, as the schedule's own wall clock, the
+    first on a tie; None when none is a dose day. A dose without a time counts as midday."""
     clock = at.astimezone(ZoneInfo(schedule.tz or "UTC")).replace(tzinfo=None)
     times = [datetime.time.fromisoformat(slot.time or "12:00") for slot in schedule.slots]
-    gaps = [
-        (abs(datetime.datetime.combine(day, time) - clock), n)
-        for n, day in enumerate(days)
+    doses = [
+        datetime.datetime.combine(day, time)
+        for day in days
         if expected_doses(schedule, day)
         for time in times
     ]
-    return days[min(gaps)[1]] if gaps else None
+    return min(doses, key=lambda dose: abs(dose - clock), default=None)
 
 
 async def _refile_recent_doses(
@@ -1195,35 +1199,41 @@ async def _refile_recent_doses(
             moment >= now - datetime.timedelta(days=2),
         )
     )
-    held: set[tuple[uuid.UUID, datetime.date]] = set()
-    moved: list[tuple[SupplementIntake, uuid.UUID | None, datetime.date]] = []
+    spans = await spans_for(session, supp)
+    moved: list[tuple[SupplementIntake, uuid.UUID | None, datetime.time | None]] = []
     for intake in recent:
         at = intake.taken_at or intake.created_at
         at = at if at.tzinfo else at.replace(tzinfo=datetime.UTC)
-        there = local_today(schedule.tz, at)
-        day: datetime.date | None = there
-        if schedule.pattern != "as_needed":
-            day = _nearest_dose_day(schedule, at, (intake.taken_on, there))
-        if (
-            day is None
-            or day == intake.taken_on
-            or intake.taken_on != local_today(old_tz, at)
-            or (supp.started_on is not None and day < supp.started_on)
-            or (supp.ended_on is not None and day > supp.ended_on)
-        ):
-            if intake.reminder_event_id and intake.reminder_on:
-                held.add((intake.reminder_event_id, intake.reminder_on))
+        if intake.taken_on != local_today(old_tz, at):
             continue
-        moved.append((intake, intake.reminder_event_id, day))
-        intake.taken_on = day
-        intake.reminder_event_id = intake.reminder_on = None
+        day, clock = local_today(schedule.tz, at), None
+        if schedule.pattern != "as_needed":
+            days = [d for d in (intake.taken_on, day) if _in_a_period(spans, d)]
+            dose = _nearest_dose(schedule, at, days)
+            if dose is None:
+                continue
+            day, clock = dose.date(), dose.time()
+        if day != intake.taken_on:
+            moved.append((intake, intake.reminder_event_id, clock))
+            intake.taken_on = day
+            intake.reminder_event_id = intake.reminder_on = None
     await session.flush()
-    # A reminder has one dose a day, so when two now share both, only the first keeps its name.
-    for intake, event_id, day in moved:
-        if event_id is not None and (event_id, day) not in held:
-            held.add((event_id, day))
-            intake.reminder_event_id, intake.reminder_on = event_id, day
-    await session.flush()
+    # A moved dose keeps the reminder it answered if that is still the dose time closest to it
+    # and no other dose has that reminder on the day.
+    for intake, event_id, clock in moved:
+        event = await session.get(CalendarEvent, event_id) if event_id else None
+        if event is None or clock is None or event.scheduled_time != f"{clock:%H:%M}":
+            continue
+        taken = await session.scalar(
+            select(SupplementIntake.id).where(
+                SupplementIntake.family_id == supp.family_id,
+                SupplementIntake.reminder_event_id == event.id,
+                SupplementIntake.reminder_on == intake.taken_on,
+            )
+        )
+        if taken is None:
+            intake.reminder_event_id, intake.reminder_on = event.id, intake.taken_on
+            await session.flush()
 
 
 async def clear_reminders(session: AsyncSession, supp: Supplement) -> None:

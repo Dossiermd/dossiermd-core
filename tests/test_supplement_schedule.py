@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models.schedule import CalendarEvent, EventStatus, EventType
-from app.models.supplement import Supplement, SupplementIntake
+from app.models.supplement import Supplement, SupplementIntake, SupplementSpan
 from app.services import dose_schedule as ds
 from app.services.supplement import compute_adherence, satisfied_supplement_days
 from tests.account_acceptance import valid_acceptance
@@ -689,6 +689,129 @@ async def test_a_dose_with_a_chosen_date_keeps_it_after_a_move(client, monkeypat
         logs=[{"taken_on": "2026-09-05"}],
     )
     assert days == ["2026-09-05"]
+
+
+@pytest.mark.asyncio
+async def test_a_move_keeps_a_dose_inside_a_restarted_period(client, monkeypatch):
+    """Paused on the 5th and restarted on the 7th: the 6th expects nothing, so it can't get it."""
+    import app.db as _db
+
+    _freeze_at(monkeypatch, MONDAY_AKL)
+    token, unit, me = await _ctx(client, "move-restarted@example.com")
+    h = _auth(token)
+    schedule = {"pattern": "daily", "slots": [{"time": "08:00"}], "remind": False, "tz": AKL}
+    body = {"member_id": me, "name": "Statin", "started_on": "2026-09-01", "schedule": schedule}
+    row = await _create(client, unit, h, body)
+    async with _db.SessionLocal() as session:
+        sid = uuid.UUID(row["id"])
+        span = await session.scalar(
+            select(SupplementSpan).where(SupplementSpan.supplement_id == sid)
+        )
+        span.ended_on = datetime.date(2026, 9, 5)
+        session.add(
+            SupplementSpan(
+                supplement_id=sid,
+                family_id=span.family_id,
+                member_id=span.member_id,
+                started_on=datetime.date(2026, 9, 7),
+            )
+        )
+        await session.commit()
+    r = await client.post(
+        f"/families/{unit}/supplements/{row['id']}/log",
+        json={"taken_at": MONDAY_AKL.isoformat()},
+        headers=h,
+    )
+    assert r.json()["taken_on"] == "2026-09-07"
+    await _patch(client, unit, h, row["id"], {"schedule": {**row["schedule"], "tz": LAX}})
+    async with _db.SessionLocal() as session:
+        assert await session.scalar(
+            select(SupplementIntake.taken_on).where(SupplementIntake.supplement_id == sid)
+        ) == datetime.date(2026, 9, 7)
+
+
+async def _reminded_doses_then_move(client, monkeypatch, email, old, new, slots, doses, now):
+    """Doses that each answered a reminder, as ``(slot, UTC time taken)``, then a move at ``now``.
+    Returns each dose's (day, the time of the reminder it still answers)."""
+    import app.db as _db
+
+    _freeze_at(monkeypatch, now)
+    monkeypatch.setattr(
+        "app.services.supplement._reminder_start",
+        lambda s, _start, _today: ds.local_today(s.tz, now),
+    )
+    token, unit, me = await _ctx(client, email)
+    h = _auth(token)
+    schedule = {
+        "pattern": "daily",
+        "slots": [{"time": t} for t in slots],
+        "remind": True,
+        "tz": old,
+    }
+    body = {"member_id": me, "name": "Statin", "started_on": "2026-09-01", "schedule": schedule}
+    row = await _create(client, unit, h, body)
+    sid = uuid.UUID(row["id"])
+    event_of = {ev.scheduled_time: ev.id for ev in await _events(row["id"])}
+    async with _db.SessionLocal() as session:
+        for slot, at in doses:
+            day = ds.local_today(old, at)
+            session.add(
+                SupplementIntake(
+                    family_id=uuid.UUID(unit),
+                    supplement_id=sid,
+                    member_id=uuid.UUID(me),
+                    taken_on=day,
+                    taken_at=at,
+                    reminder_event_id=event_of[slot],
+                    reminder_on=day,
+                )
+            )
+        await session.commit()
+    await _patch(client, unit, h, row["id"], {"schedule": {**row["schedule"], "tz": new}})
+    time_of = {ev.id: ev.scheduled_time for ev in await _events(row["id"])}
+    async with _db.SessionLocal() as session:
+        rows = await session.scalars(
+            select(SupplementIntake)
+            .where(SupplementIntake.supplement_id == sid)
+            .order_by(SupplementIntake.taken_at)
+        )
+        return [(str(d.taken_on), time_of.get(d.reminder_event_id)) for d in rows]
+
+
+@pytest.mark.asyncio
+async def test_a_move_west_after_days_of_reminder_doses_saves(client, monkeypatch):
+    """The 6th's dose moves to the 5th, whose own dose is older than two days and stays."""
+    day = 24 * HOUR
+    got = await _reminded_doses_then_move(
+        client,
+        monkeypatch,
+        "move-days@example.com",
+        AKL,
+        LAX,
+        ["08:00"],
+        [("08:00", MONDAY_AKL - n * day - (n == 2) * HOUR) for n in (2, 1, 0)],
+        MONDAY_AKL,
+    )
+    assert [on for on, _ in got] == ["2026-09-05", "2026-09-05", "2026-09-06"]
+
+
+@pytest.mark.asyncio
+async def test_an_evening_dose_that_becomes_the_morning_one_leaves_the_evening_to_ask(
+    client, monkeypatch
+):
+    """20:00 in Zurich is 03:00 the next day in Tokyo, closest to 08:00 there."""
+    at = datetime.datetime(2026, 9, 7, 18, 0, tzinfo=datetime.UTC)
+    got = await _reminded_doses_then_move(
+        client,
+        monkeypatch,
+        "move-evening@example.com",
+        ZRH,
+        "Asia/Tokyo",
+        ["08:00", "20:00"],
+        [("20:00", at)],
+        at + HOUR,
+    )
+    assert got == [("2026-09-08", None)]
 
 
 @pytest.mark.asyncio
