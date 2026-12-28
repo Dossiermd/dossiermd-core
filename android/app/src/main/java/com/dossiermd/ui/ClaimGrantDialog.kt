@@ -130,11 +130,13 @@ fun ClaimGrantDialog(repo: DossierMDRepository, session: Session, familyId: Stri
                             recipient = candidates.first { it.user_id == login }.email
                             write.run("Could not create a claim code. Try again.", {
                                 var retain = false
-                                // The first send spends the mailed code on its password proof. The sharing prompt
-                                // then clears any wait, so the second send needs none.
+                                // With no sharing receipt the server asks for one before it looks at the password, so
+                                // a mailed code waits for the send that counts. TWIN: web/iOS ClaimGrantDialog.
                                 try { result = reauth.send(familyId) { passkey -> owner.attempt { proof ->
                                     var admission = proof
                                     sharing.runSharing { stepUp ->
+                                        if (stepUp == null && admission != null)
+                                            return@runSharing repo.api.createClaimGrant(familyId, memberId, body.copy(current_password = ""), null)
                                         val once = admission
                                         admission = null
                                         repo.api.createClaimGrant(familyId, memberId, body.copy(preauth_nonce = once?.nonce, attempt_grant = once?.grant,

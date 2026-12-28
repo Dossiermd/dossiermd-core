@@ -133,8 +133,8 @@ struct ClaimGrantDialog: View {
             var retain = false
             defer { if !retain { password = ""; code = "" }; busy = false }
             do {
-                // The first send spends the mailed code on its password proof. The sharing prompt then
-                // clears any wait, so the second send needs none.
+                // With no sharing receipt the server asks for one before it looks at the password, so a
+                // mailed code waits for the send that counts. TWIN: web/Android ClaimGrantDialog.
                 let grant = try await reauth.send(repo.api, familyId: familyId) { proof in
                     var sending = request
                     sending.passkey_handle = proof?.handle
@@ -143,6 +143,11 @@ struct ClaimGrantDialog: View {
                     let again = sending
                     return try await ownerCode.perform(repo, sending) { body in
                         try await sharing.runSharing(repo) { stepUp in
+                            if stepUp == nil, body.attempt_grant != nil {
+                                var asking = again
+                                asking.current_password = ""
+                                return try await repo.api.createClaimGrant(familyId, memberId, asking, stepUpToken: nil)
+                            }
                             let first = admitted.withLock { (unspent: inout Bool) -> Bool in defer { unspent = false }; return unspent }
                             return try await repo.api.createClaimGrant(familyId, memberId, first ? body : again, stepUpToken: stepUp)
                         }

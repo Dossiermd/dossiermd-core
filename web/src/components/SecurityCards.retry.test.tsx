@@ -149,3 +149,51 @@ it("requires current password before spending the protected factor-disable grant
   expect(disable).toHaveBeenCalledWith("123456", { current_password: "", ...proofOf("current password") });
   expect(admittedWith[admittedWith.length - 1]).toMatchObject({ attempt_grant: "owner-grant" });
 });
+
+async function acceptCode() {
+  vi.spyOn(api, "exchangeSigninLink").mockResolvedValue({ attempt_grant: "owner-grant", expires_in: 300 });
+  fireEvent.click(screen.getByRole("button", { name: "Enter sign-in code" }));
+  fireEvent.change(screen.getByLabelText("Sign-in code"), { target: { value: "00000-00000-00000-00000-000001" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Continue" })));
+  await screen.findByText("Sign-in code accepted. Enter your password to continue.");
+}
+function card(content: React.ReactNode, user: Partial<Me> = {}) {
+  const auth = { user: { id: "owner", email: "ada@example.com", ...user }, refreshUser: vi.fn(async () => {}) } as never;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  render(<QueryClientProvider client={client}><AuthContext.Provider value={auth}><MemoryRouter>{content}</MemoryRouter></AuthContext.Provider></QueryClientProvider>);
+}
+
+it("never resends an authenticator code after its field is gone", async () => {
+  const account = await import("@/lib/opaqueAccount");
+  vi.spyOn(account, "opaqueEmailChangeFields").mockImplementationOnce(async ({ admission }) => {
+    admission?.();
+    throw new ApiError(400, "current password is incorrect");
+  });
+  const change = vi.spyOn(api, "changeEmail").mockResolvedValue(undefined);
+  card(<EmailCard />);
+  await acceptCode();
+  fireEvent.change(screen.getByLabelText("New email address"), { target: { value: "next@example.com" } });
+  fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "mistyped" } });
+  fireEvent.change(screen.getByLabelText("Authenticator or recovery code (if enabled)"), { target: { value: "123456" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Change email" })));
+  expect(screen.queryByLabelText("Authenticator or recovery code (if enabled)")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "current password" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Change email" })));
+  expect(change).toHaveBeenCalledTimes(1);
+  expect(change.mock.calls[0][2]).not.toHaveProperty("totp_code");
+});
+
+it("a cancelled passkey prompt leaves the mailed code for the next password change", async () => {
+  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: true });
+  const prompt = vi.spyOn(api, "stepUpPasskeyBegin").mockRejectedValue(new ApiError(503, "busy"));
+  const change = vi.spyOn(api, "opaqueChangePasswordFinish").mockResolvedValue(undefined);
+  card(<PasswordCard />, { mfa_enrolled: true, units: [{ id: "family" }] as never });
+  await acceptCode();
+  for (const field of ["Current password", "New password", "Confirm new password"]) fireEvent.change(screen.getByLabelText(field), { target: { value: "long current password" } });
+  const before = admittedWith.length;
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Change password" })));
+  expect(prompt).toHaveBeenCalledTimes(1);
+  expect(change).not.toHaveBeenCalled();
+  expect(admittedWith).toHaveLength(before);
+  expect(screen.getByText("Sign-in code accepted. Enter your password to continue.")).toBeTruthy();
+});

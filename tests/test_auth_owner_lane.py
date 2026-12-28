@@ -1319,3 +1319,26 @@ async def test_real_redis_an_admitted_proof_buys_one_guess(waiting):
     assert refused.status_code == 400, refused.text
     assert await waiting.failures() > 21
     assert (await waiting.start())[1].status_code == 429
+
+
+@pytest.mark.foundation_redis
+async def test_real_redis_a_started_passkey_registration_ends_without_a_second_wait(waiting):
+    """The device has made its passkey by then: a wait would leave one the server never stored."""
+    path = "/auth/passkeys/register"
+    body = {"credential": {}, "name": "Phone"}
+    grant = await waiting.grant()
+    await waiting.guessed()
+    # Nothing was started: this waits like any other request.
+    unstarted = await waiting.client.post(f"{path}/complete", headers=waiting.headers, json=body)
+    assert unstarted.status_code == 429, unstarted.text
+    state, started = await waiting.start(**grant)
+    begun = await waiting.client.post(
+        f"{path}/begin",
+        headers=waiting.headers,
+        json={"current_password": "", **waiting.proof(state, started)},
+    )
+    assert begun.status_code == 200, begun.text
+    await waiting.guessed()
+    ended = await waiting.client.post(f"{path}/complete", headers=waiting.headers, json=body)
+    assert ended.status_code == 400, ended.text  # an empty credential, refused on its own account
+    assert await waiting.failures() == 20

@@ -54,9 +54,11 @@ function ClaimGrantForm({ familyId, memberId, open, onOpenChange, issuerId }: Pr
       const proof = await passkey.proof();
       const body = { claimant_user_id: login, totp_code: totp.trim() || undefined, ...proof };
       // A password proof is good for one request, so each send (a sharing prompt re-sends) builds its own.
-      // The first one spends the mailed code; the sharing prompt then clears any wait for the second.
+      // With no sharing receipt the server asks for one before it looks at the password, so a mailed
+      // code waits for the send that counts. TWIN: Android/iOS ClaimGrantDialog.
       const grant = await withSharingAuth(familyId, async (stepUp) =>
-        api.createClaimGrant(familyId, memberId, { ...body, ...await prove("current_password", password, owner.take) }, { stepUp }));
+        api.createClaimGrant(familyId, memberId,
+          stepUp === undefined && owner.ready ? body : { ...body, ...await prove("current_password", password, owner.take) }, { stepUp }));
       if (alive.current) setResult({ token: grant.token, login: claimant.email });
     } catch (err) {
       // A passkey still owed keeps what was typed: the next Create adds the passkey (as Android/iOS).

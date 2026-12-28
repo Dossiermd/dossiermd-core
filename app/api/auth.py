@@ -713,7 +713,8 @@ async def admit_authenticated(
     """``charged_at_start``: the request carries the KE3 of an OPAQUE proof. Its start waited
     out the account's delay and charged one attempt, so this step does not wait again. Pass it
     only where no authenticator code is checked before that KE3 is spent and valid, and count
-    no failure for a request whose KE3 is not valid."""
+    no failure for a request whose KE3 is not valid. The end of a passkey registration passes it
+    too: its stored begin was admitted and proven, and it checks no password or code."""
     async with auth_store_transaction():
         if owner_proof is not None and owner_proof.attempt_grant is not None:
             await admission._admit_global(redis)

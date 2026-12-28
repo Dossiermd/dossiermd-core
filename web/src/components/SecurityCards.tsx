@@ -156,9 +156,16 @@ export function PasswordCard() {
       if (!email) throw new PasswordProofRefusal(ACCOUNT_KIND_UNREADABLE);
       // The exchange proves the password; the enrolled factor rides the finish.
       const factor = owner.takeFactor();
+      // The passkey comes first, so a cancelled prompt leaves the mailed code unspent. A restart
+      // (the credential changed underneath) asks for a new one: an assertion is good once.
+      let passkey: Awaited<ReturnType<typeof passkeyReauth.proof>> | undefined = await passkeyReauth.proof();
       return changeOpaquePassword({
         email, currentPassword: current, newPassword: next, admission: owner.take,
-        secondFactor: async () => ({ ...factor, ...await passkeyReauth.proof() }),
+        secondFactor: async () => {
+          const proof = passkey ?? await passkeyReauth.proof();
+          passkey = undefined;
+          return { ...factor, ...proof };
+        },
       });
     },
     onSuccess: () => {
@@ -285,8 +292,10 @@ export function EmailCard() {
       const newEmail = email.trim().normalize("NFC");
       if (!user?.email) throw new PasswordProofRefusal(ACCOUNT_KIND_UNREADABLE);
       const passkey = await passkeyReauth.proof();
+      // Read before the proof, whose start hides this field: a refused proof must not keep an old code.
+      const factor = owner.takeFactor();
       const rebind = await opaqueEmailChangeFields({ email: user.email, newEmail, password, admission: owner.take });
-      return api.changeEmail(newEmail, "", { ...owner.takeFactor(), ...passkey, ...rebind });
+      return api.changeEmail(newEmail, "", { ...factor, ...passkey, ...rebind });
     },
     onSuccess: async (result) => {
       retry.clear("change");
@@ -983,8 +992,10 @@ export function RecoveryPhraseCard() {
     onMutate: () => ({ record: retry.record, clear: retry.clear }),
     // The unit rides as the mutation variable so the outcome is filed under the unit it ran for.
     mutationFn: async (familyId: string) => {
+      // Read before the proof, as on the email card.
+      const factor = owner.takeFactor();
       const { password: confirmed, ...passkey } = await passkeyReauth.reauth("password", password, owner.take);
-      return api.reissueRecoveryPhrase(familyId, confirmed, { ...owner.takeFactor(), ...passkey });
+      return api.reissueRecoveryPhrase(familyId, confirmed, { ...factor, ...passkey });
     },
     onSuccess: (res, familyId, flow) => {
       flow?.clear(`reissue:${familyId}`);
