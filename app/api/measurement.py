@@ -988,7 +988,7 @@ async def batch_log_measurements(
             idx = draft_by_key[key]
             drafts[idx] = draft
             draft_members[idx] = member
-            draft_overwrites[idx] = item.overwrite
+            draft_overwrites[idx] |= item.overwrite
         else:
             draft_by_key[key] = len(drafts)
             drafts.append(draft)

@@ -26,7 +26,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal, cast
 
 from cryptography.exceptions import InvalidTag
-from sqlalchemy import Select, and_, case, delete, func, literal, or_, select, text, tuple_, update
+from sqlalchemy import Select, and_, case, delete, func, literal, or_, select, text, tuple_
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1418,6 +1418,14 @@ async def find_overwrite_measurements(
             tc.close()
 
 
+def _series_key(
+    r: MeasurementDraft | Measurement | MeasurementChunk, custom_metric: str | None
+) -> tuple[Any, ...]:
+    """One writer's series. ``custom_metric`` is the name itself, never its blind index."""
+    writer = measurement_writer_source(r.source)
+    return (r.member_id, r.metric_type, custom_metric, writer, r.source_app)
+
+
 async def stored_already(
     session: AsyncSession,
     *,
@@ -1430,137 +1438,76 @@ async def stored_already(
 
     A stored row without a writer (it came from an archive) is stamped with this login, so that
     its later uploads without keys find it (``find_keyless_duplicate``)."""
+
+    def matches(d: MeasurementDraft) -> set[tuple[Any, ...]]:
+        """The keys of the readings that are this one, as in ``_same_time_or_total``."""
+        series = _series_key(d, d.custom_metric if d.metric_type == MetricType.other else None)
+        at = _utc_us(d.measured_at)
+        if d.total_day is None:
+            return {(*series, at, False), (*series, at, True)}
+        return {(*series, at, False), (*series, d.total_day)}
+
     # Held to the commit: a pack in between would move a reading out of sight.
     await acquire_family_crypto_lock(session, family_id, blocking=True)
-    stored = [False] * len(drafts)
-    unowned: list[uuid.UUID] = []
-    groups: dict[tuple[uuid.UUID, MetricType], list[int]] = {}
-    for i, d in enumerate(drafts):
-        if d.metric_type != MetricType.other:
-            groups.setdefault((d.member_id, d.metric_type), []).append(i)
-            continue
-        rows = await find_overwrite_measurements(
-            session,
-            family_id=family_id,
-            member_id=d.member_id,
-            metric_type=d.metric_type,
-            custom_metric=d.custom_metric,
-            measured_at=d.measured_at,
-            writer_source=measurement_writer_source(d.source),
-            source_app=d.source_app,
-            filter_source=True,
-            principal=principal,
-            total_day=d.total_day,
-        )
-        stored[i] = bool(rows)
-        unowned += [r.id for r in rows if r.written_by_user_id is None]
-    for (member_id, metric), group in groups.items():
-        found = await session.execute(
-            select(
-                Measurement.id,
-                Measurement.measured_at,
-                Measurement.total_day,
-                Measurement.source,
-                Measurement.source_app,
-                Measurement.written_by_user_id,
-            ).where(
-                Measurement.family_id == family_id,
-                Measurement.member_id == member_id,
-                Measurement.metric_type == metric,
-                Measurement.custom_metric.is_(None),
-                or_(
-                    Measurement.measured_at.in_({drafts[i].measured_at for i in group}),
-                    Measurement.total_day.in_({drafts[i].total_day for i in group} - {None}),
-                ),
-            )
-        )
-        by_time: dict[tuple[Any, ...], list[Any]] = {}
-        by_day: dict[tuple[Any, ...], list[Any]] = {}
-        for row in found:
-            writer = (measurement_writer_source(row.source), row.source_app)
-            by_time.setdefault((*writer, _utc_us(row.measured_at)), []).append(row)
-            if row.total_day is not None:
-                by_day.setdefault((*writer, row.total_day), []).append(row)
-        for i in group:
-            d = drafts[i]
-            writer = (measurement_writer_source(d.source), d.source_app)
-            rows_then = by_time.get((*writer, _utc_us(d.measured_at)), [])
-            if d.total_day is not None:  # as in ``_same_time_or_total``
-                rows_then = [r for r in rows_then if r.total_day is None]
-                rows_then += by_day.get((*writer, d.total_day), [])
-            stored[i] = bool(rows_then)
-            unowned += [r.id for r in rows_then if r.written_by_user_id is None]
-    if unowned and (login := _writer_user_id(principal, None)):
-        await session.execute(
-            update(Measurement)
-            .where(Measurement.id.in_(unowned))
-            .values(written_by_user_id=login)
-            .execution_options(synchronize_session=False)
-        )
-    left = [i for i, known in enumerate(stored) if not known]
-    if not left or not await chunks_available(session):
-        return stored
-    slots = {
-        (drafts[i].member_id, drafts[i].metric_type, _rollup_day(drafts[i].measured_at))
-        for i in left
-    }
-    chunks = list(
-        await session.scalars(
-            select(MeasurementChunk)
-            .where(
-                MeasurementChunk.family_id == family_id,
-                tuple_(
-                    MeasurementChunk.member_id, MeasurementChunk.metric_type, MeasurementChunk.day
-                ).in_(slots),
-            )
-            .options(undefer(MeasurementChunk.payload_ciphertext))
-        )
-    )
-    if not chunks:
-        return stored
+    login = _writer_user_id(principal, None)
+    known: set[tuple[Any, ...]] = set()
+    groups: dict[tuple[uuid.UUID, MetricType], list[MeasurementDraft]] = {}
+    for d in drafts:
+        groups.setdefault((d.member_id, d.metric_type), []).append(d)
     async with open_family_cipher(
         session, family_id, principal, reason="find stored measurements"
     ) as cipher:
-        samples = await asyncio.to_thread(_readable_chunks, cipher, chunks)
-    packed = {
-        _reading_key(
-            chunk.member_id,
-            chunk.metric_type,
-            cr.custom_metric or chunk.custom_metric,
-            cr.measured_at,
-            chunk.source,
-            chunk.source_app,
-        )
-        for chunk in chunks
-        for cr in samples.get(chunk.id, ())
-    }
-    for i in left:
-        d = drafts[i]
-        custom = d.custom_metric if d.metric_type == MetricType.other else None
-        stored[i] = (
-            _reading_key(d.member_id, d.metric_type, custom, d.measured_at, d.source, d.source_app)
-            in packed
-        )
-    return stored
-
-
-def _reading_key(
-    member_id: uuid.UUID,
-    metric_type: MetricType,
-    custom_metric: str | None,
-    measured_at: datetime.datetime,
-    source: ObservationSource,
-    source_app: str | None,
-) -> tuple[Any, ...]:
-    """What makes two readings the same one for an ``overwrite`` of a packed day."""
-    return (
-        member_id,
-        metric_type,
-        custom_metric,
-        _utc_us(measured_at),
-        measurement_writer_source(source),
-        source_app,
-    )
+        for (member_id, metric), group in groups.items():
+            wanted = {key for d in group for key in matches(d)}
+            rows = await session.scalars(
+                select(Measurement).where(
+                    Measurement.family_id == family_id,
+                    Measurement.member_id == member_id,
+                    Measurement.metric_type == metric,
+                    or_(
+                        Measurement.measured_at.in_({d.measured_at for d in group}),
+                        Measurement.total_day.in_({d.total_day for d in group} - {None}),
+                    ),
+                )
+            )
+            for row in rows:
+                if row.custom_metric is not None:
+                    # A row whose name can't be read may be another series: it matches nothing.
+                    with contextlib.suppress(MeasurementDataUnreadable):
+                        decrypt_measurement(cipher, row)
+                series = _series_key(row, stored_custom_name(row) or None)
+                keys = {(*series, _utc_us(row.measured_at), row.total_day is not None)}
+                if row.total_day is not None:
+                    keys.add((*series, row.total_day))
+                known |= keys
+                if row.written_by_user_id is None and not wanted.isdisjoint(keys):
+                    row.written_by_user_id = login
+        slots = {
+            (d.member_id, d.metric_type, _rollup_day(d.measured_at))
+            for d in drafts
+            if known.isdisjoint(matches(d))
+        }
+        if slots and await chunks_available(session):
+            chunks = list(
+                await session.scalars(
+                    select(MeasurementChunk)
+                    .where(
+                        MeasurementChunk.family_id == family_id,
+                        tuple_(
+                            MeasurementChunk.member_id,
+                            MeasurementChunk.metric_type,
+                            MeasurementChunk.day,
+                        ).in_(slots),
+                    )
+                    .options(undefer(MeasurementChunk.payload_ciphertext))
+                )
+            )
+            samples = await asyncio.to_thread(_readable_chunks, cipher, chunks)
+            for chunk in chunks:
+                for cr in samples.get(chunk.id, ()):
+                    series = _series_key(chunk, cr.custom_metric or chunk.custom_metric)
+                    known.add((*series, _utc_us(cr.measured_at), False))
+    return [not known.isdisjoint(matches(d)) for d in drafts]
 
 
 async def find_held_copies(
@@ -1757,9 +1704,13 @@ async def overwrite_chunk_readings(
     held = list(held)
 
     def _draft_key(d: MeasurementDraft) -> tuple[Any, ...]:
-        custom = d.custom_metric if d.metric_type == MetricType.other else None
-        return _reading_key(
-            d.member_id, d.metric_type, custom, d.measured_at, d.source, d.source_app
+        return (
+            d.member_id,
+            d.metric_type,
+            d.custom_metric if d.metric_type == MetricType.other else None,
+            _utc_us(d.measured_at),
+            measurement_writer_source(d.source),
+            d.source_app,
         )
 
     held_values = {
@@ -1774,12 +1725,12 @@ async def overwrite_chunk_readings(
     targets = {_draft_key(d) for d in replacing}
 
     def _replaces(chunk: MeasurementChunk, cr: ChunkSample) -> bool:
-        key = _reading_key(
+        key = (
             chunk.member_id,
             chunk.metric_type,
             cr.custom_metric or chunk.custom_metric,
-            cr.measured_at,
-            chunk.source,
+            _utc_us(cr.measured_at),
+            measurement_writer_source(chunk.source),
             chunk.source_app,
         )
         # An equal sample beside a kept copy stays: it outlives the other unit's original.

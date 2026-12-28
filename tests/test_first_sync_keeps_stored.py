@@ -106,6 +106,15 @@ async def test_a_custom_series_is_known_by_its_name(client):
     assert {(m["custom_metric"], m["value"]) for m in r.json()} == {("hrv", 5), ("body_fat", 9)}
 
 
+async def test_a_replacement_in_the_same_batch_still_replaces(client):
+    token, a, a_self, _ = await _two_units(client, "keep-mixed@example.com")
+    row = reading(a_self, value=61)
+    await _batch(client, token, a, None, row)
+    out = await _keep(client, token, a, row | {"value": 70, "overwrite": True}, row | {"value": 71})
+    assert ([m["value"] for m in out["measurements"]], out["skipped_stored"]) == ([71], 0)
+    assert await _listed(client, token, a, a_self) == [71]
+
+
 @pytest.mark.parametrize("left", [False, True])
 async def test_a_copy_from_another_unit_counts(client, left):
     token, a, a_self, b = await _two_units(client, f"keep-copy-{left}@example.com")
@@ -126,11 +135,14 @@ async def test_a_reading_sent_twice_in_one_batch_is_stored_once(client):
     assert [m["value"] for m in out["measurements"]] == [62]
 
 
-async def test_it_costs_the_same_for_many_readings(client):
-    token, a, a_self, _ = await _two_units(client, "keep-cost@example.com")
+@pytest.mark.parametrize("kind", [{}, {"metric_type": "other", "custom_metric": "hrv_sdnn"}])
+async def test_it_costs_the_same_for_many_readings(client, kind):
+    token, a, a_self, _ = await _two_units(client, f"keep-cost{len(kind)}@example.com")
     sent = []
     for count in (10, 200):
-        rows = [reading(a_self, value=60, measured_at=iso(ago(n + 1))) for n in range(count)]
+        rows = [
+            reading(a_self, value=60, measured_at=iso(ago(n + 1)), **kind) for n in range(count)
+        ]
         await _keep(client, token, a, *rows)
         async with db.SessionLocal() as session:
             with capture_sql(session) as statements:
