@@ -45,19 +45,6 @@ export function omittedRead(path: string): OmittedRead | null {
   return { resource, memberId: (params.get("member_id") ?? inPath)?.toLowerCase() ?? null };
 }
 
-/** What a page changes while it asks the same question. */
-const MOVING = ["start", "end", "since", "until", "q"];
-
-/** The same question asked again, whatever its dates or search words are now: the same list, person,
- *  filters and page. */
-export function omittedReadShape(key: string): string {
-  const [address, hub = ""] = key.split("#");
-  const [path, query = ""] = address.split("?");
-  const names = [...new URLSearchParams(query)].map(([name, value]) =>
-    MOVING.includes(name) ? name : `${name}=${value}`);
-  return `${path}?${names.sort().join("&")}#${hub}`.toLowerCase();
-}
-
 let reads: ReadonlyMap<string, OmittedRead> = new Map();
 /** The reads above that were answered before the private key arrived: their rows are still short. */
 const beforeKey = new Set<string>();
@@ -71,13 +58,15 @@ function publish(next: ReadonlyMap<string, OmittedRead>) {
 }
 
 let arrivals = 0;
+/** The arrival the open lists were last read again for. */
+let rereadFor = 0;
 /** How often a private key has arrived: taken when a read is sent, for [notePrivateOmitted]. */
 export const privateKeyArrivals = () => arrivals;
 
 /** Remember what the latest answer to this read said. A condition page's tiles are one address
  *  for every page of a person, so they are kept by page: resource `hub-data/<hub id>`. `sentAt`:
- *  [privateKeyArrivals] when it was sent. A read sent without the key that has arrived since is
- *  short too, so it is asked for again. */
+ *  [privateKeyArrivals] when it was sent. Reading the lists again drops an
+ *  answer sent without the key that has arrived since, and every other one still on its way. */
 export function notePrivateOmitted(path: string, omitted: boolean, hubId?: string, sentAt = arrivals): void {
   const key = hubId ? `${path}#${hubId}` : path;
   const read = omittedRead(path);
@@ -88,23 +77,19 @@ export function notePrivateOmitted(path: string, omitted: boolean, hubId?: strin
   }
   if (omitted) {
     const late = sentAt !== arrivals;
+    if (late && rereadFor === arrivals) return;
     if (late) beforeKey.add(key);
     else beforeKey.delete(key);
     if (!reads.has(key)) {
       publish(new Map(reads).set(key, hubId ? { ...read, resource: `${read.resource}/${hubId}` } : read));
     }
-    if (late) for (const reread of rereads) reread();
+    if (late) readAgain();
     return;
   }
-  // A page can ask again with other dates, and never repeat the address noted before the key.
-  const again = beforeKey.size ? omittedReadShape(key) : null;
-  const ended = [...reads.keys()].filter((k) => k === key || (beforeKey.has(k) && omittedReadShape(k) === again));
-  if (!ended.length) return;
+  if (!reads.has(key)) return;
   const next = new Map(reads);
-  for (const k of ended) {
-    next.delete(k);
-    beforeKey.delete(k);
-  }
+  next.delete(key);
+  beforeKey.delete(key);
   publish(next);
 }
 
@@ -139,6 +124,11 @@ export function clearPrivateOmitted(): void {
 }
 
 const rereads = new Set<() => void>();
+function readAgain() {
+  rereadFor = arrivals;
+  for (const reread of rereads) reread();
+}
+
 /** `reread` runs when lists on screen can be read again with a private key that has arrived. */
 export function onPrivateKeyArrived(reread: () => void): () => void {
   rereads.add(reread);
@@ -152,7 +142,7 @@ export function privateKeyArrived(familyId: string): void {
   const short = [...reads.keys()].filter((key) => isOf(familyId, key));
   if (!short.length) return;
   for (const key of short) beforeKey.add(key);
-  for (const reread of rereads) reread();
+  readAgain();
 }
 
 /** Every list still open has been read again since the key arrived: the notes from before it are

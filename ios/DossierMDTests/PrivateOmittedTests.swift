@@ -8,11 +8,9 @@ import XCTest
     private struct Fixture: Decodable {
         struct Read: Decodable { let path: String; let resource: String; let member_id: String? }
         struct Page: Decodable { let resources: [String]; let family: Bool? }
-        struct Pair: Decodable { let before: String; let after: String; let same: Bool }
         let header: String
         let message: String
         let reads: [Read]
-        let same_question: [Pair]
         let phone_pages: [String: Page]
         let phone_pages_without: [String]
     }
@@ -76,73 +74,64 @@ import XCTest
         XCTAssertFalse(omitted.has(["hub-data/hub-1"], nil))
     }
 
-    func testTheSameQuestionIsKnownWhateverItsDates() throws {
-        for pair in try fixture().same_question {
-            XCTAssertEqual(
-                omittedReadShape(pair.before) == omittedReadShape(pair.after), pair.same, "\(pair.before) and \(pair.after)"
-            )
-        }
-    }
-
-    func testTheNoteStaysWhenTheKeyArrivesUntilTheListIsReadAgain() async throws {
-        let events = "\(family)/events?member_id=\(ana)"
-        let recovery = OfflineState.shared.recoveryVersion
-        omitted.note("\(events)&start=2026-12-01", omitted: true)
-        omitted.note("\(family)/records?member_id=\(ana)", omitted: true)
-        // Before the key, a whole answer to another month says nothing about this one.
-        omitted.note("\(events)&start=2026-11-01", omitted: false)
-        XCTAssertTrue(omitted.has(["events"], ana))
-        omitted.keyArrived(fid.uppercased())
+    private func waitForSweep(after recovery: Int) async throws {
         for _ in 0..<200 where OfflineState.shared.recoveryVersion == recovery {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         XCTAssertEqual(OfflineState.shared.recoveryVersion, recovery + 1, "the open lists are read again")
-        XCTAssertTrue(omitted.has(["events"], ana))
-        omitted.note("\(events)&start=2027-01-01", omitted: false)
-        XCTAssertFalse(omitted.has(["events"], ana))
+    }
+
+    func testTheNoteStaysWhenTheKeyArrivesUntilEveryOpenListIsReadAgain() async throws {
+        let recovery = OfflineState.shared.recoveryVersion
+        let records = OpenList()
+        var events: OpenList? = OpenList()
+        omitted.note("\(family)/records?member_id=\(ana)", omitted: true)
+        omitted.answered(records, omitted.begin())
+        omitted.answered(try XCTUnwrap(events), omitted.begin())
+        omitted.keyArrived(fid.uppercased())
+        try await waitForSweep(after: recovery)
+        // A read beside the page's own, such as the background copy, says nothing about its rows.
+        omitted.note("\(family)/records?member_id=\(ana)", omitted: false)
         XCTAssertTrue(omitted.has(["records"], ana))
-        // The next page reads its own lists.
-        omitted.pageOpened()
+        // Under another page the short rows don't count, and on the way back they do.
+        omitted.answered(try XCTUnwrap(events), omitted.begin())
+        omitted.cover(records, true)
+        XCTAssertFalse(omitted.has(["records"], ana))
+        omitted.cover(records, false)
+        XCTAssertTrue(omitted.has(["records"], ana))
+        events = nil
+        omitted.answered(records, omitted.begin())
         XCTAssertFalse(omitted.has(["records"], ana))
     }
 
-    func testAReadSentBeforeTheKeyArrivedIsAskedForAgain() async throws {
+    func testAReadSentBeforeTheKeyArrivedIsAskedForAgainOnce() async throws {
         let sentAt = omitted.arrivals
+        let list = OpenList()
+        omitted.answered(list, omitted.begin())
         omitted.keyArrived(fid)
         let recovery = OfflineState.shared.recoveryVersion
         omitted.note("\(family)/records?member_id=\(ana)", omitted: true, sentAt: sentAt)
+        omitted.note("\(family)/events?member_id=\(ana)", omitted: true, sentAt: sentAt)
+        try await waitForSweep(after: recovery)
         XCTAssertTrue(omitted.has(["records"], ana))
-        for _ in 0..<200 where OfflineState.shared.recoveryVersion == recovery {
-            try await Task.sleep(nanoseconds: 20_000_000)
-        }
-        XCTAssertEqual(OfflineState.shared.recoveryVersion, recovery + 1)
-        omitted.note("\(family)/records?member_id=\(ana)", omitted: false)
-        XCTAssertFalse(omitted.has(["records"], ana))
+        omitted.answered(list, omitted.begin())
+        XCTAssertFalse(omitted.has(["records", "events"], ana))
     }
 
     func testRowsFromAnOfflineCopyKeepTheirNoteOnlineUntilTheListIsRead() {
-        omitted.show(fid, ["supplements": "supplements", "events": "events"])
+        let list = OpenList()
+        omitted.show(fid, ["supplements": "supplements"])
         XCTAssertFalse(omitted.has(["supplements"], ana))
         OfflineState.shared.markOffline(1)
+        let offline = omitted.begin()
+        omitted.answered(list, offline)
         OfflineState.shared.markOnline()
         XCTAssertTrue(omitted.has(["supplements"], ana))
-        // Another person's list, one part of this one and the background copy of the whole family
-        // say nothing about these rows.
-        omitted.note("\(family)/supplements?member_id=\(ben)", omitted: false)
-        omitted.note("\(family)/supplements?member_id=\(ana)&kind=medication", omitted: false)
-        omitted.note("\(family)/supplements?member_id=\(ana)&limit=1", omitted: false)
-        omitted.note("\(family)/supplements", omitted: true)
+        // An answer asked for while offline is still the copy.
+        omitted.answered(list, offline)
         XCTAssertTrue(omitted.has(["supplements"], ana))
-        omitted.note("\(family)/supplements?member_id=\(ana)", omitted: false)
+        omitted.answered(list, omitted.begin())
         XCTAssertFalse(omitted.has(["supplements"], ana))
-        XCTAssertTrue(omitted.has(["events"], ana))
-        omitted.pageOpened()
-        XCTAssertFalse(omitted.has(["events"], ana), "the next page reads its own lists")
-        OfflineState.shared.markOffline(1)
-        OfflineState.shared.markOnline()
-        XCTAssertTrue(omitted.has(["events"], ana))
-        omitted.show("22222222-2222-3333-4444-555555555555", [:])
-        XCTAssertFalse(omitted.has(["events"], ana))
     }
 
     func testAWholeFamilysReadCountsForTheFamilyOnScreenOnly() {

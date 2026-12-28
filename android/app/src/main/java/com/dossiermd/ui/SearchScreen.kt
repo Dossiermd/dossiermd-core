@@ -188,7 +188,7 @@ private fun SearchContent(
 
     // Twins: web GlobalSearch.tsx / iOS SearchScreen.swift. Debounce raw edits, including
     // whitespace and edit-back, even when the trimmed query stays the same.
-    LaunchedEffect(searchIdentity, query, refresh) {
+    LaunchedEffect(searchIdentity, query, refresh, OfflineState.recoveryVersion) {
         error = false
         hits = emptyList(); truncated = false
         val q = query.trim()

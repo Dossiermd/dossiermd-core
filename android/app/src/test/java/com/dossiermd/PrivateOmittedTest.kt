@@ -13,7 +13,6 @@ import com.dossiermd.ui.PRIVATE_OMITTED_HEADER
 import com.dossiermd.ui.PRIVATE_OMITTED_MESSAGE
 import com.dossiermd.ui.PrivateOmitted
 import com.dossiermd.ui.omittedRead
-import com.dossiermd.ui.omittedReadShape
 import com.google.gson.JsonParser
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
@@ -91,68 +90,54 @@ class PrivateOmittedTest {
         assertFalse(PrivateOmitted.has(listOf("hub-data/hub-1"), null))
     }
 
-    @Test fun theSameQuestionIsKnownWhateverItsDates() {
-        for (pair in fixture["same_question"].asJsonArray.map { it.asJsonObject }) {
-            val (before, after) = pair["before"].asString to pair["after"].asString
-            assertEquals("$before and $after", pair["same"].asBoolean, omittedReadShape(before) == omittedReadShape(after))
-        }
-    }
-
-    @Test fun theNoteStaysWhenTheKeyArrivesUntilTheListIsReadAgain() {
-        val events = "$family/events?member_id=$ana"
+    @Test fun theNoteStaysWhenTheKeyArrivesUntilEveryOpenListIsReadAgain() {
         val recovery = OfflineState.recoveryVersion
         PrivateOmitted.keyArrived(fid)
         assertEquals("nothing was left out", recovery, OfflineState.recoveryVersion)
-        PrivateOmitted.note("$events&start=2026-12-01", omitted = true)
+        val (records, events) = listOf(Any(), Any())
         PrivateOmitted.note("$family/records?member_id=$ana", omitted = true)
-        // Before the key, a whole answer to another month says nothing about this one.
-        PrivateOmitted.note("$events&start=2026-11-01", omitted = false)
-        assertTrue(PrivateOmitted.has(listOf("events"), ana))
+        PrivateOmitted.answered(records, PrivateOmitted.begin())
+        PrivateOmitted.answered(events, PrivateOmitted.begin())
         PrivateOmitted.keyArrived(fid.uppercase())
         assertEquals("the open lists are read again", recovery + 1, OfflineState.recoveryVersion)
-        assertTrue(PrivateOmitted.has(listOf("events"), ana))
-        PrivateOmitted.note("$events&start=2027-01-01", omitted = false)
-        assertFalse(PrivateOmitted.has(listOf("events"), ana))
+        // A read beside the page's own, such as the background copy, says nothing about its rows.
+        PrivateOmitted.note("$family/records?member_id=$ana", omitted = false)
         assertTrue(PrivateOmitted.has(listOf("records"), ana))
-        // The next page reads its own lists.
-        PrivateOmitted.pageOpened()
+        PrivateOmitted.answered(records, PrivateOmitted.begin())
+        assertTrue(PrivateOmitted.has(listOf("records"), ana))
+        PrivateOmitted.closed(events)
         assertFalse(PrivateOmitted.has(listOf("records"), ana))
+        PrivateOmitted.closed(records)
     }
 
-    @Test fun aReadSentBeforeTheKeyArrivedIsAskedForAgain() {
+    @Test fun aReadSentBeforeTheKeyArrivedIsAskedForAgainOnce() {
         val sentAt = PrivateOmitted.arrivals
+        PrivateOmitted.answered(this, PrivateOmitted.begin())
         PrivateOmitted.keyArrived(fid)
         val recovery = OfflineState.recoveryVersion
         PrivateOmitted.note("$family/records?member_id=$ana", omitted = true, sentAt = sentAt)
-        assertTrue(PrivateOmitted.has(listOf("records"), ana))
+        PrivateOmitted.note("$family/events?member_id=$ana", omitted = true, sentAt = sentAt)
         assertEquals(recovery + 1, OfflineState.recoveryVersion)
-        PrivateOmitted.note("$family/records?member_id=$ana", omitted = false)
-        assertFalse(PrivateOmitted.has(listOf("records"), ana))
+        assertTrue(PrivateOmitted.has(listOf("records"), ana))
+        PrivateOmitted.answered(this, PrivateOmitted.begin())
+        assertFalse(PrivateOmitted.has(listOf("records", "events"), ana))
+        PrivateOmitted.closed(this)
     }
 
     @Test fun rowsFromAnOfflineCopyKeepTheirNoteOnlineUntilTheListIsRead() {
-        PrivateOmitted.show(fid, mapOf("supplements" to "supplements", "events" to "events"))
+        PrivateOmitted.show(fid, mapOf("supplements" to "supplements"))
         assertFalse(PrivateOmitted.has(listOf("supplements"), ana))
         OfflineState.markOffline(1L)
+        val offline = PrivateOmitted.begin()
+        PrivateOmitted.answered(this, offline)
         OfflineState.markOnline()
         assertTrue(PrivateOmitted.has(listOf("supplements"), ana))
-        // Another person's list, one part of this one and the background copy of the whole family
-        // say nothing about these rows.
-        PrivateOmitted.note("$family/supplements?member_id=$ben", omitted = false)
-        PrivateOmitted.note("$family/supplements?member_id=$ana&kind=medication", omitted = false)
-        PrivateOmitted.note("$family/supplements?member_id=$ana&limit=1", omitted = false)
-        PrivateOmitted.note("$family/supplements", omitted = true)
+        // An answer asked for while offline is still the copy.
+        PrivateOmitted.answered(this, offline)
         assertTrue(PrivateOmitted.has(listOf("supplements"), ana))
-        PrivateOmitted.note("$family/supplements?member_id=$ana", omitted = false)
+        PrivateOmitted.answered(this, PrivateOmitted.begin())
         assertFalse(PrivateOmitted.has(listOf("supplements"), ana))
-        assertTrue(PrivateOmitted.has(listOf("events"), ana))
-        PrivateOmitted.pageOpened()
-        assertFalse("the next page reads its own lists", PrivateOmitted.has(listOf("events"), ana))
-        OfflineState.markOffline(1L)
-        OfflineState.markOnline()
-        assertTrue(PrivateOmitted.has(listOf("events"), ana))
-        PrivateOmitted.show("22222222-2222-3333-4444-555555555555", emptyMap())
-        assertFalse(PrivateOmitted.has(listOf("events"), ana))
+        PrivateOmitted.closed(this)
     }
 
     @Test fun aWholeFamilysReadCountsForTheFamilyOnScreenOnly() {

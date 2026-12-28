@@ -33,48 +33,6 @@
       "member_id": null
     }
   ],
-  "same_question": [
-    {
-      "before": "/families/11111111-2222-3333-4444-555555555555/supplements?member_id=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee&kind=medication",
-      "after": "/families/11111111-2222-3333-4444-555555555555/supplements?member_id=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee&kind=supplement",
-      "same": false
-    },
-    {
-      "before": "/families/11111111-2222-3333-4444-555555555555/events?member_id=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee&start=2026-12-01&end=2026-12-31",
-      "after": "/families/11111111-2222-3333-4444-555555555555/events?end=2027-01-31&member_id=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee&start=2027-01-01",
-      "same": true
-    },
-    {
-      "before": "/families/11111111-2222-3333-4444-555555555555/search?q=iron",
-      "after": "/families/11111111-2222-3333-4444-555555555555/search?q=zinc",
-      "same": true
-    },
-    {
-      "before": "/families/11111111-2222-3333-4444-555555555555/records?limit=200&offset=0",
-      "after": "/families/11111111-2222-3333-4444-555555555555/records?limit=200&offset=200",
-      "same": false
-    },
-    {
-      "before": "/families/11111111-2222-3333-4444-555555555555/records?limit=200",
-      "after": "/families/11111111-2222-3333-4444-555555555555/records?limit=1",
-      "same": false
-    },
-    {
-      "before": "/families/11111111-2222-3333-4444-555555555555/records?member_id=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-      "after": "/families/11111111-2222-3333-4444-555555555555/records?member_id=bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee",
-      "same": false
-    },
-    {
-      "before": "/families/11111111-2222-3333-4444-555555555555/records",
-      "after": "/families/11111111-2222-3333-4444-555555555555/documents",
-      "same": false
-    },
-    {
-      "before": "/families/11111111-2222-3333-4444-555555555555/members/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/hub-data#hub-1",
-      "after": "/families/11111111-2222-3333-4444-555555555555/members/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/hub-data#hub-2",
-      "same": false
-    }
-  ],
   "phone_pages": {
     "home": {
       "resources": [

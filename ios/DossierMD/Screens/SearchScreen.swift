@@ -20,6 +20,7 @@ struct SearchScreen: View {
     let onQuickAdd: (_ route: String, _ key: String) -> Void
 
     @ObservedObject private var activePerson = ActivePerson.shared
+    @ObservedObject private var offline = OfflineState.shared
     @State private var boundary = 0
 
     var body: some View {
@@ -183,7 +184,7 @@ private struct SearchContent: View {
         }
         // Twins: web GlobalSearch.tsx / Android SearchScreen.kt. Debounce raw edits, including
         // whitespace and edit-back, even when the trimmed query stays the same.
-        .task(id: run) {
+        .task(id: SearchPass(run: run, recovery: offline.recoveryVersion)) {
             let request = run
             let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
             if q.count < 2 {
@@ -313,6 +314,13 @@ struct SearchRun: Equatable {
     let generation: Int
     let query: String
     let retry: Int
+}
+
+/// The run, and the recovery sweep it answers: hits found before a key or the connection came back
+/// are looked for again.
+private struct SearchPass: Equatable {
+    let run: SearchRun
+    let recovery: Int
 }
 
 private struct QuickActionItem {

@@ -285,10 +285,14 @@ internal fun <T> documentSlice(
 ): DocumentSliceState<T> {
     var state by remember(identity) { mutableStateOf(DocumentSliceState<T>()) }
     val latestRead by rememberUpdatedState(read)
-    LaunchedEffect(identity, refresh) {
+    val list = remember { Any() }
+    ForgetClosedList(list)
+    LaunchedEffect(identity, refresh, OfflineState.recoveryVersion) {
+        val begun = PrivateOmitted.begin()
         val previous = state
         state = previous.copy(loading = true)
         state = DocumentSliceState(settled = boundedRead { latestRead() }, loading = false)
+        PrivateOmitted.answered(list, begun)
     }
     return state
 }

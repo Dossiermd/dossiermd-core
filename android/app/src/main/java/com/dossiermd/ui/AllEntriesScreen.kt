@@ -199,12 +199,16 @@ fun AllEntriesScreen(vm: MainViewModel, session: Session, onNavigate: (String) -
     val scope = listOf(vm.repo, memberId, session.activeFamilyId, session.me.id, session.selfMemberId, session.featureFlags, session.me.hidden_features, days, limit, today, displayZone())
     var feed by remember(scope) { mutableStateOf<EntryFeed?>(null) }
     var loading by remember(scope) { mutableStateOf(true) }
+    val list = remember(scope) { Any() }
+    ForgetClosedList(list)
     LaunchedEffect(scope, refresh, pending, OfflineState.recoveryVersion) {
+        val begun = PrivateOmitted.begin()
         loading = true
         try {
             HiddenShell.awaitShown()
             val next = loadEntryFeed(vm.repo, session, today.minusDays(days - 1L).toString(), today.toString(), limit, memberId, !vm.locked)
             feed = retainFailedFeed(feed, next)
+            if (next.unavailable.isEmpty()) PrivateOmitted.answered(list, begun)
         } finally { loading = false }
     }
     val projected = projectQueuedEntries(pending, session, feed?.regimens.orEmpty())

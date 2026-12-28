@@ -719,7 +719,7 @@ it("reads the lists again when the private key arrives, and keeps the note while
   await waitFor(() => expect(shown.getCurrentResult().data).toEqual(["shared"]));
   client.setQueryData(["records", "f1", "another page"], ["shared"]);
   client.setQueryData(["import-staging", "f1"], "the picked file");
-  // Left out on a page that is closed by now.
+  // Left out on a page that is closed by now: its note ends once the open lists are answered.
   notePrivateOmitted("/families/f1/lab-panels", true);
 
   answer = async () => { throw new Error("offline"); };
@@ -734,10 +734,35 @@ it("reads the lists again when the private key arrives, and keeps the note while
   await shown.refetch();
   expect(shown.getCurrentResult().data).toEqual(["shared", "private"]);
   expect(hasPrivateOmitted(["records"], null, "f1")).toBe(false);
-  privateKeyArrived("f1");
   await waitFor(() => expect(hasPrivateOmitted(["lab-panels"], null, "f1")).toBe(false));
   expect(link).toHaveBeenCalledTimes(1);
   stops.forEach((end) => end());
+  stop();
+  clearPrivateOmitted();
+});
+
+it("reads each open list once more when several first answers arrive late", async () => {
+  await appClient(false);
+  const stop = rereadWhenPrivateKeyArrives(client);
+  const land: (() => void)[] = [];
+  let asked = 0;
+  const ends = [0, 1, 2, 3].map((n) => {
+    const path = `/families/f1/list-${n}`;
+    return new QueryObserver(client, { queryKey: [`list-${n}`, "f1"], queryFn: async () => {
+      asked += 1;
+      if (land.length >= 4) { notePrivateOmitted(path, false); return ["whole"]; }
+      const sentAt = privateKeyArrivals();
+      await new Promise<void>((done) => land.push(done));
+      notePrivateOmitted(path, true, undefined, sentAt);
+      return ["short"];
+    } }).subscribe(() => {});
+  });
+  privateKeyArrived("f1");
+  for (const answer of land) { answer(); await new Promise((done) => setTimeout(done, 5)); }
+  await waitFor(() => expect([0, 1, 2, 3].map((n) => client.getQueryData([`list-${n}`, "f1"]))).toEqual(Array(4).fill(["whole"])));
+  expect(asked).toBe(8);
+  expect(hasPrivateOmitted([0, 1, 2, 3].map((n) => `list-${n}`), null, "f1")).toBe(false);
+  ends.forEach((end) => end());
   stop();
   clearPrivateOmitted();
 });

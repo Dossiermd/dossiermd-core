@@ -88,12 +88,15 @@ internal fun <T> featureLoad(
     val owner = rememberFeatureReadOwner(session, keys, identity)
     val state = remember(owner) { mutableStateOf<Result<T>?>(null) }
     val latest = rememberUpdatedState(block)
+    ForgetClosedList(state)
     LaunchedEffect(owner, key, OfflineState.recoveryVersion) {
         if (owner.allowed) {
+            val begun = PrivateOmitted.begin()
             val answer = boundedRead { owner.read { latest.value() } }
             owner.assertCurrent()
             currentCoroutineContext().ensureActive()
             state.value = answer
+            PrivateOmitted.answered(state, begun)
         }
     }
     return state

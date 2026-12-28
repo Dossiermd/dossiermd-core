@@ -8,7 +8,7 @@ import {
   notePrivateLeftOut,
   notePrivateOmitted,
   omittedRead,
-  omittedReadShape,
+  forgetReadsBeforeKey,
   onPrivateKeyArrived,
   pageLeftPrivateOut,
   PRIVATE_OMITTED_HEADER,
@@ -98,16 +98,10 @@ describe("reads that left private entries out", () => {
     expect(hasPrivateOmitted(["records"])).toBe(true);
     notePrivateOmitted(`${family}/records?limit=200`, false);
     expect(hasPrivateOmitted(["records"])).toBe(false);
-    // The page asks for other dates now, so the old address is never read again.
-    notePrivateOmitted(`${family}/events?start=2026-12-02`, false);
+    expect(hasPrivateOmitted(["events"])).toBe(true);
+    forgetReadsBeforeKey();
     expect(hasPrivateOmitted(["events"])).toBe(false);
     expect(hasPrivateOmitted(["documents"])).toBe(true);
-  });
-
-  it("knows the same question with other dates or words", () => {
-    for (const { before, after, same } of fixture.same_question) {
-      expect(omittedReadShape(before) === omittedReadShape(after), `${before} / ${after}`).toBe(same);
-    }
   });
 
   it("is forgotten at sign-out", () => {

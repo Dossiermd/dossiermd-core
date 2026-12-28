@@ -82,6 +82,7 @@ private struct RetainedLoadModifier<T: Sendable, ID: Equatable>: ViewModifier {
     let now: () -> Int64
     let operation: @Sendable () async throws -> T
     @ObservedObject private var offline = OfflineState.shared
+    @State private var openList = OpenList()
 
     func body(content: Content) -> some View {
         content.task(id: RetainedKey(identity: identity, id: id, recovery: offline.recoveryVersion)) {
@@ -90,6 +91,7 @@ private struct RetainedLoadModifier<T: Sendable, ID: Equatable>: ViewModifier {
             next.generation += 1
             let generation = next.generation
             next.begin(at: now())
+            let begun = PrivateOmitted.shared.begin()
             state.wrappedValue = next
             let outcome = await boundedRead { try await withReadObservation(operation) }
             guard !Task.isCancelled, state.wrappedValue.owner == identity,
@@ -100,7 +102,11 @@ private struct RetainedLoadModifier<T: Sendable, ID: Equatable>: ViewModifier {
             case .loaded(let read):
                 state.wrappedValue.accept(.loaded(read.value), at: now(), observation: read.observation)
             }
+            // A failed read keeps the earlier rows.
+            if state.wrappedValue.refreshError == nil { PrivateOmitted.shared.answered(openList, begun) }
         }
+        .onAppear { PrivateOmitted.shared.cover(openList, false) }
+        .onDisappear { PrivateOmitted.shared.cover(openList, true) }
     }
 }
 

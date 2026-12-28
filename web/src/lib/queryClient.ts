@@ -138,15 +138,41 @@ const APP_WRITTEN = ["import-staging", "hub-data-access"];
  */
 export function rereadWhenPrivateKeyArrives(client: QueryClient): () => void {
   const lists = (query: Query) => refetchOnReconnect(query) && !APP_WRITTEN.includes(String(query.queryKey[0]));
-  return onPrivateKeyArrived(() => {
+  const cache = client.getQueryCache();
+  let short = new Set<Query>();
+  let settled = true;
+  // A list that failed keeps its short rows, so the notes stay until each is answered or closed.
+  const settle = () => {
+    if (settled) return;
+    for (const query of short) {
+      if (cache.get(query.queryHash) !== query || !query.state.isInvalidated) short.delete(query);
+    }
+    if (short.size) return;
+    settled = true;
+    forgetReadsBeforeKey();
+  };
+  const drop = (query: Query) => {
+    if (query.getObserversCount() === 0) cache.remove(query);
+  };
+  const changes = cache.subscribe(({ type, query }) => {
+    if (settled) return;
+    if (type === "observerRemoved" && short.has(query)) drop(query);
+    if (type === "observerRemoved" || type === "removed" || type === "updated") settle();
+  });
+  const arrivals = onPrivateKeyArrived(() => {
     void (async () => {
-      client.removeQueries({ predicate: (query) => lists(query) && query.getObserversCount() === 0 });
+      settled = true;
+      cache.findAll({ predicate: lists }).forEach(drop);
       await client.cancelQueries({ predicate: lists });
-      await client.invalidateQueries({ predicate: lists });
-      // A list that failed keeps its short rows, so the notes stay too, until each is answered.
-      const short = client.getQueryCache().findAll({ type: "active", predicate: lists })
-        .some((query) => query.state.data !== undefined && query.state.isInvalidated);
-      if (!short) forgetReadsBeforeKey();
+      const reread = client.invalidateQueries({ predicate: lists });
+      short = new Set(cache.findAll({ type: "active", predicate: lists }).filter((query) => query.state.data !== undefined));
+      settled = false;
+      await reread;
+      settle();
     })();
   });
+  return () => {
+    changes();
+    arrivals();
+  };
 }
