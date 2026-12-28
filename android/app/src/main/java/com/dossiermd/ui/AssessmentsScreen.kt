@@ -309,7 +309,8 @@ private fun ScopedAssessmentsScreen(
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         def.bands.forEach { band -> StatusTag("${band.min}–${band.max} ${band.label}", Tone.MUTED) }
                     }
-                    ExpandSection("Score chart & question trends") {
+                    // Both draw a change between sittings, so one sitting has nothing to open.
+                    if (rows.size > 1) ExpandSection("Score chart & question trends") {
                         InstrumentChart(def, rows)
                         PerQuestionTrend(def, rows)
                     }

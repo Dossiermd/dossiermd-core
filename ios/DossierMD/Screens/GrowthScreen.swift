@@ -331,20 +331,16 @@ func growthLatestUsable(_ metric: String, _ source: String, _ measurements: [Mea
     return sources.allSatisfy { type in latestMeasurementForComputation(measurements.filter { $0.metric_type == type }) != nil }
 }
 
-/// The readings `chart` can plot: those from the ages its curves cover.
-private func growthPoints(_ chart: GrowthChartDef, _ birthDate: String, _ measurements: [MeasurementOut]) -> [GrowthPt] {
-    let raw = chart.metric == "bmi"
-        ? bmiPoints(measurements, birthDate)
-        : toPoints(measurements, chart.source, birthDate, chart.unit == "kg" ? "kg" : "cm")
-    return raw.filter { $0.months >= chart.minMonths && $0.months <= chart.maxMonths }
-}
-
-/// Every curve ends at 20, so an adult with no reading from before then would get empty charts.
-/// False until the readings (`measurements`) have loaded.
-/// TWIN: Android `pastGrowthCurves`, web GrowthPage `adultOnly`.
+/// Every curve ends at 20, so an adult with no growth reading from before then would get empty
+/// charts. A reading whose unit needs review counts: its chart says so. False until the readings
+/// (`measurements`) have loaded.
+/// TWIN: Android / web GrowthPage `pastGrowthCurves`.
 func pastGrowthCurves(_ birthDate: String?, _ ageYears: Int?, _ measurements: [MeasurementOut]?) -> Bool {
     guard let birthDate, let ageYears, let measurements, ageYears >= 20 else { return false }
-    return GROWTH_CHARTS.allSatisfy { growthPoints($0, birthDate, measurements).isEmpty }
+    return !measurements.contains {
+        ["weight", "height", "head_circumference", "bmi"].contains($0.metric_type) &&
+            monthsBetween(birthDate, String($0.measured_at.prefix(10))) <= 240
+    }
 }
 
 private struct GrowthChartCard: View {
@@ -354,7 +350,12 @@ private struct GrowthChartCard: View {
     let measurements: [MeasurementOut]
 
     var body: some View {
-        let points = growthPoints(chart, birthDate, measurements)
+        let points: [GrowthPt] = {
+            let raw = chart.metric == "bmi"
+                ? bmiPoints(measurements, birthDate)
+                : toPoints(measurements, chart.source, birthDate, chart.unit == "kg" ? "kg" : "cm")
+            return raw.filter { $0.months >= chart.minMonths && $0.months <= chart.maxMonths }
+        }()
         let relevant=measurements.filter { chart.metric == "bmi" ? ["bmi","weight","height"].contains($0.metric_type) : $0.metric_type == chart.source }
         let latestUsable=growthLatestUsable(chart.metric,chart.source,measurements)
         let latest = latestUsable ? points.last : nil

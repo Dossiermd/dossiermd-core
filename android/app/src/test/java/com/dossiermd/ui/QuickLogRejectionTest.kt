@@ -308,7 +308,7 @@ class QuickLogRejectionTest {
 
         // The confirmation stays, the row stays, and the user is told what happened.
         compose.shows("Delete this dose?")
-        compose.onNode(hasText("Insulin rapid", substring = true)).assertExists()
+        compose.onNode(hasContentDescription("Delete Insulin rapid", substring = true)).assertExists()
         compose.captureDialog("dose-delete-failed")
 
         api.onMethod("$base/doses/d1", "DELETE", "{}", statusCode = 200)

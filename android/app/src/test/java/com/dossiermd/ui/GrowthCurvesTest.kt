@@ -25,6 +25,12 @@ class GrowthCurvesTest {
     }
 
     @Test
+    fun aChildhoodReadingWhoseUnitNeedsReviewKeepsTheChartsThatSaySo() {
+        val unreadable = weight("1982-01-01").copy(unit = "stone?", canonical_value = null, canonical_unit = null, canonical_status = "review")
+        assertFalse(pastGrowthCurves("1980-01-01", 46, listOf(unreadable)))
+    }
+
+    @Test
     fun anUnknownAgeKeepsTheCharts() {
         assertFalse(pastGrowthCurves("1980-01-01", null, emptyList()))
         assertFalse(pastGrowthCurves(null, 46, emptyList()))

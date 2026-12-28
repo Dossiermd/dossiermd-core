@@ -566,7 +566,7 @@ private fun CycleRow(
                     Icon(Icons.Outlined.Edit, contentDescription = "Edit ${c.regimen}")
                 }
                 IconButton(onClick = onRemove) {
-                    Icon(Icons.Outlined.Delete, contentDescription = "Delete ${c.regimen}")
+                    Icon(Icons.Outlined.Delete, contentDescription = "Remove ${c.regimen}")
                 }
             }
         }

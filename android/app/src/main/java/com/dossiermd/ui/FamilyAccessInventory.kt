@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -202,7 +203,7 @@ private fun FamilyAccessInventoryContent(
                 })))
             }
         }
-        TextButton(onClick = onOpenHelp, contentPadding = PaddingValues(0.dp)) { Text("Learn more about members, logins & invites") }
+        TextButton(onClick = onOpenHelp, contentPadding = PaddingValues(0.dp), shape = RectangleShape) { Text("Learn more about members, logins & invites") }
     }
 
     resent?.let { invitation ->

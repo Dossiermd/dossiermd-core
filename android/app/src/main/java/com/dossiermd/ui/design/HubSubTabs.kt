@@ -13,7 +13,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -21,14 +24,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import com.dossiermd.ui.theme.PillShape
 import com.dossiermd.ui.theme.Space
 
@@ -60,12 +68,15 @@ fun HubSubTabs(
     modifier: Modifier = Modifier,
 ) {
     val selectedRequester = remember { BringIntoViewRequester() }
+    var selectedSize by remember { mutableStateOf(Size.Zero) }
+    val fade = with(LocalDensity.current) { 28.dp.toPx() }
     LaunchedEffect(selected, tabs.map { it.route }) {
         if (tabs.any { it.route == selected }) {
             // Deep links and body swipes can select a tab outside the current viewport.
             // Reveal it once after attachment, without overriding later manual scrolling.
             withFrameNanos { }
-            selectedRequester.bringIntoView()
+            // Clear of the fade too, so the selected pill is never the faint one.
+            selectedRequester.bringIntoView(Rect(-fade, 0f, selectedSize.width + fade, selectedSize.height))
         }
     }
     val scroll = rememberScrollState()
@@ -75,7 +86,6 @@ fun HubSubTabs(
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
-                val fade = 28.dp.toPx()
                 if (scroll.canScrollForward) {
                     drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - fade, size.width), blendMode = BlendMode.DstIn)
                 }
@@ -95,7 +105,7 @@ fun HubSubTabs(
             // medical app costs more.
             Box(
                 Modifier
-                    .let { if (active) it.bringIntoViewRequester(selectedRequester) else it }
+                    .let { if (active) it.bringIntoViewRequester(selectedRequester).onSizeChanged { size -> selectedSize = size.toSize() } else it }
                     .selectable(selected = active, role = Role.Tab, onClick = { onSelect(tab) })
                     .defaultMinSize(minHeight = Space.hitTarget),
                 contentAlignment = Alignment.Center,

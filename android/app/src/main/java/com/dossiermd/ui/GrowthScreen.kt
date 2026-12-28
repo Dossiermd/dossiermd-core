@@ -318,21 +318,14 @@ fun GrowthScreen(
     }
 }
 
-/** The readings [chart] can plot: those from the ages its curves cover. */
-private fun growthPoints(chart: GrowthChartDef, birthDate: String, measurements: List<MeasurementOut>): List<GrowthPt> {
-    val raw = if (chart.metric == "bmi") {
-        bmiPoints(measurements, birthDate)
-    } else {
-        toPoints(measurements, chart.source, birthDate, if (chart.unit == "kg") "kg" else "cm")
-    }
-    return raw.filter { it.months >= chart.minMonths && it.months <= chart.maxMonths }
-}
-
-/** Every curve ends at 20, so an adult with no reading from before then would get empty charts.
- *  TWIN: iOS `pastGrowthCurves`, web GrowthPage `adultOnly`. */
+/** Every curve ends at 20, so an adult with no growth reading from before then would get empty charts.
+ *  A reading whose unit needs review counts: its chart says so.
+ *  TWIN: iOS / web GrowthPage `pastGrowthCurves`. */
 internal fun pastGrowthCurves(birthDate: String?, ageYears: Int?, measurements: List<MeasurementOut>): Boolean =
-    birthDate != null && ageYears != null && ageYears >= 20 &&
-        GROWTH_CHARTS.all { growthPoints(it, birthDate, measurements).isEmpty() }
+    birthDate != null && ageYears != null && ageYears >= 20 && measurements.none {
+        it.metric_type in setOf("weight", "height", "head_circumference", "bmi") &&
+            monthsBetween(birthDate, it.measured_at.take(10)) <= 240
+    }
 
 /** TWIN: iOS GrowthScreen.swift / web GrowthPage source-specific newest-original gate. */
 internal fun growthLatestUsable(metric: String, source: String, measurements: List<MeasurementOut>): Boolean {
@@ -344,7 +337,14 @@ internal fun growthLatestUsable(metric: String, source: String, measurements: Li
 
 @Composable
 private fun GrowthChartCard(chart: GrowthChartDef, sex: String, birthDate: String, measurements: List<MeasurementOut>) {
-    val points = remember(chart.metric, birthDate, measurements) { growthPoints(chart, birthDate, measurements) }
+    val points = remember(chart.metric, sex, birthDate, measurements) {
+        val raw = if (chart.metric == "bmi") {
+            bmiPoints(measurements, birthDate)
+        } else {
+            toPoints(measurements, chart.source, birthDate, if (chart.unit == "kg") "kg" else "cm")
+        }
+        raw.filter { it.months >= chart.minMonths && it.months <= chart.maxMonths }
+    }
     val relevant=measurements.filter { if(chart.metric == "bmi") it.metric_type in setOf("bmi","weight","height") else it.metric_type == chart.source }
     val latestUsable=growthLatestUsable(chart.metric,chart.source,measurements)
     val latest = points.lastOrNull()?.takeIf { latestUsable }

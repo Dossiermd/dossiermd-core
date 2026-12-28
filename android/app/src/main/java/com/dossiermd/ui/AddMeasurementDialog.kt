@@ -694,8 +694,8 @@ private fun ManualReadingPage(
                             value,
                             !editsLocked,
                             onValueChange,
-                            // Narrow enough that the unit stands beside the number.
-                            Modifier.widthIn(min = 96.dp, max = 180.dp),
+                            // As wide as the number, so the unit stands beside it.
+                            Modifier.weight(1f, fill = false).widthIn(min = 96.dp).width(IntrinsicSize.Max),
                             valueFocus,
                             fieldError?.takeIf { it.field == "value" }?.message ?: error,
                             name = prettyMetric(metric, customMetric),

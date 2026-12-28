@@ -119,7 +119,7 @@ class SettingsSystemReachabilityTest {
         compose.onNodeWithText("Apps feeding Health Connect", ignoreCase = true).assertDoesNotExist()
         compose.openSettingsSection("data")
         compose.onNodeWithText("Apps feeding Health Connect", ignoreCase = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("No apps synced yet").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("No apps in this phone's last sync").performScrollTo().assertIsDisplayed()
         compose.onNode(hasText("Manage in Health Connect") and hasClickAction())
             .performScrollTo().assertIsDisplayed()
         org.junit.Assert.assertEquals("mem-1", ActivePerson.memberId)

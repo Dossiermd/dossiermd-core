@@ -22,7 +22,19 @@ import { today } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
-const GROWTH_MAX_MONTHS = Math.max(...GROWTH_CHARTS.map((chart) => chart.maxMonths));
+const GROWTH_METRICS = ["weight", "height", "head_circumference", "bmi"];
+
+/** Every curve ends at 20, so an adult with no growth reading from before then would get empty
+ *  charts. A reading whose unit needs review counts: the page says so.
+ *  TWIN: Android / iOS `pastGrowthCurves`. */
+function pastGrowthCurves(person: LifeDates, readings: Measurement[]): boolean {
+  const birth = person.birth_date;
+  const day = ageReferenceDay(person, today());
+  return (
+    !!birth && !!day && monthsBetween(birth, day) >= 240 &&
+    !readings.some((m) => GROWTH_METRICS.includes(m.metric_type) && !!m.measured_at && monthsBetween(birth, m.measured_at.slice(0, 10)) <= 240)
+  );
+}
 
 /** Compact age (e.g. "6y" / "8m") — the reference's identity-chip suffix. Measured at death for
  *  someone who has died (`lib/age.ts`), and absent when that day or the birth isn't known. */
@@ -82,17 +94,15 @@ export function GrowthPage() {
 
   const measurements = useQuery({
     queryKey: ["measurements", familyId, activeMember, "growth"],
-    queryFn: () => api.listMeasurements(familyId!, { member_id: activeMember, max_points: 1000 }),
+    // The curves need the whole history; without a start the server answers the last 90 days.
+    queryFn: () => api.listMeasurements(familyId!, { member_id: activeMember, start: "1900-01-01", max_points: 1000 }),
     enabled: !!familyId && !!activeMember,
   });
 
   const excluded = (measurements.data ?? []).filter((m) => ["weight", "height", "head_circumference", "bmi"].includes(m.metric_type) && !measurementForComputation(m)).length;
   // Every curve ends at 20, so an adult with no reading from before then would get empty charts.
   const adultOnly =
-    measurements.isSuccess &&
-    !!member?.birth_date &&
-    monthsBetween(member.birth_date, ageReferenceDay(member, today()) ?? today()) > GROWTH_MAX_MONTHS &&
-    GROWTH_CHARTS.every((chart) => growthPoints(chart, measurements.data, member.birth_date!).length === 0);
+    measurements.isSuccess && !!member && pastGrowthCurves(member, measurements.data);
   if (!activeUnit) return <LoadingScreen />;
 
   return (
@@ -194,15 +204,6 @@ function toPoints(
     .sort((a, b) => a.months - b.months);
 }
 
-/** The readings a chart can plot: those from the ages its curves cover. */
-function growthPoints(chart: GrowthChartDef, measurements: Measurement[], birthDate: string): Pt[] {
-  const raw =
-    chart.metric === "bmi"
-      ? bmiPoints(measurements, birthDate)
-      : toPoints(measurements, chart.source, birthDate);
-  return raw.filter((p) => p.months >= chart.minMonths && p.months <= chart.maxMonths);
-}
-
 function GrowthChartCard({
   chart,
   sex,
@@ -214,7 +215,13 @@ function GrowthChartCard({
   birthDate: string;
   measurements: Measurement[];
 }) {
-  const points = useMemo(() => growthPoints(chart, measurements, birthDate), [chart, measurements, birthDate]);
+  const points = useMemo(() => {
+    const raw =
+      chart.metric === "bmi"
+        ? bmiPoints(measurements, birthDate)
+        : toPoints(measurements, chart.source, birthDate);
+    return raw.filter((p) => p.months >= chart.minMonths && p.months <= chart.maxMonths);
+  }, [chart, measurements, birthDate]);
 
   const sources = chart.metric === "bmi"
     ? measurements.some((m) => m.metric_type === "bmi") ? ["bmi"] : ["weight", "height"]

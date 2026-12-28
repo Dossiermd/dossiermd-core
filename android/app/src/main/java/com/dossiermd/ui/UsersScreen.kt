@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
 import com.dossiermd.ui.design.*
 import com.dossiermd.ui.theme.Tone
@@ -78,8 +79,8 @@ fun UsersScreen(
         trailing = if (canManage(session)) ({ TextButton(onClick = { inviting = true }) { Text("Invite") } }) else null,
     ) {
         FamilyAccessInventory(repo, session, onOpenPerson = onOpenPerson, onOpenHelp = onOpenHelp, onOpenSecurity = onOpenSecurity)
-        if (canManage(session) && lastInvitation != null) TextButton(onClick = { showToken = true }, contentPadding = PaddingValues(0.dp)) { Text("View invite link") }
-        TextButton(onClick = onOpenPlan, contentPadding = PaddingValues(0.dp)) { Text("Plan & limits") }
+        if (canManage(session) && lastInvitation != null) TextButton(onClick = { showToken = true }, contentPadding = PaddingValues(0.dp), shape = RectangleShape) { Text("View invite link") }
+        TextButton(onClick = onOpenPlan, contentPadding = PaddingValues(0.dp), shape = RectangleShape) { Text("Plan & limits") }
         ExpandSection("About roles", open = rolesOpen, onOpenChange = { rolesOpen = it }, alignStart = true) {
             SectionCard("Roles") {
                 ROLES.forEach { MutedText("${roleLabel(it)} · ${membershipAccessSummary(it)}") }

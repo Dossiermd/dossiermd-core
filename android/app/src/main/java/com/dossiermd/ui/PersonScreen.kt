@@ -1227,12 +1227,15 @@ private fun PersonHealthSections(
 
     if (vitals) {
     measurements?.getOrNull()?.takeIf { it.isNotEmpty() }?.let {
-        // The metrics the cards at the top of this tab have not shown already.
+        // The metrics the cards at the top of this tab show already.
         val shownAbove = remember(it, panels, metricRanges, me, measurementDays, labsEnabled) {
             personVitalStories(it, if (labsEnabled) panels?.getOrNull() else null, metricRanges?.getOrNull(), me, measurementDays)
                 .map { story -> story.key }.toSet()
         }
-        val others = it.filter { m -> measurementComputationKey(m) !in shownAbove }
+        // A favourite stays: its star is the only way to take it off on this page.
+        val others = it.filter { m ->
+            measurementComputationKey(m) !in shownAbove || isMetricFavorite(metricRanges?.getOrNull(), m.metric_type, m.custom_metric)
+        }
         if (others.isNotEmpty()) SectionCard("More readings") {
             MutedText("Tap one to open its chart.")
             WriteError(favoriteWrite.error)

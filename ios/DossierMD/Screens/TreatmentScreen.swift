@@ -404,7 +404,7 @@ struct TreatmentScreen: View {
                     } label: {
                         Image(systemName: "trash")
                     }
-                    .accessibilityLabel("Delete \(c.regimen)")
+                    .accessibilityLabel("Remove \(c.regimen)")
                 }
             }
 
