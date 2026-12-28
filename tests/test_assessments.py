@@ -1468,6 +1468,25 @@ async def test_same_day_takes_keep_their_order_through_an_archive(client):
     r = await client.get(f"/families/{target}/assessments", headers=_auth(target_token))
     assert [a["score"] for a in r.json()] == [27, 9, 0]
 
+    # A source clock that runs ahead doesn't turn a day's results round.
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as z, zipfile.ZipFile(out, "w") as copy:
+        for name in z.namelist():
+            body = z.read(name)
+            if name == "data/assessments.json":
+                body = body.replace(b"2026-06-01T", b"2999-06-01T")
+            copy.writestr(name, body)
+    ahead_token, ahead, _ = await _ctx(client, "assess-archive-ahead@example.com")
+    imported = await client.post(
+        f"/families/{ahead}/archive/import",
+        files={"file": ("archive.zip", out.getvalue(), "application/zip")},
+        headers=_auth(ahead_token),
+    )
+    assert imported.status_code == 200, imported.text
+    r = await client.get(f"/families/{ahead}/assessments", headers=_auth(ahead_token))
+    assert [a["score"] for a in r.json()] == [27, 9, 0]
+    assert all(a["created_at"] < "2999" for a in r.json())
+
 
 @pytest.mark.parametrize("value", ["0001-01-01T00:00+14:00", "yesterday"])
 def test_an_archive_with_an_impossible_recorded_time_is_refused(value):

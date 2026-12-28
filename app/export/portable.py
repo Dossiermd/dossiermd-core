@@ -3124,18 +3124,17 @@ def _archive_quantity(value: object, *, zero_ok: bool = True, high: float | None
 
 
 def _kept_instants(
-    ledger: list[_ArchivedEntry], imported_at: datetime.datetime
+    recorded: list[datetime.datetime], imported_at: datetime.datetime
 ) -> list[datetime.datetime]:
-    """Each imported ledger entry's ``recorded_at``. An entry at or after
-    ``imported_at`` (a source clock running ahead) is moved to just before it: the n such
-    entries, in (``recorded_at``, archive position) order, take ``imported_at`` − n µs … − 1 µs,
-    so all stay strictly below the import's rebase and keep their order. Earlier entries keep
-    their exact instant."""
+    """When each imported row was recorded. One at or after ``imported_at`` (a source clock
+    running ahead) is moved to just before it: the n such rows, in (recorded, list position)
+    order, take ``imported_at`` − n µs … − 1 µs, so all stay strictly below the import and keep
+    their order. Earlier rows keep their exact instant."""
     ahead = sorted(
-        (i for i, (_, _, at, _) in enumerate(ledger) if at >= imported_at),
-        key=lambda i: ledger[i][2],  # a stable sort: ties keep archive order
+        (i for i, at in enumerate(recorded) if at >= imported_at),
+        key=lambda i: recorded[i],  # a stable sort: ties keep the list's order
     )
-    instants = [at for _, _, at, _ in ledger]
+    instants = list(recorded)
     for rank, i in enumerate(ahead):
         instants[i] = imported_at - datetime.timedelta(microseconds=len(ahead) - rank)
     return instants
@@ -3162,13 +3161,11 @@ def _archive_dose(sup: dict[str, Any]) -> tuple[float | None, str | None]:
 
 
 def _archive_recorded_at(value: object) -> datetime.datetime:
-    """When a row was recorded. A time in the future counts as now."""
     try:
         # An extreme offset can parse yet leave the UTC range ("0001-01-01T00:00+01:00").
-        recorded_at = _utc(datetime.datetime.fromisoformat(str(value)))
+        return _utc(datetime.datetime.fromisoformat(str(value)))
     except (ValueError, OverflowError) as exc:
         raise ValueError("Invalid recorded time in archive.") from exc
-    return min(recorded_at, datetime.datetime.now(datetime.UTC))
 
 
 def _archive_supply(
@@ -4360,7 +4357,11 @@ async def apply_portable_import(
         await _barrier()  # Calendar events below reference these cycles.
 
         # Clinical assessments (Tier-1 answers + score re-encrypted).
-        for asm in assessments:
+        now = await _database_now(session)
+        # Oldest first: the archive lists the newest first, and their order within a day counts.
+        assessments = assessments[::-1]
+        recorded = [_archive_recorded_at(asm.get("created_at") or now) for asm in assessments]
+        for asm, created_at in zip(assessments, _kept_instants(recorded, now), strict=True):
             member_id = id_map.get(asm["member_id"])
             if member_id is None:
                 continue
@@ -4372,9 +4373,8 @@ async def apply_portable_import(
                 questionnaire_key=blind_if_strict(cipher, "questionnaire_key", raw_qk),
                 taken_on=datetime.date.fromisoformat(asm["taken_on"]),
                 payload_ciphertext=b"",
+                created_at=created_at,
             )
-            if asm.get("created_at"):
-                assessment.created_at = _archive_recorded_at(asm["created_at"])
             session.add(assessment)
             asm_payload: dict[str, Any] = {
                 "answers": asm.get("answers") or {},
@@ -4801,7 +4801,7 @@ async def apply_portable_import(
             imported_at = await _database_now(session)
             for supplement, ledger, on_hand, item_unit in supply_rows:
                 for (kind, quantity, _, unit), recorded_at in zip(
-                    ledger, _kept_instants(ledger, imported_at), strict=True
+                    ledger, _kept_instants([at for _, _, at, _ in ledger], imported_at), strict=True
                 ):
                     await _write_event(
                         session, supplement, kind, quantity, cipher, recorded_at, unit=unit
