@@ -1024,7 +1024,7 @@ class HealthSyncCursorTest {
     @Test fun aLongHistoryIsSentWhileItIsReadInsteadOfHeldInMemory() = runBlocking {
         heartRatePages = (0 until 20_000).map { heartRate(weighedAt.plusSeconds(it.toLong())) }.chunked(1000)
         val pagesReadAtEachBatch = mutableListOf<Int>()
-        onRequest = { if (it == "batch") pagesReadAtEachBatch += recordReads.count { r -> r.recordType == HeartRateRecord::class } }
+        onRequest = { if (it == "batch") pagesReadAtEachBatch += recordReads.count { r -> r.recordType == HeartRateRecord::class && r.pageSize > 1 } }
         val result = repo.syncHealth(session)
         assertEquals("a batch leaves as soon as it is full", (2..20 step 2).toList(), pagesReadAtEachBatch.take(10))
         assertEquals(result.submitted, result.count)
@@ -1058,7 +1058,7 @@ class HealthSyncCursorTest {
         heartRatePages = (0 until 5000).map { heartRate(weighedAt.plusSeconds(it.toLong())) }.chunked(1000)
         batchFailure = httpError(503)
         assertTrue(runCatching { repo.syncHealth(session) }.isFailure)
-        assertEquals("nothing more is read once an upload failed", 2, recordReads.count { it.recordType == HeartRateRecord::class })
+        assertEquals("nothing more is read once an upload failed", 2, recordReads.count { it.recordType == HeartRateRecord::class && it.pageSize > 1 })
         assertNull(repo.tokens.lastSync())
     }
 
@@ -1629,6 +1629,24 @@ class HealthSyncCursorTest {
         assertEquals(setOf(theirs), repo.tokens.healthPending())
     }
 
+    @Test fun aReimportKeepsWhatAnotherFamilyWaitsFor() = runBlocking {
+        repo.syncHealth(session)
+        val theirs = pendingDays(365, 30, family = "another-family")
+        repo.tokens.setLastSync(repo.tokens.lastSync()!!, setOf(theirs, pendingDays(365, 30)))
+        assertTrue(repo.resyncHealthFromScratch(session).complete)
+        assertEquals(setOf(theirs), repo.tokens.healthPending())
+    }
+
+    /** Health Connect limits reads, and a person may open the app often before any app has written to it. */
+    @Test fun anEmptyHealthConnectIsAskedOncePerType() = runBlocking {
+        grantedPermissions = setOf(
+            HealthPermission.getReadPermission(HeartRateRecord::class), HealthPermission.getReadPermission(BloodGlucoseRecord::class),
+        )
+        repo.syncHealth(session)
+        assertEquals(2, recordReads.size)
+        assertNull(repo.tokens.lastSync())
+    }
+
     /** An app can change an old workout: the minutes of the first version stand already. */
     @Test fun aLateWorkoutSendsItsMinutesOnlyWhenItIsNew() = runBlocking {
         repo.syncHealth(session)
@@ -1863,6 +1881,7 @@ class HealthSyncCursorTest {
     @Test fun aTypeAllowedLaterGetsANewToken() = runBlocking {
         val hr = HealthPermission.getReadPermission(HeartRateRecord::class)
         grantedPermissions = setOf(hr)
+        heartRatePages = listOf(listOf(heartRateAt(1)))
         repo.syncHealth(session)
         assertEquals(setOf("HeartRateRecord"), repo.tokens.healthChangesTypes())
         val before = changeTokens

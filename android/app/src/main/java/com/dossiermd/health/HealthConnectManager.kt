@@ -460,6 +460,17 @@ class HealthConnectManager(private val context: Context) {
         return complete
     }
 
+    /** Whether any granted type has a record between [since] and [until]. True when that can't be told. */
+    suspend fun hasRecords(since: Instant, until: Instant, granted: Set<String>): Boolean = granted(granted).any { type ->
+        try {
+            client.readRecords(ReadRecordsRequest(type, TimeRangeFilter.between(since, until), pageSize = 1)).records.isNotEmpty()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e !is UnsupportedOperationException
+        }
+    }
+
     /** The names of the granted types, which is what a changes token is for. */
     fun changeTypes(granted: Set<String>): Set<String> = granted(granted).map { it.simpleName.orEmpty() }.toSet()
 

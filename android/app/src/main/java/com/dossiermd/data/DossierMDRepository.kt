@@ -3291,22 +3291,28 @@ class DossierMDRepository(
         health.startSync()
         val zone = java.time.ZoneId.systemDefault()
         fun startOf(day: java.time.LocalDate) = day.atStartOfDay(zone).toInstant()
+        // What another family still waits for is kept for the next sync there.
+        val (ours, elsewhere) = tokens.healthPending().mapNotNull { PendingHealthDays.parse(it) }
+            .partition { it.family == run.familyId }
         if (reimport) {
             val complete = importHealthWindow(run, run.until.minus(365, ChronoUnit.DAYS), run.until, HealthImportMode.REPLACE_ALL)
             // Also what a first import had left to send.
-            if (complete && run.foundAny) tokens.setLastSync(DateTimeFormatter.ISO_INSTANT.format(run.until))
+            if (complete && run.foundAny) {
+                tokens.setLastSync(DateTimeFormatter.ISO_INSTANT.format(run.until), elsewhere.map { it.encoded() }.toSet())
+            }
             run.readFailure?.let { throw it }
             return run.result(incremental = false, complete = complete)
         }
         val today = run.until.atZone(zone).toLocalDate()
         val yearStart = today.minusDays(365)
         val cursor = tokens.lastSync()?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        // Without a cursor each sync would read an empty year slice by slice, and use up Health Connect's read limit.
+        if (cursor == null && !health.hasRecords(startOf(yearStart), run.until, run.granted)) {
+            return run.result(incremental = false, complete = true)
+        }
         var synced = cursor
         // What is still to send besides the last days: the first import at the start, then what is
         // left of it, and days that records were written for late.
-        // What another family still waits for is kept for the next sync there.
-        val (ours, elsewhere) = tokens.healthPending().mapNotNull { PendingHealthDays.parse(it) }
-            .partition { it.family == run.familyId }
         val pending = if (cursor == null) mutableSetOf(PendingHealthDays(run.familyId, yearStart, today)) else {
             ours.mapNotNull { it.within(yearStart, today) }.toMutableSet()
         }
@@ -3714,7 +3720,7 @@ class DossierMDRepository(
         val firstWorkoutDay = since.atZone(zone).toLocalDate().minusDays(1).toString()
         try { health.readExerciseSessions(since, until, run.granted, changedSince) { page ->
             // One that began before this window belongs to the one before it.
-            val hcWorkouts = page.filter { it.start >= since }
+            val hcWorkouts = page.filter { mode != HealthImportMode.ADD_MISSING || it.start >= since }
             // The server refuses only a second copy of the same ID. So a lookup that failed is not
             // "none on the server yet": read that way, it would re-POST workouts that are stored
             // without one. Send none this time, and keep the window open instead.

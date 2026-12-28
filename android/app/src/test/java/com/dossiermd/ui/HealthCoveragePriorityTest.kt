@@ -76,7 +76,7 @@ class HealthCoveragePriorityTest {
         compose.runOnIdle { vm.syncHealth(testSession()) }
         compose.awaitText("Cancel sync")
         compose.onNodeWithText("Cancel sync").assertIsDisplayed().assertIsEnabled()
-        compose.waitUntil(20_000) { compose.onAllNodesWithText("nothing filed in 7 days", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntilShowing(20_000) { compose.onAllNodesWithText("nothing filed in 7 days", substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.capture("health-sync-running-light")
         compose.onNodeWithText("Cancel sync").performClick()
         compose.awaitText("Sync cancelled. Everything sent so far is saved.")
