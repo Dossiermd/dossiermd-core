@@ -7,16 +7,20 @@ records' search chunks up to date before it is answered.
 from __future__ import annotations
 
 import uuid
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select
 
 from app import db
 from app.api import assistant as assistant_api
+from app.deps import get_redis
+from app.main import app
 from app.models.embedding import RecordChunk
 from app.models.record import MedicalRecord
 from app.rag import indexer
 from app.rag.embeddings import EmbeddingUnavailable, StubEmbedder
+from app.security.worker_ticket import open_vault_ticket
 from tests.test_assistant import _auth, _ctx
 
 pytestmark = pytest.mark.asyncio
@@ -95,28 +99,53 @@ async def _chunk_ids(unit: str) -> set[uuid.UUID]:
         )
 
 
-async def test_every_new_record_is_indexed_once_and_a_private_one_never(
-    client, grounding, monkeypatch
-):
-    monkeypatch.setattr(indexer, "REFRESH_BATCH", 2)
-    token, unit, member = await _ctx(client, "fresh-batches@example.com")
-    for number in range(5):
-        await _record(client, token, unit, member, title=f"Synthetic condition {number}")
+async def test_an_unchanged_record_is_indexed_once_and_a_private_one_never(client, grounding):
+    token, unit, member = await _ctx(client, "fresh-once@example.com")
+    await _record(client, token, unit, member, title="Synthetic condition")
     await _record(
         client, token, unit, member, title="Synthetic secret", exclude_from_processing=True
     )
 
     await _ask(client, token, unit)
     indexed = await _chunk_ids(unit)
-    assert len(indexed) == 5
+    assert len(indexed) == 1
     assert not any("Synthetic secret" in text for text in grounding)
 
     await _ask(client, token, unit)
     assert await _chunk_ids(unit) == indexed  # nothing changed, so nothing is built again
 
 
-async def test_an_edited_record_is_not_quoted_while_embedding_is_down(
+async def test_more_records_than_one_question_indexes_go_to_a_job_with_the_standard_key(
     client, grounding, monkeypatch
+):
+    monkeypatch.setattr(indexer, "REFRESH_LIMIT", 2)
+    queued = []
+
+    async def queue(_redis, family_id, ticket):
+        _, _, bundle = open_vault_ticket(
+            ticket, expected_purpose="reindex", expected_family_id=family_id
+        )
+        queued.append(bundle)
+
+    monkeypatch.setattr(assistant_api, "queue_reindex", queue)
+    token, unit, member = await _ctx(client, "fresh-many@example.com")
+    for number in range(3):
+        await _record(client, token, unit, member, title=f"Synthetic condition {number}")
+    monkeypatch.setitem(app.dependency_overrides, get_redis, lambda: AsyncMock())
+    monkeypatch.setattr(assistant_api, "ai_rate_limit", AsyncMock())
+
+    await _ask(client, token, unit)
+    assert len(await _chunk_ids(unit)) == 2
+    assert len(queued) == 1 and queued[0].dk_standard and not queued[0].dk_private
+
+    await _ask(client, token, unit)
+    assert len(await _chunk_ids(unit)) == 3
+    assert len(queued) == 1  # nothing was left over, so no second job
+
+
+@pytest.mark.parametrize("failure", ["unavailable", "short answer"])
+async def test_an_edited_record_is_not_quoted_while_embedding_fails(
+    client, grounding, monkeypatch, failure
 ):
     token, unit, member = await _ctx(client, "fresh-outage@example.com")
     record = await _record(client, token, unit, member, title="Synthetic first wording")
@@ -130,6 +159,8 @@ async def test_an_edited_record_is_not_quoted_while_embedding_is_down(
     assert edited.status_code == 200, edited.text
 
     async def down(_self, _pieces):
+        if failure == "short answer":
+            return []
         raise EmbeddingUnavailable("synthetic outage")
 
     monkeypatch.setattr(StubEmbedder, "aembed_many", down)

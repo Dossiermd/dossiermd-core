@@ -37,7 +37,7 @@ from app.models.audit import ActorType, AuditAction
 from app.models.document import Document
 from app.models.embedding import DocumentChunk, RecordChunk, vector_context
 from app.models.record import MedicalRecord
-from app.rag.embeddings import EmbeddingUnavailable, get_embedder
+from app.rag.embeddings import EMBED_BATCH, EmbeddingUnavailable, get_embedder
 from app.rag.vecmath import pack_vector
 from app.security.boundary import open_family_cipher
 from app.security.envelope import PRIVATE_UNREADABLE, FamilyCipher
@@ -54,8 +54,8 @@ logger = logging.getLogger(__name__)
 
 WORKER_NAME = "rag-indexer"
 
-#: Records indexed per step of :func:`refresh_records`; each step is saved on its own.
-REFRESH_BATCH = 100
+#: Records one question indexes itself (:func:`refresh_records`), about one embedding call.
+REFRESH_LIMIT = EMBED_BATCH
 
 
 def _chunk(text: str, size: int = 800) -> list[str]:
@@ -177,12 +177,14 @@ def _readable_record_text(cipher: FamilyCipher, record: MedicalRecord) -> str | 
         return None
 
 
-async def refresh_records(session: AsyncSession, family_id: uuid.UUID) -> None:
-    """Index the records added or edited since the family was last indexed, newest first.
+async def refresh_records(session: AsyncSession, family_id: uuid.UUID) -> bool:
+    """Index the newest records added or edited since the family was last indexed. True when
+    some are left for a background job.
 
-    Runs inside the assistant's request, which carries the family's keys. Every content edit
-    bumps ``content_version``. Commits; the caller holds no lock and has nothing pending. If the
-    embedding service is down the question goes on without these records, as retrieval does."""
+    Runs inside the assistant's request, which carries the family's keys, so it is bounded: a
+    whole family (after an import or a key change) would outlast the request. Every content
+    edit bumps ``content_version``. Commits; the caller holds no lock and has nothing pending.
+    If embedding fails the question goes on without these records, as retrieval does."""
     current = select(RecordChunk.id).where(
         RecordChunk.record_id == MedicalRecord.id,
         RecordChunk.content_version == MedicalRecord.content_version,
@@ -193,16 +195,20 @@ async def refresh_records(session: AsyncSession, family_id: uuid.UUID) -> None:
             select(MedicalRecord.id)
             .where(source_predicate("medical_records", family_id=family_id), ~current.exists())
             .order_by(MedicalRecord.updated_at.desc())
+            .limit(REFRESH_LIMIT + 1)
         )
     )
     await session.commit()
+    if not stale:
+        return False
     try:
-        for batch in batched(stale, REFRESH_BATCH):
-            await reindex_family(session, family_id, record_ids=batch)
-            await session.commit()
+        await reindex_family(session, family_id, record_ids=stale[:REFRESH_LIMIT])
+        await session.commit()
     except EmbeddingUnavailable:
-        logger.warning("records not refreshed for a question: embedding service unavailable")
+        logger.warning("records not refreshed for a question: embedding failed")
         await session.rollback()
+        return True
+    return len(stale) > REFRESH_LIMIT
 
 
 async def reindex_family(
@@ -217,6 +223,7 @@ async def reindex_family(
     ``record_ids`` narrows the run to those records and leaves documents alone."""
     principal = Principal.worker(WORKER_NAME)
     embedder = get_embedder()
+    trigger = "scheduled" if record_ids is None else "assistant question:"
 
     await lock_source_egress_families(session, family_id=family_id, sources=())
     sources: list[SourceRef] = []
@@ -301,7 +308,7 @@ async def reindex_family(
     record_count, changed_count, doc_count = len(records), len(changed_records), len(doc_rows)
     if changed_records or doc_rows:
         async with open_family_cipher(
-            session, family_id, principal, reason="RAG source snapshot", for_write=False
+            session, family_id, principal, reason=f"{trigger} RAG source snapshot", for_write=False
         ) as cipher:
             for record in changed_records:
                 record_text = _readable_record_text(cipher, record)
@@ -344,7 +351,7 @@ async def reindex_family(
         pieces_flat = [piece for pieces in pieces_by_source for piece in pieces]
         vectors = await embedder.aembed_many(pieces_flat)
         if len(vectors) != len(pieces_flat):
-            raise ValueError("embedding batch size mismatch")
+            raise EmbeddingUnavailable("embedding batch size mismatch")
         offset = 0
         for (kind, source_id, version, text), pieces in zip(
             admitted, pieces_by_source, strict=True
@@ -422,7 +429,7 @@ async def reindex_family(
     )
     if current_prepared and get_embedder().identifier == active_embedder_id:
         async with open_family_cipher(
-            session, family_id, principal, reason="RAG reindex"
+            session, family_id, principal, reason=f"{trigger} RAG reindex"
         ) as cipher:
             for kind, source_id, version, text, pieces, vectors in current_prepared:
                 source = current_sources.get((kind, source_id))
