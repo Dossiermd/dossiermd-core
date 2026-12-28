@@ -3384,7 +3384,6 @@
         "app.audit.log.record_audit",
         "app.deps.require_family_admin",
         "app.deps.require_locked_family_access",
-        "app.realtime.publish_change",
         "app.schemas.ErasureAcceptedOut",
         "app.schemas.MemberDeleteRequest",
         "app.services.api_key.lock_credential_user",
