@@ -8,11 +8,11 @@ family's key (the per-family boundary holds; the write is audited there).
 
 Mechanics: a mirror carries ``Measurement.origin_id`` = its primary's id. Only primaries are
 mirrored (loop guard); deleting a primary cascades its mirrors away (FK), except in a unit this
-person may not write to, which keeps its copy (``leave_copies``). Mirroring is idempotent (skips a
-target that already holds this primary's copy), so the live write-hook and the one-off backfill
-share one path. A phone reading that the destination's own cloud connection supplies is not copied
-there. Connecting a cloud account never deletes: a copy made earlier survives a re-sync of its
-reading, and a phone reading stays beside the cloud reading that is mirrored in.
+person may not write to (``leave_copies``). Mirroring is idempotent (skips a target that already
+holds this primary's copy), so the live write-hook and the one-off backfill share one path. A phone
+reading that the destination's own cloud connection supplies is not copied there. Connecting a
+cloud account never deletes: a copy made earlier survives a re-sync of its reading, and a phone
+reading stays beside the cloud reading that is mirrored in.
 
 Scope today: **measurements** (the append-only series). Records / documents / labs
 / events follow the same shape and are a documented follow-up. Managed duplicates
@@ -23,11 +23,10 @@ and so aren't mirrored — that needs an explicit cross-unit identity link.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import datetime
 import uuid
 from collections.abc import Iterable
-from typing import Any, Literal
+from typing import Literal
 
 from fastapi import HTTPException
 from sqlalchemy import delete, or_, select
@@ -43,26 +42,17 @@ from app.security.boundary import open_family_cipher
 from app.security.envelope import FamilyCipher
 from app.security.locks import _HELD, FamilyAccessChanged, FamilyBusy, acquire_family_crypto_locks
 from app.security.principal import Principal
-from app.security.tno_metadata import is_blinded
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.integration_authority import family_actor_allowed, subject_live
 from app.services.measurement import (
-    MeasurementDataUnreadable,
     MeasurementDraft,
     MeasurementValue,
-    RollupKey,
     _utc_us,
     create_measurements_bulk,
     decrypt_measurement,
     derive_canonical,
-    lacks_keys_to_replace,
     listed_once,
     lock_rollup_families,
-    mark_rollups_stale,
-    measurement_writer_source,
-    mirror_rollup_keys,
-    refresh_mirror_rollups,
-    retire_sealed_series,
     stored_custom_name,
 )
 
@@ -273,42 +263,27 @@ async def unreplaceable_primaries(
     return set(copies.values())
 
 
-async def leave_copies(
-    session: AsyncSession, copy_ids: Iterable[uuid.UUID], *, detach: bool
-) -> None:
-    """Keep these copies (``unwritable_copies``) as they are while their original changes, marked
-    ``left_behind``. ``detach``: the original is about to be deleted, so each copy becomes a
-    reading of its own unit first, as when a family is erased, and doesn't go with it."""
+async def leave_copies(session: AsyncSession, copy_ids: Iterable[uuid.UUID]) -> None:
+    """The originals of these copies (``unwritable_copies``) are about to be deleted. Each copy
+    becomes a reading of its own unit first, so it stays. What that unit lists doesn't change, so
+    its charts and shared copies don't either."""
     ids = list(copy_ids)
     if not ids:
         return
-    if detach:
-        # One that the unit's own reading hides would be listed beside it.
-        await session.execute(
-            delete(Measurement).where(Measurement.id.in_(ids), ~listed_once(own_only=True))
-        )
+    # One that another reading hides isn't listed now, and must not be from now on.
+    await session.execute(delete(Measurement).where(Measurement.id.in_(ids), ~listed_once()))
     original = aliased(Measurement)
     copies = await session.execute(
-        select(Measurement, Measurement.custom_metric, original.custom_metric)
+        select(Measurement, original.written_by_user_id)
         .join(original, original.id == Measurement.origin_id)
         .where(Measurement.id.in_(ids))
         .execution_options(populate_existing=True)
     )
-    changed: dict[uuid.UUID, list[tuple[uuid.UUID, MetricType, datetime.datetime]]] = {}
-    for copy, own_name, name in copies:
-        # A readable name must not reach a family that seals its own.
-        copy.left_behind = name if name and is_blinded(name) >= is_blinded(own_name) else ""
-        if detach:
-            copy.origin_id = None
-            changed.setdefault(copy.family_id, []).append(
-                (copy.member_id, copy.metric_type, copy.measured_at)
-            )
+    for copy, writer in copies:
+        # The same login's later upload without keys still finds it (``find_keyless_duplicate``).
+        copy.written_by_user_id = writer
+        copy.origin_id, copy.left_behind = None, True
     await session.flush()
-    for family_id, series in sorted(changed.items()):
-        # One that a third unit's copy hid is listed from now on. This person may not write here,
-        # so the unit rebuilds its charts itself.
-        await retire_sealed_series(session, family_id, series)
-        await mark_rollups_stale(session, family_id, since=min(at for *_, at in series).date())
 
 
 async def sibling_self_members(session: AsyncSession, member: FamilyMember) -> list[FamilyMember]:
@@ -452,7 +427,6 @@ async def mirror_measurements_bulk(
         raise HTTPException(409, "mixed measurement subjects")
     sibs = await sibling_self_members(session, eligible[0][1])
     primary_ids = [m.id for m, _, _ in eligible]
-    keyless = await lacks_keys_to_replace(session, eligible[0][0].family_id)
     made = 0
     for sib in sibs:
         primary = eligible[0][0]
@@ -478,27 +452,6 @@ async def mirror_measurements_bulk(
                 )
             ).scalars()
         )
-        # Without the source family's keys an upload only adds.
-        left = {} if keyless else await left_behind_copies(session, sib, primary_ids)
-        left_keys: dict[uuid.UUID, set[RollupKey]] = {}
-        if left:
-            ids = [copy_id for copy_ids in left.values() for copy_id in copy_ids]
-            left_keys = await mirror_rollup_keys(session, ids, own=True)
-            await retire_sealed_series(
-                session,
-                sib.family_id,
-                [
-                    (
-                        member_id,
-                        metric,
-                        _day_start(day),
-                    )
-                    for keys in left_keys.values()
-                    for member_id, metric, _, day in keys
-                ],
-            )
-            await session.execute(delete(Measurement).where(Measurement.id.in_(ids)))
-            already -= left.keys()
         # As on the phone upload route: where the destination's own cloud connection supplies the
         # reading, the phone's copy would list it twice.
         coverage = (
@@ -524,7 +477,6 @@ async def mirror_measurements_bulk(
             if m.id not in already
             and not (
                 m.source == ObservationSource.health_app
-                and m.id not in left
                 and (sib.family_id, m.metric_type, _utc_us(m.measured_at)) not in (replaced or ())
                 and (sib.family_id, m.metric_type, m.total_day) not in (replaced or ())
                 and cloud_covered(
@@ -545,127 +497,9 @@ async def mirror_measurements_bulk(
             reason=f"profile mirror {len(drafts)} measurements",
             write_mode=write_mode,
         )
-        await refresh_mirror_rollups(session, left_keys, principal)
         session.info.setdefault("profile_mirror_families", set()).add(sib.family_id)
         made += len(drafts)
     return made
-
-
-async def left_behind_copies(
-    session: AsyncSession, member: FamilyMember, primary_ids: list[uuid.UUID]
-) -> dict[uuid.UUID, list[uuid.UUID]]:
-    """The ``left_behind`` readings of this unit that a new copy of each primary replaces: the
-    primary's own old copy, or one of a deleted reading of the same series, writer and time (or
-    day's total). Told from plain columns: the request holds no keys of this unit."""
-    rows = (
-        await session.execute(
-            select(
-                Measurement.id,
-                Measurement.origin_id,
-                Measurement.left_behind,
-                Measurement.metric_type,
-                Measurement.source,
-                Measurement.source_app,
-                Measurement.measured_at,
-                Measurement.total_day,
-            ).where(
-                Measurement.family_id == member.family_id,
-                Measurement.member_id == member.id,
-                Measurement.left_behind.is_not(None),
-            )
-        )
-    ).all()
-    if not rows:
-        return {}
-    by_key: dict[object, set[uuid.UUID]] = {}
-    for row in rows:
-        if row.origin_id is not None:
-            by_key.setdefault(row.origin_id, set()).add(row.id)
-        else:
-            for key in _series_moments(row, row.left_behind):
-                by_key.setdefault(key, set()).add(row.id)
-    primaries = await session.execute(
-        select(
-            Measurement.id,
-            Measurement.custom_metric,
-            Measurement.metric_type,
-            Measurement.source,
-            Measurement.source_app,
-            Measurement.measured_at,
-            Measurement.total_day,
-        ).where(Measurement.id.in_(primary_ids))
-    )
-    left: dict[uuid.UUID, list[uuid.UUID]] = {}
-    for m in primaries:
-        keys = [m.id]
-        # Every sealed name without an index of its own shares this one.
-        if m.custom_metric != "h1:v3blind":
-            keys += _series_moments(m, m.custom_metric or "")
-        if found := set().union(*(by_key.get(key, set()) for key in keys)):
-            left[m.id] = sorted(found)
-    return left
-
-
-def _day_start(day: datetime.date) -> datetime.datetime:
-    return datetime.datetime.combine(day, datetime.time.min, datetime.UTC)
-
-
-def _series_moments(row: Any, name: str) -> list[object]:
-    """The series and writer of a reading with its time and, for a day's total, its day."""
-    series = (row.metric_type, name, measurement_writer_source(row.source), row.source_app)
-    days = [(*series, row.total_day)] if row.total_day is not None else []
-    return [(*series, _utc_us(row.measured_at)), *days]
-
-
-async def catch_up_copies(
-    session: AsyncSession, *, member: FamilyMember, principal: Principal
-) -> int:
-    """Bring this person's ``left_behind`` copies up to date in the units they may write to
-    again. Returns the copies made."""
-    if member.user_id is None or await lacks_keys_to_replace(session, member.family_id):
-        return 0
-    copy = aliased(Measurement)
-    rows = (
-        await session.execute(
-            select(Measurement, copy.family_id, copy.member_id)
-            .join(copy, copy.origin_id == Measurement.id)
-            .where(
-                copy.left_behind.is_not(None),
-                Measurement.family_id == member.family_id,
-                Measurement.member_id == member.id,
-            )
-        )
-    ).all()
-    allowed = {
-        unit
-        for unit in {(family_id, member_id) for _, family_id, member_id in rows}
-        if await mirror_destination_allowed(
-            session,
-            source_family_id=member.family_id,
-            source_member_id=member.id,
-            destination_family_id=unit[0],
-            destination_member_id=unit[1],
-            acting_user_id=member.user_id,
-        )
-    }
-    behind = {m.id: m for m, *unit in rows if tuple(unit) in allowed}
-    if not behind:
-        return 0
-    primaries: list[tuple[Measurement, FamilyMember, MeasurementValue]] = []
-    async with open_family_cipher(
-        session, member.family_id, principal, reason="profile sync read"
-    ) as cipher:
-        for m in behind.values():
-            # A damaged reading can't be copied and must not stop the upload.
-            with contextlib.suppress(MeasurementDataUnreadable):
-                primaries.append((m, member, decrypt_measurement(cipher, m)))
-    return await mirror_measurements_bulk(
-        session,
-        primaries=primaries,
-        write_mode="archive",
-        principal=principal,
-        acting_user_id=member.user_id,
-    )
 
 
 def _decrypt_primaries(
@@ -731,11 +565,7 @@ async def backfill_user_measurements(
         missing = or_(
             *[
                 ~select(mirror.id)
-                .where(
-                    mirror.origin_id == Measurement.id,
-                    mirror.family_id == destination,
-                    mirror.left_behind.is_(None),
-                )
+                .where(mirror.origin_id == Measurement.id, mirror.family_id == destination)
                 .correlate(Measurement)
                 .exists()
                 for destination in destinations
@@ -749,7 +579,7 @@ async def backfill_user_measurements(
                         Measurement.family_id == member.family_id,
                         Measurement.member_id == member.id,
                         Measurement.origin_id.is_(None),
-                        Measurement.left_behind.is_(None),  # its original was deleted
+                        Measurement.left_behind.is_(False),  # its original was deleted
                         missing,
                     )
                     .execution_options(populate_existing=True)

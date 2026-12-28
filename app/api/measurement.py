@@ -237,7 +237,6 @@ from app.services.private_egress import source_predicate
 from app.services.profile_sync import (
     CopiedInstants,
     backfill_user_measurements,
-    catch_up_copies,
     copied_instants,
     leave_copies,
     lock_measurement_families,
@@ -502,7 +501,6 @@ async def _keep_in_place(
     again from the new value. Returns the ``copied_instants`` and adds to ``old_mirrors``."""
     ids = {m.id for m, _ in kept}
     copied = await copied_instants(session, ids)
-    await leave_copies(session, [c for c, p in unwritable.items() if p in ids], detach=False)
     for fid, keys in (await _retire_writable_copies(session, ids, unwritable)).items():
         old_mirrors.setdefault(fid, set()).update(keys)
     await retire_sealed_series(
@@ -706,9 +704,7 @@ async def log_measurement(
         )
         kept = next((m for m in replacing if m.id in unwritable.values()), None)
         replacing = [m for m in replacing if m is not kept]
-        await leave_copies(
-            session, [c for c, p in unwritable.items() if kept and p != kept.id], detach=True
-        )
+        await leave_copies(session, [c for c, p in unwritable.items() if kept and p != kept.id])
         if replacing:
             await retire_sealed_series(
                 session, family_id, [(r.member_id, r.metric_type, r.measured_at) for r in replacing]
@@ -1080,7 +1076,7 @@ async def batch_log_measurements(
         for m in rows
         if m.id not in held_ids and m.id not in edited
     }
-    await leave_copies(session, [c for c, p in unwritable.items() if p in replaced], detach=True)
+    await leave_copies(session, [c for c, p in unwritable.items() if p in replaced])
     old_mirrors = await mirror_rollup_keys(session, replaced) if replaced else {}
     replaced_copies = await copied_instants(session, replaced) if replaced else set()
     if in_place:
@@ -1134,10 +1130,6 @@ async def batch_log_measurements(
         replaced=replaced_copies,
     )
     await _refresh_replaced_mirrors(session, old_mirrors, [m.id for m in rows], current)
-    # Copies left with an old value while a unit was read-only for this person.
-    for member in {m.id: m for m in draft_members}.values():
-        if member.user_id == current.user_id:
-            mirrored += await catch_up_copies(session, member=member, principal=current.principal)
     await _refresh_replaced_mirrors(session, old_buckets, [m.id for m in rows], current, own=True)
     if skipped:
         log.warning("batch: imported %d reading(s), skipped %d invalid", len(out), skipped)
@@ -1977,7 +1969,7 @@ async def delete_measurement(
         session, primaries=[measurement], acting_user_id=current.user_id
     )
     if unwritable:
-        await leave_copies(session, unwritable, detach=True)
+        await leave_copies(session, unwritable)
         mirror_keys = await mirror_rollup_keys(session, [measurement.id])
     key = rollup_key(measurement)
     await retire_sealed_series(
@@ -2043,7 +2035,7 @@ async def bulk_delete_measurements(
         session, primaries=deleting, acting_user_id=current.user_id
     )
     if unwritable:  # as in delete_measurement
-        await leave_copies(session, unwritable, detach=True)
+        await leave_copies(session, unwritable)
         mirror_keys = await mirror_rollup_keys(session, [m.id for m in deleting])
     # Capture the affected rollup buckets (rows AND packed chunks) before the delete,
     # then recompute them from what remains (a day may still hold other sources).

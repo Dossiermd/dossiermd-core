@@ -230,17 +230,39 @@ async def test_a_deleted_reading_leaves_the_copy_in_a_read_only_unit(client, mak
     assert await _values(client, token, b) == [800]
     assert await _listed(client, token, c, c_self) == []
 
-    # The copy left there never brings the deleted reading back.
+    # The copy left there is the unit's own now, and never brings the deleted reading back.
     await _role_in(b, Role.owner)
     await _sync_profile(client, token, a)
     assert (await _stored(a), await _stored(b), await _stored(c)) == (0, 1, 0)
     assert await _listed(client, token, b, b_self) == [800]
 
-    # The same day sent again takes its place, also at another time.
-    await _send(client, token, a, make(a_self, 9000, NOON))
-    for unit, member in ((a, a_self), (b, b_self), (c, c_self)):
-        assert await _listed(client, token, unit, member) == [9000]
-    assert await _stored(b) == 1
+
+async def test_a_reading_deleted_and_sent_again_lists_once_beside_the_copy_left(client):
+    token, a, a_self, b = await _two_units(client, "left-again@example.com")
+    b_self = await _self_in(client, token, b)
+    [mine] = await _send(client, token, a, reading(a_self, value=60, overwrite=True))
+    await _role_in(b, Role.viewer)
+    await _delete_reading(client, token, a, a_self, mine["id"])
+    await _role_in(b, Role.owner)
+    await _send(client, token, a, reading(a_self, value=60, overwrite=True))
+    assert await _listed(client, token, a, a_self) == [60]
+    assert await _listed(client, token, b, b_self) == [60]
+
+
+@pytest.mark.parametrize("deleted", [0, 1])
+async def test_deleting_never_changes_what_a_read_only_unit_lists(client, deleted):
+    """``b`` has a copy from each of two units and lists one of them."""
+    token, [(a, a_self), (b, _), (c, c_self)] = await _three_units(
+        client, f"left-third-{deleted}@example.com"
+    )
+    [from_a] = await _send(client, token, a, reading(a_self, value=60, overwrite=True))
+    [from_c] = await _send(client, token, c, reading(c_self, value=64, overwrite=True))
+    await _role_in(b, Role.viewer)
+    before = await _values(client, token, b)
+    assert len(before) == 1
+    unit, member, row = ((a, a_self, from_a), (c, c_self, from_c))[deleted]
+    await _delete_reading(client, token, unit, member, row["id"])
+    assert await _values(client, token, b) == before
 
 
 async def test_deleting_leaves_a_read_only_units_own_reading_as_listed(client):
@@ -254,41 +276,6 @@ async def test_deleting_leaves_a_read_only_units_own_reading_as_listed(client):
     await _delete_reading(client, token, a, a_self, mine["id"])
     assert await _values(client, token, b) == [64]
     assert await _stored(b) == 1
-
-
-async def test_a_copy_left_behind_catches_up_when_access_comes_back(client):
-    """The phone doesn't send a finished day again: any later upload brings the copy up to date."""
-    token, a, a_self, b = await _two_units(client, "left-catch-up@example.com")
-    b_self = await _self_in(client, token, b)
-    await _send(client, token, a, total(a_self, 800, MORNING), water(a_self, 1, MORNING))
-    await _role_in(b, Role.viewer)
-    await _send(client, token, a, total(a_self, 9000, NOON), water(a_self, 3, NOON))
-    heart = reading(a_self, value=61, overwrite=True)
-    await _send(client, token, a, heart)
-    assert await _values(client, token, b) == [1, 800]
-
-    await _role_in(b, Role.owner)
-    await _send(client, token, a, heart)
-    assert 9000 in await _listed(client, token, b, b_self)
-    assert [v for v in await _listed(client, token, b, b_self) if v != 61] == [3, 9000]
-
-
-async def test_a_copy_edited_by_hand_is_kept_when_access_comes_back(client):
-    token, a, a_self, b = await _two_units(client, "left-edited@example.com")
-    b_self = await _self_in(client, token, b)
-    await _send(client, token, a, total(a_self, 800, MORNING))
-    await _role_in(b, Role.viewer)
-    await _send(client, token, a, total(a_self, 9000, NOON))
-    await _role_in(b, Role.owner)
-    [copy] = (await client.get(f"/families/{b}/measurements", headers=_auth(token))).json()
-    r = await client.patch(
-        f"/families/{b}/measurements/{copy['id']}", headers=_auth(token), json={"value": 5000}
-    )
-    assert r.status_code == 200, r.text
-    await _send(client, token, a, reading(a_self, value=61, overwrite=True))
-    await _sync_profile(client, token, a)
-    assert 5000 in await _listed(client, token, b, b_self)
-    assert 9000 not in await _listed(client, token, b, b_self)
 
 
 async def test_a_single_overwrite_edits_the_reading_where_it_is(client):
