@@ -2,13 +2,11 @@ package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.SeriesSummaryOut
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -17,7 +15,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
-import java.time.ZoneId
 
 // TWIN: web components/AgpChart.test.tsx ↔ iOS AgpChartTests.swift; vectors in
 // tests/fixtures/measurement_summary_policy_v1.json "agp" (pinned to the server by
@@ -51,28 +48,6 @@ class AgpSummaryTest {
         }
     }
 
-    private fun reading(at: String, value: Double) = MeasurementOut(
-        id = at, member_id = "m", metric_type = "blood_glucose", unit = "mmol/L", measured_at = at, value = value,
-    )
-
-    @Test fun quantileAndSlotVectorsMatchTheServer() {
-        for (v in agp.getAsJsonArray("quantiles")) {
-            val o = v.asJsonObject
-            val sorted = o.getAsJsonArray("values").map { it.asDouble }.sorted()
-            val qs = o.getAsJsonArray("q").map { it.asDouble }
-            val expected = o.getAsJsonArray("expected").map { if (it.isJsonNull) null else it.asDouble }
-            qs.zip(expected).forEach { (q, e) ->
-                val got = agpQuantile(sorted, q)
-                if (e == null) assertNull(got) else assertEquals(e, got!!, 1e-9)
-            }
-        }
-        for (v in agp.getAsJsonArray("slots")) {
-            val o = v.asJsonObject
-            val prof = agpProfile(listOf(reading(o["at"].asString, 5.0)), o["slots"].asInt, ZoneId.of(o["tz"].asString))
-            assertEquals(o["slot"].asInt, prof.single().slot)
-        }
-    }
-
     @Test fun theCoverageVectorsDecideWhetherThereIsAPattern() {
         for (v in agp.getAsJsonArray("coverage")) {
             val o = v.asJsonObject
@@ -81,18 +56,6 @@ class AgpSummaryTest {
             val runs = o.getAsJsonArray("runs").map { r -> r.asJsonArray.map { if (it.isJsonNull) 0 else it.asInt } }
             val drawn = agpPattern(agpSlotsFromSummary(wireProfile(runs, slots)), slots)?.size
             assertEquals(o["name"].asString, o["drawn"].takeUnless { it.isJsonNull }?.asInt, drawn)
-        }
-    }
-
-    @Test fun daysAreCountedInTheAccountZone() {
-        val cases = gson.fromJson(File(root, "tests/fixtures/agp_profile_v1.json").readText(), JsonObject::class.java)
-        val rows = cases.getAsJsonArray("readings").map { it.asJsonObject }.map { reading(it["at"].asString, it["value"].asDouble) }
-        for (c in cases.getAsJsonArray("cases")) {
-            val o = c.asJsonObject
-            val expected = o.getAsJsonArray("profile").map { it.asJsonObject }
-                .map { Triple(it["slot"].asInt, it["n"].asInt, it["days_observed"].asInt) }
-            val got = agpProfile(rows, o["slots"].asInt, ZoneId.of(o["tz"].asString)).map { Triple(it.slot, it.n, it.daysObserved) }
-            assertEquals(o["tz"].asString, expected, got)
         }
     }
 

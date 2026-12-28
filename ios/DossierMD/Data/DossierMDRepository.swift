@@ -2862,7 +2862,8 @@ final class DossierMDRepository: @unchecked Sendable {
             // Unreachable with no saved summary for this exact window: say so, readings stay dated.
             return .unavailable(SUMMARY_UNAVAILABLE_OFFLINE)
         } catch {
-            return .unavailable(SUMMARY_UNAVAILABLE)
+            // A window too large to summarise says so, in the read-budget copy.
+            return .unavailable(readBudgetMessage(error) ?? SUMMARY_UNAVAILABLE)
         }
     }
 

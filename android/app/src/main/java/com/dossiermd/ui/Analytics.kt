@@ -3,7 +3,6 @@ package com.dossiermd.ui
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -21,64 +20,34 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.dossiermd.data.HistogramBin
+import com.dossiermd.data.HourStat
 import com.dossiermd.data.MeasurementOut
+import com.dossiermd.data.RangePercentagesOut
+import com.dossiermd.data.SeriesSummaryOut
+import com.dossiermd.data.WeekdayStat
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneColor
-import java.time.Instant
-import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 /**
- * Per-metric analytics shown below the chart. Generic statistics for any series (custom
- * metrics included), plus a bespoke insight block for preset metrics. Twin of web
- * lib/analytics.ts + components/MetricAnalyticsPanel.tsx — keep the definitions in sync.
- * (Glucose has its own richer GlucoseAnalyticsCard, rendered separately.)
+ * Per-metric analytics shown below the chart, rendered only from the server's complete window
+ * summary. Twin of web lib/analytics.ts + components/MetricAnalyticsPanel.tsx — keep the
+ * definitions in sync. (Glucose has its own richer GlucoseAnalyticsCard, rendered separately.)
  */
-data class SeriesStats(
-    val count: Int,
-    val latest: Double?,
-    val min: Double,
-    val max: Double,
-    val mean: Double,
-    val median: Double,
-    val stdDev: Double,
-    val cv: Double?,
-    val p25: Double,
-    val p75: Double,
-    val trend: Double?,
-    val cumulative: Boolean,
-    val total: Double = 0.0,
-    val dailyMean: Double = 0.0,
-    val bestDay: Pair<String, Double>? = null,
-    val daysLogged: Int = 0,
-)
-
-private fun dailyTotals(series: List<MeasurementOut>): List<Pair<String, Double>> {
-    val zone = ZoneId.systemDefault()
-    val dayOf = { m: MeasurementOut -> Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate().toString() }
-    val byDay = LinkedHashMap<String, Double>()
-    countedInDayTotal(series, dayOf).forEach { m ->
-        val d = dayOf(m)
-        byDay[d] = (byDay[d] ?: 0.0) + m.value
-    }
-    return byDay.entries.map { it.key to it.value }.sortedBy { it.first }
-}
-
-private fun median(sortedAsc: List<Double>): Double = quantile(sortedAsc, 0.5)
-
 private fun quantile(sortedAsc: List<Double>, q: Double): Double {
     if (sortedAsc.isEmpty()) return 0.0
     val pos = (sortedAsc.size - 1) * q
@@ -88,94 +57,7 @@ private fun quantile(sortedAsc: List<Double>, q: Double): Double {
     else sortedAsc[base]
 }
 
-private fun stdev(values: List<Double>, mean: Double): Double {
-    if (values.size < 2) return 0.0
-    return sqrt(values.sumOf { (it - mean) * (it - mean) } / (values.size - 1))
-}
-
-private fun trendOf(values: List<Double>): Double? {
-    if (values.size < 4) return null
-    val mid = values.size / 2
-    val older = values.subList(0, mid)
-    val newer = values.subList(mid, values.size)
-    return newer.average() - older.average()
-}
-
-fun analyzeSeries(series: List<MeasurementOut>, cumulative: Boolean): SeriesStats? {
-    if (series.isEmpty()) return null
-    val sorted = series.sortedBy { measuredMillis(it.measured_at) }
-    if (cumulative) {
-        val days = dailyTotals(sorted)
-        val totals = days.map { it.second }
-        val asc = totals.sorted()
-        val mean = totals.average()
-        return SeriesStats(
-            count = days.size, latest = days.last().second, min = asc.first(), max = asc.last(),
-            mean = mean, median = median(asc), stdDev = stdev(totals, mean),
-            cv = if (mean != 0.0) stdev(totals, mean) / mean * 100 else null,
-            p25 = quantile(asc, 0.25), p75 = quantile(asc, 0.75), trend = trendOf(totals),
-            cumulative = true, total = totals.sum(), dailyMean = mean,
-            bestDay = days.maxByOrNull { it.second }, daysLogged = days.size,
-        )
-    }
-    val values = sorted.map { it.value }
-    val asc = values.sorted()
-    val mean = values.average()
-    return SeriesStats(
-        count = values.size, latest = sorted.last().value, min = asc.first(), max = asc.last(),
-        mean = mean, median = median(asc), stdDev = stdev(values, mean),
-        cv = if (mean != 0.0) stdev(values, mean) / mean * 100 else null,
-        p25 = quantile(asc, 0.25), p75 = quantile(asc, 0.75), trend = trendOf(values),
-        cumulative = false,
-    )
-}
-
-/**
- * How much of the analytics panel a window can honestly support.
- *
- *  - HIDDEN (n < 2): nothing — "Range 4–4 · spread ±0 · consistency 0%" is arithmetic on one
- *    reading presented as a finding; the headline and chart already say everything true.
- *  - SPARSE (n < [SPARSE_READINGS]): key figures + the plain-language insight only. A median, IQR,
- *    spread, time-in-range share or distribution of 2–4 readings is noise.
- *  - FULL: everything.
- *
- * TWIN: web `lib/analytics.ts` analyticsTier, iOS `UI/Analytics.swift` analyticsTier.
- */
-enum class AnalyticsTier { HIDDEN, SPARSE, FULL }
-
-fun analyticsTier(n: Int): AnalyticsTier = when {
-    n < 2 -> AnalyticsTier.HIDDEN
-    n < SPARSE_READINGS -> AnalyticsTier.SPARSE
-    else -> AnalyticsTier.FULL
-}
-
-/**
- * The count a tier is decided on: READINGS — or DAYS for a cumulative metric, whose figures are
- * per-day totals (five water readings on one day are one day of data). Prefers the server's count
- * of every reading in the window over a payload that may be decimated. TWIN: web/iOS
- * `analyticsTierCount`.
- */
-fun analyticsTierCount(stats: SeriesStats?, summaryN: Int? = null): Int {
-    if (stats == null) return 0
-    if (!stats.cumulative && summaryN != null) return summaryN
-    return stats.count
-}
-
-/**
- * The panel's count line — it says what it counts. A bucketed series has N days/hours, not N
- * readings, and a cumulative one N days. A raw one states [readingCount] — the screen's TRUE count
- * of the window (the server summary's n) — when it has one: under a chart reading "n = 4032
- * (showing 1000)" the panel said "1000 readings", the size of the decimated payload.
- * TWIN: iOS `analyticsCountLine`, web MetricAnalyticsPanel (`agg.count`).
- */
-fun analyticsCountLine(stats: SeriesStats, grain: Grain, cumulative: Boolean, readingCount: Int?): String = when {
-    grain != Grain.RAW -> "${stats.count} ${grainNoun(grain)}" + if (stats.count == 1) "" else "s"
-    cumulative -> "${stats.daysLogged} days"
-    else -> "${readingCount ?: stats.count} readings"
-}
-
-/** The one line a SPARSE panel shows where the statistics would be. TWIN: web/iOS
- *  `sparseStatsHint`. */
+/** The one line a SPARSE panel shows where the statistics would be. TWIN: iOS `sparseStatsHint`. */
 fun sparseStatsHint(cumulative: Boolean): String =
     if (cumulative) {
         "Spread and patterns appear once there are $SPARSE_READINGS days in this window."
@@ -191,7 +73,7 @@ fun sparseStatsHint(cumulative: Boolean): String =
  * 82.1. Strict inequalities: a reading ON a fence is ordinary.
  *
  * TWIN: web `lib/analytics.ts` ↔ iOS `UI/Analytics.swift` (`extremeIqrK`/`extremeSpreadFloor`,
- * `fencesFromQuartiles`, `extremeReadings`, `extremeAverageNote`, `offAxisCaption`) — keep the
+ * `fencesFromQuartiles`, `extremeReadings`, `offAxisCaption`) — keep the
  * constants, the inclusion rule, the n ≥ [SPARSE_READINGS] gate and the copy identical.
  */
 const val EXTREME_IQR_K = 3.0
@@ -209,8 +91,6 @@ data class ExtremeReadings(
     val high: Double,
     val below: Int,
     val above: Int,
-    /** The mean of the readings inside the fences — "the average without them". */
-    val fencedMean: Double,
     /** The extent of the readings inside the fences — what a focused axis is fitted to. */
     val typicalMin: Double,
     val typicalMax: Double,
@@ -230,16 +110,7 @@ fun extremeReadings(values: List<Double>): ExtremeReadings? {
     val below = sorted.count { it < low }
     val above = sorted.count { it > high }
     if (below + above == 0) return null
-    return ExtremeReadings(low, high, below, above, inliers.average(), inliers.first(), inliers.last())
-}
-
-/** "1 extreme reading pulls this average up. Without it: 82.5 kg." — [without] arrives formatted
- *  with its unit. */
-fun extremeAverageNote(below: Int, above: Int, pullsUp: Boolean, without: String): String {
-    val k = below + above
-    val one = k == 1
-    return "$k extreme reading${if (one) "" else "s"} ${if (one) "pulls" else "pull"} this average " +
-        "${if (pullsUp) "up" else "down"}. Without ${if (one) "it" else "them"}: $without."
+    return ExtremeReadings(low, high, below, above, inliers.first(), inliers.last())
 }
 
 /** What a chart focused on the usual readings leaves off its axis. [noun] is "point" when the
@@ -254,133 +125,6 @@ fun offAxisCaption(above: Int, below: Int, noun: String = "reading"): String {
     return "Focused on usual readings: $parts the axis"
 }
 
-/** Daily totals for cumulative metrics, else raw values — the set the viz analyses. */
-fun seriesValues(series: List<MeasurementOut>, cumulative: Boolean): List<Double> =
-    if (!cumulative) series.map { it.value } else dailyTotals(series).map { it.second }
-
-// ---- Blood pressure is a PAIRED series (spec ruling D-bp) --------------------------
-// TWIN: web `lib/analytics.ts` ↔ iOS `UI/Analytics.swift` (`diastolicSeries`, `bpFigures`,
-// `bpBelowStage1Pct`, `bpRangeDistribution`, `bpRangeCaption`; `rangeDistribution` is web's
-// existing helper, new here) — keep the rounding (half-up) and the copy identical.
-
-/** A share of [n] as a whole percentage, half-up — web's `Math.round((count / n) * 100)`. */
-private fun pctOf(count: Int, n: Int): Int = (count.toDouble() / n * 100).roundToInt()
-
-/** The diastolic half as its own single-value series (value = value2), so the existing histogram,
- *  pattern and value helpers run on it unchanged. Readings without a diastolic are dropped. */
-fun diastolicSeries(series: List<MeasurementOut>): List<MeasurementOut> =
-    series.mapNotNull { m -> m.value2?.let { m.copy(value = it, value2 = null) } }
-
-data class BpFigures(
-    val latestSys: Double,
-    /** The NEWEST reading's diastolic — null when it has none; never another reading's. */
-    val latestDia: Double?,
-    val meanSys: Int,
-    val meanDia: Int,
-    val minSys: Double,
-    val maxSys: Double,
-    val minDia: Double,
-    val maxDia: Double,
-)
-
-/** Paired key figures, or null when no reading carries a diastolic (the caller falls back to the
- *  single-value tiles). Latest pairs BOTH values of the newest reading; means are whole mmHg;
- *  min/max are per-component extremes. */
-fun bpFigures(series: List<MeasurementOut>): BpFigures? {
-    val dia = series.mapNotNull { it.value2 }
-    if (dia.isEmpty()) return null
-    val newest = series.sortedBy { measuredMillis(it.measured_at) }.last()
-    val sys = series.map { it.value }
-    return BpFigures(
-        latestSys = newest.value,
-        latestDia = newest.value2,
-        meanSys = sys.average().roundToInt(),
-        meanDia = dia.average().roundToInt(),
-        minSys = sys.min(),
-        maxSys = sys.max(),
-        minDia = dia.min(),
-        maxDia = dia.max(),
-    )
-}
-
-/** The paired Latest / Range tiles ("120/80 mmHg", "118/72–132/88 mmHg"); the average is the
- *  "Average BP" insight above them. Empty when [bpFigures] is null. Web formats the same strings inline. */
-internal fun bpKeyFigureTiles(series: List<MeasurementOut>, unit: String?): List<Pair<String, String>> {
-    val f = bpFigures(series) ?: return emptyList()
-    val u = unit?.let { " $it" } ?: ""
-    return listOf(
-        "Latest" to "${n(f.latestSys)}/${f.latestDia?.let { n(it) } ?: "—"}$u",
-        "Range" to "${n(f.minSys)}/${n(f.minDia)}–${n(f.maxSys)}/${n(f.maxDia)}$u",
-    )
-}
-
-/** % of readings below the stage-1 threshold (systolic < 130 AND diastolic < 80) — exactly the
- *  "Normal" and "Elevated" categories. Only readings carrying BOTH values count, in the numerator
- *  and the denominator; null when there are none. */
-fun bpBelowStage1Pct(series: List<MeasurementOut>): Int? {
-    val both = series.filter { it.value2 != null }
-    if (both.isEmpty()) return null
-    val below = both.count { it.value < 130 && it.value2!! < 80 }
-    return pctOf(below, both.size)
-}
-
-data class RangeDist(val below: Int, val within: Int, val above: Int)
-
-/** % of values below / within / above the person's reference band (null when no band or no values).
- *  Half-up shares — the mobile floor division read 2 of 3 as 66% where web said 67%.
- *  (user-owned ranges): a share "within" needs BOTH edges, so a one-sided band gives no share at
- *  all - the server suppresses it as `range_shares/no_reference`. */
-fun rangeDistribution(values: List<Double>, low: Double?, high: Double?): RangeDist? {
-    if (low == null || high == null || values.isEmpty()) return null
-    var below = 0
-    var above = 0
-    var within = 0
-    values.forEach { v ->
-        when {
-            v < low -> below++
-            v > high -> above++
-            else -> within++
-        }
-    }
-    return RangeDist(pctOf(below, values.size), pctOf(within, values.size), pctOf(above, values.size))
-}
-
-/** BP time-in-range against BOTH bands: a reading is above if EITHER value is above its band,
- *  below if either is below, high winning a split ([bpBandStatus]). Null with no readings or no
- *  systolic band. */
-fun bpRangeDistribution(series: List<MeasurementOut>, band: DrawableBand): RangeDist? {
-    // ↔ web/iOS bpRangeDistribution, Python measurement_summary: complete pairs only. The
-    // caller's explicit numbers as a resolved band: a supplied edge is available and included,
-    // an omitted one absent (open) — classified by the one server-policy port.
-    // A paired verdict needs BOTH pairs (python `component_band_complete` on value and value2).
-    if (band.low == null || band.high == null || band.value2Low == null || band.value2High == null) return null
-    fun state(v: Double?) = if (v == null) "absent" else "available"
-    val resolved = com.dossiermd.data.ResolvedRangeOut(
-        low = band.low, high = band.high, value2_low = band.value2Low, value2_high = band.value2High,
-        lo_inclusive = band.low != null, hi_inclusive = band.high != null,
-        lo2_inclusive = band.value2Low != null, hi2_inclusive = band.value2High != null, label = "No reference",
-        states = com.dossiermd.data.RangeStatesOut(low = state(band.low), high = state(band.high), target = "absent",
-            value2_low = state(band.value2Low), value2_high = state(band.value2High)),
-    )
-    val pairs = series.filter { it.value2 != null }
-    if (pairs.isEmpty()) return null
-    var below = 0
-    var above = 0
-    var within = 0
-    pairs.forEach { m ->
-        when (bpBandStatus(m.value, m.value2, resolved) ?: return null) {
-            "high" -> above++
-            "low" -> below++
-            else -> within++
-        }
-    }
-    return RangeDist(pctOf(below, pairs.size), pctOf(within, pairs.size), pctOf(above, pairs.size))
-}
-
-/** ↔ web/iOS bpMeanSufficient, Python measurement_summary: both components need five. */
-fun bpMeanSufficient(systolicCount: Int, diastolicCount: Int): Boolean =
-    systolicCount >= SPARSE_READINGS && diastolicCount >= SPARSE_READINGS
-
 /** The line under the BP range bar naming both bands, or null without a systolic band. */
 fun bpRangeCaption(low: Double?, high: Double?, low2: Double?, high2: Double?, unit: String?): String? {
     if (low == null || high == null) return null
@@ -394,58 +138,32 @@ data class Bucket(val label: String, val mean: Double, val count: Int)
 private val PART_OF_DAY = listOf("Night", "Morning", "Afternoon", "Evening")
 private val WEEKDAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
-/** Average value by part-of-day (raw readings only). */
-fun partOfDayAverages(series: List<MeasurementOut>): List<Bucket> {
-    val zone = ZoneId.systemDefault()
+/** Part-of-day bars from the summary's per-hour means, weighted by each hour's count: an hour holding
+ *  288 CGM readings must not count the same as one holding 1. TWIN: web/iOS `partOfDayFromSummary`. */
+internal fun partOfDayFromSummary(byHour: List<HourStat>): List<Bucket> {
     val sums = DoubleArray(4)
     val counts = IntArray(4)
-    series.forEach { m ->
-        val h = Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).hour
-        val b = minOf(3, h / 6)
-        sums[b] += m.value
-        counts[b]++
+    byHour.forEach { h ->
+        val b = minOf(3, h.hour / 6)
+        sums[b] += h.mean * h.n
+        counts[b] += h.n
     }
     return PART_OF_DAY.mapIndexed { i, l -> Bucket(l, if (counts[i] > 0) sums[i] / counts[i] else 0.0, counts[i]) }
 }
 
-/** Average by weekday (Mon→Sun); cumulative metrics average each weekday's daily total. */
-fun dayOfWeekAverages(series: List<MeasurementOut>, cumulative: Boolean): List<Bucket> {
-    val zone = ZoneId.systemDefault()
-    data class Day(var sum: Double, var n: Int, val dow: Int)
-    val dayOf = { m: MeasurementOut -> Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate() }
-    val byDay = LinkedHashMap<String, Day>()
-    (if (cumulative) countedInDayTotal(series, dayOf) else series).forEach { m ->
-        val date = dayOf(m)
-        val dow = (date.dayOfWeek.value + 6) % 7 // Mon=0
-        val e = byDay.getOrPut(date.toString()) { Day(0.0, 0, dow) }
-        e.sum += m.value
-        e.n += 1
-    }
-    val sums = DoubleArray(7)
-    val counts = IntArray(7)
-    byDay.values.forEach {
-        sums[it.dow] += if (cumulative) it.sum else it.sum / it.n
-        counts[it.dow] += 1
-    }
-    return WEEKDAYS.mapIndexed { i, l -> Bucket(l, if (counts[i] > 0) sums[i] / counts[i] else 0.0, counts[i]) }
-}
-
-/** Frequency histogram over [buckets] equal-width bins. Empty for < 3 values. */
-fun histogramBins(values: List<Double>, buckets: Int = 10): List<Triple<Double, Double, Int>> {
-    if (values.size < 3) return emptyList()
-    val min = values.min()
-    val max = values.max()
-    if (min == max) return listOf(Triple(min, max, values.size))
-    val width = (max - min) / buckets
-    val counts = IntArray(buckets)
-    values.forEach { v -> counts[minOf(buckets - 1, ((v - min) / width).toInt())]++ }
-    return (0 until buckets).map { Triple(min + it * width, min + (it + 1) * width, counts[it]) }
+/** Weekday bars (Mon→Sun) from the summary, whose `weekday` 0 is Monday. TWIN: web/iOS `weekdayFromSummary`. */
+internal fun weekdayFromSummary(byWeekday: List<WeekdayStat>): List<Bucket> {
+    val byIdx = byWeekday.associateBy { it.weekday }
+    return WEEKDAYS.mapIndexed { i, l -> Bucket(l, byIdx[i]?.mean ?: 0.0, byIdx[i]?.n ?: 0) }
 }
 
 // Locale.ROOT: this copy is twinned byte-for-byte with iOS/web, which always print "." — a German
 // phone read "Systolic 92,5–120" beside the chart's "92.5–120".
 private fun n(v: Double, dp: Int = 1): String =
     if (v == v.toLong().toDouble()) v.toLong().toString() else String.format(java.util.Locale.ROOT, "%.${dp}f", v)
+
+/** A figure the summary may not carry. */
+private fun figure(v: Double?, dp: Int = 1): String = v?.let { n(it, dp) } ?: "—"
 
 /**
  * A semantic trend tone, on the app-wide assignment.
@@ -548,211 +266,200 @@ private fun StatTiles(tiles: List<Pair<String, String>>, tileWidth: Dp = 104.dp,
     }
 }
 
+/** The panel's count line: readings, or logged days for a cumulative metric. TWIN: web
+ *  MetricAnalyticsPanel, iOS `analyticsCountLine`. */
+internal fun analyticsCountLine(s: SeriesSummaryOut, cumulative: Boolean): String {
+    val count = if (cumulative) s.daily_totals?.days_logged ?: 0 else s.n
+    return "$count ${if (cumulative) "day" else "reading"}${if (count == 1) "" else "s"}"
+}
+
+/** Says that one typo (260 kg among 82s) is dragging the plain average, or null. Full tier,
+ *  single-value series only. TWIN: web MetricAnalyticsPanel `extremeNote`, iOS `extremeAverageNote`. */
+internal fun extremeAverageNote(s: SeriesSummaryOut, unit: String?): String? {
+    val median = s.median ?: return null
+    val (low, high) = fencesFromQuartiles(s.p25 ?: return null, s.p75 ?: return null, median) ?: return null
+    val mean = s.mean ?: return null
+    if ((s.max ?: return null) <= high && (s.min ?: return null) >= low) return null
+    val u = unit?.takeIf { it.isNotEmpty() }?.let { " $it" }.orEmpty()
+    return "Extreme readings pull this average ${if (mean < median) "down" else "up"}. The median, ${n(median)}$u, is a steadier guide."
+}
+
+/** What the panel would say, before any of it is drawn. */
+internal sealed class PanelContent {
+    /** One reading or none: the headline and chart already say everything true. */
+    object Nothing : PanelContent()
+    data class Message(val lines: List<String>) : PanelContent()
+    data class Figures(val summary: SeriesSummaryOut) : PanelContent()
+}
+
+/** Decides what a delivered summary can support. The server's `analytics_tier` gates the figures; no
+ *  summary, or one that cannot be shown in [displayUnit], says so instead of a figure worked out on the
+ *  phone. TWIN: web MetricAnalyticsPanel, iOS `analyticsPanelContent`. */
+internal fun analyticsPanelContent(state: SummaryState, displayUnit: String?): PanelContent {
+    val delivered = when (state) {
+        is SummaryState.Ready -> state.summary
+        is SummaryState.Unavailable -> return PanelContent.Message(listOf(state.message))
+        is SummaryState.Unsupported -> return PanelContent.Message(listOf(state.message))
+    }
+    val s = (if (displayUnit == null) delivered else summaryForDisplay(delivered, displayUnit))
+        ?: return PanelContent.Message(listOf(SUMMARY_UNAVAILABLE))
+    if (s.n == 0 || s.unavailable_reason != null) {
+        return if (s.excluded_unconvertible == 0 && s.unavailable_reason == null) PanelContent.Nothing
+        else PanelContent.Message(listOfNotNull(SUMMARY_UNAVAILABLE, summaryExclusionNote(s)))
+    }
+    if (s.analytics_tier == "hidden") {
+        return summaryExclusionNote(s)?.let { PanelContent.Message(listOf(it)) } ?: PanelContent.Nothing
+    }
+    return PanelContent.Figures(s)
+}
+
+/** TWIN: web/iOS, the same words on the panel and the glucose card. */
+internal fun summaryExclusionNote(s: SeriesSummaryOut): String? =
+    s.excluded_unconvertible.takeIf { it > 0 }?.let { "$it excluded from calculations — Unit needs review." }
+
+/**
+ * Below-the-chart analytics for a metric, rendered ONLY from the complete server summary for the exact
+ * window on screen. Every figure, share, distribution, pattern and trend is the response's; nothing is
+ * worked out from the chart's points, which may be thinned or bucketed. Bands and shares use the
+ * response's server-resolved range, so an edge the server could not resolve gives no share at all.
+ * TWIN: web MetricAnalyticsPanel, iOS MetricAnalyticsPanel.
+ */
 @Composable
 fun MetricAnalyticsPanel(
-    series: List<MeasurementOut>,
+    /** The scope-validated canonical summary ([summaryForScope]). */
+    summaryState: SummaryState,
     metric: String,
     customMetric: String?,
+    /** The unit the account reads this metric in; a custom series' own unit. */
     unit: String?,
-    low: Double?,
-    high: Double?,
     cumulative: Boolean,
-    // Optional — enable the population-percentile block. Only shown for metrics with a
-    // reference table AND a known age + sex. TWIN: web MetricAnalyticsPanel.
+    // Optional: the population-percentile block, for metrics with a reference table AND a known age + sex.
     sex: String? = null,
     ageYears: Int? = null,
-    // The resolution `series` was fetched at. DAY/HOUR means each element is a bucket MEAN, not a
-    // reading: every reading-level statistic (distribution, median/IQR, percentiles, time-of-day
-    // and weekday bars, time-in-range) is then UNCOMPUTABLE, so it is hidden rather than computed
-    // over means and presented as reading-level — and what remains is relabelled ("82 days",
-    // "Daily range"). TWIN: web MetricAnalyticsPanel / iOS MetricAnalyticsPanel.
-    grain: Grain = Grain.RAW,
-    // The buckets' own exact extremes (min of mins, max of maxes) — the honest "daily range",
-    // which the means' own min/max would understate. Twin: web `bucketExtent`.
-    bucketExtent: Pair<Double, Double>? = null,
-    // The window's exact mean OF READINGS (Σ bucket totals / Σ bucket counts, `bucketWeightedMean`).
-    // The unweighted mean of the bucket MEANS is a different number whenever buckets hold unequal
-    // numbers of readings, so a bucketed series must average through this. Twin: web `bucketMean`.
-    bucketMean: Double? = null,
-    // The window these statistics actually cover, when it is narrower than the chart above.
-    windowNote: String? = null,
-    // The band for a paired metric's SECOND value (BP diastolic) — `low`/`high` are systolic.
-    // TWIN: web MetricAnalyticsPanel `low2`/`high2`, iOS MetricAnalyticsPanel.
-    low2: Double? = null,
-    high2: Double? = null,
-    // The TRUE reading count of a raw window whose `series` may be a max_points-decimated sample
-    // (the server summary's n — the count the chart above prints as "n = 4032 (showing 1000)"). It
-    // is what the count line, the "Readings" tile and the tier state. Null (every caller
-    // but the Measurements screen) keeps the payload count. TWIN: web MetricAnalyticsPanel
-    // `summary` (`agg.count`), iOS MetricAnalyticsPanel `readingCount`.
-    readingCount: Int? = null,
     // Opens the person's Growth screen, when reachable: a known child's BMI note links there
     // instead of an adult category. TWIN: web `growthHref`, iOS `onOpenGrowth`.
     onOpenGrowth: (() -> Unit)? = null,
-    // [minorIfRead]: unless false, no adult category or "Below 130/80" share. TWIN: iOS.
+    // [minorIfRead]: unless false, no adult category, "Below 130/80" share or adult percentile. TWIN: iOS.
     minor: Boolean? = false,
+    // Reads the summary again, offered when it could not be read.
+    onRetry: (() -> Unit)? = null,
 ) {
-    val stats = analyzeSeries(series, cumulative) ?: return
-    // Bucketed series (rollup means) — the honesty gate below.
-    val bucketed = grain != Grain.RAW
-    // Blood pressure is a PAIRED series: raw readings carrying a diastolic get paired
-    // figures, a split range bar and separate systolic/diastolic charts. A bucketed BP window (its
-    // points are bucket MEANS) or one with no diastolic at all keeps the single-value tiles.
-    val bp = if (metric == "blood_pressure" && !bucketed) bpFigures(series) else null
+    val s = when (val content = analyticsPanelContent(summaryState, unit)) {
+        PanelContent.Nothing -> return
+        is PanelContent.Message -> {
+            Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { content.lines.forEach { MutedText(it) } }
+            if (summaryState is SummaryState.Unavailable && onRetry != null) SummaryRetryButton(onRetry)
+            return
+        }
+        is PanelContent.Figures -> content.summary
+    }
+    val sparse = s.analytics_tier != "full"
+    val band = drawableBand(s.resolved_range)
     // Every BP trend / "more statistics" figure is computed over the systolic value — say so.
     val isBp = metric == "blood_pressure"
-    // How much a raw window can honestly support (a bucketed one is never tiered — its buckets
-    // already hide every reading-level figure). The Measurements screen computes the same tier
-    // from the same inputs, so a hidden panel leaves no stray disclaimer behind it.
-    val tier = if (bucketed) AnalyticsTier.FULL else analyticsTier(analyticsTierCount(stats, readingCount))
-    if (tier == AnalyticsTier.HIDDEN) return
-    val sparse = tier == AnalyticsTier.SPARSE
-    val adj = grainAdjective(grain)
-    val u = unit?.let { " $it" } ?: ""
-    // Recent trend, coloured by whether the move is in the metric's GOOD direction.
-    val dir = when {
-        stats.trend == null || abs(stats.trend) < 1e-9 -> "steady"
-        stats.trend > 0 -> "up"
-        else -> "down"
-    }
-    val tone = trendTone(metricGoodDirection(metric, customMetric), dir)
+    val v2 = s.value2.takeIf { isBp }
+    val u = unit?.takeIf { it.isNotEmpty() }?.let { " $it" } ?: ""
+    val daily = s.daily_totals.takeIf { cumulative }
+    val trend = s.trend.takeUnless { sparse }
 
     SectionCard("Analytics") {
-        // Counts say what they actually count — a bucketed series has N days/hours, not N
-        // readings (the old label overstated a decade of data by ~100×).
-        MutedText(analyticsCountLine(stats, grain, cumulative, readingCount))
-        windowNote?.let { MutedText(it) }
+        MutedText(analyticsCountLine(s, cumulative))
+        summaryExclusionNote(s)?.let { MutedText(it) }
 
-        // Why this window is summarised. Deliberately NO "narrow the window" affordance: the
-        // caller only hands this panel buckets when the bounded RAW window came back empty, so a
-        // narrower window is one we already know holds no readings — the button would land the
-        // user on an empty chart. TWIN: web/iOS panels.
-        if (bucketed) {
-            MutedText(
-                "This window is summarised as $adj buckets, so reading-level analytics " +
-                    "(distribution, median, time of day, time in range) aren't shown.",
-            )
-        }
+        // Lead with the plain-language interpretation (category / % in range …).
+        MetricInsights(metric, s, unit, sparse, minor, onOpenGrowth)
 
-        // Lead with the plain-language interpretation (category / % in range / TTR …). Every one
-        // of these is a reading-level figure (% of readings in band, TTR interpolated between
-        // readings, feverish reading counts) — hidden, never recomputed over bucket means. A
-        // sparse window keeps the block but not its percentage shares.
-        if (!bucketed) MetricInsights(metric, series, stats, unit, low, high, sparse, minor, onOpenGrowth)
-
-        // Key figures — a few, large; raw statistics live under "More statistics". A cumulative
-        // metric keeps its own tiles even when bucketed: a bucket's SUM is the day's exact total,
-        // so day totals / best day / days logged stay true statements.
+        // Key figures — a few, large; the rest lives under "More statistics".
         if (cumulative) {
-            StatTiles(
+            if (daily != null) StatTiles(
                 listOf(
-                    "Daily average" to "${n(stats.dailyMean, 0)}$u",
-                    "Best day${stats.bestDay?.let { " · ${fmtShortDate(it.first)}" } ?: ""}" to "${n(stats.bestDay?.second ?: 0.0, 0)}$u",
-                    "Total" to "${n(stats.total, 0)}$u",
-                    "Days logged" to stats.daysLogged.toString(),
+                    "Daily average" to "${n(daily.mean, 0)}$u",
+                    "Best day" to "${n(daily.max, 0)}$u",
+                    "Total" to "${n(daily.total, 0)}$u",
+                    "Days logged" to daily.days_logged.toString(),
                 ),
             )
-        } else if (bp != null) {
-            // Both halves of Latest come from the newest reading; whole-mmHg averages; per-component
-            // extremes. Wider, two-line tiles so "118/72–132/88 mmHg" is never clipped.
-            StatTiles(bpKeyFigureTiles(series, unit), tileWidth = 160.dp, valueMaxLines = 2)
-            if (!sparse) stats.trend?.let { TrendPillRow(dir, tone, "${n(abs(it))}$u", "Recent trend (systolic)") }
+        } else if (isBp) {
+            // Wider, two-line tiles so "118/72–132/88 mmHg" is never clipped.
+            StatTiles(bpKeyFigureTiles(s, unit), tileWidth = 160.dp, valueMaxLines = 2)
         } else {
             StatTiles(
                 listOf(
-                    // The last point of a bucketed series is a bucket MEAN, never a reading.
-                    (if (bucketed) "Latest $adj mean" else "Latest") to
-                        (stats.latest?.let { "${n(it)}$u" } ?: "—"),
-                    // Bucketed: every reading in the window, weighted by how many each bucket
-                    // holds — averaging the means would count a 2-reading day like a 288-reading one.
-                    "Average" to "${n(bucketMean.takeIf { bucketed } ?: stats.mean)}$u",
-                    // Bucketed: the lowest and highest READING in any bucket — not the spread of
-                    // the means, which would understate every excursion.
-                    (if (bucketed) "${adj.replaceFirstChar { it.uppercase() }} range" else "Range") to (
-                        bucketExtent.takeIf { bucketed }?.let { "${n(it.first)}–${n(it.second)}$u" }
-                            ?: "${n(stats.min)}–${n(stats.max)}$u"
-                        ),
+                    "Latest" to (s.latest?.let { "${n(it.value)}$u" } ?: "—"),
+                    "Average" to (s.mean?.let { "${n(it)}$u" } ?: "—"),
+                    "Range" to "${figure(s.min)}–${figure(s.max)}$u",
                 ),
             )
-            // One typo (260 kg among 82s) can drag a plain average a long way — say so, with the
-            // average without it. Raw, full-tier, single-value series only: a BP note is
-            // a recorded follow-up, and a bucketed or cumulative average has no readings to fence.
-            if (!bucketed && !sparse && !isBp) {
-                extremeReadings(series.map { it.value })
-                    ?.takeIf { n(it.fencedMean) != n(stats.mean) }
-                    ?.let { MutedText(extremeAverageNote(it.below, it.above, stats.mean > it.fencedMean, "${n(it.fencedMean)}$u")) }
+            if (!sparse) extremeAverageNote(s, unit)?.let { MutedText(it) }
+        }
+        if (trend != null && !cumulative) {
+            // Coloured by whether the move is in the metric's GOOD direction.
+            val dir = when {
+                abs(trend.delta) < 1e-9 -> "steady"
+                trend.delta > 0 -> "up"
+                else -> "down"
             }
-            if (!sparse) {
-                stats.trend?.let {
-                    TrendPillRow(dir, tone, "${n(abs(it))}$u", if (isBp) "Recent trend (systolic)" else "Recent trend")
-                }
-            }
+            TrendPillRow(dir, trendTone(metricGoodDirection(metric, customMetric), dir), "${n(abs(trend.delta))}$u",
+                if (isBp) "Recent trend (systolic)" else "Recent trend")
         }
 
-        // A sparse window stops at its key figures: a trend, time-in-range share, median or
-        // distribution of 2–4 readings is noise. Say what unlocks the rest instead.
+        // A sparse window stops at its key figures: a share, median or distribution of 2–4 readings
+        // is noise. Say what unlocks the rest instead.
         if (sparse) {
             MutedText(sparseStatsHint(cumulative))
             return@SectionCard
         }
 
-        // Time-in-range stays visible — the most actionable read of a banded metric. It is a
-        // per-READING count: over bucket means it systematically overstates (a day averaging
-        // 6.5 mmol/L can have spent hours above 10), so it is hidden for a bucketed series
-        // rather than quietly redefined.
         // Blood pressure is judged against BOTH bands — a reading is out if either value is — and
         // the caption names them, so the share can't be read as systolic-only.
-        if (!bucketed) {
-            if (bp != null) {
-                RangeBar(
-                    bpRangeDistribution(series, DrawableBand(low, high, null, low2, high2)),
-                    caption = bpRangeCaption(low, high, low2, high2, unit),
-                )
-            } else {
-                RangeBar(rangeDistribution(seriesValues(series, cumulative), low, high))
-            }
+        s.percentages?.let {
+            RangeBar(
+                it, summaryMethodLabel(s.range_method) ?: SUMMARY_SHARE_OF_READINGS,
+                caption = if (isBp) bpRangeCaption(band.low, band.high, band.value2Low, band.value2High, unit) else null,
+            )
         }
 
-        // Progressive disclosure: the statistician's detail, hidden until asked for.
-        // Median/IQR/SD/CV are order statistics OF THE MEANS once bucketed — hidden. For blood
-        // pressure they stay systolic-only (a recorded follow-up), and the labels say so.
-        if (!cumulative && !bucketed) {
+        // Progressive disclosure: the statistician's detail, hidden until asked for. For blood
+        // pressure these are systolic, and the labels say so.
+        if (!cumulative) {
             ExpandSection("More statistics") {
                 val sfx = if (isBp) " (systolic)" else ""
-                val tiles = mutableListOf(
-                    "Median$sfx" to "${n(stats.median)}$u",
-                    "Middle 50%$sfx" to "${n(stats.p25)}–${n(stats.p75)}$u",
-                    "Spread (SD)$sfx" to "±${n(stats.stdDev)}$u",
+                val mean = s.mean
+                val sd = s.sd
+                StatTiles(
+                    listOfNotNull(
+                        "Median$sfx" to "${figure(s.median)}$u",
+                        "Middle 50%$sfx" to "${figure(s.p25)}–${figure(s.p75)}$u",
+                        "Spread (SD)$sfx" to "±${figure(sd)}$u",
+                        if (sd != null && mean != null && mean != 0.0 && !isIntervalScale(metric, s.unit)) {
+                            "Consistency (CV)$sfx" to "${n(sd / abs(mean) * 100, 0)}%"
+                        } else null,
+                        "Readings" to s.n.toString(),
+                    ),
                 )
-                stats.cv?.takeUnless { isIntervalScale(metric, unit) }?.let { tiles.add("Consistency (CV)$sfx" to "${n(it, 0)}%") }
-                tiles.add("Readings" to (readingCount ?: stats.count).toString())
-                StatTiles(tiles)
             }
         }
 
-        // Progressive disclosure: distribution, timing patterns, population context. Bucketed:
-        // the histogram would bin MEANS, "by time of day" collapses (a day bucket has no time of
-        // day) and the percentile block ranks means — all hidden, with an affordance to narrow
-        // the window and get them back for real.
-        if (!bucketed) {
-            ExpandSection("Distribution & patterns") {
-                if (bp != null) {
-                    // Paired: each half gets its own titled chart (the diastolic one shades the
-                    // diastolic band), reusing the single-value charts over diastolicSeries.
-                    val dia = diastolicSeries(series)
-                    HistogramView(seriesValues(series, false), low, high, unit, "Systolic distribution")
-                    HistogramView(seriesValues(dia, false), low2, high2, unit, "Diastolic distribution")
-                    PatternBars("Systolic by time of day", partOfDayAverages(series))
-                    PatternBars("Diastolic by time of day", partOfDayAverages(dia))
-                    PatternBars("Systolic by weekday", dayOfWeekAverages(series, false))
-                    PatternBars("Diastolic by weekday", dayOfWeekAverages(dia, false))
-                } else {
-                    HistogramView(seriesValues(series, cumulative), low, high, unit)
-                    if (!cumulative) PatternBars("By time of day", partOfDayAverages(series))
-                    PatternBars(if (cumulative) "Average by weekday" else "By weekday", dayOfWeekAverages(series, cumulative))
-                }
-                if (!cumulative) PercentileInsight(metric, series, sex, ageYears)
+        // Progressive disclosure: distribution, timing patterns, population context.
+        ExpandSection("Distribution & patterns") {
+            if (v2 != null) {
+                // Paired: each half gets its own titled chart; the diastolic one shades its own band.
+                HistogramView(s.histogram, s.n, band.low, band.high, unit, "Systolic distribution")
+                HistogramView(v2.histogram, v2.n, band.value2Low, band.value2High, unit, "Diastolic distribution")
+                PatternBars("Systolic by time of day", partOfDayFromSummary(s.by_hour))
+                PatternBars("Diastolic by time of day", partOfDayFromSummary(v2.by_hour))
+                PatternBars("Systolic by weekday", weekdayFromSummary(s.by_weekday))
+                PatternBars("Diastolic by weekday", weekdayFromSummary(v2.by_weekday))
+            } else if (cumulative) {
+                HistogramView(daily?.histogram.orEmpty(), daily?.days_logged ?: 0, band.low, band.high, unit, noun = "days")
+                PatternBars("Average by weekday", weekdayFromSummary(daily?.by_weekday.orEmpty()))
+            } else {
+                HistogramView(s.histogram, s.n, band.low, band.high, unit)
+                PatternBars("By time of day", partOfDayFromSummary(s.by_hour))
+                PatternBars("By weekday", weekdayFromSummary(s.by_weekday))
             }
+            // The reference tables are adults' (18 and over).
+            if (!cumulative && minor == false) PercentileInsight(metric, s, sex, ageYears)
         }
     }
 }
@@ -794,14 +501,13 @@ private fun PatternBars(title: String, buckets: List<Bucket>) {
  * TWIN: web MetricAnalyticsPanel PercentileInsight.
  */
 @Composable
-private fun PercentileInsight(metric: String, series: List<MeasurementOut>, sex: String?, ageYears: Int?) {
+private fun PercentileInsight(metric: String, s: SeriesSummaryOut, sex: String?, ageYears: Int?) {
     if (sex == null || ageYears == null) return
     val defs = percentileDefsFor(metric)
     if (defs.isEmpty()) return
     val who = "$ageYears-year-old ${if (sex == "male") "man" else "woman"}"
     val rows = defs.mapNotNull { def ->
-        val values = series.mapNotNull { if (def.component == "value2") it.value2 else it.value }
-        val typical = medianOf(values) ?: return@mapNotNull null
+        val typical = (if (def.component == "value2") s.value2?.median else s.median) ?: return@mapNotNull null
         val pct = percentileFor(def, sex, ageYears, typical) ?: return@mapNotNull null
         Triple(def, typical, pct)
     }
@@ -829,12 +535,13 @@ private fun PercentileInsight(metric: String, series: List<MeasurementOut>, sex:
     }
 }
 
-/** Horizontal stacked bar: % of readings below / within / above the reference band ([dist] from
- *  [rangeDistribution] / [bpRangeDistribution]; nothing without one). [caption] names the bands
- *  when the rule isn't a single band (blood pressure). */
+/** Horizontal stacked bar: the server's below / within / above shares of the resolved range. [title] is
+ *  the response's own share method; [caption] names the bands when there are two (blood pressure). */
 @Composable
-private fun RangeBar(dist: RangeDist?, caption: String? = null) {
-    if (dist == null) return
+private fun RangeBar(shares: RangePercentagesOut, title: String, caption: String? = null) {
+    val below = shares.below.roundToInt()
+    val within = shares.within.roundToInt()
+    val above = shares.above.roundToInt()
     // Fills, so the tone tokens are used the way they are meant to be. Below and above are not
     // symmetric in meaning — below is steel because for most metrics low is unremarkable, and above
     // is ochre because it is the direction that gets looked at.
@@ -842,28 +549,27 @@ private fun RangeBar(dist: RangeDist?, caption: String? = null) {
     val withinColor = toneColor(Tone.SAGE)
     val aboveColor = toneColor(Tone.OCHRE)
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        MutedText("Time in range (by reading)")
+        MutedText(title)
         androidx.compose.foundation.layout.Row(
             Modifier.fillMaxWidth().height(12.dp)
                 .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)),
         ) {
-            if (dist.below > 0) androidx.compose.foundation.layout.Box(Modifier.weight(dist.below.toFloat()).fillMaxHeight().background(belowColor))
-            if (dist.within > 0) androidx.compose.foundation.layout.Box(Modifier.weight(dist.within.toFloat()).fillMaxHeight().background(withinColor))
-            if (dist.above > 0) androidx.compose.foundation.layout.Box(Modifier.weight(dist.above.toFloat()).fillMaxHeight().background(aboveColor))
+            if (below > 0) androidx.compose.foundation.layout.Box(Modifier.weight(below.toFloat()).fillMaxHeight().background(belowColor))
+            if (within > 0) androidx.compose.foundation.layout.Box(Modifier.weight(within.toFloat()).fillMaxHeight().background(withinColor))
+            if (above > 0) androidx.compose.foundation.layout.Box(Modifier.weight(above.toFloat()).fillMaxHeight().background(aboveColor))
         }
-        MutedText("Below ${dist.below}% · In range ${dist.within}% · Above ${dist.above}%")
+        MutedText("Below $below% · In range $within% · Above $above%")
         caption?.let { MutedText(it) }
     }
 }
 
-/** Value-distribution histogram, with the reference band highlighted. [title] names the series
+/** The server's value histogram over every reading, with the reference band highlighted. [title] names the series
  *  when a panel draws more than one ("Systolic distribution"), in the text alternative too. */
 @Composable
-private fun HistogramView(values: List<Double>, low: Double?, high: Double?, unit: String?, title: String = "Distribution") {
-    val bins = histogramBins(values, 10)
+private fun HistogramView(bins: List<HistogramBin>, total: Int, low: Double?, high: Double?, unit: String?, title: String = "Distribution", noun: String = "readings") {
     if (bins.size < 2) return
-    val maxCount = (bins.maxOfOrNull { it.third } ?: 1).coerceAtLeast(1)
-    val peak = bins.maxByOrNull { it.third }
+    val maxCount = bins.maxOf { it.count }.coerceAtLeast(1)
+    val peak = bins.maxBy { it.count }
     val inBandColor = toneColor(Tone.SAGE)
     val outColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
     val hasBand = low != null || high != null
@@ -873,16 +579,15 @@ private fun HistogramView(values: List<Double>, low: Double?, high: Double?, uni
         androidx.compose.foundation.Canvas(
             Modifier.fillMaxWidth().height(72.dp).semantics {
                 contentDescription =
-                    "$title of ${values.size} readings from ${n(bins.first().first, 0)} to " +
-                        "${n(bins.last().second, 0)}$unitSuffix" +
-                        (peak?.let { ", most often around ${n(it.first, 0)}–${n(it.second, 0)}" } ?: "")
+                    "$title of $total $noun from ${n(bins.first().lo, 0)} to " +
+                        "${n(bins.last().hi, 0)}$unitSuffix, most often around ${n(peak.lo, 0)}–${n(peak.hi, 0)}"
             },
         ) {
             val gap = 2f
             val bw = (size.width - gap * (bins.size - 1)) / bins.size
-            bins.forEachIndexed { i, (x0, x1, count) ->
-                val h = size.height * (count.toFloat() / maxCount)
-                val inBand = (low == null || x1 >= low) && (high == null || x0 <= high)
+            bins.forEachIndexed { i, bin ->
+                val h = size.height * (bin.count.toFloat() / maxCount)
+                val inBand = (low == null || bin.hi >= low) && (high == null || bin.lo <= high)
                 drawRect(
                     color = if (!hasBand) outColor else if (inBand) inBandColor else outColor.copy(alpha = 0.3f),
                     topLeft = androidx.compose.ui.geometry.Offset(i * (bw + gap), size.height - h),
@@ -891,9 +596,9 @@ private fun HistogramView(values: List<Double>, low: Double?, high: Double?, uni
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            MutedText(n(bins.first().first, 0))
+            MutedText(n(bins.first().lo, 0))
             MutedText("Value$unitSuffix · taller = more often")
-            MutedText(n(bins.last().second, 0))
+            MutedText(n(bins.last().hi, 0))
         }
     }
 }
@@ -954,60 +659,16 @@ fun correlationLabel(r: Double): String = when {
 }
 
 
-/**
- * Time in Therapeutic Range by the Rosendaal method: linear interpolation between
- * consecutive INR results, fraction of interpolated time inside [low, high]. Segments
- * with more than [maxGapDays] between tests are excluded entirely (the standard clinic
- * convention). Returns (pct, days) or null with fewer than 2 usable points.
- * Twin: web `web/src/lib/analytics.ts` `rosendaalTTR` — keep in sync.
- */
-fun rosendaalTTR(
-    series: List<MeasurementOut>,
-    low: Double,
-    high: Double,
-    maxGapDays: Int = 56,
-): Pair<Int, Int>? {
-    val pts = series
-        .map { measuredMillis(it.measured_at) to it.value }
-        .sortedBy { it.first }
-    if (pts.size < 2) return null
-    val maxGap = maxGapDays * 86_400_000L
-    var total = 0.0
-    var inRange = 0.0
-    for (i in 1 until pts.size) {
-        val t = (pts[i].first - pts[i - 1].first).toDouble()
-        if (t <= 0 || t > maxGap) continue
-        total += t
-        val v1 = pts[i - 1].second
-        val v2 = pts[i].second
-        if (v1 == v2) {
-            if (v1 in low..high) inRange += t
-            continue
-        }
-        // v(t) is linear, so the in-band time is one interval: clip [t(low), t(high)] to [0, t].
-        val tAt = { y: Double -> ((y - v1) / (v2 - v1)) * t }
-        var a = tAt(low)
-        var b = tAt(high)
-        if (a > b) { val tmp = a; a = b; b = tmp }
-        inRange += (minOf(t, b) - maxOf(0.0, a)).coerceAtLeast(0.0)
-    }
-    if (total <= 0) return null
-    return ((inRange / total) * 100).roundToInt() to (total / 86_400_000.0).roundToInt()
-}
-
 @Composable
 private fun MetricInsights(
     metric: String,
-    series: List<MeasurementOut>,
-    stats: SeriesStats,
+    s: SeriesSummaryOut,
     unit: String?,
-    low: Double?,
-    high: Double?,
     sparse: Boolean,
     minor: Boolean?,
     onOpenGrowth: (() -> Unit)?,
 ) {
-    val tiles = metricInsightTiles(metric, series, stats, unit, low, high, sparse, minor != false)
+    val tiles = metricInsightTiles(metric, s, unit, sparse, minor != false)
     // "182/110 mmHg" needs the room its key figures get.
     if (metric == "blood_pressure") {
         StatTiles(tiles, tileWidth = 160.dp, valueMaxLines = 2)
@@ -1015,81 +676,77 @@ private fun MetricInsights(
         StatTiles(tiles)
     }
     // A known child's BMI: the Growth note stands where the adult category would be.
-    if (metric == "bmi" && stats.latest != null && minor == true) {
+    if (metric == "bmi" && s.latest != null && minor == true) {
         BmiChildNote(onOpenGrowth)
     }
 }
 
+/** The paired Latest / Range tiles ("120/80 mmHg", "118/72–132/88 mmHg"); the average is the
+ *  "Average BP" insight above them. Both halves of Latest are one reading's; the extremes are each
+ *  component's own. TWIN: web MetricAnalyticsPanel, iOS `bpKeyFigureTiles`. */
+internal fun bpKeyFigureTiles(s: SeriesSummaryOut, unit: String?): List<Pair<String, String>> {
+    val u = unit?.takeIf { it.isNotEmpty() }?.let { " $it" } ?: ""
+    return listOf(
+        "Latest" to (s.latest?.let { "${n(it.value)}/${figure(it.value2)}$u" } ?: "—"),
+        "Range" to "${figure(s.min)}/${figure(s.value2?.min)}–${figure(s.max)}/${figure(s.value2?.max)}$u",
+    )
+}
+
 /**
- * The plain-language insight block's tiles (label to value); empty renders nothing. Pure so the
- * sparse rule is pinned without a Compose UI test (SparseSeriesTest).
- *
- * A [sparse] window keeps the categories, counts, extremes and ratios but drops every
- * percentage-of-readings share — "100% within range" of three readings is the claim the sparse tier
- * removed the time-in-range bar to avoid — and the INR TTR, a Rosendaal interpolation across two to
- * four readings. User-owned ranges: no tile compares readings with a FIXED band any more ("In 60–100
- * bpm", "Feverish readings", "Below 95%", "In 12–20 /min" are gone, as on web); the generic share
- * below judges only against the person's own range. BP's stage line is a recorded exception
- * (tracked as an issue). Twin: web MetricAnalyticsPanel `Insights`, iOS `metricInsightTiles`.
+ * The plain-language insight block's tiles (label to value), from the summary only; empty renders
+ * nothing. A [sparse] window keeps the categories, extremes and ratios but drops every share of
+ * readings. No tile compares readings with a FIXED band: a share is the server's own, of the range it
+ * resolved for this person. BP's stage line is a recorded exception (tracked as an issue).
+ * TWIN: web MetricAnalyticsPanel `Insights`, iOS `metricInsightTiles`.
  */
 internal fun metricInsightTiles(
     metric: String,
-    series: List<MeasurementOut>,
-    stats: SeriesStats,
+    s: SeriesSummaryOut,
     unit: String?,
-    low: Double?,
-    high: Double?,
     sparse: Boolean,
     // The BMI bands and blood pressure stages are adults': a minor gets no "Category" or "Below 130/80".
     minor: Boolean = false,
 ): List<Pair<String, String>> {
-    val u = unit?.let { " $it" } ?: ""
+    val u = unit?.takeIf { it.isNotEmpty() }?.let { " $it" } ?: ""
+    val latest = s.latest?.value
+    val within = s.percentages?.within?.roundToInt().takeUnless { sparse }
+    val band = drawableBand(s.resolved_range)
     return when (metric) {
         "blood_pressure" -> {
-            if (series.isEmpty()) return emptyList()
-            // Whole-mmHg means, rounded half-up — a truncated 119.5 read "119/79 Normal" where web
-            // said "120/79 Elevated". No diastolic at all: "—", never an invented "/0".
-            val f = bpFigures(series)
-            val avgSys = f?.meanSys ?: series.map { it.value }.average().roundToInt()
-            // Below the stage-1 line (130/80) — "Normal" AND "Elevated", so it can't be called
-            // "normal" beside a Category tile that says Elevated. Hidden when sparse or unknowable.
-            val below = bpBelowStage1Pct(series)
+            // Whole mmHg, rounded half-up: a truncated 119.5 would read "119/79 Normal" for a mean of 120.
+            val sys = s.mean?.roundToInt() ?: return emptyList()
+            val dia = s.value2?.mean?.roundToInt()
+            // The category needs the server's own window-mean verdict (enough paired readings), and the
+            // server sends no share below the stages for someone under 18.
+            val stages = s.bp_below_stage1.takeUnless { minor }
+            val meanReady = s.verdicts.any { it.basis == "window_mean" }
             listOfNotNull(
-                "Average BP" to "$avgSys/${f?.meanDia ?: "—"}$u",
-                ("Category" to bpCategory(avgSys, f?.meanDia ?: 0))
-                    .takeIf { !minor && bpMeanSufficient(series.size, series.count { it.value2 != null }) },
-                below?.let { "Below 130/80" to "$it%" }?.takeUnless { sparse || minor },
+                "Average BP" to "$sys/${dia ?: "—"}$u",
+                if (dia != null && stages != null && meanReady) "Category" to bpCategory(sys, dia) else null,
+                stages?.percentage?.takeUnless { sparse }?.let { "Below 130/80" to "${it.roundToInt()}%" },
             )
         }
-        "heart_rate" -> {
-            // No fixed "In 60–100 bpm" share: a reading is only compared with a range the person chose.
-            listOf(
-                "Resting (lowest)" to "${n(stats.min, 0)}$u",
-                "Peak" to "${n(stats.max, 0)}$u",
-            )
-        }
+        "heart_rate" -> listOf(
+            "Resting (lowest)" to "${figure(s.min, 0)}$u",
+            "Peak" to "${figure(s.max, 0)}$u",
+        )
         "weight" -> {
-            val sorted = series.sortedBy { measuredMillis(it.measured_at) }
-            val change = (sorted.last().value) - (sorted.first().value)
+            val change = (s.last ?: return emptyList()) - (s.first ?: return emptyList())
             listOf(
                 "Net change" to "${if (change >= 0) "+" else ""}${n(change)}$u",
-                "Lowest" to "${n(stats.min)}$u",
+                "Lowest" to "${figure(s.min)}$u",
             )
         }
-        "bmi" -> stats.latest?.let {
+        "bmi" -> latest?.let {
             listOfNotNull("Latest BMI" to n(it), bmiCategory(it, minor)?.let { cat -> "Category" to cat })
         } ?: emptyList()
-        // Temperature / SpO₂ / respiratory rate: no fixed-band tiles ("Feverish readings", "Below 95%",
-        // "In 12–20 /min") — web dropped them too. Respiratory rate falls through to the generic
-        // personal-range share below.
-        "temperature" -> listOf("Highest" to "${n(stats.max)}$u")
-        "oxygen_saturation" -> listOf("Lowest SpO₂" to "${n(stats.min)}%")
+        "temperature" -> listOf("Highest" to "${figure(s.max)}$u")
+        "oxygen_saturation" -> listOf("Lowest SpO₂" to "${figure(s.min)}%")
         "peak_flow" -> {
-            // Asthma action-plan zones are % of PERSONAL BEST — computed over the
-            // readings in this window (no population "normal" exists for peak flow).
-            val best = series.maxOfOrNull { it.value } ?: return emptyList()
-            val latest = stats.latest ?: return emptyList()
-            val pct = if (best > 0) ((latest / best) * 100).roundToInt() else return emptyList()
+            // Asthma action-plan zones are % of PERSONAL BEST over this window (no population
+            // "normal" exists for peak flow).
+            val best = s.max?.takeIf { it > 0 } ?: return emptyList()
+            val pct = ((latest ?: return emptyList()) / best * 100).roundToInt()
             val zone = when {
                 pct >= 80 -> "Green zone"
                 pct >= 50 -> "Yellow zone"
@@ -1101,25 +758,14 @@ internal fun metricInsightTiles(
                 "Zone" to zone,
             )
         }
-        "inr" -> {
-            // Time in Therapeutic Range (Rosendaal) against the chart's effective band —
-            // the per-person override when set, else the 2.0–3.0 default. ≥70% is the
-            // usual clinic target.
-            if (low == null || high == null) return emptyList()
-            val ttr = rosendaalTTR(series, low, high) ?: return emptyList()
-            listOfNotNull(
-                ("TTR (${fmtBand(low, high)})" to "${ttr.first}%").takeUnless { sparse },
-                ("Interpolated over" to "${ttr.second} days").takeUnless { sparse },
-                stats.latest?.let { "Latest INR" to n(it, 2) },
-            )
-        }
-        else -> {
-            // Custom metrics + presets without a bespoke block: reference-range adherence.
-            // Both edges personal: a one-sided band can't say "within" (an open side is not a limit).
-            if (sparse || low == null || high == null) return emptyList()
-            val ok = series.count { it.value >= low && it.value <= high }
-            listOf("Within range" to "${pctOf(ok, series.size)}%")
-        }
+        "inr" -> listOfNotNull(
+            // Time in the server-resolved therapeutic range, by the response's own method.
+            if (within != null && band.low != null && band.high != null) "In range (${fmtBand(band.low, band.high)})" to "$within%" else null,
+            latest?.let { "Latest INR" to n(it, 2) },
+        )
+        // Custom metrics + presets without a bespoke block: the server's share of the person's own range.
+        else -> if (within == null || band.low == null || band.high == null) emptyList()
+            else listOf("Within your range (${fmtBand(band.low, band.high)})" to "$within%")
     }
 }
 
