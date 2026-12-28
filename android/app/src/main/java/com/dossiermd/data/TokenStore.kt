@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
@@ -676,6 +677,13 @@ class TokenStore(
     // "_v2": the v1 cursor advanced even on empty syncs, pinning the window to "now"
     // and hiding backfilled history. Bumping the key resets that stale cursor once.
     private val lastSync = stringPreferencesKey("last_sync_v2")
+    // The first import goes back in time: the earliest local day it has sent, absent once it is done.
+    private val healthImportedFrom = stringPreferencesKey("health_imported_from")
+    // Health Connect's changes feed: where we are in it, the record types it is for, and the days it
+    // named that are not sent yet.
+    private val healthChangesToken = stringPreferencesKey("health_changes_token")
+    private val healthChangesTypes = stringSetPreferencesKey("health_changes_types")
+    private val healthChangedDays = stringSetPreferencesKey("health_changed_days")
     private val healthGranted = stringPreferencesKey("health_access_granted")
     private val theme = stringPreferencesKey("theme_mode")
     private val accent = stringPreferencesKey("accent")
@@ -1737,9 +1745,29 @@ class TokenStore(
      *  the next sync instead of reusing a dead id forever. */
     suspend fun clearHealthSourceId() = editPrefs { it.remove(sourceId) }.let { }
     suspend fun lastSync(): String? = context.dataStore.data.first()[lastSync]
-    suspend fun setLastSync(iso: String) = editPrefs { it[lastSync] = iso }.let { }
+    /** [importedFrom]: the earliest local day the first import has sent, or null when it is done. */
+    suspend fun setLastSync(iso: String, importedFrom: String? = null) = editPrefs {
+        it[lastSync] = iso
+        if (importedFrom != null) it[healthImportedFrom] = importedFrom else it.remove(healthImportedFrom)
+    }.let { }
+    suspend fun healthImportedFrom(): String? = context.dataStore.data.first()[healthImportedFrom]
 
-    suspend fun clearLastSync() = editPrefs { it.remove(lastSync) }.let { }
+    suspend fun clearLastSync() = editPrefs {
+        listOf(lastSync, healthImportedFrom, healthChangesToken).forEach { key -> it.remove(key) }
+        listOf(healthChangesTypes, healthChangedDays).forEach { key -> it.remove(key) }
+    }.let { }
+
+    suspend fun healthChangesToken(): String? = context.dataStore.data.first()[healthChangesToken]
+    suspend fun healthChangesTypes(): Set<String> = context.dataStore.data.first()[healthChangesTypes].orEmpty()
+    suspend fun healthChangedDays(): Set<String> = context.dataStore.data.first()[healthChangedDays].orEmpty()
+
+    /** In one edit: once the feed has moved on, only [days] still names what it reported. */
+    suspend fun setHealthChanges(token: String, types: Set<String>, days: Set<String>) = editPrefs {
+        it[healthChangesToken] = token
+        it[healthChangesTypes] = types
+        it[healthChangedDays] = days
+    }.let { }
+    suspend fun setHealthChangedDays(days: Set<String>) = editPrefs { it[healthChangedDays] = days }.let { }
 
     /** Whether Health Connect access was confirmed granted on a prior check — armed while we
      *  hold access, so a later loss (revoked in system settings, or reset by an OS/app update)

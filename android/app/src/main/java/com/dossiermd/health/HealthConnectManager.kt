@@ -5,6 +5,7 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.aggregate.AggregateMetric
 import androidx.health.connect.client.aggregate.AggregationResult
+import androidx.health.connect.client.changes.UpsertionChange
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.BasalBodyTemperatureRecord
@@ -35,6 +36,7 @@ import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.Vo2MaxRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
+import androidx.health.connect.client.request.ChangesTokenRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.dossiermd.DevLog
@@ -172,6 +174,9 @@ data class HcWorkout(
     val id: String = "",
 )
 
+/** Where the changes feed stands now, and the local days it named since the last look. */
+data class HcChanges(val token: String, val days: Set<LocalDate>)
+
 /** One merged cycle-log day assembled from Health Connect's reproductive-health records.
  *  Each field maps 1:1 to our cycle-log payload; all optional (a day may have only one). */
 data class HcCycleDay(
@@ -256,6 +261,9 @@ class HealthConnectManager(private val context: Context) {
     var lastSources: Set<String> = emptySet()
         private set
 
+    /** A sync reads in several windows; [lastSources] is what all of them found. */
+    fun startSync() { lastSources = emptySet() }
+
     fun sdkStatus(): Int = HealthConnectClient.getSdkStatus(context)
 
     fun isAvailable(): Boolean = sdkStatus() == HealthConnectClient.SDK_AVAILABLE
@@ -326,7 +334,7 @@ class HealthConnectManager(private val context: Context) {
         suspend fun flush() {
             if (out.isEmpty()) return
             total += out.size
-            lastSources = sources.toSet()
+            lastSources += sources
             emit(out.toList())
             out.clear()
         }
@@ -445,9 +453,86 @@ class HealthConnectManager(private val context: Context) {
         }
         // distance / calories / floors / hydration are aggregated above (de-duplicated).
 
-        lastSources = sources
+        lastSources += sources
         DevLog.i(TAG) { "readSamples total = $total; sources = $sources" }
         return complete
+    }
+
+    /** The names of the granted types, which is what a changes token is for. */
+    fun changeTypes(granted: Set<String>): Set<String> = granted(granted).map { it.simpleName.orEmpty() }.toSet()
+
+    private fun granted(granted: Set<String>) = readableRecords.filter { HealthPermission.getReadPermission(it) in granted }
+
+    /** The local days on which apps wrote or changed records since [token], whatever time those records
+     *  carry. A token that is missing, expired or for other types ([sameTypes] false) is replaced by one
+     *  that starts now. Null when Health Connect did not answer: [token] still holds then.
+     *  Deleted records name no day: a reading deleted there stays on the record. */
+    suspend fun changesSince(token: String?, sameTypes: Boolean, granted: Set<String>): HcChanges? {
+        val types = granted(granted).toSet()
+        if (types.isEmpty()) return null
+        val days = mutableSetOf<LocalDate>()
+        return try {
+            // Before the old feed is read to its end, so that nothing falls between the two.
+            val fresh = if (token == null || !sameTypes) client.getChangesToken(ChangesTokenRequest(types)) else null
+            val next = token?.let { readChanges(it, days) }
+            HcChanges(fresh ?: next ?: client.getChangesToken(ChangesTokenRequest(types)), days)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            DevLog.w(TAG) { "changes read failed: ${e.message}" }
+            null
+        }
+    }
+
+    /** Adds the days named after [token] to [days] and returns the token to go on from, or null when
+     *  [token] is of no use any more. */
+    private suspend fun readChanges(token: String, days: MutableSet<LocalDate>): String? {
+        val zone = ZoneId.systemDefault()
+        var at = token
+        while (true) {
+            val page = try {
+                client.getChanges(at)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e is java.io.IOException || e is android.os.RemoteException) throw e
+                return null
+            }
+            if (page.changesTokenExpired) return null
+            page.changes.forEach { change ->
+                val (start, end) = (change as? UpsertionChange)?.record?.let(::recordSpan) ?: return@forEach
+                var day = start.atZone(zone).toLocalDate()
+                val last = minOf(end.atZone(zone).toLocalDate(), day.plusDays(MAX_RECORD_DAYS))
+                while (day <= last) { days += day; day = day.plusDays(1) }
+            }
+            at = page.nextChangesToken
+            if (!page.hasMore) return at
+        }
+    }
+
+    private fun recordSpan(rec: Record): Pair<Instant, Instant>? = when (rec) {
+        is StepsRecord -> rec.startTime to rec.endTime
+        is HeartRateRecord -> rec.startTime to rec.endTime
+        is SleepSessionRecord -> rec.startTime to rec.endTime
+        is ExerciseSessionRecord -> rec.startTime to rec.endTime
+        is DistanceRecord -> rec.startTime to rec.endTime
+        is TotalCaloriesBurnedRecord -> rec.startTime to rec.endTime
+        is ActiveCaloriesBurnedRecord -> rec.startTime to rec.endTime
+        is FloorsClimbedRecord -> rec.startTime to rec.endTime
+        is HydrationRecord -> rec.startTime to rec.endTime
+        is RestingHeartRateRecord -> rec.time to rec.time
+        is HeartRateVariabilityRmssdRecord -> rec.time to rec.time
+        is WeightRecord -> rec.time to rec.time
+        is HeightRecord -> rec.time to rec.time
+        is BodyFatRecord -> rec.time to rec.time
+        is BasalMetabolicRateRecord -> rec.time to rec.time
+        is BloodPressureRecord -> rec.time to rec.time
+        is OxygenSaturationRecord -> rec.time to rec.time
+        is BodyTemperatureRecord -> rec.time to rec.time
+        is RespiratoryRateRecord -> rec.time to rec.time
+        is BloodGlucoseRecord -> rec.time to rec.time
+        is Vo2MaxRecord -> rec.time to rec.time
+        else -> null
     }
 
     private suspend fun <T : Record> readAllRecords(type: KClass<T>, range: TimeRangeFilter): List<T> {
@@ -761,5 +846,6 @@ class HealthConnectManager(private val context: Context) {
         const val MAX_READ_PAGES = 1000
         const val EMIT_SAMPLES = 2000
         const val WORKOUT_PAGE = 20
+        const val MAX_RECORD_DAYS = 31L
     }
 }

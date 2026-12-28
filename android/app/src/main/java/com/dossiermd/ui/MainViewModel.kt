@@ -3672,8 +3672,9 @@ class MainViewModel(
         if (syncing) return
         syncing = true
         syncMessage = null
-        viewModelScope.launch {
+        syncJob = viewModelScope.launch {
             val result = loginResult { repo.syncHealth(session) }
+            ensureActive()
             if (!isCurrent(claim)) return@launch
             if (rejectIntegrationsAction(claim, result.exceptionOrNull(), onAuthorizationError)) {
                 return@launch
@@ -3688,8 +3689,17 @@ class MainViewModel(
         }
     }
 
+    private var syncJob: kotlinx.coroutines.Job? = null
+
+    /** Stop the running Health Connect sync or re-import. What it has sent stays. */
+    fun cancelHealthSync() {
+        syncJob?.cancel()
+        syncing = false
+        syncMessage = "Sync cancelled. Everything sent so far is saved."
+    }
+
     private fun healthSyncMessage(r: com.dossiermd.data.HealthSyncResult): String = when {
-        healthSyncHasFigure(r) -> "Synced ${healthSyncFigure(r)} from Health Connect."
+        healthSyncHasFigure(r) -> "Synced ${healthSyncFigure(r)} from Health Connect." + healthRefusedNote(r)
         else -> healthSyncNothingNew(r) ?:
             "Health Connect has no data yet — no app has written to it. In your " +
                 "health app (Samsung Health, OMRON connect, Google Fit, Fitbit…) turn " +
@@ -3707,8 +3717,9 @@ class MainViewModel(
         if (syncing) return
         syncing = true
         syncMessage = null
-        viewModelScope.launch {
+        syncJob = viewModelScope.launch {
             val result = loginResult { repo.resyncHealthFromScratch(session) }
+            ensureActive()
             if (!isCurrent(claim)) return@launch
             if (rejectIntegrationsAction(claim, result.exceptionOrNull(), onAuthorizationError)) {
                 return@launch
@@ -3743,11 +3754,13 @@ class MainViewModel(
                 if (syncing || repo.tokens.loginGeneration() != login) return@launch
                 syncing = true
                 autoSyncReports = false
+                syncJob = coroutineContext[kotlinx.coroutines.Job]
                 loginResult { repo.syncHealth(session) }
+                    .also { ensureActive() }
                     .onSuccess { r ->
                         recordHealthSync(session, r.count, r.incremental, nights = r.sleepImported)
                         if (autoSyncReports) syncMessage = healthSyncMessage(r)
-                        else if (healthSyncHasFigure(r)) syncMessage = "Synced ${healthSyncFigure(r)}."
+                        else if (healthSyncHasFigure(r)) syncMessage = "Synced ${healthSyncFigure(r)}." + healthRefusedNote(r)
                     }
                     .onFailure { if (autoSyncReports) syncMessage = friendlyWriteError(it, "Sync failed.") }
                 syncing = false

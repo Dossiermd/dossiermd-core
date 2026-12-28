@@ -95,9 +95,17 @@ internal fun healthSyncFigure(result: com.dossiermd.data.HealthSyncResult): Stri
     return if (clauses.isEmpty()) synced else "$synced (${clauses.joinToString("; ")})"
 }
 
+/** Names what DossierMD refused, with its reason, or is empty. It would be refused again, so no sync waits for it. */
+internal fun healthRefusedNote(result: com.dossiermd.data.HealthSyncResult): String {
+    if (result.refused.isEmpty()) return ""
+    val named = result.refused.take(3).joinToString("; ") { "${it.what} on ${fmtDate(it.day)}: ${it.reason.trimEnd('.')}" }
+    val more = (result.refused.size - 3).takeIf { it > 0 }?.let { "; and $it more" }.orEmpty()
+    return " Not accepted: $named$more."
+}
+
 /** What a "Re-import" says. No later sync finishes one that missed something. Twin: iOS `healthReimportMessage`. */
 internal fun healthReimportMessage(result: com.dossiermd.data.HealthSyncResult): String =
-    "Re-imported ${healthSyncFigure(result)}." + if (result.complete) "" else " Re-import again to get the rest."
+    "Re-imported ${healthSyncFigure(result)}." + (if (result.complete) "" else " Re-import again to get the rest.") + healthRefusedNote(result)
 
 /**
  * True when a sync has something for [healthSyncFigure] to report: readings the server took, readings
