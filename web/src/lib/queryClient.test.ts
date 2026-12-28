@@ -54,7 +54,9 @@ import {
   clearQueriesOnSessionBoundary,
   createQueryClient,
   refetchOnReconnect,
+  rereadWhenPrivateKeyArrives,
 } from "@/lib/queryClient";
+import { clearPrivateOmitted, hasPrivateOmitted, notePrivateOmitted, privateKeyArrived } from "@/lib/privateOmitted";
 import type { InvitationLookup, Me } from "@/lib/types";
 import { useRecordExplanationCacheLifecycle } from "@/lib/useRecordExplanationCacheLifecycle";
 import { AcceptInvitePage } from "@/pages/AcceptInvitePage";
@@ -703,4 +705,33 @@ it("keeps the captured mutation owner when observer options change before a late
   save.setOptions({ ...options }); clearTokens(); await saveTokens(tokens("B"));
   refuse(new Error("refused")); await result;
   expect(client.getQueryData(key)).toBeUndefined();
+});
+
+it("reads the lists again when the private key arrives, and keeps the note while that fails", async () => {
+  await appClient(false);
+  const stop = rereadWhenPrivateKeyArrives(client);
+  const path = "/families/f1/records?limit=200";
+  let answer = async () => { notePrivateOmitted(path, true); return ["shared"]; };
+  const shown = new QueryObserver(client, { queryKey: ["records", "f1"], queryFn: () => answer(), staleTime: Infinity });
+  const link = vi.fn(async () => "link");
+  const opened = new QueryObserver(client, { queryKey: RELEASED_KEY, queryFn: link });
+  const stops = [shown.subscribe(() => {}), opened.subscribe(() => {})];
+  await waitFor(() => expect(shown.getCurrentResult().data).toEqual(["shared"]));
+  client.setQueryData(["records", "f1", "another page"], ["shared"]);
+
+  answer = async () => { throw new Error("offline"); };
+  privateKeyArrived("f1");
+  await waitFor(() => expect(shown.getCurrentResult().isError).toBe(true));
+  expect(shown.getCurrentResult().data).toEqual(["shared"]);
+  expect(hasPrivateOmitted(["records"], null, "f1")).toBe(true);
+  expect(client.getQueryData(["records", "f1", "another page"])).toBeUndefined();
+
+  answer = async () => { notePrivateOmitted(path, false); return ["shared", "private"]; };
+  await shown.refetch();
+  expect(shown.getCurrentResult().data).toEqual(["shared", "private"]);
+  expect(hasPrivateOmitted(["records"], null, "f1")).toBe(false);
+  expect(link).toHaveBeenCalledTimes(1);
+  stops.forEach((end) => end());
+  stop();
+  clearPrivateOmitted();
 });

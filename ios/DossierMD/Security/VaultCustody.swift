@@ -567,7 +567,7 @@ enum VaultCustody {
             bundles[b.familyId.lowercased()] = b
         }
         lock.unlock()
-        for b in incoming where b.dkPrivate != nil { PrivateOmitted.shared.clear(b.familyId) }
+        for b in incoming where b.dkPrivate != nil { PrivateOmitted.shared.keyArrived(b.familyId) }
 
         if appLockEnabled {
             deleteHardwareBackgroundWrap()

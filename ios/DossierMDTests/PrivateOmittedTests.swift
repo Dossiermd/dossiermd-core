@@ -8,9 +8,11 @@ import XCTest
     private struct Fixture: Decodable {
         struct Read: Decodable { let path: String; let resource: String; let member_id: String? }
         struct Page: Decodable { let resources: [String]; let family: Bool? }
+        struct Pair: Decodable { let before: String; let after: String; let same: Bool }
         let header: String
         let message: String
         let reads: [Read]
+        let same_question: [Pair]
         let phone_pages: [String: Page]
         let phone_pages_without: [String]
     }
@@ -70,8 +72,48 @@ import XCTest
         omitted.note("\(family)/members/\(ana)/hub-data", omitted: true, hubId: "hub-1")
         XCTAssertTrue(omitted.has(["hub-data/hub-1"], nil))
         XCTAssertFalse(omitted.has(["hub-data/hub-2"], nil))
-        omitted.clear(fid.uppercased())
+        omitted.clear()
         XCTAssertFalse(omitted.has(["hub-data/hub-1"], nil))
+    }
+
+    func testTheSameQuestionIsKnownWhateverItsDates() throws {
+        for pair in try fixture().same_question {
+            XCTAssertEqual(
+                omittedReadShape(pair.before) == omittedReadShape(pair.after), pair.same, "\(pair.before) and \(pair.after)"
+            )
+        }
+    }
+
+    func testTheNoteStaysWhenTheKeyArrivesUntilTheListIsReadAgain() async throws {
+        let events = "\(family)/events?member_id=\(ana)"
+        let recovery = OfflineState.shared.recoveryVersion
+        omitted.note("\(events)&start=2026-12-01", omitted: true)
+        omitted.note("\(family)/records?member_id=\(ana)", omitted: true)
+        // Before the key, a whole answer to another month says nothing about this one.
+        omitted.note("\(events)&start=2026-11-01", omitted: false)
+        XCTAssertTrue(omitted.has(["events"], ana))
+        omitted.keyArrived(fid.uppercased())
+        for _ in 0..<200 where OfflineState.shared.recoveryVersion == recovery {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(OfflineState.shared.recoveryVersion, recovery + 1, "the open lists are read again")
+        XCTAssertTrue(omitted.has(["events"], ana))
+        omitted.note("\(events)&start=2027-01-01", omitted: false)
+        XCTAssertFalse(omitted.has(["events"], ana))
+        XCTAssertTrue(omitted.has(["records"], ana))
+    }
+
+    func testRowsFromAnOfflineCopyKeepTheirNoteOnlineUntilTheListIsRead() {
+        omitted.show(fid, ["supplements": "supplements", "events": "events"])
+        XCTAssertFalse(omitted.has(["supplements"], ana))
+        OfflineState.shared.markOffline(1)
+        OfflineState.shared.markOnline()
+        XCTAssertTrue(omitted.has(["supplements"], ana))
+        omitted.note("\(family)/supplements?member_id=\(ana)", omitted: false)
+        XCTAssertFalse(omitted.has(["supplements"], ana))
+        XCTAssertTrue(omitted.has(["events"], ana))
+        omitted.show("22222222-2222-3333-4444-555555555555", [:])
+        XCTAssertFalse(omitted.has(["events"], ana))
     }
 
     func testAWholeFamilysReadCountsForTheFamilyOnScreenOnly() {
@@ -92,7 +134,7 @@ import XCTest
     func testTheNoteStaysWithTheRowsWhenTheKeyArrives() async {
         let path = "\(family)/records?member_id=\(ana)"
         let read = await withReadObservation("records", ana) { PrivateOmitted.shared.note(path, omitted: true) }
-        PrivateOmitted.shared.clear(fid)
+        PrivateOmitted.shared.keyArrived(fid)
         XCTAssertTrue(read.observation.privateLeftOut)
         let other = await withReadObservation("supplements", ana) { PrivateOmitted.shared.note(path, omitted: true) }
         XCTAssertFalse(other.observation.privateLeftOut)
@@ -111,7 +153,7 @@ import XCTest
         OfflineState.shared.markOffline(1)
         XCTAssertTrue(omitted.has(["supplements"], ana))
         // The private key arriving doesn't change what the copy holds, and neither does a restart.
-        omitted.clear(fid)
+        omitted.keyArrived(fid)
         XCTAssertTrue(omitted.has(["supplements"], ana))
         omitted.clear()
         XCTAssertFalse(omitted.has(["supplements"], ana))

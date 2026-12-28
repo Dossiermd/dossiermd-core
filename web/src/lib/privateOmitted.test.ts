@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import fixture from "../../../tests/fixtures/private_omitted_v1.json";
 import "./api";
 import { BROWSER_BOUNDARY_EVENT } from "./browserSession";
@@ -8,9 +8,12 @@ import {
   notePrivateLeftOut,
   notePrivateOmitted,
   omittedRead,
+  omittedReadShape,
+  onPrivateKeyArrived,
   pageLeftPrivateOut,
   PRIVATE_OMITTED_HEADER,
   PRIVATE_OMITTED_MESSAGE,
+  privateKeyArrived,
 } from "./privateOmitted";
 
 const family = "/families/11111111-2222-3333-4444-555555555555";
@@ -64,7 +67,7 @@ describe("reads that left private entries out", () => {
       return [1];
     });
     const short = await read(ana, true);
-    clearPrivateOmitted("11111111-2222-3333-4444-555555555555");
+    notePrivateOmitted(`${family}/records?member_id=${ana}`, false);
     expect(short).toEqual({ rows: [1], privateLeftOut: true });
     expect((await read(ben, true)).privateLeftOut).toBe(false);
     expect((await read(ana, false)).privateLeftOut).toBe(false);
@@ -77,13 +80,38 @@ describe("reads that left private entries out", () => {
     expect(hasPrivateOmitted(["hub-data/hub-2"])).toBe(false);
   });
 
-  it("is forgotten for a family whose private key arrives, and at sign-out", () => {
+  it("stays when the private key arrives, until that list is read again", () => {
     const other = "/families/22222222-2222-3333-4444-555555555555";
-    notePrivateOmitted(`${family}/records`, true);
+    const reread = vi.fn();
+    const stop = onPrivateKeyArrived(reread);
     notePrivateOmitted(`${other}/documents`, true);
-    clearPrivateOmitted("11111111-2222-3333-4444-555555555555");
+    privateKeyArrived("11111111-2222-3333-4444-555555555555");
+    expect(reread).not.toHaveBeenCalled(); // nothing of that family was short
+    notePrivateOmitted(`${family}/records?limit=200`, true);
+    notePrivateOmitted(`${family}/events?start=2026-12-01`, true);
+    privateKeyArrived("11111111-2222-3333-4444-555555555555");
+    stop();
+    expect(reread).toHaveBeenCalledTimes(1);
+    expect(hasPrivateOmitted(["records"])).toBe(true);
+    // A one-row probe says nothing about the list on screen.
+    notePrivateOmitted(`${family}/records?limit=1`, false);
+    expect(hasPrivateOmitted(["records"])).toBe(true);
+    notePrivateOmitted(`${family}/records?limit=200`, false);
     expect(hasPrivateOmitted(["records"])).toBe(false);
+    // The page asks for other dates now, so the old address is never read again.
+    notePrivateOmitted(`${family}/events?start=2026-12-02`, false);
+    expect(hasPrivateOmitted(["events"])).toBe(false);
     expect(hasPrivateOmitted(["documents"])).toBe(true);
+  });
+
+  it("knows the same question with other dates or words", () => {
+    for (const { before, after, same } of fixture.same_question) {
+      expect(omittedReadShape(before) === omittedReadShape(after), `${before} / ${after}`).toBe(same);
+    }
+  });
+
+  it("is forgotten at sign-out", () => {
+    notePrivateOmitted(`${family}/documents`, true);
     window.dispatchEvent(new Event(BROWSER_BOUNDARY_EVENT));
     expect(hasPrivateOmitted(["documents"])).toBe(false);
   });

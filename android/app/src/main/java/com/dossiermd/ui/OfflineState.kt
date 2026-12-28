@@ -219,6 +219,7 @@ object OfflineState {
     private fun goOnline() {
         retryArmedAt = 0L
         if (offline) {
+            PrivateOmitted.backOnline()
             offline = false
             snapshotAt = null
             recoveryVersion++

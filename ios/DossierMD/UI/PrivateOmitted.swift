@@ -45,6 +45,18 @@ func omittedRead(_ key: String) -> OmittedRead? {
     )
 }
 
+/// The same question asked again, whatever its dates or search words are now: the same list, person,
+/// page and page size.
+func omittedReadShape(_ key: String) -> String {
+    let pieces = key.split(separator: "#", maxSplits: 1).map(String.init)
+    let address = (pieces.first ?? "").split(separator: "?", maxSplits: 1).map(String.init)
+    let names = (address.count > 1 ? address[1] : "").split(separator: "&").map { pair -> String in
+        let name = String(pair.split(separator: "=", maxSplits: 1).first ?? "")
+        return ["member_id", "limit", "offset"].contains(name) ? String(pair) : name
+    }
+    return "\(address.first ?? "")?\(names.sorted().joined(separator: "&"))#\(pieces.count > 1 ? pieces[1] : "")".lowercased()
+}
+
 /// Written from the network's threads and read by views, so the set sits behind a lock and the
 /// views hear of a change on the main queue.
 final class PrivateOmitted: ObservableObject, @unchecked Sendable {
@@ -55,18 +67,14 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
     /// The offline copies of `family` that lack private entries: dataset to resource. Each entry
     /// changes only when its copy is written again (`VaultSync.writeCopy`).
     private var saved: [String: String] = [:]
+    /// The resources of `saved` when the phone came back online: rows from those copies can still
+    /// be on screen, so each counts until that list is answered live.
+    private var fromCopies: Set<String> = []
     /// The family on screen.
     private var family: String?
+    /// The `reads` answered before the private key arrived: their rows are still short.
+    private var beforeKey: Set<String> = []
     private var answers: [OmittedRead: Int] = [:]
-
-    private func update(_ change: (inout Set<String>) -> Void) {
-        let changed = lock.withLock { () -> Bool in
-            let before = reads
-            change(&reads)
-            return reads != before
-        }
-        if changed { announce() }
-    }
 
     private func announce() { DispatchQueue.main.async { self.objectWillChange.send() } }
 
@@ -75,13 +83,27 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
     func note(_ path: String, omitted: Bool, hubId: String? = nil) {
         guard let families = path.range(of: "/families/") else { return }
         let key = String(path[families.lowerBound...]) + (hubId.map { "#\($0)" } ?? "")
-        if omitted, let read = omittedRead(key) {
-            lock.withLock { answers[read, default: 0] += 1 }
+        let read = omittedRead(key)
+        let changed = lock.withLock { () -> Bool in
+            let before = (reads, fromCopies)
+            if let read {
+                if omitted { answers[read, default: 0] += 1 }
+                if let family, Self.isOf(family, key) { fromCopies.remove(read.resource) }
+            }
+            if omitted {
+                beforeKey.remove(key)
+                reads.insert(key)
+            } else {
+                // A page can ask again with other dates, and never repeat the address noted before
+                // the key.
+                let again = beforeKey.isEmpty ? nil : omittedReadShape(key)
+                let ended = reads.filter { $0 == key || (beforeKey.contains($0) && omittedReadShape($0) == again) }
+                beforeKey.subtract(ended)
+                reads.subtract(ended)
+            }
+            return before != (reads, fromCopies)
         }
-        update { reads in
-            if omitted { reads.insert(key) } else { reads.remove(key) }
-            return
-        }
+        if changed { announce() }
     }
 
     /// How many answers so far left something out of `resource`: a rise across a fetch means that
@@ -95,22 +117,39 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
         lock.withLock { answers[OmittedRead(resource: resource, memberId: memberId?.lowercased())] ?? 0 }
     }
 
-    /// Forget everything, or one family's reads once this phone holds its private key. The offline
-    /// copies stay as they were saved, so what is known of them stays too.
-    func clear(_ familyId: String? = nil) {
-        guard let familyId else {
-            lock.withLock {
-                saved = [:]
-                family = nil
-            }
-            return update { $0 = [] }
+    /// Forget everything: another login's lists.
+    func clear() {
+        lock.withLock {
+            reads = []
+            beforeKey = []
+            saved = [:]
+            fromCopies = []
+            family = nil
         }
-        update { $0 = $0.filter { !Self.isOf(familyId, $0) } }
+        announce()
+    }
+
+    /// This phone now holds the family's private key. Rows already read are still short, so each
+    /// note stays until its list is read again, which is asked for here.
+    func keyArrived(_ familyId: String) {
+        let short = lock.withLock { () -> Bool in
+            let short = reads.filter { Self.isOf(familyId, $0) }
+            beforeKey.formUnion(short)
+            return !short.isEmpty
+        }
+        if short { Task { @MainActor in OfflineState.shared.refreshReads() } }
+    }
+
+    /// The phone is back online, with rows from the offline copies still on screen.
+    func backOnline() {
+        lock.withLock { fromCopies = Set(saved.values) }
+        announce()
     }
 
     /// The family on screen, and which of its offline copies lack private entries.
     func show(_ familyId: String, _ copies: [String: String]) {
         lock.withLock {
+            if family != familyId { fromCopies = [] }
             family = familyId
             saved = copies
         }
@@ -122,8 +161,9 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
     /// is read as a whole family, so offline it counts for everyone.
     @MainActor func has(_ resources: [String], _ memberId: String?) -> Bool {
         let offline = OfflineState.shared.offline
-        let (reads, saved, family) = lock.withLock { (self.reads, self.saved, self.family) }
+        let (reads, saved, fromCopies, family) = lock.withLock { (self.reads, self.saved, self.fromCopies, self.family) }
         if offline, saved.values.contains(where: { resources.contains($0) }) { return true }
+        if !offline, !fromCopies.isDisjoint(with: resources) { return true }
         let person = offline ? nil : memberId?.lowercased()
         return reads.contains { key in
             guard let read = omittedRead(key), resources.contains(read.resource) else { return false }

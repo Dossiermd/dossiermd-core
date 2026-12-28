@@ -1,5 +1,6 @@
 import { QueryClient, onlineManager, type Query } from "@tanstack/react-query";
 import { hasSession, LOCAL_PHI_CLEARED_EVENT, sessionIdentity, NetworkError } from "@/lib/api";
+import { onPrivateKeyArrived } from "@/lib/privateOmitted";
 import { NEVER_AUTO_REFRESH } from "@/lib/realtime";
 
 /** TanStack refetches every stale, observed query when the browser comes back online. Left at its
@@ -121,4 +122,19 @@ export function clearQueriesOnSessionBoundary(client: QueryClient): () => void {
     unsubscribe();
     mutations();
   };
+}
+
+/**
+ * When a family's private key arrives, read again what was read without it. Lists on screen keep
+ * their rows until the answer lands, and the "left out" line stays with them until then
+ * (lib/privateOmitted.ts). A list no page shows is dropped: opened later from the cache, it would
+ * show its short rows after another read had ended the line.
+ *
+ * Wire it to a fresh client. Returns the unsubscribe.
+ */
+export function rereadWhenPrivateKeyArrives(client: QueryClient): () => void {
+  return onPrivateKeyArrived(() => {
+    client.removeQueries({ type: "inactive", predicate: refetchOnReconnect });
+    void client.invalidateQueries({ predicate: refetchOnReconnect });
+  });
 }

@@ -45,7 +45,19 @@ export function omittedRead(path: string): OmittedRead | null {
   return { resource, memberId: (params.get("member_id") ?? inPath)?.toLowerCase() ?? null };
 }
 
+/** The same question asked again, whatever its dates or search words are now: the same list, person,
+ *  page and page size. */
+export function omittedReadShape(key: string): string {
+  const [address, hub = ""] = key.split("#");
+  const [path, query = ""] = address.split("?");
+  const names = [...new URLSearchParams(query)].map(([name, value]) =>
+    ["member_id", "limit", "offset"].includes(name) ? `${name}=${value}` : name);
+  return `${path}?${names.sort().join("&")}#${hub}`.toLowerCase();
+}
+
 let reads: ReadonlyMap<string, OmittedRead> = new Map();
+/** The reads above that were answered before the private key arrived: their rows are still short. */
+const beforeKey = new Set<string>();
 const listeners = new Set<() => void>();
 const answers = new Map<string, number>();
 const answerKey = (resource: string, memberId: string | null) => `${resource}|${memberId?.toLowerCase() ?? ""}`;
@@ -65,10 +77,22 @@ export function notePrivateOmitted(path: string, omitted: boolean, hubId?: strin
     const count = answerKey(read.resource, read.memberId);
     answers.set(count, (answers.get(count) ?? 0) + 1);
   }
-  if (reads.has(key) === omitted) return;
+  if (omitted) {
+    beforeKey.delete(key);
+    if (!reads.has(key)) {
+      publish(new Map(reads).set(key, hubId ? { ...read, resource: `${read.resource}/${hubId}` } : read));
+    }
+    return;
+  }
+  // A page can ask again with other dates, and never repeat the address noted before the key.
+  const again = beforeKey.size ? omittedReadShape(key) : null;
+  const ended = [...reads.keys()].filter((k) => k === key || (beforeKey.has(k) && omittedReadShape(k) === again));
+  if (!ended.length) return;
   const next = new Map(reads);
-  if (omitted) next.set(key, hubId ? { ...read, resource: `${read.resource}/${hubId}` } : read);
-  else next.delete(key);
+  for (const k of ended) {
+    next.delete(k);
+    beforeKey.delete(k);
+  }
   publish(next);
 }
 
@@ -79,7 +103,7 @@ export const privateOmittedAnswers = (resource: string, memberId: string | null)
   answers.get(answerKey(resource, memberId)) ?? 0;
 
 /** Rows with whether private entries are missing from them, for a page that must never show one
- *  without the other: the note of a read ends when the key arrives, before the rows are read again. */
+ *  without the other: the note of a read ends with its next whole answer, whoever asked. */
 export interface NotedRows<T> {
   rows: T[];
   privateLeftOut: boolean;
@@ -96,10 +120,26 @@ export async function notePrivateLeftOut<T>(
 const isOf = (familyId: string, key: string) =>
   key.toLowerCase().startsWith(`/families/${familyId.toLowerCase()}/`);
 
-/** Forget everything, or one family's reads once this device holds its private key. */
-export function clearPrivateOmitted(familyId?: string): void {
-  const kept = familyId ? [...reads].filter(([key]) => !isOf(familyId, key)) : [];
-  if (kept.length !== reads.size) publish(new Map(kept));
+/** Forget everything: another login's lists. */
+export function clearPrivateOmitted(): void {
+  beforeKey.clear();
+  if (reads.size) publish(new Map());
+}
+
+const rereads = new Set<() => void>();
+/** `reread` runs when lists on screen can be read again with a private key that has arrived. */
+export function onPrivateKeyArrived(reread: () => void): () => void {
+  rereads.add(reread);
+  return () => rereads.delete(reread);
+}
+
+/** This device now holds a family's private key. Rows already read are still short, so each note
+ *  stays until its list is read again, which is asked for here. */
+export function privateKeyArrived(familyId: string): void {
+  const short = [...reads.keys()].filter((key) => isOf(familyId, key));
+  if (!short.length) return;
+  for (const key of short) beforeKey.add(key);
+  for (const reread of rereads) reread();
 }
 
 /** Whether a read of one of `resources` left private entries out. With a person, only reads of

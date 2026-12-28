@@ -67,14 +67,29 @@ internal fun omittedRead(key: String): OmittedRead? {
     )
 }
 
+/** The same question asked again, whatever its dates or search words are now: the same list, person,
+ *  page and page size. */
+internal fun omittedReadShape(key: String): String {
+    val address = key.substringBefore('#')
+    val names = address.substringAfter('?', "").split('&').filter { it.isNotEmpty() }
+        .map { if (it.substringBefore('=') in setOf("member_id", "limit", "offset")) it else it.substringBefore('=') }
+    return "${address.substringBefore('?')}?${names.sorted().joinToString("&")}#${key.substringAfter('#', "")}"
+        .lowercase(Locale.ROOT)
+}
+
 /** Snapshot state, so it is safe to write from the OkHttp threads, like [OfflineState]. */
 object PrivateOmitted {
     private var reads by mutableStateOf<Set<String>>(emptySet())
     /** The offline copies of [family] that lack private entries: dataset to resource. Each entry
      *  changes only when its copy is written again ([com.dossiermd.data.offline.VaultSync]). */
     private var saved by mutableStateOf<Map<String, String>>(emptyMap())
+    /** The resources of [saved] when the phone came back online: rows from those copies can still
+     *  be on screen, so each counts until that list is answered live. */
+    private var fromCopies by mutableStateOf<Set<String>>(emptySet())
     /** The family on screen. */
     private var family by mutableStateOf<String?>(null)
+    /** The [reads] answered before the private key arrived: their rows are still short. */
+    private val beforeKey = mutableSetOf<String>()
     private val answers = mutableMapOf<OmittedRead, Int>()
 
     /** Remember what the latest answer to this read said. A condition page's tiles are one address
@@ -83,8 +98,19 @@ object PrivateOmitted {
     fun note(path: String, omitted: Boolean, hubId: String? = null) {
         val families = path.indexOf("/families/").takeIf { it >= 0 } ?: return
         val key = path.substring(families) + hubId?.let { "#$it" }.orEmpty()
-        if (omitted) omittedRead(key)?.let { answers.merge(it, 1, Int::plus) }
-        if ((key in reads) != omitted) reads = if (omitted) reads + key else reads - key
+        val read = omittedRead(key)
+        if (omitted && read != null) answers.merge(read, 1, Int::plus)
+        if (read != null && read.resource in fromCopies && family?.let { isOf(it, key) } == true) fromCopies -= read.resource
+        if (omitted) {
+            beforeKey -= key
+            if (key !in reads) reads = reads + key
+            return
+        }
+        // A page can ask again with other dates, and never repeat the address noted before the key.
+        val again = if (beforeKey.isEmpty()) null else omittedReadShape(key)
+        val ended = reads.filterTo(mutableSetOf()) { it == key || (it in beforeKey && omittedReadShape(it) == again) }
+        beforeKey -= ended
+        if (ended.isNotEmpty()) reads = reads - ended
     }
 
     /** How many answers so far left something out of [resource]: a rise across a fetch means that
@@ -97,22 +123,37 @@ object PrivateOmitted {
     fun answers(resource: String, memberId: String?): Int =
         answers[OmittedRead(resource, memberId?.lowercase(Locale.ROOT))] ?: 0
 
-    /** Forget everything, or one family's reads once this phone holds its private key. The offline
-     *  copies stay as they were saved, so what is known of them stays too. */
+    /** Forget everything: another login's lists. */
     @Synchronized
-    fun clear(familyId: String? = null) {
-        if (familyId == null) {
-            reads = emptySet()
-            saved = emptyMap()
-            family = null
-        } else {
-            reads = reads.filterNotTo(mutableSetOf()) { isOf(familyId, it) }
+    fun clear() {
+        reads = emptySet()
+        beforeKey.clear()
+        saved = emptyMap()
+        fromCopies = emptySet()
+        family = null
+    }
+
+    /** This phone now holds the family's private key. Rows already read are still short, so each
+     *  note stays until its list is read again, which is asked for here. */
+    fun keyArrived(familyId: String) {
+        synchronized(this) {
+            val short = reads.filter { isOf(familyId, it) }
+            if (short.isEmpty()) return
+            beforeKey += short
         }
+        OfflineState.refreshReads()
+    }
+
+    /** The phone is back online, with rows from the offline copies still on screen. */
+    @Synchronized
+    fun backOnline() {
+        fromCopies = saved.values.toSet()
     }
 
     /** The family on screen, and which of its offline copies lack private entries. */
     @Synchronized
     fun show(familyId: String, copies: Map<String, String>) {
+        if (family != familyId) fromCopies = emptySet()
         family = familyId
         saved = copies
     }
@@ -123,6 +164,7 @@ object PrivateOmitted {
     fun has(resources: List<String>, memberId: String?): Boolean {
         val offline = OfflineState.offline
         if (offline && saved.values.any { it in resources }) return true
+        if (!offline && fromCopies.any { it in resources }) return true
         val person = memberId?.takeUnless { offline }?.lowercase(Locale.ROOT)
         return reads.any { key ->
             val read = omittedRead(key)
