@@ -3504,7 +3504,8 @@ export const api = {
     id: string,
     // `dose` records a different dose than the regimen's; `taken_at` an ISO time
     // other than now. Both optional — {} logs the standard dose as-prescribed.
-    body?: { taken_on?: string; source?: string; taken_at?: string; dose?: string },
+    // `reminder_time` and `reminder_on` name the reminder the dose answers.
+    body?: { taken_on?: string; source?: string; taken_at?: string; dose?: string; reminder_time?: string; reminder_on?: string },
     opts?: CreateOptions,
   ) =>
     request<SupplementIntake>(`/families/${seg(familyId)}/supplements/${seg(id)}/log`, {
