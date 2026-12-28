@@ -125,8 +125,8 @@ export function RecoveryCancelPage() {
         title={isBreakglass ? "Emergency access vetoed" : "Recovery request cancelled"}
         subtitle={
           isBreakglass
-            ? "The emergency-access request has been blocked and no keys will be released."
-            : "The 72-hour recovery hold has been cancelled and no keys will be released."
+            ? "The emergency-access request has been stopped. If your keys hadn't been released yet, they won't be."
+            : "The recovery request has been cancelled. If your keys hadn't been released yet, they won't be."
         }
       >
         <Card>
@@ -157,8 +157,8 @@ export function RecoveryCancelPage() {
         <CardContent className="pt-5 space-y-4">
           <p className="text-sm text-muted-foreground">
             {isBreakglass
-              ? "Confirming below tells the isolated recovery service to veto this emergency-access hold so your keys are not released."
-              : "Confirming below tells the isolated recovery service to cancel this recovery hold so your keys are not released."}
+              ? "Confirm to stop this emergency-access request. If your keys haven't been released yet, they won't be."
+              : "Confirm to cancel this recovery request. If your keys haven't been released yet, they won't be."}
           </p>
           <FormError message={error} />
           <Button

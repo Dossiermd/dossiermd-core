@@ -1,5 +1,7 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -103,7 +105,7 @@ fun UsersScreen(
             // linked (shared-in) people — they already have their own account.
             // Read-safe: an optional link to a person in the invite.
             managed = members?.getOrNull().orEmpty()
-                .filter { it.user_id == null && it.linked_unit_name == null },
+                .filter { it.user_id == null && it.linked_unit_name == null && !it.is_deceased },
             roles = grantableRoles(session),
             busy = inviteWrite.busy, error = inviteWrite.error, write = inviteWrite,
             onDismiss = { if (!inviteWrite.busy) { inviting = false } },
@@ -173,15 +175,10 @@ private fun InviteDialog(
                 )
                 MutedText("Role")
                 ChipRow(roles.map { it to roleLabel(it) }, role, enabled = !locked) { if (!locked) role = it }
+                MutedText(membershipAccessSummary(role))
+                Spacer(Modifier.height(8.dp))
+                MutedText(INVITE_ACCESS_NOTE)
             }
         },
     )
-}
-
-internal fun membershipAccessSummary(role: String): String = when (role) {
-    "owner" -> "Full access; manages this family"
-    "admin" -> "Manages users and family records"
-    "member" -> "Adds and changes family records"
-    "viewer" -> "Reads family records"
-    else -> "Family access"
 }

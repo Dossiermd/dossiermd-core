@@ -153,7 +153,7 @@ export function GrowthPage() {
       />
 
       {!member?.birth_date ? (
-        <p className="rounded-md border border-ochre/40 bg-ochre-tint px-3 py-2 text-sm text-ochre">
+        <p className="rounded-md border border-ochre/40 bg-ochre-tint px-3 py-2 text-sm text-foreground">
           Add this person's <strong>date of birth</strong> (on their profile) to plot growth — the
           charts are by age, so an exact birth date is needed.
         </p>

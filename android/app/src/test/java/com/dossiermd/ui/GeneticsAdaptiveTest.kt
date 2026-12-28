@@ -822,7 +822,7 @@ class GeneticsAdaptiveTest {
         const val LATE_OLD_NOTE = "Late old-person private genetics note."
         const val VIEWER_DRAFT = "VIEWER-BOUNDARY-DRAFT"
         const val UPDATED_SECOND_NOTE = "Updated segregation review."
-        const val PROCESSING_TOGGLE = "Allow processing (off = Tier-2, recommended)"
+        const val PROCESSING_TOGGLE = "Allow processing (off = kept private, recommended)"
         const val PERSON_INTRO = "Genetic test results for Maya Ellison."
         const val STRUCTURED_INTRO = "Structured genetic test results."
         const val PULL_REFRESH_TAG = "dossier-pull-to-refresh"

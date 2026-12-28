@@ -193,8 +193,8 @@ export function ReportView({
             and count. The count is always sent (0 by default), so only a positive one prints. */}
         {(measurementGroups.length > 0 || (has("measurements") && ((r.measurement_excluded_unconvertible ?? 0) > 0 || r.measurement_window))) && (
           <Section title={`Measurements & vitals${windowSuffix(r.window_days)}`}>
-            {r.measurement_counts && <p>{r.measurement_counts.included} included of {r.measurement_counts.total} readings.</p>}
-            {(r.measurement_excluded_unconvertible ?? 0) > 0 && <p>{r.measurement_excluded_unconvertible} excluded from calculations — Unit needs review.</p>}
+            {r.measurement_counts && <p className="mb-1 text-xs text-muted-foreground">{r.measurement_counts.included} included of {r.measurement_counts.total} readings.</p>}
+            {(r.measurement_excluded_unconvertible ?? 0) > 0 && <p className="mb-1 text-xs font-medium text-foreground">{r.measurement_excluded_unconvertible} excluded from calculations — Unit needs review.</p>}
             {r.measurement_window && (
               <p className="mb-3 text-xs text-muted-foreground">
                 {measurementPeriod(r.measurement_window)}
@@ -623,7 +623,7 @@ function ReportMeasurementBlock({ readings, summaries, sex, ageYears, adultBmiBa
       yLabel={`${label}${unit ? ` (${unit})` : ""}`} cumulative={cumulative} />}
     <MetricAnalyticsPanel summaryState={state} displayUnit={null} metric={first.metric_type} unit={unit}
       cumulative={cumulative} sex={sex} ageYears={ageYears} adultBmiBands={adultBmiBands} forPrint={forPrint} sparseHint={false} />
-    {excluded > 0 && <p>{excluded} excluded from calculations in the displayed readings — Unit needs review.</p>}
+    {excluded > 0 && <p className="text-xs font-medium text-foreground">{excluded} excluded from calculations in the displayed readings — Unit needs review.</p>}
     {readings.map((m,i) => <VitalRow key={i} m={m} policy={state} />)}
   </div>;
 }

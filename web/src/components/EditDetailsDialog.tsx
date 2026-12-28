@@ -88,8 +88,10 @@ export function EditDetailsDialog({
     lifeDates.birth_date === (member.birth_date || null) &&
     lifeDates.birth_year === (member.birth_year || null) &&
     lifeDates.is_deceased === !!member.is_deceased &&
-    lifeDates.deceased_on === (member.deceased_on || null) &&
-    lifeDates.deceased_on_approximate === !!member.deceased_on_approximate;
+    // A date of passing left on a living person isn't shown, so it is no edit.
+    (!deceased ||
+      (lifeDates.deceased_on === (member.deceased_on || null) &&
+        lifeDates.deceased_on_approximate === !!member.deceased_on_approximate));
   // Say what's impossible before Save — the server refuses the same dates (a 422); this is the
   // assist, not the guard.
   const problem = leaveDates ? null : datesProblem;
@@ -192,6 +194,7 @@ export function EditDetailsDialog({
             <BirthDateField
               birthDate={birthDate}
               birthYear={birthYear}
+              deceased={deceased}
               allowUnknown={allowUnknownBirth}
               unknown={allowUnknownBirth && !member.birth_date && !member.birth_year}
               onChange={(v) => {
@@ -274,7 +277,7 @@ export function EditDetailsDialog({
                 )}
               </>
             )}
-            {/* BirthDateField already announces a future birth year inline (it does whenever
+            {/* BirthDateField already announces a wrong birth year inline (it does whenever
                 no exact date backs the year) — don't say it twice. */}
             <FormError
               message={

@@ -260,7 +260,7 @@ function SearchBody({
 
   return (
     <div>
-      <div className="flex items-center gap-2 rounded-xl border border-border bg-background px-3">
+      <div className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
         <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         <input
           autoFocus

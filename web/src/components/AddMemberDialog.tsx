@@ -448,6 +448,7 @@ export function AddMemberDialog({
                 key={entry}
                 birthDate={birthDate}
                 birthYear={birthYear}
+                deceased={deceased}
                 allowUnknown
                 unknown={birthUnknown}
                 onChange={(v) => {
@@ -539,7 +540,7 @@ export function AddMemberDialog({
               </label>
             )}
 
-            {/* BirthDateField already announces a future birth year inline (it does whenever
+            {/* BirthDateField already announces a wrong birth year inline (it does whenever
                 no exact date backs the year) — don't say it twice. */}
             <FormError
               message={

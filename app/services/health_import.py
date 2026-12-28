@@ -6,6 +6,7 @@ import datetime
 import math
 import re
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
 from itertools import chain
 from typing import Literal, Protocol
 from xml.etree.ElementTree import ParseError
@@ -100,6 +101,11 @@ def day_stamp(day: datetime.date) -> datetime.datetime:
     everywhere from UTC-10 (Hawaii) to UTC+13:59 (New Zealand, Tonga). No instant suits every
     zone, and one that followed the account's zone would import a day twice after a move."""
     return datetime.datetime.combine(day, datetime.time(10), tzinfo=datetime.UTC)
+
+
+@dataclass
+class DayFigure(ImportedSample):
+    """A connector's figure for a whole day, with ``measured_at`` = its ``day_stamp``."""
 
 
 def _norm(s: str) -> str:

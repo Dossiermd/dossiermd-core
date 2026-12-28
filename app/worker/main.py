@@ -82,7 +82,7 @@ from app.services.key_change import KeyChangeBusy, run_key_change_job, sweep_key
 from app.services.oauth_health import STATUS_DISCONTINUED, fitbit_connect_retired, sync_resources
 from app.services.oauth_health import is_enabled as provider_enabled
 from app.services.observability import capture_snapshot
-from app.services.propagation import propagate_record
+from app.services.propagation import family_history_alerted, propagate_record
 from app.services.report_schedule import send_due_report_schedules
 from app.services.retention import run_retention_sweep
 from app.services.schedule import (
@@ -273,19 +273,8 @@ async def propagate_record_job(
                     PROPAGATION_PRINCIPAL,
                     shared_by_user_id=uuid.UUID(shared_by_user_id),
                 )
-            # Families holding a first-degree nudge for this record (new or from an earlier
-            # try — re-publishing is harmless), read before commit so the targets come from
-            # DB rows, never from the job's arguments.
-            alerted = set(
-                (
-                    await session.execute(
-                        select(Notification.family_id).where(
-                            Notification.source_record_id == record.id,
-                            Notification.kind == "family_history",
-                        )
-                    )
-                ).scalars()
-            )
+            # New or from an earlier try: re-publishing is harmless.
+            alerted = await family_history_alerted(session, record.id)
             await session.commit()
         await clear_job_ticket(redis, "propagation", rec_uuid)
         # Publish only after commit, or an open Family history / bell could refetch the old state.
@@ -1260,20 +1249,33 @@ async def bulk_code_import_job(
         raise
 
 
+# A running import records its progress after every batch, so a longer silence means it stopped.
+ICD10_IMPORT_ABANDONED_AFTER = datetime.timedelta(hours=6)
+
+
 async def enqueue_icd10_first_import(ctx: dict[str, Any]) -> None:
     """Queue the one-click ICD-10-CM import on a server that has never imported it, so the
     condition picker searches the full code set without an operator first finding the
     console's Data sources card (a fresh prod database, a new self-hosted install). Once
     only: every import path writes the `icd10` status row first, so any row means it was
-    tried — an offline server keeps its one error rather than retrying. A blank
+    tried — an offline server keeps its one error rather than retrying. The exception is a
+    first import that a stopped worker left ``running``: it is queued again. A blank
     `DM_ICD10_CODES_URL` turns it off. New releases are still never imported automatically."""
     redis = ctx.get("redis")
     if redis is None or not get_settings().icd10_codes_url:
         return
     async with SessionLocal() as session:
-        if await session.get(CodeSourceStatus, "icd10") is not None:
-            return
-    # A fixed job id, so two workers starting together queue it once.
+        row = await session.get(CodeSourceStatus, "icd10")
+        if row is not None:
+            if row.status != "running" or row.last_import_at is not None:
+                return
+            progressed = row.updated_at
+            if progressed.tzinfo is None:  # SQLite
+                progressed = progressed.replace(tzinfo=datetime.UTC)
+            if datetime.datetime.now(datetime.UTC) - progressed < ICD10_IMPORT_ABANDONED_AFTER:
+                return
+    # A fixed job id, so two workers starting together queue it once, and a stopped job that is
+    # still waiting for its own retry is not doubled.
     await redis.enqueue_job("bulk_code_import_job", "icd10", "", _job_id="icd10-first-import")
 
 

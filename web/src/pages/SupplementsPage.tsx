@@ -221,6 +221,9 @@ export function SupplementsPage({ kind = "supplement" }: { kind?: "supplement" |
     />
   );
 
+  const person = members.data?.find((m) => m.id === activeMember);
+  const forOther = !!person && !person.is_self && person.user_id !== user?.id;
+
   return (
     <div className="">
       <PageHeader
@@ -232,6 +235,7 @@ export function SupplementsPage({ kind = "supplement" }: { kind?: "supplement" |
               <AddSupplementDialog
                 familyId={activeUnit.id}
                 memberId={activeMember}
+                person={person}
                 kind={kind}
                 open={addOpen}
                 onOpenChange={setAddOpen}
@@ -246,11 +250,15 @@ export function SupplementsPage({ kind = "supplement" }: { kind?: "supplement" |
         <PageSetup
           pageKey={pageKey}
           icon={<Pill />}
-          title={isMed ? "Add your current medications" : "Add your supplements"}
+          title={
+            forOther
+              ? isMed ? `Add ${person.display_name}'s medications` : `Add ${person.display_name}'s supplements`
+              : isMed ? "Add your current medications" : "Add your supplements"
+          }
           description={
             isMed
-              ? "Add the medications you take to track doses, adherence, and reminders — like the preview behind this."
-              : "Add the vitamins, minerals, or supplements you take to build your stack and track adherence — like the preview behind this."
+              ? "Add current medications to track doses, adherence, and reminders — like the preview behind this."
+              : "Add vitamins, minerals, or supplements to build a stack and track adherence — like the preview behind this."
           }
           sample="list"
           empty={suppEmpty}
@@ -258,9 +266,10 @@ export function SupplementsPage({ kind = "supplement" }: { kind?: "supplement" |
             <AddSupplementDialog
               familyId={activeUnit.id}
               memberId={activeMember}
+              person={person}
               kind={kind}
               trigger={
-                <Button>{isMed ? "Add your current medications" : "Add your supplements"}</Button>
+                <Button>{isMed ? "Add medications" : "Add supplements"}</Button>
               }
             />
           }
