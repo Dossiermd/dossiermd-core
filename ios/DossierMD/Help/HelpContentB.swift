@@ -1088,6 +1088,7 @@ private let backupExport: [HelpArticle] = [
                     "journals are included only when you have access to them. Store the ZIP somewhere only authorised " +
                     "people can reach."
             ),
+            .Para("In a family that holds its own keys, only your device can read the words of your journal. DossierMD adds them to your archive on your device, after the download. Another person's archive never contains them. If this device cannot open some entries, the app tells you."),
             .Para("An optional archive passphrase protects the downloaded archive; it is separate from your recovery phrase. A forgotten archive passphrase cannot be recovered."),
             .Para("The protected download is an encrypted .enc file. To open it, use the unlock page on a computer: it gives you back the ZIP, with no internet and no DossierMD server. Save the page from Your data and keep it with the file."),
             .Para("Your server's operator may enable archive upload after the required security checks. It appears only when available to your account."),

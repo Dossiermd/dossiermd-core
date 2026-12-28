@@ -695,7 +695,7 @@ class SecurityReviewCustodyTest {
     // --- 6. the repository seals journal text exactly as the screen does --------------------------
 
     @Test
-    fun theRepositoryBindsASealedJournalNoteToItsFamilyAndEntry() {
+    fun theRepositorySealsAJournalNoteForItsAuthorAndDayOnly() {
         val userId = "00000000-0000-4000-8000-000000000011"
         val entryId = "99999999-2222-4333-8444-555555555555"
         val day = "2026-11-30"
@@ -707,7 +707,6 @@ class SecurityReviewCustodyTest {
                     familyId,
                     JournalEntryUpsert(member_id = "mem-1", entry_date = day, text = "a private note"),
                     sealAuthorUserId = userId,
-                    entryId = entryId,
                 )
             }
             val sent = JsonParser.parseString(fx.requests.single { it.first.startsWith("PUT ") }.second).asJsonObject
@@ -715,12 +714,10 @@ class SecurityReviewCustodyTest {
             val sealed = sent.get("encrypted_text").asString
             assertEquals(
                 "a private note",
-                VaultCustody.decryptJournalText(userId, day, sealed, familyId = familyId, entryId = entryId),
+                VaultCustody.decryptJournalText(userId, day, sealed),
             )
-            // It used to be sealed without the entry id, so another entry's id opened nothing and
-            // the screen's own (family + entry) read fell through to the weaker day-only binding.
-            assertNull(VaultCustody.decryptJournalText(userId, day, sealed))
-            assertNull(VaultCustody.decryptJournalText(userId, day, sealed, familyId = familyId, entryId = familyId))
+            // The archive import gives the entry a new id in another family: the day alone opens it.
+            assertNull(VaultCustody.decryptJournalText(userId, "2026-12-01", sealed))
 
             // With the journal key gone the note is refused, never sent in plain.
             VaultCustody.lockInMemory()
@@ -731,7 +728,6 @@ class SecurityReviewCustodyTest {
                         familyId,
                         JournalEntryUpsert(member_id = "mem-1", entry_date = day, text = "a private note"),
                         sealAuthorUserId = userId,
-                        entryId = entryId,
                     )
                 }
             }.exceptionOrNull()

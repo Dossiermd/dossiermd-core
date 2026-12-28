@@ -1454,7 +1454,6 @@ export async function encryptClientJournalText(
   authorUserId: string,
   entryDateIso: string,
   plaintext: string,
-  opts?: JournalAadOptions,
 ): Promise<string | null> {
   if (!authorUserId || !plaintext) return null;
   const fromWorker = await callWorker<string | null>({
@@ -1462,8 +1461,6 @@ export async function encryptClientJournalText(
     authorUserId,
     entryDateIso,
     plaintext,
-    familyId: opts?.familyId,
-    entryId: opts?.entryId,
   });
   if (fromWorker) return fromWorker;
   const vk = fallbackJournalKeys.get(authorUserId.toLowerCase());
@@ -1473,8 +1470,6 @@ export async function encryptClientJournalText(
     text: plaintext,
     authorUserId,
     entryDateIso,
-    familyId: opts?.familyId,
-    entryId: opts?.entryId,
   });
 }
 
@@ -1482,9 +1477,8 @@ export async function requireClientJournalCiphertext(
   authorUserId: string,
   entryDateIso: string,
   plaintext: string,
-  opts?: JournalAadOptions,
 ): Promise<string> {
-  const sealed = await encryptClientJournalText(authorUserId, entryDateIso, plaintext, opts);
+  const sealed = await encryptClientJournalText(authorUserId, entryDateIso, plaintext);
   if (!sealed) {
     throw journalKeyLockedError();
   }

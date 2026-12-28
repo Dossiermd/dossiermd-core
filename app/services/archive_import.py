@@ -138,8 +138,15 @@ async def ensure_archive_capacity(
         await ensure_storage(session, family, prepared.incoming_bytes)
 
 
+_JOURNAL_MEMBERS = ("data/journal_entries.json", "viewer/data/journal_entries-")
+
+
 async def compute_archive_fingerprint(source: IO[bytes]) -> str:
-    """Hex SHA-256 of the plain ZIP bytes, streamed off the request thread.
+    """Hex SHA-256 of what the plain ZIP holds, read off the request thread.
+
+    Every member's name, size and CRC, but for the journal's: each device adds the words it can
+    open to its own download (TWINS.md, "Journal words"), and those are the same archive. The
+    manifest's ``created_at`` tells two archives apart. Bytes that are no ZIP are hashed whole.
 
     Hashed AFTER any passphrase unwrap: the container is nonced, so wrapping one archive
     twice gives two different files but the same import — which is exactly what the
@@ -150,6 +157,18 @@ async def compute_archive_fingerprint(source: IO[bytes]) -> str:
         pos = source.tell()
         source.seek(0)
         digest = hashlib.sha256()
+        try:
+            with zipfile.ZipFile(source) as z:
+                members = [
+                    [info.filename, info.file_size, info.CRC]
+                    for info in z.infolist()
+                    if not info.filename.startswith(_JOURNAL_MEMBERS)
+                ]
+            digest.update(json.dumps(members).encode())
+            source.seek(pos)
+            return digest.hexdigest()
+        except zipfile.BadZipFile:
+            source.seek(0)
         while chunk := source.read(_HASH_CHUNK):
             digest.update(chunk)
         source.seek(pos)

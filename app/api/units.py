@@ -61,7 +61,7 @@ from app.models.family import (
     Membership,
     Role,
 )
-from app.models.family_key import FamilyKey, FamilyMemberKey
+from app.models.family_key import FamilyKey, FamilyMemberKey, VaultBatch
 from app.models.member_link import LinkStatus, MemberLink
 from app.models.schedule import Notification
 from app.models.user import User
@@ -102,13 +102,16 @@ from app.schemas.recent_auth import SHARING_RESPONSES
 from app.security import recovery
 from app.security.boundary import (
     CUSTODY_TNO_V3,
+    fold_pending_batches_for_read,
+    mint_graduation_key,
     recovery_preparation_engine,
     reissue_recovery_phrase,
 )
 from app.security.capability_wrap import seal_graduation_bundle
-from app.security.envelope import PrivateSlotUnavailableError
+from app.security.envelope import SLOT_STANDARD, PrivateSlotUnavailableError
 from app.security.grant_context import (
     resolve_vault_bundle_for_family,
+    vault_pending_batches_exception,
 )
 from app.security.locks import acquire_family_crypto_lock
 from app.security.opaque import b64u_decode, b64u_encode
@@ -125,7 +128,7 @@ from app.services import invitation_proof as ip
 from app.services.account_acceptance import UNDERAGE_INVITE_MESSAGE, require_adult_account
 from app.services.api_key import lock_credential_user
 from app.services.archive_import import archive_import_enabled_for
-from app.services.cost_admission import family_kdf_engine
+from app.services.cost_admission import admit_graduation_invite, family_kdf_engine
 from app.services.device_hold import require_settled_device
 from app.services.email import (
     EMAIL_WAIT_S,
@@ -809,6 +812,26 @@ async def invite_member(
     return _invitation_out(invitation, raw_token=raw_token, email_delivery=delivery)
 
 
+ENTRIES_STILL_LOCKED = {
+    "code": "graduation_entries_waiting",
+    "message": (
+        "Some of this person's entries are still locked and couldn't be opened, so their record "
+        "can't be handed over yet. Nothing was changed. Try again in a few minutes."
+    ),
+}
+
+
+def _require_entry_keys(family_id: uuid.UUID) -> None:
+    """The request must carry the seed that opens entries stored without keys. Asked for even
+    when none waits now: one may arrive before the link is made. A device sends it after the 428,
+    so this runs before the sharing proof is spent."""
+    bundle = resolve_vault_bundle_for_family(family_id)
+    has_seed = bundle.priv_vault_seed is not None
+    bundle.zeroize()
+    if not has_seed:
+        raise vault_pending_batches_exception(family_id=family_id, slot=SLOT_STANDARD)
+
+
 @router.post(
     "/families/{family_id}/members/{member_id}/graduation-invite",
     response_model=InvitationOut,
@@ -833,8 +856,30 @@ async def invite_member_to_graduate(
     the ``retention``/``create_connection`` choices captured here — so what was offered is
     exactly what happens."""
     await get_member(session, family_id, member_id, detail="person not found in this unit")
+    is_tno = await is_tno_v3_family(session, family_id)
+    if is_tno:
+        _require_entry_keys(family_id)
+        # Outside the family lock, as every admission is; the next line takes it again.
+        await session.rollback()
+        await admit_graduation_invite(redis, family_id)
     await _prove_sharing_then_lock(request, family_id, current, session, redis)
     member = await get_member(session, family_id, member_id, detail="person not found in this unit")
+    if is_tno:
+        # The link can't open entries stored without keys before it was made, so none may wait.
+        await fold_pending_batches_for_read(
+            session, family_id, current.principal, reason="graduation invite"
+        )
+        still_waiting = await session.scalar(
+            select(VaultBatch.id)
+            .where(
+                VaultBatch.family_id == family_id,
+                VaultBatch.member_id == member_id,
+                VaultBatch.slot == SLOT_STANDARD,
+            )
+            .limit(1)
+        )
+        if still_waiting is not None:
+            raise HTTPException(status.HTTP_409_CONFLICT, ENTRIES_STILL_LOCKED)
     if member.user_id is not None:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -922,10 +967,13 @@ async def invite_member_to_graduate(
     session.add(invitation)
     await session.flush()
     gk_suffix = ""
-    if await is_tno_v3_family(session, family_id):
+    if is_tno:
         resolved_bundle = resolve_vault_bundle_for_family(family_id)
         scoped_bundle = scope_graduation_bundle(resolved_bundle)
         try:
+            invitation.graduation_key, scoped_bundle.graduation_seed = await mint_graduation_key(
+                family_id, key_epoch=scoped_bundle.key_epoch
+            )
             gk = secrets.token_urlsafe(32)
             invitation.wrapped_graduation_bundle = seal_graduation_bundle(
                 gk, invitation_id=invitation.id, bundle=scoped_bundle

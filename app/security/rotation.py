@@ -1243,6 +1243,11 @@ async def _end_old_key_copies(
         await session.execute(
             update(McpToken).where(McpToken.family_id == family_id).values(wrapped_dk_standard=None)
         )
+    await _end_graduation_links(session, family_id)
+
+
+async def _end_graduation_links(session: AsyncSession, family_id: uuid.UUID) -> None:
+    """Revoke the pending links that carry the family's key; no new entry is sealed to them."""
     await session.execute(
         update(Invitation)
         .where(
@@ -1544,8 +1549,8 @@ async def flag_active_tno_window_for_rotation(
 ) -> list[uuid.UUID]:
     """Incident-response helper: find every ``tno_v3`` family with ``key_unwrap`` audit
     activity in ``[since, until]``, invalidate its active PAT/MCP wraps, Break-Glass
-    bundles, and 72h recovery-hsm escrow, and record a ``rotation_required`` audit row (the
-    operator never holds ``dk_standard``).
+    bundles, pending graduation links and 72h recovery-hsm escrow, and record a
+    ``rotation_required`` audit row (the operator never holds ``dk_standard``).
 
     The family keeps its keys, and devices that hold them keep working, until one of its owners
     changes them (``app/services/key_change.py``): setting ``rotation_recommended_at`` offers it.
@@ -1600,6 +1605,7 @@ async def flag_active_tno_window_for_rotation(
                     wrapped_vault_bundle=None,
                 )
             )
+        await _end_graduation_links(session, fid)
         await session.execute(
             update(FamilyKey)
             .where(FamilyKey.family_id == fid)

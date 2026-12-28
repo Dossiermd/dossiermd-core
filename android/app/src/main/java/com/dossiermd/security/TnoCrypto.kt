@@ -1145,6 +1145,9 @@ object TnoCrypto {
         return hkdfSha256(xwingSeed, null, "dm-vk-journal-v1|${userId.trim().lowercase()}".toByteArray(Charsets.UTF_8), 32)
     }
 
+    /** What every save is sealed for: the author and the day, so the words still open after an import
+     *  or a move, which give the entry a new id in another family. [entryId] is only for opening an
+     *  entry that an earlier version edited. TWIN: web `tnoCrypto.ts` ↔ iOS `TnoCrypto.swift`. */
     private fun journalV4Aad(
         authorUserId: String,
         entryDateIso: String,
@@ -1167,11 +1170,9 @@ object TnoCrypto {
         authorUserId: String,
         entryDateIso: String,
         detNonce: ByteArray? = null,
-        familyId: String? = null,
-        entryId: String? = null,
     ): String {
         require(vkJournal.size == 32) { "vkJournal must be 32 bytes" }
-        val aad = journalV4Aad(authorUserId, entryDateIso, familyId = familyId, entryId = entryId)
+        val aad = journalV4Aad(authorUserId, entryDateIso)
         val subkey = hkdfSha256(vkJournal, null, concat("dossiermd/envelope/v4/journal|".toByteArray(Charsets.US_ASCII), aad), 32)
         val nonce = detNonce ?: ByteArray(12).also { rng.nextBytes(it) }
         val ct = aesGcmEncrypt(subkey, nonce, text.toByteArray(Charsets.UTF_8), aad)
