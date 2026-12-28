@@ -46,7 +46,7 @@ import XCTest
         vault.setActiveScope("user-1", "family-1")
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user-1","email":"synthetic@example.com","display_name":"Maya","country":"GB","onboarding":{}}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user-1","email":"synthetic@example.com","display_name":"Maya","units":[],"country":"GB","onboarding":{}}"#.utf8))
         session = Session(me: me, activeFamilyId: "family-1", selfMemberId: "m1", featureFlags: [:], role: "owner", flagResolution: .resolved)
         let server = Server()
         self.server = server
