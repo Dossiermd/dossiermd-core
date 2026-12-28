@@ -63,7 +63,8 @@ WORKER_NAME = "rag-indexer"
 REFRESH_LIMIT = 64
 REFRESH_STEP = 8
 REFRESH_SECONDS = 4.0
-#: The records of a refused step are tried one by one, until this many in a row are refused too.
+#: The records of a refused step are tried one by one. When this many are refused too and nothing
+#: was embedded for the question, the service counts as down.
 REFRESH_REFUSED = 4
 
 
@@ -238,15 +239,15 @@ async def refresh_records(session: AsyncSession, family_id: uuid.UUID) -> bool:
     await session.commit()
     embed_by = asyncio.get_running_loop().time() + REFRESH_SECONDS
     steps = deque([stale[:1], *batched(stale[1:REFRESH_LIMIT], REFRESH_STEP)] if stale else [])
-    refused = 0  # single records in a row
-    while steps and refused < REFRESH_REFUSED:
+    embedded, refused = False, 0
+    while steps and (embedded or refused < REFRESH_REFUSED):
         step = steps.popleft()
         if asyncio.get_running_loop().time() >= embed_by:
             return True
         try:
             await reindex_family(session, family_id, record_ids=step, embed_by=embed_by)
             await session.commit()
-            refused = 0
+            embedded = True
         except TimeoutError:
             await session.rollback()
             return True

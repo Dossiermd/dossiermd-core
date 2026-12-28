@@ -219,15 +219,12 @@ async def test_a_record_the_embedder_refuses_does_not_hold_up_the_others(
     assert not any("Synthetic refused" in text for text in grounding)
 
 
-@pytest.mark.parametrize("newest_title", ["Synthetic newest", "Synthetic newest refused"])
-async def test_a_refused_record_leaves_out_none_of_its_step(
-    client, grounding, monkeypatch, newest_title
-):
+async def test_refused_records_leave_out_none_of_their_step(client, grounding, monkeypatch):
     token, unit, member = await _ctx(client, "fresh-refused-step@example.com")
-    for title in ("one", "refused", "two"):
+    for title in ("one", "refused", "two", *(f"refused {n}" for n in range(5))):
         await _record(client, token, unit, member, title=f"Synthetic {title}")
-    newest = await _record(client, token, unit, member, title=newest_title)
-    async with db.SessionLocal() as session:  # indexed on its own, before the step of three
+    newest = await _record(client, token, unit, member, title="Synthetic newest")
+    async with db.SessionLocal() as session:  # indexed on its own, before the step of eight
         await session.execute(
             update(MedicalRecord)
             .where(MedicalRecord.id == uuid.UUID(newest))
@@ -243,8 +240,7 @@ async def test_a_refused_record_leaves_out_none_of_its_step(
 
     monkeypatch.setattr(StubEmbedder, "aembed_many", picky)
     await _ask(client, token, unit)
-    titles = {"Synthetic one", "Synthetic two", newest_title} - {"Synthetic newest refused"}
-    assert set(grounding) == {f"condition: {title}" for title in titles}
+    assert set(grounding) == {f"condition: Synthetic {title}" for title in ("one", "two", "newest")}
 
 
 async def test_a_question_gives_up_on_an_embedder_that_is_down(client, grounding, monkeypatch):
