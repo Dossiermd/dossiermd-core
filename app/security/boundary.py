@@ -106,6 +106,10 @@ FOLD_ROW_ERROR_COUNT = 0
 FOLD_MAX_FAILURES = 3
 _FOLD_FAILURES: dict[uuid.UUID, int] = {}
 _FOLD_FAILURES_MAX_ENTRIES = 10_000
+#: A batch whose row the other family of a link or a share holds, and when to try it again. Its
+#: key change can take minutes; without the pause every keyed request would scan again meanwhile.
+_FOLD_BUSY_RETRY_S = 60.0
+_FOLD_BUSY_UNTIL: dict[uuid.UUID, float] = {}
 #: Rows of one transaction share its start time; the slack is for databases that stamp each row.
 _SAME_ARRIVAL = datetime.timedelta(minutes=1)
 #: A fold holds the family's lock: after this long on failed calls to one store it stops asking
@@ -130,17 +134,28 @@ def _note_batch_fold_failure(batch_id: uuid.UUID) -> None:
     _FOLD_FAILURES[batch_id] = _FOLD_FAILURES.get(batch_id, 0) + 1
 
 
-def _batch_fold_exhausted(batch_id: uuid.UUID) -> bool:
-    return _FOLD_FAILURES.get(batch_id, 0) >= FOLD_MAX_FAILURES
+def _note_batch_busy(batch_id: uuid.UUID) -> None:
+    now = time.monotonic()
+    for bid in [bid for bid, until in _FOLD_BUSY_UNTIL.items() if until <= now]:
+        del _FOLD_BUSY_UNTIL[bid]
+    _FOLD_BUSY_UNTIL[batch_id] = now + _FOLD_BUSY_RETRY_S
+
+
+def _batch_fold_on_hold(batch_id: uuid.UUID) -> bool:
+    """It failed too often, or its row was busy a moment ago."""
+    return (
+        _FOLD_FAILURES.get(batch_id, 0) >= FOLD_MAX_FAILURES
+        or _FOLD_BUSY_UNTIL.get(batch_id, 0.0) > time.monotonic()
+    )
 
 
 def _has_foldable_batch(cipher: _TnoFamilyCipher) -> bool:
-    """A pending batch this cipher could actually fold and that has not exhausted its tries.
+    """A pending batch this cipher could actually fold and that is not on hold.
 
     A private-slot batch needs the private seed and key; without them it can never be folded
     here, so it must not trigger a fold on every write either."""
     for bid, b_slot, _capsule, _tag in cipher._pending_batches.values():
-        if _batch_fold_exhausted(bid):
+        if _batch_fold_on_hold(bid):
             continue
         if b_slot == SLOT_PRIVATE:
             if cipher._priv_vault_private_seed is not None and cipher.has_private_key:
@@ -1308,7 +1323,7 @@ async def _keyed_read_should_fold(
             )
         ).all()
     return any(
-        not _batch_fold_exhausted(bid) and (slot != SLOT_PRIVATE or has_priv) for bid, slot in rows
+        not _batch_fold_on_hold(bid) and (slot != SLOT_PRIVATE or has_priv) for bid, slot in rows
     )
 
 
@@ -1776,6 +1791,7 @@ async def _fold_vault_batches_with_cipher(
             _note_batch_fold_failure(b.id)
             continue
         if b.id in busy_batch_ids:
+            _note_batch_busy(b.id)
             continue
         slot_val = b.slot if b.slot in (SLOT_STANDARD, SLOT_PRIVATE) else SLOT_STANDARD
         if slot_val == SLOT_STANDARD and not has_std_seed:
