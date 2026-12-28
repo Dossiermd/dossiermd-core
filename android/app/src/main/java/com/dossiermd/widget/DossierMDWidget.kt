@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,6 +55,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 
 /**
  * DossierMD's home-screen widgets.
@@ -189,7 +191,7 @@ private suspend fun ctx(context: Context, id: GlanceId): Ctx {
     )
 }
 
-/** Moves on every [updateAllWidgets]; a live composition resolves its [Ctx] again when it does. */
+/** Moves on every [updateAllWidgets] and when a widget's options change; a live composition resolves its [Ctx] again when it does. */
 internal val widgetRevision = MutableStateFlow(0)
 
 /**
@@ -299,31 +301,40 @@ class QuickLogWidget : GlanceAppWidget() {
     }
 }
 
-class CalendarWidgetReceiver : GlanceAppWidgetReceiver() {
+/** The privacy mode depends on the options (which screen the widget is on), and Glance only recomposes a
+ *  live session when they change. So a change resolves the [Ctx] again, as [updateAllWidgets] does. */
+abstract class LiveWidgetReceiver : GlanceAppWidgetReceiver() {
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, newOptions: Bundle) {
+        widgetRevision.update { it + 1 }
+        super.onAppWidgetOptionsChanged(context, manager, id, newOptions)
+    }
+}
+
+class CalendarWidgetReceiver : LiveWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = CalendarWidget()
 }
 
-class RemindersWidgetReceiver : GlanceAppWidgetReceiver() {
+class RemindersWidgetReceiver : LiveWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = RemindersWidget()
 }
 
-class MeasurementsWidgetReceiver : GlanceAppWidgetReceiver() {
+class MeasurementsWidgetReceiver : LiveWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = MeasurementsWidget()
 }
 
-class ReadinessWidgetReceiver : GlanceAppWidgetReceiver() {
+class ReadinessWidgetReceiver : LiveWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ReadinessWidget()
 }
 
-class WaterWidgetReceiver : GlanceAppWidgetReceiver() {
+class WaterWidgetReceiver : LiveWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = WaterWidget()
 }
 
-class MedsWidgetReceiver : GlanceAppWidgetReceiver() {
+class MedsWidgetReceiver : LiveWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = MedsWidget()
 }
 
-class QuickLogWidgetReceiver : GlanceAppWidgetReceiver() {
+class QuickLogWidgetReceiver : LiveWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = QuickLogWidget()
 }
 

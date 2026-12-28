@@ -111,8 +111,8 @@ object LocalPhi {
         cacheDir(context, "exports").listFiles { file -> file.name.startsWith(IMPORT_PREFIX) }?.forEach { it.delete() }
     }
 
-    /** Delete the cached decrypted files older than [OPENED_FILE_MS], at an app lock and when the app
-     *  starts. A date over an hour ahead counts as old too: the clock was changed.
+    /** Delete the cached decrypted files older than [OPENED_FILE_MS], at an app lock, when the app
+     *  starts and every few hours while it isn't used ([com.dossiermd.notify.OldFilesWorker]). A date over an hour ahead counts as old too: the clock was changed.
      *  iOS deletes its opened originals at once, because its share sheet closes with the lock. */
     fun clearOldFiles(context: Context) {
         for (name in CACHE_DIR_NAMES) {
