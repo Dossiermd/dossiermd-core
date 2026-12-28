@@ -574,7 +574,9 @@ MONDAY_AKL = datetime.datetime(2026, 9, 6, 21, 30, tzinfo=datetime.UTC)
 HOUR = datetime.timedelta(hours=1)
 
 
-async def _dose_then_move(client, monkeypatch, email, old, new, *, at, logs, **schedule):
+async def _dose_then_move(
+    client, monkeypatch, email, old, new, *, at, logs, ended_on=None, **schedule
+):
     """Log a dose per entry of ``logs`` at ``at``, move the schedule from ``old`` to ``new`` an
     hour later, and return (the item as listed, its doses' days)."""
     import app.db as _db
@@ -591,6 +593,8 @@ async def _dose_then_move(client, monkeypatch, email, old, new, *, at, logs, **s
             "member_id": me,
             "name": "Statin",
             "started_on": "2026-09-01",
+            "ended_on": ended_on,
+            "is_course": ended_on is not None,
             "schedule": {**schedule, "tz": old},
         },
     )
@@ -609,24 +613,51 @@ async def _dose_then_move(client, monkeypatch, email, old, new, *, at, logs, **s
     return next(s for s in listed if s["id"] == row["id"]), days
 
 
+ZRH, LON, DXB = "Europe/Zurich", "Europe/London", "Asia/Dubai"
+
+
 @pytest.mark.asyncio
-async def test_a_dose_taken_before_a_move_west_counts_for_today_and_not_tomorrow(
-    client, monkeypatch
+@pytest.mark.parametrize(
+    ("old", "new", "slot", "at", "day", "taken_today"),
+    [
+        # Monday morning in Auckland is Sunday afternoon in Los Angeles: Sunday's dose.
+        (AKL, LAX, "08:00", MONDAY_AKL, "2026-09-06", True),
+        (LAX, AKL, "08:00", MONDAY_AKL, "2026-09-07", True),
+        # 22:05 in Zurich is past midnight in Dubai, whose next 22:00 must still ask.
+        (ZRH, DXB, "22:00", datetime.datetime(2026, 9, 8, 20, 5), "2026-09-08", False),
+        # 07:00 in London is 23:00 the evening before in Los Angeles, eight hours early for 07:00.
+        (LON, LAX, "07:00", datetime.datetime(2026, 9, 8, 6, 0), "2026-09-08", True),
+    ],
+)
+async def test_a_move_files_a_dose_on_the_day_of_its_nearest_dose_time(
+    client, monkeypatch, old, new, slot, at, day, taken_today
 ):
     out, days = await _dose_then_move(
-        client, monkeypatch, "move-west@example.com", AKL, LAX, at=MONDAY_AKL, logs=[{}]
+        client,
+        monkeypatch,
+        "move-nearest@example.com",
+        old,
+        new,
+        at=at.replace(tzinfo=datetime.UTC),
+        logs=[{}],
+        slots=[{"time": slot}],
     )
-    assert days == ["2026-09-06"]
-    assert out["taken_today"] is True
+    assert (days, out["taken_today"]) == ([day], taken_today)
 
 
 @pytest.mark.asyncio
-async def test_a_dose_taken_before_a_move_east_counts_for_today(client, monkeypatch):
-    out, days = await _dose_then_move(
-        client, monkeypatch, "move-east@example.com", LAX, AKL, at=MONDAY_AKL, logs=[{}]
+async def test_a_move_keeps_a_finished_courses_last_dose_inside_it(client, monkeypatch):
+    _, days = await _dose_then_move(
+        client,
+        monkeypatch,
+        "move-course@example.com",
+        LAX,
+        AKL,
+        at=MONDAY_AKL,
+        logs=[{}],
+        ended_on="2026-09-06",
     )
-    assert days == ["2026-09-07"]
-    assert out["taken_today"] is True
+    assert days == ["2026-09-06"]
 
 
 @pytest.mark.asyncio
@@ -703,6 +734,58 @@ async def test_doses_of_two_days_can_land_on_one_day_after_a_move(client, monkey
     await _patch(client, unit, h, row["id"], {"schedule": {**row["schedule"], "tz": LAX}})
     listed = (await client.get(f"/families/{unit}/supplements", headers=h)).json()
     assert next(s for s in listed if s["id"] == row["id"])["doses_today"] == 2
+
+
+@pytest.mark.asyncio
+async def test_a_dose_ticked_off_in_the_calendar_moves_with_its_reminder(client, monkeypatch):
+    """It has no time of its own, and still answers the 14:00 reminder, not the skipped 08:00."""
+    import app.db as _db
+
+    at = datetime.datetime(2026, 9, 7, 2, 5, tzinfo=datetime.UTC)  # 14:05, Monday, in Auckland
+    _freeze_at(monkeypatch, at)
+    monkeypatch.setattr(
+        "app.services.supplement._reminder_start",
+        lambda s, _start, _today: ds.local_today(s.tz, at),
+    )
+    token, unit, me = await _ctx(client, "move-calendar@example.com")
+    h = _auth(token)
+    schedule = {
+        "pattern": "daily",
+        "slots": [{"time": "08:00"}, {"time": "14:00"}],
+        "remind": True,
+        "tz": AKL,
+    }
+    row = await _create(
+        client,
+        unit,
+        h,
+        {"member_id": me, "name": "Statin", "started_on": "2026-09-01", "schedule": schedule},
+    )
+    event = (await _events(row["id"]))[1]
+    assert event.scheduled_time == "14:00"
+    monday = datetime.date(2026, 9, 7)
+    async with _db.SessionLocal() as session:
+        session.add(
+            SupplementIntake(
+                family_id=uuid.UUID(unit),
+                supplement_id=uuid.UUID(row["id"]),
+                member_id=uuid.UUID(me),
+                taken_on=monday,
+                created_at=at,
+                reminder_event_id=event.id,
+                reminder_on=monday,
+            )
+        )
+        await session.commit()
+    await _patch(client, unit, h, row["id"], {"schedule": {**row["schedule"], "tz": LAX}})
+    moved = {ev.id: ev.scheduled_time for ev in await _events(row["id"])}
+    async with _db.SessionLocal() as session:
+        dose = await session.scalar(
+            select(SupplementIntake).where(SupplementIntake.supplement_id == uuid.UUID(row["id"]))
+        )
+    sunday = datetime.date(2026, 9, 6)
+    assert (dose.taken_on, dose.reminder_on) == (sunday, sunday)
+    assert moved[dose.reminder_event_id] == "14:00"
 
 
 @pytest.mark.asyncio

@@ -129,9 +129,10 @@ else device) — so a family member in London correcting the dose on a Sydney us
 moves their 18:00 reminder. The editor's helper line names the zone the schedule will use ("Uses
 your time zone: X" when it is the viewer's own, otherwise "Times are in X"), and beside another
 zone a "Use London time" button (`setZone`) moves the times to the viewer's own, the only way a
-stored zone changes. That move files the last two days' doses on the new zone's day they were
-taken on (`_refile_recent_doses`), unless the person chose the date or the new day is no dose day,
-so a dose just taken neither asks again nor hides tomorrow's reminder; legacy rule (2) keeps
+stored zone changes. That move files the last two days' doses again
+(`_refile_recent_doses`): each stays on its day or goes to the new zone's day it was taken on, whichever
+has the dose time closest to it, unless the person chose the date. So a dose just taken neither asks
+again nor hides the next one; legacy rule (2) keeps
 the current `tz` for the same reason. **An emptied optional field clears it:** in a PATCH an
 explicit `null` clears an optional payload field (`update_supplement`'s `cleared` list) while an
 omitted key is unchanged; web (`x.trim() || null`), Android (`toBody(clear =
@@ -272,9 +273,8 @@ records/docs only.
   `pack_size`, `warn_days`, `warn_left`) are in the supplement's own Tier-1 payload under `supply`.
 - **Derivation.** On-hand is never stored. It is the latest count (or rebase), plus the refills after it,
   minus the doses the server recorded after it (`created_at` after the count's `recorded_at`, and not
-  dated before the count's day, or taken after the count), each at the dose size in force when the
-  server recorded it. A dose the server recorded before the count never counts, whatever a phone's
-  `taken_at` says. This lives once, in
+  dated before the count's day), each at the dose size in force when the server recorded it. Server clocks
+  only: a phone's `taken_at` never moves a dose across a count. This lives once, in
   `app/services/supply.py` (`on_hand`, `project`, `supply_by_supplement`), server-side only; every client
   only formats `SupplementOut.supply`. Dose text the server can't read exactly counts as one usual dose.
   The list read COUNTS the doses with no dose text in SQL (per dose size in force) and decrypts only

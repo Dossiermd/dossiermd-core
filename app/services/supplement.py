@@ -20,6 +20,7 @@ import unicodedata
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException, status
@@ -1155,6 +1156,22 @@ async def open_span(
     return span
 
 
+def _nearest_dose_day(
+    schedule: DoseSchedule, at: datetime.datetime, days: tuple[datetime.date, datetime.date]
+) -> datetime.date | None:
+    """Which of ``days`` has the dose time closest to ``at`` (in the schedule's own zone), the
+    first on a tie; None when neither is a dose day. A dose without a time counts as midday."""
+    clock = at.astimezone(ZoneInfo(schedule.tz or "UTC")).replace(tzinfo=None)
+    times = [datetime.time.fromisoformat(slot.time or "12:00") for slot in schedule.slots]
+    gaps = [
+        (abs(datetime.datetime.combine(day, time) - clock), n)
+        for n, day in enumerate(days)
+        if expected_doses(schedule, day)
+        for time in times
+    ]
+    return days[min(gaps)[1]] if gaps else None
+
+
 async def _refile_recent_doses(
     session: AsyncSession,
     supp: Supplement,
@@ -1162,35 +1179,50 @@ async def _refile_recent_doses(
     schedule: DoseSchedule,
     now: datetime.datetime,
 ) -> None:
-    """After a move to another time zone, file the last two days' doses on the new zone's day
-    they were taken on, so that one just taken covers today's reminder and not tomorrow's. A dose
-    stays where it is when the person chose its date, or when the new day is no dose day: a
-    Monday dose taken on what is now Sunday still covers Monday. Older days were scored in the
-    old zone and stay."""
+    """After a move to another time zone, file the last two days' doses again. A dose stays on
+    its day or goes to the day it was taken on in the new zone, whichever has the dose time
+    closest to it. So Monday morning's dose in Auckland covers Sunday in Los Angeles, and one
+    taken at bedtime stays on its evening when midnight has passed in the new zone. A dose whose
+    date the person chose stays, and so do older days, which were scored in the old zone."""
     if old_tz == schedule.tz:
         return
+    # A dose marked taken from the calendar has no time of its own, only when it was recorded.
+    moment = func.coalesce(SupplementIntake.taken_at, SupplementIntake.created_at)
     recent = await session.scalars(
         select(SupplementIntake).where(
             SupplementIntake.supplement_id == supp.id,
             SupplementIntake.family_id == supp.family_id,
-            SupplementIntake.taken_at >= now - datetime.timedelta(days=2),
+            moment >= now - datetime.timedelta(days=2),
         )
     )
+    held: set[tuple[uuid.UUID, datetime.date]] = set()
+    moved: list[tuple[SupplementIntake, uuid.UUID | None, datetime.date]] = []
     for intake in recent:
-        assert intake.taken_at is not None  # noqa: S101
-        at = intake.taken_at
+        at = intake.taken_at or intake.created_at
         at = at if at.tzinfo else at.replace(tzinfo=datetime.UTC)
-        day = local_today(schedule.tz, at)
+        there = local_today(schedule.tz, at)
+        day: datetime.date | None = there
+        if schedule.pattern != "as_needed":
+            day = _nearest_dose_day(schedule, at, (intake.taken_on, there))
         if (
-            day == intake.taken_on
+            day is None
+            or day == intake.taken_on
             or intake.taken_on != local_today(old_tz, at)
-            or not expected_doses(schedule, day)
             or (supp.started_on is not None and day < supp.started_on)
+            or (supp.ended_on is not None and day > supp.ended_on)
         ):
+            if intake.reminder_event_id and intake.reminder_on:
+                held.add((intake.reminder_event_id, intake.reminder_on))
             continue
+        moved.append((intake, intake.reminder_event_id, day))
         intake.taken_on = day
-        # Two doses of one reminder can now share a day, and a reminder has one dose a day.
         intake.reminder_event_id = intake.reminder_on = None
+    await session.flush()
+    # A reminder has one dose a day, so when two now share both, only the first keeps its name.
+    for intake, event_id, day in moved:
+        if event_id is not None and (event_id, day) not in held:
+            held.add((event_id, day))
+            intake.reminder_event_id, intake.reminder_on = event_id, day
     await session.flush()
 
 
