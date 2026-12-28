@@ -6,13 +6,13 @@ one unit is **mirrored** into their selves in the others — re-encrypted under 
 unit's own DEK. No key is shared: each copy is a fresh encryption under the target
 family's key (the per-family boundary holds; the write is audited there).
 
-Mechanics: a mirror carries ``Measurement.origin_id`` = its primary's id. Only
-primaries are mirrored (loop guard); deleting a primary cascades its mirrors away
-(FK). Mirroring is idempotent (skips a target that already holds this primary's
-copy), so the live write-hook and the one-off backfill share one path. A phone reading that
-the destination's own cloud connection supplies is not copied there. Connecting a cloud account
-never deletes: a copy made earlier survives a re-sync of its reading, and a phone reading stays
-beside the cloud reading that is mirrored in.
+Mechanics: a mirror carries ``Measurement.origin_id`` = its primary's id. Only primaries are
+mirrored (loop guard); deleting a primary cascades its mirrors away (FK), except in a unit this
+person may not write to (``leave_copies``). Mirroring is idempotent (skips a target that already
+holds this primary's copy), so the live write-hook and the one-off backfill share one path. A phone
+reading that the destination's own cloud connection supplies is not copied there. Connecting a
+cloud account never deletes: a copy made earlier survives a re-sync of its reading, and a phone
+reading stays beside the cloud reading that is mirrored in.
 
 Scope today: **measurements** (the append-only series). Records / documents / labs
 / events follow the same shape and are a documented follow-up. Managed duplicates
@@ -29,7 +29,7 @@ from collections.abc import Iterable
 from typing import Literal
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -233,17 +233,22 @@ async def unwritable_copies(
             ).where(Measurement.origin_id.in_(primary_by_id))
         )
     ).all()
+    # Asked once per pair of units: an upload can replace thousands of readings.
+    allowed: dict[tuple[uuid.UUID, ...], bool] = {}
     for mirror in mirrors:
         source = primary_by_id[mirror.origin_id]
-        if not await mirror_destination_allowed(
-            session,
-            source_family_id=source.family_id,
-            source_member_id=source.member_id,
-            destination_family_id=mirror.family_id,
-            destination_member_id=mirror.member_id,
-            acting_user_id=acting_user_id,
-            feature=feature,
-        ):
+        pair = (source.family_id, source.member_id, mirror.family_id, mirror.member_id)
+        if pair not in allowed:
+            allowed[pair] = await mirror_destination_allowed(
+                session,
+                source_family_id=source.family_id,
+                source_member_id=source.member_id,
+                destination_family_id=mirror.family_id,
+                destination_member_id=mirror.member_id,
+                acting_user_id=acting_user_id,
+                feature=feature,
+            )
+        if not allowed[pair]:
             refused[mirror.id] = source.id
     return refused
 
@@ -262,18 +267,55 @@ async def unreplaceable_primaries(
     return set(copies.values())
 
 
-async def require_replaceable_mirrors(
-    session: AsyncSession,
-    *,
-    primaries: list[Measurement],
-    acting_user_id: uuid.UUID | None,
-    feature: str = "measurements",
-) -> None:
-    """A primary deletion cascades: authorize every existing destination first."""
-    if await unreplaceable_primaries(
-        session, primaries=primaries, acting_user_id=acting_user_id, feature=feature
-    ):
-        raise HTTPException(409, "measurement correction unavailable")
+async def undeletable_copies(
+    session: AsyncSession, *, primaries: list[Measurement], acting_user_id: uuid.UUID
+) -> list[uuid.UUID]:
+    """The primaries' mirrors in units this person may not edit. Deleting needs no more than that:
+    someone who edits both units may delete another person's reading in each."""
+    from app.services.feature_flags import PolicyAction, PolicyActor, evaluate_target_policy
+
+    copies = (
+        await session.execute(
+            select(Measurement.id, Measurement.family_id).where(
+                Measurement.origin_id.in_([m.id for m in primaries])
+            )
+        )
+    ).all()
+    editable = {
+        family_id
+        for family_id in {copy.family_id for copy in copies}
+        if await family_actor_allowed(
+            session, user_id=acting_user_id, family_id=family_id, write=True
+        )
+        and (
+            await evaluate_target_policy(
+                session,
+                PolicyActor(acting_user_id),
+                family_id,
+                "measurements",
+                PolicyAction("execute"),
+            )
+        ).allowed
+    }
+    return [copy.id for copy in copies if copy.family_id not in editable]
+
+
+async def leave_copies(session: AsyncSession, copy_ids: Iterable[uuid.UUID]) -> None:
+    """The originals of these copies are about to be deleted, by someone who may not edit the
+    units the copies are in. Each becomes a reading of its own unit first, so it stays, and what
+    the unit lists does not change (``listed_once``)."""
+    original = aliased(Measurement)
+    copies = await session.execute(
+        select(Measurement, original.family_id, original.written_by_user_id)
+        .join(original, original.id == Measurement.origin_id)
+        .where(Measurement.id.in_(list(copy_ids)))
+        .execution_options(populate_existing=True)
+    )
+    for copy, family_id, writer in copies:
+        # The same login's later upload without keys still finds it (``find_keyless_duplicate``).
+        copy.written_by_user_id = copy.written_by_user_id or writer
+        copy.origin_id, copy.left_from, copy.left_at = None, family_id, func.now()
+    await session.flush()
 
 
 async def sibling_self_members(session: AsyncSession, member: FamilyMember) -> list[FamilyMember]:
@@ -570,6 +612,7 @@ async def backfill_user_measurements(
                         Measurement.family_id == member.family_id,
                         Measurement.member_id == member.id,
                         Measurement.origin_id.is_(None),
+                        Measurement.left_at.is_(None),  # its original was deleted
                         missing,
                     )
                     .execution_options(populate_existing=True)

@@ -33,6 +33,7 @@ struct SearchScreen: View {
 }
 
 private struct SearchContent: View {
+    @ObservedObject private var offline = OfflineState.shared
     let repo: DossierMDRepository
     let session: Session
     let selfId: String?
@@ -183,13 +184,14 @@ private struct SearchContent: View {
         }
         // Twins: web GlobalSearch.tsx / Android SearchScreen.kt. Debounce raw edits, including
         // whitespace and edit-back, even when the trimmed query stays the same.
-        .task(id: run) {
+        .task(id: SearchPass(run: run, recovery: offline.recoveryVersion)) {
             let request = run
             let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
             if q.count < 2 {
                 search.clear()
                 return
             }
+            search.clear() // a sweep can run with hits still listed
             search.begin()
             do {
                 try await Task.sleep(nanoseconds: 250_000_000)
@@ -313,6 +315,13 @@ struct SearchRun: Equatable {
     let generation: Int
     let query: String
     let retry: Int
+}
+
+/// The run, and the recovery sweep it answers: hits found before a key or the connection came back
+/// are looked for again.
+private struct SearchPass: Equatable {
+    let run: SearchRun
+    let recovery: Int
 }
 
 private struct QuickActionItem {

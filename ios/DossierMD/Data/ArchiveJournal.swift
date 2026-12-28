@@ -142,7 +142,7 @@ func addJournalWords(_ zip: inout Data, familyId: String, userId: String) throws
                   let sealed = row["encrypted_text"] as? String else { return nil }
             let text = VaultCustody.decryptJournalText(
                 authorUserId: userId, entryDateIso: day, encryptedTextB64: sealed, familyId: familyId, entryId: row["id"] as? String
-            ) ?? VaultCustody.decryptJournalText(authorUserId: userId, entryDateIso: day, encryptedTextB64: sealed)
+            )
             if text == nil { unopened += 1 }
             return text
         }

@@ -330,6 +330,70 @@ async def test_owner_can_still_veto_after_non_admin_poll(client, *, mail):
     assert [(p["status"], p["url"]) for p in polled] == [("vetoed", None)]
 
 
+async def _activity(client, token: str, family_id: str) -> list[tuple[str, str]]:
+    """Who the family's activity log names on each emergency entry, in name order (SQLite's
+    timestamps tie)."""
+    r = await client.get(f"/families/{family_id}/audit?actor=people", headers=_auth(token))
+    assert r.status_code == 200, r.text
+    return sorted(
+        (row["action"], row["actor_label"])
+        for row in r.json()
+        if row["action"] in ("break_glass_request", "break_glass_veto", "break_glass_release")
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_owner_sees_who_asked_and_who_received_the_report(client, *, mail):
+    owner_tok, owner_fid, owner_self, grantee_tok, grantee_fid, conn_id = await _setup(
+        client, "receiver"
+    )
+    co_tok = await _add_co_member(
+        client, grantee_tok, grantee_fid, "receiver-co@example.com", "admin", mail=mail
+    )
+    co_id = (await client.get("/me", headers=_auth(co_tok))).json()["id"]
+    confirmed = await client.post(
+        f"/families/{grantee_fid}/memberships/{co_id}/confirm-role", headers=_auth(grantee_tok)
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    await _grant(client, owner_tok, owner_fid, owner_self, conn_id, delay_hours=0)
+    await _request(client, grantee_tok, conn_id, owner_self)
+
+    polled = await _poll(client, co_tok, conn_id)
+    assert polled[0]["url"]
+    # Reading the list again hands nothing over, so it adds no entry.
+    assert (await _poll(client, grantee_tok, conn_id))[0].get("url") is None
+    asked = ("break_glass_request", "grantee-receiver")
+    received = ("break_glass_release", "receiver-co")
+    assert await _activity(client, owner_tok, owner_fid) == [received, asked]
+
+    # A replaced link names whoever took it.
+    assert (await _reissue(client, grantee_tok, conn_id, polled[0]["id"])).status_code == 200
+    replaced = ("break_glass_release", "grantee-receiver")
+    assert await _activity(client, owner_tok, owner_fid) == [replaced, received, asked]
+    # Each entry holds the link it handed over, which securing the receiver's account ends.
+    async with db.SessionLocal() as session:
+        links = {str(link) for link in await session.scalars(select(ProfileShareLink.id))}
+        entries = await session.scalars(
+            select(AuditLog.evidence_ids).where(AuditLog.action == AuditAction.break_glass_release)
+        )
+        assert sorted(next(id for id in entry if id in links) for entry in entries) == sorted(links)
+
+
+@pytest.mark.asyncio
+async def test_the_activity_log_names_who_declined_a_request(client):
+    owner_tok, owner_fid, owner_self, grantee_tok, _, conn_id = await _setup(client, "decliner")
+    await _grant(client, owner_tok, owner_fid, owner_self, conn_id, delay_hours=24)
+    req_id = await _request(client, grantee_tok, conn_id, owner_self)
+    r = await client.post(
+        f"/families/{owner_fid}/break-glass-requests/{req_id}/veto", headers=_auth(owner_tok)
+    )
+    assert r.status_code == 200, r.text
+    assert await _activity(client, owner_tok, owner_fid) == [
+        ("break_glass_request", "grantee-decliner"),
+        ("break_glass_veto", "owner-decliner"),
+    ]
+
+
 # --- realtime ----------------------------------------------------------------------------
 
 

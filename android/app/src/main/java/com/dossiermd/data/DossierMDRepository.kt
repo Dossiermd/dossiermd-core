@@ -66,6 +66,11 @@ data class Session(
     fun operatorFlag(key: String): Boolean = flagResolution == FlagResolution.RESOLVED && operatorFlagValue(featureFlags, key)
     fun flag(key: String): Boolean = operatorFlag(key) && key !in me.hidden_features
 
+    /** Off for certain, not merely unread. For a section that may hold a warning: a failed flag
+     *  read must not hide it. Twins: iOS `knownOff`, web `useOperatorFlagOff`. */
+    fun knownOff(key: String): Boolean =
+        key in me.hidden_features || (flagResolution == FlagResolution.RESOLVED && !operatorFlagValue(featureFlags, key))
+
     val canCreateApiKey: Boolean get() = featureFlagsLive && flag("public_api")
 
     // Role rank viewer < member < admin < owner — keep in sync with the web twin
@@ -2861,6 +2866,8 @@ class DossierMDRepository(
                 sealAuthorUserId,
                 body.entry_date,
                 body.text,
+                familyId,
+                body.member_id,
             ) ?: throw IOException(com.dossiermd.security.VaultCustody.JOURNAL_KEY_LOCKED)
             body.copy(text = "", encrypted_text = sealed)
         } else {

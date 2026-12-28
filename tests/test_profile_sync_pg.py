@@ -224,9 +224,7 @@ async def test_delete_serializes_with_destination_demotion(
             headers=_auth(token),
             params={"member_id": str(mid), "source": "manual"} if bulk else {},
         )
-        assert response.status_code in ((404, 409) if authority_change_first else (204,)), (
-            response.text
-        )
+        assert response.status_code == 204, response.text
 
     async def change():
         async with pg_race.participant("demote-delete") as participant:
@@ -241,16 +239,14 @@ async def test_delete_serializes_with_destination_demotion(
     families = [family for name, family in trace if name == "write"]
     assert families[:2] == sorted({fid, dst})
     if authority_change_first:
-        assert opened == []
+        assert dst not in opened
     async with pg_race.observer() as observer:
         for family in (fid, dst):
-            assert await observer.scalar(
-                select(func.count())
-                .select_from(Measurement)
-                .where(
-                    Measurement.family_id == family,
-                )
-            ) == (1 if authority_change_first else 0)
+            left = await observer.scalars(
+                select(Measurement.left_at.is_not(None)).where(Measurement.family_id == family)
+            )
+            # After the demotion the copy is that unit's to keep.
+            assert left.all() == ([True] if authority_change_first and family == dst else [])
         assert (
             await observer.scalar(
                 select(Membership.role).where(

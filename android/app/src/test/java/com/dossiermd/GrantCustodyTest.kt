@@ -23,6 +23,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -702,7 +703,7 @@ class GrantCustodyTest {
                 vectors.get("entry_date").asString, familyId = familyId, entryId = entryId,
             )
         }.getOrNull()
-        assertEquals(vectors.get("plaintext").asString, open(familyId, entryId))
+        assertEquals(TnoCrypto.OpenedJournal(vectors.get("plaintext").asString, familyId, null), open(familyId, entryId))
         assertNull(open(familyId, familyId))
         assertNull(open(entryId, entryId))
         assertNull(open(null, null))
@@ -715,9 +716,17 @@ class GrantCustodyTest {
             id = entryId, member_id = "mem-1", entry_date = vectors.get("entry_date").asString, text = "", encrypted_text = sealed,
             author_user_id = uid, mood = 4, tags = emptyList(), record_ids = emptyList(),
         )
-        assertEquals(vectors.get("plaintext").asString, VaultCustody.decryptJournalEntry(entry, familyId = familyId).text)
-        assertEquals("", VaultCustody.decryptJournalEntry(entry.copy(id = familyId), familyId = familyId).text)
-        val moved = entry.copy(id = familyId, encrypted_text = TnoCrypto.encryptJournalProse(vk, "Moved.", uid, entry.entry_date))
-        assertEquals("Moved.", VaultCustody.decryptJournalEntry(moved, familyId = entryId).text)
+        val here = VaultCustody.decryptJournalEntry(entry, familyId, "mem-1")
+        // Its seal does not name the person, so it is not proven to be from this journal.
+        assertEquals(vectors.get("plaintext").asString to false, here.text to here.words_from_here)
+        assertEquals("", VaultCustody.decryptJournalEntry(entry.copy(id = familyId), familyId, "mem-1").text)
+        // It opens wherever it is now, and says whether it was written there.
+        val moved = entry.copy(id = familyId, encrypted_text = TnoCrypto.encryptJournalProse(vk, "Moved.", uid, entry.entry_date, familyId, "mem-1"))
+        listOf(Triple(familyId, "mem-1", true), Triple(familyId, "mem-2", false), Triple(entryId, "mem-1", false)).forEach { (family, member, written) ->
+            val opened = VaultCustody.decryptJournalEntry(moved, family, member)
+            assertEquals("Moved." to written, opened.text to opened.words_from_here)
+        }
+        // The server's own claim is not read.
+        assertFalse(Gson().fromJson("""{"id":"x","words_from_here":true}""", JournalEntryOut::class.java).words_from_here)
     }
 }

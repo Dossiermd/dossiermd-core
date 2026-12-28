@@ -293,6 +293,8 @@ private fun ScopedAssessmentsScreen(
                             flagLabels = latest.flags.map { it.label to it.advice },
                             anyCrisis = latest.flags.any { it.crisis },
                             bandSeverity = latest.band_severity,
+                            category = def.category,
+                            advice = severeAdvice(def, latest.score),
                             crisis = crisis,
                         )
                     }
@@ -454,7 +456,8 @@ private fun ScopedAssessmentsScreen(
 
 @Composable
 private fun InstrumentChart(def: QuestionnaireDefOut, rows: List<AssessmentOut>) {
-    val sorted = rows.sortedBy { it.taken_on }
+    // Reversed first (rows are newest-first), so two takes of one day stay in order too.
+    val sorted = rows.asReversed().sortedBy { it.taken_on }
     if (sorted.size < 2) return
     val pts = sorted.map { a ->
         MeasurementOut(
@@ -678,7 +681,7 @@ private fun ScheduleRetakeDialog(
 internal fun PerQuestionTrend(def: QuestionnaireDefOut, rows: List<AssessmentOut>) {
     if (rows.size < 2) return
     var expanded by remember { mutableStateOf(false) }
-    val oldestFirst = remember(rows) { rows.sortedBy { it.taken_on } }
+    val oldestFirst = remember(rows) { rows.asReversed().sortedBy { it.taken_on } }
     TextButton(onClick = { expanded = !expanded }) {
         Text(if (expanded) "Hide per-question trend" else "Per-question trend")
     }
@@ -863,13 +866,16 @@ fun AssessmentFlagCallout(
     flagLabels: List<Pair<String, String>>,
     anyCrisis: Boolean,
     bandSeverity: String?,
+    category: String?,
     crisis: CrisisResourcesOut?,
+    // The severe band's own advice (`severeAdvice`). A form shows it separately.
+    advice: String? = null,
 ) {
     // TWIN: web AssessmentRisk / iOS AssessmentRisk.CrisisResources. Help never locks with inputs.
     val context = androidx.compose.ui.platform.LocalContext.current
     val helpAction = remember { ExternalActivityAction("phone or browser app") }
-    val showCrisis = needsCrisisResources(anyCrisis, bandSeverity)
-    if (flagLabels.isEmpty() && !showCrisis) return
+    val showCrisis = needsCrisisResources(anyCrisis, bandSeverity, category)
+    if (flagLabels.isEmpty() && advice == null && !showCrisis) return
     Column(
         Modifier
             .fillMaxWidth()
@@ -882,6 +888,7 @@ fun AssessmentFlagCallout(
             // Body size, full contrast — this is the most important text on the screen.
             Text(advice, style = MaterialTheme.typography.bodyMedium)
         }
+        advice?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         if (showCrisis && crisis != null) {
             Text("Where to get help", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
             crisis.lines.forEach { line ->
@@ -1085,25 +1092,29 @@ internal fun TakeAssessmentDialog(
                                 flagLabels = itemFlags.map { it.label to it.advice },
                                 anyCrisis = itemFlags.any { it.crisis },
                                 bandSeverity = null,
+                                category = def.category,
                                 crisis = crisis,
                             )
                         }
                     }
                 }
 
-                // A severe total still brings up where to get help, unless a crisis answer
-                // already shows it above.
-                if (fired.none { it.crisis } && needsCrisisResources(false, band?.severity)) {
+                // A severe total still brings up where to get help, where that fits, unless a
+                // crisis answer already shows it above.
+                if (fired.none { it.crisis } && needsCrisisResources(false, band?.severity, def.category)) {
                     Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
                         AssessmentFlagCallout(
                             flagLabels = emptyList(),
                             anyCrisis = false,
                             bandSeverity = band?.severity,
+                            category = def.category,
                             crisis = crisis,
                         )
                     }
                 }
-                if (complete) band?.advice?.let { MutedText(it) }
+                if (complete) band?.advice?.let {
+                    Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { MutedText(it) }
+                }
 
                 DateField("Date", takenOn, enabled = !locked) { takenOn = it }
                 OutlinedTextField(
@@ -1178,6 +1189,7 @@ fun AssessmentsPersonSection(
             MutedText("No assessments yet — record a PHQ-9, GAD-7, fall-risk check, and more.")
         } else {
             latest.forEach { a ->
+                val def = catalog.find { it.key == a.questionnaire_key }
                 RowItem(
                     title = "${shortName[a.questionnaire_key] ?: a.questionnaire_key}  ${a.score}/${a.max_score}",
                     subtitle = fmtDate(a.taken_on),
@@ -1189,6 +1201,8 @@ fun AssessmentsPersonSection(
                     flagLabels = a.flags.map { it.label to it.advice },
                     anyCrisis = a.flags.any { it.crisis },
                     bandSeverity = a.band_severity,
+                    category = def?.category,
+                    advice = severeAdvice(def, a.score),
                     crisis = crisis,
                 )
             }

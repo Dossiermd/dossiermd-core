@@ -58,10 +58,13 @@ extension View {
 /// One silent poll read: a newer answer replaces the shown one, while a failed or cancelled read
 /// keeps it. A poll must not re-key the screen's `loadTask`: that resets to `.loading` and the
 /// list would flash back to its spinner every 5 s. A read cancelled by a new `scanPolling` scope
-/// settles as nil and writes nothing.
+/// settles as nil and writes nothing. So does one asked for before the open lists were read again
+/// for a private key: it lacks the private entries they now hold.
 @MainActor
 func scanRefresh<T>(_ state: Binding<LoadState<T>>, _ read: @escaping () async throws -> T) async {
-    if case .loaded(let value)? = await LoadState<T>.bounded(read), !Task.isCancelled {
+    let rereads = PrivateOmitted.shared.rereads
+    if case .loaded(let value)? = await LoadState<T>.bounded(read), !Task.isCancelled,
+       PrivateOmitted.shared.rereads == rereads {
         state.wrappedValue = .loaded(value)
     }
 }
@@ -70,10 +73,12 @@ func scanRefresh<T>(_ state: Binding<LoadState<T>>, _ read: @escaping () async t
 func scanRefresh<T>(_ state: Binding<LoadState<T>>, session: Session, flags: [String],
                     currentSession: @escaping () -> Session?, _ read: @escaping @MainActor () async throws -> T) async {
     guard session.permitsCurrentRead(flags, currentSession: currentSession) else { return }
+    let rereads = PrivateOmitted.shared.rereads
     if case .loaded(let value)? = await LoadState<T>.bounded({
         try await MainActor.run { try session.assertCurrentRead(flags, currentSession: currentSession) }
         return try await read()
-    }), session.permitsCurrentRead(flags, currentSession: currentSession) {
+    }), session.permitsCurrentRead(flags, currentSession: currentSession),
+       PrivateOmitted.shared.rereads == rereads {
         state.wrappedValue = .loaded(value)
     }
 }

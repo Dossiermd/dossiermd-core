@@ -1570,6 +1570,7 @@ internal fun AddFoodDialog(
     // The probe is read once per dialog session; `photo` is false on any install without a
     // vision model, so the camera is hidden rather than offered and then failing.
     var estimatePhotoId by remember { mutableStateOf<String?>(null) }
+    val sentEstimatePhotoId = remember { mutableStateOf<String?>(null) }
     val estimateStatus by produceState<FoodEstimateStatusOut?>(initialValue = null, familyId) {
         value = runCatching { repo.api.foodEstimateStatus(familyId) }.getOrNull()
     }
@@ -1900,6 +1901,7 @@ internal fun AddFoodDialog(
                         photoId = estimatePhotoId,
                         onPhotoUploaded = { estimatePhotoId = it },
                         onDiscardPhoto = { estimatePhotoId = null },
+                        sentPhotoId = sentEstimatePhotoId,
                         // The photo batch stays online by decision, so a
                         // saved estimate is always a server receipt.
                         onSaved = { onLogged(meal, com.dossiermd.data.QuickLogOutcome.SYNCED) },

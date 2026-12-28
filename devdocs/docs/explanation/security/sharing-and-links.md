@@ -37,8 +37,14 @@ with the email address of the owner recorded as holding it, can also reset that 
 
 The server refuses journal text for a person with a login unless
 the client has already encrypted it
-([`app/api/journal.py`](gh:app/api/journal.py#put_entry)), and an account recovers as
-described in [account recovery](authentication-and-sessions.md#account-recovery). The
+([`app/api/journal.py`](gh:app/api/journal.py#put_entry)). An author who shares the journal is asked
+first; their app then sends the words of every day to a separate author-only route
+([`save_journal_words`](gh:app/api/journal.py#save_journal_words)), which stores them under the
+family's private-slot key. The app does this only on a device where the author agreed, never because
+the server reports the journal as shared. It sends only words whose seal names this family and
+person, so a server cannot slip in entries from the author's journal in another family. Making it private closes it to the family at once, and the
+app seals the words again. Copies, and backups made while it was shared, keep the words. An account
+recovers as described in [account recovery](authentication-and-sessions.md#account-recovery). The
 mood and factors of an entry stay under the family's private-slot key, which a restore with the
 phrase can read.
 
@@ -84,7 +90,7 @@ link**: whoever holds the token can do the one thing it names, until it expires 
 | Physician report link | A read-only report of chosen sections of one person's profile, optionally limited to chosen conditions, or of one condition hub |
 | Intake link | A form to fill in one person's health history. Each answer set waits as a pending submission until an owner or admin approves it into the records. A link accepts 10 submissions by default, at most 100 |
 | Connection code | A code another family uses to ask to connect, so the two can share hereditary information with consent. One per family, minted by an owner or admin, valid for 30 days |
-| Emergency-access grant | A standing permission for the owners and admins of a connected family to request an emergency report about one person. If the owner family does not veto it within the grant's window, the server mints a report link without a password (a link to a copy sealed in advance; see [below](#sealed-copies)) |
+| Emergency-access grant | A standing permission for the owners and admins of a connected family to request an emergency report about one person. If the owner family does not veto it within the grant's window, the server mints a report link without a password (a link to a copy sealed in advance; see [below](#sealed-copies)). The owner family's activity log names who asked and which admin received it |
 | Report schedule | A fresh, password-protected report link emailed to a chosen address weekly, fortnightly or monthly. The report itself is never in the email, and the email names neither the person nor the report |
 
 ### How tokens are stored
