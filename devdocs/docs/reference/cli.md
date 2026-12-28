@@ -289,7 +289,7 @@ python -m app.cli archive --family <family id> --recovery-code -|@<file>|'<24 wo
 | --- | --- | --- |
 | `--family` | yes | The family to archive |
 | `--out` | no | Output path. Default: `dossiermd-archive-<family name>-<date>.zip` |
-| `--recovery-code` | yes | The family's 24-word recovery phrase. The server holds no key for the family, so the phrase is what opens it: every family but the public demo needs it, and without it the command exits `2` |
+| `--recovery-code` | no | The family's 24-word recovery phrase. The server holds no key for the family, so the phrase is what opens it: every family but the public demo needs it, and without it the command exits `2` |
 
 Writes the portable archive: decrypted structured data, the original files, photos, a FHIR bundle and the offline viewer. It is built as the operator. The CLI does not add a passphrase. See [Portable archive](./file-formats.md#portable-archive).
 
