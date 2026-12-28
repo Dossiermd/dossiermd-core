@@ -70,15 +70,16 @@ internal suspend fun readPersonRecords(api: ApiService, familyId: String, member
 
 /** Every record, or a saved copy that may have lost its oldest rows. [complete] is false only for that
  *  copy: a screen may show it, and may not state an absence from it. [live] is false for any saved copy,
- *  which can be older than a record. TWIN: iOS `RecordsRead`. */
+ *  which can be older than a record, and for an answer without its private entries. TWIN: iOS `RecordsRead`. */
 internal data class RecordsRead(val rows: List<RecordOut>, val complete: Boolean, val live: Boolean = true)
 
 internal suspend fun readRecordsOrSaved(api: ApiService, familyId: String, memberId: String?): RecordsRead {
     val observation = kotlinx.coroutines.currentCoroutineContext()[ReadObservation] ?: ReadObservation()
+    val leftOut = PrivateOmitted.answers("records", memberId)
     return kotlinx.coroutines.withContext(observation) {
         try {
             val rows = readPersonRecords(api, familyId, memberId)
-            RecordsRead(rows, complete = true, live = observation.failure == null)
+            RecordsRead(rows, complete = true, live = observation.failure == null && PrivateOmitted.answers("records", memberId) == leftOut)
         } catch (_: com.dossiermd.data.offline.IncompleteSavedCopyException) {
             RecordsRead(api.records(familyId, memberId), complete = false, live = false)
         }

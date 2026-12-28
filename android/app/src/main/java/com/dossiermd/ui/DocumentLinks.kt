@@ -109,8 +109,8 @@ fun validConditionSelection(selected: Set<String>, options: List<ConditionOption
 }
 
 /** The picked conditions that filter the documents. Only a live records read may drop a pick: the
- *  same set limits what is shared with a doctor, so a failed read, or a saved copy that may lack the
- *  condition or be older than it, must never widen it. TWIN: iOS `keptConditionSelection`. */
+ *  same set limits what is shared with a doctor, so a failed read, a saved copy that may lack the
+ *  condition or be older than it, or a read without its private entries, must never widen it. TWIN: iOS `keptConditionSelection`. */
 internal fun keptConditionSelection(picked: Set<String>, records: Result<RecordsRead>?, options: List<ConditionOption>): Set<String> =
     if (records?.getOrNull()?.live == true) validConditionSelection(picked, options) else picked
 

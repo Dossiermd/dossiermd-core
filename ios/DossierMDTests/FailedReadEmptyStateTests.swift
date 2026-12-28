@@ -348,6 +348,10 @@ import XCTest
         }
         XCTAssertEqual(keptConditionSelection(picked, records: read(false), []), picked)
         XCTAssertEqual(keptConditionSelection(picked, records: read(true), []), [])
+        // Nor does a read that left the private entries out: the condition can be one of them.
+        let leftOut = ReadObservation()
+        leftOut.recordPrivateLeftOut()
+        XCTAssertEqual(keptConditionSelection(picked, records: .loaded(RecordsRead(rows: [], complete: true, observation: leftOut)), []), picked)
     }
 
     /// The targets editor saves the whole record, so it never opens on defaults over an unread goal.

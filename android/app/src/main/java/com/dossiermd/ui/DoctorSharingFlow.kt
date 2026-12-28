@@ -253,8 +253,8 @@ private fun DoctorSharingFlowBody(
     val records by featureLoad(session, emptyList(), listOf(memberId, hubOnly, recordsRetry)) {
         if (memberId == null || hubOnly) RecordsRead(emptyList(), complete = true)
         else documentsOwnedRequest(onReadFailure) {
-            val read = withReadObservation { readPersonRecords(repo.api, fid, memberId) }
-            RecordsRead(read.value, complete = true, live = read.observation.failure == null)
+            val read = withReadObservation("records", memberId) { readPersonRecords(repo.api, fid, memberId) }
+            RecordsRead(read.value, complete = true, live = read.observation.failure == null && !read.observation.privateLeftOut)
         }
     }
     // Read-safe: a failed read shows an error where the condition filter would be.

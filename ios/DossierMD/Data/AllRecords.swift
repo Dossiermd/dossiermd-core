@@ -72,12 +72,12 @@ func collectAllRecords(
 
 /// Every record, or a saved copy that may have lost its oldest rows. `complete` is false only for that
 /// copy: a screen may show it, and may not state an absence from it. `live` is false for any saved
-/// copy, which can be older than a record. TWIN: Android `RecordsRead`.
+/// copy, which can be older than a record, and for an answer without its private entries. TWIN: Android `RecordsRead`.
 struct RecordsRead {
     let rows: [RecordOut]
     let complete: Bool
     let observation: ReadObservation
-    var live: Bool { complete && observation.failure == nil }
+    var live: Bool { complete && observation.failure == nil && !observation.privateLeftOut }
 }
 
 func readRecordsOrSaved(_ api: ApiService, _ familyId: String, memberId: String? = nil) async throws -> RecordsRead {
