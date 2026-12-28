@@ -1713,10 +1713,6 @@ interface ApiService {
     @GET("families/{familyId}/archive")
     suspend fun downloadArchive(
         @Path("familyId") familyId: String,
-        // Optional: wrap the archive in an Argon2id + AES-256-GCM container (self-custody).
-        // Header, not query — a secret must not be logged with the request line. Pass it through
-        // [archivePassphraseHeader], here and on the import.
-        @Header("X-Archive-Passphrase") passphrase: String? = null,
         @Header("X-Step-Up-Token") stepUpToken:String?=null,
         @Query("member_id") memberIds:List<String> = emptyList(),
     ): retrofit2.Response<ResponseBody>
@@ -1735,7 +1731,8 @@ interface ApiService {
     @GET("units/{familyId}/recovery-phrase/wrap")
     suspend fun recoveryPhraseWrap(@Path("familyId") familyId: String): RecoveryWrapOut
 
-    // Import (merge) a previously exported archive into this unit. Returns counts of
+    // Import (merge) a previously exported archive into this unit: a plain ZIP without the words of
+    // sealed journals, from [archiveForImport]. Returns counts of
     // what landed (members/records/measurements/documents/…) plus which imported person (if
     // any) looks like the caller — see ArchiveImportResult. 409 archive_already_imported when
     // the exact same archive was already imported before; force=true overrides that guard.
@@ -1744,8 +1741,6 @@ interface ApiService {
     suspend fun importArchive(
         @Path("familyId") familyId: String,
         @Part file: MultipartBody.Part,
-        // The passphrase if the archive was exported protected (header-only on the backend).
-        @Header("X-Archive-Passphrase") passphrase: String? = null,
         @Query("force") force: Boolean = false,
     ): ArchiveImportResult
 

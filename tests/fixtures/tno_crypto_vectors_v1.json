@@ -95,7 +95,12 @@
     "entry_date": "2026-11-30",
     "entry_nonce": "848484848484848484848484",
     "plaintext": "Slept 8 hours after evening walk; zero migraine aura today.",
-    "encrypted_text": "BISEhISEhISEhISEhB4Zs5L_W2tD5mrnP7MFEPLcjJ3zuOoFPdHiLkNtXGbknRyNS5O68CvwKqcPncK8mrIjAFyaI3KBO7_b1b-mF-gLtF7dY1LfMCO2fw"
+    "encrypted_text": "BISEhISEhISEhISEhB4Zs5L_W2tD5mrnP7MFEPLcjJ3zuOoFPdHiLkNtXGbknRyNS5O68CvwKqcPncK8mrIjAFyaI3KBO7_b1b-mF-gLtF7dY1LfMCO2fw",
+    "edited_before": {
+      "family_id": "11111111-2222-3333-4444-555555555555",
+      "entry_id": "aaaaaaaa-1111-2222-3333-444444444444",
+      "encrypted_text": "BISEhISEhISEhISEhFsVOw_fthtocJ-D_yZXM7ShkCJzOnbs2vC-xtXSbWCLi9wkXkS1tz1rvV15_6yLifTY2Vb5S4BXOGpKgWni3wA1iB2xI70U-fT8ow"
+    }
   },
   "recovery_escrow_v4": {
     "recovery_xwing_seed": "2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40",

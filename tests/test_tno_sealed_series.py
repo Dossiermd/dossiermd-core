@@ -19,7 +19,7 @@ from sqlalchemy import select, update
 import app.db as _db
 from app.export.portable import build_portable_archive, import_portable_archive
 from app.models.clinical_data_repair import ClinicalDataRepairState
-from app.models.family import Role
+from app.models.family import Membership, Role
 from app.models.measurement import (
     Measurement,
     MeasurementChunk,
@@ -41,7 +41,7 @@ from tests.compaction_helpers import compact_family
 from tests.hub_helpers import resolve_ctx
 from tests.session_cases import issue_access
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
-from tests.test_tno_one_way_measurements import MARKER
+from tests.test_tno_one_way_measurements import MARKER, _second_tno_family
 from tests.test_tno_read_fold_roles import _add_login
 
 AT = "2026-06-01T10:00:00Z"
@@ -202,6 +202,27 @@ async def test_an_overwrite_under_a_variant_replaces_the_reading(fam, batch):
     else:
         await fam.log("ketones", 2.0, overwrite=True)
     assert await fam.stored() == [("Ketones", 2.0)]
+
+
+@pytest.mark.asyncio
+async def test_a_reading_edited_where_it_is_keeps_its_name_sealed(fam):
+    """Its copy is in a family this person may only read now, so the overwrite keeps the row."""
+    other, _ = await _second_tno_family(fam.uid)
+    [first] = await fam.batch(fam.reading("Ketones", 1.0, overwrite=True))
+    async with _db.SessionLocal() as s:
+        before = {m.family_id: m for m in await s.scalars(select(Measurement))}
+        await s.execute(
+            update(Membership).where(Membership.family_id == other).values(role=Role.viewer)
+        )
+        await s.commit()
+    [out] = await fam.batch(fam.reading("ketones", 2.0, overwrite=True))
+    assert (out["id"], out["custom_metric"]) == (first["id"], "Ketones")
+    assert await fam.stored() == [("Ketones", 2.0)]
+    assert [d["mean"] for d in (await fam.daily("Ketones"))["days"]] == [2.0]
+    async with _db.SessionLocal() as s:
+        after = {m.family_id: m for m in await s.scalars(select(Measurement))}
+    assert after[fam.fid].custom_metric == before[fam.fid].custom_metric != "Ketones"
+    assert after[other].value_ciphertext == before[other].value_ciphertext
 
 
 @pytest.mark.asyncio

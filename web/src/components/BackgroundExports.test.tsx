@@ -7,16 +7,19 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
+import { clearVaultCustody, storeJournalKey } from "@/lib/vaultCustody";
+import journalArchive from "../../../tests/fixtures/archive_journal_v1.json";
 import type { ExportJob } from "@/lib/types";
 import { BackgroundExports } from "./BackgroundExports";
 
 vi.mock("@/lib/opaqueAccount", async (original) =>
   (await import("@/test/passwordProof")).withoutExchange(await original()));
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
+const me = vi.hoisted(() => ({ id: "" }));
 vi.mock("@/providers/AuthProvider", async original => ({
   ...await original<typeof import("@/providers/AuthProvider")>(),
-  useAuth: () => ({ user: demoMe, refreshUser: vi.fn() }),
+  useAuth: () => ({ user: { ...demoMe, id: me.id || demoMe.id }, refreshUser: vi.fn() }),
 }));
 // Mutable so a test can render as a viewer (read-only: no Prepare buttons).
 const role = vi.hoisted(() => ({ canEdit: true }));
@@ -42,6 +45,7 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   role.canEdit = true;
+  me.id = "";
 });
 
 const HOUR = 60 * 60 * 1000;
@@ -299,5 +303,30 @@ describe("BackgroundExports expired copy for a viewer", () => {
     await userEvent.click(screen.getByRole("button",{name:"Confirm"}));
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     expect(vi.mocked(toast.error).mock.calls[0][0]).toBe("This export has expired.");
+  });
+});
+
+describe("BackgroundExports journal words", () => {
+  it.each(["archive", "backup"] as const)("adds the person's own words to a finished archive only: %s", async (kind) => {
+    me.id = journalArchive.user_id;
+    const decode = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+    await storeJournalKey(me.id, decode(journalArchive.vk_journal), { persistReload: false });
+    const zip = new Blob([decode(journalArchive.zip)]);
+    vi.mocked(api.downloadExportJob).mockResolvedValue({ blob: zip, filename: "a.zip" });
+    const publish = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:file");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    renderWith([job({ id: "00000000-0000-4000-8000-0000000000a1", kind })]);
+    fireEvent.click(await screen.findByRole("button", { name: /download/i }));
+    await userEvent.type(await screen.findByLabelText("Current password"), "secret");
+    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(publish).toHaveBeenCalled());
+    const saved = await (publish.mock.calls[0][0] as Blob).text();
+    expect(saved.includes("Walked by the lake.")).toBe(kind === "archive");
+    // The entry bound to another family's id stays closed here, beside the one under another key.
+    if (kind === "archive") await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(
+      "The words of 2 journal entries could not be opened on this device, so they are not in this file."));
+    else expect(toast.warning).not.toHaveBeenCalled();
+    clearVaultCustody();
   });
 });

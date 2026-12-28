@@ -541,6 +541,9 @@ item says what does not work or is simplified and, where there is one, the worka
 - Cloud connections import main sleep only. Naps, rest periods and deleted sleep periods are left
   out; if a day has several long sleeps, the longest wins.
 - A cloud night never replaces a night from the phone.
+- A journal entry that was edited with version 0.2.0 or
+  earlier can be read only in the family where it was edited. Open and save it once with a newer
+  version before you move it to another family or export it for an import.
 - The written text of a journal entry by a person with their own login is encrypted by their app
   under a key the server never holds. The mood and other fields are stored under the family's
   private key, so anyone with the family recovery phrase can read them by restoring a backup.
@@ -934,6 +937,11 @@ item says what does not work or is simplified and, where there is one, the worka
   downloaded without one is readable by anyone who has the file. A forgotten passphrase cannot be
   recovered. A passphrase-protected `.enc` archive must be turned back into its ZIP on a computer
   first, with the [unlock page](../how-to/self-hosting/open-a-protected-archive.md).
+- The words of a sealed journal entry are in an archive only when
+  their author downloads it in a DossierMD app. The app cannot add them to an archive of 4 GB or
+  more, or of 65,535 files or more; it says so and saves the archive without them. Before an import
+  the app takes the words out again. It cannot do that for an archive that another tool packed again,
+  so it refuses that file: keep the archive as you downloaded it.
 - An archive holds one family's own data. Connections to other families, shared records, sharing
   policies and login details (devices, sessions) are left out. Import adds to a family, and never
   restores the "this is me" marker.

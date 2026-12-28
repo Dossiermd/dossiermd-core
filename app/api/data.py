@@ -173,7 +173,7 @@ async def _unwrap_admitted(
 ) -> None:
     """Read and validate the header, derive ONCE in the target family's admitted KDF
     lane, then run the bounded framed AES core with the prepared key (zeroed on exit)."""
-    passphrase = archive_crypto.passphrase_from_header(passphrase_header)
+    passphrase = archive_crypto.passphrase_from_header(passphrase_header, new=False)
     salt = archive_crypto.read_archive_salt(spool)
     with await archive_crypto.prepare_archive_key(
         passphrase, salt, family_id=family_id, family_engine=family_kdf_engine(session)

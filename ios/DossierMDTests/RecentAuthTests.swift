@@ -201,7 +201,7 @@ extension RecentAuthTests {
                     if path.hasSuffix("/exports") {
                         return .init(status: 200, contentType: "application/json", body: #"{"id":"ready","kind":"archive","status":"queued","created_at":"2026-10-20T12:00:00Z"}"#)
                     }
-                    if path.hasSuffix("/archive") { XCTAssertEqual(request.value(forHTTPHeaderField: "X-Archive-Passphrase"), "captured-passphrase") }
+                    XCTAssertNil(request.value(forHTTPHeaderField: "X-Archive-Passphrase"), "the passphrase stays on the phone")
                     return .init(status: 200, contentType: "application/zip", body: "file")
                 }
                 let state = RecentAuthState()
@@ -230,7 +230,7 @@ extension RecentAuthTests {
                             try await downloadZip(fileId: fileId, format: .zip, tokens: tokens, ownerValid: valid, scene: { scene }) {
                                 let bytes: Data
                                 switch captured {
-                                case let .archive(family, passphrase, members): bytes = try await api.downloadArchive(family, passphrase: passphrase, stepUpToken: proof, memberIds: members)
+                                case let .archive(family, _, members): bytes = try await api.downloadArchive(family, stepUpToken: proof, memberIds: members)
                                 case let .backup(family): bytes = try await api.downloadBackup(family, stepUpToken: proof)
                                 case let .job(family, id): bytes = try await api.downloadExportJob(family, id, stepUpToken: proof)
                                 default: XCTFail("Unexpected download action"); bytes = Data()

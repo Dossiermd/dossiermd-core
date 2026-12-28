@@ -464,11 +464,13 @@ async def test_a_renamed_batch_overwrite_never_reaches_a_reading_it_was_not_chec
     [copy] = await _rows(other_fid)
     assert copy.origin_id == original.id
 
-    refused = await send(editor_id, editor_tv, ("Blood ketones", 10, True))
-    assert refused.status_code == 409, refused.text
-    refused = await send(
-        editor_id, editor_tv, ("Blood ketones", 12, False), ("Blood  ketones", 10, True)
-    )
-    assert refused.status_code == 409, refused.text
+    # The reading is edited where it is, so the copy never goes with it.
+    r = await send(editor_id, editor_tv, ("Blood ketones", 10, True))
+    assert r.status_code == 201, r.text
+    assert [m.id for m in await _rows(fid)] == [original.id]
+    assert [m.id for m in await _rows(other_fid)] == [copy.id]
+    r = await send(editor_id, editor_tv, ("Blood ketones", 12, False), ("Blood  ketones", 10, True))
+    assert r.status_code == 201, r.text
+    assert len(await _rows(fid)) == 2
     assert original.id in {m.id for m in await _rows(fid)}
     assert [m.id for m in await _rows(other_fid)] == [copy.id]

@@ -632,7 +632,10 @@ only match is a mirrored copy already holding the same writer's equal reading ke
 stores nothing (`find_held_copies`): a second primary here would mirror a duplicate back. The unit's
 own packed sample at that instant is replaced only when it differs. An API token without
 `measurements:read` always overwrites: keeping the copy would tell it that its value is the stored one.
-A changed value replaces this unit's rows and is mirrored out like any new reading. The unit that logged
+A changed value replaces this unit's rows and is mirrored out like any new reading. When a row a batch would replace
+has a copy in a unit the caller may no longer write to, the batch edits that row in place, as an edit by hand does:
+that copy keeps its value, the copies in the other units are made again, and no row stops the rest of a phone's
+sync (`unwritable_copies`, `create_measurements_bulk` `in_place`). The unit that logged
 the original keeps its own value and lists only that one: **each unit keeps its own reading**, and no write
 deletes another unit's original. The extra copy stays stored but is left out by `listed_once()`, which every
 query that lists or counts `Measurement` rows for a person applies (reads, rollups, CSV, archive, hubs, RAG,

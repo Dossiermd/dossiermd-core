@@ -17,13 +17,15 @@ import { Spinner } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { SectionCard, SectionLabel } from "@/components/ui/section";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, sessionIdentity } from "@/lib/api";
 import { importLeftOut } from "@/lib/archiveImport";
-import { archivePassphraseTooShort } from "@/lib/archivePassphrase";
+import { addJournalWords, archiveForImport, journalWordsNote } from "@/lib/archiveJournal";
+import { ARCHIVE_PASSPHRASE_REFUSED, ArchiveRefused, archivePassphraseAccepted, archivePassphraseTooShort, protectArchive } from "@/lib/archivePassphrase";
 import { RecentAuthBoundary, useRecentAuth } from "@/lib/useRecentAuth";
 import { RecentAuthCancelled, publishRecentDownload } from "@/lib/recentAuth";
 import { cn, downloadBlob } from "@/lib/utils";
 import { newFileId } from "@/lib/fileSafety";
+import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
 /**
@@ -85,6 +87,7 @@ export function DataExportPage() {
 function DataExportContent() {
   const recentAuth = useRecentAuth();
   const { activeUnit } = useUnit();
+  const { user } = useAuth();
   const qc = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   // The picked file, kept so "Import anyway" can retry the SAME file with force=true.
@@ -111,17 +114,23 @@ function DataExportContent() {
 
   const download = useMutation({
     mutationFn: async () => {
-      if (!activeUnit) throw new Error("no unit");
+      if (!activeUnit || !user) throw new Error("no unit");
+      if (passphrase && !archivePassphraseAccepted(passphrase)) throw new Error(ARCHIVE_PASSPHRASE_REFUSED);
       const fileId = newFileId();
       const isProtected = !!passphrase;
+      let note: string | null = null;
       await recentAuth.run({kind: "archive", familyId: activeUnit.id, passphrase: passphrase || undefined}, async (stepUpToken, action, valid) => {
         if (action.kind !== "archive") return;
-        publishRecentDownload(await api.downloadArchive(action.familyId, action.passphrase, {stepUpToken, memberIds: action.memberIds}), valid, fileId, action.passphrase ? "enc" : "zip");
+        const { blob, filename } = await api.downloadArchive(action.familyId, {stepUpToken, memberIds: action.memberIds});
+        // Both on this device: the server never sees the words of a sealed journal, or the passphrase.
+        const archive = await addJournalWords(blob, action.familyId, user.id);
+        const file = action.passphrase ? await protectArchive(archive.blob, action.passphrase) : archive.blob;
+        publishRecentDownload({ blob: file, filename }, valid, fileId, action.passphrase ? "enc" : "zip");
+        note = journalWordsNote(archive.unopened);
       });
-      return isProtected;
+      return [note, isProtected && dataPortabilityCopy.unlockReminder].filter(Boolean).join(" ");
     },
-    onSuccess: (isProtected) =>
-      toast.success("Archive downloaded", isProtected ? { description: dataPortabilityCopy.unlockReminder } : undefined),
+    onSuccess: (description) => toast.success("Archive downloaded", description ? { description } : undefined),
     onError: (err) =>
       !(err instanceof RecentAuthCancelled) && toast.error(
         err instanceof ApiError && err.status === 429
@@ -152,8 +161,14 @@ function DataExportContent() {
   });
 
   const importMut = useMutation({
-    mutationFn: ({ file, force }: { file: File; force?: boolean }) =>
-      api.importArchive(activeUnit!.id, file, importPassphrase || undefined, force),
+    mutationFn: async ({ file, force }: { file: File; force?: boolean }) => {
+      if (!activeUnit || !user) throw new Error("no unit");
+      const session = sessionIdentity();
+      const archive = await archiveForImport(file, user.id, importPassphrase);
+      // Opening a large archive takes a while: it must not go out under the next person's sign-in.
+      if (sessionIdentity() !== session) throw new RecentAuthCancelled();
+      return api.importArchive(activeUnit.id, archive, file.name, force);
+    },
     onSuccess: (r) => {
       qc.invalidateQueries();
       setImportPassphrase("");
@@ -165,6 +180,7 @@ function DataExportContent() {
       if (r.suggested_self_member_id) setClaimMemberId(r.suggested_self_member_id);
     },
     onError: (err) => {
+      if (err instanceof RecentAuthCancelled) return;
       // The exact archive was already imported before — offer to re-import anyway rather
       // than just failing (the raw prefix is machine-checked, never remapped in request()).
       if (
@@ -176,11 +192,11 @@ function DataExportContent() {
         return;
       }
       toast.error(
-        err instanceof ApiError && err.message.includes("archive_passphrase_required")
+        err instanceof Error && err.message.includes("archive_passphrase_required")
           ? "This archive is passphrase-protected — enter its passphrase, then import again."
-          : err instanceof ApiError && err.message.includes("archive_passphrase_incorrect")
+          : err instanceof Error && err.message.includes("archive_passphrase_incorrect")
             ? "That passphrase didn’t match the archive."
-            : err instanceof ApiError
+            : err instanceof ApiError || err instanceof ArchiveRefused
               ? err.message
               : "Import failed.",
       );

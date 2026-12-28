@@ -821,7 +821,7 @@ recorded parity exception. `tests/test_libreview_client_policy.py` keeps it that
 mental health) is synced on the phone from **Android UsageStats** (NOT Health Connect — screen
 time isn't an HC type), via `android/…/health/ScreenTimeManager.kt` (the `PACKAGE_USAGE_STATS`
 "Usage access" permission) + `repo.syncScreenTime` → `/measurements/batch` (source `device`, one
-reading per day at local midnight, `overwrite=true` so re-syncing a day replaces it), a background
+reading per day stamped by `dayTotalStamp`, `overwrite=true` with `total_day` so re-syncing a day replaces it), a background
 `ScreenTimeSyncWorker` (6h at the default Balanced background-activity level) + a "Screen time"
 card in the Android `IntegrationsScreen` (opt-in). It
 flows into the charts + the on-device correlations. **iOS + web are manual-entry only** — Apple
