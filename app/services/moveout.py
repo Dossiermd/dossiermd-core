@@ -156,6 +156,16 @@ _PRIVATE_KIND_LABELS = {
     "genetic_variants": "genetic variants",
     "hubs": "hubs",
 }
+# The kinds whose own form has a Keep private switch that can be turned off again. An appointment
+# follows the item it belongs to. A document stays private once it is.
+_SWITCHABLE_KINDS = {
+    "medical_records",
+    "lab_panels",
+    "supplements",
+    "treatment_cycles",
+    "cycle_logs",
+    "pregnancies",
+}
 
 
 async def private_item_kinds(
@@ -195,7 +205,16 @@ def graduation_private_refusal(tables: set[str]) -> dict[str, str]:
     if found or not reasons:
         named = f" ({', '.join(found)})" if found else ""
         reasons.append(f"Some of this person's record is kept private{named}.")
-    fix = "Turn off Keep private on those items and try again, or give" if found else "Give"
+    # Advice that would still end in a refusal is worse than none.
+    can_switch_off = tables & _SWITCHABLE_KINDS and not (
+        tables
+        & (_PRIVATE_KIND_LABELS.keys() | {"journal_entries"})
+        - _SWITCHABLE_KINDS
+        - {"calendar_events"}
+    )
+    fix = (
+        "Turn off Keep private on those items and try again, or give" if can_switch_off else "Give"
+    )
     return {
         "code": "graduation_private_items",
         "message": (

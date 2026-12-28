@@ -26,7 +26,7 @@ from app.security.boundary import (
 from app.security.capability_wrap import open_graduation_bundle
 from app.security.rotation import encrypted_models, flag_active_tno_window_for_rotation
 from app.security.vault_grant import VaultKeyBundle
-from app.services.moveout import _PRIVATE_KIND_LABELS
+from app.services.moveout import _PRIVATE_KIND_LABELS, graduation_private_refusal
 from tests.test_tno_account_invitations import INVITEE_PASSWORD, _person, _sign_up, _users
 from tests.test_tno_account_support import bearer, login
 from tests.test_tno_one_way_measurements import MARKER
@@ -469,3 +469,20 @@ async def test_every_kind_that_can_be_kept_private_has_a_name_for_the_inviter():
         if hasattr(spec.model, "exclude_from_processing")
     }
     assert switchable <= set(_PRIVATE_KIND_LABELS)
+
+
+@pytest.mark.parametrize(
+    ("tables", "advised"),
+    [
+        ({"medical_records"}, True),
+        ({"medical_records", "calendar_events", "events_of_no_name"}, True),
+        # Nothing makes a document public again, so the next try would be refused too.
+        ({"documents"}, False),
+        ({"medical_records", "documents"}, False),
+        ({"medical_records", "journal_entries"}, False),
+    ],
+)
+async def test_the_refusal_only_advises_a_switch_that_would_help(tables, advised):
+    message = graduation_private_refusal(tables)["message"]
+    assert ("Turn off Keep private" in message) is advised
+    assert "a login in your family" in message

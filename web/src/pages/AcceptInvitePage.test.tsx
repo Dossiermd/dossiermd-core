@@ -747,6 +747,19 @@ it("shows the form when the handover link has its key, and no key is asked of a 
   expect(await screen.findByLabelText("Password")).toBeTruthy();
 });
 
+it("never calls a whole link incomplete after the opened link has timed out", async () => {
+  mount({ ...graduation, needs_key: true }, undefined, undefined, `/accept-invite#token=t&gk=${KEY}`);
+  await screen.findByLabelText("Password");
+  const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11 * 60_000);
+  try {
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: PW } });
+    expect(screen.queryByText(INCOMPLETE)).toBeNull();
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+  } finally {
+    now.mockRestore();
+  }
+});
+
 it("sends the handover key with the start, and says so when the server finds it wrong", async () => {
   const { server } = await ceremonyServer(graduation);
   const { json } = await import("@/lib/browserSession.fixtures");

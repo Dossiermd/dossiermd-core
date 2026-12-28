@@ -86,6 +86,8 @@ export function AcceptInvitePage() {
   const [lostOutcome, setLostOutcome] = useState<"join" | "graduation" | null>(null);
   const [handoverAccount, setHandoverAccount] = useState(false);
   const [linkIncomplete, setLinkIncomplete] = useState(false);
+  // Read once: the key is forgotten when the opened link times out, and that link was whole.
+  const [hasLinkKey] = useState(() => !!cap.clientKey());
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [passwordError, setPasswordError] = useState<string>();
@@ -489,7 +491,7 @@ export function AcceptInvitePage() {
     );
   }
 
-  if (linkIncomplete || (data.needs_key && !hints && !cap.clientKey())) {
+  if (linkIncomplete || (data.needs_key && !hints && !hasLinkKey)) {
     return (
       <AuthLayout title="This link is incomplete" subtitle="Your invitation has not been used.">
         <Card><CardContent className="pt-5"><p role="alert">{LINK_INCOMPLETE}</p></CardContent></Card>
