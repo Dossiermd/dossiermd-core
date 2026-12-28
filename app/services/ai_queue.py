@@ -434,9 +434,8 @@ async def process_next_ai_job(
 async def _after_job(
     redis: Any | None, family_id: uuid.UUID, kind: str, result: str | None
 ) -> None:
-    """Post-run follow-through (mirrors the legacy ``parse_document_job``): announce the
-    parse-status change to open clients and reindex so the fresh text is searchable now.
-    Best-effort — the nightly reindex is the backstop."""
+    """Post-run follow-through: announce the parse-status change to open clients and reindex
+    so the fresh text is searchable now. Best-effort: the next parse or edit indexes it too."""
     if kind == KIND_EXPLAIN_RECORD:
         await publish_change(redis, family_id, "record-explanations")
         return
@@ -453,7 +452,7 @@ async def _after_job(
                 _job_id=f"reindex:{family_id}",
                 _defer_by=datetime.timedelta(seconds=10),
             )
-        except Exception:  # noqa: BLE001 — nightly reindex is the backstop
+        except Exception:  # noqa: BLE001 — the next parse or edit indexes it too
             logger.debug("reindex enqueue failed", exc_info=True)
 
 

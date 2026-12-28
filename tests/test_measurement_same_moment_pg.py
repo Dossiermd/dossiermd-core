@@ -15,7 +15,7 @@ from sqlalchemy import func, select, update
 from app import db
 from app.models.family import FamilyMember
 from app.models.measurement import Measurement, MeasurementChunk
-from app.services.measurement_compaction import compact_family
+from tests.compaction_helpers import compact_family
 from tests.connector_policy_support import configured_connectors  # noqa: F401
 from tests.test_connector_ingest import put, sample
 from tests.test_mirror_rollups_after_delete import _two_units
@@ -111,7 +111,7 @@ async def test_overwrites_at_once_replace_a_packed_reading_once(pg_client):
         await session.commit()
     await _seed_day(pg_client, token, a, a_self, _old_day())
     async with db.SessionLocal() as session:
-        await compact_family(session, uuid.UUID(a), mode="on", now=_now())
+        await compact_family(session, uuid.UUID(a), now=_now())
         await session.commit()
     assert await _stored(a) == (0, 30)
     path = f"/families/{a}/measurements/batch"

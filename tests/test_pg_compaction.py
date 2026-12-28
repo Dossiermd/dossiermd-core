@@ -34,8 +34,8 @@ from app.models.measurement import Measurement, MeasurementChunk, MetricType, Ob
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.measurement import MeasurementValue, create_measurement
-from app.services.measurement_compaction import compact_family
 from tests.account_acceptance import valid_acceptance
+from tests.compaction_helpers import compact_family
 from tests.key_change_helpers import change_family_keys
 from tests.measurement_helpers import derived_pair
 
@@ -152,7 +152,7 @@ async def test_rotation_and_compaction_are_mutually_excluded(pg_client):
 
         # Compaction in a second session: family busy → nothing packs.
         async with db.SessionLocal() as sb:
-            stats = await compact_family(sb, fid, mode="on", now=_now())
+            stats = await compact_family(sb, fid, now=_now())
         assert stats.chunks_written == 0 and stats.rows_packed == 0
         assert (await _counts(fid))[1] == 0
 
@@ -166,7 +166,7 @@ async def test_rotation_and_compaction_are_mutually_excluded(pg_client):
 
     # Lock released → compaction packs normally.
     async with db.SessionLocal() as s:
-        stats = await compact_family(s, fid, mode="on", now=_now())
+        stats = await compact_family(s, fid, now=_now())
     assert stats.chunks_written == 1 and stats.rows_packed == 30
     assert await _counts(fid) == (1, 1)
 
@@ -213,7 +213,7 @@ async def test_concurrent_delete_is_skipped_never_resurrected(pg_client):
 
         # Session B: compact while the delete is in flight.
         async with db.SessionLocal() as sb:
-            stats = await compact_family(sb, fid, mode="on", now=_now())
+            stats = await compact_family(sb, fid, now=_now())
         assert stats.chunks_written == 1
         assert stats.rows_packed == 29  # the locked row was skipped, not packed
 
@@ -293,7 +293,7 @@ async def test_concurrent_insert_survives_the_pack(pg_client, pg_race, monkeypat
         async def pack():
             if first == "writer":
                 await held.arrived.wait()
-            stats = await compact_family(compactor.session, fid, mode="on", now=_now())
+            stats = await compact_family(compactor.session, fid, now=_now())
             assert stats.rows_packed == (0 if first == "writer" else 30)
             assert stats.chunks_written == (0 if first == "writer" else 1)
             compacted.set()
@@ -327,7 +327,7 @@ async def test_concurrent_insert_survives_the_pack(pg_client, pg_race, monkeypat
 
     # Once the writer commits, every reading is packed exactly once.
     async with db.SessionLocal() as s:
-        stats = await compact_family(s, fid, mode="on", now=_now())
+        stats = await compact_family(s, fid, now=_now())
     assert stats.rows_packed == (31 if first == "writer" else 1)
     assert stats.coalesced == (0 if first == "writer" else 1)
     assert await _counts(fid) == (0, 1)
@@ -373,7 +373,7 @@ async def test_batch_overwrite_waits_for_uncommitted_compaction(pg_client, monke
 
     async def pack():
         async with db.SessionLocal() as session:
-            return await compact_family(session, fid, mode="on", now=_now())
+            return await compact_family(session, fid, now=_now())
 
     compaction = asyncio.create_task(pack())
     overwrite = None

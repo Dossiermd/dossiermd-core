@@ -24,7 +24,7 @@ import os
 import shutil
 import sys
 import uuid
-from collections.abc import Callable, Coroutine
+from collections.abc import AsyncIterator, Callable, Coroutine
 from functools import partial, wraps
 from typing import IO, Any, NoReturn
 
@@ -152,22 +152,13 @@ def _limit(value: str) -> int:
 
 
 async def _export(args: argparse.Namespace) -> None:
-    from app.security.grant_context import with_vault_bundle
-
     family_id = uuid.UUID(args.family)
-    async with SessionLocal() as session:
-        bundle = await _operator_tno_bundle(
-            session, family_id, getattr(args, "recovery_code", None), what="an export"
-        )
-        try:
-            with contextlib.ExitStack() as stack:
-                if bundle is not None:
-                    stack.enter_context(with_vault_bundle(bundle))
-                payload = await export_family(session, family_id, _OPERATOR, fmt=args.format)
-                await session.commit()
-        finally:
-            if bundle is not None:
-                bundle.zeroize()
+    async with (
+        _operator_keys(family_id, args.recovery_code, to="build an export"),
+        SessionLocal() as session,
+    ):
+        payload = await export_family(session, family_id, _OPERATOR, fmt=args.format)
+        await session.commit()
     _emit(payload, args.out)
 
 
@@ -1081,11 +1072,11 @@ async def _erase(args: argparse.Namespace) -> None:
 
 
 async def _operator_tno_bundle(
-    session: AsyncSession, family_id: uuid.UUID, recovery_code: str | None, *, what: str
+    session: AsyncSession, family_id: uuid.UUID, recovery_code: str | None, *, to: str
 ) -> Any:
-    """The family's keys for an operator read, from its recovery phrase.
+    """The family's keys for an operator command, from its recovery phrase.
 
-    The server holds no family's key, so an operator export or archive needs the phrase;
+    The server holds no family's key, so a command that opens a family needs the phrase;
     without it the command stops with a plain message (exit 2) before any read. None for a
     demo-only family, whose keys are public.
     """
@@ -1098,14 +1089,14 @@ async def _operator_tno_bundle(
         return None
     if not recovery_code:
         print(
-            f"error: --recovery-code is required to build {what}: the server does not keep "
+            f"error: --recovery-code is required to {to}: the server does not keep "
             "the family's key.",
             file=sys.stderr,
         )
         raise SystemExit(2)
     if not key_row.recovery_wrapped_dek:
         print(
-            f"error: family has no recovery-wrapped key; cannot build {what}.",
+            f"error: family has no recovery-wrapped key; cannot {to}.",
             file=sys.stderr,
         )
         raise SystemExit(1)
@@ -1127,79 +1118,86 @@ async def _operator_tno_bundle(
         raise SystemExit(2) from None
 
 
-async def _archive(args: argparse.Namespace) -> None:
+@contextlib.asynccontextmanager
+async def _operator_keys(
+    family_id: uuid.UUID, recovery_code: str | None, *, to: str
+) -> AsyncIterator[None]:
+    """Hold the family's keys, from its recovery phrase, while a command runs."""
     from app.security.grant_context import with_vault_bundle
 
-    family_id = uuid.UUID(args.family)
     async with SessionLocal() as session:
-        bundle = await _operator_tno_bundle(
+        bundle = await _operator_tno_bundle(session, family_id, recovery_code, to=to)
+    if bundle is None:
+        yield
+        return
+    with with_vault_bundle(bundle):  # wipes the keys on the way out
+        yield
+
+
+async def _archive(args: argparse.Namespace) -> None:
+    family_id = uuid.UUID(args.family)
+    async with (
+        _operator_keys(family_id, args.recovery_code, to="build a portable archive"),
+        SessionLocal() as session,
+    ):
+        spool, filename = await build_portable_archive(
             session,
             family_id,
-            getattr(args, "recovery_code", None),
-            what="a portable archive",
+            _OPERATOR,
+            export_actor=PolicyActor(None, export_mode="operator"),
         )
-        try:
-            with contextlib.ExitStack() as stack:
-                if bundle is not None:
-                    stack.enter_context(with_vault_bundle(bundle))
-                spool, filename = await build_portable_archive(
-                    session,
-                    family_id,
-                    _OPERATOR,
-                    export_actor=PolicyActor(None, export_mode="operator"),
-                )
-                await session.commit()
-        finally:
-            if bundle is not None:
-                bundle.zeroize()
+        await session.commit()
     out = args.out or filename
     size = _write_spool(spool, out)
     print(f"wrote {out} ({size} bytes)", file=sys.stderr)
 
 
 async def _import_archive(args: argparse.Namespace) -> None:
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import _is_demo_only_family
     from app.tasks import InlineDispatcher, commit_and_run_followups
 
     family_id = uuid.UUID(args.family)
-    async with SessionLocal() as session:
-        # The server keeps no family's key, so it cannot write into one. Say so plainly instead
-        # of failing deep in the import.
-        keyed = await session.scalar(select(FamilyKey.id).where(FamilyKey.family_id == family_id))
-        if keyed is not None and not await _is_demo_only_family(session, family_id):
-            print(
-                "error: the server does not keep this family's key, so the CLI cannot import "
-                "into it. Import the archive from Your data in the "
-                "web app instead.",
-                file=sys.stderr,
-            )
-            raise SystemExit(2)
-    with open(getattr(args, "in"), "rb") as fh:
-        async with SessionLocal() as session:
-            # People the archive creates spend a REAL login's daily allowance; an
-            # archive that creates people is refused without --actor-email.
-            actor_user_id = None
-            if args.actor_email:
-                actor_user_id = await session.scalar(
-                    select(User.id).where(
-                        User.email == args.actor_email.lower().strip(), User.is_active.is_(True)
+    async with _operator_keys(family_id, args.recovery_code, to="import an archive"):
+        with open(getattr(args, "in"), "rb") as fh:
+            async with SessionLocal() as session:
+                # People the archive creates spend a REAL login's daily allowance; an
+                # archive that creates people is refused without --actor-email.
+                actor_user_id = None
+                if args.actor_email:
+                    actor_user_id = await session.scalar(
+                        select(User.id).where(
+                            User.email == args.actor_email.lower().strip(),
+                            User.is_active.is_(True),
+                        )
                     )
+                    if actor_user_id is None:
+                        raise SystemExit("--actor-email does not name an active login")
+                # No worker here: drain scans in fresh sessions after the import commits (an
+                # unreachable scanner leaves it pending for the worker's sweep).
+                outcome = await import_portable_archive(
+                    session,
+                    family_id,
+                    fh,
+                    _OPERATOR,
+                    dispatcher=InlineDispatcher(),
+                    actor_user_id=actor_user_id,
                 )
-                if actor_user_id is None:
-                    raise SystemExit("--actor-email does not name an active login")
-            # No worker here: drain scans in fresh sessions after the import commits (an
-            # unreachable scanner leaves it pending for the worker's sweep).
-            outcome = await import_portable_archive(
-                session,
-                family_id,
-                fh,
-                _OPERATOR,
-                dispatcher=InlineDispatcher(),
-                actor_user_id=actor_user_id,
-            )
-            await commit_and_run_followups(session)
+                await commit_and_run_followups(session)
     print(json.dumps(outcome.counts, indent=2))
+
+
+async def _reindex(args: argparse.Namespace) -> None:
+    """(Re)build a family's RAG vector store. ``--full`` re-embeds every processable
+    record/document (use after changing the embedding model); otherwise incremental."""
+    from app.rag.indexer import reindex_family
+
+    family_id = uuid.UUID(args.family)
+    async with (
+        _operator_keys(family_id, args.recovery_code, to="rebuild the search index"),
+        SessionLocal() as session,
+    ):
+        count = await reindex_family(session, family_id, full=args.full)
+        await session.commit()
+    print(json.dumps({"family": args.family, "full": args.full, "chunks": count}, indent=2))
 
 
 async def _grant_admin(args: argparse.Namespace) -> None:
@@ -1408,101 +1406,6 @@ async def _import_dsld(args: argparse.Namespace) -> None:
             )
             await session.commit()
         raise
-
-
-async def _reindex(args: argparse.Namespace) -> None:
-    """(Re)build a family's RAG vector store. ``--full`` re-embeds every processable
-    record/document (use after changing the embedding model); otherwise incremental."""
-    from app.rag.indexer import reindex_family
-
-    async with SessionLocal() as session:
-        count = await reindex_family(session, uuid.UUID(args.family), full=args.full)
-        await session.commit()
-    print(json.dumps({"family": args.family, "full": args.full, "chunks": count}, indent=2))
-
-
-async def _compact(args: argparse.Namespace) -> None:
-    """Pack device/health_app readings older than the watermark into encrypted day-chunks
-    now — pace historical backfill on an existing
-    deployment instead of waiting for the nightly cron. Respects DM_MEASUREMENT_COMPACTION
-    unless ``--mode`` overrides it. Processes up to the per-run group cap per family; re-run
-    to continue."""
-    import datetime as _dt
-
-    from app.config import get_settings
-    from app.services.measurement_compaction import compact_family, families_with_compaction_work
-
-    mode = args.mode or get_settings().measurement_compaction
-    if mode not in ("shadow", "on"):
-        print("compaction is off — set DM_MEASUREMENT_COMPACTION=shadow|on, or pass --mode")
-        return
-    now = _dt.datetime.now(tz=_dt.UTC)
-    async with SessionLocal() as session:
-        if args.family:
-            family_ids = [uuid.UUID(args.family)]
-        else:
-            family_ids = await families_with_compaction_work(session, now)
-    results = []
-    for fid in family_ids:
-        async with SessionLocal() as session:
-            stats = await compact_family(session, fid, mode=mode, now=now)
-            await session.commit()
-        results.append(
-            {
-                "family": str(fid),
-                "groups": stats.groups,
-                "rows_packed": stats.rows_packed,
-                "chunks_written": stats.chunks_written,
-            }
-        )
-    print(json.dumps({"mode": mode, "families": len(family_ids), "results": results}, indent=2))
-
-
-async def _backfill_rollups(args: argparse.Namespace) -> None:
-    """Rebuild the per-bucket measurement rollup cache.
-
-    Needed for any family whose readings were written outside the normal write path —
-    a backup restore, an archive import, a bulk demo seed — and after a payload-version
-    bump. Until it runs, ``GET /measurements/daily`` honestly reports the cache
-    incomplete and the clients stay on raw readings, so this repairs a slow chart, never
-    a wrong one.
-
-    Resumable: it commits per window and records how far it got, so an interrupted run
-    continues with ``--since`` instead of starting again. Paced so a decade-scale family
-    doesn't saturate the database.
-    """
-    import datetime as _dt
-
-    from app.config import get_settings
-    from app.services.measurement import backfill_rollups, families_needing_rollups, rollup_coverage
-
-    settings = get_settings()
-    async with SessionLocal() as session:
-        if args.family:
-            family_ids = [uuid.UUID(args.family)]
-        else:
-            family_ids = await families_needing_rollups(
-                session, limit=args.max_families or settings.rollup_backfill_max_families
-            )
-    since = _dt.date.fromisoformat(args.since) if args.since else None
-    pace = settings.rollup_backfill_pace_ms if args.pace_ms is None else args.pace_ms
-    results = []
-    for fid in family_ids:
-        async with SessionLocal() as session:
-            days = await backfill_rollups(
-                session,
-                fid,
-                Principal.worker("rollup-backfill"),
-                since=since,
-                pace_ms=pace,
-                resume_paused=True,
-            )
-            await session.commit()
-            complete = (await rollup_coverage(session, fid))["complete"]
-        results.append({"family": str(fid), "days": days, "complete": complete})
-    print(json.dumps({"families": len(family_ids), "results": results}, indent=2))
-    if not all(r["complete"] for r in results):
-        raise SystemExit(1)
 
 
 async def _ingest_mail(args: argparse.Namespace) -> None:
@@ -1842,6 +1745,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_import.add_argument("--family", required=True)
     p_import.add_argument("--in", required=True)
     p_import.add_argument(
+        "--recovery-code",
+        default=None,
+        dest="recovery_code",
+        help=_RECOVERY_CODE_HELP + " (needed for every family but the demo)",
+    )
+    p_import.add_argument(
         "--actor-email",
         default=None,
         help="the login the imported people are attributed to (required when the archive "
@@ -1909,35 +1818,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_reindex.add_argument("--family", required=True)
     p_reindex.add_argument(
+        "--recovery-code",
+        default=None,
+        dest="recovery_code",
+        help=_RECOVERY_CODE_HELP + " (needed for every family but the demo)",
+    )
+    p_reindex.add_argument(
         "--full", action="store_true", help="re-embed everything (not just changed items)"
-    )
-
-    p_compact = sub.add_parser(
-        "compact",
-        help="pack old device/wearable readings into encrypted day-chunks now (paced "
-        "historical backfill; respects DM_MEASUREMENT_COMPACTION unless --mode is given)",
-    )
-    p_compact.add_argument("--family", help="limit to one unit (default: all with pending rows)")
-    p_compact.add_argument(
-        "--mode", choices=["shadow", "on"], help="override the configured compaction mode"
-    )
-
-    p_rollups = sub.add_parser(
-        "backfill-rollups",
-        help="rebuild the measurement rollup cache (after a restore/import, or a payload "
-        "version bump). Resumable and paced; safe to re-run.",
-    )
-    p_rollups.add_argument(
-        "--family",
-        help="limit to one unit, including one paused within the last week "
-        "(default: all needing a rebuild)",
-    )
-    p_rollups.add_argument("--since", help="resume from this date (YYYY-MM-DD)")
-    p_rollups.add_argument(
-        "--pace-ms", type=int, dest="pace_ms", help="sleep between windows (default from config)"
-    )
-    p_rollups.add_argument(
-        "--max-families", type=int, dest="max_families", help="cap families per run"
     )
 
     p_rewrap = sub.add_parser(
@@ -2025,7 +1912,7 @@ def resolve_recovery_code(value: str | None, *, prompt: bool) -> str | None:
 
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
-    if args.command in {"export", "archive", "restore"}:
+    if args.command in {"export", "archive", "restore", "import-archive", "reindex"}:
         args.recovery_code = resolve_recovery_code(
             args.recovery_code, prompt=args.command == "restore"
         )
@@ -2124,10 +2011,6 @@ def _dispatch(args: argparse.Namespace) -> None:
         asyncio.run(_backfill_shared_parents(args))
     elif args.command == "reindex":
         asyncio.run(_reindex(args))
-    elif args.command == "compact":
-        asyncio.run(_compact(args))
-    elif args.command == "backfill-rollups":
-        asyncio.run(_backfill_rollups(args))
     elif args.command == "rewrap-master":
         asyncio.run(_rewrap_master(args))
     elif args.command == "revoke-active-tno-window":

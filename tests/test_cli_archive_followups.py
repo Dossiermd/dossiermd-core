@@ -94,6 +94,7 @@ async def test_cli_archive_import_scans_committed_files(client, tmp_path, monkey
     await cli._import_archive(
         argparse.Namespace(
             family=str(seed.family_id),
+            recovery_code=None,
             actor_email=f"cli-archive-{kind}@example.com",
             **{"in": str(archive)},
         )
