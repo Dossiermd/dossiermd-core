@@ -2653,6 +2653,34 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
             )
         ),
     )
+    # Making a graduation link unseals the entries that wait for the family's keys.
+    from app.services.cost_admission import GRADUATION_INVITE_FAMILY_LIMIT
+
+    definitions["graduation.invite.family"] = LimiterDefinition(
+        "graduation.invite.family",
+        "family",
+        GRADUATION_INVITE_FAMILY_LIMIT,
+        60,
+        None,
+        1.0,
+        "closed",
+        None,
+        None,
+        (
+            EnforcementRef(
+                "app.services.cost_admission.admit_graduation_invite",
+                kind="service-call",
+                phase="handler",
+                call_chain=(
+                    "app.api.units.invite_member_to_graduate",
+                    "app.services.cost_admission.admit_graduation_invite",
+                ),
+                regression_node=(
+                    "tests/test_graduation_waiting_entries_pg.py::test_graduation_invite_admission"
+                ),
+            ),
+        ),
+    )
     # One questionnaire's answers (one decrypt) per authorised detail read.
     definitions["intake.detail.family"] = LimiterDefinition(
         "intake.detail.family",
