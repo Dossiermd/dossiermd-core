@@ -140,7 +140,10 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 90 \
             -parallel-testing-enabled NO \
-            -only-testing:DossierMDTests/TnoCryptoTwinTests \
+            -only-testing:DossierMDTests/HealthCatchUpTests \
+            -only-testing:DossierMDTests/HealthSyncCursorTests \
+            -only-testing:DossierMDTests/HealthSyncFigureTests \
+            -only-testing:DossierMDTests/HealthSyncPictures \
             -resultBundlePath TnoCryptoTwinTests.xcresult \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             2>&1 | tee tno-crypto-twin-tests.log | tail -60
@@ -160,6 +163,10 @@ jobs:
               raise SystemExit("TnoCryptoTwinTests XCTest did not execute any passing tests, or failed")
           print(f"TnoCryptoTwinTests XCTest: {passed} passed, {failed} failed, {skipped} skipped; {total} total")
           PY
+      - name: Export pictures
+        if: always()
+        working-directory: ios
+        run: xcrun xcresulttool export attachments --path TnoCryptoTwinTests.xcresult --output-path pictures || true
       - name: Surface the compile errors (on failure)
         if: failure()
         working-directory: ios
@@ -186,7 +193,7 @@ jobs:
             ios/RecordExplanationTests.xcresult
             ios/tno-crypto-twin-tests.log
             ios/tno-crypto-twin-test-summary.json
-            ios/TnoCryptoTwinTests.xcresult
+            ios/pictures
           retention-days: 14
       - name: Green — record it
         run: |
