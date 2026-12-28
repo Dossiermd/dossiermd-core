@@ -49,7 +49,7 @@ final class FeatureReadinessTests: XCTestCase {
         v.write("user-1", "B", VaultDatasets.ME, try json(twoFamilyMe()))
         v.write("user-1", "B", VaultDatasets.MEMBERS, #"[{"id":"B-self","display_name":"Saved B","is_self":true,"journal_visibility":"private"}]"#)
         if let flags { v.write("user-1", "B", VaultDatasets.FEATURE_FLAGS, flags) }
-        v.write("user-1", "B", VaultDatasets.RECORDS, "[]")
+        v.write("user-1", "B", VaultDatasets.RECORDS, #"{"rows":[],"complete":true}"#)
         try v.queue("user-1").enqueueNow(.init(idempotencyKey: "queued-flag-test", kind: "measurement",
             familyId: "B", pathSuffix: "measurements", bodyJson: "{}", capturedAtEpochMs: 1))
     }

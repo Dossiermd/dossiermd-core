@@ -43,8 +43,9 @@ func allergyPatternLabel(_ p: String?) -> String? {
 }
 
 /// What a person's empty allergy list says. TWIN: Android `noAllergiesText`.
-@MainActor func noAllergiesText(_ memberId: String) -> String {
-    PrivateOmitted.shared.has(["records"], memberId) ? PRIVATE_NONE_SHOWN : "None recorded."
+@MainActor func noAllergiesText(_ memberId: String, complete: Bool = true) -> String {
+    if !complete { return EMERGENCY_INCOMPLETE }
+    return PrivateOmitted.shared.has(["records"], memberId) ? PRIVATE_NONE_SHOWN : "None recorded."
 }
 
 /// Allergies & intolerances — the iOS mirror of the web AllergiesPage. Lists
@@ -67,7 +68,8 @@ struct AllergiesScreen: View {
     @State private var edit: RecordOut?
 
     @State private var members: LoadState<[MemberDto]> = .loading
-    @State private var records: LoadState<[RecordOut]> = .loading
+    @State private var records: LoadState<RecordsRead> = .loading
+    @State private var recordsReadFor: String?
     @State private var usage: LoadState<UsageOut> = .loading
 
     private var fid: String { session.activeFamilyId }
@@ -130,7 +132,9 @@ struct AllergiesScreen: View {
         let memberId = preselectMemberId ?? activePerson.memberId ?? session.selfMemberId
             ?? memberList.first { $0.is_self }?.id ?? memberList.first?.id
 
-        let all = (records.value ?? [])
+        // One person's rows say nothing about the next one picked, not even for a frame.
+        let records = scopedRead(self.records, readScope: recordsReadFor, owner: memberId ?? "")
+        let all = (records.value?.rows ?? [])
             .filter { $0.record_type == "allergy" || $0.record_type == "intolerance" }
         let shown = memberId == nil ? all : all.filter { $0.member_id == memberId }
         let active = activeBySeverity(shown)
@@ -147,6 +151,8 @@ struct AllergiesScreen: View {
                 .buttonStyle(.brandProminent)
             }
 
+            if records.value?.complete == false { MutedText(EMERGENCY_INCOMPLETE) }
+
             if !emergencies.isEmpty {
                 SectionCard("Emergency — severe allergies") {
                     ForEach(emergencies) { r in
@@ -157,6 +163,12 @@ struct AllergiesScreen: View {
 
             if records.isLoading {
                 SectionCard { MutedText("Loading…") }
+            } else if records.error != nil {
+                // A failed read is not "No known allergies": the one empty state that can get someone hurt.
+                SectionReadError("this person's allergies") { retryRead { refresh += 1 } }
+            } else if active.isEmpty && resolved.isEmpty && records.value?.complete == false {
+                // The line above says why nothing is shown.
+                EmptyView()
             } else if active.isEmpty && resolved.isEmpty {
                 BlurredPreview(
                     title: privateLeftOut ? "No allergies or intolerances shown" : "No known allergies or intolerances",
@@ -166,16 +178,18 @@ struct AllergiesScreen: View {
                     sample: .LIST
                 )
             } else {
-                SectionCard("Active") {
-                    if active.isEmpty {
-                        MutedText("None active.")
-                    } else {
-                        ForEach(active) { r in
-                            RowItem(
-                                title: r.title,
-                                subtitle: activeSubtitle(r),
-                                onClick: editable ? { edit = r } : nil
-                            )
+                if !active.isEmpty || records.value?.complete != false {
+                    SectionCard("Active") {
+                        if active.isEmpty {
+                            MutedText("None active.")
+                        } else {
+                            ForEach(active) { r in
+                                RowItem(
+                                    title: r.title,
+                                    subtitle: activeSubtitle(r),
+                                    onClick: editable ? { edit = r } : nil
+                                )
+                            }
                         }
                     }
                 }
@@ -199,7 +213,10 @@ struct AllergiesScreen: View {
         .onChange(of: memberId) { _, _ in edit = nil }
         .onChange(of: editable) { _, _ in edit = nil }
         .loadTask(id: fid, session: session, flags: [], into: $members) { try await repo.api.members(fid) }
-        .loadTask(id: "\(fid)|\(refresh)", session: session, flags: [], into: $records) { try await repo.api.records(fid) }
+        .loadTask(id: "\(fid)|\(memberId ?? "")|\(refresh)", session: session, flags: [], into: $records) {
+            recordsReadFor = memberId ?? ""
+            return try await readRecordsOrSaved(repo.api, fid, memberId: memberId)
+        }
         .loadTask(id: fid, session: session, flags: [], into: $usage) { try await repo.api.usage(fid) }
     }
 

@@ -66,7 +66,7 @@ internal suspend fun readMeasurements(repo: DossierMDRepository, query: Measurem
     // below — it already falls back to this same cache when the attempt fails.
     if (OfflineState.shortCircuit) {
         if (!allowCache) throw IOException("Measurements are offline")
-        val cached = repo.cachedMeasurements(query.account, query.family)
+        val cached = repo.cachedMeasurements(query.account, query.family, query.member)
             ?: throw IOException("No saved measurements are available offline")
         return cachedMeasurementsSnapshot(query, cached.first, cached.second)
     }
@@ -96,7 +96,7 @@ internal suspend fun readMeasurements(repo: DossierMDRepository, query: Measurem
         if (!couldNotReach) throw error
         if (!allowCache) throw error
         val cached = try {
-            repo.cachedMeasurements(query.account, query.family)
+            repo.cachedMeasurements(query.account, query.family, query.member)
         } catch (unreadable: com.dossiermd.data.offline.SavedCopyUnreadableException) {
             throw savedCopyFailure(error, unreadable)
         } ?: throw error

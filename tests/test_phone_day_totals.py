@@ -470,3 +470,41 @@ async def test_one_upload_replaces_two_readings_with_copies_that_stay(client):
     await _send(client, token, a, total(a_self, 9000, NOON))
     assert await _listed(client, token, a, a_self) == [9000]
     assert await _values(client, token, b) == [750, 800]
+
+
+async def test_reimporting_brings_a_unit_up_to_date_after_a_read_only_time(client):
+    """What the docs tell people to do: the old value goes, and the missing reading arrives."""
+    token, a, a_self, b = await _two_units(client, "after-read-only@example.com")
+    b_self = await _self_in(client, token, b)
+    heart = reading(a_self, value=61, overwrite=True)
+    [first] = await _send(client, token, a, total(a_self, 800, MORNING))
+    await _role_in(b, Role.viewer)
+    await _send(client, token, a, total(a_self, 9000, NOON), heart)
+    await _role_in(b, Role.owner)
+    assert await _listed(client, token, b, b_self) == [800]
+    await _reimport(client, token, a, a_self, first["id"])
+    await _send(client, token, a, total(a_self, 9000, NOON), heart)
+    assert await _listed(client, token, a, a_self) == [61, 9000]
+    assert await _listed(client, token, b, b_self) == [61, 9000]
+
+
+async def test_typing_a_reading_again_brings_a_unit_up_to_date_after_a_read_only_time(client):
+    token, a, a_self, b = await _two_units(client, "typed-read-only@example.com")
+    b_self = await _self_in(client, token, b)
+    typed = {"metric_type": "weight", "unit": "kg", "source": "manual"}
+    old = reading(a_self, value=70, measured_at=NOON.isoformat(), **typed)
+    missing = reading(a_self, value=80, measured_at=MORNING.isoformat(), **typed)
+    url = f"/families/{a}/measurements"
+    first = await client.post(url, headers=_auth(token), json=old)
+    await _role_in(b, Role.viewer)
+    r = await client.patch(f"{url}/{first.json()['id']}", headers=_auth(token), json={"value": 71})
+    assert r.status_code == 200, r.text
+    second = await client.post(url, headers=_auth(token), json=missing)
+    await _role_in(b, Role.owner)
+    assert await _listed(client, token, b, b_self) == [70]
+    for sent, body in ((first, old | {"value": 71}), (second, missing)):
+        await _delete_reading(client, token, a, a_self, sent.json()["id"])
+        r = await client.post(url, headers=_auth(token), json=body)
+        assert r.status_code == 201, r.text
+    for unit, member in ((a, a_self), (b, b_self)):
+        assert await _listed(client, token, unit, member) == [71, 80]
