@@ -889,6 +889,41 @@ async def test_same_day_takes_list_the_last_recorded_first(client):
         assert [a["id"] for a in listed.json()] == newest_first
 
 
+@pytest.mark.asyncio
+async def test_a_restored_take_keeps_its_place_among_the_takes_of_its_day(client):
+    token, unit, me = await _ctx(client, "assess-restore@example.com")
+    url = f"/families/{unit}/assessments"
+
+    async def post(value, **extra):
+        body = {
+            "member_id": me,
+            "questionnaire_key": "phq9",
+            "taken_on": "2026-06-01",
+            "answers": {q.id: value for q in qcatalog.get("phq9").questions},
+        } | extra
+        return await client.post(url, json=body, headers=_auth(token))
+
+    async def take(value, **extra):
+        r = await post(value, **extra)
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    older = await take(0, recorded_at="2026-06-01T09:00:00Z")
+    newer = await take(3, recorded_at="2026-06-01T10:00:00Z")
+    deleted = await client.delete(f"{url}/{older['id']}", headers=_auth(token))
+    assert deleted.status_code == 204
+    restored = await take(0, recorded_at=older["created_at"])
+    listed = (await client.get(url, headers=_auth(token))).json()
+    assert [a["id"] for a in listed] == [newer["id"], restored["id"]]
+
+    # A time in the future can't hold the first place for good.
+    ahead = await take(1, recorded_at="2999-01-01T00:00:00Z")
+    assert datetime.datetime.fromisoformat(ahead["created_at"]).year < 2999
+    # Nor can one that doesn't fit a time in UTC reach the database.
+    for extreme in ("0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-12:00"):
+        assert (await post(1, recorded_at=extreme)).status_code == 422
+
+
 def test_unavailable_definition_stays_readable_but_is_not_available_for_new():
     retired = qcatalog.get(UNAVAILABLE)
     assert retired is not None and retired.questions

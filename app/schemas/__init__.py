@@ -4670,6 +4670,21 @@ class AssessmentCreate(BaseModel):
     taken_on: datetime.date
     answers: dict[str, int]  # {question_id: chosen option value}
     notes: str | None = Field(default=None, max_length=2000)
+    recorded_at: AwareDatetime | None = Field(
+        default=None,
+        description=(
+            "Only when putting a deleted assessment back: its original `created_at`, so it keeps "
+            "its place among the results of its day. Leave it out for a new one. A time in the "
+            "future counts as now."
+        ),
+    )
+
+    @field_validator("recorded_at")
+    @classmethod
+    def _plausible_recorded_at(cls, value: datetime.datetime | None) -> datetime.datetime | None:
+        if value is not None and not 1900 <= value.year < 9999:
+            raise ValueError("recorded_at is out of range")
+        return value
 
 
 class AssessmentUpdate(BaseModel):

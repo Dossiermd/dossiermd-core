@@ -532,7 +532,8 @@ function AssessmentRestore({ familyId, assessment, onSaved }: { familyId: string
     onAcknowledged: () => { qc.invalidateQueries({ queryKey: ["assessments", familyId] }); toast.success("Assessment restored"); onSaved(); },
   });
   const submit = () => void write.submit({ member_id: assessment.member_id, questionnaire_key: assessment.questionnaire_key,
-    taken_on: assessment.taken_on, answers: assessment.answers, notes: assessment.notes });
+    taken_on: assessment.taken_on, answers: assessment.answers, notes: assessment.notes,
+    recorded_at: assessment.created_at });
   const latestSubmit = useRef(submit); latestSubmit.current = submit;
   useEffect(() => {
     let current = true;
