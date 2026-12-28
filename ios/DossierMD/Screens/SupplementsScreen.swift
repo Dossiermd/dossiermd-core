@@ -496,7 +496,7 @@ struct LoggedElsewhereSection: View {
             SectionLabel(label)
             ForEach(rows) { row in
                 let s = row.regimen
-                let times = row.doses.map(doseChipTime).sorted().joined(separator: ", ")
+                let times = row.doses.map { doseChipLabel(doseChipTime($0), $0.dose) }.sorted().joined(separator: ", ")
                 let name = [s.name, doseLine(s)].compactMap { $0 }.joined(separator: " · ")
                 Button { onOpen(s) } label: {
                     SectionCard {
@@ -786,8 +786,7 @@ func removeDoseLabel(_ time: String) -> String {
 }
 
 /// A dose chip's label: the local clock time it was logged, or "logged" when older.
-/// (Internal — the history dialog in SupplementDialogs.swift lists times through this too.)
-func doseChipTime(_ d: SupplementIntakeOut) -> String {
+private func doseChipTime(_ d: SupplementIntakeOut) -> String {
     guard let at = d.taken_at, let millis = isoMillis(at) else { return "logged" }
     let date = Date(timeIntervalSince1970: Double(millis) / 1000.0)
     var cal = Calendar(identifier: .gregorian)
