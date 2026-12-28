@@ -561,6 +561,7 @@ struct PersonHealthSections: View {
                 if general.isEmpty {
                     MutedText(recordsIncomplete ? EMERGENCY_INCOMPLETE : "No records yet.")
                 } else {
+                    if recordsIncomplete { MutedText(EMERGENCY_INCOMPLETE) }
                     ForEach(general.sorted { recordSortKey($0) > recordSortKey($1) }) { r in
                         RecordRow(r: r, repo: repo, explanationSession: explanationSession, onClick: editable ? { editRecord = r } : nil)
                         // The hub the server linked to this condition (templates match server-side).
@@ -600,6 +601,7 @@ struct PersonHealthSections: View {
                 if allergies.isEmpty {
                     MutedText(noAllergiesText(memberId, complete: !recordsIncomplete))
                 } else {
+                    if recordsIncomplete { MutedText(EMERGENCY_INCOMPLETE) }
                     ForEach(allergies) { r in
                         RecordExplanationButton(repo: repo, session: explanationSession, source: SourceRef(id: r.id, kind: .record))
                         let sev = r.details?["severity"]

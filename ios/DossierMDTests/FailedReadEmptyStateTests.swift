@@ -115,8 +115,8 @@ import XCTest
     func testAllergiesAndMeNeverSayNoneFromACopyThatMayBeIncomplete() async throws {
         RecoveryURLProtocol.route("/records", .init(status: 503, body: "{}"))
         fixture.vault.setActiveScope("user-1", "family-1")
-        func save(_ type: String) {
-            let rows = (0..<ALL_RECORDS_PAGE).map { #"{"id":"r\#($0)","member_id":"member-1","record_type":"\#($0 == 0 ? type : "visit")","title":"Penicillin"}"# }
+        func save(_ type: String, ended: String = "null") {
+            let rows = (0..<ALL_RECORDS_PAGE).map { #"{"id":"r\#($0)","member_id":"member-1","record_type":"\#($0 == 0 ? type : "visit")","title":"Penicillin","ended_on":\#(ended)}"# }
             fixture.vault.write("user-1", "family-1", VaultDatasets.RECORDS, "[\(rows.joined(separator: ","))]")
         }
         save("visit")
@@ -124,6 +124,11 @@ import XCTest
         defer { none.close() }
         try await none.waitFor { self.has(none, EMERGENCY_INCOMPLETE) }
         XCTAssertFalse(has(none, "No known allergies"))
+        save("allergy", ended: #""2020-01-01""#)
+        let past = try allergies()
+        defer { past.close() }
+        try await past.waitFor { self.has(past, "Penicillin") && self.has(past, EMERGENCY_INCOMPLETE) }
+        XCTAssertFalse(has(past, "None active."))
         save("allergy")
         let some = try allergies()
         defer { some.close() }

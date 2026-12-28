@@ -1216,7 +1216,7 @@ private fun ScopedCollectionDetailScreen(
     var ownerRefresh by remember(fid, collectionId) { mutableStateOf(0) }
     val ownerRecords by key(fid, c?.member_id) {
         featureLoad(session, emptyList(), listOf(fid, c?.member_id, ownerRefresh), identity = listOf(fid, c?.member_id)) {
-            c?.member_id?.let { owner -> documentsOwnedRequest(onReadFailure) { readRecordsOrSaved(repo.api, fid, owner).rows } }.orEmpty()
+            c?.member_id?.let { owner -> documentsOwnedRequest(onReadFailure) { readRecordsOrSaved(repo.api, fid, owner) } } ?: RecordsRead(emptyList(), complete = true)
         }
     }
     val missing = (detail?.exceptionOrNull() as? retrofit2.HttpException)?.code() == 404
@@ -1255,7 +1255,7 @@ private fun ScopedCollectionDetailScreen(
                 linkedIds = c.linked_record_ids,
                 memberId = c.member_id,
                 memberName = seriesMembers?.getOrNull()?.firstOrNull { it.id == c.member_id }?.display_name,
-                records = ownerRecords,
+                records = ownerRecords?.map { it.rows },
                 onRetry = { ownerRefresh++ },
                 onOpen = onOpenLinkedRecord,
                 action = if (canEdit(session) && ownerRecords?.isSuccess == true) {
@@ -1294,7 +1294,8 @@ private fun ScopedCollectionDetailScreen(
             document = null,
             collection = c,
             // Read-safe: choices for linking; saved links are untouched.
-            records = ownerRecords?.getOrNull().orEmpty(),
+            records = ownerRecords?.getOrNull()?.rows.orEmpty(),
+            recordsComplete = ownerRecords?.getOrNull()?.complete != false,
             onDismiss = { linkOpen = false },
             onChanged = { refresh++; ownerRefresh++; DocumentsRefresh.bump() },
             onReadFailure = onReadFailure,
@@ -1394,7 +1395,7 @@ private fun ScopedDocumentDetailScreen(
     } }
     var recordsRetry by remember(fid, documentId) { mutableStateOf(0) }
     val records by key(fid) { featureLoad(session, emptyList(), listOf(fid, recordsRetry), identity = fid) {
-        documentsOwnedRequest(onReadFailure) { readRecordsOrSaved(repo.api, fid, null).rows }
+        documentsOwnedRequest(onReadFailure) { readRecordsOrSaved(repo.api, fid, null) }
     } }
     val members by key(fid) { featureLoad(session, emptyList(),fid) {
         documentsOwnedRequest(onReadFailure) { repo.api.members(fid) }
@@ -1476,7 +1477,7 @@ private fun ScopedDocumentDetailScreen(
             }
             else -> {
                 // Read-safe: titles for linked conditions.
-                val recs = records?.getOrNull().orEmpty()
+                val recs = records?.getOrNull()?.rows.orEmpty()
                 val names = members?.getOrNull()?.associate { it.id to it.display_name } ?: emptyMap()
                 actionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 scanGateHint(gate, d.file_available)?.let { MutedText(it) }
@@ -1493,7 +1494,7 @@ private fun ScopedDocumentDetailScreen(
                     linkedIds = d.linked_record_ids,
                     memberId = d.member_id,
                     memberName = names[d.member_id],
-                    records = records,
+                    records = records?.map { it.rows },
                     onRetry = { recordsRetry++ },
                     onOpen = onOpenLinkedRecord,
                 )
@@ -1580,6 +1581,7 @@ private fun ScopedDocumentDetailScreen(
                         onUnderstand = understand?.let { { it(com.dossiermd.data.SourceRef(d.id, com.dossiermd.data.SourceKind.document)) } },
                         who = names[d.member_id],
                         records = recs,
+                        recordsComplete = records?.getOrNull()?.complete != false,
                         editable = editable,
                         labExtraction = session.flag("lab_extraction"),
                         imagingViewer = session.flag("imaging_viewer"),
@@ -1655,6 +1657,7 @@ fun DocumentRow(
     doc: DocumentOut,
     who: String? = null,
     records: List<RecordOut> = emptyList(),
+    recordsComplete: Boolean = true,
     editable: Boolean = true,
     showDivider: Boolean = true,
     // Feature flags (plan-tiered on hosted; default true = today's behaviour). lab_extraction
@@ -1910,6 +1913,7 @@ fun DocumentRow(
             familyId = familyId,
             document = doc,
             records = records,
+            recordsComplete = recordsComplete,
             onDismiss = { linkOpen = false },
             onChanged = onChanged,
             onReadFailure = onReadFailure,
@@ -1981,6 +1985,8 @@ fun LinkRecordDialog(
     onChanged: () -> Unit = {},
     onReadFailure: (Throwable) -> Unit = {},
     collection: CollectionDetailOut? = null,
+    // False for a saved copy that may lack some of the records: then nothing is said to be missing.
+    recordsComplete: Boolean = true,
 ) {
     require((document == null) != (collection == null)) { "link exactly one document or collection" }
     val targetId = document?.id ?: collection!!.id
@@ -2058,6 +2064,7 @@ fun LinkRecordDialog(
                             )
                         }
                     }
+                    !recordsComplete -> MutedText(EMERGENCY_INCOMPLETE)
                     memberRecords.isEmpty() ->
                         MutedText("No records for this person yet — add one on their page first.")
                     else -> MutedText("All of this person's records are linked.")

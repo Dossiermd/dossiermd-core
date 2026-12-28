@@ -1070,6 +1070,7 @@ private fun PersonHealthSections(
                 if (general.isEmpty()) {
                     MutedText(if (recordsIncomplete) EMERGENCY_INCOMPLETE else "No records yet.")
                 } else {
+                    if (recordsIncomplete) MutedText(EMERGENCY_INCOMPLETE)
                     general.sortedByDescending { recordSortKey(it) }.forEach { r ->
                         RecordRow(r, onClick = if (editable) ({ editRecord = r }) else null, onUnderstand = understand?.let { { it(com.dossiermd.data.SourceRef(r.id, com.dossiermd.data.SourceKind.record)) } })
                         // The hub the server linked to this condition (templates match server-side).
@@ -1118,6 +1119,7 @@ private fun PersonHealthSections(
                 if (allergies.isEmpty()) {
                     MutedText(none)
                 } else {
+                    if (recordsIncomplete) MutedText(EMERGENCY_INCOMPLETE)
                     allergies.forEach { r ->
                         UnderstandRecordAction(understand?.let { { it(com.dossiermd.data.SourceRef(r.id, com.dossiermd.data.SourceKind.record)) } })
                         val sev = r.details?.get("severity")

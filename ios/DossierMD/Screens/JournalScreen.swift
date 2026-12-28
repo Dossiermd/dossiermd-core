@@ -219,7 +219,7 @@ struct JournalScreen: View {
     @State private var journalRead: LoadState<JournalRead> = .loading
     /// The day the editor holds, when it is not today (JournalDayEditor).
     @State private var editorDay: String?
-    @State private var recordsState: LoadState<[RecordOut]> = .loading
+    @State private var recordsState: LoadState<RecordsRead> = .loading
     /// The same window of nights, for the derived short-night factor. Read-only: nothing
     /// about the journal leaves the device, and this adds no call beyond the sleep list.
     @State private var sleepState: LoadState<[SleepEntryOut]> = .loading
@@ -277,7 +277,7 @@ struct JournalScreen: View {
             capturesReady: read.ready
         )
     }
-    private var records: [RecordOut] { recordsState.value ?? [] }
+    private var records: [RecordOut] { recordsState.value?.rows ?? [] }
     private var nights: [SleepEntryOut] { sleepState.value ?? [] }
 
     private func recordName(_ id: String) -> String { records.first { $0.id == id }?.title ?? "Linked condition" }
@@ -339,8 +339,8 @@ struct JournalScreen: View {
             return JournalRead(entries: entries, answered: Set(answered), olderDays: Set(older))
         }
         .loadTask(id: "rec|\(fid)|\(memberId ?? "")|\(refresh)", session: session, flags: [], into: $recordsState) {
-            guard let m = memberId else { return [] }
-            return try await readRecordsOrSaved(repo.api, fid, memberId: m).rows
+            guard let m = memberId else { return RecordsRead(rows: [], complete: true, observation: ReadObservation()) }
+            return try await readRecordsOrSaved(repo.api, fid, memberId: m)
         }
         // The same window the journal itself loads — writing an entry doesn't change a
         // night, so this one isn't tied to `refresh`.
@@ -411,7 +411,7 @@ struct JournalScreen: View {
         if editable, let memberId {
             JournalDayEditor(
                 repo: repo, session: session, fid: fid, memberId: memberId, member: activeMemberDto,
-                todayIso: todayIso, entriesState: entriesState, feed: feed, records: records,
+                todayIso: todayIso, entriesState: entriesState, feed: feed, records: records, recordsIncomplete: recordsState.value?.complete == false,
                 recordName: recordName, dayRead: dayRead,
                 onDay: { editorDay = $0 },
                 onSaved: { savedCapture = $0 },
@@ -479,6 +479,7 @@ private struct JournalDayEditor: View {
     let entriesState: LoadState<[JournalEntryOut]>
     let feed: JournalFeed
     let records: [RecordOut]
+    let recordsIncomplete: Bool
     let recordName: (String) -> String
     let dayRead: (String) -> Bool
     let onDay: (String) -> Void
@@ -509,11 +510,11 @@ private struct JournalDayEditor: View {
     @State private var replacing: String? = nil
 
     init(repo: DossierMDRepository, session: Session, fid: String, memberId: String, member: MemberDto?,
-         todayIso: String, entriesState: LoadState<[JournalEntryOut]>, feed: JournalFeed, records: [RecordOut],
+         todayIso: String, entriesState: LoadState<[JournalEntryOut]>, feed: JournalFeed, records: [RecordOut], recordsIncomplete: Bool,
          recordName: @escaping (String) -> String, dayRead: @escaping (String) -> Bool, onDay: @escaping (String) -> Void,
          onSaved: @escaping (CaptureReceipt) -> Void, onRefresh: @escaping () -> Void) {
         self.repo = repo; self.session = session; self.fid = fid; self.memberId = memberId; self.member = member
-        self.todayIso = todayIso; self.entriesState = entriesState; self.feed = feed; self.records = records
+        self.todayIso = todayIso; self.entriesState = entriesState; self.feed = feed; self.records = records; self.recordsIncomplete = recordsIncomplete
         self.recordName = recordName; self.dayRead = dayRead; self.onDay = onDay; self.onSaved = onSaved; self.onRefresh = onRefresh
         _day = State(initialValue: todayIso)
     }
@@ -708,7 +709,7 @@ private struct JournalDayEditor: View {
             }
         }
         if records.isEmpty {
-            MutedText("No conditions recorded for this person yet.")
+            MutedText(recordsIncomplete ? EMERGENCY_INCOMPLETE : "No conditions recorded for this person yet.")
         } else {
             Field("Link a condition…", text: $condQuery)
             if !conditionMatches.isEmpty {

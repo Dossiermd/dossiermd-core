@@ -175,16 +175,18 @@ struct AllergiesScreen: View {
                     sample: .LIST
                 )
             } else {
-                SectionCard("Active") {
-                    if active.isEmpty {
-                        MutedText("None active.")
-                    } else {
-                        ForEach(active) { r in
-                            RowItem(
-                                title: r.title,
-                                subtitle: activeSubtitle(r),
-                                onClick: editable ? { edit = r } : nil
-                            )
+                if !active.isEmpty || records.value?.complete != false {
+                    SectionCard("Active") {
+                        if active.isEmpty {
+                            MutedText("None active.")
+                        } else {
+                            ForEach(active) { r in
+                                RowItem(
+                                    title: r.title,
+                                    subtitle: activeSubtitle(r),
+                                    onClick: editable ? { edit = r } : nil
+                                )
+                            }
                         }
                     }
                 }

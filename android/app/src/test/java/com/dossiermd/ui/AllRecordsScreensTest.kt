@@ -106,6 +106,23 @@ class AllRecordsScreensTest {
         absent("None recorded.")
     }
 
+    @Test fun theProfileSaysThatMoreMayBeMissingAboveWhatItLists() {
+        api.on("$base/members/mem-1", Gson().toJson(MemberDto("mem-1", "Maya Ellison", is_self = true)))
+        show(cappedCopy(listOf(allergy))) { PersonScreen(testViewModel(it), testSession(), "mem-1", {}) }
+        compose.awaitText("Profile")
+        compose.onNodeWithText("Profile").performClick()
+        compose.awaitText("Penicillin")
+        // On the records, the allergies and the emergency card.
+        compose.onAllNodesWithText(EMERGENCY_INCOMPLETE).assertCountEquals(3)
+    }
+
+    @Test fun linkingADocumentNeverSaysThereAreNoRecordsFromACopyThatMayBeIncomplete() {
+        val document = Gson().fromJson("""{"id":"doc","member_id":"mem-1","filename":"scan.pdf","linked_record_ids":[]}""", com.dossiermd.data.DocumentOut::class.java)
+        show(api.repository()) { LinkRecordDialog(it, FAMILY_ID, document, emptyList(), {}, recordsComplete = false) }
+        compose.awaitText(EMERGENCY_INCOMPLETE)
+        absent("No records for this person yet")
+    }
+
     @Test fun meListsWhatACopyThatMayBeIncompleteHoldsAndSaysSo() {
         val vm = testViewModel(cappedCopy(listOf(allergy)))
         compose.renderScreen { MeScreen(vm, testSession(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
