@@ -549,6 +549,19 @@ describe("useFormWrite", () => {
     expect(result.current.phase).toBe("parked");
   });
 
+  it("a corrected refusal is sent under a new key once the clock makes its attempt unsafe", async () => {
+    const { result, time, send } = setup(vi.fn().mockRejectedValueOnce(new ApiError(422, "invalid", undefined, true))
+      .mockResolvedValue({ outcome: "confirmed", result: { id: "saved" } }));
+    await act(async () => { await result.current.submit(body()); });
+    time.wall -= 1000;
+    act(() => result.current.correct({ ...body(), value: 73 }));
+    await act(async () => { await result.current.submit({ ...body(), value: 73 }); });
+    expect(result.current.phase).toBe("confirmed");
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0].body.value).toBe(73);
+    expect(send.mock.calls[1][0].key).not.toBe(send.mock.calls[0][0].key);
+  });
+
   it.each([
     ["2026-03-29T00:30:00Z", "2026-03-29T01:30:00Z"],
     ["2026-10-25T00:30:00Z", "2026-10-25T01:30:00Z"],

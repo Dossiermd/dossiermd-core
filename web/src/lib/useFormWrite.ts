@@ -405,7 +405,12 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       if (data.current.snapshot && data.current.phase !== "editing" && !s.correctable) return;
       if (captured && !sameOwner(s.owner, captured.owner)) return;
       const clock = latest.current.clock ?? realClock;
-      const previous = data.current.snapshot;
+      let previous = data.current.snapshot;
+      // Nothing is stored under a refused attempt's key, so one too old to resend gets a new key.
+      if (previous && !s.uncertain && !s.partlyStored && !ageSafe(previous)) {
+        previous = s.lastWall = null;
+        key.reset();
+      }
       const snapshot: WriteSnapshot<B, O> = previous
         ? freeze({ ...previous, body: copyBody(body) })
         : captured

@@ -1,7 +1,7 @@
 import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { DecimalInput } from "@/components/DecimalInput";
 import { FormWriteError } from "@/components/FormWriteError";
@@ -159,10 +159,15 @@ function StockDialog({
     setWasOpen(open);
     if (open) {
       setOpenedUnit(supply.unit);
-      setRaw(write.snapshot ? formatDecimalInput(write.snapshot.body.payload.quantity)
+      setRaw(write.snapshot && write.unconfirmed ? formatDecimalInput(write.snapshot.body.payload.quantity)
         : kind === "refill" && supply.pack_size !== null ? formatDecimalInput(supply.pack_size) : "");
     }
   }
+  // A refusal stored nothing. One left with its page, and so never closed, must not come back.
+  useEffect(() => {
+    if (open && write.snapshot && !write.unconfirmed) write.clear();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
   // The amount is typed in the unit shown, so a unit changed elsewhere never replaces it unasked: the
   // server refuses it and names the new one, which is shown from then on.
   const unit = supplyUnitNow(write.failure) ?? write.snapshot?.body.payload.expected_unit ?? openedUnit;

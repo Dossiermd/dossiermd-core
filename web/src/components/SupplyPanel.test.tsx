@@ -297,6 +297,23 @@ describe("an unresolved refill outlives the panel", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("a refused refill left with its page doesn't come back as the count", async () => {
+    const message = "This item is now counted in another unit. Check the amount, then save again.";
+    vi.spyOn(api, "recordSupplyStock")
+      .mockRejectedValueOnce(new ApiError(409, message, { code: "supply_unit_changed", message, unit: "ml" }, true));
+    mount(item());
+    fireEvent.click(screen.getByRole("button", { name: SUPPLY_COPY.action_refill }));
+    const refill = await screen.findByRole("dialog", { name: SUPPLY_COPY.refill_title });
+    fireEvent.click(within(refill).getByRole("button", { name: SUPPLY_COPY.refill_button }));
+    expect(await within(refill).findByText(message)).toBeTruthy();
+    cleanup();
+    mount(item({ unit: "ml" }));
+    fireEvent.click(screen.getByRole("button", { name: SUPPLY_COPY.action_count }));
+    const count = await screen.findByRole("dialog", { name: SUPPLY_COPY.count_title });
+    expect((within(count).getByLabelText(SUPPLY_COPY.count_field) as HTMLInputElement).value).toBe("");
+    expect(within(count).queryByText(message)).toBeNull();
+  });
+
   it("is held per item: another item of the same person starts afresh", async () => {
     const record = vi.spyOn(api, "recordSupplyStock")
       .mockRejectedValueOnce(new NetworkError()).mockResolvedValue(item({ on_hand: 53 }));
