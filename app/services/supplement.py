@@ -1163,7 +1163,8 @@ async def _pull_back_future_doses(
     for in the new zone can't be known, so the editor asks the person to check today's doses.
 
     When today is no dose day the dose stays, and covers the day it was meant for: a weekly dose
-    isn't asked for twice. So does the last dose of a course, which would else ask for one more."""
+    isn't asked for twice. So does the last dose of a course or of a run of dose days, which
+    would else ask for one more."""
     if not expected_doses(schedule, today):
         return
     ahead = await session.scalars(
@@ -1174,7 +1175,10 @@ async def _pull_back_future_doses(
         )
     )
     for intake in ahead:
-        if supp.is_course and intake.taken_on == supp.ended_on:
+        after = intake.taken_on + datetime.timedelta(days=1)
+        if (supp.is_course and intake.taken_on == supp.ended_on) or not expected_doses(
+            schedule, after
+        ):
             continue
         intake.taken_on = today
         # A reminder has one dose a day, and today's may already have its own.

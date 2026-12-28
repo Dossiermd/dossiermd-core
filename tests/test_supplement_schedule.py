@@ -575,7 +575,14 @@ async def test_moving_a_schedule_to_another_zone_moves_its_reminders(client):
         # Monday morning in Auckland is Sunday in Los Angeles: Monday must still ask.
         ("Pacific/Auckland", "America/Los_Angeles", ["2026-09-06", "2026-09-06"], {}),
         ("America/Los_Angeles", "Pacific/Auckland", ["2026-09-05", "2026-09-06"], {}),
-        # Monday's weekly dose still covers Monday, and a course's last dose its last day.
+        # Monday's weekly dose still covers Monday, and the last dose of a run of days or of a
+        # course its own day.
+        (
+            "Pacific/Auckland",
+            "America/Los_Angeles",
+            ["2026-09-06", "2026-09-07"],
+            {"pattern": "weekdays", "weekdays": [6, 0]},
+        ),
         (
             "Pacific/Auckland",
             "America/Los_Angeles",
