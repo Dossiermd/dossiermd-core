@@ -286,12 +286,21 @@ internal fun <T> documentSlice(
     var state by remember(identity) { mutableStateOf(DocumentSliceState<T>()) }
     val latestRead by rememberUpdatedState(read)
     val list = remember { Any() }
+    var lastRefresh by remember { mutableStateOf<List<Any?>?>(null) }
     ForgetClosedList(list)
     LaunchedEffect(identity, refresh, OfflineState.recoveryVersion) {
-        val begun = PrivateOmitted.begin()
+        val begun = PrivateOmitted.begin(list)
         val previous = state
         state = previous.copy(loading = true)
-        state = DocumentSliceState(settled = boundedRead { latestRead() }, loading = false)
+        val settled = boundedRead { latestRead() }
+        val sweep = lastRefresh == listOf(identity, refresh)
+        lastRefresh = listOf(identity, refresh)
+        // A sweep nobody asked for never takes the library, or the document open beside it, away.
+        if (sweep && settled.isFailure && previous.settled?.isSuccess == true) {
+            state = previous.copy(loading = false)
+            return@LaunchedEffect
+        }
+        state = DocumentSliceState(settled = settled, loading = false)
         PrivateOmitted.answered(list, begun)
     }
     return state

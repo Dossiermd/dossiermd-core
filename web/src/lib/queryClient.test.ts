@@ -727,6 +727,9 @@ it("reads the lists again when the private key arrives, and keeps the note while
   await waitFor(() => expect(shown.getCurrentResult().isError).toBe(true));
   expect(shown.getCurrentResult().data).toEqual(["shared"]);
   expect(hasPrivateOmitted(["records"], null, "f1")).toBe(true);
+  // A save written into the list says nothing about the rest of it.
+  client.setQueryData(["records", "f1"], ["shared", "saved"]);
+  expect(hasPrivateOmitted(["records"], null, "f1")).toBe(true);
   expect(client.getQueryData(["records", "f1", "another page"])).toBeUndefined();
   expect(client.getQueryData(["import-staging", "f1"])).toBe("the picked file");
 

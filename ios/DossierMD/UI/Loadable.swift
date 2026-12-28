@@ -128,7 +128,7 @@ private struct RecoveryLoadModifier<T, ID: Equatable>: ViewModifier {
             if previousKey?.id != id { state.wrappedValue = .loading }
             previousKey = key
             // nil: the view left (or the key moved on) — keep whatever state we had.
-            let begun = PrivateOmitted.shared.begin()
+            let begun = PrivateOmitted.shared.begin(openList)
             await LoadState<T>.tracked(operation, into: {
                 state.wrappedValue = $0
                 PrivateOmitted.shared.answered(openList, begun)
@@ -222,11 +222,11 @@ private struct FeatureLoadModifier<T, ID: Equatable>: ViewModifier {
             previousKey = key
             guard let session, session.permitsCurrentRead(flags, currentSession: current) else {
                 state.wrappedValue = .loading; inFlight?.wrappedValue = false
-                PrivateOmitted.shared.answered(openList, PrivateOmitted.shared.begin())
+                PrivateOmitted.shared.answered(openList, PrivateOmitted.shared.begin(openList))
                 return
             }
             inFlight?.wrappedValue = true
-            let begun = PrivateOmitted.shared.begin()
+            let begun = PrivateOmitted.shared.begin(openList)
             let settled = await LoadState<T>.bounded {
                 try await MainActor.run { try session.assertCurrentRead(flags, currentSession: current) }
                 return try await operation()

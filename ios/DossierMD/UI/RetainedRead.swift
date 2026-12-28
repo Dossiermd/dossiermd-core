@@ -91,7 +91,7 @@ private struct RetainedLoadModifier<T: Sendable, ID: Equatable>: ViewModifier {
             next.generation += 1
             let generation = next.generation
             next.begin(at: now())
-            let begun = PrivateOmitted.shared.begin()
+            let begun = PrivateOmitted.shared.begin(openList)
             state.wrappedValue = next
             let outcome = await boundedRead { try await withReadObservation(operation) }
             guard !Task.isCancelled, state.wrappedValue.owner == identity,

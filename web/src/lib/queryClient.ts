@@ -144,9 +144,6 @@ export function rereadWhenPrivateKeyArrives(client: QueryClient): () => void {
   // A list that failed keeps its short rows, so the notes stay until each is answered or closed.
   const settle = () => {
     if (settled) return;
-    for (const query of short) {
-      if (cache.get(query.queryHash) !== query || !query.state.isInvalidated) short.delete(query);
-    }
     if (short.size) return;
     settled = true;
     forgetReadsBeforeKey();
@@ -154,10 +151,15 @@ export function rereadWhenPrivateKeyArrives(client: QueryClient): () => void {
   const drop = (query: Query) => {
     if (query.getObserversCount() === 0) cache.remove(query);
   };
-  const changes = cache.subscribe(({ type, query }) => {
-    if (settled) return;
-    if (type === "observerRemoved" && short.has(query)) drop(query);
-    if (type === "observerRemoved" || type === "removed" || type === "updated") settle();
+  const changes = cache.subscribe((event) => {
+    if (settled || !short.has(event.query)) return;
+    if (event.type === "observerRemoved") drop(event.query);
+    // A write the app makes itself, such as a saved day, leaves the rest of the list short.
+    const read = event.type === "updated" && event.action.type === "success" && !event.action.manual;
+    if (read || event.type === "removed") {
+      short.delete(event.query);
+      settle();
+    }
   });
   const arrivals = onPrivateKeyArrived(() => {
     void (async () => {
@@ -165,7 +167,7 @@ export function rereadWhenPrivateKeyArrives(client: QueryClient): () => void {
       cache.findAll({ predicate: lists }).forEach(drop);
       await client.cancelQueries({ predicate: lists });
       const reread = client.invalidateQueries({ predicate: lists });
-      short = new Set(cache.findAll({ type: "active", predicate: lists }).filter((query) => query.state.data !== undefined));
+      short = new Set(cache.findAll({ type: "active", predicate: lists }).filter((query) => query.state.data !== undefined && !query.isStatic()));
       settled = false;
       await reread;
       settle();

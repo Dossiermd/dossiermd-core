@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import XCTest
 @testable import DossierMD
@@ -74,6 +75,28 @@ import XCTest
         XCTAssertFalse(omitted.has(["hub-data/hub-1"], nil))
     }
 
+    private func read(_ list: OpenList?) throws {
+        let list = try XCTUnwrap(list)
+        omitted.answered(list, omitted.begin(list))
+    }
+
+    /// A render makes spare lists that never read anything; they must not cause another render.
+    func testAListThatNeverReadAnnouncesNothing() async throws {
+        let list = OpenList()
+        omitted.show(fid, ["supplements": "supplements"])
+        _ = omitted.begin(list)
+        omitted.backOnline()
+        try await Task.sleep(nanoseconds: 50_000_000)
+        var announced = 0
+        let watch = omitted.objectWillChange.sink { announced += 1 }
+        for _ in 0..<3 { _ = OpenList() }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(announced, 0)
+        XCTAssertTrue(omitted.has(["supplements"], ana))
+        watch.cancel()
+        withExtendedLifetime(list) {}
+    }
+
     private func waitForSweep(after recovery: Int) async throws {
         for _ in 0..<200 where OfflineState.shared.recoveryVersion == recovery {
             try await Task.sleep(nanoseconds: 20_000_000)
@@ -86,35 +109,36 @@ import XCTest
         let records = OpenList()
         var events: OpenList? = OpenList()
         omitted.note("\(family)/records?member_id=\(ana)", omitted: true)
-        omitted.answered(records, omitted.begin())
-        omitted.answered(try XCTUnwrap(events), omitted.begin())
+        omitted.answered(records, omitted.begin(records))
+        try read(events)
         omitted.keyArrived(fid.uppercased())
         try await waitForSweep(after: recovery)
         // A read beside the page's own, such as the background copy, says nothing about its rows.
         omitted.note("\(family)/records?member_id=\(ana)", omitted: false)
         XCTAssertTrue(omitted.has(["records"], ana))
         // Under another page the short rows don't count, and on the way back they do.
-        omitted.answered(try XCTUnwrap(events), omitted.begin())
+        try read(events)
         omitted.cover(records, true)
         XCTAssertFalse(omitted.has(["records"], ana))
         omitted.cover(records, false)
         XCTAssertTrue(omitted.has(["records"], ana))
         events = nil
-        omitted.answered(records, omitted.begin())
+        omitted.answered(records, omitted.begin(records))
         XCTAssertFalse(omitted.has(["records"], ana))
     }
 
     func testAReadSentBeforeTheKeyArrivedIsAskedForAgainOnce() async throws {
         let sentAt = omitted.arrivals
         let list = OpenList()
-        omitted.answered(list, omitted.begin())
+        _ = omitted.begin(list) // the page's first read, still on its way
         omitted.keyArrived(fid)
         let recovery = OfflineState.shared.recoveryVersion
         omitted.note("\(family)/records?member_id=\(ana)", omitted: true, sentAt: sentAt)
         omitted.note("\(family)/events?member_id=\(ana)", omitted: true, sentAt: sentAt)
         try await waitForSweep(after: recovery)
+        XCTAssertTrue(omitted.pageLeftOut(fid, "events", offset: 0), "paging still knows the page was short")
         XCTAssertTrue(omitted.has(["records"], ana))
-        omitted.answered(list, omitted.begin())
+        omitted.answered(list, omitted.begin(list))
         XCTAssertFalse(omitted.has(["records", "events"], ana))
     }
 
@@ -123,14 +147,13 @@ import XCTest
         omitted.show(fid, ["supplements": "supplements"])
         XCTAssertFalse(omitted.has(["supplements"], ana))
         OfflineState.shared.markOffline(1)
-        let offline = omitted.begin()
-        omitted.answered(list, offline)
+        let offline = omitted.begin(list) // its first read, which can fail over to the copy
         OfflineState.shared.markOnline()
         XCTAssertTrue(omitted.has(["supplements"], ana))
         // An answer asked for while offline is still the copy.
         omitted.answered(list, offline)
         XCTAssertTrue(omitted.has(["supplements"], ana))
-        omitted.answered(list, omitted.begin())
+        omitted.answered(list, omitted.begin(list))
         XCTAssertFalse(omitted.has(["supplements"], ana))
     }
 

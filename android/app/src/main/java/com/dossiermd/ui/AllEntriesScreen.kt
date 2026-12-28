@@ -202,7 +202,7 @@ fun AllEntriesScreen(vm: MainViewModel, session: Session, onNavigate: (String) -
     val list = remember(scope) { Any() }
     ForgetClosedList(list)
     LaunchedEffect(scope, refresh, pending, OfflineState.recoveryVersion) {
-        val begun = PrivateOmitted.begin()
+        val begun = PrivateOmitted.begin(list)
         loading = true
         try {
             HiddenShell.awaitShown()

@@ -91,7 +91,7 @@ internal fun <T> featureLoad(
     ForgetClosedList(state)
     LaunchedEffect(owner, key, OfflineState.recoveryVersion) {
         if (owner.allowed) {
-            val begun = PrivateOmitted.begin()
+            val begun = PrivateOmitted.begin(state)
             val answer = boundedRead { owner.read { latest.value() } }
             owner.assertCurrent()
             currentCoroutineContext().ensureActive()

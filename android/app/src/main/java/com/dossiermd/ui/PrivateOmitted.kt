@@ -84,15 +84,16 @@ object PrivateOmitted {
     private var old by mutableStateOf<Set<String>>(emptySet())
     private var fromCopies by mutableStateOf<Set<String>>(emptySet())
     private var round = 0
-    /** The lists with rows on screen, and the round each was last read in. */
+    /** The open lists, and the round each was last read in (or first asked for). */
     private val lists = mutableMapOf<Any, Int>()
 
     /** How often a private key has arrived: taken when a read is sent, for [note]. */
-    @Volatile
-    var arrivals = 0
+    var arrivals by mutableStateOf(0)
         private set
     /** The arrival the open lists were last read again for. */
     private var rereadFor = 0
+    /** Reads answered short after a key they were sent without had arrived, for [pageLeftOut]. */
+    private val lateReads = mutableSetOf<String>()
     private val answers = mutableMapOf<OmittedRead, Int>()
 
     /** Remember what the latest answer to this read said. A condition page's tiles are one address
@@ -105,11 +106,13 @@ object PrivateOmitted {
         if (omitted && sentAt != arrivals) {
             // Sent without the key that has arrived since. Reading the lists again drops this
             // answer, and every other one still on its way.
+            lateReads += key
             if (rereadFor == arrivals) return
             old = old + key
             readAgain()
             return
         }
+        lateReads -= key
         if ((key in reads) != omitted) reads = if (omitted) reads + key else reads - key
     }
 
@@ -130,9 +133,12 @@ object PrivateOmitted {
         fromCopies = emptySet()
     }
 
-    /** The round a read starts in, for [answered]. */
+    /** A read of [list] starts, in the round returned, for [answered]. */
     @Synchronized
-    fun begin(): Int = round
+    fun begin(list: Any): Int {
+        lists.putIfAbsent(list, round)
+        return round
+    }
 
     /** The rows of [list] now come from a read that started in round [begun]. */
     @Synchronized
@@ -163,6 +169,7 @@ object PrivateOmitted {
     fun clear() {
         reads = emptySet()
         old = emptySet()
+        lateReads.clear()
         saved = emptyMap()
         fromCopies = emptySet()
         family = null
@@ -212,7 +219,8 @@ object PrivateOmitted {
 
     /** Whether the page of [resource] at [offset] left private entries out: it can then be short,
      *  or empty, without being the last. */
-    fun pageLeftOut(familyId: String, resource: String, offset: Int): Boolean = reads.any { key ->
+    @Synchronized
+    fun pageLeftOut(familyId: String, resource: String, offset: Int): Boolean = (reads + lateReads).any { key ->
         isOf(familyId, key) && omittedRead(key)?.resource == resource &&
             (Regex("[?&]offset=(\\d+)").find(key)?.groupValues?.get(1)?.toIntOrNull() ?: 0) == offset
     }

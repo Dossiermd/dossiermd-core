@@ -79,7 +79,8 @@ fun <T> rememberHistoryContinuation(
     fetch: suspend (cursor: String) -> CollectedHistory<T>,
 ): HistoryContinuationState<T> {
     val latestFetch by rememberUpdatedState(fetch)
-    return remember(window) { HistoryContinuationState(window, idOf) { latestFetch(it) } }
+    // Pages loaded before a private key arrived are short, even when the first one comes back equal.
+    return remember(window, PrivateOmitted.arrivals) { HistoryContinuationState(window, idOf) { latestFetch(it) } }
 }
 
 /** Renders nothing for a complete history; otherwise "Load more" (and the failure line). */

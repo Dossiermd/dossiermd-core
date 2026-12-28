@@ -96,14 +96,14 @@ class PrivateOmittedTest {
         assertEquals("nothing was left out", recovery, OfflineState.recoveryVersion)
         val (records, events) = listOf(Any(), Any())
         PrivateOmitted.note("$family/records?member_id=$ana", omitted = true)
-        PrivateOmitted.answered(records, PrivateOmitted.begin())
-        PrivateOmitted.answered(events, PrivateOmitted.begin())
+        PrivateOmitted.answered(records, PrivateOmitted.begin(records))
+        PrivateOmitted.answered(events, PrivateOmitted.begin(events))
         PrivateOmitted.keyArrived(fid.uppercase())
         assertEquals("the open lists are read again", recovery + 1, OfflineState.recoveryVersion)
         // A read beside the page's own, such as the background copy, says nothing about its rows.
         PrivateOmitted.note("$family/records?member_id=$ana", omitted = false)
         assertTrue(PrivateOmitted.has(listOf("records"), ana))
-        PrivateOmitted.answered(records, PrivateOmitted.begin())
+        PrivateOmitted.answered(records, PrivateOmitted.begin(records))
         assertTrue(PrivateOmitted.has(listOf("records"), ana))
         PrivateOmitted.closed(events)
         assertFalse(PrivateOmitted.has(listOf("records"), ana))
@@ -112,14 +112,15 @@ class PrivateOmittedTest {
 
     @Test fun aReadSentBeforeTheKeyArrivedIsAskedForAgainOnce() {
         val sentAt = PrivateOmitted.arrivals
-        PrivateOmitted.answered(this, PrivateOmitted.begin())
+        PrivateOmitted.begin(this) // the page's first read, still on its way
         PrivateOmitted.keyArrived(fid)
         val recovery = OfflineState.recoveryVersion
         PrivateOmitted.note("$family/records?member_id=$ana", omitted = true, sentAt = sentAt)
         PrivateOmitted.note("$family/events?member_id=$ana", omitted = true, sentAt = sentAt)
         assertEquals(recovery + 1, OfflineState.recoveryVersion)
+        assertTrue("paging still knows the page was short", PrivateOmitted.pageLeftOut(fid, "events", 0))
         assertTrue(PrivateOmitted.has(listOf("records"), ana))
-        PrivateOmitted.answered(this, PrivateOmitted.begin())
+        PrivateOmitted.answered(this, PrivateOmitted.begin(this))
         assertFalse(PrivateOmitted.has(listOf("records", "events"), ana))
         PrivateOmitted.closed(this)
     }
@@ -128,14 +129,13 @@ class PrivateOmittedTest {
         PrivateOmitted.show(fid, mapOf("supplements" to "supplements"))
         assertFalse(PrivateOmitted.has(listOf("supplements"), ana))
         OfflineState.markOffline(1L)
-        val offline = PrivateOmitted.begin()
-        PrivateOmitted.answered(this, offline)
+        val offline = PrivateOmitted.begin(this) // its first read, which can fail over to the copy
         OfflineState.markOnline()
         assertTrue(PrivateOmitted.has(listOf("supplements"), ana))
         // An answer asked for while offline is still the copy.
         PrivateOmitted.answered(this, offline)
         assertTrue(PrivateOmitted.has(listOf("supplements"), ana))
-        PrivateOmitted.answered(this, PrivateOmitted.begin())
+        PrivateOmitted.answered(this, PrivateOmitted.begin(this))
         assertFalse(PrivateOmitted.has(listOf("supplements"), ana))
         PrivateOmitted.closed(this)
     }

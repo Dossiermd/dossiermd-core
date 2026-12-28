@@ -270,7 +270,7 @@ fun <T> load(
         inFlight?.value = true
         try {
             if (runs.beginRun(key)) value = null
-            val begun = PrivateOmitted.begin()
+            val begun = PrivateOmitted.begin(runs)
             val settled = boundedRead(block = block)
             runs.record(settled)
             value = settled
@@ -340,7 +340,7 @@ internal fun <T> loadRetained(
     val latestRead by rememberUpdatedState(block)
     ForgetClosedList(state)
     LaunchedEffect(state, key, OfflineState.recoveryVersion) {
-        val begun = PrivateOmitted.begin()
+        val begun = PrivateOmitted.begin(state)
         state.begin(now())
         val next = boundedRead { withReadObservation { latestRead() } }
         kotlinx.coroutines.currentCoroutineContext().ensureActive()

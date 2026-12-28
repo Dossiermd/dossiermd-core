@@ -65,7 +65,7 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
     private var old: Set<String> = []
     private var fromCopies: Set<String> = []
     private var round = 0
-    /// The lists with rows, and the round each was last read in.
+    /// The open lists, and the round each was last read in (or first asked for).
     private var lists: [ObjectIdentifier: Int] = [:]
     /// Those under another page. They are read again on the way back, and don't count until then.
     private var covered: Set<ObjectIdentifier> = []
@@ -73,6 +73,8 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
     private var keyArrivals = 0
     /// The arrival the open lists were last read again for.
     private var rereadFor = 0
+    /// Reads answered short after a key they were sent without had arrived, for `pageLeftOut`.
+    private var lateReads: Set<String> = []
 
     /// How often a private key has arrived: taken when a read is sent, for `note`.
     var arrivals: Int { lock.withLock { keyArrivals } }
@@ -90,12 +92,14 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
             if omitted, let sentAt, sentAt != keyArrivals {
                 // Sent without the key that has arrived since. Reading the lists again drops this
                 // answer, and every other one still on its way.
+                lateReads.insert(key)
                 if rereadFor == keyArrivals { return (false, false) }
                 old.insert(key)
                 rereadFor = keyArrivals
                 startRound()
                 return (true, true)
             }
+            lateReads.remove(key)
             let before = reads
             if omitted { reads.insert(key) } else { reads.remove(key) }
             return (reads != before, false)
@@ -104,7 +108,7 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
         if late { Task { @MainActor in OfflineState.shared.refreshReads() } }
     }
 
-    // The next two run with the lock held.
+    // `startRound`, `settle` and `heldNotes` run with the lock held.
     private func startRound() {
         round += 1
         settle()
@@ -116,8 +120,13 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
         fromCopies = []
     }
 
-    /// The round a read starts in, for `answered`.
-    func begin() -> Int { lock.withLock { round } }
+    /// A read of `list` starts, in the round returned, for `answered`.
+    func begin(_ list: OpenList) -> Int {
+        lock.withLock {
+            if lists[ObjectIdentifier(list)] == nil { lists[ObjectIdentifier(list)] = round }
+            return round
+        }
+    }
 
     /// The rows of `list` now come from a read that started in round `begun`.
     func answered(_ list: OpenList, _ begun: Int) {
@@ -142,13 +151,20 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
         }
     }
 
+    /// Views hear of it only when what they show changes: SwiftUI makes spare `OpenList`s on every
+    /// render, and an announcement for one would render again.
     private func change(_ body: () -> Void) {
-        let noted = lock.withLock { () -> Bool in
-            let had = !old.isEmpty || !fromCopies.isEmpty
+        let changed = lock.withLock { () -> Bool in
+            let before = heldNotes
             body()
-            return had
+            return before != heldNotes
         }
-        if noted { announce() }
+        if changed { announce() }
+    }
+
+    /// What still counts of the rows read before this round, if a list on screen can hold them.
+    private var heldNotes: [Set<String>] {
+        lists.contains { $0.value < round && !covered.contains($0.key) } ? [old, fromCopies] : [[], []]
     }
 
     /// How many answers so far left something out of `resource`: a rise across a fetch means that
@@ -167,6 +183,7 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
         lock.withLock {
             reads = []
             old = []
+            lateReads = []
             saved = [:]
             fromCopies = []
             family = nil
@@ -217,8 +234,8 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
     @MainActor func has(_ resources: [String], _ memberId: String?) -> Bool {
         let offline = OfflineState.shared.offline
         let (reads, saved, fromCopies, family) = lock.withLock { () -> (Set<String>, [String: String], Set<String>, String?) in
-            let behind = lists.contains { $0.value < round && !covered.contains($0.key) }
-            return (behind ? self.reads.union(old) : self.reads, self.saved, behind ? self.fromCopies : [], self.family)
+            let held = heldNotes
+            return (self.reads.union(held[0]), self.saved, held[1], self.family)
         }
         if offline, saved.values.contains(where: { resources.contains($0) }) { return true }
         if !offline, !fromCopies.isDisjoint(with: resources) { return true }
@@ -233,7 +250,7 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
     /// Whether the page of `resource` at `offset` left private entries out: it can then be short,
     /// or empty, without being the last.
     func pageLeftOut(_ familyId: String, _ resource: String, offset: Int) -> Bool {
-        lock.withLock { reads }.contains { key in
+        lock.withLock { reads.union(lateReads) }.contains { key in
             guard Self.isOf(familyId, key), omittedRead(key)?.resource == resource else { return false }
             let query = key.split(separator: "?", maxSplits: 1).dropFirst().first ?? ""
             let at = query.split(separator: "&").first { $0.hasPrefix("offset=") }.flatMap { Int($0.dropFirst("offset=".count)) }
