@@ -621,7 +621,6 @@ final class TwinLogicTests: XCTestCase {
     // ↔ Android TwinLogicTest.kt ↔ web SharePasswordEmail.test.tsx
     func testSharePasswordsLeaveEmail() {
         XCTAssertEqual(SHARE_PASSWORD_EMAIL_NOTE, "The email does not include the password. Copy it now — it is shown only once. Give it to the recipient another way, such as a text or a call.")
-        XCTAssertEqual(SCHEDULE_PASSWORD_NOTE, "Copy this password now — it is shown only once. Each future link from this schedule uses it. Emails do not include it; give it to the recipient another way, such as a text or a call. Already-sent links keep their previous password until they expire or you revoke them.")
     }
 
     func testRegimenClassErrorsRetainEveryExisting422DetailShape() throws {
@@ -6608,7 +6607,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual("Move up", HubCopy.MOVE_UP)
         XCTAssertEqual("Move down", HubCopy.MOVE_DOWN)
         XCTAssertEqual("Size", HubCopy.SIZE)
-        XCTAssertEqual("Share", HubCopy.SHARE)
         XCTAssertEqual("Print", HubCopy.PRINT)
         XCTAssertEqual("New hub", HubCopy.NEW_HUB)
         XCTAssertEqual("Start from a template", HubCopy.START_FROM_TEMPLATE)
@@ -6619,13 +6617,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual("Someone else changed this hub", HubCopy.CONFLICT_TITLE)
         XCTAssertEqual("Load theirs", HubCopy.LOAD_THEIRS)
         XCTAssertEqual("Keep mine", HubCopy.KEEP_MINE)
-        XCTAssertEqual("Left out of the shared view", HubCopy.LEFT_OUT)
-        XCTAssertEqual("Journals are never shared", HubCopy.DROP_JOURNAL)
-        XCTAssertEqual("Marked private", HubCopy.DROP_PRIVATE)
-        XCTAssertEqual(
-            "This hub contains information from a private condition and cannot be shared.",
-            HubCopy.SHARE_BLOCKED
-        )
         XCTAssertEqual("Editing needs a connection.", HubCopy.OFFLINE)
         XCTAssertEqual("Own window", HubCopy.OWN_WINDOW)
         XCTAssertEqual("Edit tile", HubCopy.EDIT_TILE)

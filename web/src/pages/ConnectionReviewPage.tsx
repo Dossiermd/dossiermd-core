@@ -66,7 +66,7 @@ export function ConnectionReviewPage() {
             members={members.data}
             manageLinks
           />
-          {/* What connecting exposes (the roster, to owners/admins). The link-stage scope is
+          {/* What connecting exposes. The link-stage scope is
               shown by ConnectionLinks, where links are proposed and confirmed. */}
           <ConnectionScopeNotice stage="connect" otherFamilyName={connection.other_family_name} />
         </div>

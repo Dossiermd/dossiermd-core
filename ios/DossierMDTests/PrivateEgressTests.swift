@@ -36,7 +36,7 @@ final class PrivateEgressTests: XCTestCase {
                 : "{\"detail\":{\"code\":\"\(code)\",\"message\":\"Refused\"}}"
             PrivateEgressProtocol.responses = [(status, Data(body.utf8))]
             do {
-                _ = try await api.createShareLink("f1", "d1", ShareLinkCreate(expires_in_days: 14, password_protect: true, recipient_email: "doctor@example.com"))
+                _ = try await api.prepareDocumentLink("f1", "d1", SealedDocumentLinkPrepare(expires_in_days: 14, password: true))
                 XCTFail("A refused share must not succeed")
             } catch let error as ApiError {
                 XCTAssertEqual(status, error.status)
@@ -55,7 +55,7 @@ final class PrivateEgressTests: XCTestCase {
             XCTAssertEqual(initialCredential, tokens.loadCredentials())
         }
         XCTAssertEqual(6, PrivateEgressProtocol.paths.count)
-        XCTAssertTrue(PrivateEgressProtocol.paths.allSatisfy { $0.hasSuffix("/families/f1/documents/d1/share-links") })
+        XCTAssertTrue(PrivateEgressProtocol.paths.allSatisfy { $0.hasSuffix("/families/f1/documents/d1/share-links/prepare") })
     }
 }
 

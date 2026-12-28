@@ -341,9 +341,9 @@ Collections model is in `app/CLAUDE.md` → "Architecture: documents"):
   them apart is what stops the archive viewer's module firewall failing the build.
 
 - **Hubs**: `components/hubs/HubTileFrame` (the ONE tile chrome) → `HubTileView` (the ONE
-  kind→renderer dispatcher, PURE — share page, print and the offline viewer use it too) inside `HubGrid`;
+  kind→renderer dispatcher, PURE — print and the offline viewer use it too) inside `HubGrid`;
   new charts `OverlayChart` / `ScatterChart` / `CompareBars` + `StatTile`; `LeftOutNote` is the one
-  "Left out of the shared view" list — OWNER-only (share dialog, print's on-screen preamble); a clinician's
+  "Left out of the printout" list — OWNER-only (print's on-screen preamble); the printed
   page never lists drops. Rich panels render their live cards in-app (`makeInApp`) and their
   split presentational halves (`GlucoseAnalyticsBody`, `InsulinChart`, `CarbsTrendChart`,
   `TriggerFindings`, `OrthostaticSummaryView`, `ScreeningStatusRow`) everywhere else. Hub I/O lives in
@@ -352,7 +352,7 @@ Collections model is in `app/CLAUDE.md` → "Architecture: documents"):
   Every tile leaving the editor goes through `draftToTile` (a foreign field is a 422). `hub_builder` fails
   CLOSED in `operatorFlagValue`. `pages/HubsPage` lists server hubs and templates; `pages/HubPage`
   owns view/edit state and `ConditionHubRedirect` preserves `/condition/:recordId` links.
-  `HubPrintPage` prints the egress view; `SharedReportPage` renders live hub links. The old
+  `HubPrintPage` prints the egress view; a hub has no share link. The old
   client catalog and fixed-template page are retired.
 
 

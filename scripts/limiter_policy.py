@@ -360,19 +360,7 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         "tests/test_country_availability.py::test_public_check_reports_an_available_country",
         "handler",
     )
-    bind(
-        ("public.report_content_gate",),
-        ("app.api.capabilities.report_content", "app.services.ratelimit.rate_limit"),
-        "tests/test_capability_actions.py::test_content_gate_refuses_before_any_lookup",
-        "pre-lookup",
-    )
-    bind(
-        ("public.document_content_gate",),
-        ("app.api.capabilities.document_content", "app.services.ratelimit.rate_limit"),
-        "tests/test_capability_actions.py::test_content_gate_refuses_before_any_lookup",
-        "pre-lookup",
-    )
-    # ADR-0061: the sealed views spend the same per-capability gate before any lookup.
+    # The sealed views (ADR-0061) spend a per-capability gate before any lookup.
     bind(
         ("public.report_content_gate",),
         ("app.api.capabilities.report_sealed", "app.services.ratelimit.rate_limit"),
@@ -1013,19 +1001,11 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
     # Images leaving to a third party are stripped of metadata in the same
     # family-bound broker, after the reading transaction commits (one image per job).
     strip_target = "app.services.image_sanitize.clean_image_for_egress"
-    share_action = (
-        "app.api.capabilities.document_content",
-        "app.api.public.document_content_action",
-    )
     strip_bindings = (
-        (*share_action, strip_target),
-        (*share_action, "app.services.share_link.clean_collection_images", strip_target),
         ("app.api.v1.documents.download_document", strip_target),
         ("app.api.documents.download_document", strip_target),
     )
     strip_nodes = (
-        "tests/test_share_exif.py::test_share_link_photo_is_served_without_gps_exif",
-        "tests/test_share_exif.py::test_share_link_collection_zip_photos_have_no_gps_exif",
         "tests/test_share_exif.py::test_api_v1_photo_download_has_no_gps_exif",
         "tests/test_share_exif.py::test_the_bytes_a_device_seals_have_no_gps_exif",
     )
@@ -1923,19 +1903,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
                 ("app.api.documents.download_collection", f"{share}zip_documents", *entrance),
                 "tests/test_collections.py::test_download_collection_as_zip",
             ),
-            (
-                (
-                    "app.api.capabilities.document_content",
-                    "app.api.public.document_content_action",
-                    f"{share}read_collection_through_link",
-                    f"{share}zip_documents",
-                    *entrance,
-                ),
-                # PostgreSQL-backed (lease_client): the family lease is PG-only, and the
-                # The hostile-label corpus holds a NUL that PostgreSQL text cannot store.
-                "tests/test_collections.py::"
-                "test_shared_collection_zip_admits_through_the_family_lease",
-            ),
         )
     )
     for zip_id in ("zip.family", "zip.process"):
@@ -2074,7 +2041,17 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
             "revoke": "delete_connection_code",
             "resolve": "request_connection",
             "notify": "request_connection",
-        }[connection_purpose]
+        }.get(connection_purpose)
+        handlers = {
+            "links_read": ("links.list_links",),
+            "link_offer": ("links.propose_link",),
+            "link_answer": ("links.confirm_link", "links.remove_link"),
+        }.get(connection_purpose, (f"connections.{handler}",))
+        regression_node = (
+            "tests/test_connection_codes.py::test_real_redis_connection_route_enforcement"
+            if handler
+            else "tests/test_links.py::test_link_routes_have_their_own_budgets"
+        )
         for id, source, cap, window in policies:
             definitions[id] = LimiterDefinition(
                 id,
@@ -2086,18 +2063,19 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
                 "closed",
                 None,
                 None,
-                (
+                tuple(
                     EnforcementRef(
                         "app.services.ratelimit.connection_admit",
                         arguments=(("purpose", connection_purpose),),
                         kind="service-call",
                         phase="handler",
                         call_chain=(
-                            f"app.api.connections.{handler}",
+                            f"app.api.{name}",
                             "app.services.ratelimit.connection_admit",
                         ),
-                        regression_node="tests/test_connection_codes.py::test_real_redis_connection_route_enforcement",
-                    ),
+                        regression_node=regression_node,
+                    )
+                    for name in handlers
                 ),
             )
     grant_refs = tuple(
@@ -3419,24 +3397,16 @@ _HANDLE_ADAPTERS = (
     "intake_catalog",
     "intake_submit",
     "report_meta",
-    "report_content",
     "report_sealed",
     "document_meta",
-    "document_content",
     "document_sealed",
     "sender_confirmation",
 )
 _PASSWORD_ACTIONS = (
     ("intake_catalog", "intake_catalog_action", True),
     ("intake_submit", "intake_submit_action", False),
-    ("report_content", "report_content_action", True),
-    ("document_meta", "document_meta_action", True),
-    ("document_content", "document_content_action", True),
 )
-_WORK_ACTIONS = (
-    ("report_content", "report_content_action"),
-    ("document_content", "document_content_action"),
-)
+_WORK_ACTIONS = ("report_sealed", "document_sealed")
 
 
 def _capability_bindings(definitions: dict[str, LimiterDefinition]) -> None:
@@ -3543,12 +3513,8 @@ def _capability_bindings(definitions: dict[str, LimiterDefinition]) -> None:
         )
         for kdf_id in ("kdf.process", "kdf.family"):
             bind(kdf_id, chain, "handler")
-    for name, action in _WORK_ACTIONS:
-        chain = (
-            f"{_CAPS}.{name}",
-            f"app.api.public.{action}",
-            "app.services.cost_admission.capability_work",
-        )
+    for name in _WORK_ACTIONS:
+        chain = (f"{_CAPS}.{name}", "app.services.cost_admission.capability_work")
         for work_id in ("capability.work.process", "capability.work.family"):
             bind(work_id, chain, "handler")
     definitions["auth.capability_open.network"] = LimiterDefinition(

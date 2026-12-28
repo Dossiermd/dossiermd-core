@@ -104,7 +104,9 @@ async def owner_case(client, operation):
         fid = uuid.UUID(fid)
         families = {fid, uuid.UUID(other)}
         proposal = await client.post(
-            f"/connections/{cid}/links", headers=_auth(token), json={"member_id": mid}
+            f"/families/{fid}/connections/{cid}/links",
+            headers=_auth(token),
+            json={"member_id": mid},
         )
         assert proposal.status_code == 201, proposal.text
         target_id = uuid.UUID(proposal.json()["id"])
@@ -133,7 +135,7 @@ async def owner_case(client, operation):
         current = deps.CurrentUser(await session.get(User, uid), Principal.user(str(uid)))
         try:
             if operation == "link-remove":
-                result = await links.remove_link(target_id, current, session, None)
+                result = await links.remove_link(fid, target_id, current, session, None)
                 return result.status
             if operation == "breakglass-request":
                 # These are deliberately loaded before the service waits for its family lock.
@@ -148,10 +150,7 @@ async def owner_case(client, operation):
                 )
             else:
                 request = await session.get(BreakGlassRequest, target_id)
-                result, raw = await breakglass.resolve_request(
-                    session, req=request, actor_user_id=uid
-                )
-                assert raw is None  # a release hands over the sealed copy, never a link
+                result = await breakglass.resolve_request(session, req=request, actor_user_id=uid)
             await session.commit()
             return result.status
         except HTTPException as exc:

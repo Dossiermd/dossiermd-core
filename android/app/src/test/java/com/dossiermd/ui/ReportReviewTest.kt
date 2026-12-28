@@ -15,9 +15,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
-import com.dossiermd.data.HubOut
-import com.dossiermd.data.HubWindow
-import com.dossiermd.data.ReportLinkCreate
+import com.dossiermd.data.ReportLinkPrepare
 import com.dossiermd.data.ReportOut
 import com.dossiermd.data.ReportPreviewOut
 import com.dossiermd.data.offline.OfflineFallbackApi
@@ -69,7 +67,7 @@ class ReportReviewTest {
     @After fun cleanup() { OfflineState.markOnline(); api.stop() }
 
     private fun scope(owner: String = "1|u1", sections: List<String> = listOf("records"), windowDays: Int? = null) =
-        ReviewScope(owner, FAMILY_ID, "mem-1", sections, windowDays, emptySet(), null, 14, "GB|auto|auto|Europe/London")
+        ReviewScope(owner, FAMILY_ID, "mem-1", sections, windowDays, emptySet(), 14, "GB|auto|auto|Europe/London")
 
     private fun report(hereditary: Boolean = false, empty: Boolean = false): ReportOut = gson.fromJson(
         """{"member_name":"Robert","generated_at":"2026-11-11T09:00:00Z","expires_at":"2026-11-25T09:00:00Z",
@@ -121,11 +119,6 @@ class ReportReviewTest {
         // A fresh review asks for the safe sections only: never relatives or a sensitive domain.
         val fresh = initialReportSections(REPORT_SECTIONS.map { it.first })
         assertTrue(fresh.none { it in DEFAULT_OFF_REPORT_SECTIONS })
-        // A hub review sends no ordinary section, only its hub.
-        val hub = reviewPreviewRequest(scope().copy(hubRef = "hub-1", conditionIds = setOf("c1")))
-        assertEquals(emptyList<String>(), hub.sections)
-        assertEquals(emptyList<String>(), hub.condition_ids)
-        assertEquals("hub-1", hub.hub_ref)
     }
 
     @Test fun emptyHereditaryHasNoAcknowledgment() {
@@ -162,7 +155,7 @@ class ReportReviewTest {
         for (changed in listOf(
             scope(owner = "2|u1"), scope(sections = listOf("records", "labs")), scope(windowDays = 30),
             scope().copy(familyId = "other"), scope().copy(memberId = "mem-2"), scope().copy(conditionIds = setOf("c1")),
-            scope().copy(hubRef = "hub-1"), scope().copy(expiresInDays = 7), scope().copy(format = "US|mdy|h12|America/New_York"),
+            scope().copy(expiresInDays = 7), scope().copy(format = "US|mdy|h12|America/New_York"),
         )) {
             val next = changeReviewScope(reviewedState, changed)
             assertNull("$changed", currentReviewToken(next))
@@ -226,7 +219,7 @@ class ReportReviewTest {
             assertEquals("fixture-review", model.token)
             server.enqueue(conflict("report_changed"))
             val minted = runCatching {
-                service.createReportLink(FAMILY_ID, "mem-1", ReportLinkCreate(sections = listOf("records"), review_token = model.token), null)
+                service.prepareReportLink(FAMILY_ID, "mem-1", ReportLinkPrepare(sections = listOf("records"), review_token = model.token), null)
             }.exceptionOrNull()
             assertTrue(minted is HttpException)
             val kind = reviewRefusalOf(minted!!)
@@ -252,7 +245,7 @@ class ReportReviewTest {
         api.on(base, """{"id":"mem-1","display_name":"Robert","is_self":true}""")
             .on("families/$FAMILY_ID/members", """[{"id":"mem-1","display_name":"Robert","is_self":true}]""")
             .onMethod("$base/report-preview", "POST", gson.toJson(preview()))
-            .onMethod("$base/report-links", "POST", """{"id":"link","url":"https://example.test/r","expires_at":"2026-12-01","created_at":"2026-10-11"}""")
+            .onMethod("$base/report-links/prepare", "POST", "{}", statusCode = 500)
         val session = testSession()
         val vm = compose.loggedInTestViewModel(api.repository(), session)
         try {
@@ -274,38 +267,8 @@ class ReportReviewTest {
             // Edit sections clears the receipt and returns to the selection.
             compose.onNodeWithText(ReportReviewCopy.EDIT_SECTIONS).performScrollTo().performClick()
             compose.awaitText(ReportReviewCopy.REVIEW_ACTION)
-            assertEquals(0, posts("/report-links"))
+            assertEquals(0, posts("/report-links/prepare"))
         } finally { vm.onAppBackgrounded() }
-    }
-
-    @Test fun hubShareReviewIsHeldAndNeverMints() {
-        val hub = HubOut(id = "hub-1", member_id = "mem-1", title = "Health", version = 1,
-            default_window = HubWindow(preset = "90d"), inherited_private = false)
-        val hubPreview = preview(empty = true).copy(report = report(empty = true).copy(sections = emptyList()))
-        api.on("families/$FAMILY_ID/hubs/hub-1/share-preview", """{"blocked":false,"included":[],"dropped":[],"tiles":[]}""")
-            .onMethod("$base/report-preview", "POST", gson.toJson(hubPreview))
-            .onMethod("$base/report-links", "POST", """{"id":"link","url":"https://example.test/h","expires_at":"2026-12-01","created_at":"2026-10-11"}""")
-        api.on("families/$FAMILY_ID/hubs/hub-1", gson.toJson(hub))
-            .on("families/$FAMILY_ID/members", """[{"id":"mem-1","display_name":"Robert","is_self":true}]""")
-        val repo = api.repository()
-        compose.renderScreen { HubShareDialog(repo, testSession(), hub, TimeRangeSel(preset = "90d"), {}) }
-        compose.awaitText("Robert")
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText(DoctorSharingCopy.CONTINUE, substring = false) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(DoctorSharingCopy.CONTINUE, substring = false).performClick()
-        compose.waitUntil(5_000) {
-            compose.onAllNodes(hasText(ReportReviewCopy.REVIEW_ACTION) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onAllNodesWithText(DoctorSharingCopy.CREATE_LINK).assertCountEquals(0)
-        compose.onNodeWithText(ReportReviewCopy.REVIEW_ACTION).performClick()
-        compose.awaitText(ReportReviewCopy.NATIVE_RENDERER_HOLD)
-        compose.onNodeWithText(DoctorSharingCopy.CONTINUE_TO_DELIVERY).performScrollTo().assertIsNotEnabled()
-        compose.onAllNodesWithText(DoctorSharingCopy.CREATE_LINK).assertCountEquals(0)
-        compose.onAllNodesWithText(HubCopy.SHARE_BLOCKED).assertCountEquals(0)
-        val body = JsonParser.parseString(api.requestBodies.first { it.second.endsWith("/report-preview") }.third).asJsonObject
-        assertEquals(0, body.getAsJsonArray("sections").size())
-        assertEquals("hub-1", body["hub_ref"].asString)
-        assertEquals(1, posts("/report-preview"))
-        assertEquals(0, posts("/report-links"))
     }
 
     @Test fun legacyWarningsStayVisible() {
@@ -402,7 +365,6 @@ class ReportReviewTest {
         assertNull(model.token)
         compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Assertive))
             .assertCountEquals(1)
-        compose.onAllNodesWithText(HubCopy.SHARE_BLOCKED).assertCountEquals(0)
         assertEquals(1, sent)
         compose.onNodeWithText(ReportReviewCopy.REVIEW_AGAIN).performClick()
         compose.waitUntil(5_000) { model.state.preview != null }

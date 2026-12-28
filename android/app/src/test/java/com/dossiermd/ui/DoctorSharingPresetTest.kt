@@ -1,7 +1,5 @@
 package com.dossiermd.ui
 
-import com.dossiermd.data.HubOut
-import com.dossiermd.data.HubWindow
 import com.google.gson.JsonParser
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -15,30 +13,15 @@ import org.junit.Test
  * vectors) ↔ web lib/doctorSharing.ts; copy pinned by tests/fixtures/doctor_sharing_v1.json.
  */
 class DoctorSharingPresetTest {
-    @Test fun documentAndHubPresetsPreserveTheirExactScope() {
+    @Test fun theDocumentPresetPreservesItsExactScope() {
         val documents = documentDoctorSharingPreset("mem-1", setOf("condition-b", "condition-a"))
         assertEquals(DoctorSharingPreset("mem-1", listOf("documents"),
-            listOf("condition-a", "condition-b"), null, null), documents)
-        val hub = HubOut(id = "r:condition-a:0", member_id = "mem-1", title = "Hub-only review",
-            default_window = HubWindow(preset = "90d"))
-        assertEquals(DoctorSharingPreset("mem-1", emptyList(), emptyList(), null, hub.id),
-            hubDoctorSharingPreset(hub, TimeRangeSel(preset = "90d")))
-        assertEquals(30, hubDoctorSharingPreset(hub, TimeRangeSel(preset = "30d")).windowDays)
-        assertEquals(null, hubDoctorSharingPreset(hub.copy(default_window = HubWindow(preset = "all")),
-            TimeRangeSel(preset = "all")).windowDays)
+            listOf("condition-a", "condition-b"), null), documents)
     }
 
     @Test fun anUnfilteredDocumentShareIsStillDocumentsOnly() {
-        assertEquals(DoctorSharingPreset("mem-1", listOf("documents"), emptyList(), null, null),
+        assertEquals(DoctorSharingPreset("mem-1", listOf("documents"), emptyList(), null),
             documentDoctorSharingPreset("mem-1", emptySet()))
-    }
-
-    @Test fun aHubShareOnAnotherWindowThanItsDefaultSendsThatWindow() {
-        val hub = HubOut(id = "hub-1", member_id = "mem-2", title = "Asthma",
-            default_window = HubWindow(preset = "all"))
-        // "All" is the hub's default here, so 90D is an override; never a fresh section default.
-        val preset = hubDoctorSharingPreset(hub, TimeRangeSel(preset = "90d"))
-        assertEquals(DoctorSharingPreset("mem-2", emptyList(), emptyList(), 90, "hub-1"), preset)
     }
 
     @Test fun copyAndAccessKindsMatchTheFixture() {
@@ -62,8 +45,7 @@ class DoctorSharingPresetTest {
     }
 
     /** Review: the mint has no Idempotency-Key replay, so an answer that may have minted
-     *  latches the final action off (a second tap would mint a second link or send a second
-     *  email). TWIN: iOS DoctorSharingPresetTests.testUnconfirmedMintLatchesTheFinalAction. */
+     *  latches the final action off (a second tap would mint a second link). TWIN: iOS DoctorSharingPresetTests.testUnconfirmedMintLatchesTheFinalAction. */
     @Test fun anUnconfirmedMintLatchesTheFinalAction() {
         assertTrue(mintOutcomeUnconfirmed(java.io.IOException("lost")))
         assertTrue(mintOutcomeUnconfirmed(http(502)))
@@ -78,20 +60,9 @@ class DoctorSharingPresetTest {
                 created = false, canRetry = true, mintUnconfirmed = unconfirmed)
         }
         assertTrue(ready(false, DoctorDelivery.LINK))
-        assertTrue(ready(false, DoctorDelivery.EMAIL))
         assertFalse(ready(true, DoctorDelivery.LINK))
-        assertFalse(ready(true, DoctorDelivery.EMAIL))
         assertFalse(ready(false, DoctorDelivery.PRINT))
         // Still held while the native renderer is incomplete.
         assertFalse(doctorFinalEnabled(NATIVE_RENDERER_COMPLETE, DoctorDelivery.LINK, false, true, false, true, false))
-    }
-
-    /** Review nit: the sent address is trimmed by the fixture set, like the validator —
-     *  Kotlin `trim()` kept a leading U+FEFF the validator had already ignored. */
-    @Test fun theEmailedAddressIsTrimmedByTheRecipientTwin() {
-        assertEquals("doctor@example.test", doctorRecipient(DoctorDelivery.EMAIL, "\uFEFF doctor@example.test\u3000"))
-        assertEquals(null, doctorRecipient(DoctorDelivery.EMAIL, "\uFEFF \u00A0"))
-        assertEquals(null, doctorRecipient(DoctorDelivery.LINK, "doctor@example.test"))
-        assertEquals(null, reportRecipientError("\uFEFFdoctor@example.test", required = true))
     }
 }

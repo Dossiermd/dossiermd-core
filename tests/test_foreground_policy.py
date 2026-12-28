@@ -30,9 +30,6 @@ pytestmark = pytest.mark.security_foundation
 F = "/families/{family_id}"
 KDF_ROWS = (
     ("POST", F + "/members/{member_id}/intake-links"),
-    ("POST", "/capabilities/document/content"),
-    ("POST", "/capabilities/document/meta"),
-    ("POST", "/capabilities/report/content"),
     ("POST", "/capabilities/intake/catalog"),
     ("POST", "/capabilities/intake/submit"),
     ("GET", F + "/archive"),
@@ -42,7 +39,6 @@ ZIP_ROWS = (
     ("GET", F + "/backup"),
     ("GET", F + "/archive"),
     ("GET", F + "/collections/{collection_id}/download"),
-    ("POST", "/capabilities/document/content"),
 )
 
 

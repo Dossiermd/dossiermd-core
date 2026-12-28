@@ -101,22 +101,23 @@ class OutwardSharingTest {
         } catch (_: kotlinx.coroutines.CancellationException) {}
     }
 
-    private fun req(id: String, status: String, url: String? = null, emergency: com.dossiermd.data.EmergencyReleaseOut? = null) =
+    private fun req(id: String, status: String, emergency: com.dossiermd.data.EmergencyReleaseOut? = null) =
         com.dossiermd.data.BreakGlassRequestOut(
             id = id, grant_id = "g", member_id = "m-$id", status = status, veto_deadline = "2026-12-06T00:00:00Z",
-            created_at = "2026-12-05T00:00:00Z", url = url, emergency = emergency,
+            created_at = "2026-12-05T00:00:00Z", emergency = emergency,
         )
 
     @Test
     fun a_released_copy_survives_a_later_read_that_no_longer_carries_it() {
         val kept = mutableMapOf<String, com.dossiermd.data.BreakGlassRequestOut>()
         val sealed = com.dossiermd.data.EmergencyReleaseOut("r1", "fam", 2, "AA", "BB")
-        // The releasing read carries the sealed block and a server link.
-        keepReleases(kept, listOf(req("r1", "released", emergency = sealed), req("r2", "released", url = "https://x/report#token=t")))
+        val other = com.dossiermd.data.EmergencyReleaseOut("r2", "fam", 2, "CC", "DD")
+        // Only the releasing read carries the sealed blocks.
+        keepReleases(kept, listOf(req("r1", "released", emergency = sealed), req("r2", "released", emergency = other)))
         // The next poll sends neither: both are filled back in from memory.
         val later = keepReleases(kept, listOf(req("r1", "released"), req("r2", "released"), req("r3", "pending")))
         assertEquals(sealed, later[0].emergency)
-        assertEquals("https://x/report#token=t", later[1].url)
+        assertEquals(other, later[1].emergency)
         assertNull(later[2].emergency)
         // A request no longer released drops its kept copy.
         val after = keepReleases(kept, listOf(req("r1", "cancelled"), req("r2", "released")))
