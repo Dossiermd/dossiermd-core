@@ -363,7 +363,7 @@ enum CreateRetryFixtures {
             func current() -> String? { (field as? UITextField)?.text ?? (field as? UITextView)?.text }
             let previous = current() ?? ""
             if let field = field as? UITextField {
-                DecimalFormHost<AnyView>.type(value, into: field)
+                DecimalFormHost<AnyView>.enterText(value, into: field)
                 XCTAssertEqual(field.text, value, "\(id): \(label) must take what was typed")
                 try await Task.sleep(nanoseconds: 100_000_000)
                 DecimalFormHost<AnyView>.endTyping(in: field)

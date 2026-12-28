@@ -130,7 +130,7 @@ import UIKit
     /// Replaces the whole text of `field`. The field is told what the keyboard would tell it, but
     /// never becomes first responder: on a shared CI simulator the system keyboard can hang for
     /// minutes. Call `endTyping` once the form has rendered.
-    static func type(_ text: String, into field: UITextField) {
+    static func enterText(_ text: String, into field: UITextField) {
         let delegate = field.delegate
         _ = delegate?.textFieldShouldBeginEditing?(field)
         delegate?.textFieldDidBeginEditing?(field)
@@ -156,7 +156,7 @@ import UIKit
         // Some forms focus a field as they open. Put that keyboard away first.
         window.endEditing(true)
         try await settle()
-        Self.type(text, into: field)
+        Self.enterText(text, into: field)
         try await waitFor(file: file, line: line) { field.text == text }
         try await settle()
         Self.endTyping(in: field)
