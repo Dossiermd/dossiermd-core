@@ -365,7 +365,12 @@ enum CreateRetryFixtures {
             if let field = field as? UITextField {
                 DecimalFormHost<AnyView>.enterText(value, into: field)
                 XCTAssertEqual(field.text, value, "\(id): \(label) must take what was typed")
-                try await Task.sleep(nanoseconds: 100_000_000)
+                // The form must redraw first, or the field falls back to its old text.
+                for _ in 0..<5 {
+                    window.layoutIfNeeded()
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                }
+                window.layoutIfNeeded()
                 DecimalFormHost<AnyView>.endTyping(in: field)
             } else if let field = field as? UITextView {
                 // No system keyboard: it can hang on a shared CI simulator.
@@ -392,7 +397,11 @@ enum CreateRetryFixtures {
             // The form kept it: after a render, a field still holds the typed value.
             try await Task.sleep(nanoseconds: 300_000_000)
             if !value.isEmpty {
-                XCTAssertEqual(input(label, holding: value).flatMap { ($0 as? UITextField)?.text ?? ($0 as? UITextView)?.text }, value,
+                func kept() -> String? {
+                    input(label, holding: value).flatMap { ($0 as? UITextField)?.text ?? ($0 as? UITextView)?.text }
+                }
+                for _ in 0..<1500 where kept() != value { try await Task.sleep(nanoseconds: 20_000_000) }
+                XCTAssertEqual(kept(), value,
                     "\(id): the form did not keep \(label) (the typed field is \(field.window == nil ? "gone" : "still shown"))")
             }
             // A correction replaces what this field was typed with before; another row is new.
