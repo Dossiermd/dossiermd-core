@@ -177,7 +177,7 @@ async def _request_and_release(owner: Owner, contact: Device, clock: list[int]) 
     polled = await contact.get(f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}")
     assert polled.status_code == 200, polled.text
     [row] = [r for r in polled.json() if r["id"] == made.json()["id"]]
-    assert row["status"] == "released" and row["url"] is None
+    assert row["status"] == "released" and row["emergency"] is not None
     return row
 
 

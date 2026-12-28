@@ -9,8 +9,6 @@ import com.dossiermd.data.HubSummaryOut
 import com.dossiermd.data.Session
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
-import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,7 +17,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.dossiermd.data.CompareRow
 import com.dossiermd.data.HubSeriesOut
-import com.dossiermd.data.HubSharePreviewOut
 import com.dossiermd.data.OmittedSeries
 import com.dossiermd.data.OverlaySeries
 import com.dossiermd.data.SeriesRef
@@ -158,25 +155,6 @@ fun rangeSelOf(w: HubWindow?): TimeRangeSel = when {
     w?.start != null && w.end != null -> TimeRangeSel(preset = "custom", start = w.start, end = w.end)
     else -> TimeRangeSel(preset = "90d")
 }
-
-/** The report link's `window_days` for a hub share: null when the chosen window IS the hub's
- *  default (the server resolves it, All included); otherwise the window's days clamped to the
- *  link's 7…365 bound (ReportLinkPrepare.window_days) — a non-default "All" shares the last year. */
-fun shareWindowDays(sel: TimeRangeSel, hubDefault: HubWindow, today: LocalDate = todayDate()): Int? {
-    if (hubWindowOf(sel) == hubDefault) return null
-    val days = rangeDays(sel)?.toInt()
-        ?: if (sel.preset == "custom") {
-            val (s, e) = rangeBounds(sel, today)
-            if (s != null) ChronoUnit.DAYS.between(s, e).toInt() + 1 else 365
-        } else {
-            365
-        }
-    return days.coerceIn(7, 365)
-}
-
-/** "in the last 30 days" / the hub default window's own phrase — what the share dialog promises. */
-fun shareWindowPhrase(days: Int?, hubDefault: HubWindow): String =
-    if (days != null) "in the last $days days" else windowPhrase(rangeSelOf(hubDefault))
 
 // --- grid packing (platform layout, not a twin) ----------------------------------------------
 
@@ -678,16 +656,6 @@ fun compareRowDescription(row: CompareRow, stat: String, locale: String = java.u
 
 /** The value-axis title under a compare chart. */
 fun compareAxisTitle(stat: String): String = "${STAT_LABELS[stat] ?: stat} per period"
-
-/** (what, why) pairs for the share dialog's "Left out of the shared view" list. */
-fun shareDrops(preview: HubSharePreviewOut, tiles: List<HubTile>): List<Pair<String, String>> =
-    preview.dropped.map { d ->
-        val name = d.series_label
-            ?: d.tile_title
-            ?: tiles.firstOrNull { it.id == d.tile_id }?.let { defaultTileTitle(it, null) }
-            ?: "A tile"
-        name to if (d.reason == "journal") HubCopy.DROP_JOURNAL else HubCopy.DROP_PRIVATE
-    }
 
 // --- errors ---------------------------------------------------------------------------------------
 

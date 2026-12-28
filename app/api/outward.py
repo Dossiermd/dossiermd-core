@@ -88,7 +88,12 @@ _PREPARE_RESPONSES: dict[int | str, dict[str, Any]] = {
         )
     },
     413: {"description": "report_too_large: the copy names too many sources."},
-    428: {"description": "vault_locked: the request carries no family key grant."},
+    428: {
+        "description": (
+            "A fresh sharing proof is required (repeat with X-Step-Up-Token), or "
+            "vault_locked: the request carries no family key grant."
+        )
+    },
     429: {"description": "Too many prepares; see Retry-After."},
 }
 
@@ -693,6 +698,7 @@ def _run_conflict(code: str, message: str) -> HTTPException:
                 "already prepared) or report_review_required."
             )
         },
+        428: {"description": "vault_locked: the request carries no family key grant."},
     },
 )
 async def prepare_schedule_run(

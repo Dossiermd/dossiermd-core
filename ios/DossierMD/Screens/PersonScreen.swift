@@ -233,7 +233,7 @@ struct PersonScreen: View {
             DoctorSharingFlow(
                 repo: repo,
                 session: session,
-                preset: DoctorSharingPreset(memberId: memberId, sections: nil, conditionIds: [], windowDays: nil, hubRef: nil),
+                preset: DoctorSharingPreset(memberId: memberId, sections: nil, conditionIds: [], windowDays: nil),
                 onDismiss: { shareReportOpen = false }
             )
         }
@@ -712,11 +712,11 @@ private struct GiveLoginAccessDialog: View {
 // The share picker, review and delivery live in the ONE DoctorSharingFlow (UI/DoctorSharingFlow.swift).
 
 /// The show-once URL + password of a just-minted report link — copy (tap) or OS-share. Rendered by
-/// the canonical DoctorSharingFlow for person, document and hub shares (one concept, one component). The token is
-/// hashed at rest and the password exists once, so this is the only time either is shown.
+/// the canonical DoctorSharingFlow for person and document shares (one concept, one component). This
+/// device built both and the server never holds them, so this is the only time either is shown.
 /// TWIN: android `CreatedReportLink`.
 struct CreatedReportLink: View {
-    let link: ReportLinkOut
+    let link: OutwardShares.SealedLink
     let onCopied: (String) -> Void
 
     @MainActor
@@ -726,18 +726,14 @@ struct CreatedReportLink: View {
     }
 
     var body: some View {
-        if let url = link.url {
-            Divider().overlay(Color.brandBorder)
-            MutedText(
-                "New link — copy or share it now. For security it's shown only once; " +
-                    "if lost, revoke it and create a new one." +
-                    (link.emailed ? " A copy was emailed to the recipient." : "")
-            )
-            RowItem(title: url, subtitle: "Tap to copy link", onClick: { copyShareLink(url); onCopied("Link copied") })
-            ShareSecretButton(value: url)
-                .font(.subheadline)
-        }
-        if link.emailed && link.password_protected { MutedText(SHARE_PASSWORD_EMAIL_NOTE) }
+        Divider().overlay(Color.brandBorder)
+        MutedText(
+            "New link — copy or share it now. For security it's shown only once; " +
+                "if lost, revoke it and create a new one."
+        )
+        RowItem(title: link.url, subtitle: "Tap to copy link", onClick: { copyShareLink(link.url); onCopied("Link copied") })
+        ShareSecretButton(value: link.url)
+            .font(.subheadline)
         if let pw = link.password {
             RowItem(title: pw, subtitle: "Password · shown only once · tap to copy", onClick: { copy(pw, "Password copied") })
         }

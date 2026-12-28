@@ -244,8 +244,8 @@ reprint; `ReportSchedule` re-sends it weekly/fortnightly/monthly via the
 sealed for that occurrence (ADR-0061; `SECURITY.md` → "Device-sealed outward sharing"); without one
 it records `not_prepared`. It emails only the link, never the report, and minted links stay
 listed/revocable per member. The device makes the schedule's keys and password, shows the password
-once and sends only a verifier (`sealed_keys`). Creating, changing the recipient or resuming
-without them is 409 `sealed_keys_required`. An `Idempotency-Key` (`report_schedule`) returns the
+once and sends only a verifier (`sealed_keys`) on an update after the create. Changing the
+recipient clears it, and a run without one pauses the schedule. An `Idempotency-Key` (`report_schedule`) returns the
 same schedule on replay. PostgreSQL reservation collisions use a savepoint so the dependency's
 family lock survives; SQLite keeps its rollback path to avoid a premature receipt commit.
 New dynamic 400/422 validations must follow `reserve`; a DossierMD JSON refusal of the frozen

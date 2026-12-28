@@ -260,7 +260,7 @@ Actions that hand data or authority outside the session need a short-lived recei
 ([`app/services/recent_auth.py`](gh:app/services/recent_auth.py)). There are two purposes:
 
 - `bulk_egress`: downloading an archive, backup or export;
-- `sharing`: anything that hands authority outward: document, report and hub links, intake
+- `sharing`: anything that hands authority outward: document and report links, intake
   links, invitations, connection codes, connection requests and acceptances, sharing a record with
   a connected family, the automatic family-sharing policy, claim permissions, emergency-access
   grants, report schedules and AI-assistant connections. Revoking any of them needs no receipt.

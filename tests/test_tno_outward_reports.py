@@ -25,7 +25,6 @@ import time
 import uuid
 
 import pytest
-from fastapi import HTTPException
 from httpx import ASGITransport
 from sqlalchemy import select
 
@@ -34,7 +33,6 @@ from app.models.report import ProfileShareLink, ReportSchedule
 from app.security.grant_context import EPOCH_STORE
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
 from tests.report_review_cases import enforced_mode  # noqa: F401
-from tests.test_share_links import DOC
 from tests.test_tno_opaque_auth import _opaque_login_helper, _opaque_register_helper
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("enforced_mode")]
@@ -120,43 +118,7 @@ async def _assert_uniform_unavailable(response) -> None:
     assert "vault" not in response.text and "x-vault-epoch" not in response.headers
 
 
-async def _build_report_today(link_id: uuid.UUID) -> HTTPException:
-    """Where the gap sits: the report needs the family's key, which no member is holding."""
-    from app.services.report_share import build_report
-
-    async with db.SessionLocal() as session:
-        link = await session.get(ProfileShareLink, link_id)
-        assert link is not None
-        with pytest.raises(HTTPException) as caught:
-            await build_report(session, link)
-        await session.rollback()
-    return caught.value
-
-
 # --- doctor share link -------------------------------------------------------------------
-
-
-async def test_doctor_link_legacy_mint_is_refused_in_a_device_held_family(client):
-    """Fixed by device-sealed sharing (ADR-0061): the server can't build the report a doctor
-    reads, so the legacy mint is refused and the app seals the copy instead
-    (``tests/test_outward_links.py`` covers the sealed round trip)."""
-    keyed, mid = await _member(client, "tno-link")
-    scope = {"sections": ["records"], "expires_in_days": 7}
-    minted = await keyed.post(
-        f"/families/{keyed.fid}/members/{mid}/report-links",
-        {
-            **scope,
-            "password_protect": False,
-            "review_token": await _review_token(keyed, mid, scope),
-        },
-    )
-    assert minted.status_code == 409, minted.text
-    assert minted.json()["detail"]["code"] == "sealed_mint_required"
-    async with db.SessionLocal() as session:
-        links = await session.scalars(
-            select(ProfileShareLink.id).where(ProfileShareLink.family_id == keyed.fid)
-        )
-        assert links.all() == []
 
 
 # --- scheduled report --------------------------------------------------------------------
@@ -326,13 +288,13 @@ async def test_break_glass_never_rebuilds_the_vault_on_the_server(client, monkey
         async with db.SessionLocal() as session:
             row = await session.get(BreakGlassRequest, request_id)
             with with_vault_bundle(_bundle(grantee.reg)):
-                released, raw = await resolve_request(
+                released = await resolve_request(
                     session, req=row, actor_user_id=row.requested_by_user_id
                 )
             await session.commit()
         # The release completes, but there is no sealed copy to hand over and the server
         # builds none: no token, no link, and nothing opened the pre-ADR bundle.
-        assert released.status == "released" and raw is None
+        assert released.status == "released"
         assert released.released_link_id is None
         async with db.SessionLocal() as session:
             links = await session.scalars(
@@ -347,26 +309,6 @@ async def test_break_glass_never_rebuilds_the_vault_on_the_server(client, monkey
 
 
 # --- document share link -----------------------------------------------------------------
-
-
-async def test_document_link_legacy_mint_is_refused_in_a_device_held_family(client):
-    """Fixed by device-sealed sharing: the device seals the file; the legacy mint is refused."""
-    keyed, mid = await _member(client, "tno-doc")
-    path = f"/families/{keyed.fid}/documents"
-    uploaded = await keyed.client.post(
-        path,
-        data={"member_id": mid, "document_type": "lab_report"},
-        files={"file": ("labs.pdf", DOC, "application/pdf")},
-        headers=keyed.headers("POST", path),
-    )
-    assert uploaded.status_code == 201, uploaded.text
-    doc_id = uploaded.json()[0]["id"]
-    minted = await keyed.post(
-        f"/families/{keyed.fid}/documents/{doc_id}/share-links",
-        {"expires_in_days": 7, "password_protect": False},
-    )
-    assert minted.status_code == 409, minted.text
-    assert minted.json()["detail"]["code"] == "sealed_mint_required"
 
 
 # --- hereditary auto-share between two device-held families ------------------------------

@@ -75,7 +75,6 @@ fun HubScreen(
     var draft by remember(fid, hubId) { mutableStateOf<HubDraft?>(null) }
     var sheet by remember(fid, hubId) { mutableStateOf<HubTileSheetState?>(null) }
     var templatesOpen by remember(fid, hubId) { mutableStateOf(false) }
-    var shareOpen by remember(fid, hubId) { mutableStateOf(false) }
     var conflict by remember(fid, hubId) { mutableStateOf<HubOut?>(null) }
     var confirmDelete by remember(fid, hubId) { mutableStateOf(false) }
     val writes = rememberFormWrite(fid to hubId)
@@ -187,7 +186,6 @@ fun HubScreen(
                             }
                         }
                         if (editable) {
-                            OutlinedButton(enabled = !offline && !saving, onClick = { shareOpen = true }) { Text(HubCopy.SHARE) }
                             HubOverflow(
                                 h,
                                 enabled = !offline && !saving,
@@ -335,7 +333,6 @@ fun HubScreen(
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(HubCopy.CANCEL) } },
         )
     }
-    if (shareOpen && hub != null) HubShareDialog(repo, session, hub, sel, onDismiss = { shareOpen = false })
 }
 
 @Composable

@@ -136,10 +136,10 @@ final class OutwardSharesTests: XCTestCase {
     /// no key exists until the update binds one to the real id.
     func testAScheduleIsCreatedWithNoKeysAndNoPlaceholderId() throws {
         let body = try JSONEncoder().encode(ReportScheduleCreate(template_id: "t", recipient_email: "a@b.c",
-                                                                 cadence: "monthly", shows_password: true))
+                                                                 cadence: "monthly"))
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
         XCTAssertNil(object["sealed_keys"])
-        XCTAssertEqual(Set(object.keys), ["template_id", "recipient_email", "cadence", "shows_password"])
+        XCTAssertEqual(Set(object.keys), ["template_id", "recipient_email", "cadence"])
     }
 
     // The contact's vault key must belong to another family and be an X-Wing key; a release must

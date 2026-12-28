@@ -486,25 +486,6 @@ final class DossierMDRepository: @unchecked Sendable {
         try await saveHubLayout(rawApi, familyId, hubId, update)
     }
 
-    func shareHub(
-        _ familyId: String,
-        _ memberId: String,
-        _ hubId: String,
-        windowDays: Int?,
-        expiresInDays: Int,
-        passwordProtect: Bool,
-        recipientEmail: String?,
-        reviewToken: String?,
-        stepUpToken: String? = nil
-    ) async throws -> HubShareResult {
-        try await mintHubShare(
-            rawApi, familyId, memberId, hubId,
-            windowDays: windowDays, expiresInDays: expiresInDays,
-            passwordProtect: passwordProtect, recipientEmail: recipientEmail,
-            reviewToken: reviewToken, stepUpToken: stepUpToken
-        )
-    }
-
     func hasSession() -> Bool { tokens.hasSession() }
 
     func requestSigninLink(_ email: String) async throws { try await rawApi.requestSigninLink(email) }

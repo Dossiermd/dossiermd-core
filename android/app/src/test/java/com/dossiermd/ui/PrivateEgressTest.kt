@@ -2,7 +2,7 @@ package com.dossiermd.ui
 
 import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
-import com.dossiermd.data.ShareLinkCreate
+import com.dossiermd.data.SealedDocumentLinkPrepare
 import com.dossiermd.data.Me
 import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflineFallbackApi
@@ -52,7 +52,7 @@ class PrivateEgressTest {
                 server.enqueue(MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json")
                     .setBody(if (code == "feature not available") """{"detail":"feature not available"}"""
                         else """{"detail":{"code":"$code","message":"Refused"}}"""))
-                val result = runCatching { api.createShareLink("f1", "d1", ShareLinkCreate(14, true, "doctor@example.com")) }
+                val result = runCatching { api.prepareDocumentLink("f1", "d1", SealedDocumentLinkPrepare(14, true), null) }
                 val error = result.exceptionOrNull() as HttpException
                 assertEquals(status, error.code())
                 assertFalse(com.dossiermd.data.offline.OfflinePolicy.isSessionRejected(error))
@@ -65,7 +65,7 @@ class PrivateEgressTest {
                 assertEquals(listOf(capture), queue.snapshot())
                 assertEquals("u1", session.me.id)
                 assertEquals("existing-session", credential.get())
-                assertEquals("/families/f1/documents/d1/share-links", server.takeRequest().path)
+                assertEquals("/families/f1/documents/d1/share-links/prepare", server.takeRequest().path)
             }
             assertEquals(6, server.requestCount) // no refresh, teardown or queued share
         } finally {

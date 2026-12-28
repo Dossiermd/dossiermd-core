@@ -4,9 +4,9 @@ import { capabilityKey } from "@/lib/useCapability";
 import { pageParameters, withApp } from "../../.storybook/withApp";
 import { ReportPage } from "./ReportPage";
 
-// ReportPage is a PUBLIC, pre-auth page opened from a `/report#token=…` share link; withApp
+// ReportPage is a PUBLIC, pre-auth page opened from a `/report#token=…&k=…` share link; withApp
 // captures it like the module entry and lands on the tokenless /report with a ready handle.
-// { user: null } models the no-auth session. We seed the no-PHI meta probe and the report fetch
+// { user: null } models the no-auth session. We seed the no-PHI meta probe and the opened report
 // under the capability's nonsecret keys (no password attempt yet: unlock 0) so the
 // page skips the loading/password gates and renders. sections=[] keeps every optional section off
 // (they're each guarded by has()), so no unconditional data access can crash the render.
@@ -19,9 +19,11 @@ const meta = {
       (qc, cap) => {
         qc.setQueryData(capabilityKey(cap!, "report-meta"), {
           requires_password: false,
+          needs_link_key: true,
+          kdf: null,
           expires_at: "2026-02-01T00:00:00Z",
         });
-        qc.setQueryData(capabilityKey(cap!, "report", 0), {
+        qc.setQueryData(capabilityKey(cap!, "report-sealed", 0), { asOf: "2026-01-01T00:00:00Z", report: {
           member_name: "Jane Doe",
           generated_at: "2026-01-01T00:00:00Z",
           expires_at: "2026-02-01T00:00:00Z",
@@ -35,9 +37,9 @@ const meta = {
           supplements: [],
           documents: [],
           cycle: null,
-        });
+        } });
       },
-      { user: null, route: "/report#token=tok_1", routePath: "/report" },
+      { user: null, route: `/report#token=tok_1&k=${"A".repeat(43)}`, routePath: "/report" },
     ),
   ],
 } satisfies Meta<typeof ReportPage>;

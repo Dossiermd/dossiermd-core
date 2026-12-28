@@ -480,7 +480,7 @@ private let sharing: [HelpArticle] = [
         body: [
             .Para(
                 "You can create a temporary link to any single document (a scan, a lab PDF, a report) that a " +
-                    "doctor can open without a DossierMD account. The file is decrypted only when the link is opened, " +
+                    "doctor can open without a DossierMD account. Your device encrypts the file before it is shared, " +
                     "every access is logged, and you can revoke the link at any time."
             ),
             .Heading("Create a link"),
@@ -488,8 +488,7 @@ private let sharing: [HelpArticle] = [
                 [
                     "On Documents, tap the share icon on the document's row.",
                     "Choose how long the link should stay valid (1 to 90 days).",
-                    "Optionally enter the recipient's email — the app will email them the link directly. The email does not include the password; give it to them by a text or a call.",
-                    "Create the link, then copy the link (and password) for your own records.",
+                    "Create the link, then copy it and send it to the recipient yourself. DossierMD does not email it for you.",
                 ]
             ),
             .Para("You may be asked to confirm it's you first, with your password or a passkey."),
@@ -541,10 +540,10 @@ private let sharing: [HelpArticle] = [
                     "Person: choose who the report is about.",
                     "Sections: tick what to include, and set how long the link stays valid.",
                     "Review: check exactly what your doctor will see. Nothing is shared until you have reviewed it.",
-                    "Delivery: create a protected link, print or save a PDF, or email the link to a care-team contact.",
+                    "Delivery: create a protected link, or print or save a PDF.",
                 ]
             ),
-            .Para("The email contains the link only. Send the password separately, by a text or a call."),
+            .Para("Copy the link and send it yourself. Give the password separately, by a text or a call."),
             .Callout(
                 .NOTE,
                 "Use the web app to review and share this report. You can still manage existing links here."
@@ -553,7 +552,7 @@ private let sharing: [HelpArticle] = [
             .Callout(
                 .WARNING,
                 "Report links are password-protected by default, and the password is shown only once. Copy it " +
-                    "before you close the dialog, then give it to the recipient by a text or a call. The email does not include it."
+                    "before you close the dialog, then give it to the recipient by a text or a call."
             ),
             .Heading("The hereditary section shares your relatives' data"),
             .Para(
@@ -640,22 +639,14 @@ private let sharing: [HelpArticle] = [
     HelpArticle(
         slug: "sharing-a-hub",
         category: "sharing",
-        title: "Sharing a hub with your clinician",
-        summary: "Send a password-protected, expiring link that shows a hub's tiles — kept up to date until it expires.",
-        keywords: ["share", "hub", "clinician", "doctor", "link", "appointment", "report"],
+        title: "Printing a hub for your clinician",
+        summary: "Print one hub, or save it as a PDF, for an appointment.",
+        keywords: ["print", "pdf", "hub", "clinician", "doctor", "appointment", "share"],
         body: [
-            .Steps([
-                "Open the hub and choose Share.",
-                "Check the list under \"Left out of the shared view\" — journals and anything marked private are never shared.",
-                "Set how long the link lasts and, optionally, who to email it to. Keep password protection on.",
-                "Create the link, then copy or share it. The link and its password are shown only once.",
-            ]),
-            .Bullets([
-                "The link shows the hub over its current window, with the data as it is when your clinician opens it.",
-                "A hub linked to a condition marked private can't be shared.",
-                "You can revoke a link at any time from the person's report links.",
-            ]),
-            .Callout(.NOTE, "On Android and iOS you share the link; printing a hub is available on the web."),
+            .Para("Open a hub in the web app and choose Print. You get that hub over the window you're looking at, ready to print or save as a PDF."),
+            .Para("A hub can't be shared as a link. To give a clinician a link, share a health report instead."),
+            .Heading("What is left out"),
+            .Para("Journals are never printed, and anything you've marked private is left out. The page lists what was left out on screen, not on paper. A hub linked to a condition you've marked private can't be printed, because its title could name the condition."),
             .Action("Open condition hubs", HelpRoutes.HUBS),
         ]
     ),

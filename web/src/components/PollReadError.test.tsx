@@ -18,6 +18,11 @@ import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+// The URL of a released report is built on this device from the release (lib/outwardFlows).
+vi.mock("@/lib/outwardFlows", async (original) => ({
+  ...(await original<typeof import("@/lib/outwardFlows")>()),
+  emergencyReleaseUrl: async (p: { release: { token: string } }) => `https://app.example/report#token=${p.release.token}`,
+}));
 
 /**
  * Web twin: a POLLED read that fails must be said on
@@ -259,7 +264,7 @@ describe("BreakGlassPanel (grantee side) under a failing read", () => {
         member_id: "mem_grandpa",
         member_name: "Grandpa Smith",
         status: "released",
-        url: "https://app.example/r/abc",
+        emergency: { token: "abc" } as never,
       }),
       breakGlassRequest({ id: "req-pending", member_id: "mem_gran", member_name: "Granny Smith" }),
       breakGlassRequest({ id: "req-vetoed", member_id: "mem_aunt", member_name: "Aunt Smith", status: "vetoed" }),
@@ -268,7 +273,7 @@ describe("BreakGlassPanel (grantee side) under a failing read", () => {
 
     expect(await screen.findByText(GRANTEE_FAILED)).toBeTruthy();
     const link = await screen.findByRole("link", { name: "Open report" });
-    expect(link.getAttribute("href")).toBe("https://app.example/r/abc");
+    expect(link.getAttribute("href")).toBe("https://app.example/report#token=abc");
     expect(screen.getByText("Grandpa Smith")).toBeTruthy();
     expect(screen.getByText("Granny Smith")).toBeTruthy();
     expect(screen.getByText(/Pending until/)).toBeTruthy();
@@ -283,23 +288,8 @@ describe("BreakGlassPanel (grantee side) under a failing read", () => {
     expect(grants.mock.calls.length).toBe(before + 1);
     // TanStack publishes the pending state through a setTimeout(0): wait for the notice to go.
     await waitFor(() => expect(screen.queryByText(GRANTEE_FAILED)).toBeNull());
-    expect(screen.getByRole("link", { name: "Open report" }).getAttribute("href")).toBe("https://app.example/r/abc");
+    expect(screen.getByRole("link", { name: "Open report" }).getAttribute("href")).toBe("https://app.example/report#token=abc");
     expect(screen.queryByRole("button", { name: "Request" })).toBeNull();
-  });
-
-  it("never links a released report address that is not https", async () => {
-    vi.spyOn(api, "listBreakGlassGrants").mockResolvedValue([]);
-    vi.spyOn(api, "listAvailableBreakGlass").mockRejectedValue(new NetworkError());
-    vi.spyOn(api, "listBreakGlassOutgoing").mockResolvedValue([
-      breakGlassRequest({
-        id: "req-released", member_id: "mem_grandpa", member_name: "Grandpa Smith",
-        status: "released", url: "javascript:alert(1)",
-      }),
-    ]);
-    renderWithApp(<BreakGlassPanel connection={connection} familyId="fam_demo" members={demoMembers} />);
-    expect(await screen.findByText(GRANTEE_FAILED)).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Open report" })).toBeNull();
-    expect(document.querySelector('a[href^="javascript:"]')).toBeNull();
   });
 });
 

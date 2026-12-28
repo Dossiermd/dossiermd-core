@@ -405,7 +405,7 @@ class FailedReadSectionsTest {
     @Test fun doctorSharingSaysTheConditionLimitFailed() {
         api.on("$base/records", "{}", 503)
         val repo = api.repository()
-        compose.renderScreen { DoctorSharingFlow(repo, testSession(), DoctorSharingPreset("mem-1", null, emptyList(), null, null), {}) }
+        compose.renderScreen { DoctorSharingFlow(repo, testSession(), DoctorSharingPreset("mem-1", null, emptyList(), null), {}) }
         compose.waitUntil(20_000) {
             compose.onAllNodes(hasText("Continue", substring = false) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }

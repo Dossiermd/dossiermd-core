@@ -1,12 +1,13 @@
 """The public actions behind document, report and intake links.
 
-No login — the unguessable link token is the primary credential. A link may
-*also* carry an optional password (on by default at creation), a required second
-factor checked here with per-token attempt rate-limiting. Links are inert once
-expired or revoked; access is audited and responses are never cached.
+No login: the unguessable link token is the primary credential. A link may *also* carry a
+password. Links are inert once expired or revoked; access is audited and responses are never
+cached.
 
-The content actions serve a link; the ``meta`` actions let the SPA viewer page
-show a gate (is a password needed? what's the file?) before pulling anything.
+The ``meta`` actions let the recipient's page show a gate (is a password needed?) before it
+asks for anything. A document or report is then served as a sealed copy
+(``app/services/outward.py``); an intake link's password is checked here, with attempts limited
+per token.
 
 Every action takes an already-resolved link. The routes are the ``/capabilities/*`` handle
 adapters (``app/api/capabilities.py``).

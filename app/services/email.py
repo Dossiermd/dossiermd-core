@@ -499,7 +499,7 @@ OUTWARD_SHARE_SUBJECT = "A health report has been shared with you"
 def outward_share_intro(
     sender: str | None, expires_at: datetime.datetime, *, password: bool
 ) -> str:
-    """The one body for every outward share email: it names neither the person
+    """The body of a scheduled report email, the only email that carries a share link: it names neither the person
     nor the report or file, which are health information in a mailbox and relay we do not
     control (and which the server cannot read in a device-held family). ``sender`` is the
     login's plain display name, ``Someone`` when blank."""

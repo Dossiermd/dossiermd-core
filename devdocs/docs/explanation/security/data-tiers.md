@@ -75,7 +75,7 @@ A path out of a family is any code that sends family data somewhere other than t
 | Purpose | Paths of this kind | Private items |
 | --- | --- | --- |
 | `processing` | automated jobs and derived views: search indexing, the assistant, document parsing, record explanations, hereditary propagation, digests, the caregiver overview, the public API's lists | excluded |
-| `public_share` | explicit releases: report links, document and hub share links, shares with another family, public API file downloads | excluded |
+| `public_share` | explicit releases: report and document share links, hub prints, shares with another family, public API file downloads | excluded |
 | `copy_of_record` | the family taking its own data: backup, readable export, portable archive, move-out | included, with the flag preserved (except in the FHIR export, which has no field for it) |
 
 `processing` and `public_share` exclude private rows in the same way; the purpose records why the data is leaving.

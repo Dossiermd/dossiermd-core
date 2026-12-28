@@ -87,7 +87,7 @@ type ScheduleCreateOperation = {
   id: symbol;
   recipient: string;
   recovering: boolean;
-  result: Promise<Schemas["ReportScheduleCreated"]>;
+  result: Promise<ReportSchedule>;
 };
 // ↔ Android ui/ReportsScreen.kt ReportScheduleWrites.CreateAttempt ↔ iOS Screens/ReportsScreen.swift ReportScheduleWrites.CreateDraft.
 type ScheduleAttempt = {

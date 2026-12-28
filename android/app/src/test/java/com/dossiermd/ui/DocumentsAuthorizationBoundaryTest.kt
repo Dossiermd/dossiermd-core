@@ -207,7 +207,7 @@ class DocumentsAuthorizationBoundaryTest {
 
     @Test
     fun wideShareLinkCreate403HardCutsBothPanesAndRetryDoesNotReplayTheWrite() {
-        api.onMethod(shareLinksPath(), "POST", "{}", statusCode = 403)
+        api.onMethod("${shareLinksPath()}/prepare", "POST", "{}", statusCode = 403)
         render(api.repository(), widthDp = 840)
         awaitLibrary()
 
@@ -217,7 +217,7 @@ class DocumentsAuthorizationBoundaryTest {
         compose.awaitText("Share document")
         compose.onNodeWithText("Create link", substring = false).performClick()
         compose.waitUntil(20_000) {
-            api.requests.count { it == "POST ${shareLinksPath()}" } == 1 &&
+            api.requests.count { it == "POST ${shareLinksPath()}/prepare" } == 1 &&
                 compose.countOf(AUTH_ERROR_TITLE) > 0
         }
 
@@ -237,7 +237,7 @@ class DocumentsAuthorizationBoundaryTest {
         assertEquals(
             "authorization retry must not recreate a share link",
             1,
-            api.requests.count { it == "POST ${shareLinksPath()}" },
+            api.requests.count { it == "POST ${shareLinksPath()}/prepare" },
         )
     }
 

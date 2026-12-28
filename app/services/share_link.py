@@ -256,9 +256,7 @@ async def prepared_hash(
     """A mint core's password material: a prepared hash, or a raw password hashed from an
     UNLOCKED transaction only — a locked caller passing raw material is a programming
     error. Never both."""
-    # Truthiness, as the pre-D1 mint cores tested it: an empty password is no password, and
-    # the route-policy source walk prunes a literal passwordless caller (break-glass) exactly
-    # as it did before, so its reviewed cost stays bounded-db.
+    # Truthiness: an empty password is no password.
     if password and password_hash is not None:
         raise ValueError("pass either a raw password or a prepared hash, never both")
     if password:

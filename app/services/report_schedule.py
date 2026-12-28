@@ -1,7 +1,7 @@
 """Scheduled physician reports: re-send a saved report template by email on a cadence.
 
 Each due run mints a fresh, password-protected, time-boxed ``ProfileShareLink`` from
-the schedule's ``ReportTemplate`` under its stored password hash and EMAILS THE LINK to the
+the copy a family device prepared, under the schedule's password, and EMAILS THE LINK to the
 recipient — the report itself never rides the email, so a mailbox compromise exposes a
 revocable, expiring capability rather than PHI. Minted links appear in the normal
 report-link lists and are revocable there; send outcomes are audited

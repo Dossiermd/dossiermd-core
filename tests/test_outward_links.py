@@ -178,16 +178,6 @@ async def test_prepare_without_a_grant_is_vault_locked(client):
     assert refused.status_code == 428
 
 
-async def test_legacy_mint_in_a_device_held_family_needs_a_sealed_copy(client):
-    dev, mid = await device_member(client, "seal-legacy")
-    minted = await dev.post(
-        f"/families/{dev.fid}/members/{mid}/report-links",
-        {**SCOPE, "password_protect": False, "review_token": await _review_token(dev, mid, SCOPE)},
-    )
-    assert minted.status_code == 409
-    assert minted.json()["detail"]["code"] == "sealed_mint_required"
-
-
 async def test_upload_header_mismatch_and_lease(client):
     dev, mid = await device_member(client, "seal-hdr")
     p = (await _prepare(dev, mid)).json()
@@ -234,13 +224,15 @@ async def test_unactivated_link_is_no_link_and_activation_needs_matching_auth(cl
         act, {"auth_salt": seal.b64u(salt), "auth_verifier": seal.b64u(keys.verifier)}
     )
     assert ok.status_code == 200
+    done_token = ok.json()["token"]
     again = await dev.post(
         act, {"auth_salt": seal.b64u(salt), "auth_verifier": seal.b64u(keys.verifier)}
     )
     assert again.status_code == 409
     listed = await dev.get(f"/families/{dev.fid}/members/{mid}/report-links")
     [row] = listed.json()
-    assert row["password_protected"] is True and row["token"] is None
+    assert row["password_protected"] is True
+    assert done_token not in listed.text
 
 
 async def test_revoke_deletes_the_blob(client):
@@ -415,12 +407,6 @@ async def test_document_link_round_trip_and_scan_block_at_view(client):
 
     dev, mid = await device_member(client, "seal-file")
     doc_id = await _upload_doc(dev, mid)
-    legacy = await dev.post(
-        f"/families/{dev.fid}/documents/{doc_id}/share-links",
-        {"expires_in_days": 7, "password_protect": False},
-    )
-    assert legacy.status_code == 409
-    assert legacy.json()["detail"]["code"] == "sealed_mint_required"
     prepared = await dev.post(
         f"/families/{dev.fid}/documents/{doc_id}/share-links/prepare",
         {"expires_in_days": 7, "password": False},

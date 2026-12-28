@@ -60,7 +60,6 @@ import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.design.ListReadEmpty
 import com.dossiermd.ui.design.ReadFactSection
 import com.dossiermd.ui.design.readFact
-import com.dossiermd.data.ReportScheduleCreated
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -75,8 +74,6 @@ internal data class SchedulePassword(
     val password: String,
     val recipient: String,
     val recoveredRecipient: Boolean = false,
-    // Made on this device (ADR-0061): DossierMD never had it, so it can't show it again.
-    val sealed: Boolean = false,
 )
 
 internal class ReportScheduleWrites(private val scope: CoroutineScope) {
@@ -119,7 +116,7 @@ internal class ReportScheduleWrites(private val scope: CoroutineScope) {
         var cadence = "monthly"
         var firstRequest: ReportScheduleCreate? = null
         var unknown by mutableStateOf(false)
-        // ADR-0061: a sealed family's device-made schedule password and salt, held in memory
+        // ADR-0061: the device-made schedule password and salt, held in memory
         // with the frozen request until shown; the create carries no keys, the bind after it does.
         var sealedSecret: com.dossiermd.data.OutwardShares.ScheduleSecret? = null
     }
@@ -142,7 +139,7 @@ internal class ReportScheduleWrites(private val scope: CoroutineScope) {
         private set
     private var epoch = 0
     private var retired = false
-    /** True while this device derives a sealed schedule's keys (Argon2id, off the main thread). */
+    /** True while this device derives the schedule's keys (Argon2id, off the main thread). */
     var sealingKeys by mutableStateOf(false)
         private set
     val passwordBusy get() = form.busy || password != null || sealingKeys
@@ -210,24 +207,24 @@ internal class ReportScheduleWrites(private val scope: CoroutineScope) {
                 return
             }
         }
-        // ADR-0061: a sealed family's schedule is created with no keys (they are bound to
-        // its id); this device makes the password now and binds its keys once the id exists.
-        if (!draft.unknown && com.dossiermd.data.OutwardShares.sealsOnDevice(fid) && draft.sealedSecret == null) {
+        // ADR-0061: the schedule is created with no keys (they are bound to its id); this device
+        // makes the password now and binds its keys once the id exists.
+        if (draft.sealedSecret == null) {
             draft.sealedSecret = com.dossiermd.data.OutwardShares.newScheduleSecret()
         }
         val request = if (draft.unknown) requireNotNull(draft.firstRequest) else {
             draft.email = email
             draft.cadence = cadence
-            ReportScheduleCreate(tpl.id, trimRecipient(email), cadence, shows_password = true)
+            ReportScheduleCreate(tpl.id, trimRecipient(email), cadence)
                 .also { draft.firstRequest = it }
         }
-        val secret = draft.sealedSecret
+        val secret = requireNotNull(draft.sealedSecret)
         createAttempts[tpl.id] = draft
         refusal = null
         recipientError = null
         val recovering = draft.unknown
         val generation = epoch
-        var created: ReportScheduleCreated? = null
+        var created: ReportScheduleOut? = null
         var sealedBound = false
         errorScheduleId = null
         val captured = draft.capturedAtEpochMs ?: com.dossiermd.data.offline.RetryClock.SYSTEM.wallMs().also { draft.capturedAtEpochMs = it }
@@ -237,26 +234,23 @@ internal class ReportScheduleWrites(private val scope: CoroutineScope) {
         sending.runKeyed(frozen, write = { attempt ->
             if (retired || generation != epoch) throw CancellationException("Report schedule owner changed")
             try {
-                // ONE sender, so the form-write manifest's single create site covers both paths.
-                val send: suspend (String?) -> ReportScheduleCreated = { stepUp ->
+                val send: suspend (String?) -> ReportScheduleOut = { stepUp ->
                     repo.api.createReportSchedule(attempt.owner.familyId, attempt.requestBody(), attempt.key, stepUp) }
                 created = if (sharing == null) send(null) else sharing.runSharing(send = send)
                 // The schedule exists, password-required, so it sends nothing yet: set its
                 // password with keys wrapped for its real id. If that fails the password is never
                 // shown (nobody may rely on it) and the row asks for a new one (RESEAL_REQUIRED).
-                if (secret != null) {
-                    sealingKeys = true
-                    sealedBound = try {
-                        com.dossiermd.data.OutwardShares.bindScheduleKeys(repo.api, attempt.owner.familyId,
-                            requireNotNull(created).schedule.id, secret)
-                        true
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        false
-                    } finally {
-                        sealingKeys = false
-                    }
+                sealingKeys = true
+                sealedBound = try {
+                    com.dossiermd.data.OutwardShares.bindScheduleKeys(repo.api, attempt.owner.familyId,
+                        requireNotNull(created).id, secret)
+                    true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
+                } finally {
+                    sealingKeys = false
                 }
             }
             catch (e: Exception) {
@@ -307,13 +301,9 @@ internal class ReportScheduleWrites(private val scope: CoroutineScope) {
         }, onSuccess = {
             if (generation == epoch) {
                 val result = requireNotNull(created)
-                val sealedPassword = secret?.password?.takeIf { sealedBound }
                 draft.sealedSecret = null
-                password = (if (secret != null) sealedPassword else result.password)?.takeIf { it.isNotEmpty() }?.let {
-                    SchedulePassword(it, result.schedule.recipient_email, recovering &&
-                        comparableRecipient(result.schedule.recipient_email) != comparableRecipient(request.recipient_email),
-                        sealed = sealedPassword != null)
-                }
+                password = if (!sealedBound) null else SchedulePassword(secret.password, result.recipient_email, recovering &&
+                    comparableRecipient(result.recipient_email) != comparableRecipient(request.recipient_email))
                 template = null
                 createAttempts.remove(tpl.id)
                 attempt = null
@@ -332,13 +322,11 @@ internal class ReportScheduleWrites(private val scope: CoroutineScope) {
         form.run(SCHEDULE_PASSWORD_REPLACE_FAILED, write = {
             if (retired || generation != epoch) return@run
             try {
-                result = if (schedule.sealed || com.dossiermd.data.OutwardShares.sealsOnDevice(fid)) {
-                    // ADR-0061: a sealed schedule's new password is made on this device and
-                    // only its derived keys are sent (PATCH sealed_keys).
-                    val secret = com.dossiermd.data.OutwardShares.newScheduleSecret()
-                    com.dossiermd.data.OutwardShares.bindScheduleKeys(repo.api, fid, schedule.id, secret)
-                    secret.password
-                } else repo.api.replaceReportSchedulePassword(fid, schedule.id).password
+                // ADR-0061: the new password is made on this device and only its derived keys are
+                // sent (PATCH sealed_keys).
+                val secret = com.dossiermd.data.OutwardShares.newScheduleSecret()
+                com.dossiermd.data.OutwardShares.bindScheduleKeys(repo.api, fid, schedule.id, secret)
+                result = secret.password
             }
             catch (e: Exception) {
                 // Refused before any work: the wait is shown on the row, not an unknown outcome.
@@ -355,8 +343,7 @@ internal class ReportScheduleWrites(private val scope: CoroutineScope) {
             val replaced = result
             if (generation == epoch && replaced != null) {
                 passwordAdmission.clear(schedulePasswordAction(schedule.id))
-                password = SchedulePassword(replaced, schedule.recipient_email,
-                    sealed = schedule.sealed || com.dossiermd.data.OutwardShares.sealsOnDevice(fid))
+                password = SchedulePassword(replaced, schedule.recipient_email)
                 refresh++
             }
         })
@@ -446,7 +433,7 @@ private fun ReportsContent(vm: MainViewModel, session: Session, onOpenData: () -
     // with the native renderer (row 3); the unreviewed "Save as template" stays as it was.
     val review = rememberReportReview(repo, session.me.id)
     val reviewScope = ReviewScope(reviewOwner(repo, session.me.id), fid, memberId, sendable,
-        windowDays.ifBlank { null }?.toIntOrNull(), emptySet(), null, 14, reviewFormat())
+        windowDays.ifBlank { null }?.toIntOrNull(), emptySet(), 14, reviewFormat())
     androidx.compose.runtime.LaunchedEffect(reviewScope) { review.scopeChanged(reviewScope) }
     val previewRefusal = preview?.exceptionOrNull()?.let { reportRefusal(it) }
     val previewRetryReady = rememberRetryReady(previewRefusal)
@@ -469,7 +456,7 @@ private fun ReportsContent(vm: MainViewModel, session: Session, onOpenData: () -
 
     if (doctorOpen) {
         DoctorSharingFlow(repo, session,
-            preset = DoctorSharingPreset(memberId = memberId.ifBlank { null }, sections = null, windowDays = null, hubRef = null),
+            preset = DoctorSharingPreset(memberId = memberId.ifBlank { null }, sections = null, windowDays = null),
             onDismiss = { doctorOpen = false })
     }
 
@@ -717,10 +704,8 @@ private fun ReportScheduleRow(
                 (if (reportSchedulePaused(s.active, s.password_set)) " · paused" else
                     " · next ${runCatching { java.time.OffsetDateTime.parse(s.next_run_at).toInstant().toEpochMilli().let(::fmtDay) }.getOrDefault(s.next_run_at)}"),
         )
-        // ADR-0061: a sealed schedule with no password set (its keys were never bound, or were
-        // dropped) sends nothing until "New password" sets one on this device.
-        if (s.sealed && s.password_set == false) MutedText(OutwardSharingCopy.RESEAL_REQUIRED)
-        else s.last_status?.takeIf { it.isNotBlank() }?.let {
+        // The server says why a paused schedule sends nothing.
+        s.last_status?.takeIf { it.isNotBlank() }?.let {
             MutedText(OutwardSharingCopy.scheduleStatusLine(it, s.recipient_email) ?: policyDeniedMessage(it) ?: it)
         }
         if (editable) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1189,7 +1174,7 @@ internal fun SchedulePasswordDialog(result: SchedulePassword, onDismiss: () -> U
                 Text(password)
                 MutedText(schedulePasswordRecipient(result.recipient))
                 if (result.recoveredRecipient) WriteError(scheduleRecoveredRecipient(result.recipient))
-                MutedText(if (result.sealed) OutwardSharingCopy.PASSWORD_ONCE else SCHEDULE_PASSWORD_NOTE)
+                MutedText(OutwardSharingCopy.PASSWORD_ONCE)
                 TextButton(onClick = {
                     copyShareText(context, SCHEDULE_PASSWORD_TITLE, password, sensitive = true)
                     copied = true

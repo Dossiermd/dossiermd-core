@@ -204,7 +204,7 @@ enum OutwardShares {
     }
 
     /// A schedule's password, set on this device: a fresh password and per-schedule salt,
-    /// `pw_root` wrapped under DK_Standard for THIS schedule's id. A device-held family's schedule
+    /// `pw_root` wrapped under DK_Standard for THIS schedule's id. A schedule
     /// is created with no keys (password-required, it sends nothing); these go on its update.
     static func newScheduleKeys(familyId: String, scheduleId: String) throws -> ScheduleSecret {
         guard let fk = VaultCustody.outwardFamilyKeys(familyId) else { throw LocalWriteRefusal(message: familyKeysLocked) }
@@ -617,13 +617,5 @@ enum OutwardShares {
     /// Another device may hold the lease or the item may have gone; the next trigger retries.
     private static func attempt(_ block: () async throws -> Void) async -> Bool {
         do { try await block(); return true } catch { return false }
-    }
-}
-
-extension OutwardShares.SealedLink {
-    /// The once-shown link in the shape `CreatedReportLink` renders (url + password, never emailed).
-    func asReportLink(memberId: String, sections: [String]) -> ReportLinkOut {
-        ReportLinkOut(id: linkId, token: nil, url: url, password: password, password_protected: password != nil,
-                      emailed: false, sections: sections, member_id: memberId, expires_at: expiresAt, created_at: asOf)
     }
 }

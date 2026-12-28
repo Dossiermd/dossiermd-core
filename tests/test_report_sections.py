@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app import db
 from app.models.report import ProfileShareLink, ReportSchedule, ReportTemplate
@@ -344,7 +344,7 @@ async def _legacy_link(client, token: str, unit: str, me: str, csv: str):
 
 
 @pytest.mark.asyncio
-async def test_a_link_without_a_sealed_copy_is_unavailable_and_asks_for_a_review(client):
+async def test_a_link_with_no_sealed_copy_is_unavailable_and_unlisted(client):
     token, unit, me = await _ctx(client, "sections-legacy-link@example.com")
     _, raw = await _legacy_link(client, token, unit, me, "future_domain")
     r = await report_content(client, raw)
@@ -352,9 +352,15 @@ async def test_a_link_without_a_sealed_copy_is_unavailable_and_asks_for_a_review
     assert r.headers["cache-control"] == "no-store"
     _, safe_raw = await _legacy_link(client, token, unit, me, "records,future_domain")
     assert (await report_content(client, safe_raw)).status_code == 404
-    listed = (
-        await client.get(f"/families/{unit}/members/{me}/report-links", headers=_auth(token))
-    ).json()
+    path = f"/families/{unit}/members/{me}/report-links"
+    # Nobody can open it, so the owner's list doesn't offer it as a live link.
+    assert (await client.get(path, headers=_auth(token))).json() == []
+    async with db.SessionLocal() as session:
+        await session.execute(
+            update(ProfileShareLink).values(activated_at=datetime.datetime.now(datetime.UTC))
+        )
+        await session.commit()
+    listed = (await client.get(path, headers=_auth(token))).json()
     flags = {tuple(row["sections"]): row["review_required"] for row in listed}
     assert flags == {(): True, ("records",): True}
 

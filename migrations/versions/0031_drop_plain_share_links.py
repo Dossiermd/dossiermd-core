@@ -4,7 +4,7 @@ Every share link and scheduled report is sealed on a device: the recipient prove
 with ``auth_verifier``. ``password_hash`` and ``sealing`` have no reader left. A link from
 before that was never activated, so it stays unavailable.
 
-Revision ID: 0031_drop_plain_share_link_columns
+Revision ID: 0031_drop_plain_share_links
 Revises: 0028_drop_server_held_keys
 Create Date: 2026-12-28
 """
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0031_drop_plain_share_link_columns"
+revision = "0031_drop_plain_share_links"
 down_revision = "0028_drop_server_held_keys"
 branch_labels = None
 depends_on = None

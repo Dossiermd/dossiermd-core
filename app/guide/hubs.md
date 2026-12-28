@@ -65,10 +65,9 @@ services `app/services/hubs/`.
   trigger tile always analyses the app's 180 days; print renders `HubSharePreviewOut.tiles`.
   The documents tile in egress omits malware-blocked tombstones (`scan_status=blocked`), as the
   physician report does; it is metadata only, so a pending file keeps its row.
-  A share is the existing
-  report link with `hub_ref`, and it is HUB-ONLY: `sections`/`condition_ids` are ignored, the
-  report carries its header + `hub`, resolved LIVE at access (`share.py`) in the link
-  creator's timezone; the hub block carries no list of what was dropped.
+  A hub has NO share link: every link is a sealed copy, and the server refuses to seal a hub
+  (`outward.refuse_hub_copy`) because the source list does not yet cover every tile. No app offers
+  it. Web prints a hub instead.
 - **Archive**: `data/hubs.json` (rows; import remaps ids, unresolvable supplement ids become
   placeholders that resolve `reference_missing`) + the derived viewer dataset `hub_data`
   (every visible hub × 30D/90D/1Y/All in the exporter's timezone, ≤ 500 points/series,
@@ -82,9 +81,9 @@ services `app/services/hubs/`.
 - Realtime resource `hubs`. Audit `hub_create/update/delete/hide/share_preview`.
 - **Deliberate v1 limitations** (product decisions, not owed work):
   - No scheduled hub reports (`ReportSchedule` does not cover hubs).
-  - No frozen snapshot share links: a hub link resolves live at access.
+  - No share links.
   - One layout per person; no per-login personal copies of a person's hub.
   - Tiles are ordered and sized only; no free-form x/y grid.
-  - Print is web-only; Android and iOS mint and share the link instead.
+  - Print is web-only.
   - Composite scores (readiness, holistic sleep quality) are not selectable series.
   - No offline (queued) layout edits on mobile.

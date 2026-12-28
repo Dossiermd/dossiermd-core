@@ -89,7 +89,7 @@ final class ReportScheduleWrites: ObservableObject {
     /// What the create form shows: the canonical attempt's copy, else a definite refusal's.
     var createError: String? { submit.error ?? refusal }
     private var createCapturedAt: Int64?
-    private var created: ReportScheduleCreated?
+    private var created: ReportScheduleOut?
     private var createAttemptDropped = false
     private var epoch = 0
     private var retired = false
@@ -189,7 +189,7 @@ final class ReportScheduleWrites: ObservableObject {
         }
         let request = (recovering ? firstRequest : nil) ?? ReportScheduleCreate(template_id: template.id,
             recipient_email: trimRecipient(email),
-            cadence: cadence, shows_password: true)
+            cadence: cadence)
         guard let body = try? JSONEncoder().encode(request) else { return }
         let proposal = WriteSnapshot(owner: WriteOwner(epoch: nil, userId: "", familyId: fid, subjectId: template.id, endpoint: "report-schedules"),
             bodyJson: String(decoding: body, as: UTF8.self), key: submit.snapshot?.key ?? createKey,
@@ -208,39 +208,32 @@ final class ReportScheduleWrites: ObservableObject {
         writeTask = Task { @MainActor in
             guard epoch == generation, !retired else { return }
             let result = await runFormWrite(snapshot: frozen, deadline: SHARING_WRITE_DEADLINE) { [repo] sending in
-                let send: @Sendable (String?) async throws -> ReportScheduleCreated = { stepUp in
+                let send: @Sendable (String?) async throws -> ReportScheduleOut = { stepUp in
                     try await repo.api.createReportSchedule(sending.owner.familyId, idempotencyKey: sending.key, bodyJson: sending.bodyJson, stepUpToken: stepUp)
                 }
-                let answer: ReportScheduleCreated
+                let answer: ReportScheduleOut
                 if let sharing { answer = try await sharing.runSharing(repo, send: send) } else { answer = try await send(nil) }
                 await MainActor.run { if self.submit.attempt == attempt && self.submit.snapshot == frozen { self.created = answer } }
                 return .SYNCED
             }
             guard epoch == generation, submit.settle(frozen: frozen, attempt: attempt, result: result) else { return }
             if result.outcome != nil, result.error == nil, let created {
-                // A device-held family's schedule is created with no keys (password-required, it
-                // sends nothing). Its password is made here and its keys, wrapped for the new id,
-                // go on the update; the password is shown only once the server accepted them. A
-                // failed or unanswered update leaves it password-required: the row says so and
-                // offers "New password" (new password, new salt, new keys).
-                var sealedPassword: String? = nil
-                var bound = true
-                if OutwardShares.sealsOnDevice(fid) {
-                    let scheduleId = created.schedule.id
-                    do {
-                        sealedPassword = try await boundedFormWrite { [repo] in
-                            try await OutwardShares.resealSchedule(repo.api, familyId: fid, scheduleId: scheduleId)
-                        }
-                    } catch {
-                        bound = false
-                    }
-                    guard epoch == generation else { return }
-                    if !bound { needsNewPassword.insert(scheduleId) }
+                // The schedule is created with no keys (password-required, it sends nothing). Its
+                // password is made here and its keys, wrapped for the new id, go on the update; the
+                // password is shown only once the server accepted them. A failed or unanswered
+                // update leaves it password-required: the row says so and offers "New password"
+                // (new password, new salt, new keys).
+                let scheduleId = created.id
+                let password = try? await boundedFormWrite { [repo] in
+                    try await OutwardShares.resealSchedule(repo.api, familyId: fid, scheduleId: scheduleId)
                 }
-                if bound, let password = sealedPassword ?? created.password, !password.isEmpty {
-                    self.password = SchedulePassword(password: password, recipient: created.schedule.recipient_email,
+                guard epoch == generation else { return }
+                if let password {
+                    self.password = SchedulePassword(password: password, recipient: created.recipient_email,
                         recoveredRecipient: recovering &&
-                            comparableRecipient(created.schedule.recipient_email) != comparableRecipient(request.recipient_email))
+                            comparableRecipient(created.recipient_email) != comparableRecipient(request.recipient_email))
+                } else {
+                    needsNewPassword.insert(scheduleId)
                 }
                 self.template = nil
                 self.created = nil
@@ -299,18 +292,11 @@ final class ReportScheduleWrites: ObservableObject {
         writeTask = Task { @MainActor in
             guard epoch == generation, !retired else { return }
             do {
-                let newPassword: String
-                if OutwardShares.sealsOnDevice(fid) {
-                    // A device-held family sets the new password here (PATCH sealed_keys),
-                    // shown only once the server accepted the keys.
-                    let scheduleId = schedule.id
-                    newPassword = try await boundedFormWrite { [repo] in
-                        try await OutwardShares.resealSchedule(repo.api, familyId: fid, scheduleId: scheduleId)
-                    }
-                } else {
-                    newPassword = try await boundedFormWrite {
-                        try await repo.api.replaceReportSchedulePassword(fid, schedule.id)
-                    }.password
+                // The new password is made here and only its keys are sent (PATCH sealed_keys);
+                // it is shown only once the server accepted them.
+                let scheduleId = schedule.id
+                let newPassword = try await boundedFormWrite { [repo] in
+                    try await OutwardShares.resealSchedule(repo.api, familyId: fid, scheduleId: scheduleId)
                 }
                 guard epoch == generation else { return }
                 needsNewPassword.remove(schedule.id)
@@ -398,7 +384,7 @@ struct ReportsScreen: View {
     private var reviewScope: ReviewScope? {
         guard !memberId.isEmpty, !sendable.isEmpty else { return nil }
         return ReviewScope(owner: reviewOwner(repo), familyId: fid, memberId: memberId, sections: sendable,
-            windowDays: windowDays.isEmpty ? nil : Int(windowDays), conditionIds: [], hubRef: nil,
+            windowDays: windowDays.isEmpty ? nil : Int(windowDays), conditionIds: [],
             expiresInDays: 14, format: reviewFormat())
     }
 
@@ -539,7 +525,7 @@ struct ReportsScreen: View {
         .sheet(isPresented: $doctorOpen) {
             DoctorSharingFlow(repo: repo, session: session,
                 preset: DoctorSharingPreset(memberId: memberId.isEmpty ? nil : memberId, sections: nil,
-                    windowDays: nil, hubRef: nil),
+                    windowDays: nil),
                 onDismiss: { doctorOpen = false })
         }
         .sheet(isPresented: $saveOpen) {
@@ -1264,7 +1250,7 @@ private struct SchedulePasswordDialog: View {
                 ContentColumn {
                     MutedText(schedulePasswordRecipient(result.recipient))
                     if result.recoveredRecipient { WriteErrorText(message: scheduleRecoveredRecipient(result.recipient)) }
-                    MutedText(SCHEDULE_PASSWORD_NOTE)
+                    MutedText(OutwardSharingCopy.PASSWORD_ONCE)
                     RowItem(title: password, subtitle: "Copy password", onClick: {
                         copyShareText(password, sensitive: true)
                         copied = true

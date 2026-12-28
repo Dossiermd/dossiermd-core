@@ -225,7 +225,7 @@ export function ShareLinkDialog({
           </DialogTitle>
           <DialogDescription>
             Create a temporary link a physician can open — no account needed. Anyone with the link
-            (and password) can {isCollection ? "download this whole study (as a .zip)" : "view this one file"} until
+            (and password) can {isCollection ? "open the files in this study" : "view this one file"} until
             it expires; revoke it anytime.
           </DialogDescription>
         </DialogHeader>

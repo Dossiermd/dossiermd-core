@@ -1599,10 +1599,9 @@ private fun ScopedDocumentDetailScreen(
     )
     if (shareOpen && d != null) ShareLinkDialog(
         repo = repo, familyId = fid, key = d.id, titleName = d.displayName, scope = "this one file",
-        loadLinks = { repo.api.shareLinks(fid, d.id) }, createLink = { body, stepUp -> repo.api.createShareLink(fid, d.id, body, stepUp) },
+        loadLinks = { repo.api.shareLinks(fid, d.id) }, target = sealedDocumentTarget(repo, fid, d.id),
         onDismiss = { shareOpen = false },
         onReadFailure = onReadFailure,
-        sealed = sealedDocumentTarget(repo, fid, d.id),
     )
 }
 
@@ -1898,10 +1897,9 @@ fun DocumentRow(
             titleName = doc.displayName,
             scope = "this one file",
             loadLinks = { repo.api.shareLinks(familyId, doc.id) },
-            createLink = { body, stepUp -> repo.api.createShareLink(familyId, doc.id, body, stepUp) },
+            target = sealedDocumentTarget(repo, familyId, doc.id),
             onDismiss = { shareOpen = false },
             onReadFailure = onReadFailure,
-            sealed = sealedDocumentTarget(repo, familyId, doc.id),
         )
     }
     if (linkOpen) {
@@ -2113,10 +2111,9 @@ fun CollectionRow(
             titleName = collection.name,
             scope = "this whole scan",
             loadLinks = { repo.api.collectionShareLinks(familyId, collection.id) },
-            createLink = { body, stepUp -> repo.api.createCollectionShareLink(familyId, collection.id, body, stepUp) },
+            target = sealedCollectionTarget(repo, familyId, collection.id),
             onDismiss = { shareOpen = false },
             onReadFailure = onReadFailure,
-            sealed = sealedCollectionTarget(repo, familyId, collection.id),
         )
     }
 }

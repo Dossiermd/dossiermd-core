@@ -148,10 +148,7 @@ async def owner_case(client, operation):
                 )
             else:
                 request = await session.get(BreakGlassRequest, target_id)
-                result, raw = await breakglass.resolve_request(
-                    session, req=request, actor_user_id=uid
-                )
-                assert raw is None  # a release hands over the sealed copy, never a link
+                result = await breakglass.resolve_request(session, req=request, actor_user_id=uid)
             await session.commit()
             return result.status
         except HTTPException as exc:

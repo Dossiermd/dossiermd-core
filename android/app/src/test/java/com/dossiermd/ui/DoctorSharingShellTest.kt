@@ -5,15 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import com.dossiermd.data.HubDataOut
-import com.dossiermd.data.HubOut
-import com.dossiermd.data.HubTile
-import com.dossiermd.data.HubWindow
-import com.dossiermd.data.ResolvedWindow
 import com.dossiermd.data.Session
 import com.dossiermd.data.UnitDto
 import com.dossiermd.ui.theme.ThemeMode
-import com.google.gson.Gson
 import com.google.gson.JsonParser
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -27,8 +21,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Every native entry — Reports, Sharing & access, the person page, its Documents
- * "Share these with a physician" and a hub's Share — reaches the ONE [DoctorSharingFlow] through
+ * Every native entry — Reports, Sharing & access, the person page and its Documents
+ * "Share these with a physician" — reaches the ONE [DoctorSharingFlow] through
  * the real shell, reviews exactly its preset scope and stays held (NATIVE_RENDERER_COMPLETE):
  * nothing is minted, saved or scheduled. TWIN: iOS DossierMDUITests/DoctorSharingTests.swift.
  */
@@ -40,10 +34,6 @@ class DoctorSharingShellTest {
     @get:Rule val compose = createComposeRule()
 
     private lateinit var api: FakeApi
-    private val gson = Gson()
-    private val hub = HubOut(id = HUB_ID, member_id = "mem-1", title = "Hub-only review", version = 2,
-        default_window = HubWindow(preset = "90d"), tiles = listOf(HubTile("n1", "note", text = "HUB_ONLY_INCLUDED")),
-        inherited_private = false)
 
     @Before fun setup() {
         OfflineState.markOnline()
@@ -63,10 +53,6 @@ class DoctorSharingShellTest {
             .on("$BASE/invitations", "[]")
             .on("$BASE/care-providers", "[]")
             .on("$BASE/members/mem-1/report-links", "[]")
-            .on("$BASE/hubs/$HUB_ID", gson.toJson(hub))
-            .on("$BASE/hubs/$HUB_ID/share-preview", """{"blocked":false,"included":["n1"],"dropped":[],"tiles":[]}""")
-            .on("$BASE/members/mem-1/hub-data", gson.toJson(HubDataOut(
-                ResolvedWindow("2026-08-14T00:00:00Z", "2026-11-11T23:59:59Z", preset = "90d"), "UTC", "2026-11-12T09:00:00Z")))
             .onMethod(PREVIEW, "POST", previewJson())
     }
 
@@ -101,7 +87,7 @@ class DoctorSharingShellTest {
             awaitHold()
             compose.onNodeWithTag("doctor.renderer-hold").assertExists()
             assertTrue(api.requestBodies.none { (method, path, _) ->
-                method == "POST" && (path.endsWith("/report-links") ||
+                method == "POST" && (path.endsWith("/report-links/prepare") ||
                     path.endsWith("/report-templates") || path.endsWith("/report-schedules"))
             })
             compose.onNodeWithText("Create protected link").assertDoesNotExist()
@@ -153,7 +139,7 @@ class DoctorSharingShellTest {
         } finally { vm.onAppBackgrounded() }
     }
 
-    // --- the document and hub callers -------------------------------------------------------
+    // --- the document caller ----------------------------------------------------------------
 
     @Test fun documentCallerUsesTheCanonicalFlowAndKeepsItsConditionFilter() {
         val session = testSession()
@@ -183,56 +169,7 @@ class DoctorSharingShellTest {
                 body["condition_ids"].asJsonArray.map { it.asString })
             compose.onNodeWithTag("doctor.renderer-hold").assertExists()
             assertTrue(api.requestBodies.none { (method, path, _) -> method == "POST" &&
-                listOf("/report-links", "/report-templates", "/report-schedules").any { path.endsWith(it) } })
-        } finally { vm.onAppBackgrounded() }
-    }
-
-    @Test fun hubCallerUsesCanonicalFlowAndPreservesHubOnlyDefaultWindow() = hubCaller(window = null)
-
-    @Test fun hubCallerUsesCanonicalFlowAndPreservesASelected30DayWindow() = hubCaller(window = "30D")
-
-    private fun hubCaller(window: String?) {
-        api.onMethod(PREVIEW, "POST", previewJson(hub = true, windowDays = if (window == null) null else 30))
-        val session = testSession()
-        val vm = compose.loggedInTestViewModel(api.repository(), session)
-        try {
-            compose.renderScreen {
-                MainShell(vm, AuthState.LoggedIn(session), foregroundServices = false, initialDestination = hubRoute(hub.id))
-            }
-            compose.awaitText("HUB_ONLY_INCLUDED")
-            if (window != null) {
-                compose.onNodeWithText(window, substring = false).performClick()
-                compose.waitForIdle()
-            }
-            compose.onNodeWithText(HubCopy.SHARE, substring = false).performClick()
-            compose.onAllNodesWithTag("doctor.flow").assertCountEquals(1)
-            awaitPersonContinue()
-            compose.onNodeWithText("Continue", substring = false).performClick()
-            // The hub is the scope: its title and window, and no ordinary section toggles.
-            compose.awaitText("Hub-only review")
-            compose.onAllNodesWithText(ReportReviewCopy.SECTIONS_HEADING.uppercase()).assertCountEquals(0)
-            compose.waitUntil(5_000) {
-                compose.onAllNodes(hasText(ReportReviewCopy.REVIEW_ACTION) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithText(ReportReviewCopy.REVIEW_ACTION, substring = false).performClick()
-            compose.awaitText("Review what your doctor will see")
-            awaitHold()
-            val request = api.requestBodies.single { (method, path, _) ->
-                method == "POST" && path.endsWith("/members/${hub.member_id}/report-preview")
-            }
-            val body = JsonParser.parseString(request.third).asJsonObject
-            assertEquals(0, body["sections"].asJsonArray.size())
-            assertEquals(0, body["condition_ids"].asJsonArray.size())
-            assertEquals(hub.id, body["hub_ref"].asString)
-            if (window == null) assertTrue(!body.has("window_days") || body["window_days"].isJsonNull)
-            else assertEquals(30, body["window_days"].asInt)
-            compose.onNodeWithTag("doctor.renderer-hold").assertExists()
-            compose.onNodeWithText("Continue to delivery", substring = false).assertIsNotEnabled()
-            for (final in listOf("Create link", DoctorSharingCopy.CREATE_LINK, DoctorSharingCopy.SEND_LINK, DoctorSharingCopy.PRINT_ACTION)) {
-                compose.onAllNodes(hasText(final, substring = false) and isEnabled()).assertCountEquals(0)
-            }
-            assertTrue(api.requestBodies.none { (method, path, _) -> method == "POST" &&
-                listOf("/report-links", "/report-templates", "/report-schedules").any { path.endsWith(it) } })
+                listOf("/report-links/prepare", "/report-templates", "/report-schedules").any { path.endsWith(it) } })
         } finally { vm.onAppBackgrounded() }
     }
 
@@ -242,7 +179,7 @@ class DoctorSharingShellTest {
         var open by mutableStateOf(true)
         val repo = api.repository()
         compose.renderScreen {
-            if (open) DoctorSharingFlow(repo, testSession(), DoctorSharingPreset("mem-1", null, emptyList(), null, null), { open = false })
+            if (open) DoctorSharingFlow(repo, testSession(), DoctorSharingPreset("mem-1", null, emptyList(), null), { open = false })
         }
         toReview()
         compose.onNodeWithTag("doctor.edit").performScrollTo().performClick()
@@ -274,7 +211,7 @@ class DoctorSharingShellTest {
             else okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody(previewJson())
         }
         val repo = api.repository()
-        compose.renderScreen { DoctorSharingFlow(repo, testSession(), DoctorSharingPreset("mem-1", null, emptyList(), null, null), {}) }
+        compose.renderScreen { DoctorSharingFlow(repo, testSession(), DoctorSharingPreset("mem-1", null, emptyList(), null), {}) }
         compose.awaitText("Step 1 of 4 · Person")
         compose.awaitText("Dr Amina 長谷川")
         awaitPersonContinue()
@@ -293,7 +230,7 @@ class DoctorSharingShellTest {
         api.onMethodResponse(PREVIEW, "POST") { gate.respond(previewJson()) }
         var session by mutableStateOf(testSession())
         val repo = api.repository()
-        compose.renderScreen { DoctorSharingFlow(repo, session, DoctorSharingPreset("mem-1", null, emptyList(), null, null), {}) }
+        compose.renderScreen { DoctorSharingFlow(repo, session, DoctorSharingPreset("mem-1", null, emptyList(), null), {}) }
         compose.awaitText("Dr Amina 長谷川")
         awaitPersonContinue()
         compose.onNodeWithText(DoctorSharingCopy.CONTINUE, substring = false).performClick()
@@ -334,7 +271,7 @@ class DoctorSharingShellTest {
     ) {
         val repo = api.repository()
         compose.renderScreen(theme = theme, widthDp = widthDp, heightDp = heightDp, fontScale = fontScale, highContrast = highContrast) {
-            DoctorSharingFlow(repo, testSession(), DoctorSharingPreset("mem-1", null, emptyList(), null, null), {})
+            DoctorSharingFlow(repo, testSession(), DoctorSharingPreset("mem-1", null, emptyList(), null), {})
         }
         toReview()
         compose.onNodeWithTag("doctor.renderer-hold").performScrollTo().assertIsDisplayed()
@@ -367,19 +304,18 @@ class DoctorSharingShellTest {
     private fun posts(path: String) = api.requests.count { it == "POST $path" }
 
     private fun assertNoFinalWrites() = assertTrue(api.requests.none { r ->
-        r.startsWith("POST") && listOf("/report-links", "/report-templates", "/report-schedules").any { r.endsWith(it) }
+        r.startsWith("POST") && listOf("/report-links/prepare", "/report-templates", "/report-schedules").any { r.endsWith(it) }
     })
 
-    private fun previewJson(hub: Boolean = false, windowDays: Int? = null): String =
+    private fun previewJson(): String =
         """{"report":{"member_name":"Dr Amina 長谷川","generated_at":"2026-11-12T09:00:00Z","expires_at":"2026-11-26T09:00:00Z",
-            "sections":${if (hub) "[]" else "[\"records\"]"},"window_days":${windowDays ?: "null"},
-            "records":${if (hub) "[]" else """[{"record_type":"condition","title":"Condition A"}]"""}},
+            "sections":["records"],"window_days":null,
+            "records":[{"record_type":"condition","title":"Condition A"}]},
             "review_token":"receipt-not-for-display","review_expires_at":"2026-11-12T09:10:00Z"}"""
 
     private companion object {
         const val BASE = "families/$FAMILY_ID"
         const val PREVIEW = "$BASE/members/mem-1/report-preview"
-        const val HUB_ID = "r:11111111-1111-4111-8111-111111111111:0"
         const val MEMBER = """{"id":"mem-1","display_name":"Dr Amina 長谷川","relationship_label":"Self","is_self":true}"""
         const val RECORDS =
             """[{"id":"11111111-1111-4111-8111-111111111111","member_id":"mem-1","record_type":"condition","title":"Condition A","date":"2026-09-03","data":{}},""" +

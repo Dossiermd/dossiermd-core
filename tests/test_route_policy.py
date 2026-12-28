@@ -2515,16 +2515,16 @@ def test_passwordless_break_glass_does_not_claim_a_kdf(endpoint):
     assert "kdf" not in {cost for cost, _ in evidence}
 
 
-def conditional_report_link(password):
-    from app.services.report_share import create_report_link
+def conditional_intake_link(password):
+    from app.services.intake import mint_intake_link
 
-    return create_report_link(None, password=password)
+    return mint_intake_link(None, password=password)
 
 
-def test_unknown_report_password_remains_expensive():
+def test_unknown_link_password_remains_expensive():
     from scripts.route_policy import source_cost_evidence
 
-    assert "kdf" in {cost for cost, _ in source_cost_evidence(conditional_report_link)}
+    assert "kdf" in {cost for cost, _ in source_cost_evidence(conditional_intake_link)}
 
 
 def test_independent_body_bound_cannot_supply_admission_or_decode_bounds():
@@ -2874,21 +2874,21 @@ def test_ingress_source_outside_the_repository_is_refused(tmp_path):
         generate_fixture(tmp_path / "repo")
 
 
-def reassign_report_password(password=None):
-    from app.services.report_share import create_report_link
+def reassign_link_password(password=None):
+    from app.services.intake import mint_intake_link
 
     password = "server-generated"
-    return create_report_link(None, password=password)
+    return mint_intake_link(None, password=password)
 
 
 def explicit_none_then_reassigned():
-    return reassign_report_password(password=None)
+    return reassign_link_password(password=None)
 
 
 def test_explicit_none_cannot_hide_a_reassigned_password(monkeypatch):
     from scripts.route_policy import source_cost_evidence
 
-    monkeypatch.setattr(reassign_report_password, "__module__", "app.test_cost_fixture")
+    monkeypatch.setattr(reassign_link_password, "__module__", "app.test_cost_fixture")
     assert "kdf" in {cost for cost, _ in source_cost_evidence(explicit_none_then_reassigned)}
 
 

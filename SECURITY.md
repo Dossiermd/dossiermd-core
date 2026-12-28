@@ -1580,8 +1580,8 @@ device id gets an "Unknown device" row in both session modes, so dropping the he
 hold. A token with no `did` at all is a legacy token and isn't held.
 
 **Sharing step-up.** `require_sharing_auth` (`app/services/recent_auth.py`) asks for a live receipt
-of purpose `sharing` before anything that hands authority outward: document, collection, member
-report and hub links, intake links, report schedules, record shares, invitations (create, graduation,
+of purpose `sharing` before anything that hands authority outward: document, collection and
+member report links, intake links, report schedules, record shares, invitations (create, graduation,
 resend), connection codes, connection requests and connection accept, claim grants, break-glass grants
 and link reissue, a schedule PATCH that changes `recipient_email`, a sharing-policy change that widens
 it (each change audited `sharing_policy_update`, every owner gets a bell), and an edit that widens what

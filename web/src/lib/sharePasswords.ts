@@ -20,7 +20,6 @@ export const SCHEDULE_PASSWORD_LEAVE = {
 };
 export const SCHEDULE_PASSWORD_RETRY_NOTE =
   "Press New password again — the password you see next is the one that works.";
-export const SCHEDULE_PASSWORD_REPLACE_FAILED = "Couldn't set a new password. Try again.";
 export const SCHEDULE_PASSWORD_REPLACE_TITLE = "Replace the password?";
 export const SCHEDULE_PASSWORD_REPLACE_NOTE =
   "Links already sent keep their old password. Future links will need the new one, which you'll see once.";

@@ -296,7 +296,7 @@ async def test_a_create_retry_returns_the_same_schedule_and_keeps_its_password(c
     )
     assert replay.status_code == 201, replay.text
     replayed = replay.json()
-    assert replayed["id"] == created["id"] and replayed["password"] is None
+    assert replayed["id"] == created["id"]
     assert replayed["password_set"] is True
     assert replayed["recipient_email"] == created["recipient_email"]
     async with db.SessionLocal() as session:

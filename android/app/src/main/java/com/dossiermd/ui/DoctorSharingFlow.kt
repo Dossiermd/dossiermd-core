@@ -40,12 +40,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.DossierMDRepository
-import com.dossiermd.data.HubOut
-import com.dossiermd.data.HubShareResult
 import com.dossiermd.data.OutwardShares
 import com.dossiermd.data.ReportLinkPrepare
-import com.dossiermd.data.ReportLinkCreate
-import com.dossiermd.data.ReportLinkOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.FormDialog
@@ -57,10 +53,10 @@ import kotlinx.coroutines.withTimeout
 
 /*
  * The ONE native "Share with a doctor" consumer: Person → Sections → Review → Share.
- * Reports, Sharing & access, the person page, its Documents "Share these with a physician" and a
- * hub's Share all mount this flow with a [DoctorSharingPreset]. Until rollout row 3 supplies a
- * complete native renderer, NATIVE_RENDERER_COMPLETE holds every final action (link, email,
- * reviewed template, print): the review is reachable, nothing is minted.
+ * Reports, Sharing & access, the person page and its Documents "Share these with a physician" all
+ * mount this flow with a [DoctorSharingPreset]. Until rollout row 3 supplies a complete native
+ * renderer, NATIVE_RENDERER_COMPLETE holds every final action (link, reviewed template, print):
+ * the review is reachable, nothing is minted.
  * TWIN: iOS UI/DoctorSharingFlow.swift; web components/ReportShareDialog.tsx.
  * FROZEN CONTRACT: the preset type, both adapters and the
  * DoctorSharingFlow signature.
@@ -85,16 +81,11 @@ object DoctorSharingCopy {
     const val DELIVERY_HEADING = "How do you want to share it?"
     const val DELIVERY_LINK = "Protected link"
     const val DELIVERY_PRINT = "Print / PDF"
-    const val DELIVERY_EMAIL = "Email a care-team contact"
     const val CREATE_LINK = "Create protected link"
-    const val SEND_LINK = "Send protected link"
     const val PRINT_ACTION = "Print / Save PDF"
-    const val EMAIL_LINK_ONLY = "We email the link only. Send the password separately."
-    const val EMAIL_UNCONFIRMED = "Link created. Email delivery is unconfirmed; copy the link to share it."
     const val MINT_UNCONFIRMED = "We couldn't confirm whether the link was created. Refresh the active links to check before you try again."
     const val REFRESH_LINKS = "Refresh links"
     const val SUMMARY_HEADING = "Before you share"
-    const val SUMMARY_SEND_TO = "Send to"
     const val SUMMARY_PERSON = "Person"
     const val SUMMARY_EXPIRES = "Expires"
     const val SUMMARY_PROTECTION = "Protection"
@@ -115,26 +106,19 @@ val ACCESS_KINDS: List<AccessKind> = listOf(
 )
 
 /** A caller's starting scope. No credential, receipt, report or secret ever rides here.
- *  [sections] null = the fresh safe defaults; an explicit empty list is a hub-only scope. */
+ *  [sections] null = the fresh safe defaults. */
 data class DoctorSharingPreset(
     val memberId: String?,
     val sections: List<String>?,
     val conditionIds: List<String> = emptyList(),
     val windowDays: Int?,
-    val hubRef: String?,
 )
 
 /** Documents tab "Share these with a physician": documents only, the filtered conditions sorted. */
 fun documentDoctorSharingPreset(memberId: String, conditionIds: Set<String>): DoctorSharingPreset =
-    DoctorSharingPreset(memberId, listOf("documents"), conditionIds.sorted(), null, null)
+    DoctorSharingPreset(memberId, listOf("documents"), conditionIds.sorted(), null)
 
-/** A hub's Share: hub-only scope (no ordinary sections), the hub's person, and the window the
- *  hub shows — null when it is the hub's own default (the server resolves it, All included). */
-fun hubDoctorSharingPreset(hub: HubOut, window: TimeRangeSel): DoctorSharingPreset =
-    DoctorSharingPreset(hub.member_id, emptyList(), emptyList(), shareWindowDays(window, hub.default_window), hub.id)
-
-/** Review: whether a failed mint may still have created a live link — and, for email,
- *  sent it. The report-link mint has no Idempotency-Key replay (and a replay could not return the
+/** Review: whether a failed mint may still have created a live link. The report-link mint has no Idempotency-Key replay (and a replay could not return the
  *  shown-once URL and password: tokens are hashed at rest), so after such an answer the final
  *  action stays OFF until the person refreshes the active links or restarts the review. A lost
  *  answer, the deadline, a 5xx or an appliance's non-JSON reply is unknown; DossierMD's own 4xx
@@ -148,15 +132,7 @@ internal fun mintOutcomeUnconfirmed(error: Throwable): Boolean =
         error !is OutwardShares.CollectionChangedException &&
         (error is TimeoutCancellationException || outcomeUnknown(error))
 
-/** The address an emailed doctor link is sent to: trimmed by the recipient twin's fixture set
- *  ([trimRecipient]), never platform `trim()` (which keeps U+FEFF and differs per language), so
- *  the address sent is the one [reportRecipientError] validated. Null for link/print delivery.
- *  TWIN: iOS UI/DoctorSharingFlow.swift doctorRecipient; web ReportShareDialog (String.trim,
- *  which IS the fixture set). */
-internal fun doctorRecipient(delivery: DoctorDelivery, raw: String): String? =
-    if (delivery == DoctorDelivery.EMAIL) trimRecipient(raw).ifEmpty { null } else null
-
-/** The Share step's one final-action gate (link and email; print is held natively). Unreachable
+/** The Share step's one final-action gate (print is held natively). Unreachable
  *  while NATIVE_RENDERER_COMPLETE is false, and correct for when row 3 lifts the hold: an
  *  unconfirmed mint ([mintUnconfirmed]) keeps it off. TWIN: iOS doctorFinalEnabled; web
  *  ReportShareDialog `finalDisabled`. */
@@ -179,11 +155,10 @@ internal enum class DoctorStep(val label: String) {
     SHARE(DoctorSharingCopy.STEP_SHARE),
 }
 
-/** In-memory delivery choice (never saved): link, print or email the protected link. */
+/** In-memory delivery choice (never saved): the protected link, or print. */
 internal enum class DoctorDelivery(val label: String) {
     LINK(DoctorSharingCopy.DELIVERY_LINK),
     PRINT(DoctorSharingCopy.DELIVERY_PRINT),
-    EMAIL(DoctorSharingCopy.DELIVERY_EMAIL),
 }
 
 @Composable
@@ -216,8 +191,6 @@ private fun DoctorSharingFlowBody(
     val scope = rememberCoroutineScope()
     val sharing = rememberSharingAuth(repo, fid)
     val available = availableReportSections(session::operatorFlag)
-    val hubRef = preset?.hubRef
-    val hubOnly = hubRef != null
 
     // --- Person -------------------------------------------------------------------------------
     var membersRetry by remember { mutableStateOf(0) }
@@ -227,19 +200,14 @@ private fun DoctorSharingFlowBody(
     // The preset's person is preselected only while it is in the current roster; Sharing passes
     // no preset, so nothing is chosen until the person picks.
     var picked by remember { mutableStateOf(preset?.memberId) }
-    val hubState = if (hubRef != null) {
-        load(listOf(fid, hubRef, HubsRefresh.layout)) { documentsOwnedRequest(onReadFailure) { repo.api.hub(fid, hubRef) } }.value
-    } else null
-    val hub = hubState?.getOrNull()
-    // A hub belongs to one person: its share is that person's, never another's.
-    val memberId = (hub?.member_id ?: picked)?.takeIf { id -> roster.any { it.id == id } }
+    val memberId = picked?.takeIf { id -> roster.any { it.id == id } }
     val member = roster.firstOrNull { it.id == memberId }
     var personError by remember { mutableStateOf<String?>(null) }
     var localStep by remember { mutableStateOf(DoctorStep.PERSON) }
 
     // --- Sections -----------------------------------------------------------------------------
     val selected = remember {
-        mutableStateListOf(*(if (hubOnly) emptyList() else initialReportSections(available, preset?.sections)).toTypedArray())
+        mutableStateListOf(*initialReportSections(available, preset?.sections).toTypedArray())
     }
     var cycleAck by remember { mutableStateOf(false) }
     val cycleIncluded = selected.contains("cycle")
@@ -250,8 +218,8 @@ private fun DoctorSharingFlowBody(
     var expiryDays by remember { mutableStateOf("14") }
     val expiry = expiryDays.toIntOrNull()?.coerceIn(1, 365) ?: 14
     var recordsRetry by remember { mutableStateOf(0) }
-    val records by featureLoad(session, emptyList(), listOf(memberId, hubOnly, recordsRetry)) {
-        if (memberId == null || hubOnly) emptyList()
+    val records by featureLoad(session, emptyList(), listOf(memberId, recordsRetry)) {
+        if (memberId == null) emptyList()
         else documentsOwnedRequest(onReadFailure) { repo.api.records(fid, memberId) }
     }
     // Read-safe: a failed read shows an error where the condition filter would be.
@@ -259,17 +227,9 @@ private fun DoctorSharingFlowBody(
     // Effective scope: a preset condition that is not this person's condition is never sent.
     val effectiveConditions = if (records?.isSuccess == true) conditionIds.filter { id -> conditions.any { it.id == id } }.toSet()
         else conditionIds
-    val sendable = if (hubOnly) emptyList() else sendableReportSections(selected, available)
+    val sendable = sendableReportSections(selected, available)
 
-    // --- Hub disclosure (additional, never receipt authority) -----------------------------------
-    var previewRefresh by remember { mutableStateOf(0) }
-    val sharePreviewState by load(listOf(fid, hub?.id, hub?.version, "hub-share-preview", previewRefresh)) {
-        hub?.let { h -> documentsOwnedRequest(onReadFailure) { repo.api.hubSharePreview(fid, h.id) } }
-    }
-    val sharePreview = sharePreviewState?.getOrNull()
-    var blocked by remember { mutableStateOf(false) }
-    val hubBlocked = hub != null && (hub.inherited_private || blocked || sharePreview?.blocked == true)
-    // Null = each section's (or the hub's own) default window, All included.
+    // Null = each section's default window.
     val days = preset?.windowDays
 
     // --- Review (the canonical consumer) ---------------------------------------------------
@@ -278,16 +238,9 @@ private fun DoctorSharingFlowBody(
     }
     val owner = reviewOwner(repo, session.me.id)
     val reviewScope = memberId?.let {
-        ReviewScope(owner, fid, it, sendable, days, if (hubOnly) emptySet() else effectiveConditions,
-            hub?.id ?: hubRef, expiry, reviewFormat())
+        ReviewScope(owner, fid, it, sendable, days, effectiveConditions, expiry, reviewFormat())
     }
     LaunchedEffect(reviewScope) { reviewScope?.let(review::scopeChanged) ?: review.clear() }
-    // A new hub version is a different report: a review of the old one is void.
-    var reviewedVersion by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(hub?.version) {
-        if (reviewedVersion != null && hub?.version != reviewedVersion) review.clear()
-        reviewedVersion = hub?.version
-    }
     val step = when {
         review.active && review.state.phase == ReviewPhase.DELIVERY -> DoctorStep.SHARE
         review.active -> DoctorStep.REVIEW
@@ -296,22 +249,17 @@ private fun DoctorSharingFlowBody(
 
     // --- Share (delivery; held natively until row 3) -------------------------------------------
     var delivery by remember(memberId) { mutableStateOf(DoctorDelivery.LINK) }
-    var recipientEmail by remember(memberId) { mutableStateOf("") }
-    var recipientError by remember(memberId) { mutableStateOf<String?>(null) }
     var passwordProtect by remember(memberId) { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var shareError by remember { mutableStateOf<String?>(null) }
     // The just-created link is the ONLY one whose raw url/password we ever hold (the list omits
     // them; tokens are hashed at rest), and only in memory for this owner and person.
-    var created by remember(memberId) { mutableStateOf<ReportLinkOut?>(null) }
+    var created by remember(memberId) { mutableStateOf<OutwardShares.SealedLink?>(null) }
     // Set by an answer that may have minted ([mintOutcomeUnconfirmed]); released only by a
     // deliberate links refresh that lands, or by leaving delivery (a restarted review).
     var mintUnconfirmed by remember(memberId) { mutableStateOf(false) }
-    // ADR-0061: a family whose keys this device holds seals the report here (prepare → seal →
-    // upload → activate); the link key exists only in the URL fragment of [created]. Email
-    // delivery is not offered for it (the link key is never emailed).
-    val sealedFamily = remember(fid) { OutwardShares.sealsOnDevice(fid) }
-    LaunchedEffect(sealedFamily) { if (sealedFamily && delivery == DoctorDelivery.EMAIL) delivery = DoctorDelivery.LINK }
+    // ADR-0061: the report is sealed here (prepare → seal → upload → activate); the link key
+    // exists only in the URL fragment of [created].
     var sealing by remember { mutableStateOf(false) }
     var refreshingLinks by remember { mutableStateOf(false) }
     LaunchedEffect(review.state.phase) { if (review.state.phase != ReviewPhase.DELIVERY) mintUnconfirmed = false }
@@ -332,28 +280,20 @@ private fun DoctorSharingFlowBody(
         refusalFromRead = fromRead
     }
     LaunchedEffect(links) { links?.exceptionOrNull()?.let { reportRefusal(it) }?.let { publishRefusal(it, true) } }
-    LaunchedEffect(sharePreviewState) {
-        sharePreviewState?.exceptionOrNull()?.let { reportRefusal(it) }?.let { publishRefusal(it, true) }
-    }
     val retryReady = rememberRetryReady(refusal)
     // (TWIN: web ReportShareDialog's useAuthRetry): a busy security-check lane disables
     // the final action until its receipt-anchored deadline; expiry only re-enables it.
-    val action = if (hubOnly) HUB_SHARE_ACTION else REPORT_LINK_ACTION
-    val mintRetries = rememberAuthRetryState(listOf(fid, memberId, hubRef))
+    val action = REPORT_LINK_ACTION
+    val mintRetries = rememberAuthRetryState(listOf(fid, memberId))
     val now = authRetryNow()
     val finishable = canFinishReview(review.state, NATIVE_RENDERER_COMPLETE)
 
-    // The ONE native mint (person, documents and hub alike), reachable only from a finished
+    // The ONE native mint (person and documents alike), reachable only from a finished
     // review of exactly this scope — and, while NATIVE_RENDERER_COMPLETE is false, never.
     fun mint() {
         val reviewed = review.state.scope ?: return
         if (busy || mintUnconfirmed || delivery == DoctorDelivery.PRINT || !canFinishReview(review.state, NATIVE_RENDERER_COMPLETE) ||
             !mintRetries.canRetry(action)) return
-        val recipient = doctorRecipient(delivery, recipientEmail)
-        if (delivery == DoctorDelivery.EMAIL) {
-            recipientError = reportRecipientError(recipientEmail, required = true)
-            if (recipientError != null) return
-        }
         val receipt = review.token
         busy = true
         shareError = null
@@ -365,85 +305,54 @@ private fun DoctorSharingFlowBody(
         var activating = false
         scope.launch {
             try {
-                val result = withTimeout(SHARING_WRITE_DEADLINE_MS) {
+                val link = withTimeout(SHARING_WRITE_DEADLINE_MS) {
                     documentsOwnedRequest(onReadFailure) {
                         // A sealed send (prepare, seal, upload, activate) runs past the form deadline.
-                        val sendDeadline = if (reviewed.hubRef == null && sealedFamily) {
-                            com.dossiermd.data.offline.OfflinePolicy.LONG_REQUEST_DEADLINE_MS
-                        } else com.dossiermd.data.offline.OfflinePolicy.FORM_WRITE_DEADLINE_MS
-                        sharing.runSharing(sendDeadline) { stepUp ->
-                            if (reviewed.hubRef == null && sealedFamily) {
-                                sealing = true
-                                val link = OutwardShares.shareReport(
-                                    repo.api, fid, reviewed.memberId,
-                                    ReportLinkPrepare(
-                                        sections = reviewed.sections,
-                                        condition_ids = reviewed.conditionIds.toList(),
-                                        expires_in_days = reviewed.expiresInDays,
-                                        password = passwordProtect,
-                                        window_days = reviewed.windowDays,
-                                        review_token = receipt,
-                                    ),
-                                    subjectLabel = null,
-                                    stepUp = stepUp,
-                                    onActivating = { activating = true },
-                                )
-                                HubShareResult.Created(ReportLinkOut(
-                                    id = link.linkId, url = link.url, password = link.password,
-                                    password_protected = link.password != null, expires_at = link.expiresAt,
-                                    created_at = link.asOf, member_id = reviewed.memberId,
-                                ))
-                            } else if (reviewed.hubRef != null) {
-                                repo.shareHub(fid, reviewed.memberId, reviewed.hubRef, reviewed.windowDays,
-                                    reviewed.expiresInDays, passwordProtect, recipient, receipt, stepUp)
-                            } else {
-                                HubShareResult.Created(repo.api.createReportLink(fid, reviewed.memberId,
-                                    ReportLinkCreate(
-                                        // ALWAYS explicit: the reviewed ticks are the scope (the server refuses []).
-                                        sections = reviewed.sections,
-                                        condition_ids = reviewed.conditionIds.toList(),
-                                        expires_in_days = reviewed.expiresInDays,
-                                        password_protect = passwordProtect,
-                                        recipient_email = recipient,
-                                        window_days = reviewed.windowDays,
-                                        review_token = receipt,
-                                    ), stepUp))
-                            }
+                        sharing.runSharing(OfflinePolicy.LONG_REQUEST_DEADLINE_MS) { stepUp ->
+                            sealing = true
+                            OutwardShares.shareReport(
+                                repo.api, fid, reviewed.memberId,
+                                ReportLinkPrepare(
+                                    // ALWAYS explicit: the reviewed ticks are the scope (the server refuses []).
+                                    sections = reviewed.sections,
+                                    condition_ids = reviewed.conditionIds.toList(),
+                                    expires_in_days = reviewed.expiresInDays,
+                                    password = passwordProtect,
+                                    window_days = reviewed.windowDays,
+                                    review_token = receipt,
+                                ),
+                                subjectLabel = null,
+                                stepUp = stepUp,
+                                onActivating = { activating = true },
+                            )
                         }
                     }
                 }
                 if (started != linkGeneration) return@launch
                 mintRetries.clear(action)
-                when (result) {
-                    is HubShareResult.Created -> created = result.link
-                    HubShareResult.Blocked -> { blocked = true; review.clear() }
-                    // Never the private-condition copy: drop the receipt and offer a deliberate review.
-                    HubShareResult.ReviewRequired -> review.refuse(ReviewRefusalKind.REVIEW_REQUIRED)
-                    HubShareResult.ReportChanged -> review.refuse(ReviewRefusalKind.REPORT_CHANGED)
-                    // An unreachable answer AFTER the request went out: it may have minted.
-                    HubShareResult.Offline -> mintUnconfirmed = true
-                }
+                created = link
                 linksRefresh++
             } catch (timeout: TimeoutCancellationException) {
-                if (!sealedFamily || activating) mintUnconfirmed = true
+                if (activating) mintUnconfirmed = true
                 else shareError = friendlyWriteError(timeout, "Couldn't create the link.")
                 linksRefresh++
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 val reviewRefused = reviewRefusalOf(error)
-                val refused = reportRefusal(error)
+                // A refusal before the activate arrives wrapped; its status still decides.
+                val answer = OutwardShares.userFacing(error)
+                val refused = reportRefusal(answer)
                 when {
                     // A form state, never a session end: drop the receipt, keep the draft.
                     reviewRefused != null -> review.refuse(reviewRefused)
                     refused != null -> publishRefusal(refused, false)
                     OfflinePolicy.isSessionRejected(error) -> Unit
                     else -> {
-                        recipientError = recipientValidationError(error) ?: recipientError
                         shareError = when {
-                            mintRetries.record(action, error) -> null
+                            mintRetries.record(action, answer) -> null
                             mintOutcomeUnconfirmed(error) -> { mintUnconfirmed = true; null }
-                            else -> friendlyWriteError(OutwardShares.userFacing(error), "Couldn't create the link.")
+                            else -> friendlyWriteError(answer, "Couldn't create the link.")
                         }
                     }
                 }
@@ -458,7 +367,7 @@ private fun DoctorSharingFlowBody(
     }
 
     val sectionsReady = memberId != null && !busy && retryReady && canEdit(session) && !OfflineState.offline &&
-        (if (hubOnly) hub != null && sharePreview != null && !hubBlocked else sendable.isNotEmpty() && !(cycleIncluded && !cycleAck))
+        sendable.isNotEmpty() && !(cycleIncluded && !cycleAck)
 
     FormDialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -480,7 +389,6 @@ private fun DoctorSharingFlowBody(
                 DoctorStep.SHARE -> {
                     val label = when (delivery) {
                         DoctorDelivery.LINK -> DoctorSharingCopy.CREATE_LINK
-                        DoctorDelivery.EMAIL -> DoctorSharingCopy.SEND_LINK
                         DoctorDelivery.PRINT -> DoctorSharingCopy.PRINT_ACTION
                     }
                     Button(
@@ -534,7 +442,6 @@ private fun DoctorSharingFlowBody(
                                         value = memberId.orEmpty(),
                                         options = roster.map { it.id to it.display_name },
                                         onPick = { picked = it; personError = null },
-                                        enabled = !hubOnly,
                                         placeholder = DoctorSharingCopy.PERSON_PLACEHOLDER,
                                     )
                                 }
@@ -547,71 +454,46 @@ private fun DoctorSharingFlowBody(
                     }
                     DoctorStep.SECTIONS -> {
                         DoctorFact(DoctorSharingCopy.SUMMARY_PERSON, member?.display_name.orEmpty())
-                        if (hubOnly) {
-                            hub?.let { h ->
-                                DoctorFact("Hub", h.title)
-                                MutedText(
-                                    "A clinician opens this hub in a browser. It shows the data logged " +
-                                        "${shareWindowPhrase(days, h.default_window)}, up to date whenever they open it, " +
-                                        "until the link expires. Only this hub is shared — nothing else from the record.",
-                                )
-                            }
-                            val ps = sharePreviewState
-                            when {
-                                hubState == null || (hub != null && ps == null) -> CircularProgressIndicator(Modifier.size(20.dp))
-                                hubState.isFailure || ps?.isFailure == true ->
-                                    MutedText("Couldn't check what the link would include — try again when you're connected.")
-                                hubBlocked -> Text(HubCopy.SHARE_BLOCKED, color = MaterialTheme.colorScheme.error)
-                                ps != null && hub != null -> {
-                                    val drops = ps.getOrNull()?.let { shareDrops(it, hub.tiles) }.orEmpty()
-                                    if (drops.isNotEmpty()) {
-                                        SectionLabel(HubCopy.LEFT_OUT)
-                                        drops.forEach { (name, reason) -> RowItem(title = name, subtitle = reason) }
-                                    }
-                                }
-                            }
-                        } else {
-                            MutedText("Choose what the link shows. The report opens in a browser and expires automatically.")
-                            SectionLabel(ReportReviewCopy.SECTIONS_HEADING)
-                            REPORT_SECTIONS.filter { (key, _) -> key in available && key in SAFE_REPORT_SECTIONS }.forEach { (key, label) ->
+                        MutedText("Choose what the link shows. The report opens in a browser and expires automatically.")
+                        SectionLabel(ReportReviewCopy.SECTIONS_HEADING)
+                        REPORT_SECTIONS.filter { (key, _) -> key in available && key in SAFE_REPORT_SECTIONS }.forEach { (key, label) ->
+                            ToggleRow(label, selected.contains(key)) { on -> if (on) selected.add(key) else selected.remove(key) }
+                        }
+                        val optIn = REPORT_SECTIONS.filter { (key, _) -> key in available && key in DEFAULT_OFF_REPORT_SECTIONS }
+                        if (optIn.isNotEmpty()) {
+                            MutedText(ReportReviewCopy.SENSITIVE_GROUP)
+                            optIn.forEach { (key, label) ->
                                 ToggleRow(label, selected.contains(key)) { on -> if (on) selected.add(key) else selected.remove(key) }
                             }
-                            val optIn = REPORT_SECTIONS.filter { (key, _) -> key in available && key in DEFAULT_OFF_REPORT_SECTIONS }
-                            if (optIn.isNotEmpty()) {
-                                MutedText(ReportReviewCopy.SENSITIVE_GROUP)
-                                optIn.forEach { (key, label) ->
-                                    ToggleRow(label, selected.contains(key)) { on -> if (on) selected.add(key) else selected.remove(key) }
-                                }
-                            }
-                            if (cycleIncluded) CycleShareAcknowledgment(cycleAck) { cycleAck = it }
-                            // Without the list there is no way to share less, so its absence is said.
-                            if (records?.isFailure == true) {
-                                SectionReadError(sectionReadError("this person's conditions"), onRetry = { recordsRetry++ })
-                            }
-                            if (conditions.isNotEmpty()) {
-                                MutedText("Limit to conditions (optional)")
-                                MutedText(
-                                    "Pick conditions to share only those + their linked documents — a " +
-                                        "more private report. None = whole profile.",
-                                )
-                                Row(
-                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    conditions.forEach { c ->
-                                        FilterChip(
-                                            selected = c.id in effectiveConditions,
-                                            onClick = {
-                                                conditionIds = if (c.id in effectiveConditions) effectiveConditions - c.id
-                                                    else effectiveConditions + c.id
-                                            },
-                                            label = { Text(c.title) },
-                                        )
-                                    }
-                                }
-                            }
-                            MutedText(ReportReviewCopy.UNSUPPORTED_DOMAINS)
                         }
+                        if (cycleIncluded) CycleShareAcknowledgment(cycleAck) { cycleAck = it }
+                        // Without the list there is no way to share less, so its absence is said.
+                        if (records?.isFailure == true) {
+                            SectionReadError(sectionReadError("this person's conditions"), onRetry = { recordsRetry++ })
+                        }
+                        if (conditions.isNotEmpty()) {
+                            MutedText("Limit to conditions (optional)")
+                            MutedText(
+                                "Pick conditions to share only those + their linked documents — a " +
+                                    "more private report. None = whole profile.",
+                            )
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                conditions.forEach { c ->
+                                    FilterChip(
+                                        selected = c.id in effectiveConditions,
+                                        onClick = {
+                                            conditionIds = if (c.id in effectiveConditions) effectiveConditions - c.id
+                                                else effectiveConditions + c.id
+                                        },
+                                        label = { Text(c.title) },
+                                    )
+                                }
+                            }
+                        }
+                        MutedText(ReportReviewCopy.UNSUPPORTED_DOMAINS)
                         OutlinedTextField(
                             value = expiryDays,
                             onValueChange = { expiryDays = it.filter(Char::isDigit).take(3) },
@@ -626,8 +508,7 @@ private fun DoctorSharingFlowBody(
                         Box(Modifier.testTag("doctor.review")) {
                             ReportReview(
                                 review,
-                                available = if (hubOnly) emptyList() else available,
-                                hubTitle = hub?.title,
+                                available = available,
                                 continueLabel = DoctorSharingCopy.CONTINUE_TO_DELIVERY,
                                 // Delivery opens only where it could finish: never natively until row 3.
                                 continueEnabled = canFinishReview(continueReview(review.state), NATIVE_RENDERER_COMPLETE),
@@ -636,12 +517,9 @@ private fun DoctorSharingFlowBody(
                         }
                         if (step == DoctorStep.SHARE) {
                             DoctorDeliveryChoices(
-                                repo, fid, delivery, { delivery = it; recipientError = null },
-                                recipientEmail, { recipientEmail = it; recipientError = null }, recipientError,
-                                passwordProtect, { passwordProtect = it }, onReadFailure,
-                                sealed = sealedFamily && !hubOnly,
-                            ) { mint() }
-                            DoctorSummary(delivery, recipientEmail, member?.display_name.orEmpty(), expiry, passwordProtect)
+                                delivery, { delivery = it }, passwordProtect, { passwordProtect = it },
+                            )
+                            DoctorSummary(delivery, member?.display_name.orEmpty(), expiry, passwordProtect)
                         }
                     }
                 }
@@ -677,19 +555,13 @@ private fun DoctorSharingFlowBody(
                         if (refusalFromRead) {
                             refusal = null
                             linksRefresh++
-                            previewRefresh++
                         } else {
                             mint()
                         }
                     }
                 }
                 // The link's full URL + generated password are shown ONCE, right after creation.
-                created?.let { link ->
-                    if (link.url != null && delivery == DoctorDelivery.EMAIL && !link.emailed) {
-                        Text(DoctorSharingCopy.EMAIL_UNCONFIRMED, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    }
-                    CreatedReportLink(link, chooserTitle = if (hubOnly) "Share hub link" else "Share report link")
-                }
+                created?.let { CreatedReportLink(it, chooserTitle = "Share report link") }
                 if (memberId != null) {
                     // Existing links stay manageable on every step, whatever the hold.
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -707,7 +579,7 @@ private fun DoctorSharingFlowBody(
                                             // A refused revoke (not this login's link) is not access withdrawn;
                                             // the refresh below then shows the row as not revocable.
                                             documentsOwnedRequest(onReadFailure) { revokeLinkRequest { repo.api.deleteReportLink(fid, link.id) } }
-                                            if (created?.id == link.id) created = null
+                                            if (created?.linkId == link.id) created = null
                                             linksRefresh++
                                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                             throw cancelled
@@ -767,55 +639,27 @@ private fun CycleShareAcknowledgment(checked: Boolean, onChange: (Boolean) -> Un
     }
 }
 
-/** The Share step's controls: delivery choice, the email recipient (the protected link only,
- *  never the report or its password) and protection. None of them changes the reviewed scope. */
+/** The Share step's controls: delivery choice and protection. Neither changes the reviewed scope. */
 @Composable
 private fun DoctorDeliveryChoices(
-    repo: DossierMDRepository,
-    familyId: String,
     delivery: DoctorDelivery,
     onDelivery: (DoctorDelivery) -> Unit,
-    recipientEmail: String,
-    onRecipient: (String) -> Unit,
-    recipientError: String?,
     passwordProtect: Boolean,
     onProtect: (Boolean) -> Unit,
-    onReadFailure: (Throwable) -> Unit,
-    sealed: Boolean = false,
-    onSubmit: () -> Unit,
 ) {
     Text(DoctorSharingCopy.DELIVERY_HEADING, style = MaterialTheme.typography.titleSmall,
         modifier = Modifier.semantics { heading() })
-    // A device-sealed link is never emailed (ADR-0061): its key travels only in the URL the
-    // person copies or shares themselves.
-    val offered = DoctorDelivery.entries.filter { !(sealed && it == DoctorDelivery.EMAIL) }
-    ChipRow(offered.map { it.name to it.label }, delivery.name) { onDelivery(DoctorDelivery.valueOf(it)) }
-    when (delivery) {
-        // Native print waits for the complete renderer (row 3); the selection is kept.
-        DoctorDelivery.PRINT -> MutedText(DoctorSharingCopy.PRINT_SCOPE_UNSUPPORTED)
-        DoctorDelivery.EMAIL -> {
-            RecipientEmailField(
-                repo, familyId, recipientEmail,
-                onReadFailure = onReadFailure,
-                error = recipientError,
-                onSubmit = onSubmit,
-                onChange = onRecipient,
-            )
-            MutedText(DoctorSharingCopy.EMAIL_LINK_ONLY)
-        }
-        DoctorDelivery.LINK -> Unit
-    }
-    if (delivery != DoctorDelivery.PRINT) {
-        ToggleRow("Password protect (recommended)", passwordProtect, onChange = onProtect)
-    }
+    ChipRow(DoctorDelivery.entries.map { it.name to it.label }, delivery.name) { onDelivery(DoctorDelivery.valueOf(it)) }
+    // Native print waits for the complete renderer (row 3); the selection is kept.
+    if (delivery == DoctorDelivery.PRINT) MutedText(DoctorSharingCopy.PRINT_SCOPE_UNSUPPORTED)
+    else ToggleRow("Password protect (recommended)", passwordProtect, onChange = onProtect)
 }
 
 /** "Before you share": exactly what the final action will do, immediately above it. */
 @Composable
-private fun DoctorSummary(delivery: DoctorDelivery, recipientEmail: String, person: String, expiry: Int, passwordProtect: Boolean) {
+private fun DoctorSummary(delivery: DoctorDelivery, person: String, expiry: Int, passwordProtect: Boolean) {
     Text(DoctorSharingCopy.SUMMARY_HEADING, style = MaterialTheme.typography.titleSmall,
         modifier = Modifier.semantics { heading() })
-    if (delivery == DoctorDelivery.EMAIL) DoctorFact(DoctorSharingCopy.SUMMARY_SEND_TO, trimRecipient(recipientEmail))
     DoctorFact(DoctorSharingCopy.SUMMARY_PERSON, person)
     if (delivery != DoctorDelivery.PRINT) {
         DoctorFact(DoctorSharingCopy.SUMMARY_EXPIRES, if (expiry == 1) "In 1 day" else "In $expiry days")

@@ -12,7 +12,6 @@ import com.dossiermd.data.HubDataOut
 import com.dossiermd.data.HubDataRequest
 import com.dossiermd.data.HubOut
 import com.dossiermd.data.HubSaveResult
-import com.dossiermd.data.HubShareResult
 import com.dossiermd.data.HubSummaryOut
 import com.dossiermd.data.HubTile
 import com.dossiermd.data.HubUpdate
@@ -20,11 +19,9 @@ import com.dossiermd.data.HubWindow
 import com.dossiermd.data.Me
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.MoodPoint
-import com.dossiermd.data.ReportLinkOut
 import com.dossiermd.data.ResolvedWindow
 import com.dossiermd.data.Session
 import com.dossiermd.data.TileResult
-import com.dossiermd.data.mintHubShare
 import com.dossiermd.data.offline.OfflineFallbackApi
 import com.dossiermd.data.offline.OfflineVault
 import com.dossiermd.data.offline.VaultDatasets
@@ -425,25 +422,6 @@ class HubDataLayerTest {
     }
 
     @Test
-    fun a_hub_share_link_carries_hub_ref_and_window_and_a_private_condition_is_blocked() = runBlocking {
-        val server = MockWebServer().apply { start() }
-        server.enqueue(json(ReportLinkOut(id = "l1", url = "https://x/r/t", expires_at = "2026-10-12T00:00:00Z", created_at = "2026-09-28T00:00:00Z")))
-        server.enqueue(MockResponse().setResponseCode(409).setBody("{\"detail\":\"hub_private_condition\"}"))
-        val api = api(server)
-        val created = mintHubShare(api, "f1", "m1", virtualId, 90, 14, true, null, reviewToken = "fixture-review")
-        assertTrue(created is HubShareResult.Created)
-        val body = server.takeRequest().body.readUtf8()
-        assertTrue(body, body.contains("\"hub_ref\":\"$virtualId\""))
-        assertTrue(body, body.contains("\"window_days\":90"))
-        // Hub links send sections = [] (the server makes them hub-only).
-        assertTrue(body, body.contains("\"sections\":[]"))
-        // window_days null = the hub's own default window — omitted from the body.
-        assertEquals(HubShareResult.Blocked, mintHubShare(api, "f1", "m1", virtualId, null, 14, true, null, reviewToken = "fixture-review"))
-        val defaultWindow = server.takeRequest().body.readUtf8()
-        assertTrue(defaultWindow, !defaultWindow.contains("window_days"))
-        server.shutdown()
-    }
-    @Test
     fun a_late_response_cannot_resurrect_a_wiped_or_switched_vault() = runBlocking {
         for (switchFamily in listOf(false, true)) coroutineScope {
             OfflineState.markOnline()
@@ -490,8 +468,6 @@ class HubDataLayerTest {
         val update = HubUpdate(version = 1, title = "T", default_window = HubWindow(preset = "90d"), tiles = emptyList())
         server.enqueue(MockResponse().setResponseCode(503).setHeader("Content-Type", "text/html").setBody("Down"))
         assertEquals(HubSaveResult.Offline, saveHubLayout(service, "f1", virtualId, update))
-        server.enqueue(MockResponse().setResponseCode(503).setHeader("Content-Type", "text/html").setBody("Down"))
-        assertEquals(HubShareResult.Offline, mintHubShare(service, "f1", "m1", virtualId, null, 14, true, null, reviewToken = "fixture-review"))
         for (code in listOf(401, 403, 422)) {
             server.enqueue(MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody("{\"detail\":\"denied\"}"))
             assertTrue(runCatching { saveHubLayout(service, "f1", virtualId, update) }.exceptionOrNull() is HttpException)
@@ -509,18 +485,8 @@ class HubDataLayerTest {
         fun refusal(status: Int, code: String?) = MockResponse().setResponseCode(status)
             .setHeader("Content-Type", "application/json").setHeader("Retry-After", "7")
             .setBody(if (code == null) "{\"detail\":\"This report is unavailable.\"}" else "{\"detail\":{\"code\":\"$code\",\"message\":\"x\"}}")
-        val cases = listOf(404 to null, 410 to null, 503 to "restore_replay_pending", 503 to "restore_gate_busy")
+        val cases = listOf(503 to "restore_replay_pending", 503 to "restore_gate_busy")
         for ((status, code) in cases) {
-            server.enqueue(refusal(status, code))
-            val minted = runCatching { mintHubShare(service, "f1", "m1", virtualId, null, 14, true, null, reviewToken = "fixture-review") }.exceptionOrNull()
-            assertTrue("mint $status", minted is HttpException && minted.code() == status)
-            val refused = com.dossiermd.ui.reportRefusal(minted!!)
-            assertEquals(com.dossiermd.ui.reportAvailabilityMessage(status, code, false), refused?.message)
-            assertEquals(if (code == null) null else 7L, refused?.retryAfterSeconds)
-            // The body survives for a later reader (the error was only peeked).
-            assertEquals(code ?: "This report is unavailable.", com.dossiermd.data.errorDetailCode(minted as HttpException))
-        }
-        for ((status, code) in cases.drop(2)) {
             server.enqueue(refusal(status, code))
             val saved = runCatching { saveHubLayout(service, "f1", virtualId, update) }.exceptionOrNull()
             assertTrue("save $status", saved is HttpException && saved.code() == status)
@@ -530,13 +496,6 @@ class HubDataLayerTest {
             val reread = runCatching { saveHubLayout(service, "f1", virtualId, update) }.exceptionOrNull()
             assertTrue("re-read $status", reread is HttpException && reread.code() == status)
         }
-        // Controls: a different JSON 503 code and an HTML 503 stay Offline; a private 409 is Blocked.
-        server.enqueue(MockResponse().setResponseCode(503).setHeader("Content-Type", "application/json").setBody("{\"detail\":{\"code\":\"other\"}}"))
-        assertEquals(HubShareResult.Offline, mintHubShare(service, "f1", "m1", virtualId, null, 14, true, null, reviewToken = "fixture-review"))
-        server.enqueue(MockResponse().setResponseCode(503).setHeader("Content-Type", "text/html").setBody("Down"))
-        assertEquals(HubShareResult.Offline, mintHubShare(service, "f1", "m1", virtualId, null, 14, true, null, reviewToken = "fixture-review"))
-        server.enqueue(MockResponse().setResponseCode(409).setHeader("Content-Type", "application/json").setBody("{\"detail\":{\"code\":\"private_source\"}}"))
-        assertEquals(HubShareResult.Blocked, mintHubShare(service, "f1", "m1", virtualId, null, 14, true, null, reviewToken = "fixture-review"))
         server.shutdown()
     }
     @Test
@@ -573,181 +532,4 @@ class HubDataLayerTest {
 
     private fun conflict(detail: String) = MockResponse().setResponseCode(409)
         .setHeader("Content-Type", "application/json").setBody("{\"detail\":$detail}")
-
-    @Test fun hub409CodesRemainDistinctAndNeverRetry() = runBlocking {
-        val server = MockWebServer().apply { start() }
-        try {
-            val service = api(server)
-            for ((detail, expected) in listOf(
-                "{\"code\":\"report_review_required\"}" to HubShareResult.ReviewRequired,
-                "{\"code\":\"report_changed\"}" to HubShareResult.ReportChanged,
-                "\"hub_private_condition\"" to HubShareResult.Blocked,
-            )) {
-                val before = server.requestCount
-                server.enqueue(conflict(detail))
-                assertEquals(expected, mintHubShare(service, "f1", "m1", virtualId, null, 14, true, null,
-                    reviewToken = "fixture-review"))
-                val request = server.takeRequest(1, TimeUnit.SECONDS)!!
-                val body = gson.fromJson(request.body.readUtf8(), Map::class.java)
-                assertEquals("fixture-review", body["review_token"])
-                assertEquals(emptyList<String>(), body["sections"])
-                assertEquals(virtualId, body["hub_ref"])
-                assertEquals(before + 1, server.requestCount)
-            }
-            val before = server.requestCount
-            assertEquals(HubShareResult.ReviewRequired,
-                mintHubShare(service, "f1", "m1", virtualId, null, 14, true, null, reviewToken = null))
-            assertEquals(before, server.requestCount)
-        } finally {
-            server.shutdown()
-        }
-    }
-
-    /** Every `hub_results` vector of tests/fixtures/report_review_v1.json; "error" propagates. */
-    @Test fun hub409FixtureVectorsMapExactlyAndUnknownPropagates() = runBlocking {
-        val fixture = com.google.gson.JsonParser.parseString(
-            requireNotNull(javaClass.classLoader?.getResource("report_review_v1.json")).readText(),
-        ).asJsonObject
-        val server = MockWebServer().apply { start() }
-        try {
-            val service = api(server)
-            for (vector in fixture.getAsJsonArray("hub_results").map { it.asJsonObject }) {
-                server.enqueue(MockResponse().setResponseCode(vector["status"].asInt)
-                    .setHeader("Content-Type", "application/json").setBody("{\"detail\":${vector["detail"]}}"))
-                val result = runCatching {
-                    mintHubShare(service, "f1", "m1", virtualId, null, 14, true, null, reviewToken = "fixture-review")
-                }
-                when (val expected = vector["result"].asString) {
-                    "error" -> {
-                        val error = result.exceptionOrNull()
-                        assertTrue("$vector", error is HttpException && error.code() == 409)
-                    }
-                    else -> assertEquals("$vector", expected, result.getOrThrow()::class.simpleName)
-                }
-            }
-            assertEquals(fixture.getAsJsonArray("hub_results").size(), server.requestCount)
-        } finally {
-            server.shutdown()
-        }
-    }
-
-    @Test fun hubReviewRequiredIsNotPrivateCondition() = runBlocking {
-        val server = MockWebServer().apply { start() }
-        try {
-            server.enqueue(conflict("{\"code\":\"report_review_required\",\"message\":\"x\"}"))
-            val result = mintHubShare(api(server), "f1", "m1", virtualId, null, 14, true, null, reviewToken = "fixture-review")
-            assertEquals(HubShareResult.ReviewRequired, result)
-            assertFalse(result == HubShareResult.Blocked)
-        } finally { server.shutdown() }
-    }
-
-    @Test fun hubChangedReportIsNotPrivateCondition() = runBlocking {
-        val server = MockWebServer().apply { start() }
-        try {
-            server.enqueue(conflict("{\"code\":\"report_changed\",\"message\":\"x\"}"))
-            val result = mintHubShare(api(server), "f1", "m1", virtualId, null, 14, true, null, reviewToken = "fixture-review")
-            assertEquals(HubShareResult.ReportChanged, result)
-            assertFalse(result == HubShareResult.Blocked)
-        } finally { server.shutdown() }
-    }
-
-    @Test fun hubPrivateConditionRemainsBlocked() = runBlocking {
-        val server = MockWebServer().apply { start() }
-        try {
-            val service = api(server)
-            server.enqueue(conflict("{\"code\":\"private_source\",\"message\":\"x\"}"))
-            assertEquals(HubShareResult.Blocked, mintHubShare(service, "f1", "m1", virtualId, null, 14, true, null, reviewToken = "fixture-review"))
-            server.enqueue(conflict("\"hub_private_condition\""))
-            assertEquals(HubShareResult.Blocked, mintHubShare(service, "f1", "m1", virtualId, null, 14, true, null, reviewToken = "fixture-review"))
-        } finally { server.shutdown() }
-    }
-
-    @Test fun hubMissingReceiptWritesNothing() = runBlocking {
-        val server = MockWebServer().apply { start() }
-        try {
-            val service = api(server)
-            for (token in listOf(null, "", "   ")) {
-                assertEquals(HubShareResult.ReviewRequired,
-                    mintHubShare(service, "f1", "m1", virtualId, 90, 14, true, null, reviewToken = token))
-            }
-            assertEquals(0, server.requestCount)
-        } finally { server.shutdown() }
-    }
-
-    @Test fun hubReceiptPreservesOnlyHubScope() = runBlocking {
-        val server = MockWebServer().apply { start() }
-        try {
-            server.enqueue(json(ReportLinkOut(id = "l1", url = "https://x/r/t", expires_at = "2026-10-12T00:00:00Z", created_at = "2026-09-28T00:00:00Z")))
-            val created = mintHubShare(api(server), "f1", "m1", virtualId, 90, 21, true, null, reviewToken = "fixture-review")
-            assertTrue(created is HubShareResult.Created)
-            val request = server.takeRequest(1, TimeUnit.SECONDS)!!
-            assertEquals("/families/f1/members/m1/report-links", request.path)
-            val body = com.google.gson.JsonParser.parseString(request.body.readUtf8()).asJsonObject
-            assertEquals(
-                setOf("sections", "condition_ids", "expires_in_days", "password_protect", "window_days", "hub_ref", "review_token"),
-                body.keySet(),
-            )
-            assertEquals(0, body.getAsJsonArray("sections").size())
-            assertEquals(0, body.getAsJsonArray("condition_ids").size())
-            assertEquals(virtualId, body["hub_ref"].asString)
-            assertEquals(90, body["window_days"].asInt)
-            assertEquals(21, body["expires_in_days"].asInt)
-            assertEquals("fixture-review", body["review_token"].asString)
-            assertEquals(1, server.requestCount)
-        } finally { server.shutdown() }
-    }
-
-    private fun hubPreview(token: String = "fixture-review") = com.dossiermd.data.ReportPreviewOut(
-        report = gson.fromJson("""{"member_name":"Fixture","generated_at":"x","expires_at":"y","sections":[]}""",
-            com.dossiermd.data.ReportOut::class.java),
-        review_token = token,
-        review_expires_at = "2026-11-11T12:10:00Z",
-    )
-
-    private fun hubScope(owner: String = "1|u1", windowDays: Int? = 90) = com.dossiermd.ui.ReviewScope(
-        owner, "f1", "m1", emptyList(), windowDays, emptySet(), virtualId, 14, "GB|auto|auto|Europe/London",
-    )
-
-    @Test fun hubPartialRendererCannotMint() {
-        assertFalse(com.dossiermd.ui.NATIVE_RENDERER_COMPLETE)
-        val scope = hubScope()
-        var state = com.dossiermd.ui.startReview(com.dossiermd.ui.ReportReviewState(), scope)
-        state = com.dossiermd.ui.applyPreview(state, scope, state.generation, hubPreview())
-        state = com.dossiermd.ui.continueReview(state)
-        assertEquals(com.dossiermd.ui.ReviewPhase.DELIVERY, state.phase)
-        assertEquals("fixture-review", com.dossiermd.ui.currentReviewToken(state))
-        // A valid hub-only receipt still cannot finish on the partial native renderer.
-        assertFalse(com.dossiermd.ui.canFinishReview(state, com.dossiermd.ui.NATIVE_RENDERER_COMPLETE))
-        assertTrue(com.dossiermd.ui.canFinishReview(state, true))
-    }
-
-    @Test fun hubScopeOrOwnerChangeClearsReview() {
-        var owner = "1|u1"
-        var sent = 0
-        val model = com.dossiermd.ui.ReportReviewModel(CoroutineScope(Dispatchers.Unconfined), { owner }) { _, request ->
-            sent++
-            assertEquals(emptyList<String>(), request.sections)
-            assertEquals(virtualId, request.hub_ref)
-            hubPreview()
-        }
-        model.start(hubScope())
-        model.proceed()
-        assertEquals("fixture-review", model.token)
-        // Window change → receipt gone.
-        model.scopeChanged(hubScope(windowDays = 30))
-        assertNull(model.token)
-        assertEquals(com.dossiermd.ui.ReviewPhase.SELECTION, model.state.phase)
-        // Re-review, then the session owner changes before the answer is applied.
-        model.start(hubScope(windowDays = 30))
-        assertEquals("fixture-review", model.token)
-        model.scopeChanged(hubScope(owner = "2|u1", windowDays = 30))
-        assertNull(model.token)
-        // A preview whose owner is gone by the time it answers never lands.
-        owner = "3|u2"
-        model.start(hubScope(owner = "2|u1", windowDays = 30))
-        assertNull(model.state.preview)
-        assertNull(model.token)
-        assertEquals(com.dossiermd.ui.ReviewPhase.SELECTION, model.state.phase)
-        assertEquals(3, sent)
-    }
 }

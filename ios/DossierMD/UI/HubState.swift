@@ -153,29 +153,6 @@ func rangeSelOf(_ w: HubWindow?) -> TimeRangeSel {
     return TimeRangeSel(preset: "90d")
 }
 
-/// The report link's `window_days` for a hub share: nil when the chosen window IS the hub's
-/// default (the server resolves it, All included); otherwise the window's days clamped to the
-/// link's 7…365 bound (ReportLinkPrepare.window_days) — a non-default "All" shares the last year.
-func shareWindowDays(_ sel: TimeRangeSel, _ hubDefault: HubWindow, today: String = isoDate()) -> Int? {
-    if hubWindowOf(sel) == hubDefault { return nil }
-    var days = 365
-    if let d = rangeDays(sel) {
-        days = Int(d)
-    } else if sel.preset == "custom" {
-        let b = rangeBounds(sel, today: today)
-        if let s = b.start, let sd = LocalDate.parse(s), let ed = LocalDate.parse(b.end) {
-            days = ed.toEpochDay - sd.toEpochDay + 1
-        }
-    }
-    return min(max(days, 7), 365)
-}
-
-/// "in the last 30 days" / the hub default window's own phrase — what the share dialog promises.
-func shareWindowPhrase(_ days: Int?, _ hubDefault: HubWindow) -> String {
-    if let days { return "in the last \(days) days" }
-    return windowPhrase(rangeSelOf(hubDefault))
-}
-
 // MARK: - grid packing (platform layout, not a twin)
 
 struct HubCell: Equatable {
@@ -794,17 +771,6 @@ func compareRowDescription(_ row: CompareRow, _ stat: String, locale: String? = 
 
 /// The value-axis title under a compare chart.
 func compareAxisTitle(_ stat: String) -> String { "\(STAT_LABELS[stat] ?? stat) per period" }
-
-/// (what, why) pairs for the share dialog's "Left out of the shared view" list.
-func shareDrops(_ preview: HubSharePreviewOut, _ tiles: [HubTile]) -> [(String, String)] {
-    preview.dropped.map { d in
-        let name = d.series_label
-            ?? d.tile_title
-            ?? tiles.first { $0.id == d.tile_id }.map { defaultTileTitle($0, nil) }
-            ?? "A tile"
-        return (name, d.reason == "journal" ? HubCopy.DROP_JOURNAL : HubCopy.DROP_PRIVATE)
-    }
-}
 
 // MARK: - errors
 

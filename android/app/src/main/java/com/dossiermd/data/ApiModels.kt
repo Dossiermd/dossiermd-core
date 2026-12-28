@@ -2626,8 +2626,7 @@ data class BreakGlassRequestOut(
     val veto_deadline: String,
     val released_at: String? = null,
     val created_at: String,
-    val url: String? = null,
-    // ADR-0061: a device-held family's release carries the wrapped shares instead of a url.
+    // ADR-0061: the wrapped shares; the link is built from them on this device.
     val emergency: EmergencyReleaseOut? = null,
 )
 
@@ -3775,15 +3774,7 @@ data class SharingPolicyUpdate(
 
 data class ShareLinkOut(
     val id: String,
-    // token/url are returned only in the create response; the list endpoint
-    // omits them (tokens are hashed at rest).
-    val token: String? = null,
-    val url: String? = null,
-    // The generated one-time password is returned ONCE, in the create response.
-    val password: String? = null,
     val password_protected: Boolean = false,
-    // True when the link was emailed to recipient_email by the server.
-    val emailed: Boolean = false,
     val expires_at: String,
     val created_at: String,
     val last_accessed_at: String? = null,
@@ -3851,12 +3842,6 @@ data class SearchResults(
     val query: String = "",
     val hits: List<SearchHit> = emptyList(),
     val truncated: Boolean = false,
-)
-
-data class ShareLinkCreate(
-    val expires_in_days: Int = 14,
-    val password_protect: Boolean = true,
-    val recipient_email: String? = null,
 )
 
 // --- device-sealed outward sharing (ADR-0061) -------------------------------
@@ -4336,15 +4321,7 @@ data class HereditaryRiskOut(
  *  measurements, labs, hereditary, supplements, documents. Empty list = all. */
 data class ReportLinkOut(
     val id: String,
-    // token/url are returned only in the create response; the list endpoint
-    // omits them (tokens are hashed at rest).
-    val token: String? = null,
-    val url: String? = null,
-    // The generated one-time password is returned ONCE, in the create response.
-    val password: String? = null,
     val password_protected: Boolean = false,
-    // True when the link was emailed to recipient_email by the server.
-    val emailed: Boolean = false,
     val sections: List<String> = emptyList(),
     val member_id: String? = null,
     val expires_at: String,
@@ -4360,25 +4337,6 @@ data class ReportLinkOut(
     // Whether THIS caller may revoke it: its creator, or an owner/admin. Null from an
     // older server, which let any member revoke.
     val can_revoke: Boolean? = null,
-)
-
-data class ReportLinkCreate(
-    // null = omitted = the server's safe defaults; [] is refused. Hub links send [].
-    val sections: List<String>? = null,
-    // Optional: scope the report to specific condition record ids (only those conditions
-    // + their linked documents). Empty = whole profile.
-    val condition_ids: List<String> = emptyList(),
-    val expires_in_days: Int = 14,
-    val password_protect: Boolean = true,
-    val recipient_email: String? = null,
-    // Lookback window (days) for the diary-style sections (nutrition/exercise/sleep);
-    // null = each section's server-side default.
-    val window_days: Int? = null,
-    val hub_ref: String? = null,
-    // The receipt from previewReport for exactly this scope; without a current one
-    // the server answers 409 report_review_required / report_changed. Never queued or vaulted.
-    val review_token: String? = null,
-    val label: String? = null,
 )
 
 // What a review previews and a mint repeats. TWIN: iOS ReportPreviewRequest.
@@ -4446,39 +4404,15 @@ data class ReportScheduleOut(
     val last_run_at: String? = null,
     val last_status: String? = null,
     val created_at: String,
-    // ADR-0061: a sealed schedule (device password) and its prepared run's build time.
-    val sealed: Boolean = false,
+    // When the prepared run was built (ADR-0061).
     val prepared_as_of: String? = null,
 )
-
-// TWIN: iOS Data/ApiModelsSharing.swift ReportScheduleCreated.
-// The flat wire object reuses the schedule decoder so new fields cannot drift.
-@com.google.gson.annotations.JsonAdapter(ReportScheduleCreatedAdapter::class)
-data class ReportScheduleCreated(
-    @Transient val schedule: ReportScheduleOut,
-    val password: String?,
-)
-
-class ReportScheduleCreatedAdapter : com.google.gson.JsonDeserializer<ReportScheduleCreated>,
-    com.google.gson.JsonSerializer<ReportScheduleCreated> {
-    override fun deserialize(json: com.google.gson.JsonElement, type: java.lang.reflect.Type,
-        context: com.google.gson.JsonDeserializationContext): ReportScheduleCreated =
-        ReportScheduleCreated(context.deserialize(json, ReportScheduleOut::class.java),
-            json.asJsonObject.get("password")?.takeUnless { it.isJsonNull }?.asString)
-
-    override fun serialize(src: ReportScheduleCreated, type: java.lang.reflect.Type,
-        context: com.google.gson.JsonSerializationContext): com.google.gson.JsonElement =
-        context.serialize(src.schedule).asJsonObject.apply { add("password", context.serialize(src.password)) }
-}
-
-data class ReportSchedulePasswordOut(val password: String)
 
 data class ReportScheduleCreate(
     val template_id: String,
     val recipient_email: String,
     val cadence: String,
-    val shows_password: Boolean = false,
-    // ADR-0061: no `sealed_keys` here — a sealed schedule's keys are bound to its id, so they
+    // ADR-0061: no `sealed_keys` here — a schedule's keys are bound to its id, so they
     // are sent by the update after the create (the server refuses them on create).
 )
 
@@ -6151,20 +6085,6 @@ data class HubDataOut(
     val tz: String,
     val generated_at: String,
     val tiles: List<TileResult> = emptyList(),
-)
-
-data class DroppedItem(
-    val tile_id: String,
-    val tile_title: String? = null,
-    val series_label: String? = null,
-    val reason: String,
-)
-
-data class HubSharePreviewOut(
-    val blocked: Boolean = false,
-    val included: List<String> = emptyList(),
-    val dropped: List<DroppedItem> = emptyList(),
-    val tiles: List<HubTile> = emptyList(),
 )
 
 // Measurement reference ↔ iOS ApiModelsMeasurements.swift; source: measurement_reference.py.

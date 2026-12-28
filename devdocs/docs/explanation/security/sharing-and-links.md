@@ -368,7 +368,7 @@ servable.
   earlier. Each record is numbered and a device refuses one older than the newest it has seen,
   but a device that never saw the newer one (a new device, or one signed out since) could make
   shares for settings the family has since changed.
-- A condition hub cannot be shared this way yet. The server refuses a sealed hub link, because the
+- A condition hub cannot be shared by link yet. The server refuses to seal one, because the
   source list does not yet cover every tile.
 - A recipient page left open from an older version shows the link as unavailable until reloaded.
 

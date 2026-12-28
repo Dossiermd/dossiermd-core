@@ -111,9 +111,8 @@ class ReportTemplate(UUIDPrimaryKey, Timestamps, Base):
 
 
 class ReportSchedule(UUIDPrimaryKey, Timestamps, Base):
-    """Automated re-send of a saved report on a cadence: each run mints a fresh
-    password-protected ``ProfileShareLink`` from the template and EMAILS THE LINK (the
-    report itself never rides the email) — see ``app/services/report_schedule.py`` and
+    """A saved report sent again on a cadence, as a password-protected link. A family device
+    prepares and seals each run's copy (ADR-0061); see ``app/services/report_schedule.py`` and
     the ``send_report_schedules`` worker cron. The recipient address is Tier-0 plaintext
     (the ``Invitation.email`` precedent; the cron must know where to send without
     opening the crypto boundary)."""

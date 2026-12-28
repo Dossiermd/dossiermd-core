@@ -39154,7 +39154,7 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description vault_locked: the request carries no family key grant. */
+            /** @description A fresh sharing proof is required (repeat with X-Step-Up-Token), or vault_locked: the request carries no family key grant. */
             428: {
                 headers: {
                     [name: string]: unknown;
@@ -40273,7 +40273,7 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description vault_locked: the request carries no family key grant. */
+            /** @description A fresh sharing proof is required (repeat with X-Step-Up-Token), or vault_locked: the request carries no family key grant. */
             428: {
                 headers: {
                     [name: string]: unknown;
@@ -46657,7 +46657,7 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description vault_locked: the request carries no family key grant. */
+            /** @description A fresh sharing proof is required (repeat with X-Step-Up-Token), or vault_locked: the request carries no family key grant. */
             428: {
                 headers: {
                     [name: string]: unknown;

@@ -145,8 +145,8 @@ export const articles: HelpArticle[] = [
       <>
         <p>
           You can create a temporary link to any single document (a scan, a lab PDF, a report) that a
-          doctor can open <strong>without a DossierMD account</strong>. The file is decrypted only
-          when the link is opened, every access is logged, and you can revoke the link at any time.
+          doctor can open <strong>without a DossierMD account</strong>. Your device encrypts the
+          file before it is shared, every access is logged, and you can revoke the link at any time.
         </p>
         <h2>Create a link</h2>
         <Steps>
@@ -157,10 +157,9 @@ export const articles: HelpArticle[] = [
             </p>,
             <p>Choose how long the link should stay valid (1 to 90 days).</p>,
             <p>
-              Optionally enter the recipient's email — the app will <strong>email them the link</strong>{" "}
-              directly. The email does not include the password; give it to them by a text or a call.
+              Create the link, then copy it and send it to the recipient yourself. DossierMD does not
+              email it for you.
             </p>,
-            <p>Create the link, then copy the link (and password) for your own records.</p>,
           ]}
         </Steps>
         <p>You may be asked to confirm it's you first, with your password or a passkey.</p>
@@ -222,13 +221,12 @@ export const articles: HelpArticle[] = [
             <p>Sections: tick what to include, and set how long the link stays valid.</p>,
             <p>Review: check exactly what your doctor will see. Nothing is shared until you have reviewed it.</p>,
             <p>
-              Delivery: create a protected link, print or save a PDF, or email the link to a care-team
-              contact.
+              Delivery: create a protected link, or print or save a PDF.
             </p>,
           ]}
         </Steps>
         <p>
-          The email contains the link only. Send the password separately, by a text or a call.
+          Copy the link and send it yourself. Give the password separately, by a text or a call.
         </p>
         <p>
           The Android and iOS apps can't review and share a report yet. Use the web app to review and
@@ -239,7 +237,7 @@ export const articles: HelpArticle[] = [
           <p>
             Report links are <strong>password-protected by default</strong>, and the password is shown
             <strong> only once</strong>. Copy it before you close the
-            dialog, then give it to the recipient by a text or a call. The email does not include it.
+            dialog, then give it to the recipient by a text or a call.
           </p>
         </Callout>
         <h2>The hereditary section shares your relatives' data</h2>
