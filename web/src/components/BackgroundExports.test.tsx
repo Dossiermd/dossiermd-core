@@ -323,9 +323,9 @@ describe("BackgroundExports journal words", () => {
     await waitFor(() => expect(publish).toHaveBeenCalled());
     const saved = await (publish.mock.calls[0][0] as Blob).text();
     expect(saved.includes("Walked by the lake.")).toBe(kind === "archive");
-    // The entry bound to another family's id stays closed here, beside the one under another key.
+    // The entry sealed under another key stays closed.
     if (kind === "archive") await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(
-      "The words of 2 journal entries could not be opened on this device, so they are not in this file."));
+      "The words of 1 journal entry could not be opened on this device, so they are not in this file."));
     else expect(toast.warning).not.toHaveBeenCalled();
     clearVaultCustody();
   });
