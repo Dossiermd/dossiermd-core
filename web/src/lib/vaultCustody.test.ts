@@ -456,6 +456,8 @@ describe("vaultCustody", () => {
       ),
     ).toBe(0);
     expect(familyKeyState(familyId)).toBe("unreadable");
+    // Kept for a reload, which has no password to find it out with.
+    expect(sessionStorage.getItem("dm-unreadable-families-v1")).toBe(JSON.stringify([familyId]));
 
     // Fail-closed 0x04 personal diary prose when vault is locked (never downgrades to plaintext,
     // and attaches `{ status: 428, nothingSent: true }` for `useFormWrite`):
@@ -1230,9 +1232,9 @@ describe("resealStaleRecoveryCopies", () => {
     has_secret_key: false,
     vault_epoch: {},
     family_keys: [
-      { family_id: unlocked, recovery_escrow_stale: true },
-      { family_id: locked, recovery_escrow_stale: true },
-      { family_id: fresh, recovery_escrow_stale: false },
+      { family_id: unlocked, key_epoch: 1, recovery_escrow_stale: true },
+      { family_id: locked, key_epoch: 1, recovery_escrow_stale: true },
+      { family_id: fresh, key_epoch: 1, recovery_escrow_stale: false },
     ],
   } as never;
 
@@ -1277,6 +1279,18 @@ describe("resealStaleRecoveryCopies", () => {
     expect(body.family_id).toBe(unlocked);
     // A whole X-Wing v4 escrow copy, which the server checks with the recovery service.
     expect(b64uDecode(body.recovery_hsm_wrapped)).toHaveLength(1286);
+  });
+
+  it("seals no copy of a key older than the family's current one", async () => {
+    const send = vi.fn();
+    const resealed = await resealStaleRecoveryCopies({
+      vaultKeys: { user_id: userId, family_keys: [{ family_id: unlocked, key_epoch: 2, recovery_escrow_stale: true }] } as never,
+      email: async () => "after@example.com",
+      pubRecovery: async () => b64uEncode(pubRecovery),
+      send,
+    });
+    expect(resealed).toBe(0);
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("sends nothing for a recovery key that is not the pinned one", async () => {

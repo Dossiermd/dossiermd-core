@@ -674,7 +674,9 @@ enum VaultCustody {
             try verifyRecoveryKeyAgainstPin(pubRec, baseURL: baseURL)
             let address = try await email()
             for fk in stale {
-                guard let tier1 = getUnlockedTier1ForEscrow(fk.family_id) else { continue }
+                // An older key would make a recovery copy that opens nothing.
+                guard heldKeyEpoch(fk.family_id) == fk.key_epoch,
+                      let tier1 = getUnlockedTier1ForEscrow(fk.family_id) else { continue }
                 let sealed = try TnoCrypto.sealTier1ToRecovery(
                     pubRecovery: pubRec,
                     familyId: fk.family_id,

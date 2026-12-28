@@ -323,8 +323,14 @@ struct MainShell: View {
             if !offlineState.offline, !vm.locked { await checkMissingFamilyKeys(vm.repo, session.activeFamilyId) }
         }
         .task(id: "\(session.selfLocked)|\(session.activeFamilyId)|\(keyPrompt.knows(session.activeFamilyId, epoch: 1))") {
-            if session.selfLocked, !keyPrompt.knows(session.activeFamilyId, epoch: 1),
-               VaultCustody.heldKeyEpoch(session.activeFamilyId) != nil { vm.reloadSession() }
+            // Until a reload answers, the app goes on without knowing the login's own person.
+            var wait = OfflinePolicy.recoveryRetryInitial
+            while !Task.isCancelled, session.selfLocked, !keyPrompt.knows(session.activeFamilyId, epoch: 1),
+                  VaultCustody.heldKeyEpoch(session.activeFamilyId) != nil {
+                vm.reloadSession()
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                wait = min(wait * 2, OfflinePolicy.recoveryRetryMax)
+            }
         }
         .onChange(of: canAdd) { _, can in if !can { quickAddOpen = false } }
         .observeCaptures(vm.repo, shellCaptures, "\(session.me.id)|\(session.activeFamilyId)")

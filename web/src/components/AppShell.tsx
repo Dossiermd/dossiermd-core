@@ -1,5 +1,6 @@
 import { useOutwardRefresh } from "@/lib/useOutwardRefresh";
 import { useFeatureQuery } from "@/lib/useFeatureQuery";
+import { familyKeyState, subscribeFamilyKeys } from "@/lib/vaultCustody";
 import {
   Activity,
   BookOpen,
@@ -29,7 +30,7 @@ import {
   X,
 } from "lucide-react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Fragment, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Fragment, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { DisclaimerGate } from "@/components/DisclaimerGate";
 import { useSettingsDraftGuard } from "@/components/settings/SettingsDraftGuard";
@@ -775,6 +776,9 @@ function AppShellContent({ children }: { children?: ReactNode }) {
   const { pathname } = location;
   const { activeUnit } = useUnit();
   const { canEdit, canManage: canManageUnit } = useUnitRole();
+  // Nothing can be saved for a family whose key isn't here (FamilyKeyGate says why).
+  const keyState = useSyncExternalStore(subscribeFamilyKeys, () => familyKeyState(activeUnit?.id));
+  const canAdd = canEdit && !keyState;
   const { user, logout } = useAuth();
   const flag = useFeatureFlags();
   // The demo session is a viewer with its own banner — the banner supersedes the chip.
@@ -1069,7 +1073,7 @@ function AppShellContent({ children }: { children?: ReactNode }) {
             {/* Voice quick-entry — a header assist action like search (not a nav page). Shown
                 only when the operator flag is on; for the read-only demo it's visible but
                 disabled (server denies demo writes), mirroring how write affordances handle demo. */}
-            {flag("voice") && canEdit && (
+            {flag("voice") && canAdd && (
               <button
                 type="button"
                 onClick={() => setVoiceOpen(true)}
@@ -1092,7 +1096,7 @@ function AppShellContent({ children }: { children?: ReactNode }) {
               </button>
             )}
             <NotificationsBell />
-            {canEdit && <QuickAdd />}
+            {canAdd && <QuickAdd />}
             <UserMenu />
           </div>
         </header>

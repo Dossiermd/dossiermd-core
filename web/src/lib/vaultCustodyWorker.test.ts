@@ -79,4 +79,17 @@ describe("vault custody with a SharedWorker", () => {
     expect(await custody.heldKeyEpoch(familyId)).toBe(2);
     expect(await custody.hasJournalKey(userId)).toBe(true);
   });
+
+  it("still knows after a reload which family's key doesn't open, and forgets it at sign-out", async () => {
+    const other = "22222222-3333-4444-5555-666666666666";
+    await custody.storeVaultBundles([bundle()], await signedEpoch());
+    sessionStorage.setItem("dm-unreadable-families-v1", JSON.stringify([other])); // as the page before the reload left it
+    await handleRequest({ id: 0, type: "CLEAR" });
+    expect(await custody.restoreVaultCustodyFromReloadShare()).toBe(true);
+    expect(custody.familyKeyState(other)).toBe("unreadable");
+    expect(custody.familyKeyState(familyId)).toBeNull();
+    await custody.clearVaultCustody();
+    expect(custody.familyKeyState(other)).toBeNull();
+    expect(sessionStorage.getItem("dm-unreadable-families-v1")).toBeNull();
+  });
 });

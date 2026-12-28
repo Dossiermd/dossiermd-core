@@ -707,8 +707,13 @@ class FamilyKeyChangeTest {
             compose.setContent { (vm.auth as? AuthState.LoggedIn)?.let { MainShell(vm, it, foregroundServices = false) } }
             compose.waitForIdle()
             assertTrue(live().selfLocked)
-            fake.on("families/$family/members", """[{"id":"mem-1","display_name":"Robert","is_self":true}]""")
+            // The first read after the keys arrive fails: it is made again.
+            fake.on("families/$family/members", "{}", statusCode = 503)
+            val before = fake.requests.count { it.contains("families/$family/members") }
             assertEquals(1, VaultCustody.unlockFromVaultKeys(vaultKeys(2), account.muk.copyOf(), app))
+            compose.waitUntilShowing(20_000) { fake.requests.count { it.contains("families/$family/members") } > before }
+            assertTrue(live().selfLocked)
+            fake.on("families/$family/members", """[{"id":"mem-1","display_name":"Robert","is_self":true}]""")
             compose.waitUntilShowing(20_000) { !live().selfLocked }
             assertEquals("mem-1", live().selfMemberId)
 

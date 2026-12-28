@@ -67,6 +67,8 @@ import { SERVER_KEY_PROMPT, type ServerKeyPromptReason } from "./outwardSharing"
 
 /** `sessionStorage` key holding Share A (`K_Reload`); registered in `LOCAL_PHI_KEYS` in `api.ts`. */
 export const VAULT_RELOAD_SESSION_KEY = "dm-tno-reload-share-v1";
+/** The ids of `unreadableFamilyKeys`, kept beside the reload share: a reload keeps the other families open. */
+const UNREADABLE_FAMILIES_SESSION_KEY = "dm-unreadable-families-v1";
 export const VAULT_LOCKED_EVENT = "dm-vault-locked";
 export const SERVER_PIN_STORAGE_PREFIX = "dm:tno:server_pin:v1:";
 export const SERVER_KEY_MISMATCH_MESSAGE =
@@ -164,6 +166,11 @@ const pendingFamilyKeys = new Map<string, number>();
 const unreadableFamilyKeys = new Set<string>();
 
 function publishFamilyKeyStates(pending: Map<string, number>, unreadable: Set<string>): void {
+  try {
+    sessionStorage.setItem(UNREADABLE_FAMILIES_SESSION_KEY, JSON.stringify(Array.from(unreadable)));
+  } catch {
+    /* blocked storage: a reload asks for the password once more */
+  }
   const same = pending.size === pendingFamilyKeys.size && unreadable.size === unreadableFamilyKeys.size &&
     Array.from(pending).every(([k, v]) => pendingFamilyKeys.get(k) === v) &&
     Array.from(unreadable).every((k) => unreadableFamilyKeys.has(k));
@@ -173,6 +180,17 @@ function publishFamilyKeyStates(pending: Map<string, number>, unreadable: Set<st
   unreadableFamilyKeys.clear();
   for (const k of unreadable) unreadableFamilyKeys.add(k);
   if (typeof window !== "undefined") window.dispatchEvent(new Event(FAMILY_KEYS_CHANGED_EVENT));
+}
+
+function restoreUnreadableFamilies(): void {
+  try {
+    const ids: unknown = JSON.parse(sessionStorage.getItem(UNREADABLE_FAMILIES_SESSION_KEY) ?? "[]");
+    if (Array.isArray(ids) && ids.length > 0) {
+      publishFamilyKeyStates(new Map(pendingFamilyKeys), new Set(ids.filter((id): id is string => typeof id === "string")));
+    }
+  } catch {
+    /* as above */
+  }
 }
 
 /** Record what a `GET /auth/vault-keys` answer says about families still waiting for their key.
@@ -943,6 +961,7 @@ export async function restoreVaultCustodyFromReloadShare(): Promise<boolean> {
   try {
     const decoded = await readReloadPayload();
     if (!decoded) return false;
+    restoreUnreadableFamilies();
 
     const bundles: VaultKeyBundle[] = decoded.bundles.map((b) => ({
       familyId: b.familyId,
@@ -1274,6 +1293,8 @@ export async function resealStaleRecoveryCopies(params: {
     await verifyPinnedRecoveryKey(pubRecovery);
     const email = await params.email();
     for (const fk of stale) {
+      // An older key would make a recovery copy that opens nothing.
+      if ((await heldKeyEpoch(fk.family_id)) !== fk.key_epoch) continue;
       const tier1 = await getUnlockedTier1ForEscrow(fk.family_id);
       if (!tier1) continue;
       let sealed: Uint8Array;
@@ -1611,6 +1632,7 @@ export async function clearVaultCustody(): Promise<void> {
   try {
     if (typeof sessionStorage !== "undefined") {
       sessionStorage.removeItem(VAULT_RELOAD_SESSION_KEY);
+      sessionStorage.removeItem(UNREADABLE_FAMILIES_SESSION_KEY);
     }
   } catch {
     /* ignore */
@@ -1633,6 +1655,7 @@ if (typeof window !== "undefined") {
     fallbackEpoch = null;
     try {
       sessionStorage.removeItem(VAULT_RELOAD_SESSION_KEY);
+      sessionStorage.removeItem(UNREADABLE_FAMILIES_SESSION_KEY);
     } catch {
       /* ignore */
     }

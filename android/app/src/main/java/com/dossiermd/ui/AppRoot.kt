@@ -1311,6 +1311,7 @@ private fun MainShellContent(
     val editable = canEdit(state.session)
     // Nothing can be added to a family whose key this login doesn't hold.
     val canAdd = editable && familyKeyBlock(state.session.activeFamilyId) == null
+    LaunchedEffect(canAdd) { if (!canAdd) quickAddOpen = false }
     val selfId = state.session.selfMemberId
     // Acceptance belongs to the requesting login, and survives the family-keyed route's adoption.
     var familyErasureRequestId by remember(vm.repo, state.session.me.id) { mutableStateOf<String?>(null) }
@@ -1659,8 +1660,14 @@ private fun MainShellContent(
         }
         val needsKeys = com.dossiermd.data.VaultUnlockPrompt.knows(state.session.activeFamilyId, 1)
         LaunchedEffect(state.session.selfLocked, state.session.activeFamilyId, needsKeys) {
-            if (state.session.selfLocked && !needsKeys &&
-                com.dossiermd.security.VaultCustody.heldKeyEpoch(state.session.activeFamilyId) != null) vm.reloadSession()
+            // Read-safe: until a reload answers, the app goes on without knowing the login's own person.
+            var wait = com.dossiermd.data.offline.OfflinePolicy.RECOVERY_RETRY_INITIAL_MS
+            while (state.session.selfLocked && !needsKeys &&
+                com.dossiermd.security.VaultCustody.heldKeyEpoch(state.session.activeFamilyId) != null) {
+                vm.reloadSession()
+                kotlinx.coroutines.delay(wait)
+                wait = (wait * 2).coerceAtMost(com.dossiermd.data.offline.OfflinePolicy.RECOVERY_RETRY_MAX_MS)
+            }
         }
         LaunchedEffect(state.session.me.id, state.session.activeFamilyId) { vm.repo.showPrivateOmitted(state.session) }
         PagePrivateOmittedLine(

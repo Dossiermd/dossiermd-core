@@ -704,6 +704,8 @@ object VaultCustody {
             verifyRecoveryKeyAgainstPin(originUrl ?: return 0, pubRec, context)
             val address = email()
             for (fk in stale) {
+                // An older key would make a recovery copy that opens nothing.
+                if (heldKeyEpoch(fk.family_id) != fk.key_epoch) continue
                 val (dkStd, pvSeed) = getUnlockedTier1ForEscrow(fk.family_id) ?: continue
                 val sealed = try {
                     TnoCrypto.sealTier1ToRecovery(

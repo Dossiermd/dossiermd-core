@@ -23,7 +23,7 @@ export const FAMILY_KEY_UNREADABLE_BODY =
 export const FAMILY_KEY_TRY_AGAIN = "Try again";
 
 // Account, help and support pages work without the family's records.
-const OPEN_PATHS = ["/security", "/settings", "/help", "/support"];
+const OPEN_PATHS = ["/security", "/settings", "/audit", "/help", "/support"];
 
 /**
  * A login that belongs to a family but does not hold its key yet (a new member, a key rotated

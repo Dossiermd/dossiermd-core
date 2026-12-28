@@ -12,6 +12,7 @@ import { UnitContext } from "@/providers/UnitProvider";
 import { demoMe, demoMembers, demoUnit } from "../../.storybook/withApp";
 import { NetworkError } from "@/lib/api";
 import * as familyKeyChange from "@/lib/familyKeyChange";
+import { notePendingFamilyKeys } from "@/lib/vaultCustody";
 import { AppShell, CountBadge, NavRow } from "./AppShell";
 import { accents, paintedContrast, tokens } from "@/test/themeContrast";
 
@@ -143,6 +144,18 @@ it("Quick add shows what needs a person as not ready while the people load", asy
     expect(screen.getByRole("menuitem", { name: "New calendar event" }).getAttribute("aria-disabled")).toBeNull();
     expect(screen.getByText("Loading people…")).toBeTruthy();
   } finally { quickLoading.now = false; }
+});
+
+it("offers no adding for a family whose key isn't here", async () => {
+  api.featureFlags.mockResolvedValue({ voice: true });
+  renderShell();
+  expect(await screen.findByRole("button", { name: "Voice quick-entry" })).toBeTruthy();
+  try {
+    act(() => notePendingFamilyKeys({ pending_family_keys: [{ family_id: demoUnit.id, key_epoch: 1, code: "awaiting_family_key" }] }));
+    expect(screen.queryByRole("button", { name: "Quick add" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Voice quick-entry" })).toBeNull();
+  } finally { act(() => notePendingFamilyKeys({ pending_family_keys: [] })); }
+  expect(screen.getByRole("button", { name: "Quick add" })).toBeTruthy();
 });
 
 describe("mobile navigation handoff", () => {
