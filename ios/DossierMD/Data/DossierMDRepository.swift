@@ -3489,7 +3489,6 @@ final class DossierMDRepository: @unchecked Sendable {
         let drafts = buildGlucoseDrafts(readings: readings, memberId: memberId, watermark: watermark)
         if drafts.isEmpty { return IngestOutcome(created: 0, maxMillis: nil) }
         let sourceId = try await ensureCgmSource(familyId, memberId, login)
-        var created = 0
         var stored: [MeasurementCreate] = []
         for chunk in drafts.chunked(2000) {
             try tokens.withLogin(login)
@@ -3503,8 +3502,7 @@ final class DossierMDRepository: @unchecked Sendable {
             }
             // The server answers 200 even when it leaves every row out, for a person who is not in
             // this family for one. Only what it has counts as sent. TWIN: Android ingestGlucose.
-            guard receipt.measurements.count + receipt.skipped_stored > 0 else { throw NoReadingStoredError() }
-            created += receipt.measurements.count
+            guard receipt.skipped_invalid < chunk.count else { throw NoReadingStoredError() }
             let refused = Set(receipt.rejected.map(\.index))
             stored += chunk.enumerated().filter { !refused.contains($0.offset) }.map(\.element)
         }
@@ -3512,7 +3510,7 @@ final class DossierMDRepository: @unchecked Sendable {
             .compactMap { $0.measured_at.flatMap { Self.parseInstant($0) } }
             .map { Int64($0.timeIntervalSince1970 * 1000) }
             .max()
-        return IngestOutcome(created: created, maxMillis: maxMillis)
+        return IngestOutcome(created: stored.count, maxMillis: maxMillis)
     }
 
     /// Connect this device to LibreView: validate the credentials with a live pull, and ONLY on

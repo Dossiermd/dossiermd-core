@@ -256,6 +256,9 @@ class GlucoseBroadcastReceiverTest {
         assertTrue(sent.isEmpty())
         assertEquals(2, tokens.cgmBroadcastDropped()!!.count)
         assertNull("nothing was synced", tokens.cgmLastSync())
+        // The real readings of those minutes come later, and must not pass for repeats.
+        buffer(2, first = System.currentTimeMillis() + 60 * 60_000L)
+        assertEquals(2, waiting().size)
     }
 
     @Test

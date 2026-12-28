@@ -3687,11 +3687,12 @@ class DossierMDRepository(
     // Keystore ([CgmCredentialStore]) and never reaches this server. Readings flow through the same
     // /measurements/batch seam as Health Connect. This is the only LibreView live path.
 
-    /** [stored] of the readings are on the server, [created] of them new; [maxMillis] is the newest.
-     *  [early] are the minutes it refused only because its clock is behind this phone's. */
-    private data class IngestOutcome(
-        val created: Int, val maxMillis: Long?, val stored: Int = 0, val early: Set<Long> = emptySet(),
-    )
+    /** [stored] are the minutes the server has now; [early] the ones it refused only because its
+     *  clock is behind this phone's. */
+    private data class IngestOutcome(val stored: Set<Long>, val early: Set<Long>) {
+        val created: Int get() = stored.size
+        val maxMillis: Long? get() = stored.maxOrNull()?.times(60_000L)
+    }
 
     private suspend fun ingestGlucose(
         familyId: String,
@@ -3700,10 +3701,9 @@ class DossierMDRepository(
         watermark: Long?,
     ): IngestOutcome {
         val drafts = buildGlucoseDrafts(readings, memberId, watermark)
-        if (drafts.isEmpty()) return IngestOutcome(0, null)
+        if (drafts.isEmpty()) return IngestOutcome(emptySet(), emptySet())
         val sourceId = ensureCgmSource(familyId, memberId)
-        var created = 0
-        val stored = mutableListOf<MeasurementCreate>()
+        val stored = mutableSetOf<Long>()
         val early = mutableSetOf<Long>()
         drafts.chunked(2000).forEach { chunk ->
             val receipt = try {
@@ -3723,17 +3723,13 @@ class DossierMDRepository(
                 throw e
             }
             // The server answers 200 even when it leaves every row out, for a person who is not in
-            // this family for one. Only what it has counts as sent.
-            check(receipt.measurements.size + receipt.skipped_stored > 0) { "no reading was stored" }
-            created += receipt.measurements.size
-            val refused = receipt.rejected.mapTo(HashSet()) { it.index }
-            stored += chunk.filterIndexed { i, _ -> i !in refused }
-            receipt.rejected.filter { it.detail.loc == listOf("measured_at") }
-                .mapTo(early) { Instant.parse(chunk[it.index].measured_at).epochSecond / 60L }
+            // this family for one. Only what it has counts as sent. TWIN: iOS ingestGlucose.
+            check(receipt.skipped_invalid < chunk.size) { "no reading was stored" }
+            val minutes = chunk.map { Instant.parse(it.measured_at).epochSecond / 60L }
+            stored += minutes - receipt.rejected.mapTo(HashSet()) { minutes[it.index] }
+            receipt.rejected.filter { it.detail.loc == listOf("measured_at") }.mapTo(early) { minutes[it.index] }
         }
-        return IngestOutcome(
-            created, stored.maxOfOrNull { Instant.parse(it.measured_at).toEpochMilli() }, stored.size, early,
-        )
+        return IngestOutcome(stored, early)
     }
 
     /** Connect this device to LibreView: validate the credentials with a live pull, and ONLY on
@@ -3866,8 +3862,8 @@ class DossierMDRepository(
                 return false
             }
             val done = slice.filterNot { it.minute in outcome.early }
-            tokens.clearCgmBroadcastReadings(target, done, refused = done.size - outcome.stored)
-            if (outcome.stored > 0) {
+            tokens.clearCgmBroadcastReadings(target, done, outcome.stored)
+            if (outcome.created > 0) {
                 tokens.addCgmReadingCount(outcome.created)
                 tokens.setCgmLastSync(DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
             }

@@ -1902,10 +1902,10 @@ class TokenStore(
      *
      * One transform for the same reason as [appendCgmBroadcastReading]: a reading an overlapping
      * receiver appended during the POST must survive the clear. The debounce marker goes only when
-     * the buffer is empty; otherwise it restarts at now. [refused] of them the server will never take.
+     * the buffer is empty; otherwise it restarts at now. The ones not in [storedMinutes] are lost.
      */
     internal suspend fun clearCgmBroadcastReadings(
-        target: BroadcastTarget, sent: List<GlucoseReading>, refused: Int,
+        target: BroadcastTarget, sent: List<GlucoseReading>, storedMinutes: Set<Long>,
     ) = editPrefs { prefs ->
         if (prefs[cgmBroadcastFamily] != target.familyId || prefs[cgmBroadcastMember] != target.memberId) return@editPrefs
         val before = decodeBufferedReadings(prefs[cgmBroadcastBuffer])
@@ -1916,8 +1916,8 @@ class TokenStore(
             if (it > rolledOut) prefs[cgmBroadcastDropped] = it - rolledOut
             else { prefs.remove(cgmBroadcastDropped); prefs.remove(cgmBroadcastDroppedAt) }
         }
-        prefs.addDropped(refused)
-        prefs[cgmBroadcastSent] = (prefs.sentMinutes() + sent.map { it.minute }).takeLast(BUFFER_MAX).joinToString(",")
+        prefs.addDropped((sent.map { it.minute } - storedMinutes).distinct().size)
+        prefs[cgmBroadcastSent] = (prefs.sentMinutes() + storedMinutes).takeLast(BUFFER_MAX).joinToString(",")
         if (remaining.isEmpty()) {
             prefs.remove(cgmBroadcastDropping)
             prefs.remove(cgmBroadcastBuffer)
