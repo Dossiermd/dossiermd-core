@@ -33,6 +33,24 @@ ACTING_FAMILY = (
 )
 
 
+def connection_of(family_id: uuid.UUID) -> ColumnElement[bool]:
+    """The connections ``family_id`` still has. One with a family that asked to be deleted counts
+    as gone already, though its row stays until the deletion runs."""
+    return and_(
+        or_(
+            UnitConnection.requester_family_id == family_id,
+            UnitConnection.addressee_family_id == family_id,
+        ),
+        ~select(Family.id)
+        .where(
+            Family.id.in_((UnitConnection.requester_family_id, UnitConnection.addressee_family_id)),
+            Family.id != family_id,
+            Family.erasure_requested_at.is_not(None),
+        )
+        .exists(),
+    )
+
+
 async def lock_connection_families(
     session: AsyncSession, family_ids: Collection[uuid.UUID]
 ) -> None:
@@ -130,13 +148,7 @@ async def require_connection_side(
         await note_foreign_refusal(session, user_id, family_id)
         raise HTTPException(404, "connection not found")
     conn = await session.scalar(
-        select(UnitConnection).where(
-            UnitConnection.id == connection_id,
-            or_(
-                UnitConnection.requester_family_id == family_id,
-                UnitConnection.addressee_family_id == family_id,
-            ),
-        )
+        select(UnitConnection).where(UnitConnection.id == connection_id, connection_of(family_id))
     )
     if conn is None:
         raise HTTPException(404, "connection not found")
