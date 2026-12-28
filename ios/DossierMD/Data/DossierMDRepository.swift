@@ -1159,8 +1159,12 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         // Until the key is here the saved copy says which person this login is, so going offline
         // doesn't show someone else's records first.
-        let people = members ?? vault.map { savedPeople($0, me.id, unit.id) }
-        let selfMember = people?.first(where: { $0.is_self })
+        let selfId: String?
+        if let members {
+            selfId = members.first(where: { $0.is_self })?.id
+        } else {
+            selfId = vault.flatMap { savedSelf($0, me.id, unit.id) }?.id
+        }
         try requireCurrent()
         let flags = try await bounded { [rawApi] in try await rawApi.featureFlags(unit.id) }
         try requireCurrent()
@@ -1190,12 +1194,12 @@ final class DossierMDRepository: @unchecked Sendable {
         let session = Session(
             me: me,
             activeFamilyId: unit.id,
-            selfMemberId: selfMember?.id,
+            selfMemberId: selfId,
             featureFlags: flags,
             role: unit.role ?? "member",
             usage: usage,
             flagResolution: .resolved, sessionEpoch: tokens.formEpoch(), selfLocked: members == nil,
-            selfUnknown: members == nil && (people?.isEmpty ?? true)
+            selfUnknown: members == nil && selfId == nil
         )
         // The claimed entries go out now. Idempotency keys are user-scoped server-side, so an entry
         // that did land before the session expired is answered with its original receipt.
@@ -1276,7 +1280,7 @@ final class DossierMDRepository: @unchecked Sendable {
               let me = try? offlineDecoder.decode(Me.self, from: Data(stored.json.utf8)),
               let unit = me.units.first(where: { $0.id == scope.family })
         else { return nil }
-        let members = savedPeople(v, scope.user, scope.family)
+        let own = savedSelf(v, scope.user, scope.family)
         let flags: [String: Bool]?
         // A present but corrupt v2 snapshot cannot recover availability from legacy defaults.
         if v.hasActiveSnapshot(VaultDatasets.FEATURE_FLAGS) {
@@ -1295,21 +1299,27 @@ final class DossierMDRepository: @unchecked Sendable {
         return Session(
             me: me,
             activeFamilyId: unit.id,
-            selfMemberId: members.first(where: { $0.is_self })?.id,
+            selfMemberId: own?.id,
             featureFlags: flags ?? [:],
             role: unit.role ?? "member",
             usage: nil,
             featureFlagsLive: false,
-            flagResolution: flags == nil ? .error : .resolved, sessionEpoch: tokens.formEpoch()
+            flagResolution: flags == nil ? .error : .resolved, sessionEpoch: tokens.formEpoch(),
+            selfUnknown: own == nil
         )
     }
 
-    /// The people of the saved copy, without the ones the server has refused since.
-    private func savedPeople(_ v: OfflineVault, _ userId: String, _ familyId: String) -> [MemberDto] {
-        let saved: [MemberDto] = readVault(v, userId, familyId, VaultDatasets.MEMBERS) ?? []
+    /// The login's own person, or that it has none.
+    private struct SavedSelf { let id: String? }
+
+    /// What the saved copy says about the login's own person. Nil when it can't say: no people are
+    /// saved, or the server has refused that person since.
+    private func savedSelf(_ v: OfflineVault, _ userId: String, _ familyId: String) -> SavedSelf? {
+        guard let saved: [MemberDto] = readVault(v, userId, familyId, VaultDatasets.MEMBERS) else { return nil }
+        guard let id = saved.first(where: { $0.is_self })?.id else { return SavedSelf(id: nil) }
         // Read-safe: when the list of refusals doesn't open, nobody saved may be shown.
-        let refused = try? v.refusedPeople.of(userId, familyId)
-        return saved.filter { refused != nil && refused?[$0.id] == nil }
+        guard let refused = try? v.refusedPeople.of(userId, familyId), refused[id] == nil else { return nil }
+        return SavedSelf(id: id)
     }
 
     private func readVault<T: Decodable>(

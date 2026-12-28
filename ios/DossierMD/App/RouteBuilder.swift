@@ -29,7 +29,7 @@ struct RouteView: View {
             if familyKeyGated(route, session.activeFamilyId) {
                 FamilyKeyGate(repo: vm.repo, familyId: session.activeFamilyId) { navigate(Dest.Settings.route) }
             } else if selfPending(route, session) {
-                SelfPendingPage(onRetry: vm.reloadSession)
+                SelfPendingPage(familyId: session.activeFamilyId, onRetry: vm.reloadSession)
             } else if let flag = routeGateFlag(route) {
                 RequireFlag(flag, session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
                     routeContent

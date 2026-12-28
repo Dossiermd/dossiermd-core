@@ -59,25 +59,36 @@ internal fun familyKeyBlock(familyId: String): FamilyKeyBlock? =
 internal fun familyKeyGated(route: String, familyId: String): Boolean =
     route !in OPEN_ROUTES && familyKeyBlock(familyId) != null
 
-/** The family's records may open, but which person this login is was not read yet: a page would take
- *  the first person instead. While the password is still needed, each page says so itself. */
+/** Which person this login is was not read yet: a page would take the first person instead. No page
+ *  opens before that, so none is replaced with a draft in it. */
 internal fun selfPending(route: String, session: Session): Boolean =
-    route !in OPEN_ROUTES && session.selfUnknown && !VaultUnlockPrompt.knows(session.activeFamilyId, 1)
+    route !in OPEN_ROUTES && session.selfUnknown
 
-/** In place of a page while [selfPending]. The shell reads the session again by itself; when that
- *  takes too long, or offline, it can be asked for. TWIN: iOS `SelfPendingPage`. */
+/** In place of a page while [selfPending]: the password, when the family's key needs it. Then the
+ *  shell reads the session again by itself; when that takes too long, or offline, it can be asked
+ *  for. TWIN: iOS `SelfPendingPage`. */
 @Composable
-internal fun SelfPendingPage(onRetry: () -> Unit) {
+internal fun SelfPendingPage(familyId: String, onRetry: () -> Unit) {
+    val asks = !OfflineState.offline && VaultUnlockPrompt.needed(familyId) != null
     var tries by remember { mutableIntStateOf(0) }
     var late by remember { mutableStateOf(false) }
-    LaunchedEffect(tries) {
+    LaunchedEffect(tries, asks) {
+        late = false
         delay(OfflinePolicy.READ_DEADLINE_MS)
         late = true
+    }
+    if (asks) {
+        ScreenColumn(KeyChangeCopy.PROMPT_TITLE) {
+            MutedText(KeyChangeCopy.PROMPT_BODY)
+            Button(onClick = VaultUnlockPrompt::show, modifier = Modifier.testTag("keys.pending.password")) {
+                Text(KeyChangeCopy.PROMPT_BANNER_ACTION)
+            }
+        }
+        return
     }
     ScreenColumn(SELF_PENDING_TITLE) {
         if (late || OfflineState.offline) {
             SectionReadError(readFailureMessage(ReadFailure(ReadFailureKind.UNAVAILABLE)), onRetry = {
-                late = false
                 tries++
                 onRetry()
             }, retryLabel = "Try again")

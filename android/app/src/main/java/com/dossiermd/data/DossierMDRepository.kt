@@ -1544,8 +1544,8 @@ class DossierMDRepository(
         }
         // Until the key is here the saved copy says which person this login is, so going offline
         // doesn't show someone else's records first.
-        val people = members ?: vault?.let { v -> withContext(Dispatchers.IO) { savedPeople(v, me.id, unit.id) } }
-        val self = people?.firstOrNull { it.is_self }
+        val selfId = if (members != null) members.firstOrNull { it.is_self }?.id
+            else vault?.let { v -> withContext(Dispatchers.IO) { savedSelf(v, me.id, unit.id) } }?.id
         requireCurrent()
         val flags = bounded("featureFlags") { rawApi.featureFlags(unit.id) }
         requireCurrent()
@@ -1571,7 +1571,7 @@ class DossierMDRepository(
         // A cancelled or replaced owner must not schedule a replay or a sweep below.
         currentCoroutineContext().ensureActive()
         requireCurrent()
-        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value, selfLocked = members == null, selfUnknown = members == null && people.isNullOrEmpty())
+        val session = Session(me, unit.id, selfId, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value, selfLocked = members == null, selfUnknown = members == null && selfId == null)
         // The claimed queue has entries waiting, and this session is what the replay was missing.
         if (held == HeldVault.RESUMED) runCatching { scheduleSessionReplay() }
         // Keep the offline snapshot fresh (background, throttled). Only while this login lasts: a
@@ -1703,7 +1703,7 @@ class DossierMDRepository(
         val me = runCatching { gson.fromJson(stored.first, Me::class.java) }.getOrNull()
             ?: return@withContext null
         val unit = me.units.firstOrNull { it.id == fid } ?: return@withContext null
-        val members = savedPeople(v, uid, fid)
+        val self = savedSelf(v, uid, fid)
         // A present but corrupt v2 snapshot cannot recover availability from legacy defaults.
         val flags = if (v.hasActiveSnapshot(VaultDatasets.FEATURE_FLAGS)) {
             readOfflineFlags(v, uid, fid, VaultDatasets.FEATURE_FLAGS)
@@ -1721,13 +1721,14 @@ class DossierMDRepository(
         Session(
             me,
             unit.id,
-            members.firstOrNull { it.is_self }?.id,
+            self?.id,
             flags ?: emptyMap(),
             unit.role ?: "member",
             null,
             featureFlagsLive = false,
             flagResolution = if (flags != null) FlagResolution.RESOLVED else FlagResolution.ERROR,
             sessionEpoch = tokens.formEpoch.value,
+            selfUnknown = self == null,
         )
     }
 
@@ -1744,10 +1745,16 @@ class DossierMDRepository(
         }.getOrNull()
     }
 
-    /** The people of the saved copy, without the ones the server has refused since. */
-    private fun savedPeople(v: OfflineVault, userId: String, familyId: String): List<MemberDto> {
-        val refused = runCatching { v.refusedPeople.of(userId, familyId) }.getOrNull()
-        return readVault<List<MemberDto>>(v, userId, familyId, VaultDatasets.MEMBERS).orEmpty().filter { refused != null && it.id !in refused }
+    /** The login's own person, or that it has none. */
+    private class SavedSelf(val id: String?)
+
+    /** What the saved copy says about the login's own person. Null when it can't say: no people are
+     *  saved, or the server has refused that person since. */
+    private fun savedSelf(v: OfflineVault, userId: String, familyId: String): SavedSelf? {
+        val people = readVault<List<MemberDto>>(v, userId, familyId, VaultDatasets.MEMBERS) ?: return null
+        val id = people.firstOrNull { it.is_self }?.id ?: return SavedSelf(null)
+        val refused = runCatching { v.refusedPeople.of(userId, familyId) }.getOrNull() ?: return null
+        return if (id in refused) null else SavedSelf(id)
     }
 
     private inline fun <reified T> readVault(

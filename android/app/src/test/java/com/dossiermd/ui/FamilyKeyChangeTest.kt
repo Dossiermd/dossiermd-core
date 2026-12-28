@@ -695,6 +695,9 @@ class FamilyKeyChangeTest {
         assertTrue(saved.selfLocked)
         assertFalse(saved.selfUnknown)
         assertEquals("mem-1", saved.selfMemberId)
+        // An older copy that names nobody, or somebody the server has refused since, proves nothing.
+        vault.write(owner, second, VaultDatasets.MEMBERS, """[{"id":"mem-0","display_name":"Ana"}]""")
+        assertTrue(runBlocking { withCopy.loadSession(refreshVault = false) }.selfUnknown)
         // A background check has no page to say why: it stops, as before.
         assertTrue(runBlocking { runCatching { repo.loadSession(refreshVault = false, background = true) } }.isFailure)
         // Any other refusal is still a failed read: new keys would not end it.
@@ -770,14 +773,18 @@ class FamilyKeyChangeTest {
         assertFalse(selfPending(Dest.Settings.route, waiting))
         // Known, also when that login has no person of its own.
         assertFalse(selfPending(Dest.Reports.route, waiting.copy(selfUnknown = false)))
-        // While the password is asked for, each page says why itself.
-        VaultUnlockPrompt.raise(family, 1)
-        assertFalse(selfPending(Dest.Reports.route, waiting))
 
         OfflineState.markOnline()
         var retries = 0
+        // Nor while the password is still needed: a draft typed there would be lost once the key is here.
+        VaultUnlockPrompt.raise(family, 1, quietly = true)
+        assertTrue(selfPending(Dest.Reports.route, waiting))
+        compose.setContent { SelfPendingPage(family) { retries++ } }
+        compose.onNodeWithTag("keys.pending.password").performClick()
+        compose.runOnIdle { assertTrue(VaultUnlockPrompt.open) }
+        compose.runOnIdle { VaultUnlockPrompt.held(family, 1) }
+        compose.waitForIdle()
         compose.mainClock.autoAdvance = false
-        compose.setContent { SelfPendingPage { retries++ } }
         compose.onNode(androidx.compose.ui.test.hasContentDescription(SELF_PENDING_TITLE)).assertExists()
         compose.mainClock.advanceTimeBy(21_000)
         compose.onNodeWithText("Try again").performClick()

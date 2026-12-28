@@ -589,7 +589,7 @@ final class FamilyKeyChangeTests: XCTestCase {
     }
 
     /// A sign-in or cold start still opens the app when the family's people can't be read without its key.
-    func testAFamilyWithoutItsKeyStillOpensTheApp() async throws {
+    @MainActor func testAFamilyWithoutItsKeyStillOpensTheApp() async throws {
         try signIn()
         RecoveryURLProtocol.route("/me", .init(body: RecoveryURLProtocol.me("Robert").replacingOccurrences(of: "family-1", with: second)))
         RecoveryURLProtocol.route("/families/\(second)/members", .init(status: 428, body: refusal("vault_locked")))
@@ -597,11 +597,7 @@ final class FamilyKeyChangeTests: XCTestCase {
         XCTAssertTrue(session.selfUnknown)
         XCTAssertNil(session.selfMemberId)
         XCTAssertEqual(session.role, "owner")
-        // While the password is asked for, each page says why; then it waits for the own person.
-        let prompt = VaultUnlockPrompt.shared
-        prompt.raise(second, neededEpoch: 1)
-        XCTAssertFalse(selfPending(Dest.Reports.route, session))
-        prompt.keepOnly([])
+        // No page opens before the own person is known, also while the password is still needed.
         XCTAssertTrue(selfPending(Dest.Reports.route, session))
         XCTAssertFalse(selfPending(Dest.Settings.route, session))
         // The saved copy still says which person this login is.
@@ -612,6 +608,17 @@ final class FamilyKeyChangeTests: XCTestCase {
         XCTAssertTrue(saved.selfLocked)
         XCTAssertFalse(saved.selfUnknown)
         XCTAssertEqual(saved.selfMemberId, "member-1")
+        // An older copy that names nobody proves nothing.
+        fixture.vault.write("user-1", "family-1", VaultDatasets.MEMBERS, #"[{"id":"member-0","display_name":"Ana","journal_visibility":"private"}]"#)
+        let older = try await fixture.repository.loadSession(refreshVault: false, applyPreferences: false)
+        XCTAssertTrue(older.selfUnknown)
+        // Offline there is nothing newer; a copy without people can't say who the login is.
+        let offline = await fixture.repository.loadSessionOffline()
+        XCTAssertEqual(offline?.selfUnknown, false)
+        fixture.vault.write("user-1", "family-1", VaultDatasets.MEMBERS, "null")
+        let without = await fixture.repository.loadSessionOffline()
+        XCTAssertEqual(without?.selfUnknown, true)
+        OfflineState.shared.markOnline()
         RecoveryURLProtocol.route("/me", .init(body: RecoveryURLProtocol.me("Robert").replacingOccurrences(of: "family-1", with: second)))
         // A background check has no page to say why: it stops, as before.
         let background = try? await fixture.repository.loadSession(refreshVault: false, applyPreferences: false, background: true)

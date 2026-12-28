@@ -30,29 +30,37 @@ func familyKeyGated(_ route: String, _ familyId: String) -> Bool {
     !familyKeyOpenRoutes.contains(parseRoute(route).0) && familyKeyBlock(familyId) != nil
 }
 
-/// The family's records may open, but which person this login is was not read yet: a page would take
-/// the first person instead. While the password is still needed, each page says so itself.
+/// Which person this login is was not read yet: a page would take the first person instead. No page
+/// opens before that, so none is replaced with a draft in it.
 @MainActor
 func selfPending(_ route: String, _ session: Session) -> Bool {
     !familyKeyOpenRoutes.contains(parseRoute(route).0) && session.selfUnknown
-        && !VaultUnlockPrompt.shared.knows(session.activeFamilyId, epoch: 1)
 }
 
 let SELF_PENDING_TITLE = "Loading your records"
 
-/// In place of a page while `selfPending`. The shell reads the session again by itself; when that
-/// takes too long, or offline, it can be asked for. TWIN: Android `SelfPendingPage`.
+/// In place of a page while `selfPending`: the password, when the family's key needs it. Then the
+/// shell reads the session again by itself; when that takes too long, or offline, it can be asked
+/// for. TWIN: Android `SelfPendingPage`.
 struct SelfPendingPage: View {
+    let familyId: String
     let onRetry: () -> Void
+    @ObservedObject private var prompt = VaultUnlockPrompt.shared
     @ObservedObject private var offlineState = OfflineState.shared
     @State private var tries = 0
     @State private var late = false
 
+    private var asks: Bool { !offlineState.offline && prompt.needed(familyId) != nil }
+
     var body: some View {
-        ScreenColumn(SELF_PENDING_TITLE) {
-            if late || offlineState.offline {
+        ScreenColumn(asks ? KeyChangeCopy.PROMPT_TITLE : SELF_PENDING_TITLE) {
+            if asks {
+                MutedText(KeyChangeCopy.PROMPT_BODY)
+                Button(KeyChangeCopy.PROMPT_BANNER_ACTION) { prompt.show() }
+                    .buttonStyle(.brandProminent)
+                    .accessibilityIdentifier("keys.pending.password")
+            } else if late || offlineState.offline {
                 SectionReadError(message: readFailureMessage(ReadFailure(kind: .unavailable))) {
-                    late = false
                     tries += 1
                     onRetry()
                 }
@@ -60,7 +68,8 @@ struct SelfPendingPage: View {
                 ProgressView().accessibilityLabel(SELF_PENDING_TITLE)
             }
         }
-        .task(id: tries) {
+        .task(id: "\(tries)|\(asks)") {
+            late = false
             try? await Task.sleep(nanoseconds: UInt64(OfflinePolicy.readDeadline * 1_000_000_000))
             if !Task.isCancelled { late = true }
         }

@@ -1531,7 +1531,7 @@ private fun MainShellContent(
                 )
             familyKeyGated(route, state.session.activeFamilyId) ->
                 FamilyKeyGate(vm.repo, state.session.activeFamilyId) { nav.navigate(Dest.Settings.route) }
-            selfPending(route, state.session) -> SelfPendingPage(onRetry = vm::reloadSession)
+            selfPending(route, state.session) -> SelfPendingPage(state.session.activeFamilyId, onRetry = vm::reloadSession)
             else -> Column {
                 FeatureAvailabilityNotice(state.session)
                 Box(Modifier.weight(1f)) { content(entry) }
