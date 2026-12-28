@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
 from app.api.uploads import read_capped, reject_oversized_body, scan_uploads_if_warm
-from app.audit.log import record_audit
+from app.audit.log import record_audit, rollback_keeping_key_unwraps
 from app.config import get_settings
 from app.db import get_session
 from app.deps import (
@@ -68,7 +68,7 @@ from app.models.measurement import (
     ObservationSource,
 )
 from app.models.metric_range import MetricRange
-from app.realtime import publish_change
+from app.realtime import publish_change, publish_respelled_reminders
 from app.schemas import (
     DoseLogCreate,
     DoseLogOut,
@@ -779,6 +779,7 @@ async def log_measurement(
     # Logging a reading can satisfy a measurement reminder for the day (decoupled
     # model — doneness is computed from readings), so refresh the bell.
     await publish_change(redis, family_id, "notifications")
+    await publish_respelled_reminders(session, redis, family_id)
     await publish_member_families(session, redis, current.user_id, "measurements", skip=family_id)
     return _out(measurement, reading)
 
@@ -1151,6 +1152,7 @@ async def batch_log_measurements(
     await _bump_source(session, family_id, effective_source_id, len(out))
     await session.commit()
     await publish_change(redis, family_id, "measurements")
+    await publish_respelled_reminders(session, redis, family_id)
     await publish_member_families(session, redis, current.user_id, "measurements", skip=family_id)
     if report_skipped_cloud or report_rejections:
         return MeasurementBatchOut(
@@ -2911,7 +2913,7 @@ async def import_measurements(
                     cipher=cipher,
                 )
         except ImportDedupWindowTooLarge:
-            await session.rollback()
+            await rollback_keeping_key_unwraps(session)
             raise _import_dedup_refusal() from None
     if truncated:
         summary.append(f"only the first {MAX_IMPORT_ROWS} readings were imported")
@@ -2934,6 +2936,7 @@ async def import_measurements(
     await session.commit()
     if created:
         await publish_change(redis, family_id, "measurements")
+        await publish_respelled_reminders(session, redis, family_id)
     if mirrored:
         await publish_member_families(
             session, redis, member.user_id, "measurements", skip=family_id
@@ -3092,7 +3095,7 @@ async def preview_measurement_import(
                 now=now,
             )
     except ImportDedupWindowTooLarge:
-        await session.rollback()
+        await rollback_keeping_key_unwraps(session)
         raise _import_dedup_refusal() from None
     await record_audit(
         session,
@@ -3182,7 +3185,7 @@ async def commit_measurement_import(
     except ImportDedupWindowTooLarge:
         # Before the generic handler: the run stays pending with its counts and staged
         # bytes (the rollback undoes nothing but this attempt), never a failed save.
-        await session.rollback()
+        await rollback_keeping_key_unwraps(session)
         raise _import_dedup_refusal() from None
     except Exception:
         # A run left `pending` after a write error would keep offering a Commit button that
@@ -3193,6 +3196,7 @@ async def commit_measurement_import(
 
     if result.created:
         await publish_change(redis, family_id, "measurements")
+    await publish_respelled_reminders(session, redis, family_id)
     if result.mirrored:
         await publish_member_families(
             session, redis, current.user_id, "measurements", skip=family_id

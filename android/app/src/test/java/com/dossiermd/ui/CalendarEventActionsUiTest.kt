@@ -140,6 +140,56 @@ class CalendarEventActionsUiTest {
         compose.onNodeWithText("Could not save this event. Try again.").assertDoesNotExist()
     }
 
+    private val moved = com.google.gson.JsonParser.parseString(
+        listOf("../tests/fixtures", "../../tests/fixtures").map { java.io.File(it, "event_moved_v1.json") }
+            .first { it.exists() }.readText()).asJsonObject
+    private val movedMessage = moved["detail"].asJsonObject["message"].asString
+
+    /** Another device moved the visit while this list still shows its old date. The first answer is lost. */
+    private fun answerAMovedVisit() {
+        val base = "families/$FAMILY_ID"
+        fun visit(day: String) = """[{"id":"event-1","member_id":"mem-1","title":"Appointment","event_type":"appointment","status":"scheduled","scheduled_for":"$day"}]"""
+        var sent = 0
+        val fake = FakeApi().on("$base/members", "[]")
+            .on("$base/usage", "{\"hide_past_reminders\":true}")
+            .on("$base/events", visit("2026-12-01"))
+            .onMethodResponse("$base/events/event-1/resolve", "POST") {
+                if (sent++ == 0) okhttp3.mockwebserver.MockResponse().setResponseCode(502).setBody("<html>bad gateway</html>")
+                else okhttp3.mockwebserver.MockResponse().setResponseCode(moved["status"].asInt)
+                    .setHeader("Content-Type", "application/json").setBody("""{"detail":${moved["detail"]}}""")
+            }
+        api = fake
+        val repo = fake.repository()
+        compose.renderScreen(heightDp = 1200) {
+            CalendarScreen(repo, testSession(), {}, today = LocalDate.parse("2026-10-12"))
+        }
+        compose.awaitText("Appointment")
+        compose.onAllNodes(hasText("Appointment") and hasClickAction()).onFirst().performScrollTo().performClick()
+        compose.awaitText("Cancel event")
+        compose.onNodeWithText("Cancel event", substring = false).performClick()
+        compose.awaitText(KEYED_WRITE_UNKNOWN)
+        compose.onNodeWithText("Retry", substring = false).performClick()
+        compose.awaitText(movedMessage)
+        compose.onNodeWithText("Start a new entry").assertDoesNotExist()
+        compose.onNodeWithText("Retry", substring = false).assertDoesNotExist()
+        fake.on("$base/events", visit("2026-12-08"))
+    }
+
+    @Test fun aMovedVisitSaysSoAndRefreshReadsItAgain() {
+        answerAMovedVisit()
+        compose.onNodeWithText(moved["action"].asString, substring = false).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(movedMessage).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Start a new entry?").assertDoesNotExist()
+        compose.awaitText("When: ${fmtDate("2026-12-08")}")
+    }
+
+    @Test fun aMovedVisitClosesWithoutAskingToLeave() {
+        answerAMovedVisit()
+        compose.onNodeWithText("Close", substring = false).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(movedMessage).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Leave form").assertDoesNotExist()
+    }
+
     @Test fun aClosedQuestionnaireShowsTheServerRefusalInTheOpenDetail() {
         val message = "This questionnaire isn't available for new assessments."
         rescheduleFailure(422, """{"detail":"$message"}""", message)

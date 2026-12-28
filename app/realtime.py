@@ -79,6 +79,18 @@ async def publish_change(redis, family_id: uuid.UUID | str, resource: str) -> No
         logger.debug("event publish failed (%s); ignoring", exc)
 
 
+#: Set on a session whose readings changed the series name of a calendar reminder.
+REMINDERS_RESPELLED = "reminders_respelled"
+
+
+async def publish_respelled_reminders(session, redis, family_id: uuid.UUID | str) -> None:
+    """After the commit of new readings: refresh open calendars and bells if they changed a
+    reminder."""
+    if session.info.pop(REMINDERS_RESPELLED, False):
+        await publish_change(redis, family_id, "events")
+        await publish_change(redis, family_id, "notifications")
+
+
 async def publish_user_change(redis, user_id: uuid.UUID | str, resource: str) -> None:
     """Tell a user's OWN devices that a user-scoped resource (e.g. their profile) changed, so an
     open session on another device refetches it live. The payload has NO ``family_id`` (that's how

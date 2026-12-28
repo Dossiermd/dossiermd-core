@@ -4689,6 +4689,21 @@ class AssessmentCreate(BaseModel):
     taken_on: datetime.date
     answers: dict[str, int]  # {question_id: chosen option value}
     notes: str | None = Field(default=None, max_length=2000)
+    recorded_at: AwareDatetime | None = Field(
+        default=None,
+        description=(
+            "Only when putting a deleted assessment back: its original `created_at`, so it keeps "
+            "its place among the results of its day. Leave it out for a new one. A time in the "
+            "future counts as now."
+        ),
+    )
+
+    @field_validator("recorded_at")
+    @classmethod
+    def _plausible_recorded_at(cls, value: datetime.datetime | None) -> datetime.datetime | None:
+        if value is not None and not 1900 <= value.year < 9999:
+            raise ValueError("recorded_at is out of range")
+        return value
 
 
 class AssessmentUpdate(BaseModel):
@@ -5743,7 +5758,7 @@ class WorkoutRouteOut(BaseModel):
     points: list[RoutePoint] = Field(default_factory=list)
 
 
-class WorkoutSessionCreate(BaseModel):
+class WorkoutSessionUpdate(BaseModel):
     member_id: uuid.UUID
     performed_on: datetime.date
     activity_type: str = Field(default="strength_training", max_length=PROTOCOL_TEXT_MAX)
@@ -5766,6 +5781,21 @@ class WorkoutSessionCreate(BaseModel):
     # Optional GPS track (running/cycling/walking). The server computes the Tier-0 summary
     # (distance/elevation/moving-time/breaks) and stores the points Tier-1 encrypted.
     route: list[RoutePoint] | None = Field(default=None, max_length=100000)
+
+
+class WorkoutSessionCreate(WorkoutSessionUpdate):
+    # What a phone's health store says about the workout as a whole, and its ID there. Create
+    # only: an edit does not send them, and keeps what is stored.
+    distance_m: float | None = Field(default=None, ge=0, le=1_000_000)
+    calories: float | None = Field(default=None, ge=0, le=100_000)
+    external_id: str | None = Field(default=None, min_length=1, max_length=120)
+
+    @model_validator(mode="after")
+    def _health_store_only(self) -> WorkoutSessionCreate:
+        given = (self.distance_m, self.calories, self.external_id)
+        if self.source != "health_app" and any(v is not None for v in given):
+            raise ValueError("distance_m, calories and external_id need source health_app")
+        return self
 
 
 class WorkoutSessionOut(BaseModel):
@@ -6435,6 +6465,8 @@ class SupplementOut(SupplementOutBase):
     # The first day the current schedule set the doses; null = since the start. Adherence leaves
     # earlier days out, because an older schedule set their doses.
     schedule_from: datetime.date | None = None
+    # The clock time of today's reminder that a dose in ``doses_today`` was logged from, per dose.
+    answered_times: list[str] = Field(default_factory=list)
 
 
 class SupplementIntakeOut(BaseModel):
@@ -6467,6 +6499,11 @@ class SupplementIntakeCreate(BaseModel):
     # Optional overrides for "taken with different parameters" (e.g. from a reminder).
     taken_at: DoseTime | None = None  # actual time taken
     dose: str | None = Field(default=None, max_length=120)  # actual dose if it differed
+    # The reminder this dose answers: its clock time ("HH:MM") and its day, by default the day the
+    # dose is filed on. That reminder then stops, instead of the day's earliest. One that doesn't
+    # exist, or is for another day than the dose, is ignored.
+    reminder_time: str | None = Field(default=None, max_length=PROTOCOL_TEXT_MAX)
+    reminder_on: datetime.date | None = None
 
 
 class SupplementCatalogItemOut(BaseModel):

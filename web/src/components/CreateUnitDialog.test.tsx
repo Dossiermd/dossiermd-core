@@ -21,8 +21,8 @@ vi.mock("@/lib/api", async (original) => {
 async function openDialog() {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><CreateUnitDialog /></QueryClientProvider>);
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: /new unit/i }));
-  await user.type(screen.getByLabelText("Unit name"), "Mum & Dad");
+  await user.click(screen.getByRole("button", { name: /new family/i }));
+  await user.type(screen.getByLabelText("Family name"), "Mum & Dad");
   return user;
 }
 
@@ -39,14 +39,14 @@ afterEach(cleanup);
 it("sends the name with the password and authenticator code", async () => {
   const user = await openDialog();
   expect(screen.getByText("Confirm it's you. Your new family gets its own recovery phrase.")).toBeTruthy();
-  expect(screen.getByLabelText("Unit name").getAttribute("maxlength")).toBe("200");
-  const create = screen.getByRole("button", { name: "Create unit" }) as HTMLButtonElement;
+  expect(screen.getByLabelText("Family name").getAttribute("maxlength")).toBe("200");
+  const create = screen.getByRole("button", { name: "Create family" }) as HTMLButtonElement;
   expect(create.disabled).toBe(true);
   await user.type(screen.getByLabelText("Your password"), "password123");
   await user.type(await screen.findByLabelText("Authentication code"), "123456");
   await user.click(create);
   await waitFor(() => expect(api.createUnit).toHaveBeenCalledWith({ name: "Mum & Dad", password: "", ...proofOf("password123"), totp_code: "123456" }));
-  expect(await screen.findByText("Unit created")).toBeTruthy();
+  expect(await screen.findByText("Family created")).toBeTruthy();
 });
 
 it("keeps a refused password inline and sends nothing else", async () => {
@@ -54,22 +54,22 @@ it("keeps a refused password inline and sends nothing else", async () => {
   const user = await openDialog();
   await user.type(screen.getByLabelText("Your password"), "wrong-password");
   await user.type(await screen.findByLabelText("Authentication code"), "123456");
-  await user.click(screen.getByRole("button", { name: "Create unit" }));
+  await user.click(screen.getByRole("button", { name: "Create family" }));
   expect(await screen.findByRole("alert")).toHaveProperty("textContent", "That password didn't match.");
-  expect(screen.queryByText("Unit created")).toBeNull();
+  expect(screen.queryByText("Family created")).toBeNull();
 });
 
 // One family per login. The action is hidden once /me lists any family.
 it("hides the action for an account that already belongs to a family", () => {
   authUser = { units: [{ id: "f1" }] };
   render(<QueryClientProvider client={new QueryClient()}><CreateUnitDialog /></QueryClientProvider>);
-  expect(screen.queryByRole("button", { name: /new unit/i })).toBeNull();
+  expect(screen.queryByRole("button", { name: /new family/i })).toBeNull();
 });
 
 it("keeps first-family creation for an account with no family", () => {
   authUser = { units: [] };
   render(<QueryClientProvider client={new QueryClient()}><CreateUnitDialog /></QueryClientProvider>);
-  expect(screen.getByRole("button", { name: /new unit/i })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /new family/i })).toBeTruthy();
 });
 
 it("shows the fixed copy inline when an old tab is refused and keeps the name", async () => {
@@ -79,8 +79,8 @@ it("shows the fixed copy inline when an old tab is refused and keeps the name", 
   const user = await openDialog();
   await user.type(screen.getByLabelText("Your password"), "password123");
   await user.type(await screen.findByLabelText("Authentication code"), "123456");
-  await user.click(screen.getByRole("button", { name: "Create unit" }));
+  await user.click(screen.getByRole("button", { name: "Create family" }));
   expect(await screen.findByText(message)).toBeTruthy();
-  expect((screen.getByLabelText("Unit name") as HTMLInputElement).value).toBe("Mum & Dad");
-  expect(screen.queryByText("Unit created")).toBeNull();
+  expect((screen.getByLabelText("Family name") as HTMLInputElement).value).toBe("Mum & Dad");
+  expect(screen.queryByText("Family created")).toBeNull();
 });

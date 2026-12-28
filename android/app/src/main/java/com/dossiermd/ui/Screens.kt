@@ -499,7 +499,7 @@ internal fun EventDetailDialog(
     var leaving by remember { mutableStateOf(false) }
     val requestDismiss = {
         if (!busy && write?.busy != true) {
-            if (write?.snapshot != null) leaving = true else onDismiss()
+            if (write?.snapshot != null && write.error != EVENT_MOVED) leaving = true else onDismiss()
         }
     }
     FormLeaveConfirmation(leaving, onKeep = { leaving = false }, onLeave = {
@@ -1297,10 +1297,10 @@ fun FeedbackDialog(repo: DossierMDRepository, page: String?, onDismiss: () -> Un
             }
         },
         dismissButton = { if (!done) TextButton(onClick = onDismiss) { Text("Cancel") } },
-        title = { Text(if (done) "Thanks!" else "Send feedback") },
+        title = { Text(if (done) "Thank you" else "Send feedback") },
         text = {
             if (done) {
-                MutedText("Your feedback was sent to the team. Thank you!")
+                MutedText("Your feedback was sent to the team. Thank you.")
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     MutedText("Report a bug, suggest an idea, or tell us what's working.")

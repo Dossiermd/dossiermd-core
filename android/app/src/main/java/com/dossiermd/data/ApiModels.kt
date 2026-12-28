@@ -3591,6 +3591,10 @@ data class WorkoutSessionCreate(
     val exercises: List<WorkoutExerciseDto> = emptyList(),
     val route: List<RoutePoint>? = null,
     val source_app: String? = null,
+    // Create only, and only from the health store (source "health_app").
+    val distance_m: Double? = null,
+    val calories: Double? = null,
+    val external_id: String? = null,
 )
 
 /** One GPS fix on a cardio route (Tier-1). t = epoch seconds; ele metres; hr/cad optional. */
@@ -4026,6 +4030,8 @@ data class SupplementOut(
     // doses per dose day (the schedule's slot count; null only for as_needed).
     val taken_today: Boolean = false,
     val doses_today: Int = 0,
+    // The times of today's reminders that a dose in doses_today was logged from.
+    val answered_times: List<String> = emptyList(),
     val target_per_day: Int? = null,
     // adherence_30d = doses taken / the doses the SCHEDULE expected over the days the regimen was
     // active (schedule-aware: a skipped day expects nothing). Its null means TWO different things
@@ -4264,6 +4270,9 @@ data class SupplementIntakeCreate(
     val taken_at: String? = null,
     // Free-text dose taken when it differed from the regimen (e.g. "10 mg").
     val dose: String? = null,
+    // The reminder this dose answers: its clock time and its day.
+    val reminder_time: String? = null,
+    val reminder_on: String? = null,
 )
 
 data class SupplementCatalogItemOut(

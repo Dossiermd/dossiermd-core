@@ -2001,6 +2001,19 @@
             "title": "Questionnaire Key",
             "type": "string"
           },
+          "recorded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when putting a deleted assessment back: its original `created_at`, so it keeps its place among the results of its day. Leave it out for a new one. A time in the future counts as now.",
+            "title": "Recorded At"
+          },
           "taken_on": {
             "format": "date",
             "title": "Taken On",
@@ -44411,6 +44424,30 @@
             ],
             "title": "Dose"
           },
+          "reminder_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminder On"
+          },
+          "reminder_time": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminder Time"
+          },
           "source": {
             "default": "manual",
             "maxLength": 4096,
@@ -44531,6 +44568,13 @@
                 "type": "null"
               }
             ]
+          },
+          "answered_times": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Answered Times",
+            "type": "array"
           },
           "brand": {
             "anyOf": [
@@ -50498,6 +50542,19 @@
             "title": "Activity Type",
             "type": "string"
           },
+          "calories": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calories"
+          },
           "class_name": {
             "anyOf": [
               {
@@ -50509,6 +50566,19 @@
               }
             ],
             "title": "Class Name"
+          },
+          "distance_m": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance M"
           },
           "duration_min": {
             "anyOf": [
@@ -50542,6 +50612,19 @@
             "maxItems": 100,
             "title": "Exercises",
             "type": "array"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
           },
           "instructor": {
             "anyOf": [
@@ -50939,6 +51022,176 @@
           "status"
         ],
         "title": "WorkoutSessionOut",
+        "type": "object"
+      },
+      "WorkoutSessionUpdate": {
+        "properties": {
+          "activity_type": {
+            "default": "strength_training",
+            "maxLength": 4096,
+            "title": "Activity Type",
+            "type": "string"
+          },
+          "class_name": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Name"
+          },
+          "duration_min": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Min"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "exercises": {
+            "items": {
+              "$ref": "#/components/schemas/WorkoutExerciseIn"
+            },
+            "maxItems": 100,
+            "title": "Exercises",
+            "type": "array"
+          },
+          "instructor": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructor"
+          },
+          "member_id": {
+            "format": "uuid",
+            "title": "Member Id",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "performed_on": {
+            "format": "date",
+            "title": "Performed On",
+            "type": "string"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RoutePoint"
+                },
+                "maxItems": 100000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route"
+          },
+          "source": {
+            "default": "manual",
+            "maxLength": 4096,
+            "title": "Source",
+            "type": "string"
+          },
+          "source_app": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source App"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "default": "completed",
+            "maxLength": 4096,
+            "title": "Status",
+            "type": "string"
+          },
+          "studio": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studio"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "member_id",
+          "performed_on"
+        ],
+        "title": "WorkoutSessionUpdate",
         "type": "object"
       },
       "WorkoutSetIn": {
@@ -93233,7 +93486,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/WorkoutSessionCreate"
+                "$ref": "#/components/schemas/WorkoutSessionUpdate"
               }
             }
           },
@@ -99422,6 +99675,30 @@
                   }
                 ],
                 "title": "Dose"
+              },
+              "reminder_on": {
+                "anyOf": [
+                  {
+                    "format": "date",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reminder On"
+              },
+              "reminder_time": {
+                "anyOf": [
+                  {
+                    "maxLength": 4096,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reminder Time"
               },
               "source": {
                 "default": "manual",

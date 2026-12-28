@@ -94,6 +94,7 @@ from app.services.family_tree import (
     visible_logical_ids,
 )
 from app.services.file_safety import SIGNATURE_BYTES, classify_file
+from app.services.file_scan import forget_interruptions
 from app.services.hereditary import compute_hereditary_risk
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.life_dates import LIFE_DATE_FIELDS, life_date_errors
@@ -164,25 +165,32 @@ async def _attach_link_info(
             )
         )
     ).scalars()
-    member_other: dict[uuid.UUID, uuid.UUID] = {}
+    member_others: dict[uuid.UUID, list[uuid.UUID]] = {}
     for link in links:
         if link.a_family_id == family_id:
-            member_other[link.a_member_id] = link.b_family_id
+            member_others.setdefault(link.a_member_id, []).append(link.b_family_id)
         if link.b_family_id == family_id and link.b_member_id is not None:
-            member_other[link.b_member_id] = link.a_family_id
-    if not member_other:
+            member_others.setdefault(link.b_member_id, []).append(link.a_family_id)
+    if not member_others:
         return
     names = dict(
         (
             await session.execute(
-                select(Family.id, Family.name).where(Family.id.in_(set(member_other.values())))
+                select(Family.id, Family.name).where(
+                    Family.id.in_({fid for fids in member_others.values() for fid in fids}),
+                    Family.erasure_requested_at.is_(None),
+                )
             )
         ).all()
     )
     for m in members:
-        other = member_other.get(m.id)
-        if other is not None:
-            m.linked_unit_name = names.get(other)  # type: ignore[attr-defined]
+        others = member_others.get(m.id)
+        if others:
+            # A family being deleted is not named. The person stays marked as linked, because the
+            # link still refuses a delete or a claim until the deletion has run.
+            m.linked_unit_name = next(  # type: ignore[attr-defined]
+                (names[fid] for fid in others if fid in names), "Connected family"
+            )
 
 
 def _member_out(m: FamilyMember, caller_id: uuid.UUID) -> FamilyMemberOut:
@@ -732,6 +740,8 @@ async def upload_member_photo(
     if member.photo_scan_status is ScanStatus.pending:
         await dispatcher.scan_file(session, "member_photo", member.id, scanner=scanner)
     await commit_and_run_followups(session)
+    # The count belongs to the photo this one replaced.
+    await forget_interruptions(redis, "member_photo", member_id)
     await publish_change(redis, family_id, "members")
     return _member_out(member, current.user.id)
 
@@ -784,6 +794,7 @@ async def delete_member_photo(
         return
     await clear_member_photo(session, member, current.principal)
     await commit_and_run_followups(session)
+    await forget_interruptions(redis, "member_photo", member_id)
     await publish_change(redis, family_id, "members")
 
 

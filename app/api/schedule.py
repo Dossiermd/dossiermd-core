@@ -14,7 +14,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
-from sqlalchemy import ColumnElement, and_, delete, not_, or_, select
+from sqlalchemy import ColumnElement, and_, delete, not_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -63,6 +63,7 @@ from app.services.schedule import (
     canonical_event_content,
     create_event,
     decrypt_event,
+    effective_private,
     event_local_day,
     has_reminder_notifications,
     is_late_dose,
@@ -83,6 +84,7 @@ from app.services.sleep import satisfied_sleep_days
 from app.services.supplement import (
     account_day,
     course_complete,
+    covered_dose_reminders,
     decrypt_payload,
     log_intake,
     satisfied_supplement_days,
@@ -118,12 +120,6 @@ def _effective_private_expr() -> ColumnElement[bool]:
     """True when the event's own marker or a linked source is private: the
     negation of the one filter PAT/hub egress applies, so the two can never disagree."""
     return not_(and_(*public_event_filters()))
-
-
-async def _effective_private(session: AsyncSession, event: CalendarEvent) -> bool:
-    return bool(
-        await session.scalar(select(_effective_private_expr()).where(CalendarEvent.id == event.id))
-    )
 
 
 def _out(
@@ -220,7 +216,7 @@ async def _read_event(
         family_id=family_id,
         resource=str(event.id),
     )
-    return _out(event, content, await _effective_private(session, event), zone=zone)
+    return _out(event, content, await effective_private(session, event), zone=zone)
 
 
 # User-scoped security bell rows: the alert kinds plus the projected account notices
@@ -345,7 +341,7 @@ async def _create_calendar_event(
         reservation.resource_id = event.id
     await session.commit()
     await publish_change(redis, family_id, "events")
-    return _out(event, content, await _effective_private(session, event), zone=zone)
+    return _out(event, content, await effective_private(session, event), zone=zone)
 
 
 @router.get("/events", response_model=list[EventOut])
@@ -457,28 +453,6 @@ async def read_calendar_events(
             reason=f"listed {len(out)} events",
         )
     return out
-
-
-def _reencrypt_event_slot(cipher: Any, event: CalendarEvent, *, private: bool) -> None:
-    event.title_ciphertext = cipher.encrypt(
-        cipher.decrypt(event.title_ciphertext, context=event.aad_context("title_ciphertext")),
-        context=event.aad_context("title_ciphertext"),
-        private=private,
-    )
-    if event.notes_ciphertext:
-        event.notes_ciphertext = cipher.encrypt(
-            cipher.decrypt(event.notes_ciphertext, context=event.aad_context("notes_ciphertext")),
-            context=event.aad_context("notes_ciphertext"),
-            private=private,
-        )
-    if event.location_ciphertext:
-        event.location_ciphertext = cipher.encrypt(
-            cipher.decrypt(
-                event.location_ciphertext, context=event.aad_context("location_ciphertext")
-            ),
-            context=event.aad_context("location_ciphertext"),
-            private=private,
-        )
 
 
 @router.patch("/events/{event_id}", response_model=EventOut)
@@ -601,6 +575,22 @@ async def update_calendar_event(
                 raise HTTPException(
                     status.HTTP_409_CONFLICT, "This treatment already has a scheduled reminder."
                 )
+    new_day = data.get("scheduled_for", event.scheduled_for)
+    new_time = data.get("scheduled_time", event.scheduled_time)
+    if event.supplement_id is not None and (
+        reopening or (new_day, new_time) != (event.scheduled_for, event.scheduled_time)
+    ):
+        # Put back on (or moved within) a day it already has a dose for: completing it then logs a
+        # new dose. The earlier one still covers this reminder, not another of the day's.
+        await session.execute(
+            update(SupplementIntake)
+            .where(
+                SupplementIntake.family_id == family_id,
+                SupplementIntake.reminder_event_id == event.id,
+                SupplementIntake.reminder_on == new_day,
+            )
+            .values(reminder_on=None)
+        )
     new_type = data.get("event_type", event.event_type)
     type_changes = new_type != event.event_type
     notifications_changed = await update_reminder_timing(
@@ -630,7 +620,7 @@ async def update_calendar_event(
     if upcoming is not None:
         event.recurrence_count = upcoming.remaining
         event.recurrence_until = upcoming.until
-    eff_priv = await _effective_private(session, event)
+    eff_priv = await effective_private(session, event)
     async with open_family_cipher(
         session, family_id, current.principal, reason="update event"
     ) as cipher:
@@ -673,10 +663,10 @@ async def update_calendar_event(
             cipher,
             event,
             new_content,
+            private=eff_priv,
             raw_custom_metric=None if is_blinded(raw_cm) else raw_cm,
             raw_questionnaire_key=None if is_blinded(raw_qk) else raw_qk,
         )
-        _reencrypt_event_slot(cipher, event, private=eff_priv)
         if cipher.strict_versioned:
             await session.flush()
             if raw_qk is not None and is_blinded(event.questionnaire_key):
@@ -696,12 +686,15 @@ async def update_calendar_event(
     if notifications_changed:
         await publish_change(redis, family_id, "notifications")
     return _out(
-        event, new_content, await _effective_private(session, event), zone=current.user.timezone
+        event, new_content, await effective_private(session, event), zone=current.user.timezone
     )
 
 
 #: How far back a living reminder's passed occurrence can still be resolved (a late "taken").
 LATE_RESOLVE_DAYS = 30
+
+#: The clients show this sentence for the ``event_moved`` code (tests/fixtures/event_moved_v1.json).
+EVENT_MOVED = "This event has moved to another date, so nothing was saved. Refresh to see it."
 
 
 def _occurrence_resolvable(event: CalendarEvent, asked: datetime.date, *, is_living: bool) -> bool:
@@ -810,7 +803,7 @@ async def _resolve(
     ):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            "This event has moved to another date. Refresh and check it before trying again.",
+            {"code": "event_moved", "message": EVENT_MOVED},
         )
     # The day it is where the event happens; the UTC day for one without a zone.
     event_day = event_local_day(event.timezone, _today(), _now())
@@ -818,13 +811,6 @@ async def _resolve(
     is_supplement = event.event_type == EventType.supplement and event.supplement_id is not None
     if is_living:
         if is_supplement and new_status == EventStatus.completed:
-            if is_open and earlier_dose is not None:
-                # An edit put the reminder back on (or reopened) a date it already logged, so
-                # this is a new dose. The earlier one stays, no longer tied to the reminder.
-                earlier_dose.reminder_event_id = None
-                earlier_dose.reminder_on = None
-                await session.flush()
-                earlier_dose = None
             # A late answer adds nothing to a day whose doses are all recorded, wherever they
             # were logged. While one is still unrecorded it is taken at its word: a dose logged
             # from the medication names no slot, so it can't be matched to this one.
@@ -904,7 +890,7 @@ async def _resolve(
         )
     if reservation is not None:
         reservation.resource_id = result.id
-    eff_priv = await _effective_private(session, result)
+    eff_priv = await effective_private(session, result)
     async with open_family_cipher(
         session, family_id, current.principal, reason="read event after resolve"
     ) as cipher:
@@ -912,8 +898,7 @@ async def _resolve(
         if is_living and result.supplement_id is not None:
             canonical = await canonical_event_content(session, cipher, result, content)
             if canonical.title != content.title:
-                _encrypt_into(cipher, result, canonical)
-                _reencrypt_event_slot(cipher, result, private=eff_priv)
+                _encrypt_into(cipher, result, canonical, private=eff_priv)
             content = canonical
     await session.commit()
     await publish_change(redis, family_id, "events")
@@ -921,7 +906,7 @@ async def _resolve(
         await publish_change(redis, family_id, "notifications")
     if is_supplement:
         await publish_change(redis, family_id, "supplements")
-    return _out(result, content, await _effective_private(session, result), zone=zone)
+    return _out(result, content, await effective_private(session, result), zone=zone)
 
 
 @router.post(
@@ -1470,16 +1455,16 @@ async def _surfacing_reminders(
         ).scalars()
     }
     # Decoupled self-logging reminders are "done" for a day once the logged data
-    # covers it — suppress those, and never nag for a past day. A supplement day is
-    # done once its target is met; a measurement day once any reading of that metric
+    # covers it — suppress those, and never nag for a past day. Each logged dose covers
+    # one of the day's reminders; a measurement day once any reading of that metric
     # exists. Plain Tier-0 counts, no decryption.
-    supp_pairs = {
-        (ev.supplement_id, n.due_on)
+    dose_reminders = [
+        (ev, n.due_on)
         for n in reminders
         if (ev := events.get(n.event_id)) is not None
         and ev.event_type == EventType.supplement
         and ev.supplement_id is not None
-    }
+    ]
     # A reading's day is judged in the reminder's own zone, so keep the zones apart.
     meas_by_zone: dict[
         str | None, set[tuple[uuid.UUID, MetricType, str | None, datetime.date]]
@@ -1517,7 +1502,7 @@ async def _surfacing_reminders(
         and ev.event_type == EventType.assessment
         and ev.questionnaire_key is not None
     }
-    satisfied_supp = await satisfied_supplement_days(session, supp_pairs)
+    covered_doses = await covered_dose_reminders(session, dose_reminders)
     satisfied_meas = {
         zone: await satisfied_measurement_days(session, quads, family_id=family_id, tz=zone)
         for zone, quads in meas_by_zone.items()
@@ -1529,7 +1514,7 @@ async def _surfacing_reminders(
     satisfied_checkin = await satisfied_checkin_days(session, checkin_pairs)
     # A supplement reminder for a deactivated/deleted supplement must not nudge
     # (its event may linger from before reminders were cleared on deactivation).
-    supp_ids = {sid for (sid, _) in supp_pairs}
+    supp_ids = {ev.supplement_id for ev, _ in dose_reminders}
     active_supp_ids: set[uuid.UUID] = set()
     if supp_ids:
         active_supp_ids = set(
@@ -1551,7 +1536,7 @@ async def _surfacing_reminders(
             if event.supplement_id not in active_supp_ids:
                 continue  # deactivated/deleted supplement — no reminder
             over = past and not is_late_dose(n, now)
-            if over or (event.supplement_id, n.due_on) in satisfied_supp:
+            if over or (event.id, n.due_on) in covered_doses:
                 continue
         if event.event_type == EventType.measurement and event.metric_type is not None:
             meas_key = (event.member_id, event.metric_type, event.custom_metric, n.due_on)

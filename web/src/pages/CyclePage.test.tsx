@@ -7,6 +7,7 @@ import { APP_ROUTES } from "@/App";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, sessionEpoch } from "@/lib/api";
 import { clearUserFormatPreferences, setUserFormatPreferences, setUserTempUnit } from "@/lib/utils";
+import { todayIso } from "@/lib/cycle";
 import { CyclePage } from "./CyclePage";
 import { completeHistoryOf, historyPageOf } from "@/lib/historyPage";
 
@@ -14,7 +15,8 @@ const hidden = vi.hoisted(() => ({ keys: ["cycle"] }));
 vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ user: { id: "u1", hidden_features: hidden.keys } }) }));
 vi.mock("@/providers/UnitProvider", () => ({ useUnit: () => ({ activeUnit: { id: "f1" } }) }));
 vi.mock("@/lib/memberRoute", () => ({ useMemberRoute: () => ({ activeMember: "m1" }) }));
-vi.mock("@/lib/roles", () => ({ useUnitRole: () => ({ canEdit: true }) }));
+const role = vi.hoisted(() => ({ canEdit: true }));
+vi.mock("@/lib/roles", () => ({ useUnitRole: () => role }));
 vi.mock("@/lib/api", async (original) => {
   const actual = await original<typeof import("@/lib/api")>();
   return { ...actual, api: { ...actual.api,
@@ -217,6 +219,22 @@ it("retries a lost whole-day cycle save with its original key and body", async (
     expect(first[1]).toMatchObject({ member_id: "m1", logged_on: "2026-10-16", mood: "calm", notes: "Fictional cycle note café 🌱", exclude_from_processing: true });
     expect((first[2] as { idempotencyKey?: string } | undefined)?.idempotencyKey).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
   } finally { save.mockRestore(); vi.useRealTimers(); }
+});
+
+// A viewer reads any day: only the entries are closed to them, never the date.
+it("lets a viewer pick a day in the log without letting them change it", async () => {
+  role.canEdit = false;
+  try {
+    const today = todayIso();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    for (const [key, value] of [["members", [{ id: "m1", is_self: true, sex: "female", display_name: "Maya" }]], ["cycle", [{ id: "c1", member_id: "m1", logged_on: today, flow: "light", notes: "seen", symptoms: [] }]], ["pregnancies", []], ["cycle-preference", {}], ["usage", {}], ["events", []]] as const) client.setQueryData(key === "members" || key === "usage" ? [key, "f1"] : [key, "f1", "m1"], value);
+    const { container } = render(<QueryClientProvider client={client}><MemoryRouter><CyclePage /></MemoryRouter></QueryClientProvider>);
+    fireEvent.click(container.querySelector(`[data-date="${today}"]`)!);
+    const date = await screen.findByLabelText("Date");
+    expect(date.matches(":disabled")).toBe(false);
+    expect(screen.getByLabelText("Notes").matches(":disabled")).toBe(true);
+    expect(screen.queryByRole("button", { name: "Update entry" })).toBeNull();
+  } finally { role.canEdit = true; }
 });
 
 // A whole-day save names the version of the day its form was filled from, so a stale tab

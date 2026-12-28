@@ -153,6 +153,10 @@ enum QuickLogOutcome: Sendable {
     case CAPTURED
 }
 
+/// The server refused a quick-log; the entry stays on this device for review, and that has been said.
+/// TWIN: Android RefusedForReviewException.
+struct RefusedForReviewError: Error { let cause: Error }
+
 // --- Health-store seam (Android HealthConnectManager ↔ iOS HealthKitManager) ------------------
 // The sample types mirror the Kotlin `Hc*` data classes in health/HealthConnectManager.kt so
 // the sync logic below ports 1:1. HealthKitManager.swift (ported by a separate unit of work)
@@ -1340,17 +1344,20 @@ final class DossierMDRepository: @unchecked Sendable {
         guard let owner = tokens.refreshOwner(), let reservation = try tokens.reserveReauthentication(owner) else { return false }
         defer { tokens.releaseEnding(reservation) }
         let publication = withSweepState { vaultPublication }
-        var retained = vault == nil
-        var retainedStamp: OfflineVault.ScopeStamp?
-        if let vault {
+        func retain() throws -> Bool {
+            guard let vault else { return true }
+            var retained = false
             let stamp = vault.scopeStamp()
             _ = try vault.withReservedScope(stamp, active: { reservation.active }) {
                 retained = try vault.retainForReauthentication(expected: stamp, leaveUnkept: leaveUnkept)
-                if retained { retainedStamp = vault.scopeStamp() }
             }
+            return retained
         }
-        guard retained, reservation.active else { return false }
-        guard endReservedVaultSession(reservation, stamp: retainedStamp, publication: publication, {}) else { return false }
+        guard try retain(), reservation.active else { return false }
+        guard endReservedVaultSession(reservation, stamp: nil, publication: publication, {}) else { return false }
+        // A background write that was already on its way can have made the scope active again. Its guard
+        // is retired now, so holding once more is final. TWIN: Android beginReauthentication.
+        if vault?.activeScope() != nil { guard try retain() else { return false } }
         return tokens.finishEnding(reservation)
     }
 
@@ -1792,6 +1799,7 @@ final class DossierMDRepository: @unchecked Sendable {
     private let vaultRefreshLock = NSLock()
     private var lastVaultRefreshMs: Int64 = 0
     private var vaultSweep: Task<Void, Never>?
+    private var vaultTopUps: [String: Task<Void, Never>] = [:]
     private var vaultSweepSerial = 0
     private var vaultPublication = VaultRefreshGuard()
     private var mePublication = VaultRefreshGuard()
@@ -1893,17 +1901,23 @@ final class DossierMDRepository: @unchecked Sendable {
     }
 
     /// Reads one dataset again after a write that is not a capture changed it (a capture's own
-    /// confirmation already asks for a sweep): the food diary and the care team. A top-up that
+    /// confirmation already asks for a sweep): the food diary, the care team, records and medications. A
+    /// later change of the same dataset replaces a read still under way: that one may lack it, and
+    /// records can be many pages. A top-up that
     /// fails leaves the version before the write as the offline copy, so it is tried again a few times;
     /// a wipe or a newer sign-in ends it. TWIN: Android `refreshVaultDataset`.
     func refreshVaultDataset(_ dataset: String) {
-        guard [VaultDatasets.FOOD_ENTRIES, VaultDatasets.CARE_PROVIDERS].contains(dataset), let v = vault, let scope = v.activeScope() else { return }
+        guard [VaultDatasets.FOOD_ENTRIES, VaultDatasets.CARE_PROVIDERS, VaultDatasets.RECORDS, VaultDatasets.SUPPLEMENTS].contains(dataset), let v = vault, let scope = v.activeScope() else { return }
         let epoch = withSweepState { vaultPublication }
-        Task.detached { [rawApi] in
-            for wait in [0] + Self.VAULT_TOP_UP_RETRY_SECONDS {
-                try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
-                guard epoch.active else { return }
-                if await VaultSync.refreshDataset(api: rawApi, vault: v, uid: scope.user, fid: scope.family, dataset: dataset, epoch: epoch) { return }
+        // Started and kept under one lock, so that the read kept is the one that started last.
+        withSweepState {
+            vaultTopUps[dataset]?.cancel()
+            vaultTopUps[dataset] = Task.detached { [rawApi] in
+                for wait in [0] + Self.VAULT_TOP_UP_RETRY_SECONDS {
+                    try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
+                    guard epoch.active, !Task.isCancelled else { return }
+                    if await VaultSync.refreshDataset(api: rawApi, vault: v, uid: scope.user, fid: scope.family, dataset: dataset, epoch: epoch) { return }
+                }
             }
         }
     }
@@ -2248,6 +2262,7 @@ final class DossierMDRepository: @unchecked Sendable {
         method: String = "POST", headless: Bool = false, frozenBodyJson: String? = nil, confirmOffline: Bool = true,
         idempotencyKey explicitKey: String? = nil,
         observeSend: Bool = false,
+        awaitSync: Bool = false,
         replaces: String? = nil,
         _ attempt: @escaping @Sendable (OfflineQueue.PendingWrite) async throws -> String
     ) async throws -> QuickLogOutcome {
@@ -2299,16 +2314,17 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         if kind == "supplement_intake" { await Reminders.doseLogged(self) }
         let offline = await MainActor.run { OfflineState.shared.shortCircuit }
-        let sending = Task.detached { [self] () -> Error? in
+        // Said before the send, which may answer at once: a refusal must have the last word.
+        await MainActor.run { if confirmOffline && current() { OfflineState.shared.toast = offline ? "Saved offline — will sync when you're back online" : CAPTURE_RECEIPT } }
+        let sending = Task.detached { [self] () -> SendVerdict in
             await queue.sender.acquire()
-            var refusal: Error? = nil
-            if !offline { refusal = await sendCaptured(queue, entry, user, generation, publication, headless, confirmOffline, attempt) }
+            var verdict = SendVerdict.waiting
+            if !offline { verdict = await sendCaptured(queue, entry, user, generation, publication, headless, confirmOffline, awaitSync, attempt) }
             await queue.sender.release()
-            return refusal
+            return verdict
         }
         guard current() else { throw CancellationError() }
         OfflineReplay.schedule()
-        await MainActor.run { if confirmOffline && current() { OfflineState.shared.toast = offline ? "Saved offline — will sync when you're back online" : CAPTURE_RECEIPT } }
         guard current() else { throw CancellationError() }
         // Sleep's live editor observes the bounded verdict after capture. Offline capture and
         // the detached sender still outlive the editor; a late refusal remains Needs review.
@@ -2316,7 +2332,7 @@ final class DossierMDRepository: @unchecked Sendable {
             // Include the replay-lease wait; expiry stops observing, never the detached send.
             do {
                 _ = try await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline, {
-                    if let refusal = await sending.value { throw refusal }
+                    if case .refused(let refusal) = await sending.value { throw refusal }
                     return true
                 })
             } catch is CancellationError {
@@ -2327,70 +2343,100 @@ final class DossierMDRepository: @unchecked Sendable {
                 throw error
             }
         }
+        // A widget tap rebuilds its tile from the server, so it must know the write arrived, and a
+        // refused dose must not be counted as taken. The refused entry itself stays, for review.
+        if awaitSync && !offline {
+            let verdict = try? await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline, { await sending.value }, scheduler: tokens.deadlineScheduler)
+            guard current() else { throw CancellationError() }
+            switch verdict {
+            case .synced: return .SYNCED
+            case .refused(let refusal): throw RefusedForReviewError(cause: refusal)
+            case .waiting, nil: break
+            }
+        }
         return offline ? .SAVED_OFFLINE : .CAPTURED
     }
 
-    private func sendCaptured(_ queue: OfflineQueue, _ entry: OfflineQueue.PendingWrite, _ user: String, _ generation: Int, _ publication: VaultRefreshGuard, _ headless: Bool, _ confirmOffline: Bool,
-        _ attempt: @escaping @Sendable (OfflineQueue.PendingWrite) async throws -> String) async -> Error? {
+    /// What one send of a captured entry ended in; `waiting`: no verdict, the replay sends it again.
+    private enum SendVerdict: Sendable {
+        case synced
+        case refused(Error)
+        case waiting
+    }
+
+    private func sendCaptured(_ queue: OfflineQueue, _ entry: OfflineQueue.PendingWrite, _ user: String, _ generation: Int, _ publication: VaultRefreshGuard, _ headless: Bool, _ confirmOffline: Bool, _ awaitSync: Bool,
+        _ attempt: @escaping @Sendable (OfflineQueue.PendingWrite) async throws -> String) async -> SendVerdict {
         func current() -> Bool { publication.active && tokens.formEpoch() == generation && offlineQueue() === queue && offlineScope()?.user == user && offlineScope()?.family == entry.familyId }
         let queued = await queue.snapshot()
-        guard current(), let pending = queued.first(where: { $0.idempotencyKey == entry.idempotencyKey }) else { return nil }
+        guard current() else { return .waiting }
+        func sayRefused(_ status: Int) async {
+            await MainActor.run {
+                if current() {
+                    OfflineState.shared.toast = "Entry couldn't sync (\(status)). It is saved on this device and needs review."
+                }
+            }
+        }
+        guard let pending = queued.first(where: { $0.idempotencyKey == entry.idempotencyKey }) else {
+            // The replay drain held the lease and sent it first, unless it was discarded meanwhile.
+            let sent = await queue.projectionSnapshot().contains { $0.idempotencyKey == entry.idempotencyKey && $0.confirmedId != nil }
+            return sent ? .synced : .waiting
+        }
         // A refusal replay parked before this sender reached the lease is still this editor's verdict.
         if let status = pending.failureStatus {
-            return ApiError.http(status: status, body: pending.failureBody ?? "", contentType: "application/json")
+            if awaitSync { await sayRefused(status) }
+            return .refused(ApiError.http(status: status, body: pending.failureBody ?? "", contentType: "application/json"))
         }
-        guard pending.willReplay else { return nil }
+        guard pending.willReplay else { return .waiting }
         // TWIN: Android quickLog — dependent older captures retain FIFO under the sender lease.
         guard !queued.prefix(while: { $0.idempotencyKey != entry.idempotencyKey }).contains(where: {
             $0.willReplay && $0.familyId == entry.familyId && !replayIndependent($0, entry)
-        }) else { return nil }
-        guard await prepareQueuedSend(), current() else { return nil }
+        }) else { return .waiting }
+        guard await prepareQueuedSend(), current() else { return .waiting }
         // A notification tap can start the process, before any session read has brought the family's
         // keys back. TWIN: Android quickLog.
         if headless { restoreBackgroundKeys() }
         let captured: OfflineQueue.PendingWrite
         do {
-            guard let prepared = try await queue.prepareForSend(entry.idempotencyKey, queue.retryClock.wallMs()) else { return nil }
+            guard let prepared = try await queue.prepareForSend(entry.idempotencyKey, queue.retryClock.wallMs()) else { return .waiting }
             captured = prepared
-        } catch { return nil } // Local storage failure is neither an outage nor a refusal.
-        guard current() else { return nil }
+        } catch { return .waiting } // Local storage failure is neither an outage nor a refusal.
+        guard current() else { return .waiting }
         let id: String
         do {
-            guard let answer = try await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline, { try await attempt(captured) }) else { throw URLError(.timedOut) }
+            guard let answer = try await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline, { try await attempt(captured) }, scheduler: tokens.deadlineScheduler) else { throw URLError(.timedOut) }
             id = answer
         } catch {
-            guard current() else { return nil }
+            guard current() else { return .waiting }
             if OfflinePolicy.isUnreachable(error) {
                 // Refused by the app lock: the entry waits, and the connection is not to blame.
                 if !headless, !isAppLocked(error) { await MainActor.run { if current() { OfflineState.shared.markOffline(nil) } } }
             } else if !(error is CancellationError) {
                 if error is VaultKeysChangedError { noteReplayAwaitsVaultKeys() }
                 // TWIN: Android quickLog. An undecodable 2xx never becomes a server refusal.
-                if !(error is ApiError) { return nil }
+                if !(error is ApiError) { return .waiting }
                 let status = (error as? ApiError)?.status ?? 422
                 // The family's keys are not on hand: no verdict on this entry. It stays queued, and
                 // the replay that follows the unlock sends it, as in the drain.
                 if replayAwaitsVaultKeys(status, (error as? ApiError)?.body) {
                     noteReplayAwaitsVaultKeys()
-                    return nil
+                    return .waiting
                 }
                 let refusal = error
                 do { try await queue.setFailure(entry.idempotencyKey, status, failureBody: (refusal as? ApiError)?.body) } catch {
-                    do { try await queue.setFailure(entry.idempotencyKey, status, failureBody: (refusal as? ApiError)?.body) } catch { return refusal }
+                    do { try await queue.setFailure(entry.idempotencyKey, status, failureBody: (refusal as? ApiError)?.body) } catch {
+                        if awaitSync { await sayRefused(status) }
+                        return .refused(refusal)
+                    }
                 }
                 // The dose is not recorded after all: its reminder comes back.
                 if entry.kind == "supplement_intake" { await Reminders.pollNow() }
-                await MainActor.run {
-                    if current() && (entry.kind != "measurement" || confirmOffline) {
-                        OfflineState.shared.toast = "Entry couldn't sync (\(status)). It is saved on this device and needs review."
-                    }
-                }
+                if entry.kind != "measurement" || confirmOffline { await sayRefused(status) }
             }
-            return OfflinePolicy.isUnreachable(error) || error is CancellationError ? nil : error
+            return OfflinePolicy.isUnreachable(error) || error is CancellationError ? .waiting : .refused(error)
         }
-        guard current(), !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        guard current(), !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .waiting }
         // TWIN: Android quickLog — storage failure is not a server refusal or network outage.
-        do { try await queue.acknowledge(entry.idempotencyKey, id) } catch { return nil }
+        do { try await queue.acknowledge(entry.idempotencyKey, id) } catch { return .waiting }
         // A poll that ran before this counted the dose twice may have taken a later notice down.
         if entry.kind == "supplement_intake" { await Reminders.pollNow() }
         // A confirmed reading makes every saved summary of the family stale — retired now,
@@ -2405,7 +2451,7 @@ final class DossierMDRepository: @unchecked Sendable {
                 await refreshVaultNow(session, queueOwner: queue)
             }
         }
-        return nil
+        return .synced
     }
 
     /// The food diary, with the days this answer covers. TWIN: Android DossierMDRepository.foodHistory.
@@ -2449,12 +2495,13 @@ final class DossierMDRepository: @unchecked Sendable {
 
     /// Log a reading; offline-capturable. Stamps the capture time when the caller left
     /// `measured_at` empty, so an offline reading replays with its capture time. [headless]: see
-    /// `quickLog`.
-    func logMeasurement(_ familyId: String, _ body: MeasurementCreate, headless: Bool = false, frozenBodyJson: String? = nil, confirmOffline: Bool = true, idempotencyKey: String? = nil) async throws -> QuickLogOutcome {
+    /// `quickLog`. [awaitSync] waits, up to the write deadline, answers `.SYNCED` once the server has
+    /// it, and throws `RefusedForReviewError` when the server refuses it.
+    func logMeasurement(_ familyId: String, _ body: MeasurementCreate, headless: Bool = false, frozenBodyJson: String? = nil, confirmOffline: Bool = true, idempotencyKey: String? = nil, awaitSync: Bool = false) async throws -> QuickLogOutcome {
         var stamped = body
         if stamped.measured_at == nil { stamped.measured_at = nowIso() }
         let create = stamped
-        return try await quickLog(familyId, "measurement", "measurements", create, headless: headless, frozenBodyJson: frozenBodyJson, confirmOffline: confirmOffline, idempotencyKey: idempotencyKey) { [api] captured in
+        return try await quickLog(familyId, "measurement", "measurements", create, headless: headless, frozenBodyJson: frozenBodyJson, confirmOffline: confirmOffline, idempotencyKey: idempotencyKey, awaitSync: awaitSync) { [api] captured in
             return try await api.createMeasurement(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
         }
     }
@@ -2479,19 +2526,20 @@ final class DossierMDRepository: @unchecked Sendable {
 
     /// Log a supplement/medication intake; offline-capturable (capture-time `taken_at` when
     /// the caller supplied neither a day nor a time). [headless]: see
-    /// `quickLog`.
+    /// `quickLog`. [awaitSync]: see `logMeasurement`.
     func logSupplementIntake(
         _ familyId: String,
         _ supplementId: String,
         _ body: SupplementIntakeCreate,
         headless: Bool = false,
-        idempotencyKey: String? = nil
+        idempotencyKey: String? = nil,
+        awaitSync: Bool = false
     ) async throws -> QuickLogOutcome {
         var stamped = body
         if stamped.taken_on == nil && stamped.taken_at == nil { stamped.taken_at = nowIso() }
         let create = stamped
         return try await quickLog(
-            familyId, "supplement_intake", "supplements/\(supplementId)/log", create, headless: headless, idempotencyKey: idempotencyKey) { [api] captured in
+            familyId, "supplement_intake", "supplements/\(supplementId)/log", create, headless: headless, idempotencyKey: idempotencyKey, awaitSync: awaitSync) { [api] captured in
             return try await api.logSupplement(familyId, supplementId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
         }
     }

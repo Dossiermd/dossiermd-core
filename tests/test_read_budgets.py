@@ -527,6 +527,13 @@ async def test_summary_over_cap_keeps_its_own_refusal(client):
     assert answer.json()["detail"]["code"] == "measurement_summary_too_large"
 
 
+async def _key_use_reasons(client, headers, unit) -> dict[str, str]:
+    rows = await client.get(
+        f"/families/{unit}/audit", params={"action": "key_unwrap", "limit": 500}, headers=headers
+    )
+    return {row["id"]: row["reason"] for row in rows.json()}
+
+
 _DEDUP_REFUSAL = {
     "code": "import_dedup_window_too_large",
     "message": (
@@ -564,9 +571,13 @@ async def test_wide_span_small_import_refuses_complete_dedup(client, monkeypatch
     data = _two_row_csv(first, D2_NOW - datetime.timedelta(days=1))
     _scripted(monkeypatch, str(unit), data)
     token = headers["Authorization"].split(" ", 1)[1]
+    before = await _key_use_reasons(client, headers, unit)
     answer = await _upload(client, token, str(unit), str(me), data, path=path, form=form)
     assert answer.status_code == 422, answer.text[:300]
     assert answer.json() == {"detail": _DEDUP_REFUSAL}
+    # The refusal drops the import, never the log of the keys it used to look for duplicates.
+    after = await _key_use_reasons(client, headers, unit)
+    assert len([row for row in after if row not in before]) == 2
     async with db.SessionLocal() as session:
         assert await session.scalar(select(func.count()).select_from(ImportRun)) == 0
         assert await session.scalar(select(func.count()).select_from(Measurement)) == 100_001
@@ -596,9 +607,12 @@ async def test_commit_recheck_refuses_and_keeps_the_run_pending(client, monkeypa
             select(ImportRun.staged_ciphertext).where(ImportRun.id == run_key)
         )
     await seed_junk_rows(unit, me, 100_001, start=first, step_seconds=600)
+    before = await _key_use_reasons(client, headers, unit)
     answer = await _commit(client, token, str(unit), run_id)
     assert answer.status_code == 422, answer.text[:300]
     assert answer.json() == {"detail": _DEDUP_REFUSAL}
+    after = await _key_use_reasons(client, headers, unit)
+    assert len([row for row in after if row not in before]) == 1
     async with db.SessionLocal() as session:
         status, after = (
             await session.execute(

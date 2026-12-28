@@ -592,6 +592,8 @@ describe("unavailable questionnaires", () => {
     const first = restore.mock.calls[0][2]?.idempotencyKey;
     expect(first).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
     expect(restore.mock.calls[1][2]?.idempotencyKey).toBe(first);
+    // The restored take keeps its place among the results of its day.
+    expect(restore.mock.calls[1][1].recorded_at).toBe(ad8Rows[0].created_at);
   });
 
   it.each([false, true])("offers Undo only when the deleted questionnaire is available (%s)", async (available) => {

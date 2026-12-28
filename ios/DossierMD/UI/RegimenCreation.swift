@@ -61,13 +61,15 @@ private func conflictDetail(_ error: Error?) -> [String: Any]? {
     guard OfflinePolicy.isApiRejection(error, statusCodes: [409]) else { return nil }
     return (error as? ApiError)?.httpError.structuredDetail
 }
+/// `detail.code` of the same answer.
+func conflictCode(_ error: Error?) -> String? { conflictDetail(error)?["code"] as? String }
 private let duplicateChanged = "regimen_duplicate_review_changed"
 private let duplicateCodes: Set<String> = ["regimen_duplicate_review_required", duplicateChanged]
 
 /// The server compared the entry with the person's list before it stored anything: the write's key
 /// is not spent, and the same key sends the confirmation.
 func isDuplicateRefusal(_ error: Error?) -> Bool {
-    (conflictDetail(error)?["code"] as? String).map(duplicateCodes.contains) ?? false
+    conflictCode(error).map(duplicateCodes.contains) ?? false
 }
 
 /// The review a duplicate refusal asks for. Nil when it is something else, carries no version to

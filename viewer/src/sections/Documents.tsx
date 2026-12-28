@@ -74,7 +74,7 @@ export function DocumentsIndex() {
   const name = (id: string) => members.find((m) => m.id === id)?.display_name ?? "Someone";
   const chip = (on: boolean) =>
     cn(
-      "rounded-full px-3 py-1 text-xs font-semibold transition-colors",
+      "min-h-[36px] rounded-full px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
       on ? "bg-accent text-primary" : "border border-border bg-card text-muted-foreground hover:bg-muted",
     );
 

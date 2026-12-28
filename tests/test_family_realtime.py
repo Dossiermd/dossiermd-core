@@ -637,7 +637,8 @@ async def test_calendar_intake_publishes_other_dose_reminder_changes(
         headers=_auth(token),
     )
     assert first_dose.status_code == 201, first_dose.text
-    assert await _bell_event_ids(client, token, family) == {event_id, peer_id}
+    # A dose logged outside the reminders covers the day's earliest one.
+    assert await _bell_event_ids(client, token, family) == {peer_id}
     async with db.SessionLocal() as session:
         notes = (await session.execute(select(Notification))).scalars().all()
         assert len(notes) == 2
