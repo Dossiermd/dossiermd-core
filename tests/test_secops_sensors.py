@@ -1001,24 +1001,21 @@ def test_load_readings_skips_what_it_cannot_trust():
 
 SPLIT_POSTURE = {
     "split_tokens": True,
-    "canaries_configured": True,
     "spread_alert_on": True,
-    "spread_limit_on": False,
 }
 BOOT = {"boot_id": "a" * 32}
 TAKEN = {"taken_at": NOW.isoformat()}
 READ_OK = {"read_state": "ok", **BOOT, **TAKEN, "posture": SPLIT_POSTURE}
 READ_SHARED = READ_OK | {"posture": {"split_tokens": False}}
-NO_CANARY = READ_OK | {"posture": SPLIT_POSTURE | {"canaries_configured": False}}
 SPREAD_ALERT_OFF = READ_OK | {"posture": SPLIT_POSTURE | {"spread_alert_on": False}}
 OLD_READ = READ_OK | {"taken_at": (NOW - datetime.timedelta(seconds=TICK_STALE_S + 1)).isoformat()}
 
 
 def test_tripwires_cannot_see_is_pinned():
     assert {spec.id: spec for spec in SENSORS}["kms_tripwires"].cannot_see == (
-        "A sweep that picks units by their members or data, which skips every canary, when it "
-        "stays below the threshold or runs under the worker's key access, including work a "
-        "compromised API queues for it, and alarms in the seconds before a kms restart"
+        "A sweep that stays below the threshold or runs under the worker's key access, "
+        "including work a compromised API queues for it, and alarms in the seconds before a kms "
+        "restart"
     )
 
 
@@ -1027,7 +1024,6 @@ def test_tripwires_cannot_see_is_pinned():
     [
         ("service", READ_OK, "live"),
         ("service", READ_SHARED, "degraded"),
-        ("service", NO_CANARY, "degraded"),
         ("service", SPREAD_ALERT_OFF, "degraded"),
         ("service", READ_OK | {"posture": {"split_tokens": True}}, "degraded"),
         ("service", OLD_READ, "degraded"),

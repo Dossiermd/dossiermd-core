@@ -192,7 +192,6 @@ async def test_historical_jobs_never_gain_execution_authority(
             requested_by=egress_actor.user_id,
             kind=kind,
             status=state,
-            artifact_bytes=b"PK\x03\x04 synthetic-old-ready-copy" if state == "ready" else None,
             viewer_context={
                 # A ready archive is released only when stamped with the current
                 # file policy (older ones answer 409; pinned in tests/test_file_egress.py).
@@ -208,6 +207,9 @@ async def test_historical_jobs_never_gain_execution_authority(
             else None,
         )
         session.add(job)
+        await session.flush()
+        if state == "ready":
+            await export_jobs.store_artifact(session, job, b"PK\x03\x04 synthetic-old-ready-copy")
         await session.commit()
         job_id = job.id
     if state == "ready":
@@ -436,8 +438,9 @@ async def test_ready_artifact_survives_lost_commit_acknowledgement(
         assert job.status == "ready" and job.error is None
         if backend == "fs":
             assert job.artifact_ref is not None
-            # Stored sealed: the plaintext size plus the envelope.
-            assert len(await store.get(job.artifact_ref)) > job.byte_size
+            # Stored sealed: the plaintext size plus the envelope. A backup is sealed already.
+            sealing = len(await store.get(job.artifact_ref)) - job.byte_size
+            assert sealing > 0 if kind == "archive" else sealing == 0
     downloaded = await client.get(
         f"/families/{egress_actor.family_id}/exports/{job_id}/download", headers=headers
     )
@@ -575,7 +578,6 @@ async def test_blocked_first_body_is_bounded_and_closes_spool(
 async def test_unpublished_spool_closes_on_commit_or_wrap_failure(
     client, egress_actor, receipt_store, monkeypatch, kind
 ):
-    from httpx import ASGITransport, AsyncClient
     from sqlalchemy.ext.asyncio import AsyncSession
 
     headers = await mint_receipt(client, egress_actor)
@@ -620,11 +622,9 @@ async def test_unpublished_spool_closes_on_commit_or_wrap_failure(
     )
     if kind == "wrapped_archive":
         headers["X-Archive-Passphrase"] = "synthetic-archive-phrase"
-    async with AsyncClient(
-        transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
-    ) as browser:
-        result = await browser.get(f"/families/{egress_actor.family_id}/{suffix}", headers=headers)
-    assert result.status_code == 500
+    monkeypatch.setattr(client._transport, "raise_app_exceptions", False)
+    result = await client.get(f"/families/{egress_actor.family_id}/{suffix}", headers=headers)
+    assert result.status_code == 500, result.text
     assert spools and all(spool.closed for spool in spools)
 
 

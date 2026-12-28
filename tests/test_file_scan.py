@@ -20,6 +20,7 @@ from app.models.family import FamilyMember
 from app.services import blob_mutation, file_scan
 from app.services.blob_mutation import run_due_blob_deletes
 from app.services.malware import MalwareFound, ScanInterrupted, ScannerUnavailable
+from tests.device_transport import open_families_on_the_server
 from tests.file_safety_helpers import CORPUS
 from tests.test_malware_scan import CLEAN, EICAR, _auth, _ctx, _upload
 from tests.window_counter import CountsInWindow
@@ -59,7 +60,11 @@ class RecordingDispatcher:
 def scanning_pending(client, monkeypatch):
     """The inline scan is a no-op so the test drives scan_stored_file itself. Uploads run with
     NO scanner configured (rows start not_scanned); `_pending_doc` then flips the row to
-    pending in the DB. The HTTP path is tested separately."""
+    pending in the DB. The HTTP path is tested separately.
+
+    The upload's ticket is not carried to these runs (tests/test_tno_api_to_worker_handover.py
+    does that), so the family's files open as the public demo's do."""
+    open_families_on_the_server(monkeypatch.setattr)
     monkeypatch.setattr(file_scan, "INLINE_SCAN", False)
     return client
 
@@ -173,7 +178,9 @@ async def test_infected_verdict_tombstones(scanning_pending, app_session):
         await app_session.execute(select(Document.content_ciphertext).where(Document.id == doc_id))
     ).scalar_one()
     assert doc.size_bytes == 0 and content == b"" and doc.storage_ref is None
-    assert doc.filename == "a.pdf"  # the tombstone explains itself
+    # The tombstone explains itself.
+    shown = await scanning_pending.get(f"/families/{unit}/documents/{doc_id}", headers=_auth(token))
+    assert shown.json()["filename"] == "a.pdf"
     notes = (
         await scanning_pending.get(f"/families/{unit}/notifications", headers=_auth(token))
     ).json()
@@ -811,12 +818,12 @@ async def test_inline_dispatcher_scans_only_after_successful_commit(scanning_pen
     monkeypatch.setattr(file_scan, "INLINE_SCAN", True)
     scanner = ScriptedScanner("infected")
     async with _appdb.SessionLocal() as session:
-        (await session.get(Document, doc_id)).filename = "renamed-in-flight.pdf"
+        (await session.get(Document, doc_id)).content_type = "text/changed-in-flight"
         await session.flush()
         await InlineDispatcher().scan_file(session, "document", doc_id, scanner=scanner)
         assert scanner.calls == 0
         await session.rollback()
-        assert (await session.get(Document, doc_id)).filename == "a.pdf"
+        assert (await session.get(Document, doc_id)).content_type == "application/pdf"
         await InlineDispatcher().scan_file(session, "document", doc_id, scanner=scanner)
         assert scanner.calls == 0
         await commit_and_run_followups(session)

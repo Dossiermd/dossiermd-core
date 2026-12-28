@@ -14,7 +14,7 @@ This page gives one ordered route through the site for each kind of reader. Each
 For someone who wants to know, quickly, what DossierMD protects, what it does not, and whether the claims hold up.
 
 1. [Security and privacy design](explanation/security/index.md) (3 minutes): the core guarantees on one page, and what each later page covers.
-2. [The encryption model](explanation/security/encryption-model.md) (12 minutes): the key hierarchy, the algorithms and parameters, the single audited plaintext boundary, what stays in plaintext, the two custody modes for a family's keys, and why the server decrypts.
+2. [The encryption model](explanation/security/encryption-model.md) (12 minutes): the key hierarchy, the algorithms and parameters, the single audited plaintext boundary, what stays in plaintext, who holds a family's keys, and why the server decrypts.
 3. [Data tiers and the processing opt-out](explanation/security/data-tiers.md) (7 minutes): what "Keep private" does and does not do, and the one SQL predicate every outward path must use.
 4. [Threat model and design limits](explanation/security/threat-model.md) (8 minutes): what each attacker, from an outsider to the operator, can and cannot read, and the trade-offs the design accepts on purpose.
 
@@ -28,7 +28,7 @@ For an audit. This route repeats the 30-minute route, then goes through every me
 2. [Security claims index](reference/security-claims.md) (10 minutes, then for lookups): each guarantee with the code that implements it and the test that pins it. Keep it open for the rest of the route.
 3. [Architecture overview](explanation/architecture/overview.md) (15 minutes): the containers a deployment runs, the outside systems it talks to, and how one request reaches encrypted data.
 4. [Sidecars and isolated runners](explanation/architecture/sidecars.md) (15 minutes): the key service, model host, virus scanner, parser runner and restore runner, and why each runs apart from the API.
-5. [Authentication, sessions and account recovery](explanation/security/authentication-and-sessions.md) (25 minutes): OPAQUE sign-in and the older password-hash accounts, second factors, session tokens and revocation, step-up proof, and the ways back into an account.
+5. [Authentication, sessions and account recovery](explanation/security/authentication-and-sessions.md) (25 minutes): OPAQUE sign-in, second factors, session tokens and revocation, step-up proof, and the ways back into an account.
 6. [Sharing, invitations and capability links](explanation/security/sharing-and-links.md) (15 minutes): roles inside a family, invitations, how links for people without an account are stored hashed, limited and revoked, and when a link serves a copy sealed on a member's device.
 7. [What an operator can see and do](explanation/security/operator-access.md) (15 minutes): the separate operator realm and its roles, what the console shows, and the limit that whoever runs the server can read what the server can decrypt.
 8. [AI features and where data goes](explanation/security/ai-and-data-egress.md) (15 minutes): every AI feature, where it runs by default, and what an operator can send outside the deployment.

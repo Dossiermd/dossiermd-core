@@ -9,7 +9,7 @@ description: "Why the server holds the keys and can decrypt, what that enables, 
 
 # ADR-0005: Keys are held by the server, not end to end
 
-- **Status:** Accepted
+- **Status:** Accepted (storing the key on the server superseded by [ADR-0059](/adr/0059-tno-zero-standing-key) and [ADR-0089](/adr/0089-members-devices-hold-every-key))
 - **Date:** 2026-06-29
 - **Deciders:** Project maintainers
 

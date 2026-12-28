@@ -291,7 +291,7 @@ async def test_strict_mode_allows_a_sealed_schedule_but_not_an_unsealed_one(clie
         path, json={"active": True}, headers=dev.headers("PATCH", path)
     )
     assert resumed.status_code == 409
-    assert resumed.json()["detail"]["code"] == "strict_tno_schedules_disabled"
+    assert resumed.json()["detail"]["code"] == "sealed_keys_required"
     body, _keys2 = _keys()
     resealed = await dev.client.patch(
         path, json={"active": True, "sealed_keys": body}, headers=dev.headers("PATCH", path)

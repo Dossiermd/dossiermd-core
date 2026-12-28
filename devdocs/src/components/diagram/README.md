@@ -32,7 +32,7 @@ Each visual has one meaning, everywhere. Never use one for decoration or for any
 | You see | It means | Primitive |
 | --- | --- | --- |
 | Steel, with the number **0** | Tier 0, operational: stored in plaintext | `<Datum tier={0}>` |
-| Teal, with the number **1** | Tier 1, medical: encrypted under the family DEK | `<Datum tier={1}>` |
+| Teal, with the number **1** | Tier 1, medical: encrypted under the family's standard key | `<Datum tier={1}>` |
 | Plum, with the number **2** | Tier 2, private: encrypted, and excluded from automated processing and outward sharing | `<Datum tier={2}>` |
 | Closed padlock on a hatched chip | ciphertext at this point | `state="cipher"` |
 | Open padlock on a plain chip | plaintext at this point | `state="plain"` |
@@ -107,7 +107,7 @@ or bucket (it has a lid); `actor` a person or a client program; `device` a phone
 <Node shape="store" label="PostgreSQL" sub="measurements">
 <Datum tier={1} state="cipher">value</Datum>
 <Datum tier={0} state="plain">measured_at</Datum>
-<Key wrapped>family DEK</Key>
+<Key wrapped>family key</Key>
 </Node>
 ```
 
@@ -162,7 +162,7 @@ Works inline in prose too: `the <Datum tier={0} state="plain">measured_at</Datum
 | Prop | Type | Notes |
 | --- | --- | --- |
 | `wrapped` | boolean | The key exists here only wrapped (encrypted under another key) |
-| children | text | "family DEK", "master key", "recovery key" |
+| children | text | "family key", "master key", "recovery key" |
 
 ### `<Legend>`
 
@@ -195,7 +195,7 @@ text. Part names are plain ids (`"api"`, `"seal"`), unique within one `Diagram`.
 <Details>
 <Detail part="api" title="API">
 
-The API asks the key service to unwrap a family's DEK ...
+The API opens the family's keys from the grant in the request ...
 
 </Detail>
 <Detail part="unwrap" title="Unwrap request">
@@ -277,7 +277,7 @@ two-column list:
 
 - **Plaintext:** the value and note, in memory until the request ends.
 - **Ciphertext:** `value_ciphertext`, `notes_ciphertext`.
-- **Key:** the family DEK, unwrapped by the master key.
+- **Key:** the family's standard key, from the grant in the request.
 - **Code:** [`create_measurement`](gh:app/services/measurement.py#create_measurement)
 
 </Facts>

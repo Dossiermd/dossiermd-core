@@ -188,13 +188,11 @@ def _key_tripwires(
             "The api and the worker share one key-service token, so the key service cannot tell "
             "them apart and sweep alarms are off. Set DM_KMS_WORKER_TOKEN.",
         )
-    if block.get("canaries_configured") is not True:
-        return "fail", "No canary unit is configured, so a key sweep has nothing to trip over."
     if block.get("spread_alert_on") is not True:
         return "fail", "The spread alert is off, so a key sweep raises no alarm."
     if not sensors.webhook_usable() or webhook_host == "fail":
         return "fail", "No usable webhook, so the off-host alarm stays a log line."
-    return "ok", "Tokens are split, canaries and the spread alert are on, and a webhook is set."
+    return "ok", "Tokens are split, the spread alert is on, and a webhook is set."
 
 
 def _operator_passkeys(missing: int) -> _Verdict:

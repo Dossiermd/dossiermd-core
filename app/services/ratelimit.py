@@ -361,8 +361,6 @@ AuthPurpose = Literal[
     "family_erase",
     "recovery_reissue",
     "register",
-    "register_accept",
-    "register_graduate",
     "signup_resend",
     "email_resend",
     "email_verify",
@@ -425,10 +423,7 @@ AUTH_POLICIES: Mapping[AuthPurpose, AuthPolicy] = MappingProxyType(
                 "recovery_reissue",
             )
         },
-        **{
-            p: AuthPolicy((10, 3600), recipient=(5, 3600))
-            for p in ("register", "register_accept", "register_graduate")
-        },
+        "register": AuthPolicy((10, 3600), recipient=(5, 3600)),
         **{
             p: AuthPolicy(
                 (30, 3600),

@@ -39,7 +39,7 @@ The three files hold the same family's data in three different states.
 <Datum tier={0} state="plain">names, types, dates</Datum>
 <Datum tier={1} state="cipher">medical content</Datum>
 <Datum tier={2} state="cipher">private items</Datum>
-<Key wrapped>family DEK</Key>
+<Key wrapped>the family's keys</Key>
 </Node>
 <Node shape="file" label="Portable archive" sub="Opens with nothing: anyone with the file can read it">
 <Datum tier={0} state="plain">names, types, dates</Datum>
@@ -57,7 +57,7 @@ The three files hold the same family's data in three different states.
 
 </Diagram>
 
-- The **encrypted family backup** is the database's own ciphertext, copied out without decrypting anything, with the family's data key (DEK) wrapped by the recovery phrase. It restores onto any DossierMD server. Its Tier 0 fields, such as people's names, record types, dates and file names, are plaintext in the file.
+- The **encrypted family backup** is the database's own ciphertext, copied out without decrypting anything, with the family's data keys wrapped by the recovery phrase. It restores onto any DossierMD server. Its Tier 0 fields, such as people's names, record types, dates and file names, are plaintext in the file.
 - The **portable archive** is the readable copy of record. Everything in it is decrypted, private items included, and the ZIP has no encryption of its own.
 - The **passphrase wrapper** is the only encryption an archive can have. Only a direct archive download from the app applies it, and only when the person sets a passphrase.
 
@@ -82,18 +82,18 @@ A backup is a ZIP with two kinds of member: one `manifest.json` and one `.bin` f
 <Datum tier={0} state="plain">names, types, dates</Datum>
 <Datum tier={1} state="cipher">medical content</Datum>
 <Datum tier={2} state="cipher">private items</Datum>
-<Entry part="b-manifest" path="manifest.json" sub="every row of the family, one JSON document" keyName="family DEK, for the encrypted columns">
+<Entry part="b-manifest" path="manifest.json" sub="every row of the family, one JSON document" keyName="the family's keys, for the encrypted columns">
 <Datum tier={0} state="plain">Tier 0 columns</Datum>
 <Datum tier={1} state="cipher">encrypted columns</Datum>
-<Key wrapped>family DEK</Key>
+<Key wrapped>the family's keys</Key>
 <Entry part="b-header" path="format, encrypted, created_at, family" sub="the header" keyName="none">
 <Datum tier={0} state="plain">family id and name</Datum>
 </Entry>
 <Entry part="b-key" path="key" sub="recovery_salt, recovery_wrapped_dek" shape="key" keyName="recovery key, from the phrase">
 <Datum state="plain">salt</Datum>
-<Key wrapped>family DEK</Key>
+<Key wrapped>the family's keys</Key>
 </Entry>
-<Entry part="b-tables" path="tables" sub="one array of rows per table" shape="store" keyName="family DEK, for the encrypted columns">
+<Entry part="b-tables" path="tables" sub="one array of rows per table" shape="store" keyName="the family's keys, for the encrypted columns">
 <Datum tier={0} state="plain">names, types, dates, file names</Datum>
 <Datum tier={1} state="cipher">values, notes, titles</Datum>
 <Datum tier={1} state="cipher">photos, routes</Datum>
@@ -103,7 +103,7 @@ A backup is a ZIP with two kinds of member: one `manifest.json` and one `.bin` f
 <Datum tier={0} state="plain">row counts</Datum>
 </Entry>
 </Entry>
-<Entry part="b-documents" path="documents/<document id>.bin" sub="one per stored document file" many keyName="family DEK">
+<Entry part="b-documents" path="documents/<document id>.bin" sub="one per stored document file" many keyName="the family's keys">
 <Datum tier={1} state="cipher">file</Datum>
 <Datum tier={2} state="cipher">private file</Datum>
 </Entry>
@@ -114,13 +114,13 @@ A backup is a ZIP with two kinds of member: one `manifest.json` and one `.bin` f
 
 The encrypted family backup is one ZIP for one family, named `dossiermd-backup-<family id>-<date>.zip`. It is written by `python -m app.cli backup`, or by an owner's or admin's download from the app. The ZIP container itself is not encrypted: anyone with the file can list its members and read `manifest.json`.
 
-The builder never opens the family key. It copies every column of every row as the database stores it, from one `REPEATABLE READ` snapshot on PostgreSQL, so medical content stays ciphertext and Tier 0 fields stay plaintext. The family DEK is in the file only wrapped by the recovery key, so the medical content opens only with the family's 24-word recovery phrase, on any DossierMD server. The master key's wrap of the DEK is not in the file, nor are logins, sessions, capability tokens, integration credentials or the audit log.
+The builder never opens the family key. It copies every column of every row as the database stores it, from one `REPEATABLE READ` snapshot on PostgreSQL, so medical content stays ciphertext and Tier 0 fields stay plaintext. The family's keys are in the file only wrapped by the recovery key, so the medical content opens only with the family's 24-word recovery phrase, on any DossierMD server. Logins are not in the file, nor are members' own wrapped copies of the keys, sessions, capability tokens, integration credentials or the audit log.
 
 <Facts>
 
 - **Plaintext:** the member names, the manifest header, every Tier 0 column and the row counts.
-- **Ciphertext:** every encrypted column, every document file and the wrapped DEK.
-- **Key:** the recovery phrase gives the recovery key, which unwraps the family DEK, which opens the rest.
+- **Ciphertext:** every encrypted column, every document file and the wrapped keys.
+- **Key:** the recovery phrase gives the recovery key, which unwraps the family's keys, which open the rest.
 - **Code:** [`create_backup_archive`](gh:app/backup/archive.py#create_backup_archive), [`preflight_backup`](gh:app/backup/archive.py#preflight_backup), [`BACKUP_EXCLUDED_TABLES`](gh:app/backup/archive.py#BACKUP_EXCLUDED_TABLES)
 
 </Facts>
@@ -133,8 +133,8 @@ The backup's `manifest.json` is one JSON document holding everything except the 
 <Facts>
 
 - **Plaintext:** the header, every Tier 0 column and the counts.
-- **Ciphertext:** every encrypted column, as base64, and the wrapped DEK.
-- **Key:** the family DEK for the columns; the recovery key for the DEK.
+- **Ciphertext:** every encrypted column, as base64, and the wrapped keys.
+- **Key:** the family's keys for the columns; the recovery key for those keys.
 - **Code:** [`preflight_backup`](gh:app/backup/archive.py#preflight_backup), [`app/backup/limits.py`](gh:app/backup/limits.py)
 
 </Facts>
@@ -142,32 +142,32 @@ The backup's `manifest.json` is one JSON document holding everything except the 
 </Detail>
 <Detail part="b-header" title="The manifest header">
 
-The backup manifest's header has four fields: `format` (`dossiermd.backup.v2`, or `dossiermd.backup.v3` for a family in the zero-standing-key custody mode), `encrypted` (always `true`), `created_at` (the UTC build time, with microseconds) and `family`, which holds the family's `id` and `name`. All four are plaintext, so the family name can be read from the file without a key. `encrypted: true` does not mean the whole file is encrypted.
+The backup manifest's header has four fields: `format` (`dossiermd.backup.v3`), `encrypted` (always `true`), `created_at` (the UTC build time, with microseconds) and `family`, which holds the family's `id` and `name`. All four are plaintext, so the family name can be read from the file without a key. `encrypted: true` does not mean the whole file is encrypted.
 
 <Facts>
 
 - **Plaintext:** all four fields.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [the header](gh:app/backup/archive.py#preflight_backup:ARCHIVE_FORMAT_V2)
+- **Code:** [the header](gh:app/backup/archive.py#preflight_backup:ARCHIVE_FORMAT_V3)
 
 </Facts>
 
 </Detail>
 <Detail part="b-key" title="The wrapped key">
 
-The backup manifest's `key` object carries the family DEK, wrapped by the recovery key, and the salt needed to derive that key again. `recovery_salt` is 16 random bytes, plaintext and not secret. `recovery_wrapped_dek` is one version byte, a 12-byte random nonce, then the DEK encrypted with AES-256-GCM, with its tag. The associated data is `recovery:family:<family id>`, so a wrapped key copied into another family's backup does not unwrap.
+The backup manifest's `key` object carries the family's keys, wrapped by the recovery key, and the salt needed to derive that key again. `recovery_salt` is 16 random bytes, plaintext and not secret. `recovery_wrapped_dek` is 173 bytes: a version byte, the salt again, a 12-byte random nonce, then 128 bytes encrypted with AES-256-GCM, with their tag. Those 128 bytes hold the standard key and the private key with their vault seeds, so the recovery phrase opens private items too. The associated data is `dm-recovery-v4:<family id>`, so a wrap copied into another family's backup does not open.
 
-A family in the zero-standing-key custody mode (created under `DM_TNO_MODE=enforce`) writes a `dossiermd.backup.v3` file instead ([the v3 key block](gh:app/backup/archive.py#preflight_backup:ARCHIVE_FORMAT_V3)). Its `key` object also names the custody mode and key epoch, carries the family's two public vault keys with their signatures and the `strict_tno` flag, all plaintext. Its `recovery_wrapped_dek` is a 173-byte version 4 wrap: Argon2id (time cost 2, 19 MiB, parallelism 1) over the phrase, then AES-256-GCM over 128 bytes holding both the standard key and the private key with their vault seeds, with the associated data `dm-recovery-v4:<family id>` ([`wrap_recovery_v4`](gh:app/security/opaque.py#wrap_recovery_v4)). The recovery phrase therefore opens private items too.
+The object also names the custody mode and the key epoch, and carries the family's two public vault keys with their signatures and the `strict_tno` flag, all plaintext.
 
-The recovery key is Argon2id over the normalised phrase (lowercase words, single spaces) and the salt. The version byte selects the Argon2id profile; version 1 is time cost 3, 64 MiB of memory, parallelism 4 and a 32-byte output. The phrase is not in the file, and the server never stores it.
+The recovery key is Argon2id over the normalised phrase (lowercase words, single spaces) and the salt, with time cost 2, 19 MiB of memory, parallelism 1 and a 32-byte output. The phrase is not in the file, and the server never stores it.
 
 <Facts>
 
 - **Plaintext:** the salt.
-- **Ciphertext:** the DEK.
+- **Ciphertext:** the family's keys and vault seeds.
 - **Key:** the recovery key, derived from the 24-word phrase.
-- **Code:** [the key block](gh:app/backup/archive.py#preflight_backup:ARCHIVE_FORMAT_V2), [`wrap_dek_prepared`](gh:app/security/recovery.py#wrap_dek_prepared), [the associated data](gh:app/security/recovery.py#_aad), [the derivation](gh:app/security/recovery.py#_derive_key)
+- **Code:** [the key block](gh:app/backup/archive.py#preflight_backup:ARCHIVE_FORMAT_V3), [the wrap and its associated data](gh:app/security/opaque.py#wrap_recovery_v4), [the derivation](gh:app/security/opaque.py#derive_recovery_key)
 
 </Facts>
 
@@ -176,7 +176,7 @@ The recovery key is Argon2id over the normalised phrase (lowercase words, single
 
 The backup manifest's `tables` object has one array of row objects for each table in `BACKUP_TABLES`, parents before children. `_dump_row` writes every mapped column of every row in the state the database holds it, with bytes as base64. Nothing is decrypted.
 
-Tier 0 columns are plaintext: ids, people's display names and birth dates, record types and dates, measurement types, units and times, document file names, and the private flag (`exclude_from_processing`). Columns whose names end in `_ciphertext` stay ciphertext: AES-256-GCM with a version byte and a 12-byte random nonce. Version 2 encrypts under a subkey that HKDF-SHA256 derives from the family DEK and the field's associated data, `<family id>|<kind>:<row id>|<column>` (for example `record:<id>|title_ciphertext`); older rows in version 1 or the unversioned framing are copied as they are. The associated data names the row id, which is why restore keeps every id. In a legacy family, private (Tier 2) items use the same key. In a zero-standing-key family they are encrypted under the private key, `DK_Private`, and the slot is named in the envelope.
+Tier 0 columns are plaintext: ids, people's display names and birth dates, record types and dates, measurement types, units and times, document file names, and the private flag (`exclude_from_processing`). Columns whose names end in `_ciphertext` stay ciphertext: AES-256-GCM with a version byte, the key slot, the key epoch and a 12-byte random nonce. Each is encrypted under a subkey that HKDF-SHA256 derives from the family's key and the field's associated data, `<family id>|<kind>:<row id>|<column>` (for example `record:<id>|title_ciphertext`). The associated data names the row id, which is why restore keeps every id. Private (Tier 2) items are encrypted under the private key, `DK_Private`, and the slot is named in the envelope.
 
 Profile photos, meal photos and GPS routes are inlined in their rows, bound to `member-photo:<id>`, `meal-photo:<id>` and `workout_route:<id>`. Columns that link a login account, such as `user_id`, and integration credentials are left out.
 
@@ -184,7 +184,7 @@ Profile photos, meal photos and GPS routes are inlined in their rows, bound to `
 
 - **Plaintext:** every Tier 0 column.
 - **Ciphertext:** every `_ciphertext` column, including the inline photos and routes.
-- **Key:** the family DEK, through a per-field HKDF subkey.
+- **Key:** the family's standard or private key, through a per-field HKDF subkey.
 - **Code:** [`_dump_row`](gh:app/backup/archive.py#_dump_row), [`BACKUP_TABLES`](gh:app/backup/archive.py#BACKUP_TABLES), [inline files](gh:app/backup/archive.py#_inline_blob), [`FamilyCipher.encrypt`](gh:app/security/envelope.py#FamilyCipher.encrypt), [the subkey](gh:app/security/envelope.py#FamilyCipher._subkey)
 
 </Facts>
@@ -214,7 +214,7 @@ The document's row in `manifest.json` names its member in `content_path`, and ke
 
 - **Plaintext:** the member name, which is the document's id.
 - **Ciphertext:** the file.
-- **Key:** the family DEK, through the subkey for `document:<id>`.
+- **Key:** the family's standard or private key, through the subkey for `document:<id>`.
 - **Code:** [the document members](gh:app/backup/archive.py#preflight_backup:documents/), [`_blob_chunks`](gh:app/backup/archive.py#_blob_chunks), [encryption at upload](gh:app/services/documents.py#store_documents)
 
 </Facts>
@@ -235,11 +235,11 @@ Every entry in a backup, as text:
 | The ZIP container | the members below | not encrypted | none |
 | `manifest.json`, header | `format`, `encrypted`, `created_at`, the family's id and name | Tier 0, plaintext | none |
 | `manifest.json`, `key.recovery_salt` | the Argon2id salt | plaintext, not secret | none |
-| `manifest.json`, `key.recovery_wrapped_dek` | the family DEK | ciphertext (AES-256-GCM) | the recovery key, from the recovery phrase |
+| `manifest.json`, `key.recovery_wrapped_dek` | the family's keys | ciphertext (AES-256-GCM) | the recovery key, from the recovery phrase |
 | `manifest.json`, `tables`, Tier 0 columns | ids, names, birth dates, record types and dates, measurement types and units, file names, the private flag | Tier 0, plaintext | none |
-| `manifest.json`, `tables`, `_ciphertext` columns | medical content, private items, profile photos, meal photos, GPS routes | Tier 1 and Tier 2, ciphertext (AES-256-GCM) | the family DEK |
+| `manifest.json`, `tables`, `_ciphertext` columns | medical content, private items, profile photos, meal photos, GPS routes | Tier 1 and Tier 2, ciphertext (AES-256-GCM) | the family's keys |
 | `manifest.json`, `counts` | rows per table | Tier 0, plaintext | none |
-| `documents/<document id>.bin` | one stored document file each | Tier 1, or Tier 2 if private, ciphertext (AES-256-GCM) | the family DEK |
+| `documents/<document id>.bin` | one stored document file each | Tier 1, or Tier 2 if private, ciphertext (AES-256-GCM) | the family's keys |
 
 ## The portable archive
 
@@ -320,7 +320,7 @@ The ZIP has no encryption of its own. Anyone with the file can read every entry,
 
 - **Plaintext:** every entry.
 - **Ciphertext:** none.
-- **Key:** none in the file. The family DEK is used only while the archive is built.
+- **Key:** none in the file. The family's keys are used only while the archive is built.
 - **Code:** [`build_portable_archive`](gh:app/export/portable.py#build_portable_archive)
 
 </Facts>
@@ -522,7 +522,7 @@ Every entry in an archive, as text:
 
 ## The passphrase wrapper
 
-When a person downloads an archive from the app and sets a passphrase, the server encrypts the finished ZIP before it sends it, and adds `.enc` to the file name. The wrapper does not use the family DEK, the master key or the recovery phrase: the passphrase alone opens it, and a forgotten passphrase cannot be recovered.
+When a person downloads an archive from the app and sets a passphrase, the server encrypts the finished ZIP before it sends it, and adds `.enc` to the file name. The wrapper does not use the family's keys, the master key or the recovery phrase: the passphrase alone opens it, and a forgotten passphrase cannot be recovered.
 
 <Diagram
   title="Inside a wrapped archive"

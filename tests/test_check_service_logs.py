@@ -19,8 +19,8 @@ def test_a_healthy_first_use_is_quiet():
 @pytest.mark.parametrize(
     "line",
     [
-        "2026-12-23 18:20:01,120 WARNING kms.config DM_TNO_MODE=enforce without "
-        "DM_KMS_WORKER_TOKEN: worker tickets cannot be opened",
+        "2026-12-23 18:20:01,120 WARNING kms.config DM_KMS_WORKER_TOKEN "
+        "is not set: worker tickets cannot be opened",
         "scan ticket refused for document 5",  # the API's and worker's warnings carry no level
         "ai job failed kind=parse_document id=5 try=1 error=ParserFailure frames=a.py:1 in b",
         "ai job failed kind=parse_document id=5 try=1 error=HTTPException frames=a.py:1 in b",

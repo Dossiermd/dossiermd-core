@@ -30,6 +30,7 @@ from tests.capability_client import reset_password
 from tests.hub_helpers import add_login, enable_flag
 from tests.test_auth_step_up import MemoryRedis, _factor
 from tests.test_devices import PASSWORD, _auth, _register
+from tests.test_reset_enforcement import _release
 
 pytestmark = pytest.mark.asyncio
 
@@ -299,6 +300,9 @@ async def test_password_change_revokes_mcp_grants(client, connector_on, event):
         if event == "reset-password":
             _, reset_token = await _factor(email, "none")
             reply = await reset_password(client, reset_token, NEW_PASSWORD)
+            assert reply.status_code == 202, reply.text
+            assert await _live(raw)  # the new password waits its 72 hours first
+            assert await _release() == 1
         else:
             reply = await client.post(
                 "/auth/recover-account",
@@ -308,7 +312,7 @@ async def test_password_change_revokes_mcp_grants(client, connector_on, event):
                     "recovery_code": reg["recovery_code"],
                 },
             )
-        assert reply.status_code == 204, reply.text
+            assert reply.status_code == 204, reply.text
 
     assert not await _live(raw)
     async with db.SessionLocal() as session:

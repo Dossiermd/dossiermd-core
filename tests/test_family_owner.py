@@ -53,6 +53,21 @@ async def _join(family_id, user_id, role=Role.member) -> uuid.UUID:
         return row.id
 
 
+async def _share_key(family_id, user_id) -> None:
+    """A login that was given the family's key, as far as the server can tell."""
+    async with appdb.SessionLocal() as session:
+        source = await session.scalar(
+            select(FamilyMemberKey).where(FamilyMemberKey.family_id == family_id)
+        )
+        columns = {
+            c.key: getattr(source, c.key)
+            for c in FamilyMemberKey.__table__.columns
+            if c.key not in ("id", "user_id", "created_at", "updated_at")
+        }
+        session.add(FamilyMemberKey(**columns, user_id=user_id))
+        await session.commit()
+
+
 async def _pending_erasure(user_id) -> None:
     async with appdb.SessionLocal() as session:
         session.add(
@@ -86,6 +101,7 @@ async def _ownerless(client, anna_email=ANNA, ben_email=BEN) -> SimpleNamespace:
     async with appdb.SessionLocal() as session:
         own = await session.scalar(select(Membership.id).where(Membership.family_id == family_id))
     await _update(Membership, own, role=Role.admin)
+    await _share_key(family_id, ben)
     return SimpleNamespace(
         id=family_id,
         anna=anna,
@@ -367,17 +383,7 @@ async def test_in_a_zero_knowledge_family_only_a_member_who_can_open_it(client):
         assert response.json()["detail"]["code"] == "member_has_no_key"
 
     await refused()
-    async with appdb.SessionLocal() as session:
-        source = await session.scalar(
-            select(FamilyMemberKey).where(FamilyMemberKey.family_id == family_id)
-        )
-        columns = {
-            c.key: getattr(source, c.key)
-            for c in FamilyMemberKey.__table__.columns
-            if c.key not in ("id", "user_id", "created_at", "updated_at")
-        }
-        session.add(FamilyMemberKey(**columns, user_id=ben_id))
-        await session.commit()
+    await _share_key(family_id, ben_id)
     # A copy sealed to the key pair a password reset replaced opens nothing.
     dead = {"family_id": str(family_id), "key_epoch": epoch, "digest": wrap_digest(wrapped)}
     await _update(User, ben_id, rekeyed_family_wraps=[dead])

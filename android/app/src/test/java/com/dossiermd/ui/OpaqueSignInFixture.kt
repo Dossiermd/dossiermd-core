@@ -167,6 +167,15 @@ internal fun FakeApi.onOpaqueSignIn(password: String, finish: (RecordedRequest) 
 internal fun FakeApi.onOpaqueSignIn(password: String, finishBody: String): FakeApi =
     onOpaqueSignIn(password) { MockResponse().setHeader("Content-Type", "application/json").setBody(finishBody) }
 
+/** Answer the password proof every password-confirmed form of [account] runs first. */
+internal fun FakeApi.onPasswordProof(account: FakeOpaqueAccount): FakeApi =
+    onMethodResponse("auth/opaque/reauth/start", "POST") { request ->
+        val ke1 = JsonParser.parseString(request.body.readUtf8()).asJsonObject.get("ke1").asString
+        MockResponse().setHeader("Content-Type", "application/json").setBody(
+            Gson().toJson(mapOf("ceremony_id" to "reauth-1", "ke2" to TnoCrypto.b64uEncode(account.ke2(TnoCrypto.b64uDecode(ke1))))),
+        )
+    }
+
 /** Forget what [onOpaqueSignIn] and a fixture sign-in left in the process-wide custody state. */
 internal fun resetOpaqueSignIn() {
     VaultCustody.clearAll()

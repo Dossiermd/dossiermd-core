@@ -9,7 +9,7 @@
  * Copy and vectors: `tests/fixtures/family_key_change_v1.json`.
  */
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT } from "./api";
-import { ACCOUNT_KIND_UNREADABLE, accountCredentialKind, PasswordProofRefusal, SECRET_KEY_REQUIRED } from "./opaqueAccount";
+import { accountNeedsSecretKey, PasswordProofRefusal, SECRET_KEY_REQUIRED } from "./opaqueAccount";
 import type { Schemas } from "./schema";
 import {
   b64uDecode,
@@ -355,10 +355,8 @@ export async function requestKeyChange(params: {
   secondFactor: () => Promise<Partial<Pick<Schemas["FamilyKeyChangeIn"], "totp_code" | "passkey_handle" | "passkey_assertion">>>;
 }): Promise<void> {
   const { familyId } = params;
-  const kind = await accountCredentialKind();
-  if (!kind.opaque) throw new PasswordProofRefusal(ACCOUNT_KIND_UNREADABLE);
   const secretKey = params.secretKey?.trim() || null;
-  if (kind.hasSecretKey && !secretKey) throw new PasswordProofRefusal(SECRET_KEY_REQUIRED);
+  if (!secretKey && await accountNeedsSecretKey()) throw new PasswordProofRefusal(SECRET_KEY_REQUIRED);
 
   // Everything that can fail without the password comes before it: a started proof is charged as
   // an attempt until the request that carries it is accepted.

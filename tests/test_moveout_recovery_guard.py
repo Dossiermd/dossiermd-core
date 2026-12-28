@@ -19,6 +19,7 @@ import pytest
 from sqlalchemy import select
 
 import app.db as db
+from app.api.opaque_auth import RESET_UNAVAILABLE as UNIFORM
 from app.models.family_key import FamilyKey
 from app.security import recovery as recovery_mod
 from tests.account_acceptance import valid_acceptance
@@ -29,7 +30,6 @@ from tests.test_journal_lifecycle import _login
 from tests.test_journal_visibility import PASSWORD, _add_managed, _auth, _ctx, _join
 
 NEW_PASSWORD = "a brand new password 1"
-UNIFORM = "email and recovery phrase don't match an account"
 
 
 async def test_moveout_refuses_a_source_changed_during_archive_preparation(
@@ -276,8 +276,9 @@ async def test_an_admins_reissued_phrase_cannot_recover_the_owner(client, *, mai
 async def test_a_disclosed_phrase_costs_the_same_kdf_work_as_a_wrong_one(
     client, monkeypatch, owned, *, mail
 ):
-    """Count actual Argon2 derivations, including the current-wrap legacy fallback.
-    Disclosed and wrong phrases spend the same work for each owned family."""
+    """One Argon2 derivation per try: a disclosed and a wrong phrase spend the same work."""
+    from app.api import opaque_auth
+
     email, _unit_id, phrase = await _admin_reissued_phrase(client, f"kdf-{owned}", mail=mail)
     families = 1
     if owned == "plus_an_unflagged_unit":
@@ -289,14 +290,14 @@ async def test_a_disclosed_phrase_costs_the_same_kdf_work_as_a_wrong_one(
         families = 2
 
     calls = 0
-    real = recovery_mod._derive_key
+    real = opaque_auth._try_phrase
 
     def counting(*args, **kwargs):
         nonlocal calls
         calls += 1
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(recovery_mod, "_derive_key", counting)
+    monkeypatch.setattr(opaque_auth, "_try_phrase", counting)
 
     async def kdf_runs(phrase: str) -> int:
         nonlocal calls
@@ -308,5 +309,4 @@ async def test_a_disclosed_phrase_costs_the_same_kdf_work_as_a_wrong_one(
 
     wrong = await kdf_runs(recovery_mod.generate_recovery_code())
     disclosed = await kdf_runs(phrase)
-    assert wrong == 2 * families, f"a wrong phrase ran {wrong} KDFs for {families} owned families"
-    assert disclosed == 2 * families, f"the disclosed phrase ran {disclosed} KDFs for {families}"
+    assert wrong == disclosed == max(families, opaque_auth._PHRASE_MIN_TRIES)

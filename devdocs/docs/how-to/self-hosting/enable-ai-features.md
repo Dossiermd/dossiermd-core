@@ -116,13 +116,9 @@ The chat model is set in two places:
   `COMPOSE_FILE`, as in [Configure your installation](configure.md)), then run the helper again
   to download the model.
 
-If you change the embedding model, rebuild each legacy family's search index:
-
-```bash
-docker compose exec worker python -m app.cli reindex --family <family-id> --full
-```
-
-The command has no way to take a key, so it cannot open a zero-standing-key family.
+If you change the embedding model, the search entries a family already has stay unusable until each
+is indexed again, because the server holds no key to rebuild them all. A record or document is
+indexed again the next time a member changes it.
 
 ## Serve your own copy of the browser speech model
 

@@ -27,7 +27,7 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   lose private-source policy; recurrence inherits it. PAT document/lab lists also filter
   in SQL before caps/decryption.
   Private journals ride only as `readable_journal_member_ids` allows for the
-  principal the archive is built under (see "Architecture: daily journal"). A `tno_v3`
+  principal the archive is built under (see "Architecture: daily journal"). An
   author's sealed words are added by their own device after the download, plain or from a
   finished job (`shared/TWINS.md`, "Journal words"): so the journal's two kinds of member are
   written uncompressed (`stored`) with the entry's own `id`, and the clients wrap a protected
@@ -49,7 +49,7 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   `ExportJob.aad_context()` by `store_artifact` and opened only by `open_artifact`
   (`load_artifact` returns the bytes as stored). File-store refs of sealed artifacts end
   `.zip.enc`; a `.zip` ref, or a `db` value starting with the ZIP magic, is a readable artifact
-  from an earlier release. `rotate_family_dek` retires them rather than re-encrypting
+  from an earlier release. `rotate_tno_family_keys` retires them rather than re-encrypting
   (`_retire_export_artifacts`: db bytes cleared, file refs left to the pruner, a running import
   left to its worker, its file queued for deletion). A failed import deletes its source; an unopenable source fails with
   `SOURCE_GONE_ERROR`; one artifact is at most `max_artifact_bytes()` (2 GiB, or just under
@@ -112,23 +112,21 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
 - **`app/backup/archive.py`** — *encrypted, restorable* archive (ciphertext only,
   bound to this version's crypto scheme). The builder copies ciphertext as-is and
   **never opens the crypto boundary** (no plaintext exposure). Restore preserves
-  family/member/record ids (field AAD is bound to `record:<id>|<column>`) and re-keys via
-  `rewrap_from_recovery`. Use this for same-version disaster recovery; use the
+  family/member/record ids (field AAD is bound to `record:<id>|<column>`) and opens the family's
+  keys with the recovery phrase for the length of the restore. Use this for same-version disaster recovery; use the
   portable archive for cross-version migration and human-readable export.
-  **Format is now `dossiermd.backup.v2`** — a **streamed ZIP** (`manifest.json` +
-  raw `documents/<id>.bin` ciphertext members, built one document at a time so it
-  never buffers the corpus in RAM), not the old base64-in-one-JSON. Restore
-  **sniffs v1 JSON vs v2 ZIP** (PK magic) and reads either. v2 **covers ~all
-  family-scoped domains** (measurements/labs/events/supplements/workouts/sleep/
-  doses/assessments/nutrition/relationships/genetics/photos/collections/…), where
-  v1 covered only members/records/documents; a coverage test fails when a new
+  **The format is `dossiermd.backup.v3`**, the only one restore reads: a **streamed ZIP**
+  (`manifest.json` + raw `documents/<id>.bin` ciphertext members, built one document at a time
+  so it never buffers the corpus in RAM). It **covers ~all family-scoped domains**
+  (measurements/labs/events/supplements/workouts/sleep/doses/assessments/nutrition/
+  relationships/genetics/photos/collections/…); a coverage test fails when a new
   family-scoped model is neither backed up nor explicitly excluded, so DR can't
-  silently fall behind feature growth again. `FamilyMember` rides without
+  silently fall behind feature growth. `FamilyMember` rides without
   `user_id` and `journal_author_user_id` (login links aren't part of a family
   backup), so a restored journal is tied to no login and reads as a never-claimed
   person's — every journal ROW still rides.
   Restore permission is explicit in `app/backup/validation.py`: every covered
-  model, column and FK has a pinned policy and drift gate. Normalize v1/v2 into
+  model, column and FK has a pinned policy and drift gate. Normalize the manifest into
   detached typed rows before KDF/unwrap; reject supplied login authority,
   foreign ownership/FKs, duplicate/destination IDs and unknown fields. Only the
   documented origin/source/global-catalog reference fixups survive. Both wrappers
@@ -163,20 +161,18 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   erases the claimant's own family (refused unless they are its sole login). Web only so far
   (Android/iOS tracked as an issue).
 - **`app/security/recovery.py`** — the linchpin. A one-time **recovery phrase**
-  (24-word BIP39 mnemonic = 256-bit entropy; words are just a friendlier,
-  checksummed encoding — no security loss vs the old base32 code) feeds an
-  Argon2id KDF whose key wraps a *second* copy of each family DEK. Powers both
-  account recovery and master-key-independent restore. Provisioned in
-  `auth.register`; surfaced once in `RegisterResponse`. Never stored server-side
-  in reversible form. **Reissuable:** `POST /units/{id}/recovery-phrase` (owner/admin
-  + current-password re-auth, rate-limited) rewraps the DEK under a fresh phrase and
+  feeds an Argon2id KDF whose key seals a copy of the family's keys
+  (`FamilyKey.recovery_wrapped_dek`). It powers both account recovery and a restore that needs
+  nothing from the old server. A sign-up phrase is made on the device; a reissued one is a 24-word
+  BIP39 mnemonic (256 bits) that the server makes and shows once. It is never stored.
+  **Reissuable:** `POST /units/{id}/recovery-phrase` (owner/admin
+  + current-password re-auth, rate-limited) seals the keys under a fresh phrase and
   invalidates the old one — `boundary.reissue_recovery_phrase`, surfaced in Settings →
   Security on both clients (shown-once, like registration). **A phrase the server
   showed to a non-owner can't reset the owner's password** (
   `FamilyKey.recovery_phrase_disclosed`, never serialized): set by
   a historical admin-run move-out (now refused; see Move-out below) and by an
-  admin's reissue, cleared by an owner's reissue; `/auth/recover-account` refuses a flagged family (uniform 400,
-  same per-family KDF work). **Account recovery is bound to one login** (
+  admin's reissue, cleared by an owner's reissue; the phrase-only `/auth/opaque/reset` refuses a flagged family (uniform 400). **Account recovery is bound to one login** (
   `FamilyKey.recovery_holder_user_id`, Tier-0 and never
   serialized): the login shown the phrase must still be a confirmed owner. Registration,
   unit creation, graduation and self move-out name that login; admin reissue,
@@ -184,10 +180,9 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   closure and owner demotion clear the holder under the family transaction lock and
   email remaining owners a generic Settings → Security replacement notice after commit
   when email delivery is configured (console mail is skipped).
-  Admin reissue and operator DEK rotation also clear an existing holder and notify owners;
-  rotation does not assign its operator-held phrase to a patient login. Recovery and reissue
+  Admin reissue also clears an existing holder and notifies owners. Recovery and reissue
   use the same family locks, with refreshed authority and wrap reads after preliminary
-  verification; negative verification never takes locks. CLI rotation/erasure/restore commands
+  verification; negative verification never takes locks. CLI erasure/restore commands
   drain committed notices before shutdown. The migration backfills the latest user reissue
   actor, or the earliest `unit_create` actor if no reissue exists; that
   actor must still be an owner, otherwise NULL. Conflicting normalized actors at the latest
@@ -198,11 +193,8 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   SQLite downgrade rebuilds `family_keys` without the holder FK/column, preserving other schema
   and data on both migration-added and ORM-created shapes; PostgreSQL drops the column directly.
   NULL disables account recovery until an owner reissues. These controls guard account recovery
-  only — the phrase still unwraps the DEK, so backup restore works; restored keys have no
-  login holder until an
-  owner reissues. (DEK/master-key *rotation*
-  and a versioned ciphertext envelope for crypto-agility are still deferred — tracked
-  as issues.)
+  only — the phrase still opens the keys, so backup restore works; restored keys have no
+  login holder until an owner reissues.
 - **`app/cli.py`** (`dossiermd`) — operator surface for `gen-key` / `export` /
   `backup` / `restore` / `archive` / `import-archive`, wrapping the same core the
   API uses.

@@ -8,11 +8,9 @@ proven on PostgreSQL in tests/test_reset_enforcement_pg.py; nothing here stands 
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import time
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from uuid import UUID, uuid4
 
 import jwt as pyjwt
@@ -27,6 +25,7 @@ from app.models.api_key import PersonalAccessToken
 from app.models.audit import AuditAction, AuditLog
 from app.models.family import Membership
 from app.models.passkey import WebauthnCredential
+from app.models.password_reset_hold import PasswordResetHold
 from app.security.tokens import create_token, decode_token
 from app.services import password_reset_hold
 from tests.capability_client import reset_password
@@ -40,11 +39,6 @@ from tests.test_session_enforcement_http import (
     _native,
     enforced_mode,  # noqa: F401
 )
-
-RESET_INVALID = {
-    "code": "reset_invalid",
-    "message": "This reset link is no longer valid. Request a new one.",
-}
 
 
 def _model():
@@ -68,7 +62,18 @@ async def _request_reset(client, mail, email: str) -> str:
 
 
 async def _reset(client, token: str, password: str = NEW_PASSWORD):
+    """The link's own ceremony. It only stages the new password, for 72 hours."""
     return await reset_password(client, token, password)
+
+
+async def _release() -> int:
+    """Those 72 hours pass."""
+    async with db.SessionLocal() as s:
+        await s.execute(
+            update(PasswordResetHold).values(release_at=datetime.now(UTC) - timedelta(minutes=1))
+        )
+        await s.commit()
+        return await password_reset_hold.release_due_holds(s)
 
 
 # A reset link opens into a handle; every unusable link gets the open's one uniform refusal.
@@ -103,7 +108,7 @@ async def _snapshot(email: str) -> tuple:
             AuthSession.id, AuthSession.revoked_at, where=AuthSession.user_id == user.id
         )
         return (
-            _digest(user.password_hash),
+            _digest(user.opaque_record.hex()),
             user.email,
             user.email_verified_at,
             user.token_version,
@@ -135,14 +140,12 @@ async def _user(email: str) -> User:
 
 
 async def _seed_factors(email: str) -> None:
-    """One live PAT and one passkey: reset revokes the first and removes the second. TOTP on,
-    so the reset applies at once (a passkey alone holds it)."""
+    """One live PAT and one passkey: a reset revokes the first and removes the second."""
     async with db.SessionLocal() as s:
         user = (await s.scalars(select(User).where(User.email == email))).one()
         family_id = await s.scalar(
             select(Membership.family_id).where(Membership.user_id == user.id)
         )
-        user.totp_enabled, user.totp_secret = True, "A" * 32
         s.add_all(
             [
                 PersonalAccessToken(
@@ -237,8 +240,9 @@ async def test_reset_cuts_every_credential_once_and_issues_nothing(client, mail,
     token = await _request_reset(client, mail, email)
     sessions_before = await _count(AuthSession)
     reply = await _reset(client, token)
-    assert reply.status_code == 204, reply.text
-    assert reply.content == b"" and "set-cookie" not in reply.headers
+    assert reply.status_code == 202, reply.text
+    assert "access_token" not in reply.text and "set-cookie" not in reply.headers
+    assert await _release() == 1
     assert await _count(AuthSession) == sessions_before  # no session issued
     after = await _user(email)
     assert after.token_version == before.token_version + 1  # exactly one bump
@@ -273,9 +277,6 @@ async def test_reset_cuts_every_credential_once_and_issues_nothing(client, mail,
     for pair in (mine, theirs):
         assert (await client.get("/me", headers=_auth(pair["access_token"]))).status_code == 401
     # A fresh sign-in N, then a password change N+1 revokes N.
-    async with db.SessionLocal() as s:
-        await s.execute(update(User).where(User.id == after.id).values(totp_enabled=False))
-        await s.commit()
     fresh = await _login(client, email, "cut-c", NEW_PASSWORD)
     assert fresh.status_code == 200, fresh.text
     _native(fresh.json())
@@ -292,7 +293,7 @@ async def test_the_same_link_twice_changes_nothing_the_second_time(client, mail,
     email = "twice@example.com"
     await _account(client, mail, email, "twice-a")
     token = await _request_reset(client, mail, email)
-    assert (await _reset(client, token)).status_code == 204
+    assert (await _reset(client, token)).status_code == 202
     before = await _snapshot(email)
     again = await _reset(client, token, "a different passphrase 789")
     _refused(again)
@@ -310,7 +311,8 @@ async def test_reset_keeps_the_enrolled_second_factor(client, mail, enforced_mod
         )
         await s.commit()
     token = await _request_reset(client, mail, email)
-    assert (await _reset(client, token)).status_code == 204
+    assert (await _reset(client, token)).status_code == 202
+    assert await _release() == 1
     login = await _login(client, email, "totp-reset-b", NEW_PASSWORD)
     assert login.status_code == 200, login.text
     assert login.json()["totp_required"] is True and "access_token" not in login.json()
@@ -432,7 +434,7 @@ async def test_every_wrong_or_unindexed_link_shape_is_refused_unchanged(
         _refused(await _reset(client, forged))
     assert await _snapshot(email) == before
     # The real link still works afterwards: a refusal consumed nothing.
-    assert (await _reset(client, token)).status_code == 204
+    assert (await _reset(client, token)).status_code == 202
 
 
 async def _raw_open(client, token_json: bytes):
@@ -466,9 +468,7 @@ async def test_an_oversized_token_is_refused_before_decoding(
 # --- the shared reference seam ------------------------------------------------
 
 
-async def test_lookup_and_resolve_are_read_only_and_redacted(
-    client, mail, enforced_mode, monkeypatch
-):
+async def test_a_lookup_is_read_only_and_redacted(client, mail, enforced_mode):
     svc = _service()
     email = "lookup@example.com"
     await _account(client, mail, email, "lookup-a")
@@ -478,120 +478,71 @@ async def test_lookup_and_resolve_are_read_only_and_redacted(
     async with db.SessionLocal() as s:
         found = await svc.lookup_reset_authority(s, token_hash=digest)
         again = await svc.lookup_reset_authority(s, token_hash=digest)
-        resolved = await svc.resolve_reset_reference(s, reference_id=found.reference_id)
-        assert found == again == resolved
+        assert found == again
         assert digest not in repr(found) and found.jti not in repr(found)
         assert await svc.lookup_reset_authority(s, token_hash="0" * 64) is None
         assert await svc.lookup_reset_authority(s, token_hash="not-a-digest") is None
-        assert await svc.resolve_reset_reference(s, reference_id=uuid4()) is None
     assert await _snapshot(email) == before
-
-
-async def test_two_references_to_one_link_consume_it_once(client, mail, enforced_mode):
-    svc = _service()
-    email = "handle@example.com"
-    await _account(client, mail, email, "handle-a")
-    token = await _request_reset(client, mail, email)
-    digest = hashlib.sha256(token.encode()).hexdigest()
-    async with db.SessionLocal() as s:
-        first = await svc.lookup_reset_authority(s, token_hash=digest)
-        second = await svc.resolve_reset_reference(s, reference_id=first.reference_id)
-    async with db.SessionLocal() as s:
-        await svc.confirm_reset_reference(
-            s, None, _request(), reference=first, new_password=NEW_PASSWORD
-        )
-    after = await _snapshot(email)
-    async with db.SessionLocal() as s:
-        with pytest.raises(HTTPException) as refused:
-            await svc.confirm_reset_reference(
-                s, None, _request(), reference=second, new_password="another passphrase 999"
-            )
-    assert refused.value.status_code == 400 and refused.value.detail == RESET_INVALID
-    _refused(await _reset(client, token, "a third passphrase 321"))
-    assert await _snapshot(email) == after
-    model = _model()
-    assert await _count(model, model.consumed_at.is_not(None)) == 1
-    assert (await _login(client, email, "handle-b", NEW_PASSWORD)).status_code == 200
 
 
 async def test_a_competitor_commit_before_the_lock_wins_over_stale_preflight(
     client, mail, enforced_mode, monkeypatch
 ):
-    """The preflight saw a live link; a password change committed before the account
+    """The preflight saw a live link; a credential change committed before the account
     lock. The locked recheck reads the fresh account and refuses, changing nothing."""
-    svc = _service()
+    from app.api import opaque_auth
+
     email = "stale@example.com"
     await _account(client, mail, email, "stale-a")
     token = await _request_reset(client, mail, email)
-    real_lock = svc.lock_credential_user
+    before = await _snapshot(email)
+    real_lock = opaque_auth.lock_credential_user
 
     async def competitor_then_lock(session, user_id, **kwargs):
         async with db.SessionLocal() as other:
             await other.execute(
-                update(User).where(User.id == user_id).values(password_hash="competitor-hash")
+                update(User).where(User.id == user_id).values(token_version=User.token_version + 1)
             )
             await other.commit()
         return await real_lock(session, user_id, **kwargs)
 
-    async with db.SessionLocal() as s:
-        reference = await svc.lookup_reset_authority(
-            s, token_hash=hashlib.sha256(token.encode()).hexdigest()
-        )
-        await s.get(User, reference.user_id)  # a stale identity in the caller's map
-        await s.rollback()
-        monkeypatch.setattr(svc, "lock_credential_user", competitor_then_lock)
-        with pytest.raises(HTTPException) as refused:
-            await svc.confirm_reset_reference(
-                s, None, _request(), reference=reference, new_password=NEW_PASSWORD
-            )
-    assert refused.value.status_code == 400 and refused.value.detail == RESET_INVALID
-    monkeypatch.setattr(svc, "lock_credential_user", real_lock)
+    monkeypatch.setattr(opaque_auth, "lock_credential_user", competitor_then_lock)
+    refused = await _reset(client, token)
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == opaque_auth.RESET_UNAVAILABLE
     after = await _snapshot(email)
-    assert after[0] == _digest("competitor-hash") and after[3] == 0
+    assert after[3] == before[3] + 1  # the competitor's own change, and nothing else
+    assert (after[:3], after[4:]) == (before[:3], before[4:])
     assert all(row[1] == "None" for row in after[-1])  # not consumed
 
 
-@pytest.mark.parametrize("failure", ["after_cut", "commit"])
-async def test_a_failure_inside_the_transaction_rolls_everything_back(
-    client, mail, enforced_mode, monkeypatch, failure
+async def test_a_failure_while_applying_rolls_everything_back(
+    client, mail, enforced_mode, monkeypatch
 ):
-    svc = _service()
-    email = f"rollback-{failure}@example.com"
+    email = "rollback@example.com"
     await _account(client, mail, email, "rollback-a")
     await _seed_factors(email)
     token = await _request_reset(client, mail, email)
+    assert (await _reset(client, token)).status_code == 202
     before = await _snapshot(email)
-    if failure == "after_cut":
-        target, name = password_reset_hold, "revoke_all_passkeys"
-    else:
-        from sqlalchemy.ext.asyncio import AsyncSession
-
-        target, name = AsyncSession, "commit"
-    real = getattr(target, name)
 
     async def broken(*args, **kwargs):
         raise RuntimeError("injected")
 
-    monkeypatch.setattr(target, name, broken)
-    async with db.SessionLocal() as s:
-        reference = await svc.lookup_reset_authority(
-            s, token_hash=hashlib.sha256(token.encode()).hexdigest()
-        )
-        with pytest.raises(RuntimeError, match="injected"):
-            await svc.confirm_reset_reference(
-                s, None, _request(), reference=reference, new_password=NEW_PASSWORD
-            )
-    monkeypatch.setattr(target, name, real)
+    with monkeypatch.context() as failing:
+        failing.setattr(password_reset_hold, "revoke_all_passkeys", broken)
+        assert await _release() == 0
     assert await _snapshot(email) == before
-    # The same link succeeds on an explicit retry.
-    assert (await _reset(client, token)).status_code == 204
+    # The same hold applies on the next run.
+    assert await _release() == 1
+    assert (await _login(client, email, "rollback-b", NEW_PASSWORD)).status_code == 200
 
 
 # --- admission --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("status", [429, 503])
-async def test_global_denial_precedes_lookup_kdf_and_consumption(
+async def test_global_denial_precedes_lookup_and_consumption(
     client, mail, enforced_mode, monkeypatch, status
 ):
     from app.services import ratelimit
@@ -612,56 +563,12 @@ async def test_global_denial_precedes_lookup_kdf_and_consumption(
         calls.append(1)
 
     monkeypatch.setattr(ratelimit, "_admit_global", denied)
-    monkeypatch.setattr(svc, "hash_password_async", tracked)
     monkeypatch.setattr(svc, "lookup_reset_authority", tracked)
-    monkeypatch.setattr(svc, "network_guess_admit", tracked)
+    monkeypatch.setattr(ratelimit, "network_guess_admit", tracked)
     reply = await _reset(client, token)
     assert reply.status_code == status, reply.text
     assert calls == []
     assert await _snapshot(email) == before
-
-
-async def test_one_http_action_spends_global_admission_once(
-    client, mail, enforced_mode, monkeypatch
-):
-    from app.services import ratelimit
-
-    svc = _service()
-    email = "once@example.com"
-    await _account(client, mail, email, "once-a")
-    token = await _request_reset(client, mail, email)
-    spent = []
-    real = ratelimit._admit_global
-
-    async def counted(redis):
-        spent.append(1)
-        return await real(redis)
-
-    from tests.capability_client import handle_headers
-
-    headers = await handle_headers(client, "reset", token)
-    assert isinstance(headers, dict), headers
-    monkeypatch.setattr(ratelimit, "_admit_global", counted)
-    done = await client.post(
-        "/capabilities/reset/confirm", json={"new_password": NEW_PASSWORD}, headers=headers
-    )
-    assert done.status_code == 204, done.text
-    assert spent == [1]
-    request = _request()
-    await svc.admit_reset_request(None, request)
-    await svc.admit_reset_request(None, request)
-    assert spent == [1, 1]
-    # A receipt cannot come from a header or a plain truthy value.
-    forged = Request(
-        {
-            "type": "http",
-            "headers": [(b"_dossiermd_reset_admission", b"1")],
-            "client": ("203.0.113.9", 4000),
-            "state": {"_dossiermd_reset_admission": True},
-        }
-    )
-    await svc.admit_reset_request(None, forged)
-    assert spent == [1, 1, 1]
 
 
 # --- recovery ---------------------------------------------------------------------------
@@ -699,7 +606,7 @@ async def test_recover_account_cuts_every_session_once_and_issues_nothing(
                 select(AuthSession.revocation_reason).where(AuthSession.user_id == after.id)
             )
         )
-    assert reasons == {"account_recovery"}
+    assert reasons == {"password_reset"}
     assert await _count(PersonalAccessToken, PersonalAccessToken.revoked_at.is_(None)) == 0
     assert await _count(WebauthnCredential, WebauthnCredential.user_id == after.id) == 0
     for pair in (first, second):
@@ -753,7 +660,7 @@ async def test_retention_prunes_only_rows_past_their_original_expiry(client, mai
     email = "prune@example.com"
     await _account(client, mail, email, "prune-a")
     token = await _request_reset(client, mail, email)
-    assert (await _reset(client, token)).status_code == 204  # consumed, not yet expired
+    assert (await _reset(client, token)).status_code == 202  # consumed, not yet expired
     model = _model()
     table = model.__table__
     rule = RETENTION_RULES["password_reset_authorities"]
@@ -767,12 +674,6 @@ async def test_retention_prunes_only_rows_past_their_original_expiry(client, mai
             .where(_clock(table, rule) < datetime.now(UTC) + timedelta(minutes=31))
         )
     assert (due, later) == (0, 1)  # kept through its expiry, then due
-
-
-def test_reset_invalid_copy_is_the_shared_fixture_constant():
-    fixture = json.loads((Path(__file__).parent / "fixtures/auth_messages_v1.json").read_text())
-    assert fixture["constants"]["RESET_INVALID"] == RESET_INVALID["message"]
-    assert _service().RESET_INVALID == RESET_INVALID["message"]
 
 
 def test_enforce_reset_decoder_requires_the_full_address_digest(enforced_mode):

@@ -24,7 +24,11 @@ from tests.report_erasure_helpers import (
 )
 from tests.report_review_cases import enforced_mode  # noqa: F401 — fixture
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("frozen_app_clock", "enforced_mode")]
+pytestmark = [
+    pytest.mark.asyncio,
+    pytest.mark.usefixtures("frozen_app_clock", "enforced_mode", "patient_hsm", "hub_copies"),
+]
+WRONG_PASSWORD = "PQRSTUVWXYZ2"
 
 PENDING = ["pending_person", "pending_family", "pending_login", "ledger_only"]
 
@@ -148,20 +152,16 @@ async def test_live_subject_still_mints_assembles_and_reads(client, monkeypatch)
     async with db.SessionLocal() as session:
         stored = await session.get(ProfileShareLink, case.link_id)
         assert stored.token == hash_token(case.raw_token) != case.raw_token
-    with no_policy_effects(monkeypatch) as effects:
-        minted = await case.call("mint")
+    minted = await case.call("mint")
     assert minted.status_code == 201, minted.text
     assert minted.json()["token"] and minted.json()["password"]
-    # The preview and both reviewed reassemblies (before and after the
-    # password preparation) open the boundary; still one token.
-    assert effects.tokens == 1 and effects.boundary_opens == 3
     meta = await case.call("meta")
     assert meta.status_code == 200 and meta.json()["requires_password"] is True
     with no_policy_effects(monkeypatch) as effects:
         read = await case.call("read")
     assert read.status_code == 200, read.text
     assert [r["title"] for r in read.json()["records"]] == ["Asthma"]
-    assert effects.boundary_opens == 1
+    assert effects.boundary_opens == 0  # the recipient opens the copy, never the server
     preview = await case.call("preview")
     assert preview.status_code == 200 and preview.json()["records"]
     assembled = await case.call("assembly")
@@ -179,27 +179,9 @@ async def test_live_subject_still_mints_assembles_and_reads(client, monkeypatch)
     assert [r["title"] for r in scoped_read.json()["records"]] == ["Asthma"]
 
 
-async def test_live_emergency_private_opt_in_is_preserved(client):
-    case = await make_report_erasure_case(client, state="live", kind="emergency")
-    private = await client.post(
-        f"/families/{case.family_id}/records",
-        json={
-            "member_id": case.member_id,
-            "record_type": "condition",
-            "title": "Private condition",
-            "exclude_from_processing": True,
-        },
-        headers=case.auth_headers,
-    )
-    assert private.status_code == 201, private.text
-    read = await case.call("read")
-    assert read.status_code == 200, read.text
-    assert "Private condition" in [r["title"] for r in read.json()["records"]]
-
-
 async def test_live_wrong_password_still_asks_for_it(client):
     case = await make_report_erasure_case(client, state="live")
-    wrong = await report_content(client, case.raw_token, password="not-it")
+    wrong = await report_content(client, case.raw_token, password=WRONG_PASSWORD)
     assert (wrong.status_code, wrong.json()["detail"]) == (401, "password_incorrect")
 
 
@@ -235,7 +217,7 @@ async def test_public_refusals_are_indistinguishable(client, monkeypatch, state)
 async def test_release_route_evidence_runs_guarded_handler(client, monkeypatch):
     """The real guard runs before every observed effect, on denied and live controls."""
     from app.security import boundary
-    from app.services import report_share, share_link
+    from app.services import outward, report_share
 
     order: list[str] = []
     guard = report_share.subject_erasure_pending
@@ -245,17 +227,13 @@ async def test_release_route_evidence_runs_guarded_handler(client, monkeypatch):
         return await guard(*args, **kwargs)
 
     monkeypatch.setattr(report_share, "subject_erasure_pending", observed_guard)
-    for target, field in (
-        ("app.services.share_link.generate_share_password", "token"),
-        ("app.api.public.check_share_password", "password"),
-    ):
-        original = getattr(share_link, target.rsplit(".", 1)[1])
+    gate = outward.sealed_auth_gate
 
-        def wrapped(*args, _original=original, _field=field, **kwargs):
-            order.append(_field)
-            return _original(*args, **kwargs)
+    async def checked(*args, **kwargs):
+        order.append("password")
+        return await gate(*args, **kwargs)
 
-        monkeypatch.setattr(target, wrapped)
+    monkeypatch.setattr(outward, "sealed_auth_gate", checked)
     opener = boundary.open_family_cipher
 
     def opened(*args, **kwargs):
@@ -265,14 +243,14 @@ async def test_release_route_evidence_runs_guarded_handler(client, monkeypatch):
     monkeypatch.setattr(report_share, "open_family_cipher", opened)
 
     live = await make_report_erasure_case(client, state="live")
-    for entry, effect in (("mint", "token"), ("read", "password")):
+    for entry, effect in (("mint", "decrypt"), ("read", "password")):
         order.clear()
         response = await live.call(entry)
         assert response.status_code in (200, 201), response.text
         assert "guard" in order and effect in order
         assert order.index("guard") < order.index(effect)
     order.clear()
-    wrong = await report_content(client, live.raw_token, password="not-it")
+    wrong = await report_content(client, live.raw_token, password=WRONG_PASSWORD)
     assert wrong.status_code == 401
     assert order.index("guard") < order.index("password")
     denied = await make_report_erasure_case(client, state="ledger_only")

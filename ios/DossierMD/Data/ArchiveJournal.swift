@@ -132,10 +132,6 @@ private func ownSealed(_ row: JournalRow, _ userId: String) -> Bool {
         && (row["author_user_id"] as? String)?.lowercased() == userId.lowercased()
 }
 
-private func ownJournalSealed(_ userId: String) -> Bool {
-    VaultCustody.isZeroKnowledgeSession() || VaultCustody.hasJournalKey(userId)
-}
-
 /// Puts the person's own journal words in the archive. Other people's entries stay as they are.
 /// Returns what [journalWordsNote] takes.
 func addJournalWords(_ zip: inout Data, familyId: String, userId: String) throws -> Int? {
@@ -152,8 +148,7 @@ func addJournalWords(_ zip: inout Data, familyId: String, userId: String) throws
         }
         return unopened
     } catch is UnsupportedZip {
-        // Without sealed words of their own there is nothing missing to tell the person about.
-        return ownJournalSealed(userId) ? nil : 0
+        return nil
     }
 }
 
@@ -164,15 +159,15 @@ let ARCHIVE_WORDS_STAY = "DossierMD can’t take the words of your journal out o
 
 /// Makes a picked file what an import sends: the plain archive without the words of sealed entries.
 /// The server keeps the sealed text and must not see the words, so a protected archive is opened
-/// here too, and someone whose journal is sealed can't send a file this can't change. An async function of no actor, so the work stays off the main thread.
-func archiveForImport(_ archive: inout Data, userId: String, passphrase: String) async throws {
+/// here too, and a file this can't change is refused. An async function of no actor, so the work stays off the main thread.
+func archiveForImport(_ archive: inout Data, passphrase: String) async throws {
     try openProtectedArchive(&archive, passphrase: passphrase)
     do {
         try rewriteJournal(&archive) { row in
             (row["text"] as? String ?? "").isEmpty || (row["encrypted_text"] as? String ?? "").isEmpty ? nil : ""
         }
     } catch is UnsupportedZip {
-        if ownJournalSealed(userId) { throw RepositoryError(ARCHIVE_WORDS_STAY) }
+        throw RepositoryError(ARCHIVE_WORDS_STAY)
     }
 }
 

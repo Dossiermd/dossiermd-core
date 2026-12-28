@@ -391,10 +391,7 @@ async def test_backup_restores_hubs_with_ids_preserved(
                     if name == "manifest.json"
                     else archive.read(name),
                 )
-    from app.security.kms import LocalKMS
 
-    destination_kms = LocalKMS(b"\x07" * 32)
-    monkeypatch.setattr("app.security.boundary.get_kms", lambda: destination_kms)
     restored = await restore_in_scope(
         restore_backup_archive,
         db_session,

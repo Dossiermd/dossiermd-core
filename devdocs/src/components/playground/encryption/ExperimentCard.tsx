@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Button, Field, Segmented, Status, TextInput } from "../kit";
 import { ByteView } from "./ByteView";
-import { type Attempt, partAt } from "./envelope";
+import { HEADER_LEN, NONCE_LEN, partAt, type ReadStep, SLOT_PRIVATE, SLOT_STANDARD, type Slot } from "./envelope";
 import {
   type ExperimentDef,
   type ExperimentResult,
@@ -13,14 +13,42 @@ import {
 } from "./experiments";
 import styles from "./encryption.module.css";
 
-const FRAMING: Record<Attempt["framing"], string> = {
-  v2: "Version 2 framing (byte 0 is 02)",
-  v1: "Version 1 framing (byte 0 is 01)",
-  legacy: "Legacy framing (no version byte; the whole blob is nonce and ciphertext)",
+const KEY_NAME: Record<Slot, string> = {
+  [SLOT_STANDARD]: "the standard key",
+  [SLOT_PRIVATE]: "the private key",
 };
-const KEY: Record<Attempt["key"], string> = {
-  subkey: "the HKDF subkey for this context",
-  dek: "the data key directly",
+
+const STEP: Record<ReadStep, { word: string; ok: boolean; end: ReactNode }> = {
+  opened: { word: "Tag verifies", ok: true, end: null },
+  "tag-failed": {
+    word: "Tag fails",
+    ok: false,
+    end: (
+      <>
+        The tag does not authenticate, so on the server <code>FamilyCipher.decrypt</code> raises <code>InvalidTag</code>.
+      </>
+    ),
+  },
+  "epoch-locked": {
+    word: "Key not held",
+    ok: false,
+    end: (
+      <>
+        The label asks for a private key of another epoch, so on the server <code>FamilyCipher.decrypt</code> raises{" "}
+        <code>LockedPrivateEpochError</code>.
+      </>
+    ),
+  },
+  "not-readable": {
+    word: "Refused",
+    ok: false,
+    end: (
+      <>
+        The first bytes are not a version 2.1 label. No other format the server reads opens these bytes, so <code>FamilyCipher.decrypt</code> raises{" "}
+        <code>InvalidTag</code>.
+      </>
+    ),
+  },
 };
 
 type Ran = { result: ExperimentResult; prediction: Outcome; version: number };
@@ -40,13 +68,13 @@ export function ExperimentCard({
   version: number;
   ready: boolean;
   /** For an experiment that changes the lab; returns the new version. */
-  onChange: (next: LabState, def: ExperimentDef) => number;
+  onChange: (next: LabState) => number;
 }) {
   const [prediction, setPrediction] = useState<Outcome | "">("");
   const [ran, setRan] = useState<Ran | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [byteIndex, setByteIndex] = useState("13");
+  const [byteIndex, setByteIndex] = useState(String(HEADER_LEN + NONCE_LEN));
   const [maskText, setMaskText] = useState("01");
 
   const blobLen = state.record?.blobs.title.length ?? 0;
@@ -64,7 +92,7 @@ export function ExperimentCard({
     try {
       const flip: FlipOptions = { index: indexNum, mask };
       const result = await runExperiment(def.id, state, flip);
-      const v = result.state ? onChange(result.state, def) : version;
+      const v = result.state ? onChange(result.state) : version;
       setRan({ result, prediction, version: v });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -133,7 +161,7 @@ export function ExperimentCard({
         ) : null}
       </div>
       {def.id === "flip" ? (
-        <p className={styles.note}>Byte 0 is the version byte. XOR it with 03 to turn version 2 into version 1 and see whether that downgrades the read.</p>
+        <p className={styles.note}>Bytes 0 to 3 are the label: the version, the key slot and the key epoch. They are not encrypted. Change byte 0 to see whether another version downgrades the read.</p>
       ) : null}
 
       <div className={styles.runRow}>
@@ -141,7 +169,7 @@ export function ExperimentCard({
           {busy ? "Running…" : ran ? "Run again" : "Run"}
         </Button>
         {!ready ? (
-          <span className={styles.note}>Finish the three set-up steps first.</span>
+          <span className={styles.note}>Finish both set-up steps first.</span>
         ) : prediction === "" ? (
           <span className={styles.note}>Choose a prediction to run.</span>
         ) : null}
@@ -194,30 +222,25 @@ export function ExperimentCard({
 }
 
 function Trace({ trace }: { trace: NonNullable<ExperimentResult["trace"]> }) {
+  const step = STEP[trace.step];
   return (
     <div className={styles.trace}>
       <p className={styles.traceHead}>
-        The read, step by step, as <code>FamilyCipher.decrypt</code> makes it. Associated data: <code>{trace.aad}</code>
+        The read, as <code>FamilyCipher.decrypt</code> makes it. Associated data: the first four bytes, then <code>|{trace.context}</code>
       </p>
-      <ol className={styles.traceList}>
-        {trace.attempts.map((a, i) => (
-          <li key={i}>
-            <Status tone={a.ok ? "ok" : "fail"}>{a.ok ? "Tag verifies" : "Tag fails"}</Status>
-            <span>
-              {FRAMING[a.framing]}, with {KEY[a.key]}
-            </span>
-          </li>
-        ))}
-      </ol>
+      <ul className={styles.traceList}>
+        <li>
+          <Status tone={step.ok ? "ok" : "fail"}>{step.word}</Status>
+          <span>{trace.slot ? `The label names ${KEY_NAME[trace.slot]}` : "The label names no key of this family"}</span>
+        </li>
+      </ul>
       <p className={styles.traceEnd}>
         {trace.plaintext !== undefined ? (
           <>
             Plaintext: <code>{trace.plaintext}</code>
           </>
         ) : (
-          <>
-            No framing authenticates, so on the server <code>FamilyCipher.decrypt</code> raises <code>InvalidTag</code>.
-          </>
+          step.end
         )}
       </p>
     </div>

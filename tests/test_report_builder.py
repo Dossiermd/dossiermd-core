@@ -32,6 +32,7 @@ from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fix
     mint_report_link,
     reviewed_template,
 )
+from tests.schedule_helpers import ready_to_send
 
 pytestmark = pytest.mark.usefixtures("enforced_mode")
 
@@ -728,7 +729,9 @@ async def test_report_schedule_mints_link_and_advances(client):
         assert await send_due_report_schedules(session) == 0
         await session.commit()
 
-    # Time-travel the schedule into the past, then run the cron body.
+    # The person's device seals the next report; then time-travel the schedule into the past and
+    # run the cron body.
+    await ready_to_send(client, _auth(token), unit_id, sched["id"])
     async with db.SessionLocal() as session:
         row = (
             await session.execute(

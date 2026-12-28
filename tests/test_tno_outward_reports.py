@@ -247,7 +247,6 @@ async def plant_pre_adr_grant(session, grant, grantee_family_id) -> None:  # typ
     grant.wrapped_share_b = wrap_key_to_xwing(
         pub_recovery, share_b, aad=f"dm-bg-share-b-v4|{grant.id}".encode("ascii")
     )
-    grant.wrapped_vault_bundle = os.urandom(140)
 
 
 async def test_break_glass_never_rebuilds_the_vault_on_the_server(client, monkeypatch):
@@ -454,8 +453,8 @@ async def test_cli_export_needs_the_recovery_phrase_for_a_device_held_family(
     out = capsys.readouterr()
     assert out.out == ""
     assert out.err == (
-        "error: --recovery-code is required to build an export for a "
-        "Zero-Standing-Key (tno_v3) family.\n"
+        "error: --recovery-code is required to build an export: "
+        "the server does not keep the family's key.\n"
     )
 
 
@@ -491,13 +490,3 @@ async def test_cli_export_reads_a_device_held_family_with_its_keys(
     assert phrases == [(keyed.fid, "the phrase")]
     payload = json.loads(capsys.readouterr().out)
     assert TITLE in [r["title"] for r in payload["records"]]
-
-
-async def test_cli_export_of_a_legacy_family_needs_no_phrase(client, capsys, cli_db):
-    from app import cli
-    from tests.test_share_links import _ctx
-
-    _token, fid, _mid = await _ctx(client, f"legacy-cli-{uuid.uuid4().hex[:6]}@example.com")
-    capsys.readouterr()
-    await cli._export(_export_args(fid))
-    assert json.loads(capsys.readouterr().out)["records"] == []

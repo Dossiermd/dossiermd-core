@@ -15,20 +15,17 @@ do. It is for patients choosing whom to trust and for reviewers checking the bou
 ## The limit that comes first
 
 DossierMD encrypts data on the server, and the server decrypts it to serve requests. It is not
-end-to-end encrypted. How far control of the host reaches depends on each family's custody mode
-([the encryption model](encryption-model.md)):
+end-to-end encrypted. But it stores no key that opens a family's data
+([the encryption model](encryption-model.md)). Whoever controls the host reads a family's content
+only while a key is in reach: during a member's request, the use of a token, a background job's
+ticket of up to 30 minutes, or a recovery through the 72-hour escrow, whose seed an operator who
+runs that service holds. A server modified to keep the keys it is handed keeps them.
 
-- **A legacy family** (created under `DM_TNO_MODE=compat`). Whoever controls the host, its
-  environment and the key service can unwrap the family's data key and read everything.
-- **A zero-standing-key family** (created under `DM_TNO_MODE=enforce`). The server stores no key
-  that opens it. Whoever controls the host reads its content only while a key is in reach: during
-  a member's request, the use of a token, a background job's ticket of up to 30 minutes, or a
-  recovery through the 72-hour escrow, whose seed an operator who runs that service holds. Its
-  plaintext metadata, such as names, dates and record types, is readable at any time, and so are
-  the health-connector credentials, which let the server fetch new readings from a vendor with
-  no member present. A server modified to keep the keys it is handed keeps them.
+Two things need no family key. The plaintext metadata, such as dates and record types, is readable
+at any time. So are the health-connector credentials, which let the server fetch new readings from
+a vendor with no member present.
 
-In both modes the audit trail records only what the running code chooses to record. The
+The audit trail records only what the running code chooses to record. The
 [threat model](threat-model.md) sets out that boundary and the defences that make bulk access
 slower and louder.
 
@@ -150,7 +147,7 @@ members the owner, on the **Patient users** page or with
   an owner is not a way to replace them.
 - The new owner must already be a member, with an active login and a verified email address. Nobody
   can be added to a family this way.
-- In a zero-standing-key family, the member must already hold a working copy of the family's keys.
+- The member must already hold a working copy of the family's keys.
   Ownership never opens records that the member could not open before.
 - The operator gets no membership, no key and no records.
 - The console asks for a fresh passkey assertion for that exact member. The change is written to the
@@ -260,11 +257,9 @@ a password reset.
 
 ## Limits
 
-- Shell access to the server is total access to legacy families. With the environment and the key
-  service, an operator can decrypt every one of them. For zero-standing-key families it is access
-  to everything the server holds between requests (metadata, connector credentials, the escrow if
-  the recovery service runs there) and to every key handed to the server from then on. The
-  command-line tools record their unwraps, and that is all.
+- Shell access to the server is access to everything it holds between requests (metadata,
+  connector credentials, the escrow if the recovery service runs there) and to every key handed to
+  it from then on. The command-line tools record each time they open a family, and that is all.
 - Database write access can blind the console. Signals, alerts and audit rows on the host can be
   edited. The defences are that alerts and the off-database audit copy have already left, and that
   blocks and mutes carry a MAC against simple edits.

@@ -24,21 +24,13 @@ def _assert_observed_race(result, case, first):
     assert result.retired_lease_rejected
 
 
-@pytest.mark.parametrize("case", WRITE_CASES, ids=lambda case: case.name)
+@pytest.mark.parametrize(
+    "case", [case for case in WRITE_CASES if case.races_key_change], ids=lambda case: case.name
+)
 @pytest.mark.parametrize("first", ["writer", "rotation"])
 @pytest.mark.parametrize("outcome", ["commit", "rollback"])
 async def test_every_writer_serializes_with_rotation(pg_race, case, first, outcome):
     result = await run_write_rotation_race(
         pg_race, case, first=first, outcome=outcome, cleanup_seed=True
-    )
-    _assert_observed_race(result, case, first)
-
-
-@pytest.mark.parametrize("case", WRITE_CASES, ids=lambda case: case.name)
-@pytest.mark.parametrize("first", ["writer", "rotation"])
-@pytest.mark.parametrize("outcome", ["commit", "rollback"])
-async def test_every_writer_serializes_with_master_rewrap(pg_race, case, first, outcome):
-    result = await run_write_rotation_race(
-        pg_race, case, first=first, outcome=outcome, operation="rewrap", cleanup_seed=True
     )
     _assert_observed_race(result, case, first)

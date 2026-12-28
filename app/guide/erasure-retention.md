@@ -54,7 +54,7 @@ row-deleting loop in an endpoint or CLI.
   sweeps and cascade-child deletes all use that production path. There are no separate
   read-only blob collectors.
   **Email in:** `cut_family` takes the family crypto lock first (serialising inbound
-  receipt and DEK rotation with the key destruction) and DISABLES `inbound_addresses`
+  receipt and a key change with the key destruction) and DISABLES `inbound_addresses`
   instead of deleting them — deleting would cascade their Inbox items before the sweep
   records `raw_storage_ref` receipts. `cut_login` takes `lock_user_inbound_families`
   before any user-row write. It freezes one sorted set of membership and
@@ -290,7 +290,7 @@ row-deleting loop in an endpoint or CLI.
   ids-only warning. `app/services/family_owner.py` is the one operator way out: it makes an
   EXISTING member the owner (console `POST /admin/families/{id}/memberships/{id}/owner`,
   super_admin + `destructive` step-up on the membership id; CLI `assign-owner`), only while no
-  owner's login is live or merely deactivated, and in a `tno_v3` family only for a member with a
+  owner's login is live or merely deactivated, and only for a member with a
   usable key wrap. It bumps the member's `token_version`, audits `owner assigned by operator`
   and mails the family. Completed ownerless replay
   does not block startup.

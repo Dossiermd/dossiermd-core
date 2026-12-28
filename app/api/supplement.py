@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import logging
 import uuid
 from zoneinfo import ZoneInfo
 
@@ -80,9 +81,12 @@ from app.services.supplement import (
 from app.services.supply import (
     clear_supply_alerts,
     delete_stock_event,
+    items_to_alert,
     list_stock_events,
+    raise_supply_alerts,
     record_stock_event,
 )
+from app.tasks import SUPPLY_PRINCIPAL
 
 router = APIRouter(prefix="/families/{family_id}", tags=["supplements"])
 
@@ -134,6 +138,37 @@ async def _find_out(
     return match
 
 
+async def _alert_low_supply(
+    session: AsyncSession,
+    redis,
+    family_id: uuid.UUID,
+    current: CurrentUser,
+    items: list[SupplementOut],
+) -> None:
+    """Raise the refill alerts a regimen read shows are missing, with the keys it carries. Only
+    for a login that may write to the family, and the read never fails on it. Ends the caller's
+    transaction."""
+    now = _now()
+    due = await items_to_alert(session, family_id, items, now)
+    if (
+        not due
+        or current.user.is_demo
+        or not await user_can_write(session, current.user_id, family_id)
+    ):
+        return
+    await session.commit()  # lets go of the read's lock on the family
+    try:
+        created = await raise_supply_alerts(session, family_id, due, now, SUPPLY_PRINCIPAL)
+    except Exception as exc:  # noqa: BLE001 -- the list is read; a later read checks again
+        await session.rollback()
+        logging.getLogger("mm.supply").warning(
+            "refill alerts not checked family=%s error=%s", family_id, type(exc).__name__
+        )
+        return
+    if created:
+        await publish_change(redis, family_id, "notifications")
+
+
 # --- regimen -------------------------------------------------------------
 
 
@@ -145,10 +180,11 @@ async def get_supplements(
     kind: str | None = Query(default=None),  # "supplement" | "medication"
     current: CurrentUser = Depends(require_family_access),
     session: AsyncSession = Depends(get_session),
+    redis=Depends(get_redis),
 ) -> list[SupplementOut]:
     if member_id is not None:
         await get_member(session, family_id, member_id, allow_missing=True)
-    return await list_supplements(
+    out = await list_supplements(
         session,
         family_id,
         member_id,
@@ -160,6 +196,8 @@ async def get_supplements(
         read_only=True,
         account_tz=current.user.timezone,
     )
+    await _alert_low_supply(session, redis, family_id, current, out)
+    return out
 
 
 @router.post(

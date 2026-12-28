@@ -30,9 +30,11 @@ from app.services.inbound_mail.split_sandbox import (
     set_mail_split_transport_for_tests,
     split_isolated,
 )
+from tests.device_transport import forget_devices
 
 
 def test_rls_policy_ddl_and_postgres_session_guc_binding():
+    forget_devices()  # other tests' families, whose keys the harness would offer here
     for tbl in TENANT_RLS_TABLES:
         ddl = build_rls_policy_sql(tbl)
         assert len(ddl) == 4
