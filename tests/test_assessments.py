@@ -894,14 +894,17 @@ async def test_a_restored_take_keeps_its_place_among_the_takes_of_its_day(client
     token, unit, me = await _ctx(client, "assess-restore@example.com")
     url = f"/families/{unit}/assessments"
 
-    async def take(value, **extra):
+    async def post(value, **extra):
         body = {
             "member_id": me,
             "questionnaire_key": "phq9",
             "taken_on": "2026-06-01",
             "answers": {q.id: value for q in qcatalog.get("phq9").questions},
         } | extra
-        r = await client.post(url, json=body, headers=_auth(token))
+        return await client.post(url, json=body, headers=_auth(token))
+
+    async def take(value, **extra):
+        r = await post(value, **extra)
         assert r.status_code == 201, r.text
         return r.json()
 
@@ -916,6 +919,9 @@ async def test_a_restored_take_keeps_its_place_among_the_takes_of_its_day(client
     # A time in the future can't hold the first place for good.
     ahead = await take(1, recorded_at="2999-01-01T00:00:00Z")
     assert datetime.datetime.fromisoformat(ahead["created_at"]).year < 2999
+    # Nor can one that doesn't fit a time in UTC reach the database.
+    for extreme in ("0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-12:00"):
+        assert (await post(1, recorded_at=extreme)).status_code == 422
 
 
 def test_unavailable_definition_stays_readable_but_is_not_available_for_new():

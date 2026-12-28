@@ -4679,6 +4679,13 @@ class AssessmentCreate(BaseModel):
         ),
     )
 
+    @field_validator("recorded_at")
+    @classmethod
+    def _plausible_recorded_at(cls, value: datetime.datetime | None) -> datetime.datetime | None:
+        if value is not None and not 1900 <= value.year < 9999:
+            raise ValueError("recorded_at is out of range")
+        return value
+
 
 class AssessmentUpdate(BaseModel):
     """Correct a recorded take's *context* — when it was taken, and any note.
