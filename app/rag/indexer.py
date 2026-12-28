@@ -8,8 +8,8 @@ never enter the vector store.
 
 Reindexing is **incremental**: an item whose existing chunks were built from the
 same ``content_version`` *and* after the item's last update is skipped outright —
-no delete, no decrypt, no re-embed — so the nightly cron does work proportional
-to what changed, not to the family's whole history. ``full=True`` forces the old
+no delete, no decrypt, no re-embed — so a run does work proportional to what
+changed, not to the family's whole history. ``full=True`` forces the old
 rebuild-everything behaviour.
 
 A family's keys reach the server only with a request or a job's ticket, so the assistant also
@@ -26,10 +26,10 @@ import logging
 import uuid
 from collections.abc import Sequence
 from itertools import batched
-from typing import cast
+from typing import Any, cast
 
 from cryptography.exceptions import InvalidTag
-from sqlalchemy import case, delete, func, select
+from sqlalchemy import CursorResult, case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -133,16 +133,43 @@ def _is_current(
     return True
 
 
-async def families_with_index_work(session: AsyncSession) -> list[uuid.UUID]:
-    """Tier-0 pre-filter (the ``families_with_reminder_work`` pattern): the nightly sweep
-    should only visit families that actually hold indexable content, so the many empty
-    personal units don't each cost a key-unwrap, two purge DELETEs, and an audit row every
-    night. A family with *any* record or document is included — even if all are currently
-    Tier-2/excluded — so the excluded-parent chunk purge still runs; only genuinely empty
-    units (nothing to index and nothing to purge) are skipped."""
-    rec = set((await session.execute(select(MedicalRecord.family_id).distinct())).scalars())
-    doc = set((await session.execute(select(Document.family_id).distinct())).scalars())
-    return sorted(rec | doc)
+async def _purge_excluded_chunks(session: AsyncSession, family_id: uuid.UUID) -> int:
+    """Drop a family's chunks whose record or document may not be processed (any more).
+
+    They can linger from before the item was made private (a flag flip doesn't reindex), and
+    Tier-2 must never remain in the index. Retrieval also filters these out, and chunks of a
+    deleted item go with it (FK ON DELETE CASCADE). Needs no key."""
+    dropped = 0
+    for chunk, parent_id, parent in (
+        (RecordChunk, RecordChunk.record_id, MedicalRecord),
+        (DocumentChunk, DocumentChunk.document_id, Document),
+    ):
+        result = await session.execute(
+            delete(chunk).where(
+                chunk.family_id == family_id,
+                parent_id.not_in(
+                    select(parent.id).where(
+                        parent.family_id == family_id,
+                        source_predicate(parent.__tablename__, family_id=family_id),
+                    )
+                ),
+            )
+        )
+        dropped += int(cast(CursorResult[Any], result).rowcount or 0)
+    return dropped
+
+
+async def families_with_chunks(session: AsyncSession) -> list[uuid.UUID]:
+    families: set[uuid.UUID] = set()
+    for chunk in (RecordChunk, DocumentChunk):
+        families.update(await session.scalars(select(chunk.family_id).distinct()))
+    return sorted(families)
+
+
+async def purge_excluded_chunks(session: AsyncSession, family_id: uuid.UUID) -> int:
+    """The nightly backstop of the purge above, for one family. The caller commits."""
+    await lock_source_egress_families(session, family_id=family_id, sources=())
+    return await _purge_excluded_chunks(session, family_id)
 
 
 def _record_text(cipher: FamilyCipher, record: MedicalRecord) -> str:
@@ -377,32 +404,7 @@ async def reindex_family(
             offset += len(pieces)
 
     await lock_source_egress_families(session, family_id=family_id, sources=())
-    # Purge chunks whose parent is now Tier-2 (excluded) — they can linger from before the
-    # record/document was walled off (a flag flip doesn't reindex), and Tier-2 must never
-    # remain in the vector store. (Retrieval also filters these out as belt-and-suspenders.)
-    # Chunks whose parent row was *deleted* are removed by the FK ON DELETE CASCADE.
-    await session.execute(
-        delete(RecordChunk).where(
-            RecordChunk.family_id == family_id,
-            RecordChunk.record_id.not_in(
-                select(MedicalRecord.id).where(
-                    MedicalRecord.family_id == family_id,
-                    source_predicate("medical_records", family_id=family_id),
-                )
-            ),
-        )
-    )
-    await session.execute(
-        delete(DocumentChunk).where(
-            DocumentChunk.family_id == family_id,
-            DocumentChunk.document_id.not_in(
-                select(Document.id).where(
-                    Document.family_id == family_id,
-                    source_predicate("documents", family_id=family_id),
-                )
-            ),
-        )
-    )
+    await _purge_excluded_chunks(session, family_id)
 
     chunks_written = 0
     refs = tuple(source_refs[kind, sid] for kind, sid, *_ in prepared)
