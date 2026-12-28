@@ -772,7 +772,17 @@ Twins: `app/services/client_signal.py` ↔ web `lib/clientSignal.ts` ↔ `data/C
   per-login floor (`FLOOR_PREFS_NAME`, kept across sign-out). No
   newer bundle, or a re-send refused the same way, leaves DossierMD's 428 with its code and the
   message `VAULT_KEYS_CHANGED` (`keysChangedIfEpochMismatch`): never a session end, and the replay
-  drain still reads it as "awaits vault keys". One fetch per request, never a loop.
+  drain still reads it as "awaits vault keys". One fetch per request, never a loop; requests
+  refused together share it, and none is sent once the prompt shows that need.
+- **One family's key never blocks another's.** `unlockFromVaultKeys` opens each family's copy on
+  its own. One that doesn't open, and one an owner still has to share (`pending_family_keys`), is
+  kept as `VaultUnlockPrompt.blockOf`; `ui/FamilyKeyGate.kt` then replaces that family's pages and
+  no password is asked for it unless the person taps "Try again". The shell's own check raises the
+  banner only, because after a restart nothing says yet whether a copy opens.
+  `loadSession` in the foreground takes a vault 428 on the family's people as `Session.selfLocked`
+  (the person is unknown), so sign-in still opens the app; the shell reads the session again once
+  the key is here. Until it has, `SelfPendingPage` stands in for the pages (`selfPending`): a page
+  would take the family's first person for the login's own.
 - **The other vault 428s** (`vault_locked`, `vault_grant_stale`, `vault_private_key_required`,
   `vault_pending_batches`): the interceptor sends the request again with what the code asks for. It
   answers each code once per request and adds the scopes up (`VaultGrantScope`), because an archive

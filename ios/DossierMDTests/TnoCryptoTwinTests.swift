@@ -483,9 +483,11 @@ final class TnoCryptoTwinTests: XCTestCase {
         defer {
             VaultCustody.clearAll()
             VaultCustody.resetPinsForTest()
+            VaultUnlockPrompt.shared.clear()
         }
         VaultCustody.clearAll()
         VaultCustody.resetPinsForTest()
+        VaultUnlockPrompt.shared.clear()
 
         let fid = "11111111-2222-3333-4444-555555555555"
         let uid = "00000000-0000-0000-0000-000000000001"
@@ -537,12 +539,20 @@ final class TnoCryptoTwinTests: XCTestCase {
             vault_epoch: epochJSONValue(vkEpoch)
         )
 
+        /// The family's copy is refused, nothing of it is held, and the family is named.
+        func assertRefused(_ keys: VaultKeysOut, _ what: String) throws {
+            XCTAssertEqual(try VaultCustody.unlockFromVaultKeys(keys, muk: muk), 0, what)
+            XCTAssertFalse(VaultCustody.hasBundle(fid), what)
+            XCTAssertEqual(VaultUnlockPrompt.shared.blockOf(fid), .unreadable, what)
+            VaultUnlockPrompt.shared.clear()
+        }
+
         // Missing signature rejected
         var missingSigFk = baseFk
         missingSigFk.signature = nil
         var missingSigVk = baseVk
         missingSigVk.family_keys = [missingSigFk]
-        XCTAssertThrowsError(try VaultCustody.unlockFromVaultKeys(missingSigVk, muk: muk))
+        try assertRefused(missingSigVk, "missing signature")
 
         // Spoofed self-signed signer_pub_user_sign rejected (strictly pinned to ownEdPub)
         let rogueSeed = Data((0..<32).map { UInt8($0 + 99) })
@@ -553,7 +563,7 @@ final class TnoCryptoTwinTests: XCTestCase {
         spoofedFk.signature = TnoCrypto.b64uEncode(rogueSig)
         var spoofedVk = baseVk
         spoofedVk.family_keys = [spoofedFk]
-        XCTAssertThrowsError(try VaultCustody.unlockFromVaultKeys(spoofedVk, muk: muk))
+        try assertRefused(spoofedVk, "spoofed signer")
 
         // Mismatched fk.pub_vault rejected
         let wrongPvPub = try TnoCrypto.xwingKeygenDerand(Data(repeating: 0x5a, count: 32)).publicKey
@@ -561,7 +571,7 @@ final class TnoCryptoTwinTests: XCTestCase {
         badPvFk.pub_vault = TnoCrypto.b64uEncode(wrongPvPub)
         var badPvVk = baseVk
         badPvVk.family_keys = [badPvFk]
-        XCTAssertThrowsError(try VaultCustody.unlockFromVaultKeys(badPvVk, muk: muk))
+        try assertRefused(badPvVk, "mismatched pub_vault")
 
         // Empty family_keys with MUK still unlocks VK_Journal
         var emptyFamVk = baseVk
@@ -2237,6 +2247,33 @@ final class TnoCryptoTwinTests: XCTestCase {
                 ).flags
             }
             XCTAssertEqual(flags, [0x00, 0x02], sentPath)
+        }
+
+        // 5. A streamed answer (the assistant) is asked again the same way, once per code.
+        let streamPath = "/families/\(fid)/assistant/chat/stream"
+        for answers in [true, false] {
+            TnoStubURLProtocol.reset()
+            var sent = 0
+            TnoStubURLProtocol.handler = { _ in
+                sent += 1
+                return sent == 2 && answers
+                    ? (200, "text/event-stream", Data("data: {}\n\n".utf8))
+                    : (428, "application/json", refusal("vault_private_key_required"))
+            }
+            do {
+                _ = try await api.assistantChatStream(fid, AssistantChatRequest(question: "Fixture"))
+                XCTAssertTrue(answers, "expected the 428 to stand after one retry")
+            } catch let err as ApiError {
+                XCTAssertFalse(answers)
+                XCTAssertEqual(err.status, 428)
+            }
+            let flags = try TnoStubURLProtocol.captured.map {
+                try openVaultGrantForTest(
+                    try XCTUnwrap($0.headers["X-Vault-Grant"]),
+                    epochKp: epochKp, bearerToken: bearer, method: "POST", path: streamPath
+                ).flags
+            }
+            XCTAssertEqual(flags, [0x00, 0x01], streamPath)
         }
     }
 

@@ -46,7 +46,7 @@ import { focusFirstAvailable } from "@dossiermd/shared/ui/focus";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { NotificationsBell } from "@/components/NotificationsBell";
-import { QuickActionsProvider, useQuickActionLoading, useQuickActions, type QuickAction } from "@/components/QuickActions";
+import { QuickActionsProvider, useCanAdd, useQuickActionLoading, useQuickActions, type QuickAction } from "@/components/QuickActions";
 import { VoiceAssistantDialog } from "@/components/VoiceAssistantDialog";
 import { Button } from "@/components/ui/button";
 import { LoadError, PageSkeleton } from "@/components/ui/feedback";
@@ -775,6 +775,7 @@ function AppShellContent({ children }: { children?: ReactNode }) {
   const { pathname } = location;
   const { activeUnit } = useUnit();
   const { canEdit, canManage: canManageUnit } = useUnitRole();
+  const canAdd = useCanAdd();
   const { user, logout } = useAuth();
   const flag = useFeatureFlags();
   // The demo session is a viewer with its own banner — the banner supersedes the chip.
@@ -1069,7 +1070,7 @@ function AppShellContent({ children }: { children?: ReactNode }) {
             {/* Voice quick-entry — a header assist action like search (not a nav page). Shown
                 only when the operator flag is on; for the read-only demo it's visible but
                 disabled (server denies demo writes), mirroring how write affordances handle demo. */}
-            {flag("voice") && canEdit && (
+            {flag("voice") && canAdd && (
               <button
                 type="button"
                 onClick={() => setVoiceOpen(true)}
@@ -1092,7 +1093,7 @@ function AppShellContent({ children }: { children?: ReactNode }) {
               </button>
             )}
             <NotificationsBell />
-            {canEdit && <QuickAdd />}
+            {canAdd && <QuickAdd />}
             <UserMenu />
           </div>
         </header>

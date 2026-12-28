@@ -9,6 +9,7 @@ import { RouteFocusScope } from "@/test/RouteFocusScope";
 import { api, ApiError, NetworkError, SESSION_ENDED_EVENT } from "@/lib/api";
 import { NAV_GROUPS } from "@/lib/nav";
 import { clearPrivateOmitted, notePrivateOmitted, PRIVATE_OMITTED_MESSAGE } from "@/lib/privateOmitted";
+import { notePendingFamilyKeys } from "@/lib/vaultCustody";
 import type { SearchHit, SearchResults, Supplement } from "@/lib/types";
 
 const identity = { user: "user-1", family: "family-1", self: "p1", person: "p1", hidden: [] as string[], off: [] as string[] };
@@ -24,7 +25,10 @@ vi.mock("@/lib/featureFlags", () => ({
   useOperatorFlag: () => (key: string) => !identity.off.includes(key),
 }));
 const quick = vi.hoisted(() => ({ loading: false, open: vi.fn(() => false) }));
-vi.mock("@/components/QuickActions", () => ({ useQuickActions: () => quick.open, useQuickActionLoading: () => () => quick.loading }));
+vi.mock("@/components/QuickActions", async (original) => ({
+  ...await original<typeof import("@/components/QuickActions")>(),
+  useQuickActions: () => quick.open, useQuickActionLoading: () => () => quick.loading,
+}));
 
 const found: SearchResults = {
   hits: [{ id: "person-2", kind: "member", title: "Alice Smith" }],
@@ -81,6 +85,17 @@ it("shows a quick action as not ready while the people load, and runs it after",
   rerender();
   fireEvent.click(screen.getByRole("button", { name: /Log a dose/ }));
   expect(quick.open).toHaveBeenCalledOnce();
+});
+
+it("offers no adding for a family whose key isn't here", async () => {
+  vi.spyOn(api, "search").mockReturnValue(new Promise(() => {}));
+  openPaletteAndType("log a dose");
+  await waitFor(() => expect(screen.getByRole("button", { name: /Log a dose/ })).toBeTruthy());
+  try {
+    act(() => notePendingFamilyKeys({ pending_family_keys: [{ family_id: "family-1", key_epoch: 1, code: "awaiting_family_key" }] }));
+    expect(screen.queryByRole("button", { name: /Log a dose/ })).toBeNull();
+  } finally { act(() => notePendingFamilyKeys({ pending_family_keys: [] })); }
+  expect(screen.getByRole("button", { name: /Log a dose/ })).toBeTruthy();
 });
 
 describe("GlobalSearch when the search read fails", () => {
