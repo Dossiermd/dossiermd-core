@@ -141,6 +141,10 @@ fun safeFileName(fileId: String, safety: FileSafety): String {
     require(SAFE_FILE_ID.matches(fileId)) { "safe_file_id" }
     return "${fileId.lowercase(Locale.ROOT)}.${safety.suffix}"
 }
+
+/** Whether [safeFileName] made this name, as it does for every file with health data that the app shares. */
+internal fun isSafeFileName(name: String): Boolean = SAFE_FILE_ID.matches(name.substringBefore('.'))
+
 enum class GeneratedFileFormat(val mime: String, val suffix: String) {
     ZIP("application/zip", "zip"), ENC("application/octet-stream", "enc"), JSON("application/json", "json"),
     CSV("text/csv", "csv"), MD("text/markdown", "md"), PDF("application/pdf", "pdf")
