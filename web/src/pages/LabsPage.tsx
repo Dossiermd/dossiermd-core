@@ -1,8 +1,8 @@
 import { useFeatureQuery } from "@/lib/useFeatureQuery";
 import { useFormatPreferences } from "@/lib/formatPreferences";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, CheckCircle2, FlaskConical, Minus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AddLabPanelDialog } from "@/components/AddLabPanelDialog";
 import { LabTrendBox, PanelBlock } from "@/components/LabResultsCard";
@@ -14,6 +14,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { MedicalDisclaimer } from "@/components/ui/disclaimer";
 import { BlurredPreview, LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/input";
+import { pillFilter } from "@/components/ui/pillFilter";
 import { DividedList, Dot, ListRow, SectionCard } from "@/components/ui/section";
 import { api } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
@@ -38,14 +39,6 @@ import { useMemberRoute } from "@/lib/memberRoute";
 import type { AnalyteCatalogEntry, LabPanel, LabResult, ResultFlag } from "@/lib/types";
 import { cn, formatDate, listOf } from "@/lib/utils";
 import { useUnit } from "@/providers/UnitProvider";
-
-// A filter <select> styled as a rounded pill — teal-tinted while a non-default value is
-// active, matching the design's teal-tint filter chips (same as Documents).
-const pillFilter = (active: boolean) =>
-  cn(
-    "w-auto min-w-0 max-w-[12rem] rounded-full font-medium",
-    active && "border-transparent bg-accent font-semibold text-primary",
-  );
 
 const humanize = (key: string) =>
   key.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
@@ -464,7 +457,7 @@ function AbnormalNowStrip({
 /**
  * Lab results for the person picked in the header switcher (like every other member-scoped
  * page — no per-page person picker). Opens with the verdict band + what's out of range now,
- * then the per-analyte trend explorer and the panel tables; the panel renderer and trend box
+ * then the panel tables and the per-analyte trend explorer; the panel renderer and trend box
  * are the same components the person-page card uses.
  */
 export function LabsPage() {
@@ -492,6 +485,19 @@ export function LabsPage() {
   // Person comes from the global header switcher (via useMemberRoute); no per-page picker.
   const selfId = members.data?.find((m) => m.is_self)?.id ?? members.data?.[0]?.id ?? "";
   const { activeMember: memberId } = useMemberRoute({ basePath: "/labs", selfId });
+
+  // The chart sits below the panels, so a strip click also brings it on screen.
+  const trendRef = useRef<HTMLDivElement>(null);
+  const focusKey = ["lab-trend", familyId, memberId, focus?.analyte];
+  const trendReads = useIsFetching({ queryKey: focusKey, exact: true });
+  const settledFocus = useRef(focus);
+  useEffect(() => {
+    if (!focus || settledFocus.current === focus) return;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    trendRef.current?.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+    // A chart still loading is shorter than the drawn one: scroll once more when it is there.
+    if ((qc.getQueryState(focusKey)?.status ?? "pending") !== "pending") settledFocus.current = focus;
+  }, [focus, trendReads]);
 
   const catalog = useFeatureQuery(["labs"], {
     queryKey: ["lab-catalog", familyId],
@@ -656,20 +662,6 @@ export function LabsPage() {
         />
       ) : (
         <div className="space-y-4">
-          {/* `LabTrendBox` renders the shared MeasurementChart for a single-point
-              series (marker + a "1 result on <date>" caption) and shows a clear
-              empty message when the selected analyte has no numeric readings —
-              so this region is never a blank grey box. */}
-          {present.length > 0 && (
-            <LabTrendBox
-              key={focus ? `${focus.analyte}#${focus.seq}` : "trend"}
-              familyId={familyId}
-              memberId={memberId}
-              present={presentOrdered}
-              analyteLabel={analyteLabel}
-            />
-          )}
-
           {shown.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">
               No panels match these filters.
@@ -695,6 +687,22 @@ export function LabsPage() {
             </div>
           )}
           <HistoryContinuation queryKey={panelsKey} history={panels.data} read={readPanels} />
+
+          {/* `LabTrendBox` renders the shared MeasurementChart for a single-point
+              series (marker + a "1 result on <date>" caption) and shows a clear
+              empty message when the selected analyte has no numeric readings —
+              so this region is never a blank grey box. */}
+          {present.length > 0 && (
+            <div ref={trendRef}>
+              <LabTrendBox
+                key={focus ? `${focus.analyte}#${focus.seq}` : "trend"}
+                familyId={familyId}
+                memberId={memberId}
+                present={presentOrdered}
+                analyteLabel={analyteLabel}
+              />
+            </div>
+          )}
 
           <MedicalDisclaimer>{LAB_DISCLAIMER}</MedicalDisclaimer>
         </div>

@@ -156,6 +156,7 @@ class LabsAdaptiveTest {
 
         compose.onNodeWithText("Panel A").performClick()
         compose.awaitText("11.1")
+        compose.onNodeWithContentDescription("Panel type, All panel types. Change").performClick()
         compose.onNodeWithText("Lipid").performClick()
         compose.onNodeWithText("Select a lab panel").assertExists()
         compose.onNodeWithText("11.1").assertDoesNotExist()

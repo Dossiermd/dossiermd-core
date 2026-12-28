@@ -57,6 +57,7 @@ struct HubScreen: View {
         )
     }
 
+    @State private var shortcutProblem: ShortcutProblem? = nil
     private var dataScope: String { "\(session.me.id)|\(fid)|\(hubState.value?.member_id ?? "")" }
     private var denied: Bool {
         (dataDenial != nil && dataDenialScope == dataScope) || scopeAccess?.denied != nil || dataEpoch != scopeAccess?.epoch
@@ -76,7 +77,12 @@ struct HubScreen: View {
     var body: some View {
         let hub = hubState.value
         let linked = records.value?.first { $0.id == hub?.record_id }?.title
-        ScreenColumn(draft?.title ?? hub?.title ?? "Hub", eyebrow: [(member.value ?? nil)?.display_name, linked].compactMap { $0 }.joined(separator: " · ")) {
+        ScreenColumn(
+            draft?.title ?? hub?.title ?? "Hub",
+            // A hub is usually named after its condition: the header doesn't say the name twice.
+            eyebrow: [(member.value ?? nil)?.display_name, linked == hub?.title ? nil : linked].compactMap { $0 }.joined(separator: " · "),
+            trailing: hub.map { AnyView(headerActions($0)) }
+        ) {
             if let h = hub {
                 loaded(h)
             } else if hubState.isLoading {
@@ -192,6 +198,26 @@ struct HubScreen: View {
         }
     }
 
+    @ViewBuilder private func headerActions(_ h: HubOut) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            FavoriteHubButton(repo: repo, session: session, recordId: h.id, legacyRecordId: h.record_id, memberId: h.member_id,
+                              onProblem: { shortcutProblem = $0 })
+            if editable && draft == nil {
+                HubOverflow(
+                    hub: h,
+                    enabled: !connection.offline && !saving,
+                    onCustomize: canCustomize ? {
+                        error = nil
+                        draft = draftFrom(h)
+                    } : nil,
+                    onHide: { act({ _ = try await repo.api.hideHub(fid, h.id) }, after: onBack) },
+                    onRevert: { act({ try await revertHub(repo.api, fid, h.id) { HubsRefresh.shared.bump(.LAYOUT) } }, after: onBack) },
+                    onDelete: { confirmDelete = true }
+                )
+            }
+        }
+    }
+
     @ViewBuilder private func loaded(_ h: HubOut) -> some View {
         let offline = connection.offline
         let s = effectiveSel(h)
@@ -201,17 +227,20 @@ struct HubScreen: View {
             uniquingKeysWith: { first, _ in first }
         )
         let dataFailed = denied || dataState.error != nil
-        FavoriteHubButton(repo: repo, session: session, recordId: h.id, legacyRecordId: h.record_id, memberId: h.member_id)
         if offline {
             if let saved = resolvedData {
                 let shown = hubSnapshotRange(saved)
                 MutedText("Saved view: \(fmtDate(shown.start))–\(fmtDate(shown.end)). Updated \(fmtInstant(hubInstantMs(saved.generated_at), in: TimeZone(identifier: saved.tz) ?? TimeZone(secondsFromGMT: 0)!)).")
             }
         } else {
-            TimeRangeChips(value: s) { sel = $0 }
+            RangeMenu(value: s) { sel = $0 }
         }
         if offline && canCustomize { MutedText(HubCopy.OFFLINE) }
         if let error { Text(error).font(.footnote).foregroundStyle(Color.brandDestructive) }
+        if let shortcutProblem {
+            MutedText(shortcutProblem.message)
+            if let again = shortcutProblem.retry { Button("Try again", action: again) }
+        }
         if let d = draft {
             Field(HubCopy.HUB_NAME, text: Binding(
                 get: { draft?.title ?? "" },
@@ -248,26 +277,6 @@ struct HubScreen: View {
                     draft = nil
                     error = nil
                 }.disabled(saving)
-            }
-        } else {
-            FlowLayout(spacing: 8) {
-                if canCustomize {
-                    Button(HubCopy.CUSTOMIZE) {
-                        error = nil
-                        draft = draftFrom(h)
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(offline || saving)
-                }
-                if editable {
-                    HubOverflow(
-                        hub: h,
-                        enabled: !offline && !saving,
-                        onHide: { act({ _ = try await repo.api.hideHub(fid, h.id) }, after: onBack) },
-                        onRevert: { act({ try await revertHub(repo.api, fid, h.id) { HubsRefresh.shared.bump(.LAYOUT) } }, after: onBack) },
-                        onDelete: { confirmDelete = true }
-                    )
-                }
             }
         }
         if !denied && dataFailed && !tiles.isEmpty {
@@ -460,21 +469,27 @@ private struct HubEmptyState: View {
 private struct HubOverflow: View {
     let hub: HubOut
     let enabled: Bool
+    let onCustomize: (() -> Void)?
     let onHide: () -> Void
     let onRevert: () -> Void
     let onDelete: () -> Void
 
     var body: some View {
         let actions = hubActions(hub)
-        if !actions.isEmpty {
+        if onCustomize != nil || !actions.isEmpty {
             Menu {
-                if actions.contains("hide") { Button(HubCopy.HIDE_HUB, action: onHide) }
-                if actions.contains("revert") { Button(HubCopy.REVERT_TO_TEMPLATE, action: onRevert) }
-                if actions.contains("delete") { Button(HubCopy.DELETE_HUB, role: .destructive, action: onDelete) }
+                Group {
+                    if let onCustomize { Button(HubCopy.CUSTOMIZE, action: onCustomize) }
+                    if actions.contains("hide") { Button(HubCopy.HIDE_HUB, action: onHide) }
+                    if actions.contains("revert") { Button(HubCopy.REVERT_TO_TEMPLATE, action: onRevert) }
+                    if actions.contains("delete") { Button(HubCopy.DELETE_HUB, role: .destructive, action: onDelete) }
+                }
+                .disabled(!enabled)
             } label: {
-                Image(systemName: "ellipsis.circle")
+                Image(systemName: "ellipsis")
+                    .foregroundStyle(Color.brandForeground)
+                    .frame(minWidth: 44, minHeight: 44)
             }
-            .disabled(!enabled)
             .accessibilityLabel("More actions for \(hub.title)")
         }
     }

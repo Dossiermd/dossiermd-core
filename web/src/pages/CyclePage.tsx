@@ -1213,7 +1213,7 @@ function CycleSettingsCard({ familyId, memberId }: { familyId: string; memberId:
             type="number"
             min={15}
             max={90}
-            placeholder="28"
+            placeholder="e.g. 28"
             value={cycle}
             onChange={(e) => setCycle(e.target.value)}
             className="w-28"
@@ -1225,7 +1225,7 @@ function CycleSettingsCard({ familyId, memberId }: { familyId: string; memberId:
             type="number"
             min={1}
             max={15}
-            placeholder="5"
+            placeholder="e.g. 5"
             value={period}
             onChange={(e) => setPeriod(e.target.value)}
             className="w-28"

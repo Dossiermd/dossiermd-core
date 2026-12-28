@@ -246,13 +246,11 @@ it("captions per-result ranges that all agree, so the whiskers never go unexplai
   expect(screen.queryByText(SOME_SUGGESTED_NOTE)).toBeNull();
 });
 
-it("counts a result collected today in the default window before noon", () => {
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 15, 9) });
-  try {
-    // The oldest result makes a wrong count widen the window to "All".
-    renderTrend([{ value: 4.1 }, { value: 4.4 }, { value: 4.2, collected_on: "2026-01-05" }], null);
-    expect(screen.queryByText(/Showing all results/)).toBeNull();
-  } finally { vi.useRealTimers(); }
+// Lab tests are often months apart, so a short window would open on an empty chart.
+it("opens on all time, so results months apart show at once", () => {
+  renderTrend([{ value: 4.1, collected_on: "2023-01-05" }, { value: 4.4 }], null);
+  expect(screen.getByRole("tab", { name: "All" }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByRole("img").getAttribute("aria-label")).toContain("2 points");
 });
 
 it("draws the first and last day of a custom range when the account zone is far from the device's", () => {

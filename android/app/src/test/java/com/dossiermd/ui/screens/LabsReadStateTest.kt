@@ -170,6 +170,7 @@ class LabsReadStateTest {
 
         compose.awaitText("OTHER-PANEL")
         compose.onNodeWithText("METABOLIC-PANEL").assertExists()
+        compose.onNodeWithContentDescription("Panel type, All panel types. Change").performClick()
         compose.onNodeWithText("Other").assertExists()
         compose.onNodeWithText("Metabolic").assertExists()
         compose.onNodeWithText("Could not load lab results").assertDoesNotExist()

@@ -39,6 +39,17 @@ it("does not reuse family's A import capability when B is selected", async () =>
   await waitFor(() => expect(api.unitUsage).toHaveBeenCalledWith("B"));
   expect(screen.queryByLabelText("Import archive file")).toBeNull();
 });
+it("offers both ways to bring data in, and only Integrations to a viewer", async () => {
+  mount();
+  const link = (name: RegExp) => screen.queryByRole("link", { name })?.getAttribute("href");
+  expect(link(/^Import data/)).toBe("/import-data");
+  expect(link(/^Integrations/)).toBe("/integrations");
+  cleanup();
+  owner.role = "viewer";
+  mount();
+  expect(link(/^Import data/)).toBeUndefined();
+  expect(link(/^Integrations/)).toBe("/integrations");
+});
 it("asks for the agreement again when a protected archive becomes a readable one", async () => {
   mount();
   const consent = () => screen.getByRole("checkbox") as HTMLInputElement;

@@ -8,7 +8,7 @@ import { HubEditor } from "@/components/hubs/HubEditor";
 import { HubLifecycleActions } from "@/components/hubs/HubLifecycleActions";
 import { FavoriteHubButton } from "@/components/FavoriteHubButton";
 import { PageHeader } from "@/components/PageHeader";
-import { TimeRangeChips } from "@/components/TimeRangeChips";
+import { RangeMenu } from "@/components/RangeMenu";
 import { WriteGate } from "@/components/WriteGate";
 import { HubGrid } from "@/components/hubs/HubGrid";
 import { makeInApp, tileKindFlag } from "@/components/hubs/HubRichTile";
@@ -159,7 +159,7 @@ export function HubPage() {
       {h.inherited_private && <p role="status" className="mb-3 text-sm text-muted-foreground">{HubCopy.blockedShare}</p>}
       <PageHeader
         title={h.title}
-        description={record ? `Linked to ${record.title}` : undefined}
+        description={record && record.title !== h.title ? `Linked to ${record.title}` : undefined}
         actions={
           <div className="flex flex-wrap items-center gap-1.5">
             <FavoriteHubButton hubId={h.id} />
@@ -230,7 +230,7 @@ export function HubPage() {
       ) : (
         <>
           <div className="mb-4">
-            <TimeRangeChips value={range} onChange={setSel} />
+            <RangeMenu value={range} onChange={setSel} />
           </div>
           {visibility.readiness === "pending" ? <LoadingScreen /> : visibility.readiness === "error" ? (
             <LoadError title="Couldn't check whether this page is available. Try again." onRetry={() => void visibility.refetch()} />
