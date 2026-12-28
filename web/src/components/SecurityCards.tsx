@@ -170,6 +170,7 @@ export function PasswordCard() {
     },
     onSuccess: () => {
       retry.clear("password");
+      owner.clear();
       toast.success("Password changed");
       setCurrent("");
       setNext("");
@@ -301,6 +302,7 @@ export function EmailCard() {
       retry.clear("change");
       if (result === undefined) signOut("Email changed — sign in with your new address.");
       else {
+        owner.clear();
         setPassword("");
         setStep({ purpose: "change", email: result.pending_email });
         await refreshEmail();
@@ -999,6 +1001,7 @@ export function RecoveryPhraseCard() {
     },
     onSuccess: (res, familyId, flow) => {
       flow?.clear(`reissue:${familyId}`);
+      owner.clear();
       setPhrases((prev) => new Map(prev).set(familyId, res.recovery_phrase));
       setPassword("");
       setUnconfirmed((s) => new Set([...s].filter((id) => id !== familyId)));

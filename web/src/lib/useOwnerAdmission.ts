@@ -17,15 +17,17 @@ export function handoffOwnerAdmission(email: string, stage: "primary" | "reauth"
 function ownerKey(email: string, stage: string) { return `${stage}:${email.trim().toLowerCase()}:${sessionIdentity()}`; }
 export function useOwnerAdmission(email: string, stage: "primary" | "reauth", flowOwner: unknown = true) {
   const key = ownerKey(email, stage);
-  const current = useRef({ key, flowOwner, admission: new OwnerAdmission(), generation: 0, busy: false, factorCode: "", message: null as string | null });
+  const current = useRef({ key, flowOwner, admission: new OwnerAdmission(), generation: 0, busy: false, factorCode: "", factorOffered: false, message: null as string | null });
   if (current.current.key !== key || current.current.flowOwner !== flowOwner) {
     current.current.admission.clear();
-    current.current = { key, flowOwner, admission: new OwnerAdmission(), generation: current.current.generation + 1, busy: false, factorCode: "", message: null };
+    current.current = { key, flowOwner, admission: new OwnerAdmission(), generation: current.current.generation + 1, busy: false, factorCode: "", factorOffered: false, message: null };
   }
   const state = current.current;
   const [, render] = useState(0);
   const setMessage = (message: string | null) => { state.message = message; render(n => n + 1); };
   const setFactorCode = (code: string) => { state.factorCode = code; render(n => n + 1); };
+  // Stays once a code was accepted: a mistyped password spends the code, not the need for the factor.
+  if (admission().ready) state.factorOffered = true;
   const retry = useAuthRetry(key);
   function admission() {
     if (handoff?.owner === key) {
@@ -44,7 +46,7 @@ export function useOwnerAdmission(email: string, stage: "primary" | "reauth", fl
   }
   function clear() {
     if (current.current !== state) return;
-    state.generation++; state.busy = false; state.admission.clear();
+    state.generation++; state.busy = false; state.factorOffered = false; state.admission.clear();
     if (handoff?.owner === key) { handoff.admission.clear(); handoff = undefined; }
     setMessage(null); setFactorCode(""); render(n => n + 1);
   }
@@ -97,7 +99,7 @@ export function useOwnerAdmission(email: string, stage: "primary" | "reauth", fl
     take,
     /** The typed second factor for the form's body, cleared as it is read. */
     takeFactor: () => { const code = state.factorCode.trim(); setFactorCode(""); return code ? { totp_code: code } : {}; },
-    factorCode: state.factorCode, setFactorCode, clear,
+    factorCode: state.factorCode, setFactorCode, factorOffered: state.factorOffered, clear,
   };
 }
 

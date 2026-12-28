@@ -163,7 +163,7 @@ function card(content: React.ReactNode, user: Partial<Me> = {}) {
   render(<QueryClientProvider client={client}><AuthContext.Provider value={auth}><MemoryRouter>{content}</MemoryRouter></AuthContext.Provider></QueryClientProvider>);
 }
 
-it("never resends an authenticator code after its field is gone", async () => {
+it("asks for a fresh authenticator code after a mistyped password", async () => {
   const account = await import("@/lib/opaqueAccount");
   vi.spyOn(account, "opaqueEmailChangeFields").mockImplementationOnce(async ({ admission }) => {
     admission?.();
@@ -176,11 +176,13 @@ it("never resends an authenticator code after its field is gone", async () => {
   fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "mistyped" } });
   fireEvent.change(screen.getByLabelText("Authenticator or recovery code (if enabled)"), { target: { value: "123456" } });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Change email" })));
-  expect(screen.queryByLabelText("Authenticator or recovery code (if enabled)")).toBeNull();
+  const factor = screen.getByLabelText<HTMLInputElement>("Authenticator or recovery code (if enabled)");
+  expect(factor.value).toBe("");
+  fireEvent.change(factor, { target: { value: "654321" } });
   fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "current password" } });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Change email" })));
   expect(change).toHaveBeenCalledTimes(1);
-  expect(change.mock.calls[0][2]).not.toHaveProperty("totp_code");
+  expect(change.mock.calls[0][2]).toMatchObject({ totp_code: "654321" });
 });
 
 it("a cancelled passkey prompt leaves the mailed code for the next password change", async () => {
