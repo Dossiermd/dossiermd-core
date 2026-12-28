@@ -232,6 +232,15 @@ class FakeApi {
     fun onQuery(path: String, query: Map<String, String>, body: String, nextCursor: String? = null) = apply {
         queryRoutes.add(QueryRoute(path, query.toMap(), body, nextCursor))
     }
+    /** Answers a family's readings as the server does: all of them, or those of the metric asked for. */
+    fun onReadings(familyId: String, body: String) = apply {
+        val path = "families/$familyId/measurements"
+        val rows = com.google.gson.JsonParser.parseString(canonicalReadingsJson(body)).asJsonArray
+        on(path, rows.toString())
+        for (metric in listOf("weight", "height", "head_circumference", "bmi")) {
+            onQuery(path, mapOf("metric_type" to metric), rows.filter { it.asJsonObject["metric_type"].asString == metric }.toString())
+        }
+    }
     private val server = MockWebServer()
     private val methodHandlers = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, (RecordedRequest) -> MockResponse>()
 

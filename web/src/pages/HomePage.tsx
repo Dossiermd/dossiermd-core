@@ -500,9 +500,9 @@ function HomeContent() {
                 </span>
               )}
               <span>
-                {humanAuditAction(e.action)}{" "}
+                {humanAuditAction(e.action)}
                 <span className="text-muted-foreground">
-                  {e.actor_label} · {formatDateTime(e.created_at)}
+                  {e.actor_label ? ` · ${e.actor_label}` : ""} · {formatDateTime(e.created_at)}
                 </span>
               </span>
             </span>

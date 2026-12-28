@@ -425,7 +425,7 @@ class RealHomeScreenScreenshotTest {
         // lands; until then they read "unavailable", which the capture must not bake in.
         compose.waitUntilShowing(20_000) {
             compose.countOf("Targets unavailable") == 0 && compose.countOf("Measurement summary unavailable") == 0 &&
-                compose.countOf("Above your range ·") > 0 // the Snapshot tile reads the policy on its own read
+                compose.countOf("Above your range") > 0
         }
         compose.capture("screen-person")
 

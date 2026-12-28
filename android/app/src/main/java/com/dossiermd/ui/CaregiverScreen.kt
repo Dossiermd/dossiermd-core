@@ -12,9 +12,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -45,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.CaregiverMemberRow
 import com.dossiermd.data.CaregiverOverviewOut
 import com.dossiermd.data.Session
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.theme.Tone
 

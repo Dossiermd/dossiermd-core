@@ -64,6 +64,7 @@ val sharedSources = tasks.register<Sync>("sharedSources") {
             "com/dossiermd/ui/SecureWindow.kt",
             "com/dossiermd/ui/design/AnnouncedAs.kt",
             "com/dossiermd/ui/design/AppWindows.kt",
+            "com/dossiermd/ui/design/Buttons.kt",
             "com/dossiermd/ui/design/ConfirmDialog.kt",
             "com/dossiermd/ui/design/FormDialog.kt",
             "com/dossiermd/ui/design/Pill.kt",

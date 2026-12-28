@@ -9,6 +9,7 @@ import com.dossiermd.data.ClaimSelfRequest
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.TextButton
 
 /** One direct claim flow for archive suggestions and PersonScreen. TWIN: web ClaimSelfDialog ↔ iOS. */
 @Composable

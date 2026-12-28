@@ -1,10 +1,11 @@
 """AI assistant — ask questions about your own records (local RAG), with persisted,
 device-synced conversations.
 
-Flow: retrieve the most relevant chunks from the family's encrypted vector store (audited,
-Tier-2 excluded), then ask the swappable AI microservice (ai/) for a grounded answer over
-*only* those chunks. If the service is unset/unreachable, a Python-side extractive fallback
-returns the relevant excerpts verbatim — so the feature works with zero model setup.
+Flow: index the records added or edited since the last question, retrieve the most relevant
+chunks from the family's encrypted vector store (audited, Tier-2 excluded), then ask the
+swappable AI microservice (ai/) for a grounded answer over *only* those chunks. If the service
+is unset/unreachable, a Python-side extractive fallback returns the relevant excerpts verbatim
+— so the feature works with zero model setup.
 
 Conversations are stored as `AssistantThread` + `AssistantMessage` (title + message content +
 citations are Tier-1, encrypted under the family DEK), so chat history follows the user across
@@ -51,7 +52,9 @@ from app.deps import (
 from app.models.assistant import AssistantMessage, AssistantThread
 from app.models.audit import ActorType, AuditAction
 from app.models.family import FamilyMember
+from app.models.family_key import FamilyKey
 from app.observability.metrics import METRICS
+from app.rag.indexer import refresh_records
 from app.rag.retrieval import (
     PreparedRetrievalQuery,
     RetrievedChunk,
@@ -62,6 +65,7 @@ from app.rag.structured import gather_structured_context
 from app.realtime import publish_change
 from app.security.boundary import open_family_cipher, validate_family_cipher
 from app.security.envelope import FamilyCipher
+from app.security.grant_context import peek_vault_bundle_for_family
 from app.security.kms import KMSBusy
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
@@ -78,6 +82,7 @@ from app.services.assistant_threads import (
 )
 from app.services.feature_flags import PolicyAction
 from app.services.instance_settings import get_ai_chat_config
+from app.services.key_change import queue_reindex, reindex_ticket_for
 from app.services.measurement import require_keys_to_replace
 from app.services.members import get_member
 from app.services.ratelimit import ai_rate_limit
@@ -969,6 +974,29 @@ _CHAT_RESPONSES: dict[int | str, dict[str, Any]] = {
 }
 
 
+async def _index_changed_records(session: AsyncSession, family_id: uuid.UUID, redis: Any) -> None:
+    """Put what was just added or edited into this answer; a job with this request's keys
+    indexes whatever is too much for one question."""
+    if not await refresh_records(session, family_id) or redis is None:
+        return
+    bundle = peek_vault_bundle_for_family(family_id)
+    if bundle is None:
+        return
+    try:
+        # A key change that committed meanwhile queued its own job: leave its ticket in place.
+        epoch = await session.scalar(
+            select(FamilyKey.key_epoch).where(FamilyKey.family_id == family_id)
+        )
+        await session.commit()
+        if epoch != bundle.key_epoch:
+            return
+        ticket = await reindex_ticket_for(bundle)
+    finally:
+        bundle.zeroize()
+    if ticket is not None:
+        await queue_reindex(redis, family_id, ticket)
+
+
 @router.post("/chat", response_model=AssistantResponse, responses=_CHAT_RESPONSES)
 async def chat(
     family_id: uuid.UUID,
@@ -981,6 +1009,7 @@ async def chat(
     await _chat_preflight(session, family_id, current, req)
     await ai_rate_limit(redis, current.user_id)
     await session.commit()
+    await _index_changed_records(session, family_id, redis)
     query = await prepare_retrieval_query(req.question)
     thread = await _resolve_chat_thread(session, family_id, current, req)
     tid = thread.id
@@ -1031,6 +1060,7 @@ async def chat_stream(
     await ai_rate_limit(redis, current.user_id)
     await _chat_preflight(session, family_id, current, req)
     await session.commit()
+    await _index_changed_records(session, family_id, redis)
     query = await prepare_retrieval_query(req.question)
     state: dict[str, Any] = {"tid": None, "completed": False}
 

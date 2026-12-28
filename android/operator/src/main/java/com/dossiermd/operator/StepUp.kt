@@ -2,8 +2,6 @@ package com.dossiermd.operator
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,8 +10,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.WriteError
 import java.io.IOException
 import java.security.Signature

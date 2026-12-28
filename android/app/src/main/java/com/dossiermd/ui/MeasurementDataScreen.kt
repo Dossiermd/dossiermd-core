@@ -7,7 +7,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import com.dossiermd.ui.design.ConfirmDialog
@@ -26,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.Session
+import com.dossiermd.ui.design.TextButton
 
 /**
  * Raw-measurements data screen: pick a person + metric, then edit or delete any reading.

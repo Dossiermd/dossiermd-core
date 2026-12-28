@@ -30,9 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +45,8 @@ import com.dossiermd.data.RecordOut
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementOut
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 
 // Mirrors web FREQUENCY_LABELS (web/src/lib/supplements.ts) for the compact "taking" lists.
 private val FREQUENCY_LABELS = mapOf(

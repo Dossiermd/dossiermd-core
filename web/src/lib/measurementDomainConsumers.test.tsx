@@ -168,19 +168,22 @@ it("body composition stays hidden without a computable pair or excluded body rea
 });
 
 it("body_growth_and_weight_goal_use_canonical_inputs: growth does not plot exclusion-only readings", async () => {
-  vi.mocked(api.listMeasurements).mockResolvedValue([reading({})]);
+  // The page reads one metric at a time.
+  const delivers = (row: Measurement) => async (_family: string, params?: { metric_type?: string }) =>
+    [row].filter((r) => r.metric_type === params?.metric_type);
+  vi.mocked(api.listMeasurements).mockImplementation(delivers(reading({})));
   mount(<GrowthPage />);
   const metricChart = await screen.findByRole("img", { name: /Weight-for-age for female/ });
   const metricY = Number(metricChart.querySelector("circle")?.getAttribute("cy"));
   cleanup();
-  vi.mocked(api.listMeasurements).mockResolvedValue([reading({ value: 154.3235835294143, unit: "lb" })]);
+  vi.mocked(api.listMeasurements).mockImplementation(delivers(reading({ value: 154.3235835294143, unit: "lb" })));
   mount(<GrowthPage />);
   expect(await screen.findByText("70.0 kg")).toBeTruthy();
   expect(Number(screen.getByRole("img", { name: /Weight-for-age for female/ }).querySelector("circle")?.getAttribute("cy"))).toBeCloseTo(metricY, 10);
   cleanup();
-  vi.mocked(api.listMeasurements).mockResolvedValue([reading({
+  vi.mocked(api.listMeasurements).mockImplementation(delivers(reading({
     value: 99999, canonical_value: null, canonical_unit: null, canonical_status: "unconvertible",
-  })]);
+  })));
   mount(<GrowthPage />);
   expect(await screen.findByText(/1 excluded from calculations/)).toBeTruthy();
   expect(screen.queryByText("99999.0 kg")).toBeNull();

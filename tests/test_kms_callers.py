@@ -116,7 +116,6 @@ def _handlers_reraising_kms_busy(path: str, function: str) -> bool:
         ("app/api/integrations.py", "_initial_sync"),  # a committed connect stays a success
         ("app/worker/main.py", "scan_file_job"),  # Retry, never a verdict
         ("app/worker/main.py", "reindex_family_job"),  # Retry within the try bound
-        ("app/worker/main.py", "nightly_reindex"),  # closed code, next family
         ("app/worker/main.py", "tick_reminders"),  # isolate the family
         ("app/api/inbound_webhook.py", "postmark_inbound"),  # 503, never 500/accepted
         ("app/api/assistant.py", "chat_stream"),  # 503 before headers; typed late event

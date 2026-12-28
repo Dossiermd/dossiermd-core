@@ -57,6 +57,13 @@ class MetricPinRetryTest {
     }
 
     @Test fun aFailedPinOnThePersonPageIsSaidAndSentAgain() {
+        // Three metrics fill the cards at the top, so the weight has a tile with a star.
+        fun reading(id: String, metric: String, value: Int, unit: String) =
+            """{"id":"$id","member_id":"mem-1","metric_type":"$metric","value":$value,"unit":"$unit","measured_at":"2026-09-06T08:00:00Z"}"""
+        api.on("$base/measurements", "[" + listOf(
+            reading("h1", "heart_rate", 62, "bpm"), reading("o1", "oxygen_saturation", 98, "%"),
+            reading("t1", "respiratory_rate", 14, "breaths/min"), reading("w1", "weight", 70, "kg"),
+        ).joinToString() + "]")
         val vm = testViewModel(api.repository())
         compose.renderScreen { PersonScreen(vm, testSession(), "mem-1", {}, showHouseholdRail = false) }
         exercise()

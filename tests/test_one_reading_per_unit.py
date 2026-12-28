@@ -21,7 +21,7 @@ from app.models.measurement import Measurement, MeasurementChunk
 from app.security.principal import Principal
 from app.services.erasure.sweep import delete_rows
 from app.services.measurement import backfill_rollups
-from app.services.measurement_compaction import compact_family
+from tests.compaction_helpers import compact_family
 from tests.quota_cases import legacy_create_unit
 from tests.recent_auth_cases import proof_headers
 from tests.test_device_precedence import ago, counted, iso, reading
@@ -229,7 +229,7 @@ async def _packed_then_copied(client, email: str):
             await session.delete(m)
         await session.commit()
         now = datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(days=30)
-        await compact_family(session, uuid.UUID(b), mode="on", now=now)
+        await compact_family(session, uuid.UUID(b), now=now)
         await session.commit()
         assert await session.scalar(select(func.sum(MeasurementChunk.count))) == 30
     assert await _stored(b) == 0

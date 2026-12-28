@@ -10,10 +10,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -35,7 +33,9 @@ import com.dossiermd.security.ResetBundleMismatchException
 import com.dossiermd.security.VaultCustody
 import com.dossiermd.security.recoverFamilyBundleFromPhrase
 import com.dossiermd.security.startOpaqueReset
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.DossierTextField
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

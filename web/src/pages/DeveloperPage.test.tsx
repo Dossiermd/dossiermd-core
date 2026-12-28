@@ -170,6 +170,14 @@ describe("usage reads", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
   }
 
+  it("offers Refresh usage only when there is a key", async () => {
+    vi.spyOn(api, "listApiTokens").mockResolvedValue([]);
+    mountUsage();
+    await waitFor(() => expect(api.listApiTokens).toHaveBeenCalled());
+    await screen.findByText(/You don't have any API keys/);
+    expect(screen.queryByRole("button", { name: "Refresh usage" })).toBeNull();
+  });
+
   it("uses singular counts and replaces Never used on manual refresh without closing Usage", async () => {
     const r = reads();
     await expand();

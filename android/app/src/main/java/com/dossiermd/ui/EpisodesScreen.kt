@@ -1,7 +1,6 @@
 package com.dossiermd.ui
 
 import com.dossiermd.data.episodeHistory
-import androidx.compose.material3.Button
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -20,7 +19,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
@@ -50,6 +48,8 @@ import com.dossiermd.data.EpisodeUpdate
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.QuickLogOutcome
 import com.dossiermd.data.Session
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
 import kotlinx.coroutines.launch
 
 // Common kinds offered by the log dialog — suggestions, not a closed set (a custom
@@ -415,6 +415,7 @@ fun EpisodesScreen(
                     key to shown.count { episodeDay(it).startsWith(key) }
                 }
                 val max = maxOf(1, monthly.maxOf { it.second })
+                MutedText("Episodes per month")
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

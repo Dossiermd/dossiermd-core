@@ -105,14 +105,13 @@ async def _seed(client, token, fid, mid) -> None:
     )
     assert r.status_code == 201, r.text
     import app.db as _db
-    from app.services.measurement_compaction import compact_family
+    from tests.compaction_helpers import compact_family
 
     async with _db.SessionLocal() as session:
         stats = await compact_family(
             # Past the 24 h settle window, as the compaction suite does.
             session,
             fid,
-            mode="on",
             now=datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=25),
         )
     assert stats.chunks_written >= 1

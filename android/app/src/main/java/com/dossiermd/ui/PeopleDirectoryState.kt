@@ -12,8 +12,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.Session
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.DossierScreen
 import com.dossiermd.ui.design.ScreenHeader
+import com.dossiermd.ui.design.TextButton
 
 /** Rendering uses existing seat facts; never changes a plan or infers restrictions on failed usage. */
 internal fun canAddDirectoryPerson(session: Session, empty: Boolean): Boolean {

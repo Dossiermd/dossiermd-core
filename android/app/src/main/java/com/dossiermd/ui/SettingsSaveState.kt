@@ -152,7 +152,7 @@ internal fun <T : Any> SaveReceipt(control: SettingsSaveControl<T>, label: Strin
     })
     if (control.phase == SavePhase.failed) control.attempted?.let { attempt ->
         androidx.compose.material3.Text("Retry: ${choice(attempt)}")
-        androidx.compose.material3.TextButton(onClick = control::retry, modifier = androidx.compose.ui.Modifier.semantics {
+        com.dossiermd.ui.design.TextButton(onClick = control::retry, modifier = androidx.compose.ui.Modifier.semantics {
             contentDescription = "Retry $label: ${choice(attempt)}"
         }) { androidx.compose.material3.Text("Try again") }
     }

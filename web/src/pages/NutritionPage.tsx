@@ -183,6 +183,15 @@ function nutritionVerdictBase(
         ],
       };
     }
+    if (n === 0 && windowDates.some((date) => byDay.has(date))) {
+      return {
+        tone: "neutral",
+        eyebrow,
+        headline: `Food was logged without calories in ${windowLabel}.`,
+        detail: "Add calories to see a daily average.",
+        metrics: [],
+      };
+    }
     return {
       tone: "neutral",
       eyebrow,

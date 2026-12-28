@@ -21,7 +21,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -43,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.NutritionGoalOut
 import com.dossiermd.ui.design.SectionReadError
+import com.dossiermd.ui.design.TextButton
 
 private const val PREFS_NAME = "dossiermd_ui"
 private const val VIEW_PREF_KEY = "nutrient_view"

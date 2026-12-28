@@ -171,7 +171,9 @@ function RecordRow({ record, onOpen }: { record: MedicalRecord; onOpen: (r: Medi
   const coded = codedTermLabel(record.code_system, record.code, record.code_display);
   const status = recordStatus(record, today());
   const resolved = status === "Resolved" || status === "Ended";
-  const meta = [status, recordWhen(record), record.details?.prescriber, recordTypeLabel(record.record_type)]
+  const type = recordTypeLabel(record.record_type);
+  // A procedure's status is its type: say it once.
+  const meta = [status, recordWhen(record), record.details?.prescriber, type === status ? null : type]
     .filter(Boolean)
     .join(" · ");
   // Hereditary stands out (clay); a resolved/ended record is muted; an active one is sage.
@@ -1042,7 +1044,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
         {!linked && (
           <>
             <CollapsedSection id="records" title="Records" defaultOpen anchored={isAnchored("records")}>
-              <SectionCard label="Records">
+              <SectionCard>
                 {recordsRead.state === "pending" ? (
                   <p className="py-4 text-center text-sm text-muted-foreground">
                     Checking this person&apos;s records…

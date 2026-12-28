@@ -29,17 +29,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -89,6 +86,10 @@ import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.*
 import com.dossiermd.ui.design.AlertDialog
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.readableWhenDisabled
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.activityBandFill
@@ -462,7 +463,6 @@ fun PersonScreen(
                     // The regimen screen opens its own add form when it sees this key
                     // (ConsumeQuickAdd("medication") in SupplementsScreen).
                     onAddMedication = { PendingAdd.target = "medication"; onOpenMedications(memberId) },
-                    onLogReading = { onLogReading(memberId) },
                     onOpenMetric = { metric -> onOpenMetric?.invoke(memberId, metric) ?: onOpenMeasurements(memberId) },
                     onOpenLabs = { onOpenLabs(memberId) },
                     labsEnabled = session.flag("labs"),
@@ -620,7 +620,7 @@ fun PersonScreen(
                 },
                 confirmButton = { Button(
                     enabled = !removeBusy && removePassword.isNotBlank() && (!removeTotpOn || removeCode.isNotBlank()),
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = com.dossiermd.ui.theme.toneTint(com.dossiermd.ui.theme.Tone.CLAY), contentColor = MaterialTheme.colorScheme.onSurface),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = com.dossiermd.ui.theme.toneTint(com.dossiermd.ui.theme.Tone.CLAY), contentColor = MaterialTheme.colorScheme.onSurface).readableWhenDisabled(),
                     onClick = {
                     memberWrite.run("Couldn't remove this person.", write = {
                         try {
@@ -874,7 +874,6 @@ private fun PersonHealthSections(
     onOpenNutrition: () -> Unit,
     onOpenExercise: () -> Unit,
     onOpenMeasurements: () -> Unit,
-    onLogReading: () -> Unit,
     onOpenLabs: () -> Unit,
     labsEnabled: Boolean,
     // The person's Growth screen, when reachable (a known child's BMI note links there).
@@ -1250,11 +1249,20 @@ private fun PersonHealthSections(
 
     if (vitals) {
     measurements?.getOrNull()?.takeIf { it.isNotEmpty() }?.let {
-        SectionCard("Snapshot") {
-            MutedText("Most recent metrics — tap to open the full chart.")
+        // The metrics the cards at the top of this tab show already.
+        val shownAbove = remember(it, panels, metricRanges, me, measurementDays, labsEnabled) {
+            personVitalStories(it, if (labsEnabled) panels?.getOrNull() else null, metricRanges?.getOrNull(), me, measurementDays)
+                .map { story -> story.key }.toSet()
+        }
+        // A favourite stays: its star is the only way to take it off on this page.
+        val others = it.filter { m ->
+            measurementComputationKey(m) !in shownAbove || isMetricFavorite(metricRanges?.getOrNull(), m.metric_type, m.custom_metric)
+        }
+        if (others.isNotEmpty()) SectionCard("More readings") {
+            MutedText("Tap one to open its chart.")
             WriteError(favoriteWrite.error)
             MeasurementSparklines(
-                it,
+                others,
                 me = me,
                 repo = repo,
                 familyId = fid,
@@ -1273,17 +1281,11 @@ private fun PersonHealthSections(
         BodyCompositionCard(it, sex, minor, onOpenGrowth)
     }
 
-    ExpandSection("Measurements", defaultOpen = true) {
+    // Closed at first: it draws the metrics above once more. Logging is the bar at the bottom.
+    ExpandSection("Charts and recent readings") {
         SectionCard("Measurements") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (editable) {
-                    OutlinedButton(onClick = onLogReading, modifier = Modifier.weight(1f)) {
-                        Text("Log a reading")
-                    }
-                }
-                OutlinedButton(onClick = onOpenMeasurements, modifier = Modifier.weight(1f)) {
-                    Text("Open")
-                }
+            OutlinedButton(onClick = onOpenMeasurements, modifier = Modifier.fillMaxWidth()) {
+                Text("Open all measurements")
             }
             ListState(measurements, empty = "No measurements yet.", onRetry = { measRefresh++ }) {
                 MeasurementsBody(
@@ -2126,9 +2128,8 @@ internal fun MeasurementsBody(
             // indistinguishable here too (the Measurements screen's `recentReadingLine`),
             // with the same unknown-provenance rule as the recent list and data table.
             subtitle = recentReadingLine(m) +
-                (if(measurementForComputation(m) == null) " · Unit needs review — excluded from calculations" else "") +
-                (if (editable) " · tap to delete" else ""),
-            onClick = if (editable) ({ onDeleteReading(m) }) else null,
+                (if(measurementForComputation(m) == null) " · Unit needs review — excluded from calculations" else ""),
+            trailing = if (editable) ({ RowDeleteButton("Delete ${m.display()} of ${fmtInstant(measuredMillis(m.measured_at))}") { onDeleteReading(m) } }) else null,
             below = m.document_id?.let { id -> { ReadingDocumentLink(session, id, documents[id], onOpenDocument) } },
         )
     }
@@ -3931,10 +3932,11 @@ internal fun DosesBody(
                 fmtDate(d.taken_at),
                 d.source.takeIf { it.isNotBlank() && it != "manual" },
                 d.notes,
-            ).joinToString(" · ") + if (onDelete != null && tag == null) " · tap to delete" else "",
-            onClick = if (tag != null) null else onDelete?.let { del -> { del(d) } },
-            trailing = if (tag == null) null else {
-                { StatusTag(tag.first, tag.second) }
+            ).joinToString(" · "),
+            trailing = when {
+                tag != null -> ({ StatusTag(tag.first, tag.second) })
+                onDelete != null -> ({ RowDeleteButton("Delete ${d.name.ifBlank { "dose" }} of ${fmtDate(d.taken_at)}") { onDelete(d) } })
+                else -> null
             },
         )
     }
