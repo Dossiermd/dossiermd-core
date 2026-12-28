@@ -378,6 +378,9 @@ class RecoveryHsmState:
             self.conn.execute("ALTER TABLE breakglass_holds ADD COLUMN epoch INTEGER")
         if "owner_email" in columns:  # needed only for the warning that starts a hold
             self.conn.execute("ALTER TABLE breakglass_holds DROP COLUMN owner_email")
+            self.conn.commit()
+            self.conn.execute("VACUUM")  # the file keeps old values until it is rewritten
+            self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         self.conn.execute(
             "CREATE INDEX IF NOT EXISTS ix_breakglass_holds_grant ON breakglass_holds(grant_id)"
         )
@@ -829,7 +832,7 @@ def _purge_finished_holds(st: RecoveryHsmState) -> int:
     """Delete holds that can no longer do anything: cancelled or released more than
     ``_CLOSED_HOLD_PURGE_S`` ago, or past ``release_at`` by ``_EXPIRED_HOLD_PURGE_S``.
     An emergency hold keeps its row but loses its key share once vetoed, or
-    ``_BREAKGLASS_SHARE_PURGE_S`` after its release.
+    ``_BREAKGLASS_SHARE_PURGE_S`` after its last release.
     Returns how many holds were deleted or emptied."""
     with st.lock:
         now = st.now()
@@ -855,6 +858,8 @@ def _purge_finished_holds(st: RecoveryHsmState) -> int:
             )
         purged += len(old)
         st.conn.commit()
+        if purged:  # the log file still holds the old values until it is emptied
+            st.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     if purged:
         logger.info("recovery_hsm.holds_purged count=%d", purged)
     return purged
@@ -1613,8 +1618,7 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
             finally:
                 share_b[:] = b"\x00" * len(share_b)
             st.conn.execute(
-                "UPDATE breakglass_holds SET released_at = COALESCE(released_at, ?) "
-                "WHERE request_id = ?",
+                "UPDATE breakglass_holds SET released_at = ? WHERE request_id = ?",
                 (now, rid),
             )
             st.conn.commit()

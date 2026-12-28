@@ -471,7 +471,9 @@ async def test_an_old_emergency_hold_keeps_no_address_and_no_share(
         stack.now += 365 * 24 * 3600  # the longest a link can last: it can still be replaced
         assert hsm._purge_finished_holds(stack.state) == 0
         assert (await post(release, granted)).json() == share
-        stack.now += 35 * 24 * 3600
+        stack.now += 399 * 24 * 3600  # counted from the last release: that one may have made a link
+        assert hsm._purge_finished_holds(stack.state) == 0
+        stack.now += 24 * 3600
         assert hsm._purge_finished_holds(stack.state) == 1
         assert hsm._purge_finished_holds(stack.state) == 0
         assert (await post(release, granted)).status_code == 404
@@ -484,14 +486,32 @@ async def test_an_old_emergency_hold_keeps_no_address_and_no_share(
         assert (await ask_again(unused)).json()["detail"]["code"] == "breakglass_grant_vetoed"
 
 
-def test_opening_an_older_store_drops_the_stored_addresses(tmp_path) -> None:
-    path = str(tmp_path / "holds.sqlite3")
-    before = _Stack(db_path=path)
+async def test_cleared_addresses_and_shares_leave_the_database_files(
+    tmp_path, sent: list[tuple[str, str, str]]
+) -> None:
+    path = tmp_path / "holds.sqlite3"
+    before = _Stack(db_path=str(path))
+    declined = before.breakglass_body(uuid.uuid4())
+    async with before.client() as hc:
+        started = await hc.post("/breakglass/start", headers=before.auth, json=declined)
+        assert started.status_code == 201, started.text
+        veto = f"/breakglass/{declined['request_id']}/veto"
+        assert (await hc.post(veto, headers=before.auth)).json() == {"vetoed": True}
+    share = before.rows("breakglass_holds")[0]["wrapped_share_b"]
+    # An older store kept the address with every hold.
     before.state.conn.execute("ALTER TABLE breakglass_holds ADD COLUMN owner_email TEXT")
+    before.state.conn.execute("UPDATE breakglass_holds SET owner_email = 'bg-owner@example.com'")
     before.state.conn.commit()
+
+    def on_disk(value: bytes) -> bool:
+        return any(value in file.read_bytes() for file in tmp_path.iterdir())
+
+    assert on_disk(b"bg-owner@example.com") and on_disk(share[:64])
     before.state.conn.close()
-    columns = _Stack(db_path=path).state.conn.execute("PRAGMA table_info(breakglass_holds)")
-    assert "owner_email" not in {column[1] for column in columns}
+    after = _Stack(db_path=str(path))
+    assert not on_disk(b"bg-owner@example.com")
+    assert hsm._purge_finished_holds(after.state) == 1
+    assert not on_disk(share[:64])
 
 
 # ---------------------------------------------------------------- public limiter (4c)
