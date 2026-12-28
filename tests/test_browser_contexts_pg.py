@@ -1,16 +1,17 @@
 """Context fences and real PostgreSQL lock races, observed independently."""
 
+import asyncio
 from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 from sqlalchemy import delete, select
 
-from app.models import AuthSession, BrowserAuthContext, RefreshCredential, UserDevice
+from app.models import AuthSession, BrowserAuthContext, RefreshCredential, User, UserDevice
 from app.services import browser_sessions as contexts
 from app.services import sessions as core
 from tests.browser_session_cases import browser_case
-from tests.session_cases import request_id
+from tests.session_cases import request_id, session_case
 
 pytestmark = [pytest.mark.pg, pytest.mark.security_foundation]
 
@@ -453,3 +454,22 @@ async def test_different_contexts_serialize_logout_and_signin_at_account_lock(pg
         async with pg_race.observer() as session:
             assert (await session.get(AuthSession, created.result.session_id)).revoked_at is None
         assert (await c.core.device()).auth_epoch == 2
+
+
+async def test_fixture_cleanup_waits_for_a_request_that_is_still_finishing(pg_race):
+    # A page's last request locks its context and then its user. The cleanup must take the
+    # context first too, or the two deadlock.
+    fixture = session_case(pg_race, transport="browser")
+    case = await fixture.__aenter__()
+    async with pg_race.observer() as request:
+        await request.execute(
+            select(BrowserAuthContext.id)
+            .where(BrowserAuthContext.id == case.browser.context_id)
+            .with_for_update()
+        )
+        cleanup = asyncio.create_task(fixture.__aexit__(None, None, None))
+        await asyncio.sleep(0.5)
+        assert not cleanup.done()
+        await request.execute(select(User.id).where(User.id == case.user_id).with_for_update())
+        await request.commit()
+    await cleanup
