@@ -176,6 +176,8 @@ export function AcceptInvitePage() {
       // The password stays here: the server gets a blinded element, and later the keys built in
       // this tab.
       dropCeremony();
+      // Before the code is mailed: its link may be pasted here while the keys are still being built.
+      setSignupRunning(true);
       const next = await startOpaqueInvitation({
         withHandle: cap.withHandle,
         kind: graduation ? "graduation" : "join",
@@ -185,9 +187,8 @@ export function AcceptInvitePage() {
         country: snapshot.country,
         acceptance: snapshot.acceptance,
         graduationKey: cap.clientKey(),
-      });
+      }).catch((err: unknown) => { setSignupRunning(false); throw err; });
       ceremony.current = next;
-      setSignupRunning(true);
       setProof({ id: next.challengeId, mode: "create" });
     } else {
       setSignedIn(true);

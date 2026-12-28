@@ -197,9 +197,9 @@ async def private_item_kinds(
                         ),
                         # An item with nothing written in it is private all the same.
                         *(
-                            [spec.model.exclude_from_processing]  # type: ignore[attr-defined]
-                            if hasattr(spec.model, "exclude_from_processing")
-                            else []
+                            getattr(spec.model, flag)
+                            for flag in ("exclude_from_processing", "inherited_private")
+                            if hasattr(spec.model, flag)
                         ),
                     ),
                 )
