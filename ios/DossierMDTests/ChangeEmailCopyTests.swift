@@ -130,6 +130,11 @@ final class ChangeEmailCopyTests: XCTestCase {
 
         try await host.waitFor { self.shows(host, Self.changeCopy("c@example.com")) }
         XCTAssertFalse(shows(host, codeSentCopy("test@example.com")))
+
+        // That change ended: the sheet asks for the verify code again.
+        RecoveryURLProtocol.route("/me", .init(body: Self.me(#""email_status":"unverified""#)))
+        _ = try await vm.refreshProfile()
+        try await host.waitFor { self.shows(host, codeSentCopy("test@example.com")) }
     }
 
     /// Closing the dialog reads `/me` anew: a read already under way may still name the old address.

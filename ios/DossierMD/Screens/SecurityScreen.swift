@@ -285,9 +285,10 @@ struct SecurityScreen: View {
                 )
             }
         }
-        // The code being entered is now for a change started on another device. TWIN: Android.
+        // The code being entered is now for a change started on another device; without one, the
+        // sheet asks for the verify code again. TWIN: Android.
         .onChange(of: session.me.pending_email) { _, pending in
-            if verifyEmailOpen, verifyBecameChange == nil { verifyBecameChange = pending }
+            if verifyEmailOpen { verifyBecameChange = pending }
         }
         .onChange(of: "\(session.me.id)|\(session.activeFamilyId)", initial: true) { _, owner in retries.changeOwner(owner) }
         .onChange(of: emailCodeSent) { _, sent in

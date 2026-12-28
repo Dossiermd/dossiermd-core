@@ -470,6 +470,7 @@ class ChangeEmailSessionTest {
         compose.awaitText("If this address can be used, we sent a 6-digit code to c@example.com.")
         assertEquals(0, compose.countOf("6-digit code to b@example.com"))
         compose.onNodeWithText("Confirm").assertIsNotEnabled()
+        compose.awaitText("Sent.")
     }
 
     /** The verify code became the code of a change: the dialog asks for that one instead. */
@@ -500,6 +501,12 @@ class ChangeEmailSessionTest {
         compose.awaitText("If this address can be used, we sent a 6-digit code to c@example.com.")
         assertEquals(0, compose.countOf("6-digit code to robert@example.com"))
         compose.onNodeWithText("Confirm").assertIsNotEnabled()
+
+        // That change ended: the dialog asks for the verify code again.
+        waiting.set(null)
+        compose.onNode(androidx.compose.ui.test.hasText(RESEND_COPY) and
+            androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
+        compose.awaitText("We sent a 6-digit code to robert@example.com.")
     }
 
     @Test fun startingVerificationThenCancellingClearsTheSupersededPendingChange() {

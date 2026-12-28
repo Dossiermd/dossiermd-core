@@ -865,6 +865,8 @@ fun SecurityScreen(
     var changeEmailOpen by remember { mutableStateOf(false) }
     var pendingEmailCode by remember { mutableStateOf<String?>(null) }
     var verifyEmailOpen by remember { mutableStateOf(false) }
+    // The new address, once the open verify dialog asks for the code of a change instead.
+    var verifyBecameChange by remember { mutableStateOf<String?>(null) }
     var emailBusy by remember { mutableStateOf(false) }
     var emailError by remember { mutableStateOf<String?>(null) }
     var emailCodeSent by remember { mutableStateOf(false) }
@@ -922,6 +924,7 @@ fun SecurityScreen(
                                 repo.api.startEmailVerify()
                                 retries.clear("verify-email")
                                 refreshEmail()
+                                verifyBecameChange = null
                                 verifyEmailOpen = true
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
@@ -1074,29 +1077,26 @@ fun SecurityScreen(
         familyId = session.activeFamilyId,
         me = session.me,
     ) { changePwOpen = false }
-    // The code being entered is now for a change started on another device.
+    // The code being entered is now for a change started on another device; without one, the
+    // dialog asks for the verify code again. TWIN: iOS SecurityScreen.swift.
     LaunchedEffect(session.me.pending_email) {
-        val pending = session.me.pending_email
-        if (verifyEmailOpen && pending != null) {
-            verifyEmailOpen = false
-            pendingEmailCode = pending
-            changeEmailOpen = true
-        }
+        if (verifyEmailOpen) verifyBecameChange = session.me.pending_email
     }
-    if (changeEmailOpen) {
+    val verifyChange = verifyBecameChange.takeIf { verifyEmailOpen }
+    if (changeEmailOpen || verifyChange != null) {
+        val close = { changeEmailOpen = false; verifyEmailOpen = false }
         ChangeEmailDialog(
             repo,
             // Changing the email bumps token_version — every session is invalidated, so sign out.
-            onChanged = { changeEmailOpen = false; vm.logout() },
-            onDismiss = { changeEmailOpen = false; refreshEmail() },
-            pendingEmail = pendingEmailCode,
+            onChanged = { close(); vm.logout() },
+            onDismiss = { close(); refreshEmail() },
+            pendingEmail = verifyChange ?: pendingEmailCode,
             enabled = emailEditable,
             onIssued = { refreshEmail() },
             familyId = session.activeFamilyId,
             me = session.me,
         )
-    }
-    if (verifyEmailOpen) {
+    } else if (verifyEmailOpen) {
         VerifyEmailDialog(
             repo,
             session.me.email,
