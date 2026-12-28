@@ -178,7 +178,14 @@ async def create_request(
             raise emergency_unavailable()
         hsm = get_recovery_hsm_client()
         # No request of this grant waits (the lookup above, under its lock), so a timer still open
-        # belongs to one that was cancelled or never saved. It would block this one.
+        # belongs to one that was cancelled or never saved, and would block this one. A decline the
+        # service missed is told again first: ending the hold would lose it.
+        for declined in await session.scalars(
+            select(BreakGlassRequest.id).where(
+                BreakGlassRequest.grant_id == grant.id, BreakGlassRequest.status == "vetoed"
+            )
+        ):
+            await hsm.veto_breakglass_hold(request_id=declined)
         await hsm.end_breakglass_grant(grant_id=grant.id)
         await hsm.start_breakglass_hold(
             request_id=req.id,

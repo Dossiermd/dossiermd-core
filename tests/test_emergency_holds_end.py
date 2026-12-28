@@ -122,7 +122,7 @@ async def test_a_request_that_ended_without_a_decline_can_be_made_again(
     assert await _kept(hsm) == [again.json()["id"]]
 
 
-@pytest.mark.parametrize("missed", ["release", "decline"])
+@pytest.mark.parametrize("missed", ["release", "decline", "decline, before the daily job"])
 async def test_a_decline_is_final_when_one_side_missed_a_step(client, hsm, missed):  # noqa: F811
     """The service handed over the share but the app never saved the release, or the app saved
     the decline but the service never heard of it."""
@@ -143,7 +143,8 @@ async def test_a_decline_is_final_when_one_side_missed_a_step(client, hsm, misse
             update(BreakGlassRequest).where(BreakGlassRequest.id == request).values(status="vetoed")
         )
         assert await _kept(hsm) == [str(request)]
-        assert await end_finished_emergency_holds({}) == 1
+        if missed == "decline":
+            assert await end_finished_emergency_holds({}) == 1
     again = await _ask(owner, contact)
     assert again.status_code == 409, again.text
     assert again.json()["detail"]["code"] == "breakglass_grant_vetoed"
