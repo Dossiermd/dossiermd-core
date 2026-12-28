@@ -1,3 +1,4 @@
+import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useFormWrite } from "@/lib/useFormWrite";
@@ -14,7 +15,6 @@ import { WriteGate } from "@/components/WriteGate";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -237,10 +237,10 @@ function LogDoseDialog({ familyId, member }: { familyId: string; member: Member 
   }
 
   return (
-    <Dialog
+    <GuardedDialog
       open={open}
+      unresolved={save.snapshot !== null}
       onOpenChange={(o) => {
-        if (save.busy) return;
         setOpen(o);
         if (o && !save.snapshot) reset();
       }}
@@ -338,6 +338,6 @@ function LogDoseDialog({ familyId, member }: { familyId: string; member: Member 
       
 <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
 </DialogContent>
-    </Dialog>
+    </GuardedDialog>
   );
 }

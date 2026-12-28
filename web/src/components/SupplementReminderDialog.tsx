@@ -1,3 +1,4 @@
+import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
@@ -9,7 +10,6 @@ import { useEffect, useState, useId } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -138,7 +138,7 @@ export function SupplementReminderDialog({
 
   const nextDueText = supplement ? regimenNextDueLabel(supplement, supplements.isSuccess ? supplement.doses_today : null, new Date()) : null;
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <GuardedDialog open={open} onOpenChange={onOpenChange} unresolved={log.snapshot !== null}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 [overflow-wrap:anywhere]">
@@ -237,6 +237,6 @@ export function SupplementReminderDialog({
         {/* "Taken as prescribed" is the moment it was tapped: Retry sends that, not a later one. */}
         <FormWriteError id={logErrorId} nothingToCorrect={!adjusting && log.snapshot?.body.input === false} write={log} onRetry={log.retry} onStartNewAfterReview={log.startNewAfterReview} />
       </DialogContent>
-    </Dialog>
+    </GuardedDialog>
   );
 }

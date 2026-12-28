@@ -1,3 +1,4 @@
+import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useAuth } from "@/providers/AuthProvider";
@@ -10,7 +11,7 @@ import { type ReactNode, useId, useEffect, useMemo, useRef, useState } from "rea
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -289,7 +290,7 @@ export function AddSleepDialog({
   });
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!write.busy) setOpen(o); }}>
+    <GuardedDialog open={open} onOpenChange={setOpen} unresolved={write.snapshot !== null}>
       {(!controlled || trigger) && (
         <DialogTrigger asChild>
           {trigger ?? (
@@ -423,9 +424,11 @@ export function AddSleepDialog({
           </fieldset>
           <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
             <div className="flex gap-2">
-              <Button type="button" variant="outline" className="flex-1" onClick={() => setOpen(false)}>
-                Cancel
-              </Button>
+              <DialogClose asChild>
+                <Button type="button" variant="outline" className="flex-1">
+                  Cancel
+                </Button>
+              </DialogClose>
               <Button type="submit" className="flex-1" disabled={mutation.isPending || write.editsLocked || !!problem}>
                 {(mutation.isPending || write.busy) && <Spinner className="size-4 text-primary-foreground" />}
                 {isEdit ? "Save changes" : "Save"}
@@ -434,7 +437,7 @@ export function AddSleepDialog({
           </div>
         </form>
       </DialogContent>
-    </Dialog>
+    </GuardedDialog>
   );
 }
 

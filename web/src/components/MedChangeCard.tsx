@@ -1,3 +1,4 @@
+import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useFormWrite } from "@/lib/useFormWrite";
@@ -6,7 +7,7 @@ import { Check, TrendingUp } from "lucide-react";
 import { useState, useId } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
@@ -142,7 +143,7 @@ const notes = [med, change].filter(Boolean).join(": ");
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <GuardedDialog open={open} onOpenChange={onOpenChange} unresolved={save.snapshot !== null}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Log a dose change</DialogTitle>
@@ -169,9 +170,9 @@ const notes = [med, change].filter(Boolean).join(": ");
           </Field>
         </fieldset>
         <div className="mt-5 flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
+          <DialogClose asChild>
+            <Button variant="ghost">Cancel</Button>
+          </DialogClose>
           <Button onClick={() => submitSave()} disabled={!med.trim() || save.editsLocked}>
             {save.busy ? <Spinner className="size-4" /> : <Check />} Save
           </Button>
@@ -179,6 +180,6 @@ const notes = [med, change].filter(Boolean).join(": ");
       
 <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
 </DialogContent>
-    </Dialog>
+    </GuardedDialog>
   );
 }

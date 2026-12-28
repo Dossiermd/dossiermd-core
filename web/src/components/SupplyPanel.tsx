@@ -1,3 +1,4 @@
+import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useId, useState } from "react";
@@ -6,7 +7,7 @@ import { DecimalInput } from "@/components/DecimalInput";
 import { FormWriteError } from "@/components/FormWriteError";
 import { WriteGate } from "@/components/WriteGate";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { LoadError, Spinner } from "@/components/ui/feedback";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
@@ -172,7 +173,7 @@ function StockDialog({
     void write.submit(body);
   };
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+    <GuardedDialog open={open} onOpenChange={(o) => { if (!o) onClose(); }} unresolved={write.snapshot !== null}>
       <DialogContent>
         <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <DialogHeader>
@@ -190,7 +191,7 @@ function StockDialog({
           <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
         </form>
       </DialogContent>
-    </Dialog>
+    </GuardedDialog>
   );
 }
 

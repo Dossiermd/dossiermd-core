@@ -3,7 +3,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
 import { createDuplicateReview, RegimenDuplicateReview, regimenConflictMessage, SavedRegimenLink, useAskedReview } from "@/components/RegimenDuplicateReview";
 import { useFormWrite } from "@/lib/useFormWrite";
-import { LeaveFormDialog } from "@/components/LeaveFormDialog";
+import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { outcomeUnknown } from "@/lib/writeOutcome";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Pill, Plus, Search, Sparkles } from "lucide-react";
@@ -417,7 +417,7 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
               onLeave={close}
               onSubmitDraft={collect}
             renderContent={(customTabContent, customUnresolved) => (
-    <GuardedDialog open={open} onOpen={() => setOpen(true)} onClose={close} unresolved={searchUnresolved || customUnresolved}>
+    <GuardedDialog open={open} onOpenChange={(o) => { if (o) setOpen(true); else close(); }} unresolved={searchUnresolved || customUnresolved}>
       {!hideTrigger && (
         <DialogTrigger asChild>
           {trigger ?? (
@@ -461,36 +461,6 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
       </DialogContent>
     </GuardedDialog>
   )} />} />;
-}
-
-/** The create dialog's frame: closing over a save whose answer never arrived asks first. The save
- *  and its fields stay for the next open. TWIN: Android SupplementsScreen.kt FormLeaveConfirmation /
- *  iOS SupplementDialogs.swift `unresolved`. */
-function GuardedDialog({ open, onOpen, onClose, unresolved, children }: {
-  open: boolean;
-  onOpen: () => void;
-  onClose: () => void;
-  unresolved: boolean;
-  children: ReactNode;
-}) {
-  const [confirmLeave, setConfirmLeave] = useState(false);
-  // Nothing left to ask about: the answer arrived, or the session ended.
-  useEffect(() => { if (!unresolved) setConfirmLeave(false); }, [unresolved]);
-  return (
-    <>
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        if (o) onOpen();
-        else if (unresolved) setConfirmLeave(true);
-        else onClose();
-      }}
-    >
-      {children}
-    </Dialog>
-    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={onClose} />
-    </>
-  );
 }
 
 /** The course / schedule / with-food / storage / privacy block shared across tabs and
