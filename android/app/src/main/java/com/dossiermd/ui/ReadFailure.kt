@@ -89,6 +89,10 @@ internal suspend fun <T> withReadObservation(resource: String, memberId: String,
     }
 }
 
+/** For a screen that asks for every reading: the saved copy holds about 90 days of them, thinned, so it
+ *  never shows that there are none. TWIN: iOS UI/ReadFailure.swift (phones only). */
+internal const val ONLY_RECENT_READINGS = "Only recent readings are saved on this device. Reconnect to see all of them."
+
 // Fixed copy twins: web/src/lib/readState.ts ↔ iOS UI/ReadFailure.swift.
 internal fun retainedReadMessage(subject: String): String =
     "Couldn't refresh $subject. Showing the last information that loaded."

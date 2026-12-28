@@ -74,6 +74,10 @@ func withReadObservation<T: Sendable>(
     return read
 }
 
+/// For a screen that asks for every reading: the saved copy holds about 90 days of them, thinned, so it
+/// never shows that there are none. TWIN: Android ui/ReadFailure.kt (phones only).
+let ONLY_RECENT_READINGS = "Only recent readings are saved on this device. Reconnect to see all of them."
+
 // Fixed copy twins: web/src/lib/readState.ts ↔ Android ui/ReadFailure.kt.
 func retainedReadMessage(_ subject: String) -> String {
     "Couldn't refresh \(subject). Showing the last information that loaded."

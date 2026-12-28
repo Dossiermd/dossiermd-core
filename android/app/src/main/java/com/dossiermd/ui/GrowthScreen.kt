@@ -247,8 +247,8 @@ fun GrowthScreen(
     var measRefresh by remember(memberId) { mutableStateOf(0) }
     val measState by load(listOf(listOf(fid, memberId, "growth", measRefresh), displayZone().id)) {
         if (memberId == null) {
-            emptyList()
-        } else {
+            ObservedRead(emptyList(), ReadObservation())
+        } else withReadObservation {
             // Every reading: thinning can drop the weight that a height of the same day needs for BMI.
             // One read per metric, because a sensor's history can pass the size a single read may have.
             val bounds = measurementRequestBounds(start = measurementFetchBounds(TimeRangeSel("all")).start, end = null, tz = null)
@@ -261,8 +261,10 @@ fun GrowthScreen(
     }
     val measurements = remember(member?.birth_date, measState) {
         // Read-safe: the chart is drawn only from a landed read.
-        growthReadings(member?.birth_date, (measState?.getOrNull()) ?: emptyList())
+        growthReadings(member?.birth_date, (measState?.getOrNull()?.value) ?: emptyList())
     }
+    // Read-safe: only a landed read can come from the saved copy.
+    val onlyRecent = measState?.getOrNull()?.observation?.failure != null
 
     ScreenColumn("Growth charts", eyebrow = "Track · Life stages") {
         var selectedMetric by remember(memberId) { mutableStateOf("weight") }
@@ -290,7 +292,7 @@ fun GrowthScreen(
 
         if (adultOnly) {
             MutedText(
-                "Growth curves stop at age 20, and there are no readings from before then to plot. " +
+                if (onlyRecent) "Growth curves stop at age 20. $ONLY_RECENT_READINGS" else "Growth curves stop at age 20, and there are no readings from before then to plot. " +
                     "Later readings are in Measurements.",
             )
             return@ScreenColumn
@@ -307,8 +309,9 @@ fun GrowthScreen(
                 )
             }
         } else {
+            if (onlyRecent) MutedText(ONLY_RECENT_READINGS)
             GROWTH_CHARTS.firstOrNull { it.metric == selectedMetric }?.let { chart ->
-                GrowthChartCard(chart, activeSex, dob, measurements)
+                GrowthChartCard(chart, activeSex, dob, measurements, onlyRecent)
             }
         }
         var referenceOpen by remember { mutableStateOf(false) }
@@ -375,7 +378,7 @@ internal fun growthLatestUsable(metric: String, source: String, measurements: Li
 }
 
 @Composable
-private fun GrowthChartCard(chart: GrowthChartDef, sex: String, birthDate: String, measurements: List<MeasurementOut>) {
+private fun GrowthChartCard(chart: GrowthChartDef, sex: String, birthDate: String, measurements: List<MeasurementOut>, onlyRecent: Boolean) {
     val points = remember(chart.metric, sex, birthDate, measurements) { growthPoints(chart, birthDate, measurements) }
     val relevant=measurements.filter { if(chart.metric == "bmi") it.metric_type in setOf("bmi","weight","height") else it.metric_type == chart.source }
     val latestUsable=growthLatestUsable(chart.metric,chart.source,measurements)
@@ -389,7 +392,7 @@ private fun GrowthChartCard(chart: GrowthChartDef, sex: String, birthDate: Strin
             Text("%.1f %s".format(latest.value, chart.unit), style = MaterialTheme.typography.titleMedium.tabular(), fontWeight = FontWeight.SemiBold)
             MutedText("Approx. ${percentileLabel(pct)}" + (latest.day?.let { " · measured ${fmtDate(it)}" } ?: ""))
         }
-        if (points.isEmpty()) MutedText(if(relevant.isNotEmpty()) "Growth chart unavailable — retained readings need review." else "No ${if (chart.metric == "bmi") chart.label else chart.label.lowercase()} readings in range yet.")
+        if (points.isEmpty()) MutedText(if(relevant.isNotEmpty()) "Growth chart unavailable — retained readings need review." else "No ${if (chart.metric == "bmi") chart.label else chart.label.lowercase()} readings ${if (onlyRecent) "saved on this device." else "in range yet."}")
         else GrowthCanvas(chart, sex, points)
         MutedText("The shaded band is the 3rd–97th percentile. Percentiles describe a population, not a target.")
     }
