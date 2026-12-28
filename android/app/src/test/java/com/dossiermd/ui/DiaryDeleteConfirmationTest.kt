@@ -5,6 +5,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.EpisodeOut
 import com.dossiermd.data.JournalEntryOut
+import com.dossiermd.security.VaultCustody
 import com.dossiermd.ui.theme.ThemeMode
 import com.google.gson.Gson
 import org.junit.*
@@ -23,22 +24,26 @@ class DiaryDeleteConfirmationTest {
     private val base = "families/$FAMILY_ID"
     private val gson = Gson()
     private val day = LocalDate.of(2026, 9, 8)
-    private val journal = listOf(
-        JournalEntryOut("selected", "mem-1", "2026-09-07", "Selected synthetic entry", 4),
-        JournalEntryOut("survivor", "mem-1", "2026-09-06", "Other synthetic entry", 3),
-    )
+    // Sealed, as the app saves the author's own words; built once the test holds the key.
+    private val journal by lazy { listOf(
+        sealedEntry("selected", "2026-09-07", "Selected synthetic entry", 4),
+        sealedEntry("survivor", "2026-09-06", "Other synthetic entry", 3),
+    ) }
+    private fun sealedEntry(id: String, date: String, text: String, mood: Int) = JournalEntryOut(id, "mem-1", date, "", mood,
+        encrypted_text = VaultCustody.encryptJournalText("user-1", date, text), author_user_id = "user-1")
     private val episodes = listOf(
         EpisodeOut("selected", "mem-1", "2026-09-07T08:00:00Z", "2026-09-07T09:00:00Z", "migraine", 4, "Selected synthetic episode"),
         EpisodeOut("survivor", "mem-1", "2026-09-06T08:00:00Z", "2026-09-06T09:00:00Z", "headache", 2, "Other synthetic episode"),
     )
     @Before fun setup() {
         ActivePerson.memberId = "mem-1"
+        VaultCustody.storeJournalKey("user-1", ByteArray(32) { 9 })
         api = FakeApi().on("$base/members", """[{"id":"mem-1","display_name":"Maya Ellison","user_id":"user-1","journal_visibility":"private"}]""")
             .on("$base/journal-entries", gson.toJson(journal))
             .on("$base/episodes", gson.toJson(episodes))
             .on("$base/records", "[]").on("$base/measurements", "[]").on("$base/sleep-entries", "[]")
     }
-    @After fun teardown() { api.stop(); ActivePerson.memberId = null }
+    @After fun teardown() { api.stop(); ActivePerson.memberId = null; VaultCustody.clearAll() }
     private fun render(journalScreen: Boolean, large: Boolean = false) {
         val repo = api.repository()
         compose.renderScreen(theme = if (large) ThemeMode.DARK else ThemeMode.LIGHT, fontScale = if (large) 2f else 1f) {
