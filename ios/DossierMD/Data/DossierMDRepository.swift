@@ -2477,7 +2477,7 @@ final class DossierMDRepository: @unchecked Sendable {
         var stamped = body
         if stamped.measured_at == nil { stamped.measured_at = nowIso() }
         let create = stamped
-        return try await quickLog(familyId, "measurement", "measurements", create, headless: headless, frozenBodyJson: frozenBodyJson, confirmOffline: confirmOffline, idempotencyKey: idempotencyKey, takenNow: takenNow || body.measured_at == nil) { [api] captured in
+        return try await quickLog(familyId, "measurement", "measurements", create, headless: headless, frozenBodyJson: frozenBodyJson, confirmOffline: confirmOffline, idempotencyKey: idempotencyKey, takenNow: takenNow) { [api] captured in
             return try await api.createMeasurement(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.sentBodyJson).verifiedId()
         }
     }

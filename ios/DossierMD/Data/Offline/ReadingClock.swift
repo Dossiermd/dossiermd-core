@@ -24,11 +24,12 @@ func futureReadingServerMs(_ response: HTTPURLResponse, _ body: String) -> Int64
 /// When a reading refused as future was really taken: DossierMD's own time, less the `elapsedMs` since
 /// the reading was captured and the time the form was open before that. Never the time it was sent,
 /// however long it waited. nil when the time was typed in, was already put right, or the reading's
-/// age is not known (`elapsedMs` nil).
+/// age is not known (`elapsedMs` nil, or the clock was set back between taking and capturing it).
 func readingTimePutRight(_ entry: OfflineQueue.PendingWrite, elapsedMs: Int64?, serverMs: Int64) -> String? {
     guard entry.takenNow, entry.timePutRight == nil, let elapsedMs,
           let object = try? JSONSerialization.jsonObject(with: Data(entry.bodyJson.utf8)) as? [String: Any],
           let measured = (object["measured_at"] as? String).flatMap(captureInstant) else { return nil }
-    let formOpenMs = max(entry.capturedAtEpochMs - Int64((measured.timeIntervalSince1970 * 1000).rounded()), 0)
+    let formOpenMs = entry.capturedAtEpochMs - Int64((measured.timeIntervalSince1970 * 1000).rounded())
+    guard formOpenMs >= 0 else { return nil }
     return isoInstantW(serverMs - elapsedMs - formOpenMs)
 }

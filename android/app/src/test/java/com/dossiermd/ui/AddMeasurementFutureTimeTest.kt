@@ -6,6 +6,7 @@ import com.dossiermd.MutableRetryClock
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.offline.OfflineVault
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -46,13 +47,14 @@ class AddMeasurementFutureTimeTest {
     private fun repository() = api.repository(OfflineVault(tmp.root, { key }, retryClock = clock)
         .also { it.setActiveScope("user-1", FAMILY_ID) })
 
-    private fun open(takenAt: Instant) {
+    private fun open(takenAt: Instant): com.dossiermd.data.DossierMDRepository {
         val repo = repository()
         compose.renderScreen {
             PersonReadingScreen(repo, testSession(), "mem-1", {}, initialCapturedAt = takenAt, initialMetric = "weight")
         }
         compose.awaitText("Save reading")
         compose.onNodeWithContentDescription("Weight value").performTextReplacement("72.5")
+        return repo
     }
 
     @Test fun aFutureTimeIsRefusedBesideTheTimeAndTheValueStays() {
@@ -101,6 +103,30 @@ class AddMeasurementFutureTimeTest {
         picker.assert(hasStateDescription(today))
         compose.onNodeWithText("Done", substring = false).performClick()
         compose.onNodeWithText("Save reading").assertIsEnabled()
+    }
+
+    /** What the queue holds after Save: [OfflineQueue.PendingWrite.takenNow]. */
+    private fun savedAsTakenNow(repo: com.dossiermd.data.DossierMDRepository): Boolean {
+        fun rows() = kotlinx.coroutines.runBlocking { repo.offlineQueue()!!.projectionSnapshot() }
+        compose.onNodeWithText("Save reading").performClick()
+        compose.waitUntil(30_000) { rows().isNotEmpty() }
+        return rows().single().takenNow
+    }
+
+    @Test fun onlyATimeNobodyPickedMayBePutRight() {
+        assertTrue(savedAsTakenNow(open(now)))
+    }
+
+    @Test fun aPickedTimeIsNeverPutRight() {
+        val repo = open(now)
+        compose.onNodeWithText("Taken", substring = false).performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Taken date picker").performClick()
+        compose.onNodeWithContentDescription("Switch to text input mode").performClick()
+        compose.onNode(hasSetTextAction() and hasText("Date", substring = false)).performTextReplacement("10152026")
+        compose.onNodeWithText("OK", substring = false).performClick()
+        compose.onNodeWithText("Done", substring = false).performClick()
+
+        assertFalse(savedAsTakenNow(repo))
     }
 
     @Test fun aFormLeftOpenPastMidnightOffersTheNewDay() {

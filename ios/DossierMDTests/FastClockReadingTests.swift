@@ -164,6 +164,16 @@ final class FastClockReadingTests: XCTestCase {
         XCTAssertEqual(row.failureStatus, 422)
     }
 
+    func testAClockSetBackBeforeTheReadingWasCapturedIsNotGuessed() async throws {
+        try await repo.offlineQueue()!.enqueue(waiting(formOpenMs: -1_800_000))
+
+        await ReplayWorker.drain(repo)
+
+        XCTAssertEqual(sent.count, 1)
+        let row = try await stored()
+        XCTAssertEqual(row.failureStatus, 422)
+    }
+
     func testEveryLaterSendCarriesTheSameCorrectedTime() async throws {
         server.failAfterRefusal = true
         try await repo.offlineQueue()!.enqueue(waiting())
@@ -238,6 +248,16 @@ final class FastClockReadingTests: XCTestCase {
         defer { host.close() }
         try await host.waitFor { !self.saveIsOff(host) }
         XCTAssertFalse(says(host, MEASUREMENT_FUTURE_TIME))
+
+        // Nobody picked the time, so it may be put right.
+        try await host.activate("Save")
+        let queue = repo.offlineQueue()!
+        for _ in 0..<1500 {
+            if await !queue.projectionSnapshot().isEmpty { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let row = try await stored()
+        XCTAssertTrue(row.takenNow)
     }
 
     @MainActor func testAnEditThatLeavesTheStoredTimeAloneCanStillBeSaved() async throws {

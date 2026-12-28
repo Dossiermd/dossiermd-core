@@ -29,10 +29,11 @@ internal suspend fun sendReplay(api: ApiService, entry: OfflineQueue.PendingWrit
 }
 
 /** [sendReplay], and once more when DossierMD refused a reading's time because this phone's clock runs
- *  fast. TWIN: iOS ReplayWorker `sendPuttingTimeRight`. */
-internal suspend fun sendReplayPuttingTimeRight(api: ApiService, queue: OfflineQueue, entry: OfflineQueue.PendingWrite): Response<ResponseBody> {
+ *  fast. [current]: whether the drain still holds its session and queue; a lock ends it. TWIN: iOS ReplayWorker `sendPuttingTimeRight`. */
+internal suspend fun sendReplayPuttingTimeRight(api: ApiService, queue: OfflineQueue, entry: OfflineQueue.PendingWrite,
+    current: suspend () -> Boolean): Response<ResponseBody> {
     val answer = sendReplay(api, entry)
-    val corrected = futureReadingServerMs(answer)?.let { queue.putTimeRight(entry.idempotencyKey, it) } ?: return answer
+    val corrected = futureReadingServerMs(answer)?.takeIf { current() }?.let { queue.putTimeRight(entry.idempotencyKey, it) } ?: return answer
     answer.errorBody()?.close()
     return sendReplay(api, corrected)
 }
