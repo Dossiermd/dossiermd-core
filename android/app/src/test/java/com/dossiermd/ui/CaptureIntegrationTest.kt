@@ -87,6 +87,23 @@ class CaptureIntegrationTest {
         compose.onNodeWithText("2 of 1 today").assertDoesNotExist()
     }
 
+    @Test fun theQuickSheetNeverSaysNothingIsTrackedWhenPrivateMedicationsWereLeftOut() {
+        PrivateOmitted.note("/$base/supplements?member_id=mem-1", true)
+        try {
+            compose.renderScreen {
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                val state = androidx.compose.runtime.remember { DoseLogState(UndoQueue(), scope, { _ -> QuickLogOutcome.CAPTURED }) }
+                QuickDoseSheet(testSession(), "mem-1", emptyList(), state, emptyList(), LocalDate.of(2026, 8, 30),
+                    read = { emptyList() }, readIntakes = { _, _ -> emptyList() },
+                    onDismiss = {}, onAddNew = { _, _ -> })
+            }
+            awaitPumped(PRIVATE_OMITTED_MESSAGE)
+            compose.onNodeWithText("Nothing tracked", substring = true).assertDoesNotExist()
+        } finally {
+            PrivateOmitted.clear()
+        }
+    }
+
     @Test fun aQuickSheetDoseCompletesImmediatelyAndUndoRetractsItWithoutWriting() {
         val day = LocalDate.of(2026, 8, 30)
         val regimen = SupplementOut(id = "metformin", member_id = "mem-1", name = "Metformin",

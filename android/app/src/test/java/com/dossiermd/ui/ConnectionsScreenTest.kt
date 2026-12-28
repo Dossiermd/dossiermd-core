@@ -587,6 +587,9 @@ class ConnectionsScreenTest {
         val repo = api.repository()
         compose.renderScreen { ConnectionsScreen(repo, testSession()) }
         compose.awaitText("Disconnect")
+        val access = compose.onNodeWithText("People and access").fetchSemanticsNode().boundsInRoot
+        val disconnect = compose.onNodeWithText("Disconnect").fetchSemanticsNode().boundsInRoot
+        Assert.assertTrue("the destructive action comes last", access.bottom <= disconnect.top)
         compose.onNodeWithText("Disconnect").performClick()
         compose.onNodeWithText("Keep & disconnect").performClick()
         compose.awaitText(linksNotKeptMessage(1)!!)

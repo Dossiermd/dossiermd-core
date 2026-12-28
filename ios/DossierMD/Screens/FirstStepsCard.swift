@@ -56,6 +56,10 @@ func doneFirstSteps(_ api: ApiService, _ session: Session) async throws -> Set<S
     let readings = try await api.measurements(fid, limit: 50)
     if !readings.isEmpty { done.insert("reading") }
     if readings.contains(where: { $0.source_id != nil && !TYPED_SOURCES.contains($0.source) }) { done.insert("device") }
+    // A private entry this phone can't open is left out of the answer, but the account holds it.
+    for (step, resource) in [("medication", "supplements"), ("lab", "lab-panels"), ("document", "documents")] {
+        if await PrivateOmitted.shared.has([resource], nil) { done.insert(step) }
+    }
     return done
 }
 

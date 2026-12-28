@@ -532,7 +532,25 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
                 )
             }
         }
+        notePrivateOmitted(answer)
         return keysChangedIfEpochMismatch(answer)
+    }
+
+    /** Whether this read left private entries out, for the line its page shows. */
+    private fun notePrivateOmitted(answer: Response) {
+        if (!answer.isSuccessful) return
+        val request = answer.request
+        val path = request.url.encodedPath
+        val hubId = if (!path.endsWith("/hub-data")) null else runCatching {
+            val body = okio.Buffer().also { request.body?.writeTo(it) }.readUtf8()
+            com.google.gson.JsonParser.parseString(body).asJsonObject.get("hub_id")?.asString
+        }.getOrNull()
+        if (request.method != "GET" && hubId == null) return
+        com.dossiermd.ui.PrivateOmitted.note(
+            path + request.url.encodedQuery?.let { "?$it" }.orEmpty(),
+            omitted = answer.header(com.dossiermd.ui.PRIVATE_OMITTED_HEADER) == "1",
+            hubId = hubId,
+        )
     }
 
     /** Only the password opens the new copy of a real family's keys. Not for a login that ended

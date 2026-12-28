@@ -17,6 +17,7 @@ import { onboardingStatus } from "@/lib/onboarding";
 import { availableGoals, FIRST_STEPS_KEY, GOAL_COPY, GOAL_IDS, normalizeGoals, type GoalId } from "@/lib/onboardingGoals";
 import { useUnitRole } from "@/lib/roles";
 import type { BiologicalSex, Me, Member } from "@/lib/types";
+import { hasPrivateOmitted } from "@/lib/privateOmitted";
 import { useFeatureQuery } from "@/lib/useFeatureQuery";
 import { cn, today } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
@@ -70,7 +71,9 @@ function useIsNewAccount(): boolean {
   const answered = raw !== undefined && members.isSuccess && records.isSuccess && measurements.isSuccess
     && (!flag("documents") || (documents.isSuccess && collections.isSuccess))
     && (!flag("medications") || medications.isSuccess);
+  // A private entry this device can't open is left out of the answer, but the account holds it.
   return enabled && answered && members.data.length <= 1
+    && !hasPrivateOmitted(["records", "documents", "collections", "supplements"], null, familyId)
     && [records, measurements, documents, collections, medications].every((q) => (q.data?.length ?? 0) === 0);
 }
 

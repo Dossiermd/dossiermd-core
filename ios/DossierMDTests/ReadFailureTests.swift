@@ -182,6 +182,18 @@ final class ReadFailureTests: XCTestCase {
         XCTAssertNil(ReadObservation.current)
     }
 
+    /// Rows shown from a copy keep saying that private entries are missing. TWIN: Android `OfflineVaultDomainReadTest`.
+    func testACopyThatLacksPrivateEntriesSaysSoWithItsRows() async throws {
+        defer { PrivateOmitted.shared.clear() }
+        let api: ApiService = OfflineFallbackApi(tokens: tokens, session: RepoStubURLProtocol.session(), vault: vault)
+        RepoStubURLProtocol.respond { _ in .init(status: 500, contentType: "application/json", body: "{}") }
+        for omitted in [true, false] {
+            XCTAssertTrue(VaultSync.writeCopy(vault, "u", "f", VaultDatasets.RECORDS, "[]", omitted: omitted))
+            let read = try await readRecordsOrSaved(api, "f", memberId: "m1")
+            XCTAssertEqual(read.observation.privateLeftOut, omitted)
+        }
+    }
+
     /// The copy is saved with one request, so at the server's cap it may have lost its oldest rows.
     /// TWIN: Android `OfflineVaultDomainReadTest`.
     func testSavedRecordsAtTheServersCapNeverAnswerAReadThatNeedsEveryRecord() async throws {

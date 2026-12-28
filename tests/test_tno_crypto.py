@@ -633,6 +633,19 @@ def test_golden_vectors_v1_match_byte_for_byte():
         received_at=vg["timestamp"] + 5,
     )
     assert opened.dk_standard.hex() == vg["dk_standard"]
+    assert opened.dk_private is not None and opened.no_private_key is False
+    without_private_key = open_vault_grant(
+        vg["no_private_key_header_value"],
+        epoch_keyring={epoch.kid: (epoch, epoch_kp)},
+        bearer_token=vg["bearer_token"],
+        method=vg["method"],
+        path=vg["path"],
+        received_at=vg["timestamp"] + 5,
+    )
+    assert without_private_key.no_private_key is True
+    assert without_private_key.dk_private is None
+    assert without_private_key.dk_standard.hex() == vg["dk_standard"]
+    assert without_private_key.priv_vault_seed is not None
 
     # 5. Envelope v2.1, v3 & blind index
     env = data["envelope"]

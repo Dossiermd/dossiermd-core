@@ -33,7 +33,7 @@ function daysSince(iso: string): number {
 }
 
 function staleness(last: string | null | undefined): { label: string; stale: boolean } {
-  if (!last) return { label: "never", stale: true };
+  if (!last) return { label: "no date", stale: true };
   const days = daysSince(last);
   if (days === 0) return { label: "today", stale: false };
   if (days < 30) return { label: `${days} d ago`, stale: false };
@@ -166,7 +166,7 @@ export function DataQualityPage() {
 
         <SectionCard
           label="Freshness by person"
-          action={<span className="text-xs text-muted-foreground">Most recent entry per domain — em-dash = never tracked</span>}
+          action={<span className="text-xs text-muted-foreground">Most recent entry per domain. “—” means not tracked yet.</span>}
         >
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-sm">

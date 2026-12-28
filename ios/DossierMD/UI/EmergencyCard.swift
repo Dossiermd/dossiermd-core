@@ -137,7 +137,8 @@ func buildEmergencyCard(
     contacts: LoadState<CollectedHistory<CareProviderOut>>?,
     format: EmergencyFormat,
     savedCopy: EmergencySavedCopy? = nil,
-    recordsIncomplete: Bool = false
+    recordsIncomplete: Bool = false,
+    privateLeftOut: Bool = false
 ) -> EmergencyCard {
     var includesPrivate = false
     func items(_ rows: [RecordOut], _ line: (RecordOut) -> String) -> [EmergencyItem] {
@@ -181,9 +182,11 @@ func buildEmergencyCard(
             })
     }
 
+    // With private entries missing, an empty list proves nothing.
+    let none = privateLeftOut ? PRIVATE_NONE_SHOWN : NONE_RECORDED
     var sections = [EmergencySection(
         key: .allergies, title: "Allergies", subject: "this person's allergies",
-        empty: allergies.value?.resolved.isEmpty == false ? "No current allergies recorded" : NONE_RECORDED,
+        empty: !privateLeftOut && allergies.value?.resolved.isEmpty == false ? "No current allergies recorded" : none,
         read: allergies
     )]
     if let contacts {
@@ -193,10 +196,10 @@ func buildEmergencyCard(
         ))
     }
     sections.append(EmergencySection(
-        key: .conditions, title: "Conditions", subject: "this person's conditions", empty: NONE_RECORDED, read: conditions
+        key: .conditions, title: "Conditions", subject: "this person's conditions", empty: none, read: conditions
     ))
     sections.append(EmergencySection(
-        key: .medications, title: "Current medications", subject: "this person's medications", empty: NONE_RECORDED,
+        key: .medications, title: "Current medications", subject: "this person's medications", empty: none,
         read: currentMedications
     ))
 
@@ -205,6 +208,7 @@ func buildEmergencyCard(
         provenance.append(savedCopy.at.map { "Saved copy — \($0)" } ?? "Saved copy — check for updates in DossierMD")
     }
     if recordsIncomplete { provenance.append(EMERGENCY_INCOMPLETE) }
+    if privateLeftOut { provenance.append(PRIVATE_OMITTED_MESSAGE) }
     let bloodType = oneLine(person.bloodType)
     return EmergencyCard(
         name: oneLine(person.name),

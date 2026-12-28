@@ -51,7 +51,9 @@ fun RecordDocumentLinksPanel(
                 val value = answer.getOrThrow()
                 val collections = value.collections
                 val documents = visibleRecordDocuments(value.documents, collections)
-                if (collections.isEmpty() && documents.isEmpty()) MutedText(NO_LINKED_DOCUMENTS)
+                val resource = listOf(linkedDocumentsOf(recordId))
+                PrivateOmittedLine(resource, null)
+                if (collections.isEmpty() && documents.isEmpty() && !PrivateOmitted.has(resource, null)) MutedText(NO_LINKED_DOCUMENTS)
                 collections.forEach { c ->
                     RowItem(
                         title = c.name,

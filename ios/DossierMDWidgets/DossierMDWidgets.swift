@@ -189,10 +189,11 @@ struct DayView: View {
         // the agenda's carry no date, so they are withheld rather than shown under this one. Twin:
         // Kotlin AgendaWidgetBody's `!c.fresh.day` branch.
         let stale = !freshness(snapshot, at: now).day
+        let leftOut = snapshot.eventsLeftOut == true
         switch family {
         case .accessoryInline:
             // One line, on the lock screen or as a watch complication.
-            Text(stale ? NOT_SYNCED_TODAY : (rows.first.map { "\($0.time) \($0.title)" } ?? "Nothing scheduled"))
+            Text(stale ? NOT_SYNCED_TODAY : (rows.first.map { "\($0.time) \($0.title)" } ?? (leftOut ? PRIVATE_OMITTED_SHORT : "Nothing scheduled")))
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 1) {
                 Text("TODAY").font(.system(size: 10, weight: .bold)).kerning(1)
@@ -202,7 +203,7 @@ struct DayView: View {
                     ForEach(Array(rows.prefix(2).enumerated()), id: \.offset) { _, item in
                         Text("\(item.time)  \(item.title)").font(.system(size: 12)).lineLimit(1)
                     }
-                    if rows.isEmpty { Text("Nothing scheduled").font(.system(size: 12)) }
+                    if rows.isEmpty { Text(leftOut ? PRIVATE_OMITTED_SHORT : "Nothing scheduled").font(.system(size: 12)) }
                 }
             }
         default:
@@ -213,7 +214,7 @@ struct DayView: View {
                         .font(.system(size: 12))
                         .foregroundStyle(Color.brandMutedFg)
                 } else if rows.isEmpty {
-                    Text("Nothing scheduled.")
+                    Text(leftOut ? PRIVATE_OMITTED_SHORT : "Nothing scheduled.")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.brandMutedFg)
                 } else {
@@ -634,6 +635,19 @@ struct MedsView: View {
                 return AnyView(EmptyBody(title: "Meds", message: NOT_SYNCED_TODAY))
             }
         }
+        // A list short of its private medications has no tally: "3/3" would call the day done.
+        // Twin: Kotlin MedsBody.
+        let leftOut = snapshot.medsLeftOut == true
+        if leftOut {
+            switch family {
+            case .accessoryCircular:
+                return AnyView(Text("—").accessibilityLabel(PRIVATE_OMITTED_SHORT))
+            case .accessoryInline:
+                return AnyView(Text("Doses —"))
+            default:
+                if snapshot.meds.isEmpty { return AnyView(EmptyBody(title: "Meds", message: PRIVATE_OMITTED_SHORT)) }
+            }
+        }
         let taken = snapshot.doses?.taken ?? snapshot.meds.filter(\.taken).count
         let target = snapshot.doses?.target ?? snapshot.meds.count
         guard target > 0 else {
@@ -658,10 +672,17 @@ struct MedsView: View {
                     HStack {
                         Caption(text: "Meds")
                         Spacer()
-                        Text("\(taken)/\(target)")
-                            .font(.system(size: 11, weight: .bold))
-                            .monospacedDigit()
-                            .foregroundStyle(toneColor(.PLUM))
+                        if !leftOut {
+                            Text("\(taken)/\(target)")
+                                .font(.system(size: 11, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(toneColor(.PLUM))
+                        }
+                    }
+                    if leftOut {
+                        Text(PRIVATE_OMITTED_SHORT)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.brandMutedFg)
                     }
                     if snapshot.meds.isEmpty {
                         Spacer(minLength: 0)

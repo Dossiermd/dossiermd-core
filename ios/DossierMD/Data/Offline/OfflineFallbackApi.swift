@@ -70,7 +70,13 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         if tokens.lockedInPlace { throw KnownOfflineError(appLocked: true) }
         guard let scope = vault.activeScope() else { return nil }
         if let familyId, familyId != scope.family { return nil }
-        guard let stored = vault.read(scope.user, familyId ?? scope.family, dataset) else {
+        let observation = ReadObservation.current
+        // The copy and its note are read as one: a sweep replaces them together (VaultSync.writeCopy).
+        let (saved, lacksPrivate) = vault.exclusively {
+            (vault.read(scope.user, familyId ?? scope.family, dataset),
+             observation != nil && VaultSync.copyLacksPrivate(vault, scope.user, familyId ?? scope.family, dataset))
+        }
+        guard let stored = saved else {
             if vault.hasSnapshot(scope.user, familyId ?? scope.family, dataset) { throw SavedCopyUnreadableError() }
             return nil
         }
@@ -80,6 +86,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         guard let value = decoded else {
             return nil
         }
+        if lacksPrivate { observation?.recordPrivateLeftOut() }
         return (value, stored.syncedAt, stored.json)
     }
 
@@ -579,8 +586,10 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         let stamp = vault.scopeStamp()
         let epoch = hubPublication()
         return try await fallback(familyId, VaultDatasets.hubList(memberId)) {
+            let answers = PrivateOmitted.shared.answers("hubs")
             let fresh = try await super.memberHubs(familyId, memberId)
-            self.rememberSnapshot(stamp, epoch, familyId, VaultDatasets.hubList(memberId), fresh)
+            self.rememberSnapshot(stamp, epoch, familyId, VaultDatasets.hubList(memberId), fresh,
+                                  omitted: PrivateOmitted.shared.answers("hubs") != answers)
             return fresh
         }
     }
@@ -589,8 +598,10 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         let stamp = vault.scopeStamp()
         let epoch = hubPublication()
         return try await fallback(familyId, VaultDatasets.hubLayout(hubId)) {
+            let answers = PrivateOmitted.shared.answers("hubs")
             let fresh = try await super.hub(familyId, hubId)
-            self.rememberSnapshot(stamp, epoch, familyId, VaultDatasets.hubLayout(hubId), fresh)
+            self.rememberSnapshot(stamp, epoch, familyId, VaultDatasets.hubLayout(hubId), fresh,
+                                  omitted: PrivateOmitted.shared.answers("hubs") != answers)
             return fresh
         }
     }
@@ -766,6 +777,8 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         let start = try vault.withScope(stamp) { try hubAccess(user, familyId, memberId) }
         let publication = hubPublication()
         var fresh = true
+        let resource = "hub-data/\(body.hub_id ?? "")"
+        let answers = PrivateOmitted.shared.answers(resource)
         do {
             let result: HubDataOut
             if let dataset {
@@ -790,7 +803,8 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
                             let data = try JSONEncoder().encode(result)
                             var authorized = current
                             if let dataset, data.count <= HUB_DATA_VAULT_MAX_CHARS,
-                               self.vault.write(user, familyId, dataset, String(decoding: data, as: UTF8.self)) {
+                               VaultSync.writeCopy(self.vault, user, familyId, dataset, String(decoding: data, as: UTF8.self),
+                                   omitted: PrivateOmitted.shared.answers(resource) != answers, resource: resource) {
                                 authorized?.authorized.insert(dataset)
                             }
                             authorized?.denied = nil
@@ -833,12 +847,12 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         }
     }
 
-    private func rememberSnapshot<T: Encodable>(_ stamp: OfflineVault.ScopeStamp, _ epoch: VaultRefreshGuard?, _ familyId: String, _ dataset: String, _ fresh: T, maxBytes: Int = Int.max) {
+    private func rememberSnapshot<T: Encodable>(_ stamp: OfflineVault.ScopeStamp, _ epoch: VaultRefreshGuard?, _ familyId: String, _ dataset: String, _ fresh: T, omitted: Bool = false, maxBytes: Int = Int.max) {
         guard !Task.isCancelled, let user = stamp.user, stamp.family == familyId,
               let data = try? JSONEncoder().encode(fresh), data.count <= maxBytes,
               let json = String(data: data, encoding: .utf8) else { return }
         // Scope generation prevents even a switch away and back from adopting a late response.
-        let write = { _ = try? self.vault.withScope(stamp) { self.vault.write(user, familyId, dataset, json) } }
+        let write = { _ = try? self.vault.withScope(stamp) { VaultSync.writeCopy(self.vault, user, familyId, dataset, json, omitted: omitted) } }
         if let epoch { epoch.publish(write) } else { write() }
     }
 }

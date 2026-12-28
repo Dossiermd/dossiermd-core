@@ -28,7 +28,7 @@ from app.models.nutrition import FoodEntry
 from app.models.sleep import SleepEntry
 from app.models.supplement import Supplement, SupplementIntake
 from app.schemas.hubs import HubSeriesOut, SeriesRef
-from app.security.envelope import FamilyCipher
+from app.security.envelope import PRIVATE_UNREADABLE, FamilyCipher
 from app.security.tno_metadata import index_values_with_cipher
 from app.services import questionnaire_catalog
 from app.services.checkin import decrypt_checkin
@@ -212,7 +212,10 @@ async def list_series(
             else {}
         )
         for s in supps:
-            name = decrypt_supplement(cipher, s).get("name") or "Supplement"
+            try:
+                name = decrypt_supplement(cipher, s).get("name") or "Supplement"
+            except PRIVATE_UNREADABLE:
+                continue
             out.append(
                 _out(
                     "supplement",

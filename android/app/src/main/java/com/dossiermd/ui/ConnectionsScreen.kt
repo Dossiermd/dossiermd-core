@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.Image
@@ -15,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -307,17 +309,24 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                 accepted.forEach { c ->
                     SectionCard {
                         ConnHeader(c)
-                        if (manageable) {
-                            // Accepted: full disconnect dialog (preserve-vs-remove + revoke shares).
-                            OutlinedButton(enabled = !busy, onClick = { askToEnd(c) }) {
-                                Text("Disconnect", color = MaterialTheme.colorScheme.error)
-                            }
-                        }
                         var details by remember(c.id) { mutableStateOf(false) }
-                        TextButton(onClick = { details = !details }) { Text(if (details) "Hide people and access" else "People and access") }
+                        TextButton(
+                            onClick = { details = !details },
+                            contentPadding = PaddingValues(0.dp),
+                        ) { Text(if (details) "Hide people and access" else "People and access") }
                         if (details) {
                             ConnectionLinksPanel(repo, session, c.id, c.other_family_name, manageable = manageable)
                             if (session.flag("break_glass")) BreakGlassPanel(repo, session, c)
+                        }
+                        if (manageable) {
+                            // Accepted: full disconnect dialog (preserve-vs-remove + revoke shares).
+                            OutlinedButton(
+                                enabled = !busy,
+                                onClick = { askToEnd(c) },
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Text("Disconnect", color = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }

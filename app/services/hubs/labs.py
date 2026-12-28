@@ -8,7 +8,7 @@ import datetime
 import uuid
 from typing import Any, cast
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.lab import LabPanel, LabResult
@@ -21,9 +21,9 @@ from app.schemas.hubs import (
     TileResult,
 )
 from app.security.envelope import (
+    ENVELOPE_V2_1,
+    PRIVATE_UNREADABLE,
     FamilyCipher,
-    LockedPrivateEpochError,
-    PrivateSlotUnavailableError,
 )
 from app.security.tno_metadata import index_values_with_cipher
 from app.services import lab_catalog
@@ -56,12 +56,19 @@ async def analyte_names(
 ) -> dict[str, str]:
     """The test behind each stored analyte of one person. The column holds a blind index, so one
     result of each names it; a test with only private results this reader can't open is left out."""
+    # One result per key it may be sealed to (version, slot and epoch lead the ciphertext), so a
+    # result under a key that is gone doesn't hide the test's others.
+    blob = LabResult.data_ciphertext
+    sealed_to = case(
+        (func.substr(blob, 1, 1) == bytes([ENVELOPE_V2_1]), func.substr(blob, 1, 4)),
+        else_=func.substr(blob, 1, 1),
+    )
     ranked = (
         select(
             LabResult.id,
             func.row_number()
             .over(
-                partition_by=LabResult.analyte,
+                partition_by=(LabResult.analyte, sealed_to),
                 order_by=(LabPanel.exclude_from_processing, LabResult.id),
             )
             .label("n"),
@@ -75,9 +82,11 @@ async def analyte_names(
     )
     names: dict[str, str] = {}
     for row in rows:
+        if row.analyte in names:
+            continue
         try:
             data = decrypt_result(cipher, row, hydrate_orm=False)
-        except (PrivateSlotUnavailableError, LockedPrivateEpochError):
+        except PRIVATE_UNREADABLE:
             continue
         names[row.analyte] = str(data.get("analyte") or row.analyte)
     return names
@@ -130,11 +139,8 @@ async def lab_rows(
     for r in rows:
         try:
             out.append((r, decrypt_result(ctx.cipher, r)))
-        except LockedPrivateEpochError:
+        except PRIVATE_UNREADABLE:
             continue
-        except PrivateSlotUnavailableError:
-            if ctx.cipher._dk_private is not None:
-                raise
     ctx.memo[key] = out
     return out
 

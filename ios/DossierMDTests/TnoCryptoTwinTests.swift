@@ -55,7 +55,7 @@ final class TnoCryptoTwinTests: XCTestCase {
             let dk_standard: String; let dk_private: String; let priv_vault_seed: String
             let bearer_token: String; let method: String; let path: String
             let timestamp: UInt64; let grant_eseed: String; let grant_nonce: String
-            let header_value: String
+            let header_value: String; let no_private_key_header_value: String
         }
         struct Envelope: Decodable {
             let family_id: String; let dk_standard: String; let dk_private: String
@@ -291,6 +291,27 @@ final class TnoCryptoTwinTests: XCTestCase {
             detNonce: try TnoCrypto.hexToBytes(f.vault_grant.grant_nonce)
         )
         XCTAssertEqual(sealed, f.vault_grant.header_value)
+
+        // A device that holds no private key says so (flags & 0x08).
+        let withoutPrivateKey = try TnoCrypto.sealVaultGrant(
+            epoch: f.vault_grant.epoch_header,
+            bundle: TnoCrypto.VaultKeyBundle(
+                familyId: f.vault_grant.family_id,
+                keyEpoch: f.vault_grant.key_epoch,
+                dkStandard: try TnoCrypto.hexToBytes(f.vault_grant.dk_standard),
+                dkPrivate: nil,
+                privVaultSeed: try TnoCrypto.hexToBytes(f.vault_grant.priv_vault_seed),
+                privVaultPrivateSeed: nil,
+                noPrivateKey: true
+            ),
+            bearerToken: f.vault_grant.bearer_token,
+            method: f.vault_grant.method,
+            path: f.vault_grant.path,
+            timestamp: f.vault_grant.timestamp,
+            detEseed: try TnoCrypto.hexToBytes(f.vault_grant.grant_eseed),
+            detNonce: try TnoCrypto.hexToBytes(f.vault_grant.grant_nonce)
+        )
+        XCTAssertEqual(withoutPrivateKey, f.vault_grant.no_private_key_header_value)
 
         // 4. Envelope v2.1, v3 & Blind Index
         let ptStd = try TnoCrypto.decryptEnvelopeV21(
