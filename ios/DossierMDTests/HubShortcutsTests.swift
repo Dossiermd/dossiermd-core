@@ -112,7 +112,7 @@ final class HubShortcutsTests: XCTestCase {
     func testAConditionPinTheListLeavesOutIsAskedFor() async throws {
         let record = "0a0b0101-0000-4000-8000-000000000202"
         let api = HubFavoriteRedirectApi()
-        let snapshot = try await resolveHubFavorites(api, "f", [record], [])
+        let snapshot = try await resolveHubFavorites(api, "f", [record, "0a0b0101-0000-4000-8000-000000000303"], [], condition: record)
         XCTAssertEqual([record: "uuid"], snapshot.aliases)
         XCTAssertEqual([record], api.requestedIds)
     }

@@ -60,7 +60,7 @@ class HubShortcutsTest {
     @Test fun aConditionPinTheListLeavesOutIsAskedFor() = runBlocking {
         val record = "0a0b0101-0000-4000-8000-000000000202"
         val requests = mutableListOf<String>()
-        val snapshot = resolveHubFavorites(redirectApi(requests), "f", listOf(record), emptyList())
+        val snapshot = resolveHubFavorites(redirectApi(requests), "f", listOf(record, "0a0b0101-0000-4000-8000-000000000303"), emptyList(), condition = record)
         assertEquals(mapOf(record to "uuid"), snapshot.aliases)
         assertEquals(listOf(record), requests)
     }

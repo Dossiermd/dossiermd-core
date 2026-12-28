@@ -41,7 +41,6 @@ import com.dossiermd.ui.design.TextButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import retrofit2.HttpException
 import kotlin.coroutines.coroutineContext
@@ -78,9 +77,10 @@ internal fun starsOfCondition(ids: Collection<String>, recordId: String?): List<
     if (recordId == null) emptyList() else ids.filter { it == recordId || it.startsWith("r:$recordId:") }
 
 /** A5 redirects a customised virtual ID to its UUID. Ordinary stale IDs remain omitted.
- * Identity mappings replace older redirects after Revert; legacy pins use the first server hub. */
+ * Identity mappings replace older redirects after Revert; legacy pins use the first server hub.
+ * [condition]: the list may leave out this condition's hub, so its own pin is asked for too. */
 internal suspend fun resolveHubFavorites(
-    api: ApiService, familyId: String, ids: List<String>, hubs: List<HubSummaryOut>,
+    api: ApiService, familyId: String, ids: List<String>, hubs: List<HubSummaryOut>, condition: String? = null,
 ): HubFavoriteSnapshot {
     val aliases = mutableMapOf<String, String>()
     val needKey = mutableSetOf<String>()
@@ -89,8 +89,7 @@ internal suspend fun resolveHubFavorites(
         val match = hubs.firstOrNull { it.id == id || it.record_id == id }
         if (match != null) {
             aliases[id] = match.id
-        } else if (if (id.startsWith("r:")) isAllowedPendingRoute(hubRoute(id)) else runCatching { UUID.fromString(id) }.isSuccess) {
-            // A bare id may be a condition whose hub the list leaves out, so only the server can say it is gone.
+        } else if ((id.startsWith("r:") || id == condition) && isAllowedPendingRoute(hubRoute(id))) {
             try {
                 aliases[id] = api.hub(familyId, id).id
             } catch (e: HttpException) {
@@ -243,7 +242,7 @@ internal fun FavoriteHubButton(
             if (asked.isEmpty() || memberId == null) emptyList() else {
                 val epoch = HubLauncherShortcuts.sessionEpoch()
                 val list = repo.api.memberHubs(session.activeFamilyId, memberId)
-                val resolved = resolveHubFavorites(repo.api, session.activeFamilyId, asked, list)
+                val resolved = resolveHubFavorites(repo.api, session.activeFamilyId, asked, list, condition = legacyRecordId)
                 coroutineContext.ensureActive()
                 HubShortcutFavorites.rememberAliases(resolved.aliases, session, epoch, resolved.needKey, asked)
                 asked
