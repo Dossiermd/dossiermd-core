@@ -637,9 +637,10 @@ A changed value replaces this unit's rows and is mirrored out like any new readi
 has a copy in a unit the caller may no longer write to, the batch edits that row in place, as an edit by hand does:
 that copy keeps its value, the copies in the other units are made again, and no row stops the rest of a phone's
 sync (`unwritable_copies`, `create_measurements_bulk` `in_place`). A single `POST` with `overwrite` does the same.
-Deleting such a reading (one, or a source's in bulk) leaves that copy to its unit as its own reading (`leave_copies`),
-as erasing a family does. The mark
-`left_behind` keeps it from ever being mirrored out, which would bring the deleted reading back. The unit that logged
+Deleting a reading (one, or a source's in bulk) leaves its copy in a unit the caller may not edit to that unit
+(`undeletable_copies`, `leave_copies`), unless the unit has another reading of the same moment. The mark `left_behind`
+keeps it from ever being mirrored out, which would bring the deleted reading back, and `listed_once()` lists any other
+reading of that moment instead of it. The unit that logged
 the original keeps its own value and lists only that one: **each unit keeps its own reading**, and no write
 deletes another unit's original. The extra copy stays stored but is left out by `listed_once()`, which every
 query that lists or counts `Measurement` rows for a person applies (reads, rollups, CSV, archive, hubs, RAG,

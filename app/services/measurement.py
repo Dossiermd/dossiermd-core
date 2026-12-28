@@ -2075,13 +2075,16 @@ def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
     listed again when the reading that hid it goes. A packed reading can't be seen here:
     readers compare ``writer_key``, and counts from plain columns include both.
 
+    A copy whose original was deleted (``left_behind``) gives way to every other one.
+
     ``own_only`` leaves out only the copies that the unit's own reading hides."""
     other = aliased(Measurement)
     other_original = aliased(Measurement)
     original = aliased(Measurement)
     writer = (ObservationSource.device, ObservationSource.health_app)
+    other_is_own = and_(other.origin_id.is_(None), other.left_behind.is_(False))
     return or_(
-        Measurement.origin_id.is_(None),
+        and_(Measurement.origin_id.is_(None), Measurement.left_behind.is_(False)),
         Measurement.source.not_in(writer),
         ~select(1)
         .select_from(other)
@@ -2096,10 +2099,11 @@ def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
             other.custom_metric.is_not_distinct_from(Measurement.custom_metric),
             # Every sealed name without an index of its own shares this one.
             other.custom_metric.is_distinct_from("h1:v3blind"),
-            other.origin_id.is_(None)
+            other_is_own
             if own_only
             else or_(
-                other.origin_id.is_(None),
+                other_is_own,
+                and_(Measurement.left_behind, other.origin_id.is_not(None)),
                 other_original.family_id
                 < select(original.family_id)
                 .where(original.id == Measurement.origin_id)

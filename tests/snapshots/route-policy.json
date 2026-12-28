@@ -5105,7 +5105,7 @@
         "app.services.profile_sync.leave_copies",
         "app.services.profile_sync.lock_profile_families",
         "app.services.profile_sync.require_profile_source_write",
-        "app.services.profile_sync.unwritable_copies"
+        "app.services.profile_sync.undeletable_copies"
       ],
       "endpoint": "app.api.measurement.delete_measurement",
       "middleware": 0,
@@ -5141,7 +5141,7 @@
         "app.services.profile_sync.leave_copies",
         "app.services.profile_sync.lock_profile_families",
         "app.services.profile_sync.require_profile_source_write",
-        "app.services.profile_sync.unwritable_copies"
+        "app.services.profile_sync.undeletable_copies"
       ],
       "endpoint": "app.api.measurement.bulk_delete_measurements",
       "middleware": 0,

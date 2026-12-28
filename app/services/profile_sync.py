@@ -53,6 +53,8 @@ from app.services.measurement import (
     derive_canonical,
     listed_once,
     lock_rollup_families,
+    mark_rollups_stale,
+    retire_sealed_series,
     stored_custom_name,
 )
 
@@ -263,15 +265,49 @@ async def unreplaceable_primaries(
     return set(copies.values())
 
 
+async def undeletable_copies(
+    session: AsyncSession, *, primaries: list[Measurement], acting_user_id: uuid.UUID
+) -> list[uuid.UUID]:
+    """The primaries' mirrors in units this person may not edit. Deleting needs no more than that:
+    someone who edits both units may delete another person's reading in each."""
+    from app.services.feature_flags import PolicyAction, PolicyActor, evaluate_target_policy
+
+    copies = (
+        await session.execute(
+            select(Measurement.id, Measurement.family_id).where(
+                Measurement.origin_id.in_([m.id for m in primaries])
+            )
+        )
+    ).all()
+    editable = {
+        family_id
+        for family_id in {copy.family_id for copy in copies}
+        if await family_actor_allowed(
+            session, user_id=acting_user_id, family_id=family_id, write=True
+        )
+        and (
+            await evaluate_target_policy(
+                session,
+                PolicyActor(acting_user_id),
+                family_id,
+                "measurements",
+                PolicyAction("execute"),
+            )
+        ).allowed
+    }
+    return [copy.id for copy in copies if copy.family_id not in editable]
+
+
 async def leave_copies(session: AsyncSession, copy_ids: Iterable[uuid.UUID]) -> None:
-    """The originals of these copies (``unwritable_copies``) are about to be deleted. Each copy
-    becomes a reading of its own unit first, so it stays. What that unit lists doesn't change, so
-    its charts and shared copies don't either."""
+    """The originals of these copies are about to be deleted, by someone who may not edit the
+    units the copies are in. Each becomes a reading of its own unit first, so it stays, unless
+    that unit has another reading of the same moment (``listed_once``)."""
     ids = list(copy_ids)
     if not ids:
         return
-    # One that another reading hides isn't listed now, and must not be from now on.
-    await session.execute(delete(Measurement).where(Measurement.id.in_(ids), ~listed_once()))
+    listed = set(
+        await session.scalars(select(Measurement.id).where(Measurement.id.in_(ids), listed_once()))
+    )
     original = aliased(Measurement)
     copies = await session.execute(
         select(Measurement, original.written_by_user_id)
@@ -281,9 +317,27 @@ async def leave_copies(session: AsyncSession, copy_ids: Iterable[uuid.UUID]) -> 
     )
     for copy, writer in copies:
         # The same login's later upload without keys still finds it (``find_keyless_duplicate``).
-        copy.written_by_user_id = writer
+        copy.written_by_user_id = copy.written_by_user_id or writer
         copy.origin_id, copy.left_behind = None, True
     await session.flush()
+    gone = (
+        await session.execute(
+            select(
+                Measurement.id,
+                Measurement.family_id,
+                Measurement.member_id,
+                Measurement.metric_type,
+                Measurement.measured_at,
+            ).where(Measurement.id.in_(ids), ~listed_once())
+        )
+    ).all()
+    for row in gone:
+        if row.id in listed:  # the unit lists its other reading from now on
+            await retire_sealed_series(
+                session, row.family_id, [(row.member_id, row.metric_type, row.measured_at)]
+            )
+            await mark_rollups_stale(session, row.family_id, since=row.measured_at.date())
+    await session.execute(delete(Measurement).where(Measurement.id.in_([row.id for row in gone])))
 
 
 async def sibling_self_members(session: AsyncSession, member: FamilyMember) -> list[FamilyMember]:

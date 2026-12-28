@@ -245,6 +245,7 @@ from app.services.profile_sync import (
     mirror_measurements_bulk,
     profile_source_family_ids,
     require_profile_source_write,
+    undeletable_copies,
     unwritable_copies,
 )
 from app.services.questionnaire_catalog import urgent_medical_resources_for
@@ -1964,12 +1965,12 @@ async def delete_measurement(
         return
     mirror_keys = await mirror_rollup_keys(session, [measurement.id])
     await lock_rollup_families(session, {family_id, *mirror_keys})
-    # A copy in a unit this person may not write to stays there, as that unit's own reading.
-    unwritable = await unwritable_copies(
+    # A copy in a unit this person may not edit stays there, as that unit's own reading.
+    staying = await undeletable_copies(
         session, primaries=[measurement], acting_user_id=current.user_id
     )
-    if unwritable:
-        await leave_copies(session, unwritable)
+    if staying:
+        await leave_copies(session, staying)
         mirror_keys = await mirror_rollup_keys(session, [measurement.id])
     key = rollup_key(measurement)
     await retire_sealed_series(
@@ -2031,11 +2032,9 @@ async def bulk_delete_measurements(
     mirror_keys = await mirror_rollup_keys(session, select(Measurement.id).where(*conditions))
     await lock_rollup_families(session, {family_id, *mirror_keys})
     deleting = list(await session.scalars(select(Measurement).where(*conditions)))
-    unwritable = await unwritable_copies(
-        session, primaries=deleting, acting_user_id=current.user_id
-    )
-    if unwritable:  # as in delete_measurement
-        await leave_copies(session, unwritable)
+    staying = await undeletable_copies(session, primaries=deleting, acting_user_id=current.user_id)
+    if staying:  # as in delete_measurement
+        await leave_copies(session, staying)
         mirror_keys = await mirror_rollup_keys(session, [m.id for m in deleting])
     # Capture the affected rollup buckets (rows AND packed chunks) before the delete,
     # then recompute them from what remains (a day may still hold other sources).

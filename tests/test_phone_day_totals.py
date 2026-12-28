@@ -9,16 +9,19 @@ import datetime
 import uuid
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from app import db
 from app.models.family import Membership, Role
 from app.models.measurement import Measurement
+from app.models.user import User
+from app.services.measurement import listed_once
 from tests.recent_auth_cases import proof_headers
 from tests.test_device_precedence import ago, reading
 from tests.test_measurements import _auth
 from tests.test_mirror_rollups_after_delete import _two_units
 from tests.test_one_reading_per_unit import _listed, _self_in, _send, _stored, _three_units
+from tests.test_rollup_coverage import _ctx
 
 pytestmark = pytest.mark.asyncio
 
@@ -250,19 +253,60 @@ async def test_a_reading_deleted_and_sent_again_lists_once_beside_the_copy_left(
 
 
 @pytest.mark.parametrize("deleted", [0, 1])
-async def test_deleting_never_changes_what_a_read_only_unit_lists(client, deleted):
-    """``b`` has a copy from each of two units and lists one of them."""
-    token, [(a, a_self), (b, _), (c, c_self)] = await _three_units(
+async def test_a_read_only_unit_lists_the_reading_that_is_left(client, deleted):
+    """``b`` has a copy from each of two units. The one whose original is deleted gives way."""
+    token, [(a, a_self), (b, b_self), (c, c_self)] = await _three_units(
         client, f"left-third-{deleted}@example.com"
     )
     [from_a] = await _send(client, token, a, reading(a_self, value=60, overwrite=True))
     [from_c] = await _send(client, token, c, reading(c_self, value=64, overwrite=True))
     await _role_in(b, Role.viewer)
-    before = await _values(client, token, b)
-    assert len(before) == 1
     unit, member, row = ((a, a_self, from_a), (c, c_self, from_c))[deleted]
     await _delete_reading(client, token, unit, member, row["id"])
-    assert await _values(client, token, b) == before
+    assert await _values(client, token, b) == [(64, 60)[deleted]]
+    await _role_in(b, Role.owner)
+    assert await _stored(b) == 1
+
+
+async def test_a_copy_left_gives_way_to_the_units_own_reading(client):
+    token, a, a_self, b = await _two_units(client, "left-own-later@example.com")
+    [mine] = await _send(client, token, a, reading(a_self, value=60, overwrite=True))
+    await _role_in(b, Role.viewer)
+    await _delete_reading(client, token, a, a_self, mine["id"])
+    async with db.SessionLocal() as session:  # as a cloud pull would store it: beside the copy
+        left = await session.scalar(
+            select(Measurement).where(Measurement.family_id == uuid.UUID(b))
+        )
+        assert left.left_behind
+        columns = {
+            c.key: getattr(left, c.key)
+            for c in Measurement.__table__.columns
+            if c.key not in ("id", "left_behind", "created_at", "updated_at")
+        }
+        session.add(Measurement(**columns))
+        await session.commit()
+        assert (
+            await session.scalar(
+                select(func.count())
+                .select_from(Measurement)
+                .where(Measurement.family_id == uuid.UUID(b), listed_once())
+            )
+            == 1
+        )
+
+
+async def test_someone_who_edits_both_units_deletes_the_copy_too(client):
+    """The reading is another person's, so the deleter's own rights in ``b`` decide."""
+    token, a, a_self, b = await _two_units(client, "left-other@example.com")
+    [mine] = await _send(client, token, a, reading(a_self, value=60, overwrite=True))
+    partner, _, _ = await _ctx(client, "left-partner@example.com")
+    async with db.SessionLocal() as session:
+        user = await session.scalar(select(User).where(User.email == "left-partner@example.com"))
+        for unit in (a, b):
+            session.add(Membership(user_id=user.id, family_id=uuid.UUID(unit), role=Role.member))
+        await session.commit()
+    await _delete_reading(client, partner, a, a_self, mine["id"])
+    assert (await _stored(a), await _stored(b)) == (0, 0)
 
 
 async def test_deleting_leaves_a_read_only_units_own_reading_as_listed(client):
