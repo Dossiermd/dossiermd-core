@@ -14,6 +14,7 @@ import {
   grainAdjective,
   grainLabel,
   grainNoun,
+  isolatedPoints,
   SPARSE_READINGS,
   type BucketPoint,
   type Grain,
@@ -697,8 +698,21 @@ export function MeasurementChart({
       offAbove,
       offBelow,
       ranged,
+      gapThreshold,
     };
   }, [sorted, view, W, band, band2, target, cumulative, minSpan, formatAxisTick, yDomain, grain, fit, breakGapMs, formatContext, pointRanges]);
+
+  // Which points get a marker. Every reading of a discrete or sparse series: there the markers ARE
+  // the data. Otherwise the latest (the editorial look; hover still works via the crosshair), and
+  // a reading with a gap on both sides: no line reaches it, so without a marker it is not drawn at
+  // all. A paired series (BP) is TWO series, and the diastolic points need their own.
+  const markedPoints = (key: "value" | "value2"): BucketPoint[] => {
+    const ps = (chart?.pts ?? []).filter((m) => m[key] != null);
+    if (!chart || markEvery) return ps;
+    const marked = new Set(isolatedPoints(ps.map((m) => new Date(m.measured_at).getTime()), chart.gapThreshold));
+    if (key === "value") marked.add(ps.length - 1);
+    return ps.filter((_, i) => marked.has(i));
+  };
 
   const readingLabel = (m: BucketPoint) => formatValue
     ? `${formatValue(m.value)}${!formatValueIncludesUnit && m.unit ? ` ${m.unit}` : ""}`
@@ -1202,41 +1216,30 @@ export function MeasurementChart({
                 strokeWidth={discrete ? 1 : 2}
                 strokeLinejoin="round"
               />
-              {/* Every reading is its own event, so every reading gets a marker — and so does
-                  every reading of a sparse series, where the markers ARE the data. */}
-              {markEvery &&
-                chart.pts
-                  .filter((m) => m.value != null)
-                  .map((m) => (
-                    <circle
-                      key={m.id}
-                      cx={chart.x(new Date(m.measured_at).getTime())}
-                      cy={chart.y(m.value as number)}
-                      r={3.5}
-                      className="fill-primary stroke-card"
-                      strokeWidth={1.5}
-                    >
-                      <title>{`${readingLabel(m)} · ${formatDate(m.measured_at)}`}</title>
-                    </circle>
-                  ))}
-              {/* A paired series (BP) is TWO series: the diastolic point is data too, so it gets
-                  its own marker — otherwise a single BP reading drew only the systolic dot. */}
-              {markEvery &&
-                chart.paired &&
-                chart.pts
-                  .filter((m) => m.value2 != null)
-                  .map((m) => (
-                    <circle
-                      key={`${m.id}-v2`}
-                      cx={chart.x(new Date(m.measured_at).getTime())}
-                      cy={chart.y(m.value2 as number)}
-                      r={3.5}
-                      className="fill-muted-foreground stroke-card"
-                      strokeWidth={1.5}
-                    >
-                      <title>{`${readingLabel(m)} · ${formatDate(m.measured_at)}`}</title>
-                    </circle>
-                  ))}
+              {markedPoints("value").map((m) => (
+                <circle
+                  key={m.id}
+                  cx={chart.x(new Date(m.measured_at).getTime())}
+                  cy={chart.y(m.value as number)}
+                  r={3.5}
+                  className="fill-primary stroke-card"
+                  strokeWidth={1.5}
+                >
+                  <title>{`${readingLabel(m)} · ${formatDate(m.measured_at)}`}</title>
+                </circle>
+              ))}
+              {chart.paired && markedPoints("value2").map((m) => (
+                <circle
+                  key={`${m.id}-v2`}
+                  cx={chart.x(new Date(m.measured_at).getTime())}
+                  cy={chart.y(m.value2 as number)}
+                  r={3.5}
+                  className="fill-muted-foreground stroke-card"
+                  strokeWidth={1.5}
+                >
+                  <title>{`${readingLabel(m)} · ${formatDate(m.measured_at)}`}</title>
+                </circle>
+              ))}
               {trendLine && (
                 <path
                   d={chart.trend()}
@@ -1248,24 +1251,6 @@ export function MeasurementChart({
                   opacity={0.9}
                 />
               )}
-              {/* Otherwise only the latest point gets a marker (the editorial look) — hover still
-                  works via the overlay crosshair, so dropping per-point dots loses nothing. */}
-              {(() => {
-                const vp = chart.pts.filter((m) => m.value != null);
-                const last = vp[vp.length - 1];
-                if (markEvery || !last) return null;
-                return (
-                  <circle
-                    cx={chart.x(new Date(last.measured_at).getTime())}
-                    cy={chart.y(last.value as number)}
-                    r={3.5}
-                    className="fill-primary stroke-card"
-                    strokeWidth={1.5}
-                  >
-                    <title>{`${readingLabel(last)} · ${formatDate(last.measured_at)}`}</title>
-                  </circle>
-                );
-              })()}
             </>,
             )
           )}

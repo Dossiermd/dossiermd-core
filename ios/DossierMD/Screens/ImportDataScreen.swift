@@ -14,6 +14,7 @@ struct ImportDataScreen: View {
     @ObservedObject private var importsRefresh = ImportsRefresh.shared
     @StateObject private var actions = ActionWrites()
     @State private var sourcesRefresh = 0
+    @State private var removing: HealthSourceOut?
     @State private var sources: LoadState<[HealthSourceOut]> = .loading
     /// A measurement page's import link names the person (adopted into the header
     /// switcher once, after a roster check) and the series (context only — no metric filter).
@@ -79,11 +80,7 @@ struct ImportDataScreen: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 if editable {
-                                    Button("Remove", role: .destructive) {
-                                        actions.run("remove|\(s.id)", "Couldn't remove \(s.label). Try again.", deleting: true) {
-                                            try await repo.api.deleteHealthSource(fid, s.id)
-                                        } onDone: { sourcesRefresh += 1 }
-                                    }
+                                    Button("Remove", role: .destructive) { removing = s }
                                     .buttonStyle(.plain)
                                     .foregroundStyle(Color.brandDestructive)
                                 }
@@ -95,6 +92,17 @@ struct ImportDataScreen: View {
             }
         }
         .actionWriteErrors(actions)
+        .confirmDialog(
+            "Remove \(removing?.label ?? "source")?",
+            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            message: "This removes it from your sources list. Readings already imported stay in your record.",
+            confirmLabel: "Remove source"
+        ) {
+            guard let source = removing else { return }
+            actions.run("remove|\(source.id)", "Couldn't remove \(source.label). Try again.", deleting: true) {
+                try await repo.api.deleteHealthSource(fid, source.id)
+            } onDone: { sourcesRefresh += 1 }
+        }
         .loadTask(id: "\(fid)|import-roster|\(preselectMemberId ?? "")", into: $roster) {
             guard preselectMemberId != nil else { return [] }
             return try await vm.repo.api.members(fid)

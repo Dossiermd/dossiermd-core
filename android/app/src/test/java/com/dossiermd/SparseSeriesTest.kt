@@ -19,6 +19,7 @@ import com.dossiermd.ui.withPointRangesSpoken
 import com.dossiermd.ui.chartValueExtent
 import com.dossiermd.ui.chartWindow
 import com.dossiermd.ui.latestNoteWithin
+import com.dossiermd.ui.isolatedPoints
 import com.dossiermd.ui.markEveryReading
 import com.dossiermd.ui.readingCountPhrase
 import com.dossiermd.ui.deleteReadingPrompt
@@ -533,5 +534,13 @@ class SparseSeriesTest {
             DateFormatPrefs.timeStyle = prevTime
             DateFormatPrefs.timeZone = prevZone
         }
+    }
+
+    /** The line breaks at every gap, so a reading with a gap on both sides had nothing drawn for it. */
+    @Test fun `a reading the line can't reach is marked`() {
+        assertEquals(emptyList<Int>(), isolatedPoints(emptyList(), 10))
+        assertEquals(listOf(0), isolatedPoints(listOf(5), 10))
+        assertEquals(listOf(0, 3), isolatedPoints(listOf(0, 20, 30, 50), 10))
+        assertEquals(emptyList<Int>(), isolatedPoints(listOf(0, 10, 20), 10))
     }
 }

@@ -60,17 +60,27 @@ export function RecentReadingRow({
           {!checked && <span className="block">{measurementReviewLabel("unconvertible")}</span>}
         </p>
       </div>
-      <div className="flex items-center gap-1">
-        {inRange != null && (
-          <span title={status ? rangeVerdictLabel(status) : undefined}>
-            <Dot tone={inRange ? "sage" : "ochre"} />
+      <div className="flex items-center gap-1.5">
+        {inRange != null && status && (
+          <span
+            title={rangeVerdictLabel(status)}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap text-[11px] font-semibold text-foreground"
+          >
+            <Dot tone={inRange ? "sage" : "ochre"} aria-hidden="true" />
+            <span>{rangeVerdictLabel(status)}</span>
           </span>
         )}
         {(onEdit || onDelete) && (
           <WriteGate>
             {onEdit && (
-              <Button variant="ghost" size="icon" aria-label="Edit measurement" onClick={onEdit}>
-                <Pencil />
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Edit measurement"
+                title={`Edit ${formatReading(m)} from ${formatDateTime(m.measured_at)}`}
+                onClick={onEdit}
+              >
+                <Pencil aria-hidden="true" />
               </Button>
             )}
             {onDelete && (
@@ -78,10 +88,11 @@ export function RecentReadingRow({
                 variant="ghost"
                 size="icon"
                 aria-label="Delete measurement"
+                title={`Delete ${formatReading(m)} from ${formatDateTime(m.measured_at)}`}
                 disabled={deleting}
                 onClick={onDelete}
               >
-                <Trash2 />
+                <Trash2 aria-hidden="true" />
               </Button>
             )}
           </WriteGate>

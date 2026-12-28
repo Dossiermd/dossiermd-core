@@ -63,6 +63,7 @@ function SharingAccessCardForFamily({ familyId }: { familyId: string }) {
   const { canEdit, canManage } = useUnitRole();
   const qc = useQueryClient();
   const [pending, setPending] = useState<SharingAccessItem | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const overview = useQuery({
     queryKey: ["shares-overview", familyId],
     queryFn: () => api.sharesOverview(familyId),
@@ -251,7 +252,7 @@ function SharingAccessCardForFamily({ familyId }: { familyId: string }) {
                     variant="ghost"
                     size="sm"
                     disabled={clearAll.isPending}
-                    onClick={() => clearAll.mutate()}
+                    onClick={() => setConfirmClearAll(true)}
                   >
                     Clear all
                   </Button>
@@ -315,13 +316,28 @@ function SharingAccessCardForFamily({ familyId }: { familyId: string }) {
         title={pending?.kind === "report_schedule" ? "Pause scheduled reports?" : "Revoke access?"}
         description={
           pending?.kind === "report_schedule"
-            ? "Future report emails will stop. Previously sent links remain active until they expire or are revoked."
-            : "Anyone holding this link or share will immediately lose access. This can't be undone."
+            ? `Future report emails for "${pending.title}" will stop. Previously sent links remain active until they expire or are revoked.`
+            : pending
+              ? `Anyone holding the link or share for "${pending.title}" will immediately lose access. This can't be undone.`
+              : ""
         }
         confirmLabel={pending?.kind === "report_schedule" ? "Pause" : "Revoke"}
         destructive
         loading={revoke.isPending}
         onConfirm={() => pending && revoke.mutate(pending)}
+      />
+      <ConfirmDialog
+        open={confirmClearAll}
+        onOpenChange={(o) => !o && !clearAll.isPending && setConfirmClearAll(false)}
+        title="Clear all past shares?"
+        description="This removes expired and revoked shares from your history list. Active shares aren't affected."
+        confirmLabel="Clear all"
+        loading={clearAll.isPending}
+        onConfirm={() =>
+          clearAll.mutate(undefined, {
+            onSettled: () => setConfirmClearAll(false),
+          })
+        }
       />
     </SectionCard>
   );

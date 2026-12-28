@@ -92,7 +92,7 @@ class OperationalListsRedesignTest {
         compose.onAllNodesWithText("Try again", substring = false).assertCountEquals(1)
         compose.onNodeWithText("Try again", substring = false).performScrollTo()
         compose.onNodeWithText("Integrations").assertIsDisplayed()
-        val diagnostic = "HTTP 503 · ${fmtTime(java.time.Instant.ofEpochMilli(attemptedAt).atZone(displayZone()).toLocalTime())}"
+        val diagnostic = "Last checked ${fmtTime(java.time.Instant.ofEpochMilli(attemptedAt).atZone(displayZone()).toLocalTime())}"
         compose.onAllNodesWithText(diagnostic, substring = false).assertCountEquals(1)
         compose.onNodeWithText(diagnostic, substring = false).performScrollTo().assertIsDisplayed()
         compose.capture("import-list-redesign-dark")
@@ -115,6 +115,8 @@ class OperationalListsRedesignTest {
         compose.onNodeWithText("Samsung Health — imported historical readings").performScrollTo()
         compose.capture("import-list-redesign-large-text")
         compose.onNodeWithText("Remove Samsung Health — imported historical readings").performScrollTo().performClick()
+        compose.awaitText("Remove source")
+        compose.onNodeWithText("Remove source").performClick()
         compose.awaitText("Couldn't remove Samsung Health — imported historical readings. Try again.")
         compose.shows("Samsung Health — imported historical readings")
     }
