@@ -80,8 +80,8 @@ too — direct OAuth connectors via the source-scoped
 `overwrite_chunk_readings` — so neither re-inserts a packed reading, unless the packed day can't be
 read: that day is never rewritten, and what a phone, LibreView or cloud sync brings is stored as rows
 beside it (if the day ever becomes readable, the row wins over a packed reading of the same source, unit and instant); a non-overwrite batch item
-still doesn't dedup, against rows or chunks) are packed by a nightly cron
-(`compact_measurements`, 03:30, gated in-body on `DM_MEASUREMENT_COMPACTION = off|shadow|on`,
+still doesn't dedup, against rows or chunks) are packed during chart reads
+(`pack_on_read` below, only with `DM_MEASUREMENT_COMPACTION=on`,
 default off in code, `on` in the hosted deployment and `.env.example`) into one immutable **`MeasurementChunk`** per (member, metric, custom_metric, unit,
 source, source_id, UTC day): a delta-encoded, zstd-compressed, encrypted document
 (`app/services/measurement_codec.py`; AAD `measurement_chunk:<id>`; Tier-0 = identity + window +
@@ -109,11 +109,10 @@ groups < 24 readings never pack. The compactor (`app/services/measurement_compac
 verifies every chunk in memory before commit, takes the per-family advisory crypto lock that
 `rotate_tno_family_keys` also takes (`app/security/locks.py` — never interleave chunking with a
 key change), and opens a fresh lease for each group, committing that group's `key_unwrap` audit
-through an independent Session BEFORE decrypting (shadow mode rolls every group back but keeps
-the audit trail). `pack_on_read` packs a family inside a keyed
+through an independent Session BEFORE decrypting. `pack_on_read` packs a family inside a keyed
 `GET /measurements/daily` whose cache is complete, for about a second at most once a minute, for a
 login that may write, under the same worker principal and audit rows. A group too small to pack is
-left out at discovery, so it never uses up a run's group cap. Chunks are **primary data**: in `BACKUP_TABLES` (ciphertext
+left out at discovery. Chunks are **primary data**: in `BACKUP_TABLES` (ciphertext
 verbatim, ids preserved), in `ENCRYPTED_MODELS` (the key change), and the portable archive
 **explodes them into plain readings** (import recreates rows; the compactor re-packs). Bulk
 `DELETE /measurements?source=` deletes matching chunks too. When adding a new raw-row reader
@@ -630,7 +629,12 @@ own packed sample at that instant is replaced only when it differs. An API token
 A changed value replaces this unit's rows and is mirrored out like any new reading. When a row a batch would replace
 has a copy in a unit the caller may no longer write to, the batch edits that row in place, as an edit by hand does:
 that copy keeps its value, the copies in the other units are made again, and no row stops the rest of a phone's
-sync (`unwritable_copies`, `create_measurements_bulk` `in_place`). The unit that logged
+sync (`unwritable_copies`, `create_measurements_bulk` `in_place`). A single `POST` with `overwrite` does the same.
+Deleting a reading (one, or a source's in bulk) leaves its copy in a unit the caller may not edit to that unit
+(`undeletable_copies`, `leave_copies`), and what that unit lists does not change. `left_at` keeps the copy
+from ever being mirrored out, which would bring the deleted reading back. When its original's unit (`left_from`) sends
+the reading again, `listed_once()` lists the new copy instead. The old one stays stored, because an upload without keys
+may only add. `Measurement.copied` covers both kinds of copy. The unit that logged
 the original keeps its own value and lists only that one: **each unit keeps its own reading**, and no write
 deletes another unit's original. The extra copy stays stored but is left out by `listed_once()`, which every
 query that lists or counts `Measurement` rows for a person applies (reads, rollups, CSV, archive, hubs, RAG,

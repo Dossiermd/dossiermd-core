@@ -82,7 +82,7 @@ Every other column in the table stays plaintext. Logins keep an OPAQUE record an
 | Families ([`Family`](gh:app/models/family.py)) | family name, `default_private` | n/a |
 | People ([`FamilyMember`](gh:app/models/family.py)) | display name, relationship label, sex, birth year, birth date, deceased flag and date, blood group, journal visibility, linked login, photo metadata | profile photo |
 | Medical records ([`MedicalRecord`](gh:app/models/record.py)) | record type, dates and date precision, coding system name, hereditary flag, inheritance pattern, private flag | title, body, code and display, details |
-| Measurements ([`Measurement`](gh:app/models/measurement.py)) | metric type, custom metric name, unit and the unit as typed, canonical unit, time measured, source, source app, the login that wrote it (`written_by_user_id`) | value, second value, notes, canonical value |
+| Measurements ([`Measurement`](gh:app/models/measurement.py)) | metric type, custom metric name, unit and the unit as typed, canonical unit, time measured, source, source app, the login that wrote it (`written_by_user_id`), when a copy's original was deleted and in which family (`left_at`, `left_from`) | value, second value, notes, canonical value |
 | Compacted measurement chunks ([`MeasurementChunk`](gh:app/models/measurement.py)) | member, metric, custom metric name, unit and the unit as typed, source, source app, day, time window, count | the readings, including their individual times |
 | Measurement rollups ([`MeasurementDailyRollup`](gh:app/models/measurement.py)) | member, metric, custom metric name, day, grain, hour | the bucket statistics |
 | Documents ([`Document`](gh:app/models/document.py)) | file name, display name, content type, size, document type, document date, tags, collection, scan and parse state, private flag | file bytes, extracted text, extraction metadata, extraction candidates |
@@ -150,7 +150,7 @@ Automated jobs and features that decrypt data inside the server.
 | Path | Tier 1 | Tier 2 | Code |
 | --- | --- | --- | --- |
 | Search indexing for the assistant (RAG) | chunked, embedded, stored encrypted | never indexed | [`app/rag/indexer.py`](gh:app/rag/indexer.py) |
-| Assistant retrieval | decrypted and ranked in memory | filtered at query time, including stale chunks | [`app/rag/retrieval.py`](gh:app/rag/retrieval.py) |
+| Assistant retrieval | decrypted and ranked in memory; a chunk older than its record is left out | filtered at query time, including stale chunks | [`app/rag/retrieval.py`](gh:app/rag/retrieval.py) |
 | Assistant structured context | current medications and supplements, treatment cycles, allergies and intolerances, immunizations, lab history, latest measurements, cycle, sleep, workouts, nutrition | excluded | [`app/rag/structured.py`](gh:app/rag/structured.py) |
 | Record explanations | selected evidence | excluded | [`app/services/record_explanations/sources.py`](gh:app/services/record_explanations/sources.py) |
 | Document parsing, OCR and lab extraction | parsed in the restricted runner | not parsed | [`app/services/documents.py`](gh:app/services/documents.py) |

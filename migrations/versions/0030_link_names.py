@@ -2,8 +2,8 @@
 
 Links made before this have no such name: a pending one is dismissed and sent again.
 
-Revision ID: 0029_link_names
-Revises: 0028_drop_server_held_keys
+Revision ID: 0030_link_names
+Revises: 0029_measurement_left_at
 Create Date: 2026-12-27
 """
 
@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0029_link_names"
-down_revision = "0028_drop_server_held_keys"
+revision = "0030_link_names"
+down_revision = "0029_measurement_left_at"
 branch_labels = None
 depends_on = None
 

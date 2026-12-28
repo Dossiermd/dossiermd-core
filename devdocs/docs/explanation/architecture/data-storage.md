@@ -229,7 +229,7 @@ flowchart LR
   derived when a reading is read ([ADR-0077](/adr/0077-canonical-values-are-derived-on-read)).
 - **`measurement_chunks`** packs a closed UTC day of one device series into one compressed,
   encrypted row. Chunks are primary data: after packing, the raw rows are deleted. Compaction is
-  controlled by `DM_MEASUREMENT_COMPACTION` (`off`, `shadow` or `on`) and is off by default
+  controlled by `DM_MEASUREMENT_COMPACTION` (`off` or `on`) and is off by default
   ([ADR-0026](/adr/0026-measurement-compaction)).
 - **`measurement_daily_rollups`** holds hourly and daily aggregates (count, sum, minimum,
   maximum and spread), encrypted under the family key. It is a cache, rebuilt from the readings

@@ -1157,6 +1157,11 @@ class RowReading:
     value_ciphertext: bytes
     original_unit: str | None
     document_id: uuid.UUID | None
+    left_at: datetime.datetime | None = None
+
+    @property
+    def copied(self) -> bool:
+        return self.origin_id is not None or self.left_at is not None
 
     def aad_context(self, column: str) -> bytes:
         # Byte-identical to Measurement.aad_context — the AAD binds ciphertext to the
@@ -1180,6 +1185,7 @@ _ROW_COLUMNS = (
     Measurement.value_ciphertext,
     Measurement.original_unit,
     Measurement.document_id,
+    Measurement.left_at,
 )
 
 
@@ -1428,6 +1434,8 @@ async def find_held_copies(
     caller that may only write test guesses of the stored value. It is stamped with the login
     that sent the reading, so that login's later keyless re-import finds it
     (``find_keyless_duplicate``)."""
+    # A copy left behind has no original, so it is never the held one.
+    items = [([m for m in matches if m.left_at is None], d) for matches, d in items]
     claims = Counter(m.id for matches, _ in items for m in matches)
     comparable = [
         len(matches) == 1
@@ -1593,7 +1601,7 @@ async def overwrite_chunk_readings(
     (``find_held_copies``), but still replace this unit's own packed sample when it differs.
 
     ``replaced`` are the raw rows to delete: the ones the caller matched under the family's locks
-    AND checked (``require_replaceable_mirrors``, ``unwritable_copies``). They are never
+    AND checked (``unwritable_copies``). They are never
     looked up again here, or a delete could reach a row nobody authorised and
     cascade into another unit.
 
@@ -2024,13 +2032,24 @@ def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
     listed again when the reading that hid it goes. A packed reading can't be seen here:
     readers compare ``writer_key``, and counts from plain columns include both.
 
+    A copy whose original was deleted (``left_at``) keeps its place, and gives way when its unit
+    sends the reading again.
+
     ``own_only`` leaves out only the copies that the unit's own reading hides."""
     other = aliased(Measurement)
     other_original = aliased(Measurement)
     original = aliased(Measurement)
     writer = (ObservationSource.device, ObservationSource.health_app)
+    other_unit = func.coalesce(other_original.family_id, other.left_from)
+    unit = func.coalesce(
+        select(original.family_id)
+        .where(original.id == Measurement.origin_id)
+        .correlate(Measurement)
+        .scalar_subquery(),
+        Measurement.left_from,
+    )
     return or_(
-        Measurement.origin_id.is_(None),
+        ~Measurement.copied,
         Measurement.source.not_in(writer),
         ~select(1)
         .select_from(other)
@@ -2045,15 +2064,12 @@ def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
             other.custom_metric.is_not_distinct_from(Measurement.custom_metric),
             # Every sealed name without an index of its own shares this one.
             other.custom_metric.is_distinct_from("h1:v3blind"),
-            other.origin_id.is_(None)
+            ~other.copied
             if own_only
             else or_(
-                other.origin_id.is_(None),
-                other_original.family_id
-                < select(original.family_id)
-                .where(original.id == Measurement.origin_id)
-                .correlate(Measurement)
-                .scalar_subquery(),
+                ~other.copied,
+                other_unit < unit,
+                and_(other_unit == unit, other.created_at > Measurement.left_at),
             ),
         )
         .correlate(Measurement)
@@ -2214,7 +2230,7 @@ async def read_series(
     probe = _row_stmt(*args).with_only_columns(
         Measurement.id,
         Measurement.measured_at,
-        Measurement.origin_id,
+        Measurement.copied,
         maintain_column_froms=True,
     )
     if paginated:
@@ -2233,7 +2249,7 @@ async def read_series(
     if chunked:
         # Ascending. Not the copies from another unit: one may stand for a packed reading that is
         # still to be read.
-        row_us_sorted = sorted(_utc_us(at) for _, at, origin_id in row_meta if origin_id is None)
+        row_us_sorted = sorted(_utc_us(at) for _, at, copied in row_meta if not copied)
         taken: list[tuple[int, int]] = []  # (start_us, count)
         after: tuple[datetime.datetime, uuid.UUID] | None = None
         stop = False
@@ -2335,13 +2351,13 @@ async def read_series(
                     m.measured_at,
                 )
                 for m in rows
-                if m.origin_id is None
+                if not m.copied
             }
             if chunks
             else frozenset()
         )
         # The unit's own packed reading is listed instead of a copy from another unit.
-        copied = bool(chunks) and any(m.origin_id is not None for m in rows)
+        copied = bool(chunks) and any(m.copied for m in rows)
         packed: set[tuple[Any, ...]] = set()
         merged: list[tuple[int, str, Measurement | ChunkReading, MeasurementValue | None]] = []
         budget = explode_cap
@@ -2387,7 +2403,7 @@ async def read_series(
                 if copied:
                     packed.add(writer_key(cr, chunk.custom_metric))
         for m in rows:
-            if m.origin_id is not None and writer_key(m, m.custom_metric) in packed:
+            if m.copied and writer_key(m, m.custom_metric) in packed:
                 continue
             if has_v3blind and post_filter_custom:
                 mv = decrypt_measurement(cipher, m)
@@ -2573,7 +2589,7 @@ def _merged_rollup_samples(
             m.measured_at,
         )
         for m in rows
-        if m.origin_id is None
+        if not m.copied
     }
     packed: set[tuple[Any, ...]] = set()
 
@@ -2616,7 +2632,7 @@ def _merged_rollup_samples(
     samples += [
         (rollup_key(m), _row_sample(m))
         for m in rows
-        if m.origin_id is None or writer_key(m, m.custom_metric) not in packed
+        if not m.copied or writer_key(m, m.custom_metric) not in packed
     ]
     return samples
 
@@ -3102,69 +3118,6 @@ def _rollup_eligible() -> tuple[ColumnElement[bool], ...]:
     )
 
 
-async def families_needing_rollups(session: AsyncSession, *, limit: int = 50) -> list[uuid.UUID]:
-    """Families whose rollup cache is missing or built at a different payload version.
-
-    Tier-0 only: it looks at which families have raw rows OR packed chunks and what their
-    state row says — no DEK is unwrapped for a family with nothing to do, which is what
-    keeps a fleet-wide sweep from becoming a key-unwrap storm. Demo families are
-    excluded (their data is fabricated and re-seeded wholesale). Capped so a large
-    instance spreads a rebuild over several runs rather than one long one. A family paused by an
-    unreadable reading comes back after ``ROLLUP_PAUSE``, behind every family that is not paused.
-    """
-    if not await _rollups_available(session) or not await _rollup_state_available(session):
-        return []
-    from app.models.clinical_data_repair import ClinicalDataRepairState
-    from app.models.family import Family
-    from app.models.family_key import FamilyKey
-
-    if await chunks_available(session):
-        # UNION (not UNION ALL) keeps a mixed raw+chunk family to one sweep entry.
-        with_data = (
-            select(Measurement.family_id)
-            .union(select(MeasurementChunk.family_id), select(MeasurementDailyRollup.family_id))
-            .subquery()
-        )
-    else:
-        # Upgrade compatibility: the worker can run while the optional compaction table
-        # has not landed yet, and raw-only discovery must continue to function then.
-        with_data = select(Measurement.family_id).distinct().subquery()
-    state = select(
-        MeasurementRollupState.family_id,
-        MeasurementRollupState.version,
-    ).subquery()
-    paused = select(ClinicalDataRepairState.id).where(
-        ClinicalDataRepairState.family_id == Family.id,
-        ClinicalDataRepairState.repair_key == ROLLUP_REPAIR_KEY,
-        ClinicalDataRepairState.phase == "paused",
-    )
-    resting = paused.where(
-        ClinicalDataRepairState.updated_at > datetime.datetime.now(tz=datetime.UTC) - ROLLUP_PAUSE
-    )
-    rows = await session.execute(
-        select(with_data.c.family_id)
-        .join(Family, Family.id == with_data.c.family_id)
-        .outerjoin(state, state.c.family_id == with_data.c.family_id)
-        .where(
-            (state.c.family_id.is_(None)) | (state.c.version != ROLLUP_PAYLOAD_VERSION),
-            *_rollup_eligible(),
-            # The worker holds no key for these: selected, they would fill the limit every run.
-            ~select(FamilyKey.id).where(FamilyKey.family_id == Family.id).exists(),
-            ~resting.exists(),
-        )
-        .order_by(case((paused.exists(), 1), else_=0))
-        .limit(limit)
-    )
-    ids = [r[0] for r in rows]
-    if not ids:
-        return []
-    # Import here: measurement_compaction imports this module.
-    from app.services.measurement_compaction import demo_family_ids
-
-    demo = await demo_family_ids(session)
-    return [fid for fid in ids if fid not in demo]
-
-
 async def _day_keys_in_window(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -3261,16 +3214,13 @@ async def backfill_rollups(
     *,
     since: datetime.date | None = None,
     window_days: int = 31,
-    pace_ms: int = 0,
     commit: bool = True,
-    resume_paused: bool = False,
 ) -> int:
     """Rebuild derived buckets in atomic windows, with a fresh locked key each time.
 
     A new full walk conservatively replays the prefix. Only this invocation's committed
     checkpoints certify it; old-version checkpoints and suffix-only walks never do.
     ``commit=False`` keeps every window inside the caller's transaction (demo seeding).
-    ``resume_paused`` retries, once, a family paused by an unreadable reading.
     """
     if window_days < 1:
         raise ValueError("window_days must be positive")
@@ -3307,10 +3257,6 @@ async def backfill_rollups(
                 .with_for_update()
                 .execution_options(populate_existing=True)
             )
-            if repair is not None and family is not None and resume_paused:
-                await session.delete(repair)
-                await session.flush()
-                repair = None
             if family is None or repair is not None:
                 if commit:
                     await session.rollback()
@@ -3462,8 +3408,6 @@ async def backfill_rollups(
                 return done
             done += len(keys)
             cursor, expected, started = window_end, state.built_through, True
-            if commit and pace_ms:
-                await asyncio.sleep(pace_ms / 1000)
         except BaseException as exc:
             if commit:
                 try:
@@ -3608,13 +3552,13 @@ async def _rebuild_sealed_window(
 async def rebuild_sealed_rollups(
     session: AsyncSession, family_id: uuid.UUID, principal: Principal
 ) -> None:
-    """Rebuild a ``tno_v3`` family's stale rollup cache with the keys of this request.
+    """Rebuild a family's stale rollup cache with the keys of this request.
 
-    The worker holds no key for such a family (``families_needing_rollups`` leaves it out), so a
-    chart read rebuilds it, for about ``_SEALED_REBUILD_SECONDS``, from the first day that may be
-    wrong. What is left goes on with the next read. Only for a login that may write to the family,
-    under the same rule as folding on a read. The read goes on whatever happens here, except that
-    the client is asked for the ingest seed when readings stored without keys wait for it.
+    No job holds a family's key, so a chart read rebuilds the cache, for about
+    ``_SEALED_REBUILD_SECONDS``, from the first day that may be wrong. What is left goes on with
+    the next read. Only for a login that may write to the family, under the same rule as folding
+    on a read. The read goes on whatever happens here, except that the client is asked for the
+    ingest seed when readings stored without keys wait for it.
 
     Ends the caller's transaction: call it before the request takes any lock or opens a cipher."""
     from fastapi import HTTPException
@@ -3935,7 +3879,7 @@ async def rollup_coverage(session: AsyncSession, family_id: uuid.UUID) -> dict:
 
     No state row is the pre-``mark_rollups_current`` case: a family predating that call.
     Those are complete only while they hold nothing to aggregate — otherwise they need
-    the backfill, which is what ``families_needing_rollups`` selects them for.
+    the rebuild (``rebuild_sealed_rollups``).
     """
     state = await get_rollup_state(session, family_id)
     rebuilding = await _rollup_rebuild_active(session, family_id)

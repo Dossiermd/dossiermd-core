@@ -435,8 +435,10 @@ def cli_db(monkeypatch):
     monkeypatch.setattr(cli, "SessionLocal", db.SessionLocal)
 
 
-def _export_args(family_id, **extra) -> argparse.Namespace:
-    return argparse.Namespace(family=str(family_id), format="json", out=None, **extra)
+def _export_args(family_id, recovery_code=None) -> argparse.Namespace:
+    return argparse.Namespace(
+        family=str(family_id), format="json", out=None, recovery_code=recovery_code
+    )
 
 
 async def test_cli_export_needs_the_recovery_phrase_for_a_device_held_family(
