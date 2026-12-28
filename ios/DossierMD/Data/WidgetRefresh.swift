@@ -715,8 +715,7 @@ enum WidgetRefresh {
                             // launches with no recovery loop to clear a known-offline latch. The tap's
                             // own key, so a re-drain replays this glass rather than adding one.
                             headless: true,
-                            idempotencyKey: action.idempotencyKey,
-                            takenNow: true
+                            idempotencyKey: action.idempotencyKey
                         )
                     case .dose:
                         return try await repo.logSupplementIntake(

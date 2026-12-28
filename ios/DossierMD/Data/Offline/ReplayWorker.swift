@@ -61,14 +61,15 @@ enum ReplayWorker {
     }
 
     /// Send one entry, and once more when DossierMD refused a reading's time because this phone's clock
-    /// runs fast. TWIN: Android `sendReplayPuttingTimeRight`.
-    private static func sendPuttingTimeRight(_ api: ApiService, _ queue: OfflineQueue, _ entry: OfflineQueue.PendingWrite) async throws
+    /// runs fast. `current`: whether the drain still holds its session and queue; a lock ends it. TWIN: Android `sendReplayPuttingTimeRight`.
+    private static func sendPuttingTimeRight(_ api: ApiService, _ queue: OfflineQueue, _ entry: OfflineQueue.PendingWrite,
+                                             _ current: () -> Bool) async throws
         -> (status: Int, contentType: String?, id: String?, failureBody: String?, futureServerMs: Int64?) {
         func send(_ write: OfflineQueue.PendingWrite) async throws -> (status: Int, contentType: String?, id: String?, failureBody: String?, futureServerMs: Int64?) {
             try await api.replayQuickLogReceipt(write.method, write.familyId, write.pathSuffix, write.idempotencyKey, Data(write.sentBodyJson.utf8))
         }
         let answer = try await send(entry)
-        guard let serverMs = answer.futureServerMs,
+        guard let serverMs = answer.futureServerMs, current(),
               let corrected = try await queue.putTimeRight(entry.idempotencyKey, serverMs: serverMs) else { return answer }
         return try await send(corrected)
     }
@@ -140,7 +141,7 @@ enum ReplayWorker {
                 guard current() else { return false }
                 let answer: (status: Int, contentType: String?, id: String?, failureBody: String?, futureServerMs: Int64?)
                 do {
-                    answer = try await sendPuttingTimeRight(repo.rawApi, queue, entry)
+                    answer = try await sendPuttingTimeRight(repo.rawApi, queue, entry, current)
                 } catch {
                     // Still offline / flaky transport: stop; the next foreground trigger retries.
                     return false

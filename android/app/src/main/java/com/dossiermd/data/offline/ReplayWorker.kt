@@ -230,7 +230,7 @@ private suspend fun drainOwnedQueue(
             } catch (_: Exception) { return ReplayOutcome.RETRY_LATER } ?: continue
             if (!current()) return ReplayOutcome.DONE
             val response = try {
-                sendReplayPuttingTimeRight(repo.rawApi, queue, entry) // POST, or PUT for the journal upsert
+                sendReplayPuttingTimeRight(repo.rawApi, queue, entry) { current() } // POST, or PUT for the journal upsert
             } catch (e: IOException) {
                 // Still offline / flaky transport: stop, retry later with backoff.
                 return ReplayOutcome.RETRY_LATER

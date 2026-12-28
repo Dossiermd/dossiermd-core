@@ -31,12 +31,13 @@ internal fun futureReadingServerMs(response: Response<*>): Long? {
  * When a reading refused as future was really taken: DossierMD's own time, less the [elapsedMs] since
  * the reading was captured and the time the form was open before that. Never the time it was sent,
  * however long it waited. Null when the time was typed in, was already put right, or the reading's
- * age is not known ([elapsedMs] null). TWIN: web AddMeasurementDialog (its corrected time).
+ * age is not known ([elapsedMs] null, or the clock was set back between taking and capturing it). TWIN: web AddMeasurementDialog (its corrected time).
  */
 internal fun readingTimePutRight(entry: OfflineQueue.PendingWrite, elapsedMs: Long?, serverMs: Long): String? {
     if (!entry.takenNow || entry.timePutRight != null || elapsedMs == null) return null
     val measured = runCatching {
         OffsetDateTime.parse(JsonParser.parseString(entry.bodyJson).asJsonObject["measured_at"].asString).toInstant().toEpochMilli()
     }.getOrNull() ?: return null
-    return Instant.ofEpochMilli(serverMs - elapsedMs - maxOf(entry.capturedAtEpochMs - measured, 0)).toString()
+    val formOpenMs = entry.capturedAtEpochMs - measured
+    return if (formOpenMs < 0) null else Instant.ofEpochMilli(serverMs - elapsedMs - formOpenMs).toString()
 }

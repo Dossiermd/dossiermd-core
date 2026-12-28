@@ -118,7 +118,6 @@ class LogWaterAction : ActionCallback {
                 headless = true,
                 idempotencyKey = idempotencyKey,
                 awaitSync = true,
-                takenNow = true,
             )
         }
         refreshAfterWrite(context, login, outcome)

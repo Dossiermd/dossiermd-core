@@ -156,6 +156,27 @@ class FastClockReadingTest {
         assertEquals(422, stored().failureStatus)
     }
 
+    @Test fun aClockSetBackBeforeTheReadingWasCapturedIsNotGuessed() = runBlocking {
+        repo.offlineQueue()!!.enqueue(waiting(formOpenMs = -1_800_000))
+
+        drainOfflineQueue(repo) {}
+
+        assertEquals(1, sent.size)
+        assertEquals(422, stored().failureStatus)
+    }
+
+    @Test fun anAppLockWhileTheAnswerIsOnItsWaySendsNothingMore() = runBlocking {
+        val entry = waiting()
+        val queue = repo.offlineQueue()!!
+        queue.enqueue(entry); queue.prepareForSend(entry.idempotencyKey, clock.wall)
+
+        val answer = com.dossiermd.data.offline.sendReplayPuttingTimeRight(repo.rawApi, queue, entry) { false }
+
+        assertEquals(422, answer.code())
+        assertEquals(1, sent.size)
+        assertNull(stored().timePutRight)
+    }
+
     @Test fun everyLaterSendCarriesTheSameCorrectedTime() = runBlocking {
         failAfterRefusal = true
         repo.offlineQueue()!!.enqueue(waiting())

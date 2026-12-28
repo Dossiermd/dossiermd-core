@@ -2760,7 +2760,7 @@ class DossierMDRepository(
         frozenBodyJson: String? = null,
         idempotencyKey: String? = null,
         awaitSync: Boolean = false,
-        takenNow: Boolean = body.measured_at == null,
+        takenNow: Boolean = false,
     ): QuickLogOutcome {
         val stamped = if (body.measured_at == null) body.copy(measured_at = nowIso()) else body
         return quickLog(
