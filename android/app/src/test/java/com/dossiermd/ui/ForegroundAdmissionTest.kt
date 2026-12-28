@@ -116,7 +116,7 @@ class ForegroundAdmissionTest {
 
     @Test
     fun a_foreground_refusal_gates_only_its_own_action_until_the_receipt_deadline() {
-        // TWIN: web useAuthRetry ↔ iOS AuthRetryState (Person report link, hub share,
+        // TWIN: web useAuthRetry ↔ iOS AuthRetryState (Person report link,
         // share-link form and schedule password replacement all hold their wait here).
         var clock = now
         val state = AuthRetryState { clock }
@@ -125,7 +125,7 @@ class ForegroundAdmissionTest {
         assertFalse(state.canRetry(REPORT_LINK_ACTION, now + 6))
         assertEquals("This is busy. Try again in 1 second.", state.message(REPORT_LINK_ACTION, now + 6))
         assertEquals("Create link", state.label(REPORT_LINK_ACTION, "Create link", now + 6))
-        assertTrue(state.canRetry(HUB_SHARE_ACTION, now + 6))
+        assertTrue(state.canRetry(CREATE_LINK_ACTION, now + 6))
         // Expiry only re-enables an explicit retry; nothing is submitted.
         clock = now + 7
         assertTrue(state.canRetry(REPORT_LINK_ACTION, now + 7))
@@ -138,7 +138,7 @@ class ForegroundAdmissionTest {
     }
 
     @Test
-    fun the_hub_mint_keeps_a_busy_refusal_typed_before_offline_mapping() {
+    fun a_busy_refusal_stays_typed_before_offline_mapping() {
         val busy = refusal(503, """{"detail":{"code":"kdf_busy","message":"Busy."}}""", retryAfter = "7")
         assertTrue(com.dossiermd.data.isForegroundRefusal(busy))
         assertTrue(com.dossiermd.data.isForegroundRefusal(

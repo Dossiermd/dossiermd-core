@@ -1,8 +1,8 @@
 import XCTest
 
 /// The ONE "Share with a doctor" journey through the ACTUAL app shell: Reports,
-/// Sharing & access, a person's page, that person's Documents "Share these with a physician", and a
-/// hub's Share all reach the same `doctor.flow` root, review exactly their scope and stay held
+/// Sharing & access, a person's page, and that person's Documents "Share these with a physician"
+/// all reach the same `doctor.flow` root, review exactly their scope and stay held
 /// (NATIVE_RENDERER_COMPLETE = false): nothing is minted, saved or scheduled.
 /// TWIN: Android ui/DoctorSharingShellTest.kt.
 ///
@@ -10,9 +10,8 @@ import XCTest
 /// production): pass to the test runner, with the `TEST_RUNNER_` prefix xcodebuild strips,
 /// `DOCTOR_SHARING_TEST_API_URL`, `DOCTOR_SHARING_TEST_EMAIL`, `DOCTOR_SHARING_TEST_PASSWORD` (a fictional account),
 /// `DOCTOR_SHARING_TEST_ACCESS_TOKEN` (that account's session, to count what it holds: a sign-in needs the app's own cryptography),
-/// `DOCTOR_SHARING_TEST_PERSON_NAME`, `DOCTOR_SHARING_TEST_CONDITION_TITLE` (Condition A — the fixture also holds an
-/// unrelated condition and one document linked to each) and `DOCTOR_SHARING_TEST_HUB_TITLE` (a hub holding the
-/// note HUB_ONLY_INCLUDED, saved default window 90D). Setup FAILS when any is absent — this suite is
+/// `DOCTOR_SHARING_TEST_PERSON_NAME` and `DOCTOR_SHARING_TEST_CONDITION_TITLE` (Condition A: the fixture also holds an
+/// unrelated condition and one document linked to each). Setup FAILS when any is absent — this suite is
 /// never a passing skip. No authentication or renderer bypass exists in the app.
 @MainActor
 final class DoctorSharingTests: XCTestCase {
@@ -22,7 +21,6 @@ final class DoctorSharingTests: XCTestCase {
     private var password = ""
     private var personName = ""
     private var conditionTitle = ""
-    private var hubTitle = ""
     private var accessToken = ""
 
     private func configure() throws {
@@ -33,7 +31,6 @@ final class DoctorSharingTests: XCTestCase {
         password = try XCTUnwrap(env["DOCTOR_SHARING_TEST_PASSWORD"], "DOCTOR_SHARING_TEST_PASSWORD")
         personName = try XCTUnwrap(env["DOCTOR_SHARING_TEST_PERSON_NAME"], "DOCTOR_SHARING_TEST_PERSON_NAME")
         conditionTitle = try XCTUnwrap(env["DOCTOR_SHARING_TEST_CONDITION_TITLE"], "DOCTOR_SHARING_TEST_CONDITION_TITLE")
-        hubTitle = try XCTUnwrap(env["DOCTOR_SHARING_TEST_HUB_TITLE"], "DOCTOR_SHARING_TEST_HUB_TITLE")
         let server = try XCTUnwrap(FocusNavigationAccessibilityTests.testServer(raw),
                                    "DOCTOR_SHARING_TEST_API_URL must be a non-production https API URL, or http://localhost:7400/")
         api = try XCTUnwrap(URL(string: server))
@@ -220,34 +217,6 @@ final class DoctorSharingTests: XCTestCase {
         review.tap()
         assertCommon()
         close()
-        XCTAssertEqual(try inventory(), before)
-    }
-
-    func testHubCallerPreservesHubOnlyScopeAndCanonicalHold() throws {
-        try configure()
-        let before = try inventory()
-        for window in [nil, "30D"] as [String?] {
-            openPerson()
-            let hub = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", hubTitle)).firstMatch
-            for _ in 0..<12 where !hub.isHittable { app.swipeUp() }
-            hub.tap()
-            XCTAssertTrue(app.staticTexts["HUB_ONLY_INCLUDED"].waitForExistence(timeout: 20))
-            if let window { app.buttons[window].firstMatch.tap() }
-            app.buttons["Share"].firstMatch.tap()
-            XCTAssertEqual(flowRoot().count, 1)
-            app.buttons["Continue"].firstMatch.tap()
-            // Hub-only: no ordinary section toggles; the hub's title stands in for them.
-            XCTAssertTrue(app.staticTexts[hubTitle].waitForExistence(timeout: 10))
-            XCTAssertFalse(app.switches["Conditions & records"].exists)
-            let review = app.buttons["Review what your doctor will see"].firstMatch
-            XCTAssertTrue(review.waitForExistence(timeout: 15))
-            review.tap()
-            assertCommon()
-            // The reviewed window: the hub's saved default, or the selected 30 days.
-            XCTAssertTrue(app.staticTexts[window == nil ? "Default windows" : "Last 30 days"].waitForExistence(timeout: 10))
-            close()
-            app.navigationBars.buttons.firstMatch.tap()
-        }
         XCTAssertEqual(try inventory(), before)
     }
 }

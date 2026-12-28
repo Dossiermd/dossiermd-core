@@ -178,16 +178,22 @@ class LocalPhiTest {
         own.forEach { assertFalse("${it.name} was left behind", it.exists()) }
     }
 
-    /** A killed app can leave an opened archive behind. */
+    /** A killed app can leave an opened archive, a photo or a scan behind. */
     @Test
-    fun an_import_left_behind_is_cleared_whatever_its_age() {
+    fun a_file_left_behind_is_cleared_whatever_its_age() {
         val exports = LocalPhi.cacheDir(app, "exports")
         val left = File(exports, "${LocalPhi.IMPORT_PREFIX}1.partial").apply { writeText("PHI") }
+        val photo = File(LocalPhi.cacheDir(app, "docs"), "photo_1.jpg").apply { writeText("PHI") }
+        val scan = File(LocalPhi.cacheDir(app, "mlkit_docscan_ui_client"), "1.pdf").apply { writeText("PHI") }
         val shared = File(exports, "archive.zip").apply { writeText("PHI") }
 
-        LocalPhi.clearImports(app)
+        // Written by this process, so an open form may still need them.
+        LocalPhi.clearLeftBehind(app, before = System.currentTimeMillis() - 60_000)
+        listOf(left, photo, scan).forEach { assertTrue("${it.name} may still be needed", it.exists()) }
 
-        assertFalse(left.exists())
+        LocalPhi.clearLeftBehind(app, before = System.currentTimeMillis() + 60_000)
+
+        listOf(left, photo, scan).forEach { assertFalse("${it.name} was left behind", it.exists()) }
         assertTrue("a file another app may be reading", shared.delete())
     }
 

@@ -667,12 +667,16 @@ def unwrap_key_from_xwing(
     return AESGCM(wrap_key).decrypt(nonce, body, aad)
 
 
-_HKDF_LABEL_JOURNAL_V4 = b"dossiermd/envelope/v4/journal|"
-
-
-def _journal_v4_aad(author_user_id: uuid.UUID | str, entry_date_iso: str) -> bytes:
+def _journal_key_and_aad(
+    vk_journal: bytes | bytearray, version: str, author_user_id: uuid.UUID | str, entry_date: str
+) -> tuple[bytes, bytes]:
+    if len(vk_journal) != 32:
+        raise ValueError("vk_journal must be 32 bytes")
     uid = str(author_user_id).strip().lower()
-    return f"dossiermd/journal/v4|user:{uid}|date:{entry_date_iso.strip()}".encode("ascii")
+    aad = f"dossiermd/journal/{version}|user:{uid}|date:{entry_date.strip()}".encode("ascii")
+    info = f"dossiermd/envelope/{version}/journal|".encode("ascii") + aad
+    subkey = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=info)
+    return subkey.derive(bytes(vk_journal)), aad
 
 
 def encrypt_journal_prose(
@@ -681,20 +685,20 @@ def encrypt_journal_prose(
     *,
     author_user_id: uuid.UUID | str,
     entry_date_iso: str,
+    place: tuple[uuid.UUID | str, uuid.UUID | str] | None = None,
     _det_nonce: bytes | None = None,
 ) -> str:
-    """Client-side reference: seal diary prose under ``VK_Journal`` (``0x04`` base64url)."""
+    """Client-side reference: seal diary prose under ``VK_Journal`` (``0x04`` base64url).
+
+    ``place`` is the family and the person whose journal it is, written inside the seal, as every
+    app does. None makes the form before that, which the apps still open."""
     import base64
 
-    if len(vk_journal) != 32:
-        raise ValueError("vk_journal must be 32 bytes")
-    aad = _journal_v4_aad(author_user_id, entry_date_iso)
-    subkey = HKDF(
-        algorithm=hashes.SHA256(),
-        length=32,
-        salt=None,
-        info=_HKDF_LABEL_JOURNAL_V4 + aad,
-    ).derive(bytes(vk_journal))
+    subkey, aad = _journal_key_and_aad(
+        vk_journal, "v5" if place else "v4", author_user_id, entry_date_iso
+    )
+    if place:
+        text = f"family:{place[0]}|member:{place[1]}\n".lower() + text
     nonce = _det_nonce if _det_nonce is not None else os.urandom(_NONCE_LEN)
     raw = bytes([SLOT_JOURNAL]) + nonce + AESGCM(subkey).encrypt(nonce, text.encode("utf-8"), aad)
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
@@ -710,21 +714,17 @@ def decrypt_journal_prose(
     """Client-side reference: unseal ``0x04`` diary prose under ``VK_Journal``."""
     import base64
 
-    if len(vk_journal) != 32:
-        raise ValueError("vk_journal must be 32 bytes")
     pad = "=" * ((4 - (len(encrypted_text_b64) % 4)) % 4)
     raw = base64.urlsafe_b64decode((encrypted_text_b64 + pad).encode("ascii"))
     if len(raw) < 1 + _NONCE_LEN + 16 or raw[0] != SLOT_JOURNAL:
         raise InvalidTag("invalid 0x04 journal ciphertext")
-    aad = _journal_v4_aad(author_user_id, entry_date_iso)
-    subkey = HKDF(
-        algorithm=hashes.SHA256(),
-        length=32,
-        salt=None,
-        info=_HKDF_LABEL_JOURNAL_V4 + aad,
-    ).derive(bytes(vk_journal))
-    pt = AESGCM(subkey).decrypt(raw[1 : 1 + _NONCE_LEN], raw[1 + _NONCE_LEN :], aad)
-    return pt.decode("utf-8")
+    nonce, body = raw[1 : 1 + _NONCE_LEN], raw[1 + _NONCE_LEN :]
+    subkey, aad = _journal_key_and_aad(vk_journal, "v5", author_user_id, entry_date_iso)
+    try:
+        return AESGCM(subkey).decrypt(nonce, body, aad).decode("utf-8").split("\n", 1)[1]
+    except InvalidTag:
+        subkey, aad = _journal_key_and_aad(vk_journal, "v4", author_user_id, entry_date_iso)
+        return AESGCM(subkey).decrypt(nonce, body, aad).decode("utf-8")
 
 
 def validate_journal_ciphertext(encrypted_text_b64: str) -> None:

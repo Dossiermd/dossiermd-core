@@ -253,8 +253,9 @@ Twin: Android `data/DossierMDRepository.kt` / `security/VaultCustody.kt`, web `l
   apart with `keyless: false`, and a 428 there holds them (`HealthSyncResult.heldForKeys`) and the
   cursor until a sync that has the keys. Any other background write (sleep entries, health sources) goes keyless without the marker,
   is refused, and waits for a foreground sync.
-- **Journal prose.** `journalSealAuthor` is the one rule for which journal is sealed;
-  `DossierMDRepository.sealedJournalBody` binds the family and entry id like the screen does; a
+- **Journal prose.** `journalSealAuthor` is the one rule for which journal is sealed: the person's own,
+  shared or not (only `UI/JournalShare.swift` sends its words readable, after a yes on this device);
+  `DossierMDRepository.sealedJournalBody` seals for the family and person like the screen does; a
   dictated note for a sealed journal leaves as the day's WHOLE sealed prose
   (`sealDictatedNotes`, UI/VoiceCard.swift: a live `rawApi` read of the day, opened, the note
   added after a blank line), because the server replaces sealed prose; with no key it is refused

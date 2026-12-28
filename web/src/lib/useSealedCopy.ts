@@ -13,7 +13,6 @@ import { parseLinkKey, supportedKdfParams, type OutwardPurpose } from "./outward
 import { b64uDecode, b64uEncode, zeroizeBytes } from "./tnoCrypto";
 
 export interface SealedMeta {
-  sealed?: boolean | null;
   needs_link_key?: boolean | null;
   kdf?: { salt: string; params: string } | null;
 }

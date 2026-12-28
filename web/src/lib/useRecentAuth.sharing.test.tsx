@@ -45,7 +45,7 @@ function ShareForm({ modal = true }: { modal?: boolean }) {
   const [email, setEmail] = useState("");
   const [result, setResult] = useState("");
   const share = () => {
-    void withSharingAuth(familyId, (stepUp) => api.createShareLink(familyId, "doc", { expires_in_days: 7 }, { idempotencyKey: "same-key", stepUp }))
+    void withSharingAuth(familyId, (stepUp) => api.createIntakeLink(familyId, "member", { expires_in_days: 7 } as never, { idempotencyKey: "same-key", stepUp }))
       .then(() => setResult("Shared"), (error: Error) => setResult(error.message));
   };
   const fields = <>

@@ -381,15 +381,14 @@ item says what does not work or is simplified and, where there is one, the worka
 ## Condition hubs
 
 - Hubs have one layout per person, shared by every login in the family, tiles that are ordered and
-  sized rather than placed freely, no scheduled hub reports and no frozen snapshot links. A hub
-  link always shows current data and follows later edits to the hub. Composite scores such as
+  sized rather than placed freely, and no scheduled hub reports. Composite scores such as
   readiness are not available as chart series.
-- Phones cannot print a hub; they share the hub link instead. Hub layouts cannot be edited offline.
+- A hub cannot be shared by link: a link opens a copy sealed on a family device, and hubs have no
+  sealed copy yet. Print it from the web app instead.
+- Phones cannot print a hub. Hub layouts cannot be edited offline.
 - Tiles for documents, medications and screening show current state and do not follow the hub's
   time window.
-- A custom hub window is at most 3660 days. A shared hub link's window is between 7 and 365 days,
-  counted back from today: a custom range is shared as its length, ending today. The share dialog
-  says so.
+- A custom hub window is at most 3660 days.
 - One hub request decrypts at most 200,000 rows (`DM_HUB_DECRYPT_BUDGET`). The count is
   conservative, so a tile can say "Too much data for this window" even when the readings shown
   would fit. Choose a shorter window.
@@ -546,8 +545,22 @@ item says what does not work or is simplified and, where there is one, the worka
   earlier can be read only in the family where it was edited. Open and save it once with a newer
   version before you move it to another family or export it for an import.
 - The written text of a journal entry by a person with their own login is encrypted by their app
-  under a key the server never holds. The mood and other fields are stored under the family's
+  under a key the server never holds, until the author shares the journal. The mood and other fields are stored under the family's
   private key, so anyone with the family recovery phrase can read them by restoring a backup.
+- The words of a shared journal are shared by the author's app,
+  on a device where the author agreed to it. A voice note, or an entry written on another device or
+  offline, reaches the family when the author next opens the journal on such a device. Until then the
+  family sees its mood and tags. The author is asked again after signing out.
+- The app shares only words that were written in that journal. Entries that came with an import or
+  from another family, or that an older version of the app saved, stay locked in a shared journal. The
+  author sees how many when they share the journal, and later only those among the days on screen. To
+  share one, open the entry, change the words and save it.
+- Update DossierMD on all your devices together. An app older than the one that saved a journal entry
+  can't open its words, and shows the entry as locked until the app is updated.
+- You can't add a voice note to such an entry. Open the entry and type there instead.
+- Making a journal private again closes it to the family at once, but the words are locked with the
+  author's own key only when their app finishes, on a device that has the key. A backup made while
+  the journal was shared keeps the words, and the family recovery phrase opens it.
 - Sharing a journal gives read access only. A co-member cannot write in it or share it on.
 - The journal and the free-text note on a sleep entry never go into reports, shares, global search
   or the assistant. Mood insights are worked out on the device.
@@ -631,7 +644,7 @@ item says what does not work or is simplified and, where there is one, the worka
   report is built when it is opened.
 - The doctor report carries the person's birth year, not the full birth date, so it shows an
   approximate age.
-- Document and report links offer expiry, a password and an optional recipient email. There is no
+- Document and report links offer expiry and a password. There is no
   per-link download permission, no watermark and no choice of individual values.
 - The phone apps create and share report links but have no report viewer and cannot print; the
   report opens in a browser.
@@ -651,8 +664,7 @@ item says what does not work or is simplified and, where there is one, the worka
 - A sharing confirmation is tied to the current access token, so a token refresh within its five
   minutes asks once more.
 - A collection download that is cut off part-way may not send its "link used" notification.
-- A hub link from a person with no account time zone, and an archive made by the CLI or the worker,
-  show dates in UTC.
+- An archive made by the CLI or the worker shows dates in UTC.
 - An intake link can be used up to 100 times (10 by default). A used-up link stops working and a
   new one is needed. A family can hold at most 100 unreviewed questionnaires. Intake links are not
   in backups or archives.

@@ -57,31 +57,117 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
     private var saved: [String: String] = [:]
     /// The family on screen.
     private var family: String?
-    private var answers: [OmittedRead: Int] = [:]
 
-    private func update(_ change: (inout Set<String>) -> Void) {
-        let changed = lock.withLock { () -> Bool in
-            let before = reads
-            change(&reads)
-            return reads != before
-        }
-        if changed { announce() }
-    }
+    // Rows already on screen can lack private entries that the next answer will hold: those read
+    // before the private key arrived (`old`) and those from an offline copy once the phone is back
+    // online (`fromCopies`, resources). Both start a round, and count until every open list has
+    // been read again in it, or closed. Each is kept with its round, because a list under another
+    // page can stay behind for longer than the lists on screen.
+    private var old: [String: Int] = [:]
+    private var fromCopies: [String: Int] = [:]
+    private var round = 0
+    /// The open lists, and the round each was last read in (or first asked for).
+    private var lists: [ObjectIdentifier: Int] = [:]
+    /// Those under another page. They are read again on the way back, and don't count until then.
+    private var covered: Set<ObjectIdentifier> = []
+
+    private var keyArrivals = 0
+    /// The arrival the open lists were last read again for.
+    private var rereadFor = 0
+    /// Reads answered short after a key they were sent without had arrived, for `pageLeftOut`.
+    private var lateReads: Set<String> = []
+
+    /// How often a private key has arrived: taken when a read is sent, for `note`.
+    var arrivals: Int { lock.withLock { keyArrivals } }
+    /// Changes whenever the open lists are read again for a key: a page asked for before is short.
+    var rereads: Int { lock.withLock { rereadFor } }
+    private var answers: [OmittedRead: Int] = [:]
 
     private func announce() { DispatchQueue.main.async { self.objectWillChange.send() } }
 
     /// Remember what the latest answer to this read said. A condition page's tiles are one address
     /// for every page of a person, so they are kept by `hubId`.
-    func note(_ path: String, omitted: Bool, hubId: String? = nil) {
+    func note(_ path: String, omitted: Bool, hubId: String? = nil, sentAt: Int? = nil) {
         guard let families = path.range(of: "/families/") else { return }
         let key = String(path[families.lowerBound...]) + (hubId.map { "#\($0)" } ?? "")
-        if omitted, let read = omittedRead(key) {
-            lock.withLock { answers[read, default: 0] += 1 }
-        }
-        update { reads in
+        let (changed, late) = lock.withLock { () -> (Bool, Bool) in
+            if omitted, let read = omittedRead(key) { answers[read, default: 0] += 1 }
+            if omitted, let sentAt, sentAt != keyArrivals {
+                // Sent without the key that has arrived since. It counts until the open lists have
+                // been read again, which is asked for once.
+                lateReads.insert(key)
+                let known = rereadFor == keyArrivals
+                if !known {
+                    rereadFor = keyArrivals
+                    round += 1
+                }
+                old[key] = round
+                settle()
+                if known { return (true, false) }
+                return (true, true)
+            }
+            lateReads.remove(key)
+            let before = reads
             if omitted { reads.insert(key) } else { reads.remove(key) }
-            return
+            return (reads != before, false)
         }
+        if changed { announce() }
+        if late { Task { @MainActor in OfflineState.shared.refreshReads() } }
+    }
+
+    // `settle` and `heldNotes` run with the lock held.
+    private func settle() {
+        let oldest = lists.values.min() ?? round
+        old = old.filter { $0.value > oldest }
+        fromCopies = fromCopies.filter { $0.value > oldest }
+    }
+
+    /// A read of `list` starts, in the round returned, for `answered`.
+    func begin(_ list: OpenList) -> Int {
+        lock.withLock {
+            if lists[ObjectIdentifier(list)] == nil { lists[ObjectIdentifier(list)] = round }
+            return round
+        }
+    }
+
+    /// The rows of `list` now come from a read that started in round `begun`.
+    func answered(_ list: OpenList, _ begun: Int) {
+        change {
+            lists[ObjectIdentifier(list)] = begun
+            settle()
+        }
+    }
+
+    func cover(_ list: OpenList, _ isCovered: Bool) {
+        change {
+            if isCovered { covered.insert(ObjectIdentifier(list)) } else { covered.remove(ObjectIdentifier(list)) }
+        }
+    }
+
+    /// The list and its rows are gone.
+    fileprivate func closed(_ list: ObjectIdentifier) {
+        change {
+            lists[list] = nil
+            covered.remove(list)
+            settle()
+        }
+    }
+
+    /// Views hear of it only when what they show changes: SwiftUI makes spare `OpenList`s on every
+    /// render, and an announcement for one would render again.
+    private func change(_ body: () -> Void) {
+        let changed = lock.withLock { () -> Bool in
+            let before = heldNotes
+            body()
+            return before != heldNotes
+        }
+        if changed { announce() }
+    }
+
+    /// The notes that still count: `old` and `fromCopies` from after a list on screen was last read.
+    private var heldNotes: [Set<String>] {
+        guard let oldest = lists.filter({ !covered.contains($0.key) }).values.min() else { return [[], []] }
+        return [old, fromCopies].map { notes in Set(notes.filter { $0.value > oldest }.keys) }
     }
 
     /// How many answers so far left something out of `resource`: a rise across a fetch means that
@@ -95,22 +181,52 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
         lock.withLock { answers[OmittedRead(resource: resource, memberId: memberId?.lowercased())] ?? 0 }
     }
 
-    /// Forget everything, or one family's reads once this phone holds its private key. The offline
-    /// copies stay as they were saved, so what is known of them stays too.
-    func clear(_ familyId: String? = nil) {
-        guard let familyId else {
-            lock.withLock {
-                saved = [:]
-                family = nil
-            }
-            return update { $0 = [] }
+    /// Forget everything: another login's lists.
+    func clear() {
+        lock.withLock {
+            reads = []
+            old = [:]
+            lateReads = []
+            saved = [:]
+            fromCopies = [:]
+            family = nil
         }
-        update { $0 = $0.filter { !Self.isOf(familyId, $0) } }
+        announce()
+    }
+
+    /// This phone now holds the family's private key. Rows already read are still short, so their
+    /// notes stay until the open lists are read again, which is asked for here.
+    func keyArrived(_ familyId: String) {
+        let short = lock.withLock { () -> Bool in
+            keyArrivals += 1
+            let short = reads.filter { Self.isOf(familyId, $0) }
+            if short.isEmpty { return false }
+            reads.subtract(short)
+            rereadFor = keyArrivals
+            round += 1
+            for key in short { old[key] = round }
+            settle()
+            return true
+        }
+        guard short else { return }
+        announce()
+        Task { @MainActor in OfflineState.shared.refreshReads() }
+    }
+
+    /// The phone is back online, with rows from the offline copies still on screen.
+    func backOnline() {
+        lock.withLock {
+            round += 1
+            for resource in saved.values { fromCopies[resource] = round }
+            settle()
+        }
+        announce()
     }
 
     /// The family on screen, and which of its offline copies lack private entries.
     func show(_ familyId: String, _ copies: [String: String]) {
         lock.withLock {
+            if family != familyId { fromCopies = [:] }
             family = familyId
             saved = copies
         }
@@ -122,8 +238,12 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
     /// is read as a whole family, so offline it counts for everyone.
     @MainActor func has(_ resources: [String], _ memberId: String?) -> Bool {
         let offline = OfflineState.shared.offline
-        let (reads, saved, family) = lock.withLock { (self.reads, self.saved, self.family) }
+        let (reads, saved, fromCopies, family) = lock.withLock { () -> (Set<String>, [String: String], Set<String>, String?) in
+            let held = heldNotes
+            return (self.reads.union(held[0]), self.saved, held[1], self.family)
+        }
         if offline, saved.values.contains(where: { resources.contains($0) }) { return true }
+        if !offline, !fromCopies.isDisjoint(with: resources) { return true }
         let person = offline ? nil : memberId?.lowercased()
         return reads.contains { key in
             guard let read = omittedRead(key), resources.contains(read.resource) else { return false }
@@ -135,7 +255,7 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
     /// Whether the page of `resource` at `offset` left private entries out: it can then be short,
     /// or empty, without being the last.
     func pageLeftOut(_ familyId: String, _ resource: String, offset: Int) -> Bool {
-        lock.withLock { reads }.contains { key in
+        lock.withLock { reads.union(lateReads) }.contains { key in
             guard Self.isOf(familyId, key), omittedRead(key)?.resource == resource else { return false }
             let query = key.split(separator: "?", maxSplits: 1).dropFirst().first ?? ""
             let at = query.split(separator: "&").first { $0.hasPrefix("offset=") }.flatMap { Int($0.dropFirst("offset=".count)) }
@@ -146,6 +266,11 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
     private static func isOf(_ familyId: String, _ key: String) -> Bool {
         key.lowercased().hasPrefix("/families/\(familyId.lowercased())/")
     }
+}
+
+/// One list's rows, for as long as its view holds them.
+final class OpenList {
+    deinit { PrivateOmitted.shared.closed(ObjectIdentifier(self)) }
 }
 
 /// `resources` are the lists a page shows that can hold private entries. `family`: it shows the

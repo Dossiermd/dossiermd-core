@@ -21,7 +21,7 @@ from app.models.user import User
 from app.security import locks
 from app.security.principal import Principal
 from app.services import private_egress, report_schedule, share_link
-from tests.capability_client import HANDLE, open_capability
+from tests.capability_client import HANDLE, open_capability, read_page
 from tests.edition import requires_hosted
 from tests.policy_assertions import no_policy_effects
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
@@ -208,25 +208,17 @@ async def test_capability_policy_serializes_with_creator_change(
     purpose = {"hub": "report", "collection": "document"}.get(kind, kind)
     opened = await open_capability(pg_client, purpose, case["raw"])
     assert opened.status_code == 200, opened.text
-    action = {
-        "meta": "meta",
-        "read": "content",
-        "form": "catalog",
-        "submit": "submit",
-    }[entry]
-    body = (
-        {"answers": {}}
-        if entry == "submit"
-        else {"download": False}
-        if purpose == "document" and entry == "read"
-        else {}
-    )
+    action = {"meta": "meta", "form": "catalog", "submit": "submit"}.get(entry)
+    body = {"answers": {}} if entry == "submit" else {}
 
     async def invoke(session):
+        handle = opened.json()["handle"]
+        if entry == "read":
+            return await read_page(pg_client, purpose, handle, case["password"])
         return await pg_client.post(
             f"/capabilities/{purpose}/{action}",
             json=body,
-            headers={HANDLE: opened.json()["handle"], "X-Share-Password": case["password"]},
+            headers={HANDLE: handle, "X-Share-Password": case["password"]},
         )
 
     response = await race_creator_cut(

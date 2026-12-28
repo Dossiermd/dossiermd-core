@@ -37,8 +37,14 @@ with the email address of the owner recorded as holding it, can also reset that 
 
 The server refuses journal text for a person with a login unless
 the client has already encrypted it
-([`app/api/journal.py`](gh:app/api/journal.py#put_entry)), and an account recovers as
-described in [account recovery](authentication-and-sessions.md#account-recovery). The
+([`app/api/journal.py`](gh:app/api/journal.py#put_entry)). An author who shares the journal is asked
+first; their app then sends the words of every day to a separate author-only route
+([`save_journal_words`](gh:app/api/journal.py#save_journal_words)), which stores them under the
+family's private-slot key. The app does this only on a device where the author agreed, never because
+the server reports the journal as shared. It sends only words whose seal names this family and
+person, so a server cannot slip in entries from the author's journal in another family. Making it private closes it to the family at once, and the
+app seals the words again. Copies, and backups made while it was shared, keep the words. An account
+recovers as described in [account recovery](authentication-and-sessions.md#account-recovery). The
 mood and factors of an entry stay under the family's private-slot key, which a restore with the
 phrase can read.
 
@@ -84,7 +90,7 @@ link**: whoever holds the token can do the one thing it names, until it expires 
 | Physician report link | A read-only report of chosen sections of one person's profile, optionally limited to chosen conditions, or of one condition hub |
 | Intake link | A form to fill in one person's health history. Each answer set waits as a pending submission until an owner or admin approves it into the records. A link accepts 10 submissions by default, at most 100 |
 | Connection code | A code another family uses to ask to connect, so the two can share hereditary information with consent. One per family, minted by an owner or admin, valid for 30 days |
-| Emergency-access grant | A standing permission for the owners and admins of a connected family to request an emergency report about one person. If the owner family does not veto it within the grant's window, the server mints a report link without a password (a link to a copy sealed in advance; see [below](#sealed-copies)) |
+| Emergency-access grant | A standing permission for the owners and admins of a connected family to request an emergency report about one person. If the owner family does not veto it within the grant's window, the server mints a report link without a password (a link to a copy sealed in advance; see [below](#sealed-copies)). The owner family's activity log names who asked and which admin received it |
 | Report schedule | A fresh, password-protected report link emailed to a chosen address weekly, fortnightly or monthly. The report itself is never in the email, and the email names neither the person nor the report |
 
 ### How tokens are stored
@@ -127,10 +133,11 @@ sequenceDiagram
     A->>D: Look up SHA-256(token): live, not revoked, not expired
     A->>K: Store handle reference (at most 10 minutes)
     A-->>R: Handle
-    R->>A: POST /capabilities/report/content (X-Capability-Handle, password)
-    A->>D: Recheck the link's current state
-    A->>D: Decrypt through the audited boundary, write an access audit row
-    A-->>R: Report, Cache-Control: no-store
+    R->>A: POST /capabilities/report/sealed (X-Capability-Handle, X-Share-Auth)
+    A->>D: Recheck the link's current state and the copy's sources
+    A->>D: Read the sealed copy, write an access audit row
+    A-->>R: Ciphertext, Cache-Control: no-store
+    R->>R: Open it with the key from the fragment
 ```
 
 Opening a link is not using it. The handle stores only ids and hashes, lasts at most ten minutes
@@ -177,11 +184,10 @@ one only after that one is read, or once it is a week old
 
 A photo taken on a phone usually holds EXIF metadata: where it was taken (GPS), when, and on which
 device. DossierMD stores a document exactly as it was uploaded, so the stored photo keeps that
-metadata. It is removed when the photo leaves to someone else: through a document link, inside a
-shared collection ZIP, and from the public API's document download
-([`clean_image_for_egress`](gh:app/services/image_sanitize.py),
-[`clean_collection_images`](gh:app/services/share_link.py)). The server cannot clean a copy that a
-device seals for a link, so the device downloads the file with `for_sharing=true` and seals the
+metadata. It is removed when the photo leaves to someone else: through a document or collection
+link, and from the public API's document download
+([`clean_image_for_egress`](gh:app/services/image_sanitize.py)). The server cannot clean a copy that
+a device seals for a link, so the device downloads the file with `for_sharing=true` and seals the
 cleaned bytes ([`download_document`](gh:app/api/documents.py#download_document)).
 
 - The parser runner decodes the image, turns it upright from its EXIF orientation, and encodes it
@@ -204,11 +210,10 @@ cleaned bytes ([`download_document`](gh:app/api/documents.py#download_document))
 - An image that cannot be cleaned is never sent with its metadata. That covers AVIF, HEIC photos
   with transparency or with a crop that leaves the hidden pixels in the file, animated images,
   images over 20 MB or 52 megapixels, images that are over 15 MB once cleaned, and files that
-  cannot be read. A link answers the same `404` as any unavailable link, and a
-  collection ZIP that holds such an image is refused whole. The public API answers `409`
-  (`image_metadata_unremovable`), and so does a device's download for sharing, so it seals nothing.
-  If the runner is busy, all of them answer `503` with `Retry-After`. If it cannot be reached or
-  does not answer in time, a link answers `404` and the other two `503`.
+  cannot be read. The device's download for sharing answers `409`
+  (`image_metadata_unremovable`), so the device seals nothing and makes no link, and the public API
+  answers the same. If the runner is busy, cannot be reached or does not answer in time, both
+  answer `503`.
 - Files that are not images, such as PDFs, leave byte for byte.
 
 The person's own download, the portable archive and backups keep the original file, metadata
@@ -369,7 +374,7 @@ servable.
   earlier. Each record is numbered and a device refuses one older than the newest it has seen,
   but a device that never saw the newer one (a new device, or one signed out since) could make
   shares for settings the family has since changed.
-- A condition hub cannot be shared this way yet. The server refuses a sealed hub link, because the
+- A condition hub cannot be shared by link yet. The server refuses to seal one, because the
   source list does not yet cover every tile.
 - A recipient page left open from an older version shows the link as unavailable until reloaded.
 

@@ -326,9 +326,6 @@ def test_report_contract_declares_optional_metadata_and_typed_refusal():
         {"$ref": "#/components/schemas/MeasurementWindowErrorResponse"},
         {"$ref": "#/components/schemas/MeasurementSummaryRefusalResponse"},
     ]
-    # The physician's public read is the handle route.
-    public = schema["paths"]["/capabilities/report/content"]["post"]["responses"]["422"]
-    assert public["description"]
     # The authenticated report also refuses an empty/unknown section selection.
     refusal = endpoint["responses"]["422"]
     assert refusal["description"] == (
@@ -346,7 +343,7 @@ def test_s08p02_report_selection_contract():
     """Omitted sections mean the safe defaults; the request schema never offers null or
     include_tier2, and policy provenance is read-only output."""
     schema = _live_schema()["components"]["schemas"]
-    for name in ("ReportShareCreate", "ReportTemplateCreate", "ReportTemplateUpdate"):
+    for name in ("ReportLinkPrepare", "ReportTemplateCreate", "ReportTemplateUpdate"):
         model = schema[name]
         assert "sections" not in model.get("required", [])
         assert model["properties"]["sections"]["type"] == "array"
@@ -1368,7 +1365,7 @@ CONTRACT_CASES = [
     ("post", F + "/voice-intent/apply", "200", "VoiceApplyOut", "F"),
     ("post", F + "/voice-intent/apply-batch", "200", "VoiceApplyBatchOut", "F"),
     ("post", "/units/{family_id}/invitations", "201", "InvitationOut", "F"),
-    ("post", F + "/report-schedules", "201", "ReportScheduleCreated", "F"),
+    ("post", F + "/report-schedules", "201", "ReportScheduleOut", "F"),
     ("post", F + "/food-entries/batch", "201", "FoodEntryOut[]", "B"),
     ("post", F + "/care-providers", "201", "CareProviderOut", "F"),
     ("post", F + "/insurance-policies", "201", "InsurancePolicyOut", "F"),

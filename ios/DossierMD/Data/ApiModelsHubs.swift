@@ -311,17 +311,3 @@ struct HubDataOut: Codable, Hashable {
     var generated_at: String
     @DefaultEmptyList var tiles: [TileResult] = []
 }
-
-struct DroppedItem: Codable, Hashable {
-    var tile_id: String
-    var tile_title: String? = nil
-    var series_label: String? = nil
-    var reason: String
-}
-
-struct HubSharePreviewOut: Codable, Hashable {
-    @DefaultFalse var blocked: Bool = false
-    @DefaultEmptyList var included: [String] = []
-    @DefaultEmptyList var dropped: [DroppedItem] = []
-    @DefaultEmptyList var tiles: [HubTile] = []
-}

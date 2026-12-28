@@ -221,10 +221,7 @@ async def decrypt_file_snapshot(
     session: AsyncSession,
     snapshot: EncryptedFileSnapshot,
     principal: Principal,
-    *,
-    max_output_bytes: int | None = None,
 ) -> ServedFile:
-    """``max_output_bytes`` bounds the actual decompressed plaintext (BlobTooLargeError)."""
     photo = snapshot.kind == "member_photo"
     context = (
         field_aad("member-photo", snapshot.file_id, "photo_ciphertext")
@@ -259,14 +256,12 @@ async def decrypt_file_snapshot(
                         family_id=str(snapshot.family_id),
                         doc_id=snapshot.file_id,
                     ),
-                    max_output_bytes=max_output_bytes,
                 )
             )
         else:
             data = await thread_work_to_completion(
                 lambda: decompress_blob(
                     cipher.decrypt(snapshot.ciphertext, context=context),
-                    max_output_bytes=max_output_bytes,
                 )
             )
     safety = classify_stored_file(filename, snapshot.content_type, data[:SIGNATURE_BYTES])

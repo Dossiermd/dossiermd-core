@@ -87,16 +87,22 @@ export function CrisisResources({ resources }: { resources: CrisisResourcesData 
 export function AssessmentFlagCallout({
   flags,
   bandSeverity,
+  category,
+  advice,
   resources,
   className,
 }: {
   flags: { question_id: string; label: string; advice: string; crisis?: boolean }[];
   bandSeverity?: string | null;
+  /** The questionnaire's category: decides whether crisis lines fit a severe total. */
+  category: string | undefined;
+  /** The severe band's own advice (`severeAdvice`). A form shows it separately. */
+  advice?: string | null;
   resources: CrisisResourcesData | undefined;
   className?: string;
 }) {
-  const showCrisis = needsCrisisResources(flags, bandSeverity);
-  if (flags.length === 0 && !showCrisis) return null;
+  const showCrisis = needsCrisisResources(flags, bandSeverity, category);
+  if (flags.length === 0 && !advice && !showCrisis) return null;
   return (
     // Not a live region itself: one that mounts with its content is not reliably announced. A
     // form where this appears mid-answer wraps it in one (`TakeAssessmentDialog`).
@@ -120,6 +126,7 @@ export function AssessmentFlagCallout({
           ))}
         </ul>
       )}
+      {advice && <p className="text-sm">{advice}</p>}
       {showCrisis && <CrisisResources resources={resources} />}
     </div>
   );

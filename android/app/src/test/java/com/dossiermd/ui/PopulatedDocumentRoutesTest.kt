@@ -100,12 +100,12 @@ class PopulatedDocumentRoutesTest {
         // subtitle ("Discharge summary.pdf · Robert Ellison"), so an exact match no longer finds
         // it — substring instead.
         compose.onNodeWithText("Discharge summary.pdf", substring = true).assertExists()
-        compose.onNodeWithText("Send to").assertIsDisplayed()
+        compose.onNodeWithText("Send to").assertDoesNotExist()
         compose.onNodeWithText("Link expires").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Password protection").performScrollTo().assertIsDisplayed()
         compose.onNode((hasText("More") or hasContentDescription("More")) and isSelectable()).assertDoesNotExist()
         compose.capture("actual-shell-document-share-populated-dark")
-        Assert.assertTrue(api.requests.none { it == "POST $base/documents/doc-populated/share-links" })
+        Assert.assertTrue(api.requests.none { it == "POST $base/documents/doc-populated/share-links/prepare" })
         compose.onNodeWithContentDescription("Back").performClick()
         compose.awaitText("Asthma")
     }

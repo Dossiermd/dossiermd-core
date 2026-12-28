@@ -242,7 +242,7 @@ async def test_document_name_rides_search_backup_export_archive_and_import(clien
     meta = await document_meta(client, public_token)
     assert meta.status_code == 200
     # The names travel inside the sealed copy, never in the link's details.
-    assert meta.json()["filename"] is None and meta.json()["display_name"] is None
+    assert "987hsdf98" not in meta.text and "Sleep test" not in meta.text
     shared = await document_content(client, public_token)
     assert shared.status_code == 200
     assert shared.headers["content-disposition"] == (
@@ -254,8 +254,7 @@ async def test_document_name_rides_search_backup_export_archive_and_import(clien
         headers=_auth(token),
     )
     gate = await document_meta(client, protected.json()["token"])
-    assert gate.json()["filename"] is None
-    assert gate.json()["display_name"] is None
+    assert "987hsdf98" not in gate.text and "Sleep test" not in gate.text
     report = await client.get(
         f"/families/{family}/members/{member}/report",
         params={"sections": "documents"},

@@ -78,14 +78,13 @@ export function outwardFailureMessage(err: unknown): string | null {
   return null;
 }
 
-/** True when this family's keys are held on devices (`tno_v3`) and unlocked here, so outward
- *  copies are sealed on this device. A server-custody family keeps its live links. */
+/** True when this family's keys are unlocked here, so this device can seal its outward copies. */
 export function familySealsOutward(familyId: string): Promise<boolean> {
   return hasVaultBundle(familyId).catch(() => false);
 }
 
 /** A sealed report copy's plaintext: the frame meta, then the report JSON. The server cannot
- *  read names in a device-custody family, so the device fills the person's name it knows. */
+ *  read names, so the device fills the person's name it knows. */
 export function reportPlaintext(report: ReportOut, asOf: string, subjectName: string | null): Uint8Array {
   const name = subjectName?.trim() || null;
   const body = name && !report.member_name ? { ...report, member_name: name } : report;
@@ -142,7 +141,7 @@ export interface SealedLinkResult {
   asOf: string;
 }
 
-/** The doctor-link flow for a device-custody family. An error after activate was sent may
+/** The doctor-link flow. An error after activate was sent may
  *  mean the link is live: the caller latches its final action off (`outcomeUnknown`). */
 export async function sealReportLink(params: {
   familyId: string;
@@ -191,7 +190,7 @@ export interface SealableFile {
   filename: string | null;
 }
 
-/** A document or collection link for a device-custody family: one envelope per file, in the
+/** A document or collection link: one envelope per file, in the
  *  server's `document_ids` order. `readFile` reads one document through the person's own
  *  (scan-gated) download. A collection names the files the person was shown
  *  (`documentIds`): the prepare answer must list exactly those, or nothing is read or sealed. */

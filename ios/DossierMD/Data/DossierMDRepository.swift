@@ -35,6 +35,12 @@ struct Session {
     func flag(_ key: String) -> Bool {
         operatorFlag(key) && !me.hidden_features.contains(key)
     }
+    /// Off for certain, not merely unread. For a section that may hold a warning: a failed flag
+    /// read must not hide it. Twins: Android `knownOff`, web `useOperatorFlagOff`.
+    func knownOff(_ key: String) -> Bool {
+        me.hidden_features.contains(key)
+            || (flagResolution == .resolved && !operatorFlagValue(featureFlags, key))
+    }
 
     var canCreateApiKey: Bool { featureFlagsLive && flag("public_api") }
 
@@ -493,25 +499,6 @@ final class DossierMDRepository: @unchecked Sendable {
     // from the vault with a stale version.
     func saveHub(_ familyId: String, _ hubId: String, _ update: HubUpdate) async throws -> HubSaveResult {
         try await saveHubLayout(rawApi, familyId, hubId, update)
-    }
-
-    func shareHub(
-        _ familyId: String,
-        _ memberId: String,
-        _ hubId: String,
-        windowDays: Int?,
-        expiresInDays: Int,
-        passwordProtect: Bool,
-        recipientEmail: String?,
-        reviewToken: String?,
-        stepUpToken: String? = nil
-    ) async throws -> HubShareResult {
-        try await mintHubShare(
-            rawApi, familyId, memberId, hubId,
-            windowDays: windowDays, expiresInDays: expiresInDays,
-            passwordProtect: passwordProtect, recipientEmail: recipientEmail,
-            reviewToken: reviewToken, stepUpToken: stepUpToken
-        )
     }
 
     func hasSession() -> Bool { tokens.hasSession() }
@@ -2602,13 +2589,13 @@ final class DossierMDRepository: @unchecked Sendable {
     /// when the key is unavailable: plain prose is never sent in its place.
     /// TWIN: Android DossierMDRepository.kt saveJournalEntry.
     static func sealedJournalBody(
-        _ body: JournalEntryUpsert, authorUserId: String?
+        _ body: JournalEntryUpsert, familyId: String, authorUserId: String?
     ) throws -> JournalEntryUpsert {
         guard let uid = authorUserId, !uid.isEmpty, !body.text.isEmpty, (body.encrypted_text ?? "").isEmpty else {
             return body
         }
         guard let sealed = VaultCustody.encryptJournalText(
-            authorUserId: uid, entryDateIso: body.entry_date, plaintext: body.text
+            authorUserId: uid, entryDateIso: body.entry_date, plaintext: body.text, familyId: familyId, memberId: body.member_id
         ) else {
             throw TnoCryptoError.invalidInput("Private diary encryption key is locked")
         }
@@ -2635,7 +2622,7 @@ final class DossierMDRepository: @unchecked Sendable {
         idempotencyKey: String? = nil,
         sealAuthorUserId: String? = nil
     ) async throws -> QuickLogOutcome {
-        let wireBody = try Self.sealedJournalBody(body, authorUserId: sealAuthorUserId)
+        let wireBody = try Self.sealedJournalBody(body, familyId: familyId, authorUserId: sealAuthorUserId)
         return try await quickLog(familyId, "journal_entry", "journal-entries", wireBody, method: "PUT", idempotencyKey: idempotencyKey) { [api] captured in
             return try await api.upsertJournalEntry(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
         }
