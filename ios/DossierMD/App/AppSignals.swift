@@ -137,7 +137,7 @@ import UIKit
     private(set) var scope: PersonSelectionScope?
 
     /// Whom the person chose while the login's own person isn't known (`Session.selfUnknown`).
-    /// Never someone shared from another family.
+    /// Someone shared from another family only when the saved copy holds nobody else.
     @Published var standInId: String?
 
     func standIn(_ id: String?) {

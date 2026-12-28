@@ -46,7 +46,7 @@ internal object FamilyKeyGateCopy {
     const val TRY_AGAIN = "Try again"
     const val CHOOSE_TITLE = "Whose records do you want to open?"
     const val CHOOSE_BODY = "You're offline, and the copy saved on this device doesn't say which person you are. Choose someone to open their records."
-    const val CHOOSE_EMPTY = "The copy saved on this device has nobody from your family in it yet. Connect to the internet to load your records."
+    const val CHOOSE_EMPTY = "The copy saved on this device has no people in it yet. Connect to the internet to load your records."
 }
 
 /** Pages that work without the family's records: the menu, the login's own account, help and support. */
@@ -66,8 +66,7 @@ internal fun familyKeyGated(route: String, familyId: String): Boolean =
 /** Which person this login is was not read yet, and nobody is chosen. */
 internal fun nobodyKnown(session: Session): Boolean = session.selfUnknown && ActivePerson.standInId == null
 
-/** While [nobodyKnown], a page would take the first person instead. No page opens before that, so
- *  none is replaced with a draft in it. */
+/** While [nobodyKnown], a page would take the first person instead, so none opens. */
 internal fun selfPending(route: String, session: Session): Boolean =
     route !in OPEN_ROUTES && nobodyKnown(session)
 
@@ -78,8 +77,8 @@ internal val Session.defaultPersonId: String? get() = selfMemberId ?: ActivePers
  *  shell reads the session again by itself; when that takes too long, it can be asked for. Offline
  *  the person chooses whose saved records to open. TWIN: iOS `SelfPendingPage`. */
 @Composable
-internal fun SelfPendingPage(repo: DossierMDRepository, familyId: String, onRetry: () -> Unit) {
-    if (OfflineState.offline) return ChoosePersonPage(repo, familyId, onRetry)
+internal fun SelfPendingPage(repo: DossierMDRepository, familyId: String, onChoose: (String) -> Unit, onRetry: () -> Unit) {
+    if (OfflineState.offline) return ChoosePersonPage(repo, familyId, onChoose, onRetry)
     val asks = VaultUnlockPrompt.needed(familyId) != null
     var tries by remember { mutableIntStateOf(0) }
     var late by remember { mutableStateOf(false) }
@@ -113,12 +112,14 @@ internal const val SELF_PENDING_TITLE = "Loading your records"
 
 /** TWIN: iOS `ChoosePersonPage`. */
 @Composable
-private fun ChoosePersonPage(repo: DossierMDRepository, familyId: String, onRetry: () -> Unit) {
+private fun ChoosePersonPage(repo: DossierMDRepository, familyId: String, onChoose: (String) -> Unit, onRetry: () -> Unit) {
     var tries by remember { mutableIntStateOf(0) }
     val saved by load(familyId to tries) { repo.api.members(familyId) }
-    // New entries go to the chosen person, so nobody shared from another family is offered.
     // Read-safe: without people there is nobody to choose, and the page says that the read failed.
-    val people = saved?.getOrNull().orEmpty().filter { it.linked_unit_name == null }
+    val everyone = saved?.getOrNull().orEmpty()
+    // New entries go to the chosen person, so people shared from another family are offered only
+    // when there is nobody else to open.
+    val people = everyone.filter { it.linked_unit_name == null }.ifEmpty { everyone }
     ScreenColumn(if (people.isEmpty()) SELF_PENDING_TITLE else FamilyKeyGateCopy.CHOOSE_TITLE) {
         when {
             saved == null -> ListReadLoading(SELF_PENDING_TITLE)
@@ -136,8 +137,8 @@ private fun ChoosePersonPage(repo: DossierMDRepository, familyId: String, onRetr
                     people.forEachIndexed { index, person ->
                         RowItem(
                             person.display_name,
-                            null,
-                            onClick = { ActivePerson.standIn(person.id) },
+                            person.linked_unit_name?.let { "Shared from $it" },
+                            onClick = { onChoose(person.id) },
                             leading = { MemberAvatar(repo, familyId, person.id, person.display_name, person.has_photo, size = Space.iconTile, photoScanStatus = person.photo_scan_status) },
                             showDivider = index < people.lastIndex,
                         )

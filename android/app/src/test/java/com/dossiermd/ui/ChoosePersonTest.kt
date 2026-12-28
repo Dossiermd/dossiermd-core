@@ -46,7 +46,7 @@ class ChoosePersonTest {
         save("""[{"id":"mem-1","display_name":"Maya Ellison"},{"id":"mem-2","display_name":"Robert Ellison"},
             {"id":"mem-3","display_name":"Ana Silva","linked_unit_name":"Silva family"}]""")
         val repo = api.repository(vault)
-        compose.renderScreen(theme = theme, fontScale = scale) { SelfPendingPage(repo, FAMILY_ID, onRetry) }
+        compose.renderScreen(theme = theme, fontScale = scale) { SelfPendingPage(repo, FAMILY_ID, ActivePerson::standIn, onRetry) }
     }
 
     @Test fun nobodyIsOpenedUntilOneIsChosen() {
@@ -83,11 +83,20 @@ class ChoosePersonTest {
         compose.capture("choose-person-offline-large-text")
     }
 
-    @Test fun aCopyWithoutTheFamilysPeopleOffersARetry() {
+    @Test fun aCopyWithOnlySharedPeopleStillOpens() {
         save("""[{"id":"mem-3","display_name":"Ana Silva","linked_unit_name":"Silva family"}]""")
+        val repo = api.repository(vault)
+        compose.renderScreen { SelfPendingPage(repo, FAMILY_ID, ActivePerson::standIn) {} }
+        compose.awaitText("Shared from Silva family")
+        compose.onNodeWithText("Ana Silva").performClick()
+        compose.runOnIdle { Assert.assertFalse(selfPending(Dest.Home.route, session)) }
+    }
+
+    @Test fun aCopyWithoutPeopleOffersARetry() {
+        save("[]")
         var retries = 0
         val repo = api.repository(vault)
-        compose.renderScreen { SelfPendingPage(repo, FAMILY_ID) { retries++ } }
+        compose.renderScreen { SelfPendingPage(repo, FAMILY_ID, ActivePerson::standIn) { retries++ } }
         compose.awaitText(FamilyKeyGateCopy.CHOOSE_EMPTY)
         compose.onNodeWithText(FamilyKeyGateCopy.CHOOSE_BODY).assertDoesNotExist()
         compose.onNodeWithText("Try again").performClick()

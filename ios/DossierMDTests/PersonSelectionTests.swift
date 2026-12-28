@@ -24,6 +24,16 @@ final class PersonSelectionTests: XCTestCase {
             XCTAssertEqual(resolvedActivePerson(routeMemberId: route, currentMemberId: current, selfMemberId: nil, validMemberIds: ids, selectionScope: scope, sessionScope: scope, selfUnknown: true), expected)
         }
     }
+    /// Twin: Android QuickAddTargetRedesignTest.
+    func testAnEntryNeverStartsOnSomeoneSharedFromAnotherFamily() {
+        let people = [MemberDto(id: "mem-1", display_name: "Maya"), MemberDto(id: "mem-2", display_name: "Robert"),
+                      MemberDto(id: "shared", display_name: "Ana", linked_unit_name: "Silva family")]
+        XCTAssertEqual(quickAddPerson(people, activeId: "mem-2", selfId: "mem-1")?.id, "mem-2")
+        XCTAssertEqual(quickAddPerson(people, activeId: "shared", selfId: "mem-2")?.id, "mem-2")
+        XCTAssertEqual(quickAddPerson(people, activeId: "shared", selfId: nil)?.id, "mem-1")
+        XCTAssertNil(quickAddPerson([people[2]], activeId: "shared", selfId: nil))
+    }
+
     func testAnotherLoginOrFamilyCannotKeepTheSelectionWhileTheRosterIsUnknown() {
         for previous: PersonSelectionScope? in [PersonSelectionScope(userId: "another-user", familyId: "family"), PersonSelectionScope(userId: "user", familyId: "another-family"), nil] {
             for ids: [String]? in [nil, ["self", "child"]] {

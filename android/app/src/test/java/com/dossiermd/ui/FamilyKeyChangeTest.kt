@@ -780,7 +780,7 @@ class FamilyKeyChangeTest {
         // Nor while the password is still needed: a draft typed there would be lost once the key is here.
         VaultUnlockPrompt.raise(family, 1, quietly = true)
         assertTrue(selfPending(Dest.Reports.route, waiting))
-        compose.setContent { SelfPendingPage(repo, family) { retries++ } }
+        compose.setContent { SelfPendingPage(repo, family, onChoose = {}) { retries++ } }
         compose.onNodeWithTag("keys.pending.password").performClick()
         compose.runOnIdle { assertTrue(VaultUnlockPrompt.open) }
         compose.runOnIdle { VaultUnlockPrompt.held(family, 1) }

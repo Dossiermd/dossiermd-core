@@ -243,7 +243,7 @@ object ActivePerson {
         private set
 
     /** Whom the person chose while the login's own person isn't known ([Session.selfUnknown]).
-     *  Never someone shared from another family. */
+     *  Someone shared from another family only when the saved copy holds nobody else. */
     internal var standInId by mutableStateOf<String?>(null)
 
     internal fun standIn(id: String?) {
@@ -1354,6 +1354,28 @@ private fun MainShellContent(
         }) else null
     val shellMemberIds = shellRoster?.getOrNull()?.mapTo(linkedSetOf()) { it.id }
     val routeMemberId = backStack?.arguments?.getString("memberId")
+    // Another person: a page opened for one person opens for the new one.
+    fun selectPerson(selectedMemberId: String) {
+        val replacement = switchedScopedMemberRoute(
+            route,
+            selectedMemberId,
+            mapOf(
+                "log" to backStack?.arguments?.getString("log"),
+                "metric" to backStack?.arguments?.getString("metric"),
+                "take" to backStack?.arguments?.getString("take"),
+            ),
+        )
+        ActivePerson.memberId = selectedMemberId
+        if (replacement != null) {
+            val currentDestinationId = backStack?.destination?.id
+            nav.navigate(replacement) {
+                if (currentDestinationId != null) {
+                    popUpTo(currentDestinationId) { inclusive = true }
+                }
+                launchSingleTop = true
+            }
+        }
+    }
     LaunchedEffect(state.session.me.id, state.session.activeFamilyId, selfId, state.session.selfUnknown, shellMemberIds, route, routeMemberId) {
         if (shellMemberIds != null && ActivePerson.standInId !in shellMemberIds) ActivePerson.standInId = null
         ActivePerson.memberId = resolvedActivePerson(
@@ -1542,7 +1564,17 @@ private fun MainShellContent(
                 )
             familyKeyGated(route, state.session.activeFamilyId) ->
                 FamilyKeyGate(vm.repo, state.session.activeFamilyId) { nav.navigate(Dest.Settings.route) }
-            selfPending(route, state.session) -> SelfPendingPage(vm.repo, state.session.activeFamilyId, onRetry = vm::reloadSession)
+            selfPending(route, state.session) -> SelfPendingPage(
+                vm.repo,
+                state.session.activeFamilyId,
+                onChoose = {
+                    ActivePerson.standIn(it)
+                    // The shell's own read of the people may have failed before the connection did.
+                    MembersRefresh.bump()
+                    selectPerson(it)
+                },
+                onRetry = vm::reloadSession,
+            )
             else -> Column {
                 FeatureAvailabilityNotice(state.session)
                 Box(Modifier.weight(1f)) { content(entry) }
@@ -1751,27 +1783,7 @@ private fun MainShellContent(
                         familyId = state.session.activeFamilyId,
                         members = shellMemberList,
                         selectedId = ActivePerson.memberId,
-                        onSelect = { selectedMemberId ->
-                            val replacement = switchedScopedMemberRoute(
-                                route,
-                                selectedMemberId,
-                                mapOf(
-                                    "log" to backStack?.arguments?.getString("log"),
-                                    "metric" to backStack?.arguments?.getString("metric"),
-                                    "take" to backStack?.arguments?.getString("take"),
-                                ),
-                            )
-                            ActivePerson.memberId = selectedMemberId
-                            if (replacement != null) {
-                                val currentDestinationId = backStack?.destination?.id
-                                nav.navigate(replacement) {
-                                    if (currentDestinationId != null) {
-                                        popUpTo(currentDestinationId) { inclusive = true }
-                                    }
-                                    launchSingleTop = true
-                                }
-                            }
-                        },
+                        onSelect = ::selectPerson,
                         // People left the bar, so the household's front door rides the switcher.
                         // A viewer can manage nobody into the unit, so gets no add.
                         // Neither is a tab: each opens its own screen fresh, never a stack saved

@@ -13,7 +13,7 @@ enum FamilyKeyGateCopy {
     static let TRY_AGAIN = "Try again"
     static let CHOOSE_TITLE = "Whose records do you want to open?"
     static let CHOOSE_BODY = "You're offline, and the copy saved on this device doesn't say which person you are. Choose someone to open their records."
-    static let CHOOSE_EMPTY = "The copy saved on this device has nobody from your family in it yet. Connect to the internet to load your records."
+    static let CHOOSE_EMPTY = "The copy saved on this device has no people in it yet. Connect to the internet to load your records."
 }
 
 /// Pages that work without the family's records: the login's own account, help and support.
@@ -37,8 +37,7 @@ func familyKeyGated(_ route: String, _ familyId: String) -> Bool {
 @MainActor
 func nobodyKnown(_ session: Session) -> Bool { session.selfUnknown && ActivePerson.shared.standInId == nil }
 
-/// While `nobodyKnown`, a page would take the first person instead. No page opens before that, so
-/// none is replaced with a draft in it.
+/// While `nobodyKnown`, a page would take the first person instead, so none opens.
 @MainActor
 func selfPending(_ route: String, _ session: Session) -> Bool {
     !familyKeyOpenRoutes.contains(parseRoute(route).0) && nobodyKnown(session)
@@ -112,8 +111,11 @@ private struct ChoosePersonPage: View {
     @State private var saved: LoadState<[MemberDto]> = .loading
 
     var body: some View {
-        // New entries go to the chosen person, so nobody shared from another family is offered.
-        let people = (saved.value ?? []).filter { $0.linked_unit_name == nil }
+        // New entries go to the chosen person, so people shared from another family are offered only
+        // when there is nobody else to open.
+        let everyone = saved.value ?? []
+        let own = everyone.filter { $0.linked_unit_name == nil }
+        let people = own.isEmpty ? everyone : own
         ScreenColumn(people.isEmpty ? SELF_PENDING_TITLE : FamilyKeyGateCopy.CHOOSE_TITLE) {
             if !people.isEmpty {
                 MutedText(FamilyKeyGateCopy.CHOOSE_BODY)
@@ -121,8 +123,12 @@ private struct ChoosePersonPage: View {
                     ForEach(people) { person in
                         RowItem(
                             title: person.display_name,
-                            subtitle: "",
-                            onClick: { ActivePerson.shared.standIn(person.id) },
+                            subtitle: person.linked_unit_name.map { "Shared from \($0)" } ?? "",
+                            onClick: {
+                                ActivePerson.shared.standIn(person.id)
+                                // The shell's own read of the people may have failed before the connection did.
+                                MembersRefresh.shared.bump()
+                            },
                             leading: {
                                 MemberAvatar(
                                     repo: repo, familyId: familyId, memberId: person.id, name: person.display_name,

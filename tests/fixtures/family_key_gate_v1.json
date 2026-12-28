@@ -10,6 +10,6 @@
     "try_again": "Try again",
     "choose_title": "Whose records do you want to open?",
     "choose_body": "You're offline, and the copy saved on this device doesn't say which person you are. Choose someone to open their records.",
-    "choose_empty": "The copy saved on this device has nobody from your family in it yet. Connect to the internet to load your records."
+    "choose_empty": "The copy saved on this device has no people in it yet. Connect to the internet to load your records."
   }
 }

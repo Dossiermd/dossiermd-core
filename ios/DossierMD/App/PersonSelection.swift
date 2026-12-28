@@ -22,6 +22,13 @@ func resolvedActivePerson(
     return selfUnknown ? nil : ids.first
 }
 
+// Twin: Android ui/QuickAddTargets.kt quickAddPerson. Nothing can be added for someone shared from
+// another family, so an entry never starts on them.
+func quickAddPerson(_ members: [MemberDto], activeId: String?, selfId: String?) -> MemberDto? {
+    let local = members.filter { $0.linked_unit_name == nil }
+    return local.first { $0.id == activeId } ?? local.first { $0.id == selfId } ?? local.first
+}
+
 /// What the shell resolves the selection from; a change of either resolves it again.
 struct PersonRoster: Equatable {
     let ids: [String]?
