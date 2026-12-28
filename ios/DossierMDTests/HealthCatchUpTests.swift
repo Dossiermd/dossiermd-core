@@ -49,7 +49,7 @@ final class HealthCatchUpTests: XCTestCase {
         RepoStubURLProtocol.respond { request in
             let path = request.url?.path ?? ""
             if path.hasSuffix("/measurements/batch") {
-                let sent = RepoStubURLProtocol.requests(pathSuffix: "/measurements/batch").last?.body
+                let sent = RepoStubURLProtocol.bodyData(request)
                     .flatMap { try? JSONDecoder().decode(MeasurementBatch.self, from: $0) }
                 return sent.flatMap(batch) ?? Self.json(201, #"{"measurements":[],"skipped_cloud":0}"#)
             }
