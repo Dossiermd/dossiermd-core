@@ -1074,6 +1074,15 @@ fun SecurityScreen(
         familyId = session.activeFamilyId,
         me = session.me,
     ) { changePwOpen = false }
+    // The code being entered is now for a change started on another device.
+    LaunchedEffect(session.me.pending_email) {
+        val pending = session.me.pending_email
+        if (verifyEmailOpen && pending != null) {
+            verifyEmailOpen = false
+            pendingEmailCode = pending
+            changeEmailOpen = true
+        }
+    }
     if (changeEmailOpen) {
         ChangeEmailDialog(
             repo,
@@ -2234,7 +2243,7 @@ internal fun EmailCodeField(
     val scope = rememberCoroutineScope()
     var code by rememberUntilLock(email) { "" }
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember(email) { mutableStateOf<String?>(null) }
     var cooldown by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
     val writable = enabled && !OfflineState.offline
@@ -2362,6 +2371,16 @@ fun ChangeEmailDialog(
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf(pendingEmail) }
+    // Another device can replace or end the change while this is open: follow the newest /me.
+    // TWIN: iOS ChangeEmailDialog; web EmailCard's step.
+    val waiting = me?.pending_email
+    var followed by remember { mutableStateOf(waiting) }
+    LaunchedEffect(waiting) {
+        if (waiting != followed) {
+            followed = waiting
+            if (pending != null) pending = waiting
+        }
+    }
     val valid = enabled && !OfflineState.offline && email.isNotBlank() && current.isNotBlank()
     val queue = remember(repo) { runCatching { repo.offlineQueue() }.getOrNull() }
     val queued = rememberQueuedWriteCount(queue)

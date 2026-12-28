@@ -445,6 +445,11 @@ struct ChangeEmailDialog: View {
             if me?.mfa_enrolled == true { twoFactorEnabled = (try? await repo.api.twofaStatus())?.enabled }
         }
         .reauthPasskeyUpFront(reauth, me: me, twoFactorEnabled: twoFactorEnabled)
+        // Another device can replace or end the change while this is open: follow the newest /me.
+        // `.id(pending)` above starts the code field afresh. TWIN: Android ChangeEmailDialog.
+        .onChange(of: me?.pending_email) { _, waiting in
+            if pending != nil { pending = waiting }
+        }
         .onDisappear { ownerCode.clear(); current = ""; factorCode = "" }
     }
 }
