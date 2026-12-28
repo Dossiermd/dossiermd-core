@@ -675,8 +675,16 @@ def series_payload(
                         SeriesPoint(t=bucket_at(b), v=b.mean2, lo=b.lo2, hi=b.hi2, n=b.count2)
                     )
             elif ms.cumulative:
-                if b.total is not None:
-                    points.append(SeriesPoint(t=bucket_at(b), v=b.total, n=b.count))
+                if b.total is None:
+                    continue
+                at = bucket_at(b)
+                if points and points[-1].t == at:  # one point per day: an overlay adds nothing up
+                    joined = points.pop()
+                    points.append(
+                        SeriesPoint(t=at, v=(joined.v or 0) + b.total, n=(joined.n or 0) + b.count)
+                    )
+                else:
+                    points.append(SeriesPoint(t=at, v=b.total, n=b.count))
             else:
                 points.append(
                     SeriesPoint(t=bucket_at(b), v=b.mean, v2=b.mean2, lo=b.lo, hi=b.hi, n=b.count)
