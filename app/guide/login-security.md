@@ -111,7 +111,8 @@
   never spent, for 5 minutes, and binds purpose, family, access token, device and credential
   fingerprint. The passkey prompt before it binds the session instead of the access token, because
   the app may renew its token while the person answers. A new outward share MUST call it and sit
-  outside `/api/v1`; on web it goes through `withSharingAuth`, and `web/src/lib/sharingSites.test.ts` fails on an unwrapped caller. Two
+  outside `/api/v1`; on web it goes through `withSharingAuth`, and
+  `web/src/lib/sharingSites.test.ts` fails on an unwrapped caller. Two
   routes gate only a widening change: `PUT /families/{fid}/sharing-policy` (`enabled` on,
   `only_hereditary` off, or a higher `max_degree`; audited `sharing_policy_update`, a
   `sharing_policy` bell to every owner) and `PATCH …/report-templates/{id}` when the template has
