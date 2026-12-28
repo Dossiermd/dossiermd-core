@@ -6528,7 +6528,7 @@ class SupplementCatalogItemOut(BaseModel):
 class SupplementCatalogCreate(BaseModel):
     kind: str = Field(default="supplement", max_length=20)
     name: str = Field(min_length=1, max_length=160)
-    default_dose: float | None = Field(default=None, ge=0)
+    default_dose: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     default_unit: str | None = Field(default=None, max_length=20)
     form: str | None = Field(default=None, max_length=30)
     category: str | None = Field(default=None, max_length=30)

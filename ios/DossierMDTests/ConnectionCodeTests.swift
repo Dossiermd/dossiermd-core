@@ -172,7 +172,7 @@ final class ConnectionCodeTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [AuthStubURLProtocol.self]
         let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "http://localhost/")! })
         let repo = DossierMDRepository(api: api, tokens: tokens)
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user","email":"synthetic@example.test","display_name":"Synthetic"}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user","email":"synthetic@example.test","display_name":"Synthetic","units":[]}"#.utf8))
         let session = Session(me: me, activeFamilyId: "family", selfMemberId: nil, featureFlags: ["break_glass": false], role: "owner", flagResolution: .resolved)
         let host = UIHostingController(rootView: ConnectionsScreen(repo: repo, session: session))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 1200))
@@ -208,7 +208,7 @@ final class ConnectionCodeTests: XCTestCase {
         defer { tokens.clear() }
         let server = ConnectionCodeServer(first: issued)
         let repo = DossierMDRepository(api: ConnectionCodeTestApi(tokens: tokens, server: server), tokens: tokens)
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user","email":"synthetic@example.test","display_name":"Synthetic"}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user","email":"synthetic@example.test","display_name":"Synthetic","units":[]}"#.utf8))
         let session = Session(me: me, activeFamilyId: "family", selfMemberId: nil, featureFlags: ["break_glass": false], role: "owner", flagResolution: .resolved)
         let host = UIHostingController(rootView: ConnectionsScreen(repo: repo, session: session))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 1200))

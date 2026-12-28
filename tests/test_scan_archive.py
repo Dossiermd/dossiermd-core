@@ -48,10 +48,14 @@ async def _ctx(client, email: str) -> tuple[str, str, str]:
     return await ctx(client, email)
 
 
-async def _upload(client, token, unit, member, name: str, body: bytes) -> str:
+async def _upload(client, token, unit, member, name: str, body: bytes, *, private=False) -> str:
     r = await client.post(
         f"/families/{unit}/documents",
-        data={"member_id": member, "document_type": "other"},
+        data={
+            "member_id": member,
+            "document_type": "other",
+            "exclude_from_processing": str(private).lower(),
+        },
         files={"file": (name, body, "application/pdf")},
         headers=_auth(token),
     )
@@ -254,25 +258,81 @@ async def test_explanations_over_unexported_files_stay_in_the_archive(client):
 
 
 @pytest.mark.asyncio
-async def test_import_skips_and_counts_explanations_over_unexported_files(client):
+async def test_import_keeps_explanations_over_unexported_files(client):
+    from app.models.record_explanation import RecordExplanation, RecordExplanationSource
     from tests.test_scaling_backup import _ctx as backup_ctx
 
     ctx, _, _ = await _explained_family(client)
     user_id = UUID((await client.get("/me", headers=_auth(ctx[0]))).json()["id"])
     target = await backup_ctx(client, f"target-{uuid.uuid4()}@example.com")
     outcome = await _import(await _portable(ctx[1], user_id), target[1])
-    assert outcome.counts["record_explanations_skipped_no_file"] == 2
-    assert outcome.counts["record_explanations"] == 0
-    # Both documents still arrive, as metadata only (no bytes, file_available false).
+    assert outcome.counts["record_explanations"] == 2
+    # Both documents arrive as metadata only (no bytes, file_available false).
     assert outcome.counts["documents"] == 2
     async with _appdb.SessionLocal() as session:
         imported = list(
             await session.scalars(select(Document).where(Document.family_id == UUID(target[1])))
         )
+        cited = set(
+            await session.scalars(
+                select(RecordExplanationSource.source_id)
+                .join(
+                    RecordExplanation,
+                    RecordExplanation.id == RecordExplanationSource.explanation_id,
+                )
+                .where(RecordExplanation.family_id == UUID(target[1]))
+            )
+        )
     assert {(d.file_available, d.scan_status) for d in imported} == {
         (False, ScanStatus.pending),
         (False, ScanStatus.blocked),
     }
+    assert cited == {d.id for d in imported}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("private", [False, True])
+async def test_an_event_keeps_its_link_to_a_document_without_its_file(client, private):
+    from app.models.schedule import CalendarEvent
+    from tests.test_scaling_backup import _ctx as backup_ctx
+
+    token, unit, self_id = await _ctx(client, f"scan-event-{private}@example.com")
+    letter = b"%PDF-1.4 letter"
+    doc = await _upload(client, token, unit, self_id, "letter.pdf", letter, private=private)
+    made = await client.post(
+        f"/families/{unit}/events",
+        json={
+            "member_id": self_id,
+            "event_type": "appointment",
+            "title": "Clinic",
+            "scheduled_for": "2026-09-07",
+        },
+        headers=_auth(token),
+    )
+    assert made.status_code == 201, made.text
+    # The create API takes neither value.
+    await _set(
+        CalendarEvent,
+        UUID(made.json()["id"]),
+        document_id=UUID(doc),
+        exclude_from_processing=private,
+    )
+    await _set(Document, UUID(doc), scan_status=ScanStatus.pending)
+    user_id = UUID((await client.get("/me", headers=_auth(token))).json()["id"])
+    target = await backup_ctx(client, f"scan-event-dst-{private}@example.com")
+    await _import(await _portable(unit, user_id), target[1])
+    async with _appdb.SessionLocal() as session:
+        document = (
+            await session.scalars(select(Document).where(Document.family_id == UUID(target[1])))
+        ).one()
+        event = (
+            await session.scalars(
+                select(CalendarEvent).where(CalendarEvent.family_id == UUID(target[1]))
+            )
+        ).one()
+    assert not document.file_available
+    assert event.document_id == document.id
+    assert document.exclude_from_processing is event.exclude_from_processing is private
 
 
 @pytest.mark.asyncio

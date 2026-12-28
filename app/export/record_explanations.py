@@ -32,7 +32,6 @@ from app.services.record_explanations.lifecycle import (
 from app.services.record_explanations.record_source import record_snapshot
 from app.services.record_explanations.regimen_source import regimen_snapshot
 from app.services.record_explanations.sources import ExplanationUnavailable
-from app.services.scan_gate import SERVABLE
 
 MAX_ENVELOPE_BYTES = 512_000
 MAX_ARCHIVE_EXPLANATIONS = 10_000
@@ -411,33 +410,6 @@ def remap_envelope(
     )
     value["result"]["historical"] = True
     return PortableExplanationEnvelopeV1.model_validate(value)
-
-
-def skip_unexported_document_sources(
-    rows: list[PortableExplanationEnvelopeV1], documents: list[dict[str, Any]]
-) -> tuple[list[PortableExplanationEnvelopeV1], int]:
-    """Drop the envelopes over a document the archive deliberately carries no bytes for (its
-    row has no ``file_path`` and a non-servable ``scan_status`` — pending or removed at export).
-    The importer skips such a document, so its explanation can't land;
-    the archive itself keeps it as copy of record. Anything else that lost its file — a
-    ``file_path`` the zip lacks, or no path with a servable status — stays for
-    :func:`validate_import_dependencies` to refuse. Returns ``(kept, skipped)``."""
-    left_behind = {
-        str(d.get("id"))
-        for d in documents
-        if d.get("file_path") is None
-        and d.get("scan_status") is not None
-        and d.get("scan_status") not in {s.value for s in SERVABLE}
-    }
-    kept = [
-        envelope
-        for envelope in rows
-        if not any(
-            link.source.kind.value == "document" and str(link.source.id) in left_behind
-            for link in envelope.links
-        )
-    ]
-    return kept, len(rows) - len(kept)
 
 
 def validate_import_dependencies(
