@@ -46,6 +46,12 @@ func importFigureRow(_ p: ImportPreviewOut) -> [(String, String)] {
     ]
 }
 
+/// Whose record the staged file goes to: the run's own person. Twin: Android `importPersonLine`.
+func importPersonLine(_ name: String?) -> String { "Importing into \(name ?? "the person you chose")" }
+
+/// Twin: Android `IMPORT_CHANGE_PERSON_HINT`; web ImportPreviewCard's Person hint.
+let IMPORT_CHANGE_PERSON_HINT = "Changing this reads the file again against that person's history."
+
 /// Headline for a staged dry run, including the three degenerate states (nothing new,
 /// nothing readable, partial parse).
 func importPreviewHeadline(_ p: ImportPreviewOut) -> String {

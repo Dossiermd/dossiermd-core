@@ -230,6 +230,11 @@ fun ImportFromFileCard(
     importState.preview?.let { preview ->
         ImportPreviewDialog(
             preview = preview,
+            // Read-safe: people's names and the picker; a failed roster only drops them.
+            members = members?.getOrNull().orEmpty(),
+            onChangePerson = { vm.changeImportPerson(session, it, onAuthorizationError) },
+            reading = importState.importing,
+            error = importState.message,
             committing = importState.committing,
             onCommit = {
                 vm.commitImport(session, preview.run_id, onAuthorizationError) { ImportsRefresh.bump() }
@@ -284,8 +289,16 @@ fun ImportPreviewDialog(
     committing: Boolean,
     onCommit: () -> Unit,
     onDismiss: () -> Unit,
+    members: List<MemberDto> = emptyList(),
+    /** Reads the same file again for the person picked. */
+    onChangePerson: (String) -> Unit = {},
+    reading: Boolean = false,
+    error: String? = null,
 ) {
     var showErrors by remember { mutableStateOf(false) }
+    var choosing by remember(preview.run_id) { mutableStateOf(false) }
+    // A person whose records live in another family is never an import target here.
+    val people = members.filter { it.linked_unit_name == null }
     val issues = importPreviewIssues(preview)
     val rowIssues = issues.filter { it.row != null && preview.skipped > 0 }
     val fileIssues = issues.filter { it.row == null || preview.skipped == 0 }
@@ -297,6 +310,17 @@ fun ImportPreviewDialog(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                FormActionMessage(error, null)
+                Text(importPersonLine(members.find { it.id == preview.member_id }?.display_name),
+                    style = MaterialTheme.typography.titleMedium)
+                if (people.size > 1) {
+                    if (choosing) {
+                        ChipRow(people.map { it.id to it.display_name }, preview.member_id, enabled = !reading && !committing, onSelect = onChangePerson)
+                        MutedText(if (reading) "Reading the file…" else IMPORT_CHANGE_PERSON_HINT)
+                    } else {
+                        TextButton(enabled = !committing, onClick = { choosing = true }) { Text("Change person") }
+                    }
+                }
                 MutedText(preview.filename)
                 ImportFigures(preview)
                 MutedText(importDedupLine(preview.duplicates))
@@ -366,7 +390,7 @@ fun ImportPreviewDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = !committing && preview.staged > 0, onClick = onCommit) {
+            TextButton(enabled = !committing && !reading && preview.staged > 0, onClick = onCommit) {
                 Text(if (committing) "Importing…" else importCommitLabel(preview))
             }
         },

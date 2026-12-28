@@ -49,6 +49,12 @@ fun importFigureRow(p: ImportPreviewOut): List<Pair<String, String>> = listOf(
     "In file" to importCount(importInFile(p.rows, p.truncated, p.skipped)),
 )
 
+/** Whose record the staged file goes to: the run's own person. Twin: iOS `importPersonLine`. */
+fun importPersonLine(name: String?): String = "Importing into ${name ?: "the person you chose"}"
+
+/** Twin: iOS `IMPORT_CHANGE_PERSON_HINT`; web ImportPreviewCard's Person hint. */
+const val IMPORT_CHANGE_PERSON_HINT = "Changing this reads the file again against that person's history."
+
 /** Headline for a staged dry run, including the three degenerate states (nothing new,
  *  nothing readable, partial parse). */
 fun importPreviewHeadline(p: ImportPreviewOut): String = when {

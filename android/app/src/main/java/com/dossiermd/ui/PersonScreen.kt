@@ -1,5 +1,8 @@
 package com.dossiermd.ui
 
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import com.dossiermd.data.pregnancyHistory
 import com.dossiermd.data.workoutSessionHistory
 import com.dossiermd.data.labPanelHistory
@@ -730,6 +733,12 @@ fun PersonScreen(
             )
         }
         deleteRel?.let { rel ->
+            val otherId = interpretRelation(rel, memberId).second
+            // Read-safe: the row that opened this came from the same list.
+            val parentLinks = if (rel.relation_type == "sibling") sharedParentLinks(rels?.getOrNull().orEmpty(), memberId, otherId) else emptyList()
+            var ticked by remember(rel.id) { mutableStateOf(emptySet<String>()) }
+            val context = LocalContext.current
+            fun nameOf(id: String) = members?.getOrNull()?.find { it.id == id }?.display_name ?: "Unknown"
             ConfirmDialog(
                 title = "Remove relationship?",
                 body = "This removes the link, not the person.",
@@ -739,9 +748,49 @@ fun PersonScreen(
                 error = relationshipDeleteWrite.error,
                 onDismiss = { if (!relationshipDeleteWrite.busy) { deleteRel = null; relationshipDeleteWrite.clear() } },
                 onConfirm = {
-                    relationshipDeleteWrite.run("Couldn't remove this relationship.", write = { repo.api.deleteRelationship(fid, rel.id) },
-                        onSuccess = { deleteRel = null; relRefresh++ })
+                    // The sibling link first, then each ticked parent link; one that fails doesn't stop the
+                    // rest. A link that is already gone counts as removed.
+                    suspend fun remove(id: String) {
+                        try {
+                            repo.api.deleteRelationship(fid, id)
+                        } catch (e: retrofit2.HttpException) {
+                            if (!OfflinePolicy.isApiRejection(e, setOf(404))) throw e
+                        }
+                    }
+                    val parentIds = parentLinks.map { it.id }.filter { it in ticked }
+                    var parentsLeft = false
+                    relationshipDeleteWrite.run("Couldn't remove this relationship.", write = {
+                        remove(rel.id)
+                        parentIds.forEach { id ->
+                            try {
+                                remove(id)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                parentsLeft = true
+                            }
+                        }
+                    }, onSuccess = {
+                        deleteRel = null; relRefresh++
+                        if (parentsLeft) android.widget.Toast.makeText(context, PARENT_LINKS_LEFT, android.widget.Toast.LENGTH_LONG).showUnlessLocked()
+                    })
                 },
+                extraContent = if (parentLinks.isEmpty()) null else ({
+                    MutedText(sharedParentsNote(parentLinks.map { it.from_member_id }.distinct().map(::nameOf)))
+                    parentLinks.forEach { link ->
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .toggleable(value = link.id in ticked, enabled = !relationshipDeleteWrite.busy, role = Role.Checkbox) {
+                                    ticked = if (it) ticked + link.id else ticked - link.id
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            androidx.compose.material3.Checkbox(checked = link.id in ticked, onCheckedChange = null)
+                            Text("${nameOf(link.from_member_id)} — parent of ${nameOf(link.to_member_id)}")
+                        }
+                    }
+                }),
             )
         }
     }

@@ -204,9 +204,10 @@ struct PolicyDialog: View {
 
 // --- Claim dialog ------------------------------------------------------------
 
-/// `id` when `options` offer it, else "" (none) — how the claim and expense editors seed a policy or
-/// claim link, so a deleted one never rides along unseen: what the chips show is what Save sends.
-///Twin: android ui/InsuranceScreen.kt `offered`.
+/// `id` when `options` offer it, else "" (none) — how the claim and expense editors show and send a
+/// policy or claim link, so a deleted one never rides along unseen. The fields keep the record's own id,
+/// so an untouched link comes back when the list grows to hold it. Twins: android
+/// ui/InsuranceScreen.kt `offered`, web InsuranceDialogParts.tsx `offered`.
 func offered(_ id: String?, _ options: [String]) -> String {
     guard let id, options.contains(id) else { return "" }
     return id
@@ -214,7 +215,7 @@ func offered(_ id: String?, _ options: [String]) -> String {
 
 /// The claim editor's fields as it holds them, and the one body its Save builds — for the page's
 /// write and an Inbox draft alike. `draft` reopens a saved draft and wins over `existing` field by
-/// field; a policy the list doesn't offer opens as none. Twin: android ui/InsuranceScreen.kt
+/// field; a policy the list doesn't offer shows and goes as none (`offered`). Twin: android ui/InsuranceScreen.kt
 /// `ClaimDialog` (its remembered fields and Save body).
 struct ClaimFields: Hashable {
     var provider: String
@@ -230,10 +231,10 @@ struct ClaimFields: Hashable {
     var memberId: String
     var notes: String
 
-    init(existing: InsuranceClaimOut?, draft: InsuranceClaimCreate?, policies: [InsurancePolicyOut]) {
+    init(existing: InsuranceClaimOut?, draft: InsuranceClaimCreate?) {
         provider = draft?.provider ?? existing?.provider ?? ""
         statusV = draft?.status ?? existing?.status ?? "submitted"
-        policyId = offered(draft?.policy_id ?? existing?.policy_id, policies.map(\.id))
+        policyId = draft?.policy_id ?? existing?.policy_id ?? ""
         serviceDate = draft?.service_date ?? existing?.service_date ?? ""
         billed = (draft?.billed_amount ?? existing?.billed_amount).map { formatDecimalInput($0) } ?? ""
         allowed = (draft?.allowed_amount ?? existing?.allowed_amount).map { formatDecimalInput($0) } ?? ""
@@ -245,13 +246,14 @@ struct ClaimFields: Hashable {
         notes = draft?.notes ?? existing?.notes ?? ""
     }
 
-    /// Save's body. On an edit (`editing`) a blank text field goes as "" (the page's PATCH drops a
-    /// nil); in draft mode it names no person — the Inbox's "File to" owns that.
-    func body(editing: Bool, draftMode: Bool) -> InsuranceClaimCreate {
+    /// Save's body. On an edit (`editing`) a blank text field goes as "";
+    /// in draft mode it names no person — the Inbox's "File to" owns that.
+    func body(editing: Bool, draftMode: Bool, policies: [InsurancePolicyOut]) -> InsuranceClaimCreate {
         func opt(_ v: String) -> String? {
             let t = v.trimmedIns
             return t.isEmpty ? (editing ? "" : nil) : t
         }
+        let policyId = offered(self.policyId, policies.map(\.id))
         return InsuranceClaimCreate(
             member_id: (draftMode || memberId.isEmpty) ? nil : memberId,
             policy_id: policyId.isEmpty ? nil : policyId,
@@ -313,7 +315,7 @@ struct ClaimDialog: View {
         self.onDismiss = onDismiss
         self.onSave = onSave
         self.onDraft = onDraft
-        _fields = State(initialValue: ClaimFields(existing: existing, draft: draft, policies: policies))
+        _fields = State(initialValue: ClaimFields(existing: existing, draft: draft))
     }
 
 
@@ -332,7 +334,7 @@ struct ClaimDialog: View {
             guard submit.snapshot == frozen, formWriteCurrent(frozen, repo: repo) else { return }
             submit.end(outcome: result.outcome, error: result.error, fallback: result.fallback)
             if result.outcome == .SYNCED {
-                if existing == nil { fields = ClaimFields(existing: nil, draft: nil, policies: policies) }
+                if existing == nil { fields = ClaimFields(existing: nil, draft: nil) }
                 onSaved()
             }
         }
@@ -352,7 +354,7 @@ struct ClaimDialog: View {
             onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil,
             onDismiss: onDismiss,
             onSave: {
-                let claim = fields.body(editing: existing != nil, draftMode: draftMode)
+                let claim = fields.body(editing: existing != nil, draftMode: draftMode, policies: policies)
                 if let onDraft { onDraft(claim) } else { prepare(claim) }
             }
         ) {
@@ -366,7 +368,7 @@ struct ClaimDialog: View {
             MutedText("Policy")
             ChipRow(
                 options: [("", "—")] + policies.map { ($0.id, $0.insurer) },
-                selected: fields.policyId
+                selected: offered(fields.policyId, policies.map(\.id))
             ) { fields.policyId = $0 }
             DateField("Service date (optional)", value: fields.serviceDate) { fields.serviceDate = $0 }
             MoneyField("Billed (optional)", text: $fields.billed)
@@ -381,9 +383,9 @@ struct ClaimDialog: View {
             MultilineField("Notes (optional)", text: $fields.notes, minLines: 2)
         }
         .formPresentation(isPresented)
-        .onChange(of: writeOwner) { _, _ in submit.clear(); fields = ClaimFields(existing: nil, draft: nil, policies: policies) }
+        .onChange(of: writeOwner) { _, _ in submit.clear(); fields = ClaimFields(existing: nil, draft: nil) }
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
-            submit.clear(); fields = ClaimFields(existing: nil, draft: nil, policies: policies); isPresented?.wrappedValue = false
+            submit.clear(); fields = ClaimFields(existing: nil, draft: nil); isPresented?.wrappedValue = false
         }
 
     }
@@ -408,8 +410,7 @@ struct ExpenseFields: Hashable {
     var memberId: String
     var notes: String
 
-    init(existing: MedicalExpenseOut?, draft: MedicalExpenseCreate?, policies: [InsurancePolicyOut],
-         claims: [InsuranceClaimOut], defaultDate: String) {
+    init(existing: MedicalExpenseOut?, draft: MedicalExpenseCreate?, defaultDate: String) {
         amount = (draft?.amount ?? existing?.amount).map { formatDecimalInput($0) } ?? ""
         category = draft?.category ?? existing?.category ?? "copay"
         expenseDate = draft?.expense_date ?? existing?.expense_date ?? defaultDate
@@ -417,8 +418,8 @@ struct ExpenseFields: Hashable {
         currency = draft?.currency ?? existing?.currency ?? ""
         reimbursable = draft?.reimbursable ?? existing?.reimbursable ?? false
         reimbursed = (draft?.reimbursed_amount ?? existing?.reimbursed_amount).map { formatDecimalInput($0) } ?? ""
-        policyId = offered(draft?.policy_id ?? existing?.policy_id, policies.map(\.id))
-        claimId = offered(draft?.claim_id ?? existing?.claim_id, claims.map(\.id))
+        policyId = draft?.policy_id ?? existing?.policy_id ?? ""
+        claimId = draft?.claim_id ?? existing?.claim_id ?? ""
         memberId = draft?.member_id ?? existing?.member_id ?? ""
         notes = draft?.notes ?? existing?.notes ?? ""
     }
@@ -432,11 +433,12 @@ struct ExpenseFields: Hashable {
     }
 
     /// Save's body; see `ClaimFields.body`.
-    func body(editing: Bool, draftMode: Bool) -> MedicalExpenseCreate {
+    func body(editing: Bool, draftMode: Bool, policies: [InsurancePolicyOut], claims: [InsuranceClaimOut]) -> MedicalExpenseCreate {
         func opt(_ v: String) -> String? {
             let t = v.trimmedIns
             return t.isEmpty ? (editing ? "" : nil) : t
         }
+        let policyId = offered(self.policyId, policies.map(\.id)), claimId = offered(self.claimId, claims.map(\.id))
         return MedicalExpenseCreate(
             member_id: (draftMode || memberId.isEmpty) ? nil : memberId,
             policy_id: policyId.isEmpty ? nil : policyId,
@@ -497,8 +499,7 @@ struct ExpenseDialog: View {
         self.onDismiss = onDismiss
         self.onSave = onSave
         self.onDraft = onDraft
-        _fields = State(initialValue: ExpenseFields(existing: existing, draft: draft, policies: policies,
-                                                    claims: claims, defaultDate: defaultDate))
+        _fields = State(initialValue: ExpenseFields(existing: existing, draft: draft, defaultDate: defaultDate))
     }
 
 
@@ -518,7 +519,7 @@ struct ExpenseDialog: View {
             submit.end(outcome: result.outcome, error: result.error, fallback: result.fallback)
             if result.outcome == .SYNCED {
                 if existing == nil {
-                    fields = ExpenseFields(existing: nil, draft: nil, policies: policies, claims: claims, defaultDate: today())
+                    fields = ExpenseFields(existing: nil, draft: nil, defaultDate: today())
                 }
                 onSaved()
             }
@@ -539,7 +540,7 @@ struct ExpenseDialog: View {
             onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil,
             onDismiss: onDismiss,
             onSave: {
-                let expense = fields.body(editing: existing != nil, draftMode: draftMode)
+                let expense = fields.body(editing: existing != nil, draftMode: draftMode, policies: policies, claims: claims)
                 if let onDraft { onDraft(expense) } else { prepare(expense) }
             }
         ) {
@@ -560,14 +561,14 @@ struct ExpenseDialog: View {
             MutedText("Policy")
             ChipRow(
                 options: [("", "—")] + policies.map { ($0.id, $0.insurer) },
-                selected: fields.policyId
+                selected: offered(fields.policyId, policies.map(\.id))
             ) { fields.policyId = $0 }
             MutedText("Claim")
             ChipRow(
                 options: [("", "—")] + claims.map { c in
                     (c.id, firstNonBlank(c.provider, c.claim_number) ?? "Claim")
                 },
-                selected: fields.claimId
+                selected: offered(fields.claimId, claims.map(\.id))
             ) { fields.claimId = $0 }
             if !draftMode {
                 MemberPicker(members: members, value: fields.memberId) { fields.memberId = $0 }
@@ -576,10 +577,10 @@ struct ExpenseDialog: View {
         }
         .formPresentation(isPresented)
         .onChange(of: writeOwner) { _, _ in
-            submit.clear(); fields = ExpenseFields(existing: nil, draft: nil, policies: policies, claims: claims, defaultDate: today())
+            submit.clear(); fields = ExpenseFields(existing: nil, draft: nil, defaultDate: today())
         }
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
-            submit.clear(); fields = ExpenseFields(existing: nil, draft: nil, policies: policies, claims: claims, defaultDate: today())
+            submit.clear(); fields = ExpenseFields(existing: nil, draft: nil, defaultDate: today())
             isPresented?.wrappedValue = false
         }
 

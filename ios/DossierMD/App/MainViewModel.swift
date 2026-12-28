@@ -160,6 +160,7 @@ final class MainViewModel: ObservableObject {
                 ActivePerson.shared.clear(); clearLeaveRecovery()
                 if case .LoggedOut = newValue {
                     clearAccountFormatState()
+                    clearImportPreview()
                 }
             }
         }
@@ -195,6 +196,9 @@ final class MainViewModel: ObservableObject {
     /// The staged dry run awaiting the user's confirmation, or nil. Nothing has been written
     /// while this is non-nil — the samples sit encrypted on a `pending` ImportRun server-side.
     @Published var importPreview: ImportPreviewOut?
+    /// A picked export, held while its preview is open so another person can be chosen for it.
+    private var importFile: (name: String, bytes: Data, format: String?)?
+    private var importGeneration = 0
     @Published private(set) var importCommitting = false
     /// The one upload slot, tagged with whose upload it is. Screens read it through
     /// ``uploadUiState(_:)`` only, so one family never sees or waits on another family's upload.
@@ -2867,6 +2871,9 @@ final class MainViewModel: ObservableObject {
         importing = true
         importMessage = nil
         importPreview = nil
+        importFile = nil
+        importGeneration += 1
+        let generation = importGeneration
         Task {
             do {
                 // Off the main actor, as uploadDocument: an export picked from a file provider can
@@ -2874,13 +2881,43 @@ final class MainViewModel: ObservableObject {
                 let (name, _, bytes) = try await Task.detached(priority: .userInitiated) {
                     try Self.readPickedFile(url)
                 }.value
-                importPreview = try await repo.previewMeasurementImport(
+                let preview = try await repo.previewMeasurementImport(
                     familyId: session.activeFamilyId, memberId: memberId,
                     file: bytes, filename: name, format: fmt
                 )
+                guard generation == importGeneration else { return }
+                importFile = (name, bytes, fmt)
+                importPreview = preview
             } catch {
+                guard generation == importGeneration else { return }
                 // "spans too much existing history" is the server's answer, in its own copy;
                 // the person and file stay chosen and nothing is retried.
+                importMessage = readBudgetMessage(error) ?? friendlyWriteError(error, "Couldn't read that file.")
+            }
+            importing = false
+        }
+    }
+
+    /// Read the file under review again for another person. A staged run's person is immutable
+    /// server-side and its figures were counted against that person's history, so the preview on
+    /// screen stays, and stays theirs, until the new one lands. Twin: Android `changeImportPerson`.
+    func changeImportPerson(session: Session, memberId: String) {
+        guard let file = importFile, let staged = importPreview, staged.member_id != memberId,
+              !importing, !importCommitting else { return }
+        importing = true
+        importMessage = nil
+        importGeneration += 1
+        let generation = importGeneration
+        Task {
+            do {
+                let preview = try await repo.previewMeasurementImport(
+                    familyId: session.activeFamilyId, memberId: memberId,
+                    file: file.bytes, filename: file.name, format: file.format
+                )
+                guard generation == importGeneration else { return }
+                importPreview = preview
+            } catch {
+                guard generation == importGeneration else { return }
                 importMessage = readBudgetMessage(error) ?? friendlyWriteError(error, "Couldn't read that file.")
             }
             importing = false
@@ -2899,6 +2936,7 @@ final class MainViewModel: ObservableObject {
                 )
                 importMessage = importCommitMessage(r)
                 importPreview = nil
+                importFile = nil
             } catch {
                 importMessage = readBudgetMessage(error) ?? friendlyWriteError(error, "Import failed.")
             }
@@ -2909,7 +2947,12 @@ final class MainViewModel: ObservableObject {
 
     /// Dismiss a staged run without committing. There is no discard endpoint by design —
     /// abandonment IS the discard, and the server's expiry cron reaps the pending row.
-    func clearImportPreview() { importPreview = nil }
+    func clearImportPreview() {
+        // A person change still being read must not bring the dismissed preview back.
+        if importing { importGeneration += 1; importing = false }
+        importPreview = nil
+        importFile = nil
+    }
 
     /// Connect this device to LibreView (on-device CGM pull). `onDone` receives nil on
     /// success, or a user-facing error to show inline. The LibreView password stays sealed

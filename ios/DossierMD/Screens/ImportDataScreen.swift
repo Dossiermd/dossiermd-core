@@ -104,8 +104,7 @@ struct ImportDataScreen: View {
             } onDone: { sourcesRefresh += 1 }
         }
         .loadTask(id: "\(fid)|import-roster|\(preselectMemberId ?? "")", into: $roster) {
-            guard preselectMemberId != nil else { return [] }
-            return try await vm.repo.api.members(fid)
+            try await vm.repo.api.members(fid)
         }
         // A person whose health details live in another family is never an import target here.
         // TWIN: Android ImportDataScreen (`linked_unit_name == null`) / web ImportDataPage.
@@ -120,10 +119,15 @@ struct ImportDataScreen: View {
         ) {
             try await vm.repo.api.healthSources(fid, memberId: activeMember)
         }
-        .sheet(item: $vm.importPreview) { p in
-            ImportPreviewDialog(
+        // Not `sheet(item:)`: a new person means a new run, which would close and reopen the sheet.
+        .sheet(isPresented: Binding(get: { vm.importPreview != nil }, set: { if !$0 { vm.clearImportPreview() } })) {
+            if let p = vm.importPreview { ImportPreviewDialog(
                 preview: p,
+                members: roster.value ?? [],
+                reading: vm.importing,
+                error: vm.importMessage,
                 committing: vm.importCommitting,
+                onChangePerson: { vm.changeImportPerson(session: session, memberId: $0) },
                 onCommit: {
                     vm.commitImport(session: session, runId: p.run_id) {
                         sourcesRefresh += 1
@@ -132,7 +136,7 @@ struct ImportDataScreen: View {
                 },
                 onDismiss: { vm.clearImportPreview() }
             )
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.medium, .large]) }
         }
     }
 }
@@ -146,9 +150,17 @@ struct ImportDataScreen: View {
 /// Twin: android `ImportPreviewDialog` in ui/ImportSection.kt.
 struct ImportPreviewDialog: View {
     let preview: ImportPreviewOut
+    var members: [MemberDto] = []
+    var reading = false
+    var error: String?
     let committing: Bool
+    /// Reads the same file again for the person picked.
+    var onChangePerson: (String) -> Void = { _ in }
     let onCommit: () -> Void
     let onDismiss: () -> Void
+    @State private var choosing = false
+    /// A person whose records live in another family is never an import target here.
+    private var people: [MemberDto] { members.filter { $0.linked_unit_name == nil } }
     private var issues: [ImportIssue] { importPreviewIssues(preview) }
     private var rowIssues: [ImportIssue] { issues.filter { $0.row != nil && preview.skipped > 0 } }
     private var fileIssues: [ImportIssue] { issues.filter { $0.row == nil || preview.skipped == 0 } }
@@ -156,7 +168,18 @@ struct ImportPreviewDialog: View {
 
     var body: some View {
         ScreenColumn(importPreviewHeadline(preview)) {
+            FormActionMessage(error: error)
             SectionCard {
+                Text(importPersonLine(members.first { $0.id == preview.member_id }?.display_name)).font(.headline)
+                if people.count > 1 {
+                    if choosing {
+                        ChipRow(options: people.map { ($0.id, $0.display_name) }, selected: preview.member_id, onSelect: onChangePerson)
+                            .disabled(reading || committing)
+                        MutedText(reading ? "Reading the file…" : IMPORT_CHANGE_PERSON_HINT)
+                    } else {
+                        Button("Change person") { choosing = true }.buttonStyle(.bordered).disabled(committing)
+                    }
+                }
                 MutedText(preview.filename)
                 ImportFigures(preview: preview)
                 MutedText(importDedupLine(preview.duplicates))
@@ -229,9 +252,10 @@ struct ImportPreviewDialog: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.brandProminent)
-            .disabled(committing || preview.staged == 0)
+            .disabled(committing || reading || preview.staged == 0)
             Button("Cancel", action: onDismiss).buttonStyle(.bordered)
         }
+        .onChange(of: preview.run_id) { choosing = false }
     }
 }
 

@@ -32,31 +32,6 @@ private func primaryCurrency(_ currencies: [String?]) -> String {
     return best
 }
 
-// The claim/expense dialogs collect fields into a Create body; on edit we map it to
-// the matching Update DTO (same fields) so the PATCH endpoint gets the right type. Internal so
-// an Inbox update draft (the editors in draft mode) is mapped by this same one mapping.
-extension InsuranceClaimCreate {
-    func asUpdate() -> InsuranceClaimUpdate {
-        InsuranceClaimUpdate(
-            member_id: member_id, policy_id: policy_id, provider: provider, status: status,
-            service_date: service_date, claim_number: claim_number, billed_amount: billed_amount,
-            allowed_amount: allowed_amount, insurer_paid: insurer_paid, patient_owes: patient_owes,
-            currency: currency, description: description, notes: notes, document_id: document_id
-        )
-    }
-}
-
-extension MedicalExpenseCreate {
-    func asUpdate() -> MedicalExpenseUpdate {
-        MedicalExpenseUpdate(
-            member_id: member_id, policy_id: policy_id, claim_id: claim_id, expense_date: expense_date,
-            category: category, amount: amount, currency: currency, paid_to: paid_to,
-            reimbursable: reimbursable, reimbursed_amount: reimbursed_amount, description: description,
-            notes: notes, document_id: document_id
-        )
-    }
-}
-
 /**
  * Insurance hub — the care-admin "shoebox drawer" as four tabs (mirrors the web
  * `InsurancePage`): an Overview with the deductible/out-of-pocket tracker, Policies,
@@ -130,7 +105,7 @@ struct InsuranceScreen: View {
                 .accessibilityHidden(tab != "policies")
                 ClaimsTab(
                     repo: repo, fid: fid, actions: actions, editable: editable, claims: claimList,
-                    policies: policyList, members: memberList, loading: claims.isLoading,
+                    policies: policyList, knownPolicies: policies, members: memberList, loading: claims.isLoading,
                     memberName: memberName, onChanged: onChanged, onOpenDocument: onOpenDocument
                 )
                 .frame(height: tab == "claims" ? nil : 0)
@@ -140,7 +115,7 @@ struct InsuranceScreen: View {
                 .accessibilityHidden(tab != "claims")
                 ExpensesTab(
                     repo: repo, fid: fid, actions: actions, editable: editable, expenses: expenseList,
-                    policies: policyList, claims: claimList, members: memberList,
+                    policies: policyList, knownPolicies: policies, claims: claimList, knownClaims: claims, members: memberList,
                     loading: expenses.isLoading, memberName: memberName, onChanged: onChanged,
                     onOpenDocument: onOpenDocument
                 )
@@ -562,6 +537,7 @@ private struct ClaimsTab: View {
     let editable: Bool
     let claims: [InsuranceClaimOut]
     let policies: [InsurancePolicyOut]
+    let knownPolicies: LoadState<[InsurancePolicyOut]>
     let members: [MemberDto]
     let loading: Bool
     let memberName: (String?) -> String
@@ -662,17 +638,21 @@ private struct ClaimsTab: View {
             )
         }
         .sheet(item: $editing) { target in
-            ClaimDialog(
-                repo: repo, writeOwner: formWriteOwner(repo, fid, "", "insurance-claims"),
-                existing: target,
-                policies: policies, members: members,
-                onDismiss: { editing = nil },
-                onSave: { snapshot in
-                    let body = try JSONDecoder().decode(InsuranceClaimCreate.self, from: Data(snapshot.bodyJson.utf8))
-                    _ = try await repo.api.updateInsuranceClaim(snapshot.owner.familyId, target.id, body.asUpdate())
-                },
-                onSaved: { editing = nil; onChanged() }
-            )
+            // Over a list still loading, or one that failed, a save would clear the record's link unseen.
+            InsuranceListsGate(lists: insuranceChoiceLists(knownPolicies, nil), title: "Edit claim",
+                               withClaims: false, onRetry: onChanged, onDismiss: { editing = nil }) { offered, _ in
+                ClaimDialog(
+                    repo: repo, writeOwner: formWriteOwner(repo, fid, "", "insurance-claims"),
+                    existing: target,
+                    policies: offered, members: members,
+                    onDismiss: { editing = nil },
+                    onSave: { snapshot in
+                        let body = try JSONDecoder().decode(InsuranceClaimCreate.self, from: Data(snapshot.bodyJson.utf8))
+                        _ = try await repo.api.updateInsuranceClaim(snapshot.owner.familyId, target.id, pageEditBody(claimUpdateBody(body), memberId: body.member_id))
+                    },
+                    onSaved: { editing = nil; onChanged() }
+                )
+            }
         }
         .confirmDialog(
             "Remove this claim?",
@@ -701,7 +681,9 @@ private struct ExpensesTab: View {
     let editable: Bool
     let expenses: [MedicalExpenseOut]
     let policies: [InsurancePolicyOut]
+    let knownPolicies: LoadState<[InsurancePolicyOut]>
     let claims: [InsuranceClaimOut]
+    let knownClaims: LoadState<[InsuranceClaimOut]>
     let members: [MemberDto]
     let loading: Bool
     let memberName: (String?) -> String
@@ -803,17 +785,21 @@ private struct ExpensesTab: View {
             )
         }
         .sheet(item: $editing) { target in
-            ExpenseDialog(
-                repo: repo, writeOwner: formWriteOwner(repo, fid, "", "medical-expenses"),
-                existing: target,
-                policies: policies, claims: claims, members: members,
-                onDismiss: { editing = nil },
-                onSave: { snapshot in
-                    let body = try JSONDecoder().decode(MedicalExpenseCreate.self, from: Data(snapshot.bodyJson.utf8))
-                    _ = try await repo.api.updateMedicalExpense(snapshot.owner.familyId, target.id, body.asUpdate())
-                },
-                onSaved: { editing = nil; onChanged() }
-            )
+            // Over a list still loading, or one that failed, a save would clear the record's link unseen.
+            InsuranceListsGate(lists: insuranceChoiceLists(knownPolicies, knownClaims), title: "Edit expense",
+                               withClaims: true, onRetry: onChanged, onDismiss: { editing = nil }) { offered, offeredClaims in
+                ExpenseDialog(
+                    repo: repo, writeOwner: formWriteOwner(repo, fid, "", "medical-expenses"),
+                    existing: target,
+                    policies: offered, claims: offeredClaims, members: members,
+                    onDismiss: { editing = nil },
+                    onSave: { snapshot in
+                        let body = try JSONDecoder().decode(MedicalExpenseCreate.self, from: Data(snapshot.bodyJson.utf8))
+                        _ = try await repo.api.updateMedicalExpense(snapshot.owner.familyId, target.id, pageEditBody(expenseUpdateBody(body), memberId: body.member_id))
+                    },
+                    onSaved: { editing = nil; onChanged() }
+                )
+            }
         }
         .confirmDialog(
             "Remove this expense?",

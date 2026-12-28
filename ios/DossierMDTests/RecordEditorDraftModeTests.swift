@@ -59,7 +59,7 @@ final class RecordEditorDraftModeTests: XCTestCase {
                 "\(name)'s draft names a person; the Inbox files it for its File-to person"
             )
             XCTAssertTrue(
-                editor.contains("let \(value) = fields.body(editing: existing != nil, draftMode: draftMode)"),
+                editor.contains("let \(value) = fields.body(editing: existing != nil, draftMode: draftMode, policies: policies"),
                 "\(name) must build its body in one place, its fields' builder"
             )
             XCTAssertTrue(
@@ -71,10 +71,12 @@ final class RecordEditorDraftModeTests: XCTestCase {
                 fields.contains("notes = draft?.notes ?? existing?.notes ?? \"\""),
                 "\(name) must reopen a saved draft over the record it edits, field by field"
             )
-            // A policy the list doesn't offer opens as none, so what the chips show is what is sent.
-            XCTAssertTrue(fields.contains("policyId = offered(draft?.policy_id ?? existing?.policy_id, policies.map(\\.id))"))
+            // A policy the list doesn't offer shows as none and is sent as none.
+            XCTAssertTrue(fields.contains("let policyId = offered(self.policyId, policies.map(\\.id))"))
+            XCTAssertTrue(editor.contains("selected: offered(fields.policyId, policies.map(\\.id))"))
         }
-        XCTAssertTrue(expenseFields.contains("claimId = offered(draft?.claim_id ?? existing?.claim_id, claims.map(\\.id))"))
+        XCTAssertTrue(expenseFields.contains("claimId = offered(self.claimId, claims.map(\\.id))"))
+        XCTAssertTrue(expense.contains("selected: offered(fields.claimId, claims.map(\\.id))"))
     }
 
     /// A new expense from an email opens on the email's date (`defaultDate`) with the amount

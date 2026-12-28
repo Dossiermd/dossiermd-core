@@ -113,6 +113,51 @@ class ImportIdentityOwnershipTest {
         }
     }
 
+    @Test fun choosingAnotherPersonReadsTheSameFileAgainForThem() {
+        val scope = Scope(testSession(), FAMILY_ID, SELF, OLD_NAME, OLD_SOURCE)
+        installScope(scope)
+        api.on("families/$FAMILY_ID/members", """[
+            {"id":"$SELF","display_name":"$OLD_NAME","is_self":true,"user_id":"${scope.session.me.id}"},
+            {"id":"$NEXT_SELF","display_name":"Alex"},
+            {"id":"mem-3","display_name":"Elsewhere","linked_unit_name":"Other family"}
+        ]""").onMethod(importPath(FAMILY_ID), "POST", IMPORT_RESULT)
+        val vm = testViewModel(controlledRepository(AtomicReference(), AtomicReference()))
+        val file = java.io.File.createTempFile("import-person", ".csv",
+            org.robolectric.RuntimeEnvironment.getApplication().cacheDir).apply { writeText("date,weight\n2026-09-01,71\n") }
+        fun posts() = api.requestBodies.filter { it.first == "POST" && it.second == importPath(FAMILY_ID) }
+        fun settled(count: Int) = compose.waitUntil(5_000) { compose.waitForIdle(); !vm.importing && posts().size == count }
+        try {
+            compose.renderScreen(heightDp = 1_200) { ImportDataScreen(vm, scope.session) }
+            compose.awaitText("1 source for $OLD_NAME")
+            compose.runOnIdle { vm.previewImport(scope.session, SELF, "csv", Uri.fromFile(file)) }
+            compose.awaitText("Importing into $OLD_NAME")
+            settled(1)
+            // The picked file is gone by then: the second read uses what was already read.
+            file.delete()
+            compose.onNodeWithText("Change person").performScrollTo().performClick()
+            compose.awaitText(IMPORT_CHANGE_PERSON_HINT)
+            compose.onAllNodesWithText("Elsewhere").assertCountEquals(0)
+
+            // A refused re-read keeps the first person's preview, and says why.
+            api.onMethod(importPath(FAMILY_ID), "POST", """{"detail":"Not this file."}""", statusCode = 422)
+            compose.onNode(hasText("Alex") and hasAnyAncestor(isDialog())).performScrollTo().performClick()
+            settled(2)
+            compose.onNode(hasText("Not this file.") and hasAnyAncestor(isDialog())).assertExists()
+            compose.onNodeWithText("Importing into $OLD_NAME").assertExists()
+
+            api.onMethod(importPath(FAMILY_ID), "POST", IMPORT_RESULT.replace("run-1", "run-2").replace("mem-1", NEXT_SELF))
+            compose.onNode(hasText("Alex") and hasAnyAncestor(isDialog())).performScrollTo().performClick()
+            settled(3)
+            compose.awaitText("Importing into Alex")
+            assertEquals("run-2", vm.importPreview?.run_id)
+            val again = posts().last().third
+            assertTrue(again.contains("\r\n\r\n$NEXT_SELF\r\n"))
+            assertTrue(again.contains("date,weight\n2026-09-01,71\n"))
+        } finally {
+            file.delete()
+        }
+    }
+
     private fun identityHardCut(boundary: Boundary, presentation: Presentation) {
         val initial = Scope(
             session = testSession(),

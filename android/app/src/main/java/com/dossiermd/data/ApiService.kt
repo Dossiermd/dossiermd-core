@@ -670,7 +670,7 @@ interface ApiService {
     suspend fun updateInsuranceClaim(
         @Path("familyId") familyId: String,
         @Path("claimId") claimId: String,
-        @Body body: InsuranceClaimUpdate,
+        @Body body: RequestBody,
     ): InsuranceClaimOut
 
     @DELETE("families/{familyId}/insurance-claims/{claimId}")
@@ -709,7 +709,7 @@ interface ApiService {
     suspend fun updateMedicalExpense(
         @Path("familyId") familyId: String,
         @Path("expenseId") expenseId: String,
-        @Body body: MedicalExpenseUpdate,
+        @Body body: RequestBody,
     ): MedicalExpenseOut
 
     @DELETE("families/{familyId}/medical-expenses/{expenseId}")

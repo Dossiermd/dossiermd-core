@@ -127,11 +127,11 @@ func claimLabel(_ c: InsuranceClaimOut) -> String {
 /// ui/InsuranceScreen.kt `expenseLabel`.
 func expenseLabel(_ e: MedicalExpenseOut) -> String { formatMoney(e.amount, e.currency) }
 
-/// the claim editor's body as an Inbox update sends it — exactly the fields the editor manages
+/// The claim editor's body as an update sends it — exactly the fields the editor manages
 /// (web InsuranceClaimDialog `body()`), a blank as an explicit `.null`, so a field the person emptied
 /// clears. Never `description`, `member_id` or `document_id`: the editor doesn't manage them, and a
-/// null there would clear them. Its change set is what goes (`claimChanges`); the Insurance page's
-/// own edit keeps `asUpdate`. Twin: android ui/InsuranceScreen.kt `claimUpdateBody`.
+/// null there would clear them. The Inbox sends its change set (`claimChanges`); the Insurance page's
+/// own edit sends it whole, with the person (`pageEditBody`). Twin: android ui/InsuranceScreen.kt `claimUpdateBody`.
 func claimUpdateBody(_ c: InsuranceClaimCreate) -> [String: JSONValue] {
     [
         "policy_id": jsonText(c.policy_id),
@@ -163,6 +163,12 @@ func expenseUpdateBody(_ e: MedicalExpenseCreate) -> [String: JSONValue] {
         "reimbursed_amount": jsonNumber(e.reimbursed_amount),
         "notes": jsonText(e.notes),
     ]
+}
+
+/// An Insurance page edit's PATCH: the editor's fields and the person it covers (nil = the whole
+/// family). Twin: Android ui/InsuranceScreen.kt `pageEditBody`; web's dialogs' `submit`.
+func pageEditBody(_ fields: [String: JSONValue], memberId: String?) -> [String: JSONValue] {
+    fields.merging(["member_id": jsonText(memberId)]) { _, person in person }
 }
 
 private func jsonText(_ s: String?) -> JSONValue { filled(s).map(JSONValue.string) ?? .null }
