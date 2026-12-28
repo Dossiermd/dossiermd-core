@@ -227,6 +227,32 @@ class WidgetFreshnessTest {
         assertEquals("blood_glucose", out.optString("latestReadingMetric"))
     }
 
+    /** TWIN: iOS WidgetFreshnessTests `testARebuildShortOfPrivateMedicationsPublishesNoTally`. */
+    @Test
+    fun aRebuildShortOfPrivateMedicationsPublishesNoTally() {
+        val path = "families/$FAMILY_ID/supplements"
+        val due = """[{"id":"s-1","member_id":"mem-1","name":"Metformin","frequency":"daily","doses_today":1,"target_per_day":1,"adherence_30d":1.0}]"""
+        com.dossiermd.ui.PrivateOmitted.clear()
+        try {
+            api = FakeApi().onMethodResponse(path, "GET") {
+                // What the network layer notes for an answer that carries the header.
+                com.dossiermd.ui.PrivateOmitted.note("/$path?member_id=mem-1", omitted = true)
+                okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody(due)
+            }
+            val repo = signedIn(api.service())
+            offMain { refreshWidget(contextWithApp(repo), repo, testSession()) }
+
+            val out = WidgetSnapshot.parse(stored(repo))
+            assertEquals("a tally short of the private ones would call the day done", null, out.doses)
+            assertEquals(null, out.adherencePct)
+            assertEquals(listOf("Metformin"), out.meds.map { it.name })
+            assertTrue(out.medsLeftOut)
+            assertFalse(out.eventsLeftOut)
+        } finally {
+            com.dossiermd.ui.PrivateOmitted.clear()
+        }
+    }
+
     @Test
     fun aRebuildWhileTheAppIsOfflineReadsTheServerNotTheVault() {
         // The screens being offline says nothing about this rebuild: a worker runs it after its own

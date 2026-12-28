@@ -11,6 +11,7 @@ final class EmergencyCardVectorsTests: XCTestCase {
             let name, member, records, medications, contacts: String
             let saved_copy: SavedCopy?
             let shareable, includes_private: Bool
+            let private_left_out: Bool?
             let text: [String]
         }
         struct Line: Decodable { let `in`: String; let out: String? }
@@ -62,7 +63,8 @@ final class EmergencyCardVectorsTests: XCTestCase {
                     : state(c.contacts, CollectedHistory(items: v.contacts, complete: c.contacts != "partial", nextCursor: nil)),
                 format: EmergencyFormat(date: { "[\($0)]" }, time: { "[\($0)]" }, today: v.today),
                 savedCopy: c.saved_copy.map { EmergencySavedCopy(at: $0.at) },
-                recordsIncomplete: c.records == "incomplete"
+                recordsIncomplete: c.records == "incomplete",
+                privateLeftOut: c.private_left_out == true
             )
             XCTAssertEqual(emergencyText(card).components(separatedBy: "\n"), c.text, c.name)
             XCTAssertEqual(card.shareable, c.shareable, c.name)
@@ -100,6 +102,29 @@ final class EmergencyCardVectorsTests: XCTestCase {
             }
             XCTFail("a list that kept changing was handed out as whole")
         } catch { XCTAssertTrue(error is RecordsChangedError) }
+    }
+
+    func testAPageThatLeftPrivateEntriesOutIsNotTheLast() async throws {
+        // Every other row is private, the shared row of two pages included, and the last page is short.
+        var all = try (0..<8).map(record)
+        var leftOut = 0
+        func page(_ limit: Int, _ offset: Int) -> [RecordOut] {
+            let rows = all.dropFirst(offset).prefix(limit)
+            let shown = rows.filter { Int($0.id.dropFirst())! % 2 == 1 }
+            if shown.count < rows.count { leftOut += 1 }
+            return shown
+        }
+        let read = try await collectAllRecords(pageSize: 3, leftOutAnswers: { leftOut }) { page($0, $1) }
+        XCTAssertEqual(read.map(\.id), ["r1", "r3", "r5", "r7"])
+
+        // Two rows are deleted before the second page: nothing between the pages is lost.
+        var calls = 0
+        let moved = try await collectAllRecords(pageSize: 3, leftOutAnswers: { leftOut }) { limit, offset in
+            calls += 1
+            if calls == 2 { all.removeFirst(2) }
+            return page(limit, offset)
+        }
+        XCTAssertEqual(moved.map(\.id), ["r3", "r5", "r7"])
     }
 
     private func record(_ id: Int) throws -> RecordOut {

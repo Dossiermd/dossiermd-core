@@ -23,11 +23,17 @@ export type Flow = "spotting" | "light" | "medium" | "heavy";
  * `CYCLE_DAY_CONFLICT`, and the server's message in `app/api/cycle.py`. */
 export const CYCLE_DAY_CONFLICT = "This day changed on another device. Review it before saving.";
 export const CYCLE_DAY_DELETE_CONFLICT = "This day changed on another device. Review it before deleting.";
-export function isCycleDayConflict(err: unknown): boolean {
+/** 409 `cycle_day_private`: the day was left out of what this device reads, so the form showed it
+ * as empty. Nothing was stored and another try can't help; the form keeps what was typed.
+ * TWIN (copy byte-identical): the same names on Android and iOS, and the server's message. */
+export const CYCLE_DAY_PRIVATE = "This day already has a private entry, and this device doesn't have the key for it.";
+function isCycleDayRefusal(err: unknown, code: string): boolean {
   const e = err as { status?: unknown; detail?: unknown; isApiResponse?: unknown } | null;
   const d = e?.detail as { code?: unknown } | null | undefined;
-  return e?.status === 409 && e.isApiResponse === true && d?.code === "cycle_day_conflict";
+  return e?.status === 409 && e.isApiResponse === true && d?.code === code;
 }
+export const isCycleDayConflict = (err: unknown): boolean => isCycleDayRefusal(err, "cycle_day_conflict");
+export const isCycleDayPrivate = (err: unknown): boolean => isCycleDayRefusal(err, "cycle_day_private");
 
 /** Whether the day editor must read `day` itself. The list read holds the newest days only (two
  * years, 2,000 rows), so a day before its oldest row may be saved without being listed. An empty

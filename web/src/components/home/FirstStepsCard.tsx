@@ -11,6 +11,7 @@ import { useUnitCapabilities } from "@/lib/capabilities";
 import { useFeatureFlagState } from "@/lib/featureFlags";
 import { useMarkOnboarding } from "@/lib/onboarding";
 import { FIRST_STEP_COPY, firstStepKeys, FIRST_STEPS_KEY, type FirstStepKey } from "@/lib/onboardingGoals";
+import { hasPrivateOmitted } from "@/lib/privateOmitted";
 import { useUnitRole } from "@/lib/roles";
 import type { Member } from "@/lib/types";
 import { useFeatureQuery } from "@/lib/useFeatureQuery";
@@ -76,11 +77,13 @@ export function FirstStepsCard({ familyId, selfId, members }: { familyId: string
     && (!on.documents || (documents.isSuccess && collections.isSuccess));
   if (!answered) return null;
 
+  // A private entry this device can't open still counts as one the account holds.
   const done: Record<FirstStepKey, boolean> = {
-    medication: !!medications.data?.length,
-    lab: !!labs.data?.items.length,
+    medication: !!medications.data?.length || hasPrivateOmitted(["supplements"], null, familyId),
+    lab: !!labs.data?.items.length || hasPrivateOmitted(["lab-panels"], null, familyId),
     person: members.length > 1,
-    document: !!documents.data?.length || !!collections.data?.length,
+    document: !!documents.data?.length || !!collections.data?.length
+      || hasPrivateOmitted(["documents", "collections"], null, familyId),
     device: readings.data.some((r) => r.source_id && !TYPED.includes(r.source)),
     reading: readings.data.length > 0,
   };

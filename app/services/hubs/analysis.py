@@ -37,6 +37,7 @@ from app.schemas.hubs import (
     TileDetail,
     TileResult,
 )
+from app.security.envelope import PRIVATE_UNREADABLE
 from app.services.hubs.context import ResolveContext, TileError, envelope
 from app.services.hubs.glance import (
     StatValue,
@@ -377,7 +378,10 @@ async def overlay_markers(ctx: ResolveContext, tile: Any, win: Win) -> list[Char
         span_rows = (await ctx.session.execute(stmt)).all()
         ctx.budget.charge(len(span_rows))
         for span, supp in span_rows:
-            name = decrypt_supplement(ctx.cipher, supp).get("name")
+            try:
+                name = decrypt_supplement(ctx.cipher, supp).get("name")
+            except PRIVATE_UNREADABLE:
+                continue
             if start_d <= span.started_on <= end_d:
                 markers.append(
                     ChartMarker(

@@ -1,11 +1,14 @@
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { demoMe, demoMembers, demoUnit } from "../../.storybook/withApp";
-import { BreakGlassPanel } from "@/components/BreakGlassPanel";
-import { api, ApiError } from "@/lib/api";
+import {
+  BREAK_GLASS_NEW_LINK, BREAK_GLASS_NEW_LINK_UNCONFIRMED, BREAK_GLASS_NO_ACCESS, BREAK_GLASS_NOT_REPLACED, BREAK_GLASS_REPLACE_CANCEL,
+  BREAK_GLASS_REPLACE_TITLE, BreakGlassPanel,
+} from "@/components/BreakGlassPanel";
+import { api, ApiError, NetworkError } from "@/lib/api";
 import { FeatureFlagProvider } from "@/lib/featureFlags";
 import { createQueryClient } from "@/lib/queryClient";
 import { sessionEpoch } from "@/lib/api";
@@ -188,6 +191,101 @@ describe("editing a grant with a released link", () => {
     await clickGrantAccess();
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
     expect(screen.queryByText("End the emergency link?")).toBeNull();
+  });
+});
+
+// A link this screen holds may be dead (another admin replaced it, or it expired): the row that
+// holds it offers a new one. TWIN: Android BreakGlassNewLinkTest.kt, iOS BreakGlassNewLinkTests.swift.
+describe("a released link this screen still holds", () => {
+  const OLD = "https://app.example/report#token=old";
+  const FRESH = "https://app.example/report#token=fresh";
+  const held: Schemas["BreakGlassRequestOut"] = {
+    id: "req-1", grant_id: "grant-1", member_id: "mem_self", member_name: "Jane Doe", requester_family_name: "Doe family",
+    sections: [], include_private: false, status: "released", veto_deadline: "2026-12-05T08:00:00Z",
+    released_at: "2026-12-05T08:00:00Z", created_at: "2026-12-04T08:00:00Z", url: OLD,
+  };
+  function stub(...requests: Schemas["BreakGlassRequestOut"][]) {
+    vi.spyOn(api, "listBreakGlassGrants").mockResolvedValue([]);
+    vi.spyOn(api, "listAvailableBreakGlass").mockResolvedValue([grantAboutMe]);
+    return vi.spyOn(api, "listBreakGlassOutgoing").mockResolvedValue(requests);
+  }
+  const href = () => screen.getByRole("link", { name: "Open report" }).getAttribute("href");
+  async function replace() {
+    fireEvent.click(await screen.findByRole("button", { name: BREAK_GLASS_NEW_LINK }));
+    const dialog = await screen.findByRole("dialog", { name: BREAK_GLASS_REPLACE_TITLE });
+    fireEvent.click(within(dialog).getByRole("button", { name: BREAK_GLASS_NEW_LINK }));
+  }
+
+  it("is replaced only once confirmed, without a new releasing read", async () => {
+    const list = stub(held);
+    const reissue = vi.spyOn(api, "reissueBreakGlass").mockResolvedValue({ ...held, url: FRESH });
+    mount(panel());
+    fireEvent.click(await screen.findByRole("button", { name: BREAK_GLASS_NEW_LINK }));
+    fireEvent.click(await screen.findByRole("button", { name: BREAK_GLASS_REPLACE_CANCEL }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(reissue).not.toHaveBeenCalled();
+    expect(href()).toBe(OLD);
+    // A new request starts a new veto window: not offered while a new link may be had.
+    expect(screen.queryByRole("button", { name: "Request again" })).toBeNull();
+
+    await replace();
+    await waitFor(() => expect(href()).toBe(FRESH));
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays when the server refuses a new one, and a new request is offered", async () => {
+    stub(held);
+    vi.spyOn(api, "reissueBreakGlass").mockRejectedValue(new ApiError(404, "This report is unavailable."));
+    const request = vi.spyOn(api, "requestBreakGlass").mockResolvedValue({ ...held, id: "req-2", status: "pending", url: null });
+    mount(panel());
+    await replace();
+    expect((await screen.findByRole("alert")).textContent).toBe(BREAK_GLASS_NOT_REPLACED);
+    expect(href()).toBe(OLD);
+    expect(toast.error).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Request again" }));
+    await waitFor(() => expect(request).toHaveBeenCalledWith("fam_demo", "conn-1", { member_id: "mem_self" }));
+  });
+
+  it.each([
+    ["no answer", new NetworkError(), BREAK_GLASS_NEW_LINK_UNCONFIRMED],
+    ["a server failure", new ApiError(500, "Internal error"), BREAK_GLASS_NEW_LINK_UNCONFIRMED],
+    ["a refusal that names a wait", new ApiError(503, "Try again in 5 seconds.", undefined, true, undefined, 5), "Try again in 5 seconds."],
+    ["a lost role", new ApiError(404, "connection not found"), BREAK_GLASS_NO_ACCESS],
+    ["a rate limit", new ApiError(429, "rate limited"), "rate limited"],
+  ])("stays after %s, which is not a refusal", async (_, error, message) => {
+    stub(held);
+    vi.spyOn(api, "reissueBreakGlass").mockRejectedValue(error);
+    mount(panel());
+    await replace();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
+    expect(href()).toBe(OLD);
+    expect(screen.queryByRole("button", { name: "Request again" })).toBeNull();
+  });
+
+  it("is not hidden by a newer request that is still waiting", async () => {
+    stub({ ...held, id: "req-2", status: "pending", released_at: null, url: null, veto_deadline: "2099-01-01T00:00:00Z" }, held);
+    mount(panel());
+    expect(await screen.findByText(/Pending until/)).toBeTruthy();
+    expect(await screen.findByText(/24h delay/)).toBeTruthy();
+    expect(href()).toBe(OLD);
+    expect(screen.getByText(/^Earlier link, released .*2026/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: BREAK_GLASS_NEW_LINK })).toBeNull();
+  });
+
+  it("is not hidden by a newer release whose link went to another screen", async () => {
+    stub({ ...held, id: "req-2", url: null }, held);
+    mount(panel());
+    expect(await screen.findByText(/one-time link was already issued/)).toBeTruthy();
+    expect(href()).toBe(OLD);
+    expect(screen.getByRole("button", { name: BREAK_GLASS_NEW_LINK })).toBeTruthy();
+  });
+
+  it("offers no replacement to someone who cannot manage the unit", async () => {
+    stub(held);
+    mount(panel(), "viewer");
+    expect(await screen.findByText(/24h delay/)).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Open report" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: BREAK_GLASS_NEW_LINK })).toBeNull();
   });
 });
 

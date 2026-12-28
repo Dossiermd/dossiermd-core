@@ -143,6 +143,7 @@ struct QuickDoseSheet: View {
     /// and the chosen person. The presenter closes this sheet and opens that page's add dialog.
     let onAddNew: (_ kind: String, _ memberId: String) -> Void
 
+    @ObservedObject private var omitted = PrivateOmitted.shared
     @State private var members: LoadState<[MemberDto]> = .loading
     @State private var items: LoadState<[SupplementOut]> = .loading
     // Each row's count: this person's intakes (a window around today — every item's own day is
@@ -228,6 +229,7 @@ struct QuickDoseSheet: View {
 
                         // With no person yet (no default and the roster still loading, or it
                         // failed) there is no list to show — not an empty one.
+                        PrivateOmittedLine(resources: ["supplements"], memberId: subject)
                         if items.isLoading || (subject == nil && members.isLoading) {
                             ProgressView()
                                 .controlSize(.small)
@@ -240,6 +242,9 @@ struct QuickDoseSheet: View {
                                     : "\(personName)'s medications and supplements couldn't be loaded, so none are listed here.",
                                 checking: items.isLoading
                             ) { retry += 1 }
+                        } else if rows.isEmpty, omitted.has(["supplements"], subject) {
+                            // Private ones may be tracked, so an empty list doesn't say that nothing is.
+                            EmptyView()
                         } else if rows.isEmpty {
                             EmptyState(
                                 icon: "pills",

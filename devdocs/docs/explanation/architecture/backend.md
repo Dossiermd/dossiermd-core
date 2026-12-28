@@ -219,7 +219,8 @@ Where the key comes from depends on the family's custody mode
   ticket. With none, it raises a 428 with a code the client acts on: `vault_locked`,
   `vault_grant_stale`, `vault_key_epoch_mismatch`, `vault_private_key_required` when the
   work needs the key for private items, or `vault_pending_batches` when it needs the seed that opens
-  entries stored without a key.
+  entries stored without a key. A device that holds no private key says so inside its grant, and
+  lists then leave private entries out; the answer carries `X-Vault-Private-Omitted: 1`.
 - **A legacy family**, which no current version creates. The boundary refuses it, except while it
   is being restored from a backup.
 

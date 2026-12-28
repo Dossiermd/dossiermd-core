@@ -459,6 +459,18 @@ class OfflineVaultDomainReadTest {
         assertFalse(OfflineState.offline)
     }
 
+    // TWIN: iOS ReadFailureTests.testACopyThatLacksPrivateEntriesSaysSoWithItsRows.
+    @Test fun aCopyThatLacksPrivateEntriesSaysSoWithItsRows() = runBlocking {
+        val api = OfflineFallbackApi(deadApi(), vault)
+        vault.setActiveScope("u", "f")
+        for (omitted in listOf(true, false)) {
+            com.dossiermd.data.offline.VaultSync.writeCopy(vault, "u", "f", VaultDatasets.RECORDS, "[]", omitted)
+            val read = com.dossiermd.ui.withReadObservation("records", "m1") { api.records("f", "m1") }
+            assertEquals(omitted, read.observation.privateLeftOut)
+        }
+        com.dossiermd.ui.PrivateOmitted.clear()
+    }
+
     // TWIN: iOS ReadFailureTests.testSavedRecordsAtTheServersCapNeverAnswerAReadThatNeedsEveryRecord.
     @Test fun aSavedCopyAtTheServersCapNeverAnswersAReadThatNeedsEveryRecord() = runBlocking {
         fun rows(count: Int) = (0 until count).joinToString(",", "[", "]") {

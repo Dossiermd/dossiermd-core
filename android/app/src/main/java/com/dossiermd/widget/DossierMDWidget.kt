@@ -44,6 +44,7 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import com.dossiermd.ui.PRIVATE_OMITTED_SHORT
 import com.dossiermd.DossierMDApp
 import com.dossiermd.MainActivity
 import com.dossiermd.ui.WATER_VISUAL_REFERENCE_ML
@@ -213,6 +214,10 @@ private suspend fun GlanceAppWidget.provideLive(context: Context, id: GlanceId, 
 // Widgets
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** What an empty list of events says. */
+internal fun emptyEvents(snap: WidgetSnapshot, none: String): String =
+    if (snap.eventsLeftOut) PRIVATE_OMITTED_SHORT else none
+
 /** Appointments, tests, vaccinations — grows into the design's full day plan at 4×4. */
 class CalendarWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(TINY, SMALL, WIDE, LARGE))
@@ -223,7 +228,7 @@ class CalendarWidget : GlanceAppWidget() {
                 title = "Calendar",
                 items = c.snap.events,
                 total = c.snap.eventsTotal,
-                empty = "Nothing scheduled.",
+                empty = emptyEvents(c.snap, "Nothing scheduled."),
                 redacted = redactedCount(c.snap.eventsTotal, "appointment", "appointments", "coming up"),
                 dayPlan = true,
             )
@@ -241,7 +246,7 @@ class RemindersWidget : GlanceAppWidget() {
                 title = "Reminders",
                 items = c.snap.reminders,
                 total = c.snap.remindersTotal,
-                empty = "No reminders due.",
+                empty = emptyEvents(c.snap, "No reminders due."),
                 redacted = redactedCount(c.snap.remindersTotal, "reminder", "reminders", "due"),
                 dayPlan = false,
             )
@@ -954,10 +959,12 @@ private fun MedsBody(c: Ctx) {
         WidgetCard(p) {
             Caption("Meds", p)
             Spacer(GlanceModifier.height(6.dp))
-            Body("No regimen today.", p, p.mutedFg, size = 12)
+            Body(if (c.snap.medsLeftOut) PRIVATE_OMITTED_SHORT else "No regimen today.", p, p.mutedFg, size = 12)
         }
         return
     }
+    // A list short of its private medications has no tally: "3/3" would call the day done.
+    val leftOut = c.snap.medsLeftOut
     val taken = d?.taken ?: meds.count { it.taken }
     val target = d?.target ?: meds.size
     // A dose TALLY carries no name and is already treated as safe on the wrist, so it survives
@@ -968,7 +975,12 @@ private fun MedsBody(c: Ctx) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Caption("Meds", p)
             Spacer(GlanceModifier.defaultWeight())
-            Body("$taken/$target", p, p.plum, size = 11, bold = true)
+            if (!leftOut) Body("$taken/$target", p, p.plum, size = 11, bold = true)
+        }
+        if (leftOut) {
+            Spacer(GlanceModifier.height(4.dp))
+            Body(PRIVATE_OMITTED_SHORT, p, p.mutedFg, size = 11)
+            if (!namesAllowed || fit() == Fit.TINY) return@WidgetCard
         }
         if (!namesAllowed || fit() == Fit.TINY || meds.isEmpty()) {
             Spacer(GlanceModifier.defaultWeight())

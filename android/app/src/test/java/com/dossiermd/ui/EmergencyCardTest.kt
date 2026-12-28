@@ -56,6 +56,7 @@ class EmergencyCardTest {
                 format = EmergencyFormat({ "[$it]" }, { "[$it]" }, vectors.text("today")!!),
                 savedCopy = case["saved_copy"].takeUnless { it.isJsonNull }?.let { EmergencySavedCopy(it.asJsonObject.text("at")) },
                 recordsIncomplete = case.text("records") == "incomplete",
+                privateLeftOut = case["private_left_out"]?.asBoolean == true,
             )
             assertEquals(name, case.strings("text"), emergencyText(card).split("\n"))
             assertEquals(name, case["shareable"].asBoolean, card.shareable)
@@ -95,6 +96,27 @@ class EmergencyCardTest {
             runBlocking { collectAllRecords(3) { limit, _ -> List(limit) { record(next++) } } }
         }
         Unit
+    }
+
+    @Test fun `a page that left private entries out is not the last`() = runBlocking {
+        // Every other row is private, the shared row of two pages included, and the last page is short.
+        var all = List(8, ::record)
+        var leftOut = 0
+        fun page(limit: Int, offset: Int): List<RecordOut> {
+            val (private, shown) = all.drop(offset).take(limit).partition { it.id.drop(1).toInt() % 2 == 0 }
+            if (private.isNotEmpty()) leftOut++
+            return shown
+        }
+        val read = collectAllRecords(3, leftOutAnswers = { leftOut }) { limit, offset -> page(limit, offset) }
+        assertEquals(listOf("r1", "r3", "r5", "r7"), read.map { it.id })
+
+        // Two rows are deleted before the second page: nothing between the pages is lost.
+        var calls = 0
+        val moved = collectAllRecords(3, leftOutAnswers = { leftOut }) { limit, offset ->
+            if (calls++ == 1) all = all.drop(2)
+            page(limit, offset)
+        }
+        assertEquals(listOf("r3", "r5", "r7"), moved.map { it.id })
     }
 
     private fun record(id: Int) = RecordOut(id = "r$id", member_id = "m1", record_type = "allergy", title = "Peanuts")
