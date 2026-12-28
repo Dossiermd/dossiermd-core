@@ -39,8 +39,8 @@ enum DoctorSharingCopy {
     static let PROTECTION_NONE = "No password: anyone holding the link can open it."
     static let PRINT_SCOPE_UNSUPPORTED = "Printing this selection is not available here yet. Your selection has been kept."
     static let INVENTORY_HEADING = "Logins and invitations"
-    static let MISSING_PICK = "You picked a condition that can't be shown here, and the report may be refused because of it. If you clear it and pick no other, the report covers the whole profile."
-    static let CLEAR_MISSING_PICK = "Clear that pick"
+    static let MISSING_PICK = "Not every condition you picked can be shown here, and the report may be refused because of that. If you clear the hidden ones and pick no other, the report covers the whole profile."
+    static let CLEAR_MISSING_PICK = "Clear hidden picks"
 }
 
 struct AccessKind: Equatable {

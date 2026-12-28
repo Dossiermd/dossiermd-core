@@ -93,8 +93,8 @@ object DoctorSharingCopy {
     const val PROTECTION_NONE = "No password: anyone holding the link can open it."
     const val PRINT_SCOPE_UNSUPPORTED = "Printing this selection is not available here yet. Your selection has been kept."
     const val INVENTORY_HEADING = "Logins and invitations"
-    const val MISSING_PICK = "You picked a condition that can't be shown here, and the report may be refused because of it. If you clear it and pick no other, the report covers the whole profile."
-    const val CLEAR_MISSING_PICK = "Clear that pick"
+    const val MISSING_PICK = "Not every condition you picked can be shown here, and the report may be refused because of that. If you clear the hidden ones and pick no other, the report covers the whole profile."
+    const val CLEAR_MISSING_PICK = "Clear hidden picks"
 }
 
 data class AccessKind(val key: String, val label: String, val copy: String)
