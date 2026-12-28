@@ -11,9 +11,9 @@ enforcement beyond membership remains a known gap — see SECURITY.md.)
 
 from __future__ import annotations
 
-import contextlib
 import datetime
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -38,11 +38,9 @@ from app.audit.log import record_audit
 from app.db import get_session
 from app.deps import (
     CurrentUser,
-    get_current_user,
     get_dispatcher,
     get_redis,
     get_redis_degraded,
-    note_foreign_refusal,
     require_family_access,
     require_family_admin,
     require_family_member,
@@ -70,16 +68,13 @@ from app.schemas import (
     MemberDeleteRequest,
     RelationshipCreate,
     RelationshipOut,
-    ReportShareCreate,
     ReportShareLinkOut,
     TreeEdge,
     TreeNode,
     TreeRepresentation,
     TreeResponse,
 )
-from app.schemas.foreground import FOREGROUND_KDF_RESPONSES
 from app.schemas.quota import quota_responses
-from app.schemas.recent_auth import SHARING_RESPONSES
 from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.tno_metadata import (
@@ -90,9 +85,6 @@ from app.security.tno_metadata import (
 from app.services import auth_links
 from app.services import records as records_service
 from app.services.api_key import lock_credential_user
-from app.services.email import (
-    capability_link,
-)
 from app.services.erasure.cut import cut_person
 from app.services.family_tree import (
     DEFAULT_MAX_UNITS,
@@ -101,7 +93,6 @@ from app.services.family_tree import (
     own_person,
     visible_logical_ids,
 )
-from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.file_safety import SIGNATURE_BYTES, classify_file
 from app.services.hereditary import compute_hereditary_risk
 from app.services.idempotency import Replayed, form_endpoint, reserve
@@ -110,8 +101,8 @@ from app.services.link_revoke import link_revoke_rights, may_revoke_link, requir
 from app.services.malware import MalwareScanner, get_scanner
 from app.services.measurement import require_keys_to_replace
 from app.services.members import get_member as resolve_member
-from app.services.members import require_person_departure_authority
-from app.services.outward import retire_link_blobs, sealed_mint_required
+from app.services.members import readable_name, require_person_departure_authority
+from app.services.outward import retire_link_blobs
 from app.services.photo import (
     ALLOWED_CONTENT_TYPES,
     MAX_PHOTO_BYTES,
@@ -430,16 +421,10 @@ async def member_hereditary_risk(
         )
 
 
-def _report_link_out(
-    link: ProfileShareLink, raw_token: str | None = None, *, can_revoke: bool = True
-) -> ReportShareLinkOut:
-    # token/url only at creation — the token is stored hashed, so listed links can't
-    # reproduce the URL (copy it when you create the link).
+def _report_link_out(link: ProfileShareLink, *, can_revoke: bool = True) -> ReportShareLinkOut:
     return ReportShareLinkOut(
         id=link.id,
-        token=raw_token,
-        url=capability_link("report", raw_token) if raw_token else None,
-        password_protected=link.password_hash is not None or link.auth_verifier is not None,
+        password_protected=link.auth_verifier is not None,
         sections=[] if link.hub_ref else link_sections(link),
         hub_ref=link.hub_ref,
         member_id=link.member_id,
@@ -453,73 +438,6 @@ def _report_link_out(
         review_required=link_review_required(link),
         can_revoke=can_revoke,
     )
-
-
-@router.post(
-    "/members/{member_id}/report-links",
-    responses={
-        **FOREGROUND_KDF_RESPONSES,
-        **SHARING_RESPONSES,
-        404: {
-            "description": (
-                "Feature not available, or the person's report is unavailable "
-                "(fixed copy; never an identity or erasure explanation)."
-            )
-        },
-        409: {
-            "description": (
-                "Private source or current sharing policy refusal (private_source includes a "
-                "fixed message), or a review refusal: detail.code report_review_required "
-                "(no current receipt) or report_changed (the report differs from the review). "
-                "Nothing is created, hashed or sent."
-            )
-        },
-        429: {"description": "The family's report-work budget is spent; see Retry-After."},
-        422: {
-            "description": (
-                "Invalid request, or a report selection refusal: the machine code is "
-                "report_sections_empty, report_section_unknown, report_sections_null or "
-                "report_sections_hub_only."
-            ),
-            "content": {
-                "application/json": {
-                    "schema": {
-                        "anyOf": [
-                            {"$ref": "#/components/schemas/HTTPValidationError"},
-                            {"$ref": "#/components/schemas/ReportSelectionErrorResponse"},
-                        ]
-                    }
-                }
-            },
-        },
-    },
-    response_model=ReportShareLinkOut,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_member_report_link(
-    family_id: uuid.UUID,
-    member_id: uuid.UUID,
-    req: ReportShareCreate,
-    request: Request,
-    current: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
-    redis: Any = Depends(get_redis),
-) -> ReportShareLinkOut:
-    """The older way to share a report. A share is a copy sealed on the device now, so this
-    refuses and names the way (…/report-links/prepare)."""
-    try:
-        await require_target_policy(
-            session,
-            PolicyActor(current.user.id),
-            family_id,
-            "reports",
-            PolicyAction("mint", "report"),
-        )
-    except HTTPException:
-        await note_foreign_refusal(session, current.user_id, family_id)
-        raise
-    # ADR-0061
-    raise sealed_mint_required()
 
 
 @router.get("/members/{member_id}/report-links", response_model=list[ReportShareLinkOut])
@@ -1154,20 +1072,26 @@ async def get_tree(
 
 @dataclass
 class _Merged:
-    display_name: str
+    display_name: str | None
     sex: object | None
     birth_year: int | None
     is_deceased: bool
 
 
-def _merge_demographics(reps: list[FamilyMember], root_family_id: uuid.UUID) -> _Merged:
+def _merge_demographics(
+    reps: list[FamilyMember], root_family_id: uuid.UUID, direct_units: Collection[uuid.UUID]
+) -> _Merged:
     """Combine a logical person's per-unit rows into one view WITHOUT mutating the
     ORM objects (mutating them would persist cross-unit data into a unit's rows).
     Identity/name prefers the viewer's own unit; missing demographics are borrowed
-    from any unit that has them."""
+    from any unit that has them. A farther unit gives the name only of a person that no directly
+    linked unit records."""
     primary = next((m for m in reps if m.family_id == root_family_id), reps[0])
+    # My own family's names are open by now; another family's may be sealed to its devices.
+    named = [m for m in reps if m.family_id in direct_units] or reps
+    mine = primary.display_name if primary.family_id == root_family_id else None
     return _Merged(
-        display_name=primary.display_name,
+        display_name=mine or next(filter(None, map(readable_name, named)), None),
         sex=primary.sex or next((m.sex for m in reps if m.sex is not None), None),
         birth_year=primary.birth_year
         or next((m.birth_year for m in reps if m.birth_year is not None), None),
@@ -1206,24 +1130,14 @@ async def get_connected_tree(
 
     visible = visible_logical_ids(tree)
     grouped = group_representations(tree)
-    by_unit: dict[uuid.UUID, list[FamilyMember]] = {}
-    for logical_id, reps in grouped.items():
-        if logical_id not in visible:
-            continue
-        for m in reps:
-            by_unit.setdefault(m.family_id, []).append(m)
-    if family_id in by_unit:
-        await hydrate_member_display_names(session, family_id, by_unit[family_id])
-    for fid, unit_members in by_unit.items():
-        if fid == family_id:
-            continue
-        with contextlib.suppress(HTTPException):
-            await hydrate_member_display_names(session, fid, unit_members)
+    await hydrate_member_display_names(
+        session, family_id, [m for m in tree.members.values() if m.family_id == family_id]
+    )
     nodes: list[ConnectedTreeNode] = []
     for logical_id, reps in grouped.items():
         if logical_id not in visible:
             continue
-        rep = _merge_demographics(reps, family_id)
+        rep = _merge_demographics(reps, family_id, tree.direct_units)
         nodes.append(
             ConnectedTreeNode(
                 logical_id=logical_id,

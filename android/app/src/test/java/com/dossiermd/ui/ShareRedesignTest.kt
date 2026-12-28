@@ -20,7 +20,6 @@ class ShareRedesignTest {
     private lateinit var api: FakeApi
     private val base = "families/$FAMILY_ID"
     private val document = """{"id":"doc-1","member_id":"mem-1","filename":"Cardiology report.pdf","content_type":"application/pdf","document_type":"lab","size_bytes":4096,"linked_record_ids":[],"extracted_measurements_count":0,"exclude_from_processing":false}"""
-    private val issued = """{"id":"link-1","url":"https://example.test/s/one-time-token","password":"one-time-password","password_protected":true,"emailed":false,"created_at":"2026-09-08T10:00:00Z","expires_at":"2026-09-15T10:00:00Z","access_count":0}"""
     private val overview = """{"items":[{"kind":"document_link","id":"link-1","title":"Cardiology report","subtitle":"One document","status":"active","created_at":"2026-09-08","expires_at":"2026-09-15","access_count":2,"password_protected":true},{"kind":"report_link","id":"report-1","title":"Robert's health report","status":"active","created_at":"2026-09-08","access_count":0},{"kind":"document_link","id":"closed-1","title":"Older laboratory report","status":"expired","created_at":"2026-08-01","expires_at":"2026-08-08","access_count":1},{"kind":"connection","id":"connection-1","title":"Maya's family","status":"active","created_at":"2026-08-01"}]}"""
     @Before fun setup() { api = FakeApi().on("$base/documents/doc-1", document).on("$base/documents/doc-1/share-links", "[]").on("$base/shares/overview", overview) }
     @After fun close() { api.stop() }
@@ -30,52 +29,58 @@ class ShareRedesignTest {
         compose.awaitText("Cardiology report.pdf")
         compose.capture(name)
     }
-    @Test fun lightCreationPreservesExactRecipientExpiryAndOneTimeSecrets() {
-        api.onMethod("$base/documents/doc-1/share-links", "POST", issued)
+    private fun sentBody() = com.google.gson.JsonParser.parseString(
+        api.requestBodies.single { it.first == "POST" && it.second.endsWith("share-links/prepare") }.third).asJsonObject
+    @Test fun lightCreationPreservesExactExpiryAndOneTimeSecrets() {
+        api.sealsDocumentLink(base, "doc-1", "mem-1", "one-time-token")
         renderShare("share-create-redesign")
-        compose.onNodeWithText("Email to (optional)").performTextInput("doctor@example.test")
+        // The app never emails a link: its key would then pass through the server.
+        compose.onNodeWithText("Email", substring = true).assertDoesNotExist()
         compose.onNodeWithText("30d").performClick()
         compose.onNodeWithText("Create link").performClick()
-        compose.awaitText("one-time-password")
-        val request = api.requestBodies.first { it.first == "POST" && it.second.endsWith("share-links") }.third
-        val body = com.google.gson.JsonParser.parseString(request).asJsonObject
-        Assert.assertEquals(30, body["expires_in_days"].asInt)
-        Assert.assertTrue(body["password_protect"].asBoolean)
-        Assert.assertEquals("doctor@example.test", body["recipient_email"].asString)
+        compose.awaitText("Link created")
+        Assert.assertEquals(30, sentBody()["expires_in_days"].asInt)
+        Assert.assertTrue(sentBody()["password"].asBoolean)
         compose.onNodeWithText("Copy link").performScrollTo().performClick()
         compose.awaitText("Link copied")
         val clipboard = org.robolectric.RuntimeEnvironment.getApplication()
             .getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        Assert.assertEquals("https://example.test/s/one-time-token", clipboard.primaryClip!!.getItemAt(0).text.toString())
+        val link = clipboard.primaryClip!!.getItemAt(0).text.toString()
+        Assert.assertTrue(link, link.contains("one-time-token") && link.contains("&k="))
+        compose.onNodeWithText(link).assertExists()
         // ADR-0061: the link is the capability (a sealed one carries its key), so it is sensitive too.
         Assert.assertTrue(clipboard.primaryClipDescription!!.extras!!.getBoolean("android.content.extra.IS_SENSITIVE"))
         compose.onNodeWithText("Copy password").performScrollTo().performClick()
-        Assert.assertEquals("one-time-password", clipboard.primaryClip!!.getItemAt(0).text.toString())
+        val password = clipboard.primaryClip!!.getItemAt(0).text.toString()
+        Assert.assertNotEquals(link, password)
+        compose.shows(password)
         Assert.assertTrue(clipboard.primaryClipDescription!!.extras!!.getBoolean("android.content.extra.IS_SENSITIVE"))
+        // Made on this device: neither the password nor the link key is in any request.
+        val key = link.substringAfter("&k=")
+        Assert.assertTrue(api.requestBodies.none { password in it.third || key in it.third })
         compose.onNodeWithText("Manage active links").performScrollTo().performClick()
-        compose.shows("one-time-password")
+        compose.shows(password)
     }
     @Test fun darkCreationFailureRetainsEditableFields() {
         renderShare("share-create-redesign-dark", ThemeMode.DARK)
-        compose.onNodeWithText("Email to (optional)").performTextInput("doctor@example.test")
-        api.on("$base/documents/doc-1/share-links", "{}", 503)
+        compose.onNodeWithText("30d").performClick()
+        api.onMethod("$base/documents/doc-1/share-links/prepare", "POST", "{}", 503)
         compose.onNodeWithText("Create link").performClick()
         compose.awaitText("Couldn't save this link. Try again.")
-        compose.onNodeWithText("Email to (optional)").assertTextContains("doctor@example.test")
+        compose.onNodeWithText("30d").assertIsSelected()
         compose.capture("share-create-error-redesign-dark")
     }
     @Test fun largeCreationSupportsUnprotectedOneDayLink() {
-        val unprotected = com.google.gson.JsonParser.parseString(issued).asJsonObject.apply { remove("password"); addProperty("password_protected", false) }
-        api.onMethod("$base/documents/doc-1/share-links", "POST", unprotected.toString())
+        api.sealsDocumentLink(base, "doc-1", "mem-1", "one-time-token")
         renderShare("share-create-redesign-large-text", scale = 2f)
         compose.onNodeWithText("24h").performScrollTo().performClick()
         compose.onNode(isToggleable()).performScrollTo().performClick()
         compose.onNode(isToggleable()).assertIsOff()
         compose.onNodeWithText("Create link").performClick()
         compose.awaitText("Link created")
-        val body = com.google.gson.JsonParser.parseString(api.requestBodies.first { it.first == "POST" }.third).asJsonObject
-        Assert.assertEquals(1, body["expires_in_days"].asInt)
-        Assert.assertFalse(body["password_protect"].asBoolean)
+        Assert.assertEquals(1, sentBody()["expires_in_days"].asInt)
+        Assert.assertFalse(sentBody()["password"].asBoolean)
+        compose.onNodeWithText("Copy password").assertDoesNotExist()
     }
     // The intro names whose record is leaving the app, not just the filename.
     @Test fun introNamesWhoseRecordIsLeavingTheAppWhenTheMemberResolves() {

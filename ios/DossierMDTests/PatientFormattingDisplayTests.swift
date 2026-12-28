@@ -69,10 +69,10 @@ final class PatientFormattingDisplayTests: XCTestCase {
     @MainActor func testCreatedAndExpiryRowsUseCompleteInstants() async throws {
         let fixture = VMFixture.make()
         defer { fixture.tearDown() }
-        let row = try JSONDecoder().decode(ShareLinkOut.self, from: Data(#"{"id":"link-1","created_at":"2026-06-22T23:30:00Z","expires_at":"2026-06-23T23:30:00Z","access_count":0,"password_protected":false,"emailed":false}"#.utf8))
+        let row = try JSONDecoder().decode(ShareLinkOut.self, from: Data(#"{"id":"link-1","created_at":"2026-06-22T23:30:00Z","expires_at":"2026-06-23T23:30:00Z","access_count":0,"password_protected":false}"#.utf8))
         let host = UIHostingController(rootView: ShareLinkDialog(repo: fixture.repository, familyId: "family-1",
             key: "document-1", titleName: "Report", scope: "document", loadLinks: { [row] },
-            createLink: { _, _ in row }, onDismiss: {}))
+            prepareSealed: { _, _ in throw CancellationError() }, sealedFiles: { [] }, onDismiss: {}))
         let window = mount(host)
         defer { window.isHidden = true }
         try await waitFor { self.hasLabel(host.view, "Created 23/06/2026") }

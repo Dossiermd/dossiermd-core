@@ -431,7 +431,12 @@ async def _sealed_custom_metric_names(
     from app.security.envelope import SLOT_PRIVATE
     from app.security.tno_metadata import open_tno_grant_cipher
     from app.services.connector_ingest import UNNAMED_SERIES
-    from app.services.schedule import EventContent, decrypt_event, respell_reminder
+    from app.services.schedule import (
+        EventContent,
+        decrypt_event,
+        public_event_filters,
+        respell_reminder,
+    )
 
     if await lacks_keys_to_replace(session, family_id):
         return []
@@ -461,8 +466,8 @@ async def _sealed_custom_metric_names(
                     CalendarEvent.metric_type == MetricType.other,
                     CalendarEvent.custom_metric.is_not(None),
                     CalendarEvent.status == EventStatus.scheduled,
-                    CalendarEvent.exclude_from_processing.is_(False),
-                    # One that is private through what it is linked to is sealed as private too.
+                    *public_event_filters(),
+                    # One whose source is public again can still be sealed as private.
                     func.substr(CalendarEvent.title_ciphertext, 2, 1) != bytes([SLOT_PRIVATE]),
                 )
             )

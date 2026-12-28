@@ -15,6 +15,15 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+// A schedule's keys are sealed for its family and its own id, so both are real UUIDs here.
+private const val SEALED_FAMILY = "3f0b7c1e-5a52-4c0e-9f43-0d6f6a1b2c10"
+private const val S1 = "3f0b7c1e-5a52-4c0e-9f43-0d6f6a1b2c11"
+private const val S2 = "3f0b7c1e-5a52-4c0e-9f43-0d6f6a1b2c12"
+
+private fun sealedSession() = testSession().let { base ->
+    base.copy(activeFamilyId = SEALED_FAMILY, me = base.me.copy(units = base.me.units.map { it.copy(id = SEALED_FAMILY) }))
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -23,26 +32,26 @@ class ReportsFinalDialogTest {
 
     @Test fun retiredReplacementCannotDispatchAfterFamilyRoundtrip() {
         builder()
-        val session = testSession()
+        val session = sealedSession()
         val old = vm.reportScheduleWrites(session)
         vm.reportScheduleWrites(session.copy(activeFamilyId = "other-family"))
         vm.reportScheduleWrites(session)
         val target = com.google.gson.Gson().fromJson(schedule(), com.dossiermd.data.ReportScheduleOut::class.java)
-        compose.runOnIdle { old.replace(vm.repo, FAMILY_ID, target) }
+        compose.runOnIdle { old.replace(vm.repo, SEALED_FAMILY, target) }
         compose.waitUntil(10_000) { compose.waitForIdle(); !old.form.busy }
-        assertTrue(posts("/password").isEmpty())
+        assertTrue(keyUpdates().isEmpty())
     }
 
     @Test fun retiredCreateCannotDispatchAfterFamilyRoundtrip() {
         builder()
-        val session = testSession()
+        val session = sealedSession()
         val old = vm.reportScheduleWrites(session)
         vm.reportScheduleWrites(session.copy(activeFamilyId = "other-family"))
         vm.reportScheduleWrites(session)
         compose.runOnIdle {
             old.open(com.dossiermd.data.ReportTemplateOut("t1", "mem-1", "Report", created_at = "2026-10-12"))
             old.email = "recipient@example.test"
-            old.create(vm.repo, FAMILY_ID)
+            old.create(vm.repo, SEALED_FAMILY)
         }
         compose.waitUntil(10_000) { compose.waitForIdle(); !old.form.busy }
         assertTrue(posts("/report-schedules").isEmpty())
@@ -50,19 +59,30 @@ class ReportsFinalDialogTest {
     @get:Rule val compose = createComposeRule()
     private lateinit var api: FakeApi
     private lateinit var vm: MainViewModel
-    private val session = testSession()
+    private val session = sealedSession()
     private val showing = mutableStateOf(true)
-    private val base = "families/$FAMILY_ID"
+    private val base = "families/$SEALED_FAMILY"
+    private val app: android.app.Application get() = org.robolectric.RuntimeEnvironment.getApplication()
     @Before fun setup() {
         api = FakeApi().on("$base/members", """[{"id":"mem-1","display_name":"Robert"}]""")
             .on("$base/report-templates", """[{"id":"t1","member_id":"mem-1","name":"GP visit pack","sections":["profile"],"window_days":90,"created_at":"2026-08-24","selection_policy_version":"doctor-v1"}]""")
             .on("$base/report-schedules", "[]")
             .on("$base/members/mem-1/report", """{"member_name":"Robert","generated_at":"2026-08-24","expires_at":"2026-09-24","sections":["profile"]}""")
+            .onMethod("$base/report-schedules/$S1", "PATCH", schedule())
     }
-    @After fun stop() { if (::vm.isInitialized) vm.onAppBackgrounded(); ActivePerson.clear(); api.stop() }
+    @After fun stop() {
+        com.dossiermd.security.VaultCustody.clearAll(app)
+        com.dossiermd.security.VaultCustody.resetPinsForTest(app)
+        if (::vm.isInitialized) vm.onAppBackgrounded(); ActivePerson.clear(); api.stop()
+    }
+    /** Sign in, with the family's keys unlocked after it: publishing a session clears earlier ones. */
+    private fun signIn() {
+        vm = compose.loggedInTestViewModel(api.repository(), session)
+        storeTestFamilyKeys(app, SEALED_FAMILY)
+    }
     @OptIn(ExperimentalMaterial3Api::class)
     private fun builder(darkLarge: Boolean = false) {
-        vm = compose.loggedInTestViewModel(api.repository(), session)
+        signIn()
         compose.renderScreen(theme = if (darkLarge) ThemeMode.DARK else ThemeMode.LIGHT, fontScale = if (darkLarge) 2f else 1f) {
             // Steady state for the goldens: the Weekly chip's click ripple is a platform animation the
             // test clock does not drive, so how much of it a capture shows depends on runner speed.
@@ -73,6 +93,18 @@ class ReportsFinalDialogTest {
         compose.awaitText("GP visit pack")
         compose.onNodeWithText("Custom report").performClick()
         compose.awaitText("Robert")
+    }
+    /** Requests that set S1's password: only its derived keys are sent, never the password. */
+    private fun keyUpdates() = api.requestBodies.filter { it.first == "PATCH" && it.second == "$base/report-schedules/$S1" }
+    /** The keys are derived off the main thread, so the request goes out only once the main looper runs again. */
+    private fun awaitKeyUpdate() =
+        compose.waitUntil(10_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); keyUpdates().size == 1 }
+    /** The password this device made, once its dialog shows it. */
+    private fun awaitSchedulePassword(): String {
+        compose.awaitText("Schedule password")
+        val password = requireNotNull(vm.reportScheduleWrites(session).password).password
+        compose.onNodeWithText(password).assertExists()
+        return password
     }
     private fun posts(path: String) = api.requestBodies.filter { it.first == "POST" && it.second.endsWith(path) }
 
@@ -125,26 +157,29 @@ class ReportsFinalDialogTest {
         assertEquals("robert@example.test", body["recipient_email"].asString)
         assertEquals("weekly", body["cadence"].asString)
         compose.captureDialog("reports-schedule-final-error-dark-large")
-        api.onMethod("$base/report-schedules", "POST", """{"id":"new","template_id":"t1","member_id":"mem-1","template_name":"GP visit pack","recipient_email":"robert@example.test","cadence":"weekly","active":true,"password_set":true,"next_run_at":"2026-09-01T00:00:00Z","created_at":"2026-08-24","password":"replayed-password"}""", statusCode = 200, bodyDelayMs = 0)
+        api.onMethod("$base/report-schedules", "POST", """{"id":"$S1","template_id":"t1","member_id":"mem-1","template_name":"GP visit pack","recipient_email":"robert@example.test","cadence":"weekly","active":true,"password_set":true,"next_run_at":"2026-09-01T00:00:00Z","created_at":"2026-08-24"}""", statusCode = 200, bodyDelayMs = 0)
         compose.onNode(hasText("Schedule", substring = false) and hasAnyAncestor(isDialog())).performClick()
         compose.waitUntil { compose.onAllNodesWithText("Recipient email").fetchSemanticsNodes().isEmpty() }
         assertEquals(listOf(original, original), posts("/report-schedules").map { it.third })
-        compose.awaitText("replayed-password")
+        awaitSchedulePassword()
         compose.onNodeWithText("Schedule password", substring = false).assertIsDisplayed()
         assertEquals(2, api.requestIdempotencyKeys.size)
         assertEquals(1, api.requestIdempotencyKeys.map { it.second }.distinct().size)
     }
 
-    @Test fun createShowsPasswordAndOptsIn() {
+    @Test fun createShowsTheDeviceMadePasswordAndSendsOnlyItsKeys() {
         builder()
-        api.onMethod("$base/report-schedules", "POST", """{"id":"new","template_id":"t1","member_id":"mem-1","template_name":"GP visit pack","recipient_email":"robert@example.test","cadence":"weekly","active":true,"password_set":true,"next_run_at":"2026-09-01T00:00:00Z","created_at":"2026-08-24","password":"created-password"}""")
+        api.onMethod("$base/report-schedules", "POST", """{"id":"$S1","template_id":"t1","member_id":"mem-1","template_name":"GP visit pack","recipient_email":"robert@example.test","cadence":"weekly","active":true,"password_set":true,"next_run_at":"2026-09-01T00:00:00Z","created_at":"2026-08-24"}""")
         compose.onNodeWithText("Schedule", substring = false).performScrollTo().performClick()
         compose.onNodeWithText("Recipient email").performTextInput("robert@example.test")
         compose.onNode(hasText("Schedule", substring = false) and hasAnyAncestor(isDialog())).performClick()
-        compose.awaitText("created-password")
+        val password = awaitSchedulePassword()
         compose.onNodeWithText("Links go to robert@example.test.").assertIsDisplayed()
         val body = JsonParser.parseString(posts("/report-schedules").single().third).asJsonObject
-        assertTrue(body["shows_password"].asBoolean)
+        assertEquals(setOf("template_id", "recipient_email", "cadence"), body.keySet())
+        val keys = JsonParser.parseString(keyUpdates().single().third).asJsonObject["sealed_keys"].asJsonObject
+        assertEquals(setOf("kdf_salt", "kdf_params", "auth_verifier", "wrapped_schedule_key"), keys.keySet())
+        assertTrue(api.requestBodies.none { password in it.third })
         assertEquals(1, api.requestIdempotencyKeys.size)
         compose.onNodeWithText("Done", substring = false).performClick()
         compose.onNodeWithText("Schedule", substring = false).performScrollTo().performClick()
@@ -153,7 +188,7 @@ class ReportsFinalDialogTest {
         compose.onNodeWithText("Monthly", substring = false).assertIsSelected()
     }
 
-    private fun schedule(id: String = "s1", status: String = "", passwordSet: Boolean = true) =
+    private fun schedule(id: String = S1, status: String = "", passwordSet: Boolean = true) =
         """{"id":"$id","template_id":"t1","member_id":"mem-1","template_name":"GP visit pack","recipient_email":"robert@example.test","cadence":"weekly","active":true,"password_set":$passwordSet,"next_run_at":"2026-09-01T00:00:00Z","created_at":"2026-08-24","last_status":"$status"}"""
 
     @Test fun scheduleRowsUseExplicitPasswordMetadataAndVerbatimServerStatus() {
@@ -193,25 +228,25 @@ class ReportsFinalDialogTest {
         compose.onNodeWithText("Schedule", substring = false).performScrollTo().performClick()
         compose.onNodeWithText("Recipient email").assertTextContains("initial@example.test")
         compose.onNodeWithText("Weekly", substring = false).assertIsSelected()
-        api.onMethod("$base/report-schedules", "POST", schedule().replace("robert@example.test", "initial@example.test").dropLast(1) + ""","password":"recovered-password"}""", statusCode = 201)
+        api.onMethod("$base/report-schedules", "POST", schedule().replace("robert@example.test", "initial@example.test"), statusCode = 201)
         compose.onNode(hasText("Schedule", substring = false) and hasAnyAncestor(isDialog())).performClick()
-        compose.awaitText("recovered-password")
+        awaitSchedulePassword()
         assertEquals(listOf(original, original, original), posts("/report-schedules").map { it.third })
         assertEquals(1, api.requestIdempotencyKeys.map { it.second }.distinct().size)
     }
 
     @Test fun unknownCreateUpdatesACompositionThatOnlyReadsTheUnknownFlag() {
-        vm = compose.loggedInTestViewModel(api.repository(), session)
+        signIn()
         val writes = vm.reportScheduleWrites(session)
         writes.open(com.dossiermd.data.ReportTemplateOut("t1", "mem-1", "GP visit pack", created_at = "2026-08-24"))
         writes.email = "robert@example.test"
         compose.renderScreen { androidx.compose.material3.Text(if (writes.createUnknown) "Unknown outcome" else "No unknown outcome") }
         api.onMethod("$base/report-schedules", "POST", "{}", statusCode = 503)
-        compose.runOnIdle { writes.create(vm.repo, FAMILY_ID) }
+        compose.runOnIdle { writes.create(vm.repo, SEALED_FAMILY) }
         compose.awaitText("Unknown outcome")
         compose.waitUntil(10_000) { !writes.form.busy }
         api.onMethod("$base/report-schedules", "POST", "{}", statusCode = 409)
-        compose.runOnIdle { writes.create(vm.repo, FAMILY_ID) }
+        compose.runOnIdle { writes.create(vm.repo, SEALED_FAMILY) }
         compose.awaitText("No unknown outcome")
     }
 
@@ -228,9 +263,9 @@ class ReportsFinalDialogTest {
         compose.onNode(hasText("Schedule", substring = false) and hasAnyAncestor(isDialog())).performClick()
         compose.awaitText(KEYED_WRITE_UNKNOWN)
         compose.onNodeWithText("Recipient email").assertIsNotEnabled()
-        api.onMethod("$base/report-schedules", "POST", schedule().replace("robert@example.test", "corrected@example.test").dropLast(1) + ""","password":"recovered-password"}""", statusCode = 201)
+        api.onMethod("$base/report-schedules", "POST", schedule().replace("robert@example.test", "corrected@example.test"), statusCode = 201)
         compose.onNode(hasText("Schedule", substring = false) and hasAnyAncestor(isDialog())).performClick()
-        compose.awaitText("recovered-password")
+        awaitSchedulePassword()
         val bodies = posts("/report-schedules").map { it.third }
         assertNotEquals(bodies[0], bodies[1])
         assertEquals(bodies[1], bodies[2])
@@ -240,30 +275,31 @@ class ReportsFinalDialogTest {
     }
 
     @Test fun replacementRequiresConfirmationBlocksOtherRowsAndSurvivesScreenDisposal() {
-        api.on("$base/report-schedules", "[${schedule()},${schedule("s2")}]")
-        api.onMethod("$base/report-schedules/s1/password", "POST", """{"password":"replacement-password"}""", bodyDelayMs = 1500)
+        api.on("$base/report-schedules", "[${schedule()},${schedule(S2)}]")
+        api.onMethod("$base/report-schedules/$S1", "PATCH", schedule(), bodyDelayMs = 1500)
         builder()
         compose.onAllNodesWithText("New password")[0].performScrollTo().performClick()
         compose.awaitText("Replace the password?")
-        assertTrue(posts("/password").isEmpty())
+        assertTrue(keyUpdates().isEmpty())
         compose.onNodeWithText("Replace password", substring = false).performClick()
         compose.onAllNodesWithText("New password").fetchSemanticsNodes().forEachIndexed { i, _ ->
             compose.onAllNodesWithText("New password")[i].assertIsNotEnabled()
         }
         compose.runOnIdle { showing.value = false }
-        compose.waitUntil(10_000) { posts("/password").size == 1 }
+        awaitKeyUpdate()
         compose.waitUntil(10_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); vm.reportScheduleWrites(session).password != null }
         compose.runOnIdle { showing.value = true }
-        compose.awaitText("replacement-password")
+        val replacement = awaitSchedulePassword()
         compose.onNodeWithText("Links go to robert@example.test.").assertIsDisplayed()
         compose.onNodeWithText("Done", substring = false).performClick()
-        compose.onNodeWithText("replacement-password").assertDoesNotExist()
-        assertEquals(1, posts("/password").size)
+        compose.onNodeWithText(replacement).assertDoesNotExist()
+        assertEquals(1, keyUpdates().size)
     }
 
-    @Test fun nullPasswordCreateRendersPausedStatusWithoutPasswordDialog() {
+    @Test fun createWhoseKeysWereNotSavedRendersPausedStatusWithoutPasswordDialog() {
         val paused = schedule(status = "Set a password to resume sending this schedule.", passwordSet = false)
-        api.onMethod("$base/report-schedules", "POST", paused.dropLast(1) + ""","password":null}""")
+        api.onMethod("$base/report-schedules", "POST", paused)
+        api.onMethod("$base/report-schedules/$S1", "PATCH", "{}", statusCode = 503)
         builder()
         compose.onNodeWithText("Schedule", substring = false).performScrollTo().performClick()
         compose.onNodeWithText("Recipient email").performTextInput("robert@example.test")
@@ -288,7 +324,7 @@ class ReportsFinalDialogTest {
 
     @Test fun pendingCreateBlocksReplacementAndReturnsPasswordAfterDisposal() {
         api.on("$base/report-schedules", "[${schedule()}]")
-        api.onMethod("$base/report-schedules", "POST", schedule().dropLast(1) + ""","password":"created-password"}""", bodyDelayMs = 1500)
+        api.onMethod("$base/report-schedules", "POST", schedule(), bodyDelayMs = 1500)
         builder()
         compose.onNodeWithText("Schedule", substring = false).performScrollTo().performClick()
         compose.onNodeWithText("Recipient email").performTextInput("robert@example.test")
@@ -298,16 +334,16 @@ class ReportsFinalDialogTest {
         compose.runOnIdle { showing.value = false }
         compose.waitUntil(10_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); vm.reportScheduleWrites(session).password != null }
         compose.runOnIdle { showing.value = true }
-        compose.awaitText("created-password")
+        val made = awaitSchedulePassword()
         compose.runOnIdle { showing.value = false }
         compose.runOnIdle { showing.value = true }
-        compose.awaitText("created-password")
+        assertEquals(made, awaitSchedulePassword())
         assertEquals(1, posts("/report-schedules").size)
     }
 
     @Test fun replacementLostResponseShowsUnconfirmedOutcome() {
         api.on("$base/report-schedules", "[${schedule()}]")
-        api.onMethod("$base/report-schedules/s1/password", "POST", "{}", statusCode = 503)
+        api.onMethod("$base/report-schedules/$S1", "PATCH", "{}", statusCode = 503)
         builder()
         compose.onNodeWithText("New password").performScrollTo().performClick()
         compose.onNodeWithText("Replace password", substring = false).performClick()
@@ -323,9 +359,9 @@ class ReportsFinalDialogTest {
         api.onMethod("$base/report-schedules", "POST", "{}", statusCode = 503)
         compose.onNode(hasText("Schedule", substring = false) and hasAnyAncestor(isDialog())).performClick()
         compose.awaitText(KEYED_WRITE_UNKNOWN)
-        api.onMethod("$base/report-schedules", "POST", schedule().dropLast(1) + ""","password":"replayed-password"}""", statusCode = 201)
+        api.onMethod("$base/report-schedules", "POST", schedule(), statusCode = 201)
         compose.onNode(hasText("Schedule", substring = false) and hasAnyAncestor(isDialog())).performClick()
-        compose.awaitText("replayed-password")
+        awaitSchedulePassword()
         compose.onNodeWithText(scheduleRecoveredRecipient("robert@example.test")).assertExists()
         compose.onNode(androidx.compose.ui.test.SemanticsMatcher.expectValue(
             androidx.compose.ui.semantics.SemanticsProperties.LiveRegion,
@@ -372,9 +408,9 @@ class ReportsFinalDialogTest {
             compose.onNodeWithText("Recipient email").assertIsEnabled().assertTextContains("bad address@")
             compose.onNodeWithText("Weekly", substring = false).assertIsSelected()
             compose.onNodeWithText("Recipient email").performTextReplacement("corrected@example.test")
-            api.onMethod("$base/report-schedules", "POST", schedule().replace("robert@example.test", "corrected@example.test").dropLast(1) + ""","password":"recovered-password"}""", statusCode = 201)
+            api.onMethod("$base/report-schedules", "POST", schedule().replace("robert@example.test", "corrected@example.test"), statusCode = 201)
             compose.onNode(hasText("Schedule", substring = false) and hasAnyAncestor(isDialog())).performClick()
-            compose.awaitText("recovered-password")
+            awaitSchedulePassword()
             val bodies = posts("/report-schedules").drop(postStart).map { it.third }
             assertEquals(3, bodies.size)
             assertEquals(bodies[0], bodies[1])
@@ -500,29 +536,29 @@ class ReportsFinalDialogTest {
 
     @Test fun heldSchedulePasswordIsDiscardedOnLogoutAndRelogin() {
         builder()
-        api.onMethod("$base/report-schedules", "POST", schedule().dropLast(1) + ""","password":"private-password"}""")
+        api.onMethod("$base/report-schedules", "POST", schedule())
         compose.onNodeWithText("Schedule", substring = false).performScrollTo().performClick()
         compose.onNodeWithText("Recipient email").performTextInput("robert@example.test")
         compose.onNode(hasText("Schedule", substring = false) and hasAnyAncestor(isDialog())).performClick()
-        compose.awaitText("private-password")
+        val held = awaitSchedulePassword()
         compose.runOnIdle { vm.logout() }
         compose.waitUntil(10_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); vm.auth == AuthState.LoggedOut }
         compose.publishTestSession(vm, session)
         compose.runOnIdle { showing.value = false }
         compose.runOnIdle { showing.value = true }
         compose.awaitText("Custom report")
-        compose.onNodeWithText("private-password").assertDoesNotExist()
+        compose.onNodeWithText(held).assertDoesNotExist()
         assertNull(vm.reportScheduleWrites(session).password)
     }
 
     @Test fun lateReplacementIsDiscardedAfterLogoutAndRelogin() {
         api.on("$base/report-schedules", "[${schedule()}]")
-        api.onMethod("$base/report-schedules/s1/password", "POST", """{"password":"late-secret"}""", bodyDelayMs = 1500)
+        api.onMethod("$base/report-schedules/$S1", "PATCH", schedule(), bodyDelayMs = 1500)
         builder()
         val oldWrites = vm.reportScheduleWrites(session)
         compose.onNodeWithText("New password").performScrollTo().performClick()
         compose.onNodeWithText("Replace password", substring = false).performClick()
-        compose.waitUntil(10_000) { posts("/password").size == 1 }
+        awaitKeyUpdate()
         val oldForm = oldWrites.form
         compose.runOnIdle { vm.logout() }
         compose.waitUntil(10_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); vm.auth == AuthState.LoggedOut }
@@ -530,16 +566,16 @@ class ReportsFinalDialogTest {
         compose.waitUntil(10_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); !oldForm.busy }
         assertNull(oldWrites.password)
         assertNull(vm.reportScheduleWrites(session).password)
-        compose.onNodeWithText("late-secret").assertDoesNotExist()
+        compose.onNodeWithText("Schedule password", substring = false).assertDoesNotExist()
     }
 
     @Test fun firstCreateDoesNotWarnAboutReturnedRecipient() {
         builder()
         compose.onNodeWithText("Schedule", substring = false).performScrollTo().performClick()
         compose.onNodeWithText("Recipient email").performTextInput("Dr Robert <Robert@EXAMPLE.test>")
-        api.onMethod("$base/report-schedules", "POST", schedule().dropLast(1) + ""","password":"created-password"}""", statusCode = 201)
+        api.onMethod("$base/report-schedules", "POST", schedule(), statusCode = 201)
         compose.onNode(hasText("Schedule", substring = false) and hasAnyAncestor(isDialog())).performClick()
-        compose.awaitText("created-password")
+        awaitSchedulePassword()
         compose.onNodeWithText(scheduleRecoveredRecipient("robert@example.test")).assertDoesNotExist()
     }
 
@@ -552,9 +588,9 @@ class ReportsFinalDialogTest {
             compose.onNode(hasText("Schedule", substring = false) and hasAnyAncestor(isDialog())).performClick()
             compose.awaitText(if (status == 503) KEYED_WRITE_UNKNOWN else SCHEDULE_CREATE_FAILED)
         }
-        api.onMethod("$base/report-schedules", "POST", schedule().dropLast(1) + ""","password":"fresh-password"}""", statusCode = 201)
+        api.onMethod("$base/report-schedules", "POST", schedule(), statusCode = 201)
         compose.onNode(hasText("Schedule", substring = false) and hasAnyAncestor(isDialog())).performClick()
-        compose.awaitText("fresh-password")
+        awaitSchedulePassword()
         compose.onNodeWithText(scheduleRecoveredRecipient("robert@example.test")).assertDoesNotExist()
         val keys = api.requestIdempotencyKeys.map { it.second }
         assertEquals(keys[0], keys[1])
@@ -603,7 +639,7 @@ class ReportsFinalDialogTest {
     }
 
     @Test fun accountChangeInSameFamilyDiscardsOpenTemplateDraftWithoutWriting() {
-        val session = mutableStateOf(testSession())
+        val session = mutableStateOf(sealedSession())
         val vm = compose.loggedInTestViewModel(api.repository(), session.value)
         compose.renderScreen { ReportsScreen(vm, session.value) }
         compose.awaitText("GP visit pack")
@@ -624,8 +660,7 @@ class ReportsFinalDialogTest {
     private val recipient422 = """{"detail":[{"loc":["body","recipient_email"],"msg":"RAW_SENTINEL","input":"SECRET_SENTINEL","type":"value_error"}]}"""
     private fun recipientField() = compose.onNode(hasText("Recipient email") and hasSetTextAction())
     private fun scheduleButton() = compose.onNode(hasText("Schedule", substring = false) and hasAnyAncestor(isDialog()))
-    private fun created(email: String, password: String) =
-        schedule().replace("robert@example.test", email).dropLast(1) + ""","password":"$password"}"""
+    private fun created(email: String) = schedule().replace("robert@example.test", email)
 
     @Test fun invalidRecipientOnButtonAndKeyboardShowsFocusedInlineErrorWithoutAWrite() {
         builder(darkLarge = true)
@@ -645,18 +680,18 @@ class ReportsFinalDialogTest {
         compose.waitForIdle()
         compose.captureDialog("reports-schedule-invalid-email-dark-large")
         // Any edit clears the error; the corrected value submits once from the keyboard.
-        api.onMethod("$base/report-schedules", "POST", created("recipient@example.com", "created-password"), statusCode = 201)
+        api.onMethod("$base/report-schedules", "POST", created("recipient@example.com"), statusCode = 201)
         recipientField().performTextReplacement("recipient@example.com")
         compose.onNodeWithText(REPORT_RECIPIENT_ERROR).assertDoesNotExist()
         recipientField().performImeAction()
-        compose.awaitText("created-password")
+        awaitSchedulePassword()
         val body = JsonParser.parseString(posts("/report-schedules").single().third).asJsonObject
         assertEquals("recipient@example.com", body["recipient_email"].asString)
         assertEquals("weekly", body["cadence"].asString)
     }
 
     @Test fun directCreateRunsThePreflightBeforeAnyStateKeyOrRequest() {
-        vm = compose.loggedInTestViewModel(api.repository(), session)
+        signIn()
         val writes = vm.reportScheduleWrites(session)
         compose.renderScreen { androidx.compose.material3.Text(writes.recipientError ?: "No recipient error") }
         val fixture = requireNotNull(javaClass.getResourceAsStream("/report_recipients_v1.json")).bufferedReader()
@@ -669,7 +704,7 @@ class ReportsFinalDialogTest {
                 writes.open(com.dossiermd.data.ReportTemplateOut("t1", "mem-1", "GP visit pack", created_at = "2026-08-24"))
                 writes.email = value
                 writes.cadence = "fortnightly"
-                writes.create(vm.repo, FAMILY_ID)
+                writes.create(vm.repo, SEALED_FAMILY)
                 assertEquals(value, expected, writes.recipientError)
                 assertFalse(writes.form.busy)
                 assertFalse(writes.createUnknown)
@@ -683,11 +718,11 @@ class ReportsFinalDialogTest {
         assertTrue(posts("/report-schedules").isEmpty())
         assertTrue(api.requestIdempotencyKeys.isEmpty())
         // A plausible value sends the fixture-trimmed text, never a rewritten one.
-        api.onMethod("$base/report-schedules", "POST", created("doctor@example.test", "direct-password"), statusCode = 201)
+        api.onMethod("$base/report-schedules", "POST", created("doctor@example.test"), statusCode = 201)
         compose.runOnIdle {
             writes.open(com.dossiermd.data.ReportTemplateOut("t1", "mem-1", "GP visit pack", created_at = "2026-08-24"))
             writes.email = "\uFEFF Dr Example <Doctor@Example.test> "
-            writes.create(vm.repo, FAMILY_ID)
+            writes.create(vm.repo, SEALED_FAMILY)
             assertNull(writes.recipientError)
         }
         compose.waitUntil(10_000) { compose.waitForIdle(); writes.password != null }
@@ -697,20 +732,20 @@ class ReportsFinalDialogTest {
 
     @Test fun doubleSubmitAndKeyboardDuringAFlightSendOneRequest() {
         builder()
-        api.onMethod("$base/report-schedules", "POST", created("robert@example.test", "once-password"), statusCode = 201, bodyDelayMs = 1500)
+        api.onMethod("$base/report-schedules", "POST", created("robert@example.test"), statusCode = 201, bodyDelayMs = 1500)
         compose.onNodeWithText("Schedule", substring = false).performScrollTo().performClick()
         recipientField().performTextInput("robert@example.test")
         val writes = vm.reportScheduleWrites(session)
-        compose.runOnIdle { writes.create(vm.repo, FAMILY_ID); writes.create(vm.repo, FAMILY_ID) }
+        compose.runOnIdle { writes.create(vm.repo, SEALED_FAMILY); writes.create(vm.repo, SEALED_FAMILY) }
         compose.awaitText("Scheduling…")
         compose.onNodeWithText("Scheduling…").assertIsNotEnabled().tapEvenIfDisabled()
-        compose.awaitText("once-password")
+        val once = awaitSchedulePassword()
         assertEquals(1, posts("/report-schedules").size)
         // A held password blocks every other schedule write until the explicit Done.
-        compose.runOnIdle { writes.create(vm.repo, FAMILY_ID) }
+        compose.runOnIdle { writes.create(vm.repo, SEALED_FAMILY) }
         assertEquals(1, posts("/report-schedules").size)
         compose.onNodeWithText("Done", substring = false).performClick()
-        compose.onNodeWithText("once-password").assertDoesNotExist()
+        compose.onNodeWithText(once).assertDoesNotExist()
     }
 
     @Test fun serverRecipient422KeepsDraftAndFocus() {
@@ -726,10 +761,10 @@ class ReportsFinalDialogTest {
         compose.onNodeWithText(SCHEDULE_CREATE_FAILED).assertDoesNotExist()
         compose.onNodeWithText("RAW_SENTINEL", substring = true).assertDoesNotExist()
         compose.onNodeWithText("SECRET_SENTINEL", substring = true).assertDoesNotExist()
-        api.onMethod("$base/report-schedules", "POST", created("gp@example.test", "fixed-password"), statusCode = 201)
+        api.onMethod("$base/report-schedules", "POST", created("gp@example.test"), statusCode = 201)
         recipientField().performTextReplacement("gp@example.test")
         scheduleButton().performClick()
-        compose.awaitText("fixed-password")
+        awaitSchedulePassword()
         val bodies = posts("/report-schedules").map { JsonParser.parseString(it.third).asJsonObject }
         assertEquals(listOf("doctor@example.test", "gp@example.test"), bodies.map { it["recipient_email"].asString })
         // The definite refusal kept the draft's key: the correction is the same attempt.
@@ -786,10 +821,10 @@ class ReportsFinalDialogTest {
         // Now a NEW attempt: the preflight applies again, then the correction creates one schedule.
         scheduleButton().performClick()
         assertEquals(3, posts("/report-schedules").size)
-        api.onMethod("$base/report-schedules", "POST", created("gp@example.test", "replay-fixed-password"), statusCode = 201)
+        api.onMethod("$base/report-schedules", "POST", created("gp@example.test"), statusCode = 201)
         recipientField().performTextReplacement("gp@example.test")
         recipientField().performImeAction()
-        compose.awaitText("replay-fixed-password")
+        awaitSchedulePassword()
         val bodies = posts("/report-schedules").map { it.third }
         assertEquals(4, bodies.size)
         assertEquals("gp@example.test", JsonParser.parseString(bodies[3]).asJsonObject["recipient_email"].asString)
@@ -804,7 +839,7 @@ class ReportsFinalDialogTest {
         compose.runOnIdle {
             old.open(com.dossiermd.data.ReportTemplateOut("t1", "mem-1", "GP visit pack", created_at = "2026-08-24"))
             old.email = "doctor@example.test"
-            old.create(vm.repo, FAMILY_ID)
+            old.create(vm.repo, SEALED_FAMILY)
         }
         compose.waitUntil(10_000) { posts("/report-schedules").size == 1 }
         compose.runOnIdle {
@@ -864,7 +899,7 @@ class ReportsFinalDialogTest {
     }
 
     @Test fun reportsOffersTheOneDoctorEntryWithoutWriting() {
-        vm = compose.loggedInTestViewModel(api.repository(), session)
+        signIn()
         compose.renderScreen { ReportsScreen(vm, session) }
         compose.awaitText("GP visit pack")
         compose.onNodeWithTag("doctor.entry").assertIsDisplayed().assertIsEnabled().assertTextEquals(DoctorSharingCopy.ENTRY)

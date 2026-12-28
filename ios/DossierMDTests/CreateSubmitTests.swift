@@ -38,6 +38,36 @@ final class CreateSubmitTests: XCTestCase {
         XCTAssertNotNil(key.range(of: "^[A-Za-z0-9_-]{8,64}$", options: .regularExpression), key)
     }
 
+    /// The server reads its receipt before it checks the date, so a moved event answers a lost
+    /// attempt too: nothing was saved. Copy: tests/fixtures/event_moved_v1.json.
+    func testAMovedEventShowsTheSharedCopyAndSettlesALostAttempt() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "event_moved_v1", withExtension: "json"),
+                                "event_moved_v1.json is missing from the test bundle")
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let detail = try XCTUnwrap(fixture["detail"] as? [String: Any])
+        let body = String(decoding: try JSONSerialization.data(withJSONObject: ["detail": detail]), as: UTF8.self)
+        let status = try XCTUnwrap(fixture["status"] as? Int)
+        let refusal = ApiError.http(status: status, body: body, contentType: "application/json")
+
+        var submit = CreateSubmit()
+        let owner = WriteOwner(epoch: 1, userId: "u", familyId: "f", subjectId: "e", endpoint: "events/e/resolve")
+        let sent = try XCTUnwrap(submit.begin(snapshot: WriteSnapshot(owner: owner, bodyJson: "{}", key: "moved-key-1",
+            capturedAtEpochMs: RetryClock.system.wallMs())))
+        submit.end(outcome: nil, error: URLError(.timedOut))
+        XCTAssertEqual(submit.phase, .UNKNOWN)
+        XCTAssertNotNil(submit.begin(snapshot: sent))
+        submit.end(outcome: nil, error: refusal)
+        XCTAssertEqual(submit.phase, .PARKED)
+        XCTAssertEqual(submit.error, detail["message"] as? String)
+        XCTAssertFalse(submit.canRetry)
+        submit.startNewAfterReview()
+        XCTAssertNil(submit.snapshot)
+
+        // Only DossierMD's own answer with this code: a gateway's page says nothing about the write.
+        XCTAssertFalse(isEventMoved(ApiError.http(status: status, body: body, contentType: "text/html")))
+        XCTAssertFalse(isEventMoved(ApiError.http(status: 409, body: #"{"detail":"spent"}"#, contentType: "application/json")))
+    }
+
     /// End to end through the real ApiService: a create that failed in transport, then its retry
     /// from the same open form, both carry that form's key.
     func testARetryAfterALostCreateSendsTheSameKey() async {

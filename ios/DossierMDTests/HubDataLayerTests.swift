@@ -410,27 +410,6 @@ final class HubDataLayerTests: XCTestCase {
         XCTAssertEqual(.Offline, r)
     }
 
-    func test_a_hub_share_link_carries_hub_ref_and_window_and_a_private_condition_is_blocked() async throws {
-        var posts = 0
-        HubURLProtocol.respond = { _ in
-            posts += 1
-            return posts == 1
-                ? self.ok(#"{"id":"l1","url":"https://x/r/t","expires_at":"2026-10-12T00:00:00Z","created_at":"2026-09-28T00:00:00Z"}"#)
-                : (409, Data(#"{"detail":"hub_private_condition"}"#.utf8))
-        }
-        let api = raw()
-        let created = try await mintHubShare(api, "f1", "m1", virtualId, windowDays: 90, expiresInDays: 14, passwordProtect: true, recipientEmail: nil, reviewToken: "fixture-review")
-        guard case .Created = created else { return XCTFail("expected a link") }
-        let body = HubURLProtocol.requests[0].body
-        XCTAssertTrue(body.contains(#""hub_ref":"\#(virtualId)""#), body)
-        XCTAssertTrue(body.contains(#""window_days":90"#), body)
-        // Hub links send sections = [] (the server makes them hub-only).
-        XCTAssertTrue(body.contains(#""sections":[]"#), body)
-        // Window_days nil = the hub's own default window — omitted from the body.
-        let blocked = try await mintHubShare(api, "f1", "m1", virtualId, windowDays: nil, expiresInDays: 14, passwordProtect: true, recipientEmail: nil, reviewToken: "fixture-review")
-        XCTAssertEqual(.Blocked, blocked)
-        XCTAssertFalse(HubURLProtocol.requests[1].body.contains("window_days"))
-    }
     func test_a_late_response_cannot_resurrect_a_wiped_or_switched_vault() async throws {
         for switchFamily in [false, true] {
             await MainActor.run { OfflineState.shared.markOnline() }
@@ -458,9 +437,7 @@ final class HubDataLayerTests: XCTestCase {
         let api = raw()
         HubURLProtocol.respond = { _ in (503, Data("Down".utf8)) }
         let saved = try await saveHubLayout(api, "f1", virtualId, update(1))
-        let shared = try await mintHubShare(api, "f1", "m1", virtualId, windowDays: nil, expiresInDays: 14, passwordProtect: true, recipientEmail: nil, reviewToken: "fixture-review")
         XCTAssertEqual(.Offline, saved)
-        XCTAssertEqual(.Offline, shared)
         for code in [401, 403, 422] {
             HubURLProtocol.respond = { _ in (code, Data(#"{"detail":"denied"}"#.utf8)) }
             do {
@@ -550,172 +527,6 @@ final class HubDataLayerTests: XCTestCase {
         _ = try await raw().hubData("f1", "m1", byHubId)
         XCTAssertEqual("POST", HubURLProtocol.requests.last?.method)
     }
-
-    // MARK: The hub mint's review receipt (TWIN: Android HubDataLayerTest)
-
-    private let linkCreated = #"{"id":"l1","url":"https://x/r/t","expires_at":"2026-10-12T00:00:00Z","created_at":"2026-09-28T00:00:00Z"}"#
-
-    private func sent(_ index: Int) throws -> [String: Any] {
-        try XCTUnwrap(JSONSerialization.jsonObject(with: Data(HubURLProtocol.requests[index].body.utf8)) as? [String: Any])
-    }
-
-    private func mint(_ api: ApiService, token: String? = "fixture-review", windowDays: Int? = nil) async throws -> HubShareResult {
-        try await mintHubShare(api, "f1", "m1", virtualId, windowDays: windowDays, expiresInDays: 14, passwordProtect: true,
-            recipientEmail: nil, reviewToken: token)
-    }
-
-    func testHub409CodesRemainDistinctAndNeverRetry() async throws {
-        let api = raw()
-        for (detail, expected) in [
-            (#"{"code":"report_review_required"}"#, HubShareResult.ReviewRequired),
-            (#"{"code":"report_changed"}"#, HubShareResult.ReportChanged),
-            (#""hub_private_condition""#, HubShareResult.Blocked),
-        ] {
-            let before = HubURLProtocol.requests.count
-            HubURLProtocol.respond = { _ in (409, Data(#"{"detail":\#(detail)}"#.utf8)) }
-            let result = try await mint(api)
-            XCTAssertEqual(expected, result)
-            let body = try sent(before)
-            XCTAssertEqual("fixture-review", body["review_token"] as? String)
-            XCTAssertEqual([], body["sections"] as? [String])
-            XCTAssertEqual(virtualId, body["hub_ref"] as? String)
-            XCTAssertEqual(before + 1, HubURLProtocol.requests.count, "one request, never a retry")
-        }
-        let before = HubURLProtocol.requests.count
-        let missing = try await mint(api, token: nil)
-        XCTAssertEqual(.ReviewRequired, missing)
-        XCTAssertEqual(before, HubURLProtocol.requests.count)
-    }
-
-    func testHubResultsMatchTheFixture() async throws {
-        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "report_review_v1", withExtension: "json"))
-        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        let vectors = try XCTUnwrap(root["hub_results"] as? [[String: Any]])
-        let api = raw()
-        for vector in vectors {
-            let status = try XCTUnwrap(vector["status"] as? Int)
-            let payload = try JSONSerialization.data(withJSONObject: ["detail": vector["detail"] ?? NSNull()])
-            HubURLProtocol.respond = { _ in (status, payload) }
-            let expected = try XCTUnwrap(vector["result"] as? String)
-            do {
-                let result = try await mint(api)
-                switch expected {
-                case "ReviewRequired": XCTAssertEqual(.ReviewRequired, result)
-                case "ReportChanged": XCTAssertEqual(.ReportChanged, result)
-                case "Blocked": XCTAssertEqual(.Blocked, result)
-                default: XCTFail("\(vector) must propagate, not \(result)")
-                }
-            } catch let error as ApiError {
-                XCTAssertEqual("error", expected, "\(vector)")
-                XCTAssertEqual(409, error.status)
-            }
-        }
-    }
-
-    func testHubReviewRequiredIsNotPrivateCondition() async throws {
-        HubURLProtocol.respond = { _ in (409, Data(#"{"detail":{"code":"report_review_required","message":"x"}}"#.utf8)) }
-        let result = try await mint(raw())
-        XCTAssertEqual(.ReviewRequired, result)
-        XCTAssertNotEqual(.Blocked, result)
-        XCTAssertNotEqual(reviewRefusalMessage(.reviewRequired), HubCopy.SHARE_BLOCKED)
-    }
-
-    func testHubChangedReportIsNotPrivateCondition() async throws {
-        HubURLProtocol.respond = { _ in (409, Data(#"{"detail":{"code":"report_changed","message":"x"}}"#.utf8)) }
-        let result = try await mint(raw())
-        XCTAssertEqual(.ReportChanged, result)
-        XCTAssertNotEqual(.Blocked, result)
-        XCTAssertNotEqual(reviewRefusalMessage(.reportChanged), HubCopy.SHARE_BLOCKED)
-    }
-
-    func testHubPrivateConditionRemainsBlocked() async throws {
-        let api = raw()
-        for body in [#"{"detail":{"code":"private_source","message":"x"}}"#, #"{"detail":"hub_private_condition"}"#] {
-            HubURLProtocol.respond = { _ in (409, Data(body.utf8)) }
-            let result = try await mint(api)
-            XCTAssertEqual(.Blocked, result, body)
-        }
-    }
-
-    func testHubUnknownOrMalformed409Propagates() async throws {
-        let api = raw()
-        for body in [#"{"detail":{"code":"something_else"}}"#, #"{"detail":"not json"}"#,
-                     #"{"detail":{"code":"hub_private_condition"}}"#, #"{"detail":{"code":7}}"#, "not json"] {
-            HubURLProtocol.respond = { _ in (409, Data(body.utf8)) }
-            do {
-                let result = try await mint(api)
-                XCTFail("\(body) must propagate, not \(result)")
-            } catch let error as ApiError {
-                XCTAssertEqual(409, error.status)
-            }
-        }
-    }
-
-    func testHubMissingReceiptWritesNothing() async throws {
-        HubURLProtocol.respond = { _ in self.ok(self.linkCreated) }
-        let api = raw()
-        for token in [nil, "", "   "] as [String?] {
-            let result = try await mint(api, token: token)
-            XCTAssertEqual(.ReviewRequired, result)
-        }
-        XCTAssertTrue(HubURLProtocol.requests.isEmpty)
-    }
-
-    func testHubReceiptPreservesOnlyHubScope() async throws {
-        HubURLProtocol.respond = { _ in self.ok(self.linkCreated) }
-        let created = try await mint(raw(), windowDays: 90)
-        guard case .Created(let link) = created else { return XCTFail("expected a link") }
-        XCTAssertEqual("l1", link.id)
-        let body = try sent(0)
-        XCTAssertEqual("fixture-review", body["review_token"] as? String)
-        XCTAssertEqual([], body["sections"] as? [String])
-        XCTAssertEqual(virtualId, body["hub_ref"] as? String)
-        XCTAssertEqual(90, body["window_days"] as? Int)
-        XCTAssertEqual(14, body["expires_in_days"] as? Int)
-        XCTAssertEqual([], (body["condition_ids"] as? [String]) ?? [])
-        XCTAssertTrue(HubURLProtocol.requests[0].path.hasSuffix("/families/f1/members/m1/report-links"))
-    }
-
-    func testHubPartialRendererCannotMint() throws {
-        // A valid receipt in delivery still cannot finish on the partial native renderer.
-        let scope = ReviewScope(owner: "1|u1", familyId: "f1", memberId: "m1", sections: [], windowDays: 90,
-            conditionIds: [], hubRef: virtualId, expiresInDays: 14, format: "GB|dmy|h24|Europe/London")
-        let started = startReview(ReportReviewState(), scope)
-        let state = continueReview(applyPreview(started, scope, started.generation, try reviewFixturePreview(hereditary: false)))
-        XCTAssertEqual("fixture-review", currentReviewToken(state))
-        XCTAssertFalse(canFinishReview(state, NATIVE_RENDERER_COMPLETE))
-        // The hub share is a preset of the one doctor-sharing flow, which mints only behind that
-        // same predicate.
-        let path = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("DossierMD/UI/DoctorSharingFlow.swift")
-        let source = try String(contentsOf: path, encoding: .utf8)
-        XCTAssertTrue(source.contains("guard canFinishReview(review.state, NATIVE_RENDERER_COMPLETE), let token = review.token,"))
-        XCTAssertTrue(source.contains("reviewToken: token"))
-        XCTAssertTrue(source.contains("case .ReviewRequired: review.refuse(.reviewRequired)"))
-        XCTAssertTrue(source.contains("case .ReportChanged: review.refuse(.reportChanged)"))
-    }
-
-    func testHubScopeOrOwnerChangeClearsReview() throws {
-        func scope(owner: String = "1|u1", hubRef: String = "r:rec:0", windowDays: Int? = 90, expiry: Int = 14,
-                   format: String = "GB|dmy|h24|Europe/London") -> ReviewScope {
-            ReviewScope(owner: owner, familyId: "f1", memberId: "m1", sections: [], windowDays: windowDays,
-                conditionIds: [], hubRef: hubRef, expiresInDays: expiry, format: format)
-        }
-        let base = scope()
-        let started = startReview(ReportReviewState(), base)
-        let state = continueReview(applyPreview(started, base, started.generation, try reviewFixturePreview(hereditary: false)))
-        for next in [scope(owner: "2|u1"), scope(owner: "1|u2"), scope(hubRef: "r:rec:1"), scope(windowDays: nil),
-                     scope(windowDays: 30), scope(expiry: 7), scope(format: "US|mdy|h12|America/New_York")] {
-            let changed = changeReviewScope(state, next)
-            XCTAssertNil(currentReviewToken(changed), "\(next)")
-            XCTAssertEqual(.selection, changed.phase)
-        }
-        // A hub version change edits the review in the dialog itself.
-        let path = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("DossierMD/UI/DoctorSharingFlow.swift")
-        XCTAssertTrue(try String(contentsOf: path, encoding: .utf8).contains(".onChange(of: hub?.version) { old, _ in if old != nil { review.edit() } }"))
-    }
-
 }
 
 /// The server stand-in: `respond` answers every request; `requests` records method, path and body.

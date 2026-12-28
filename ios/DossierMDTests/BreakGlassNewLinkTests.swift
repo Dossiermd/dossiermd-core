@@ -10,8 +10,8 @@ final class BreakGlassNewLinkTests: XCTestCase {
 
     // MARK: - What a row offers
 
-    private func req(_ status: String, url: String? = nil, emergency: String? = nil) throws -> BreakGlassRequestOut {
-        let extra = (url.map { #","url":"\#($0)""# } ?? "") + (emergency.map { #","emergency":\#($0)"# } ?? "")
+    private func req(_ status: String, emergency: String? = nil) throws -> BreakGlassRequestOut {
+        let extra = (emergency.map { #","emergency":\#($0)"# } ?? "")
         return try JSONDecoder().decode(BreakGlassRequestOut.self, from: Data(#"""
             {"id":"r","grant_id":"g","member_id":"m","status":"\#(status)","veto_deadline":"2026-12-06T00:00:00Z","created_at":"2026-12-05T00:00:00Z"\#(extra)}
             """#.utf8))
@@ -28,12 +28,9 @@ final class BreakGlassNewLinkTests: XCTestCase {
         }
         for admin in [true, false] {
             XCTAssertEqual(row(nil, admin, before, known: false), .unknown)
-            XCTAssertEqual(row(try req("released", url: "https://x.test/report#token=t"), admin, before), .open)
             XCTAssertEqual(row(try req("released", emergency: "{\(shares),\(snapshot)}"), admin, before), .open)
             XCTAssertEqual(row(try req("released", emergency: "{\(shares)}"), admin, before), .noCopy)
             XCTAssertEqual(row(try req("released"), admin, before), .linkLost)
-            // A link that is not https is no link.
-            XCTAssertEqual(row(try req("released", url: "http://x.test/report"), admin, before), .linkLost)
             XCTAssertEqual(row(try req("pending"), admin, before), .pending)
         }
         XCTAssertEqual(row(try req("pending"), true, after), .pending)
@@ -43,18 +40,15 @@ final class BreakGlassNewLinkTests: XCTestCase {
     }
 
     func testAReplacedLinkIsNeverPutBackByTheListOnScreen() throws {
-        let old = "https://x.test/report#token=old", fresh = "https://x.test/report#token=fresh"
         let kept = KeptReleases()
-        let list = [try req("released", url: old)]
-        XCTAssertEqual(keepReleases(kept, list).first?.url, old)
-        kept.byId["r"] = try req("released", url: fresh)
-        for _ in 0..<2 { XCTAssertEqual(keepReleases(kept, list).first?.url, fresh) }
-        // The same for a sealed release, and a later read carries neither.
         func sealed(_ token: String) throws -> BreakGlassRequestOut {
             try req("released", emergency: #"{"request_id":"r","owner_family_id":"fam","epoch":2,"wrapped_share_a":"AA","wrapped_share_b_release":"BB","snapshot":{"token":"\#(token)","as_of":"2026-12-05T00:00:00Z","expires_at":"2026-12-12T00:00:00Z"}}"#)
         }
+        let list = [try sealed("old")]
+        XCTAssertEqual(keepReleases(kept, list).first?.emergency?.snapshot?.token, "old")
         kept.byId["r"] = try sealed("fresh")
-        XCTAssertEqual(keepReleases(kept, [try sealed("old")]).first?.emergency?.snapshot?.token, "fresh")
+        for _ in 0..<2 { XCTAssertEqual(keepReleases(kept, list).first?.emergency?.snapshot?.token, "fresh") }
+        // A later read carries none.
         XCTAssertEqual(keepReleases(kept, [try req("released")]).first?.emergency?.snapshot?.token, "fresh")
     }
 
@@ -85,9 +79,10 @@ final class BreakGlassNewLinkTests: XCTestCase {
     private nonisolated static func json(_ body: String, status: Int = 200) -> AuthStubURLProtocol.Reply {
         .init(status: status, contentType: "application/json", body: body)
     }
-    private nonisolated static func request(_ id: String, _ member: String, _ name: String, url: String? = nil, status: String = "released") -> String {
+    /// A request row; `token` is the released sealed copy's link token, nil when none is held.
+    private nonisolated static func request(_ id: String, _ member: String, _ name: String, token: String? = nil, status: String = "released") -> String {
         #"{"id":"\#(id)","grant_id":"grant-\#(member)","member_id":"\#(member)","member_name":"\#(name)","status":"\#(status)","veto_deadline":"2026-09-24T09:00:00Z","released_at":"2026-09-24T09:00:00Z","created_at":"2026-09-23T09:00:00Z""#
-            + (url.map { #","url":"\#($0)""# } ?? "") + "}"
+            + (token.map { #","emergency":{"request_id":"\#(id)","owner_family_id":"fam-2","epoch":2,"wrapped_share_a":"AA","wrapped_share_b_release":"BB","snapshot":{"token":"\#($0)","as_of":"2026-09-24T09:00:00Z","expires_at":"2026-10-01T09:00:00Z"}}"# } ?? "") + "}"
     }
     private nonisolated static func grant(_ member: String, _ name: String) -> String {
         #"{"id":"grant-\#(member)","member_id":"\#(member)","member_name":"\#(name)","connection_id":"conn-1","sections":[],"delay_hours":24,"include_private":false,"link_expires_days":7,"active":true}"#
@@ -140,11 +135,11 @@ final class BreakGlassNewLinkTests: XCTestCase {
     }
 
     func testALostLinkIsReplacedAfterAStepUpAndTheOtherPersonsLinkStays() async throws {
-        let requests = "[\(Self.request("req-1", "mem-9", "Maya Ellison")),\(Self.request("req-2", "mem-8", "Sam Ellison", url: "https://example.test/report#token=old"))]"
+        let requests = "[\(Self.request("req-1", "mem-9", "Maya Ellison")),\(Self.request("req-2", "mem-8", "Sam Ellison", token: "old"))]"
         try await withPanel(requests: requests, newLink: { sent in
             sent.value(forHTTPHeaderField: "X-Step-Up-Token") == nil
                 ? Self.json(#"{"detail":{"code":"recent_auth_required","purpose":"sharing"}}"#, status: 428)
-                : Self.json(Self.request("req-1", "mem-9", "Maya Ellison", url: "https://example.test/report#token=fresh"))
+                : Self.json(Self.request("req-1", "mem-9", "Maya Ellison", token: "fresh"))
         }) { host in
             try await host.waitFor { self.says("the one-time link was already issued.", host) }
             XCTAssertEqual(count("Open report", host), 1, "only Sam's link is held")
@@ -186,11 +181,11 @@ final class BreakGlassNewLinkTests: XCTestCase {
         try await host.waitFor { AlertActions.presentedAlert() == nil }
     }
     private func sentNewLinks() -> Int { AuthStubURLProtocol.count(pathSuffix: Self.requestsPath + "/req-1/reissue") }
-    private static let held = "[\(request("req-1", "mem-9", "Maya Ellison", url: "https://example.test/report#token=old"))]"
+    private static let held = "[\(request("req-1", "mem-9", "Maya Ellison", token: "old"))]"
 
     func testAHeldLinkIsReplacedOnlyOnceConfirmed() async throws {
         try await withPanel(requests: Self.held, newLink: { _ in
-            Self.json(Self.request("req-1", "mem-9", "Maya Ellison", url: "https://example.test/report#token=fresh"))
+            Self.json(Self.request("req-1", "mem-9", "Maya Ellison", token: "fresh"))
         }) { host in
             try await host.waitFor { self.count("Open report", host) == 1 }
             // A new request starts a new veto window: not offered while a new link may be had.
@@ -282,7 +277,7 @@ final class BreakGlassNewLinkTests: XCTestCase {
 
     /// One login can belong to both connected families, so the open family decides the side.
     func testAnotherFamilyNeverShowsTheFirstFamilysLink() async throws {
-        let requests = "[\(Self.request("req-1", "mem-9", "Maya Ellison", url: "https://example.test/report#token=t"))]"
+        let requests = "[\(Self.request("req-1", "mem-9", "Maya Ellison", token: "t"))]"
         try await withPanel(requests: requests, nextFamily: "family-2") { host in
             try await host.waitFor { self.count("Open report", host) == 1 }
             try await host.activate("Switch family")
@@ -295,7 +290,7 @@ final class BreakGlassNewLinkTests: XCTestCase {
     }
 
     func testAReleasedLinkShowsWhileTheGrantsCannotBeRead() async throws {
-        let requests = "[\(Self.request("req-1", "mem-9", "Maya Ellison", url: "https://example.test/report#token=t"))]"
+        let requests = "[\(Self.request("req-1", "mem-9", "Maya Ellison", token: "t"))]"
         try await withPanel(requests: requests, grants: Self.json(#"{"detail":"down"}"#, status: 500)) { host in
             try await host.waitFor {
                 self.count("Open report", host) == 1 && self.says("Maya Ellison", host)

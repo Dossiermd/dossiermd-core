@@ -196,7 +196,7 @@ async def test_a_role_lost_while_waiting_for_the_locks_releases_nothing(client, 
         patched.setattr(breakglass, "lock_source_egress_families", demoted_meanwhile)
         polled = await client.get(url, headers=_auth(c_tok))
     [row] = polled.json()
-    assert (row["status"], row["url"], row["emergency"]) == ("pending", None, None)
+    assert (row["status"], row["emergency"]) == ("pending", None)
     async with db.SessionLocal() as session:
         stored = await session.get(BreakGlassRequest, uuid.UUID(asked.json()["id"]))
         assert stored.status == "pending" and stored.veto_deadline <= datetime.datetime.now(

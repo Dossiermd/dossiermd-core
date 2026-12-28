@@ -25,7 +25,7 @@ from app.models.breakglass import BreakGlassRequest
 from app.models.family import FamilyMember
 from app.models.report import ProfileShareLink, ReportSchedule
 from app.security.envelope import FamilyCipher
-from tests.capability_client import HANDLE, report_content
+from tests.capability_client import HANDLE, read_page, report_content
 from tests.capability_helpers import link_token, open_handle
 from tests.report_erasure_helpers import PASSWORD, parked_mail
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
@@ -393,11 +393,11 @@ async def run_report_cut_race(
                         return None
                     await participant.session.commit()
                     return report
-            if operation in ("public_read", "public_meta"):
+            if operation == "public_read":
+                return await read_page(pg_client, "report", world["handle"], world["password"])
+            if operation == "public_meta":
                 return await pg_client.post(
-                    "/capabilities/report/" + ("meta" if operation == "public_meta" else "content"),
-                    json={},
-                    headers={HANDLE: world["handle"], "x-share-password": world["password"]},
+                    "/capabilities/report/meta", json={}, headers={HANDLE: world["handle"]}
                 )
             if operation == "lazy_release":
                 return await pg_client.get(
@@ -449,11 +449,7 @@ async def run_report_cut_race(
         (await report_content(pg_client, raw, password=world["password"])).status_code
         for raw in tokens
     }
-    held = await pg_client.post(
-        "/capabilities/report/content",
-        json={},
-        headers={HANDLE: world["handle"], "x-share-password": world["password"]},
-    )
+    held = await read_page(pg_client, "report", world["handle"], world["password"])
     statuses.add(held.status_code)
     async with pg_race.observer() as session:
         pending_requests = await session.scalar(
@@ -599,9 +595,7 @@ async def test_raw_person_marker_serializes_report_read(
             await locked.wait()
         token = _actor.set("read")
         try:
-            return await pg_client.post(
-                "/capabilities/report/content", json={}, headers={HANDLE: held}
-            )
+            return await read_page(pg_client, "report", held)
         finally:
             _actor.reset(token)
 
@@ -640,9 +634,7 @@ async def test_raw_person_marker_serializes_report_read(
     else:
         assert response.status_code == 200 and response.json()["records"]
     assert (await report_content(pg_client, raw_token)).status_code == 404
-    assert (
-        await pg_client.post("/capabilities/report/content", json={}, headers={HANDLE: held})
-    ).status_code == 404
+    assert (await read_page(pg_client, "report", held)).status_code == 404
 
 
 async def test_erasure_committed_while_mail_awaits_admission(
@@ -752,9 +744,7 @@ async def test_member_create_and_public_report_read_do_not_deadlock(
             await locked.wait()
         token = _actor.set("read")
         try:
-            return await pg_client.post(
-                "/capabilities/report/content", json={}, headers={HANDLE: held}
-            )
+            return await read_page(pg_client, "report", held)
         finally:
             _actor.reset(token)
 
