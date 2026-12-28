@@ -844,6 +844,7 @@ async def test_create_member_with_parent_relationship(client, monkeypatch):
         await real_publish(redis, family_id, resource)
 
     monkeypatch.setattr(members_api, "publish_change", _capture)
+    monkeypatch.setattr("app.services.family_live.publish_change", _capture)
     new = await _add(
         client,
         token,
@@ -853,7 +854,7 @@ async def test_create_member_with_parent_relationship(client, monkeypatch):
     )
     assert _edges(await _rels(client, token, unit)) == {(new, me, "parent")}
     # Other devices refresh their relationship list too, not only the people list and tree.
-    assert published == ["members", "tree", "relationships"]
+    assert published == ["members", "tree", "family-history", "relationships"]
     published.clear()
     await _add(client, token, unit, display_name="Friend")
     assert published == ["members", "tree"]
