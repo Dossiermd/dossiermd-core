@@ -131,7 +131,10 @@ from app.security.envelope import (
     LockedPrivateEpochError,
     PrivateSlotUnavailableError,
 )
-from app.security.grant_context import is_grant_header_request
+from app.security.grant_context import (
+    is_grant_header_request,
+    vault_private_key_required_exception,
+)
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.security.rls import grant_session_rls_family
@@ -1944,6 +1947,12 @@ async def _collect(
         unreadable_days: list[dict[str, Any]] = []
         moving = export_actor is not None and export_actor.export_mode == "transport"
 
+        def needs_private_key() -> None:
+            """A private day without the private key: damage in its header hides which key it is
+            under, so it is handled like a private day that is whole."""
+            if cipher._can_retry_private:
+                raise vault_private_key_required_exception(family_id=family_id)
+
         def leave_out(
             dataset: str, member_id: uuid.UUID, day: datetime.date, reason: str, *, private: bool
         ) -> None:
@@ -1980,8 +1989,9 @@ async def _collect(
                 )
                 if reason is None:
                     raise
-                if cl.exclude_from_processing and not cipher.has_private_key and not moving:
-                    continue  # left out too: damage in its header hides which key it is under
+                if cl.exclude_from_processing and not cipher.has_private_key:
+                    needs_private_key()
+                    continue
                 leave_out(
                     "cycle_logs",
                     cl.member_id,
@@ -2143,7 +2153,8 @@ async def _collect(
                 reason = unreadable_reason(cipher, je.payload_ciphertext, exc)
                 if reason is None:
                     raise
-                if not cipher.has_private_key and not moving:
+                if not cipher.has_private_key:
+                    needs_private_key()
                     continue
                 leave_out("journal_entries", je.member_id, je.entry_date, reason, private=True)
                 continue
