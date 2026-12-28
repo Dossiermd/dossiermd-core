@@ -250,9 +250,9 @@ async def veto_request(
 
 async def end_finished_holds(session: AsyncSession) -> int:
     """Drop the key shares the recovery service still keeps for access that has ended, however it
-    ended. Needed are only those of a waiting request and of a released copy whose link can still
-    be replaced (``reissue_sealed_release``); neither comes back once it is over. A request that is
-    gone counts as ended."""
+    ended. Needed are only those of a waiting request whose grant has its keys, and of a released
+    copy whose link can still be replaced (``reissue_sealed_release``); neither comes back once it
+    is over. A request that is gone counts as ended."""
     from app.services.recovery_hsm_client import get_recovery_hsm_client
 
     hsm = get_recovery_hsm_client()
@@ -263,6 +263,7 @@ async def end_finished_holds(session: AsyncSession) -> int:
         select(
             BreakGlassRequest.id,
             BreakGlassRequest.status,
+            BreakGlassGrant.wrapped_share_b.is_not(None),
             and_(
                 BreakGlassRequest.status == "released",
                 BreakGlassRequest.release_epoch == BreakGlassGrant.key_epoch,
@@ -276,11 +277,11 @@ async def end_finished_holds(session: AsyncSession) -> int:
         .outerjoin(ProfileShareLink, ProfileShareLink.id == BreakGlassRequest.released_link_id)
         .where(BreakGlassRequest.id.in_(kept))
     )
-    requests = {rid: (status, replaceable) for rid, status, replaceable in rows}
+    requests = {rid: (status, keyed, replaceable) for rid, status, keyed, replaceable in rows}
     ended = 0
     for rid in kept:
-        status, replaceable = requests.get(rid, (None, False))
-        if status == "pending" or replaceable:
+        status, keyed, replaceable = requests.get(rid, (None, False, False))
+        if (status == "pending" and keyed) or replaceable:
             continue
         if status == "vetoed":  # the service never heard of it, or lost it: a decline is final
             await hsm.veto_breakglass_hold(request_id=rid)

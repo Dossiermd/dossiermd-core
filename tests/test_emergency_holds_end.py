@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import delete, update
 
 from app import db
-from app.models.breakglass import BreakGlassRequest
+from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
 from app.models.report import ProfileShareLink
 from app.services.recovery_hsm_client import get_recovery_hsm_client
 from app.worker.main import end_finished_emergency_holds
@@ -74,6 +74,27 @@ async def test_a_waiting_request_keeps_its_share_and_a_new_one_is_not_judged(cli
     assert await get_recovery_hsm_client().breakglass_holds() == []
     assert await _kept(hsm) == [asked.json()["id"]]
     assert await end_finished_emergency_holds({}) == 0
+    # An operator's incident command takes the keys and leaves the request waiting.
+    await _write(update(BreakGlassGrant).values(active=False, wrapped_share_b=None))
+    assert await end_finished_emergency_holds({}) == 1
+    assert await _kept(hsm) == []
+
+
+async def test_an_old_decline_does_not_stop_a_newer_request(client, hsm):  # noqa: F811
+    owner, contact = await _pair(client)
+    gid = await owner.grant()
+    first = (await _request_and_release(owner, contact, hsm))["id"]
+    old = BreakGlassRequest.id == uuid.UUID(first)
+    await _write(update(BreakGlassRequest).where(old).values(status="vetoed"))
+    keys = await owner.keys(uuid.UUID(gid), 2)
+    assert (await owner.patch(gid, {"emergency_keys": keys})).status_code == 200
+    second = await _ask(owner, contact)
+    assert second.status_code == 201, second.text
+    await _kept(hsm)
+    assert await end_finished_emergency_holds({}) == 1
+    listed = await contact.get(f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}")
+    [row] = [r for r in listed.json() if r["id"] == second.json()["id"]]
+    assert row["status"] == "released"
 
 
 @pytest.mark.parametrize("ending", ["never saved", "cancelled", "cancelled, not yet cleared"])

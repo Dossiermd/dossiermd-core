@@ -1547,8 +1547,7 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
                 released = (
                     st.conn.execute(
                         "SELECT 1 FROM breakglass_holds WHERE grant_id = ? "
-                        "AND requested_at >= ? AND released_at IS NOT NULL "
-                        "AND vetoed_at IS NULL",
+                        "AND requested_at >= ? AND released_at IS NOT NULL",
                         (row["grant_id"], row["requested_at"]),
                     ).fetchone()
                     is not None
@@ -1591,19 +1590,14 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
     def veto_breakglass_hold(
         request_id: str, st: RecoveryHsmState = Depends(_auth)
     ) -> dict[str, bool]:
+        """The app declines only a request it has not released. So a release the service knows
+        about never reached anyone, and the veto counts for it too."""
         rid = str(_parse_uuid(request_id, "request_id")).lower()
         with st.lock:
-            row = st.conn.execute(
-                "SELECT grant_id FROM breakglass_holds WHERE request_id = ?", (rid,)
-            ).fetchone()
-            if row is None:
-                return {"vetoed": False}
-            # The app declines only a request it has not released. So a release of this one that
-            # the service knows about never reached anyone, and the veto counts for it too.
             cur = st.conn.execute(
-                "UPDATE breakglass_holds SET vetoed_at = ? WHERE vetoed_at IS NULL "
-                "AND (request_id = ? OR (grant_id = ? AND released_at IS NULL))",
-                (st.now(), rid, row["grant_id"]),
+                "UPDATE breakglass_holds SET vetoed_at = ? "
+                "WHERE request_id = ? AND vetoed_at IS NULL",
+                (st.now(), rid),
             )
             st.conn.commit()
         return {"vetoed": bool(cur.rowcount)}

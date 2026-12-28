@@ -679,7 +679,7 @@ async def test_a_decline_from_the_app_also_counts_for_a_release_it_never_saved(
         link = await hc.post(
             "/public/breakglass/veto", json={"request_id": body["request_id"], "token": token}
         )
-    assert link.json() == {"status": "vetoed"}
+    assert link.json() == {"status": "already_released"}  # the share did leave this service
 
 
 async def test_a_veto_link_says_when_the_access_was_already_released(
