@@ -742,7 +742,8 @@ item says what does not work or is simplified and, where there is one, the worka
   records reports itself incomplete rather than dropping data.
 - Apple Health is read when the app opens and by background runs that iOS schedules. A background
   run sends only the last days. The rest of the first year, and what an app writes late with an older
-  date, is sent while the app is open and unlocked, for up to a year before the first sync. A value
+  date, is sent while the app is open and unlocked, for up to a year before the first sync. If you
+  belong to several family units, it goes to the unit where that sync began, while that unit is open. A value
   that an app changes after more than three days keeps its first value in DossierMD, except a day's
   total. An old reading or night that you deleted in DossierMD comes back if its app writes it again.
   A record deleted in Apple Health stays in DossierMD.
