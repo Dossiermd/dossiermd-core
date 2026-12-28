@@ -153,7 +153,7 @@ class CycleWriteRetryTest {
         // What an update would replace is on screen before anything is saved.
         compose.onNodeWithText(CYCLE_DAY_REPLACES).performScrollTo().assertExists()
         compose.onNodeWithText("Flow: Light").assertExists()
-        compose.onNodeWithText("Basal temp: 97.88°F").assertExists()
+        compose.onNodeWithText("Basal temp: 36.6°C").assertExists()
         compose.onNodeWithText("Notes: Server note").assertExists()
         compose.capture("cycle-day-review-saved")
         compose.onNodeWithText("Clear this day").performScrollTo().performClick()
