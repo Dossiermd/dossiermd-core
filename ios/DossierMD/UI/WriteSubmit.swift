@@ -265,7 +265,7 @@ func keyedOutcomeUnknown(_ failure: Error) -> Bool {
         // The server refused the request for its old keys before it stored anything.
         || failure is PartialWriteRefusal || failure is VaultKeysChangedError { return false }
     guard let api = failure as? ApiError else { return true }
-    return OfflinePolicy.isUnreachable(failure) 
+    return OfflinePolicy.isUnreachable(failure)
         || (api.status != 413 && api.status != 428 && !OfflinePolicy.isApiRejection(failure, statusCodes: [api.status]))
 }
 

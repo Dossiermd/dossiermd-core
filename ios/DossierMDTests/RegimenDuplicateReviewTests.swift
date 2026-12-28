@@ -304,7 +304,7 @@ import XCTest
         XCTAssertNil(try body(sent()[0])["confirm_duplicate"])
         try await form.activate(DuplicateReviewCopy.restart)
         try await form.waitFor { sent().count == 2 && !self.shows("Start taking again?") }
-        try await form.activate("Save")
+        try await form.activate("Retry")
         try await form.waitFor { self.saved == 1 }
         let last = sent()
         XCTAssertEqual(try body(last[2]), try body(last[1]))
