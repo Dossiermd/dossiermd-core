@@ -1046,7 +1046,8 @@ struct MeasurementsScreen: View {
                 },
                 importRoute: fileImportEnabled(session) ? measurementImportPath(memberId: memberId, seriesKey: activeKey) : nil,
                 onImport: { route in addOpen = false; onNavigate(route) },
-                memberName: memberName
+                memberName: memberName,
+                member: activeMemberDto
             )
             .focusPresented(readingSheet)
         }

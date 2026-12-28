@@ -270,7 +270,7 @@ internal fun QuickDoseSheet(
                 MutedText("Record a dose of something you already track.")
                 if (members.size > 1) {
                     MutedText("Person")
-                    ChipRow(members.map { it.id to it.display_name }, subject, ) { id ->
+                    ChipRow(personOptions(members), subject) { id ->
                         if (id != subject) {
                             chosen = id
                             failure = null
@@ -278,6 +278,7 @@ internal fun QuickDoseSheet(
                         }
                     }
                 }
+                DeceasedNotice(members.firstOrNull { it.id == subject })
 
                 val state = items
                 val rows = itemList?.let { quickDoseRows(it, todayIso, taken) }

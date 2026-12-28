@@ -31,6 +31,9 @@ struct SleepScreen: View {
     /// Bumped once a new night lands, so the retained logger opens on a fresh draft next time.
     @State private var sleepFormRevision = 0
     @State private var showAdd = false
+    /// Whose night the new-night form is for, once its picker names someone other than this page's
+    /// person. Each person has their own attempt, so one unconfirmed night never blocks another's.
+    @State private var loggerMemberId: String?
     @State private var sleepWrite = CreateSubmit()
     @Environment(\.focusHandoff) private var focusHost
     @Environment(\.focusRoute) private var focusRoute
@@ -334,7 +337,10 @@ struct SleepScreen: View {
         .background {
             if let memberId {
                 AddSleepDialog(onDismiss: { showAdd = false }, onSave: saveNight,
-                    onUpdate: updateNight, memberId: memberId, existing: nil,
+                    onUpdate: updateNight, memberId: loggerMemberId ?? memberId,
+                    // A profile linked to another family is logged there.
+                    members: members.filter { $0.linked_unit_name == nil || $0.id == memberId },
+                    onMemberChange: { loggerMemberId = $0 }, existing: nil,
                     isPresented: Binding(get: { showAdd && editing == nil }, set: { showAdd = $0 }),
                     write: sleepSubmit,
                     onRetry: { if let snapshot = sleepSubmit.snapshot { dispatchNight(snapshot) } },
@@ -349,7 +355,7 @@ struct SleepScreen: View {
             if let memberId, let target = editing {
                 // An edit is a PATCH through the tip's keyless `sleepWrite` (no retained create).
                 AddSleepDialog(onDismiss: { if !sleepWrite.saving { showAdd = false } }, onSave: saveNight,
-                    onUpdate: updateNight, memberId: memberId, existing: target, write: sleepWrite)
+                    onUpdate: updateNight, memberId: memberId, members: members, existing: target, write: sleepWrite)
                     // A fresh dialog per night — @State prefills only at first construction.
                     .id(target.id)
                     .focusPresented(loggerSheet)
@@ -359,6 +365,11 @@ struct SleepScreen: View {
         // when that person is shown again; the night dialog reseeds from it); the session boundary
         // erases every one (CreateSubmitStore).
         .retainsCreateSubmit(owner: sleepOwner)
+        .onChange(of: memberId) { _, _ in loggerMemberId = nil }
+        .onChange(of: showAdd) { _, open in
+            // The next opening is for this page's person again, on a fresh form.
+            if !open, loggerMemberId != nil { loggerMemberId = nil; sleepFormRevision += 1 }
+        }
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             showAdd = false
         }
@@ -437,7 +448,7 @@ struct SleepScreen: View {
         showAdd = true
     }
 
-    private var sleepOwner: WriteOwner { formWriteOwner(repo, fid, memberId ?? "", "sleep-entries", userId: session.me.id) }
+    private var sleepOwner: WriteOwner { formWriteOwner(repo, fid, loggerMemberId ?? memberId ?? "", "sleep-entries", userId: session.me.id) }
     @MainActor
     private func saveNight(_ create: SleepEntryCreate) {
         guard !sleepSubmit.editsLocked else { return }
@@ -455,7 +466,13 @@ struct SleepScreen: View {
             }
             // A send hidden by a person switch became UNKNOWN: only its Retry's answer settles it.
             guard formWriteCurrent(frozen, repo: repo), submitStore.settle(frozen, attempt: attempt, result) else { return }
-            if result.outcome != nil { showAdd = false; sleepFormRevision += 1; refresh += 1 }
+            if let outcome = result.outcome {
+                // Another person's night is not on this page, so say where it went.
+                if let id = loggerMemberId, id != memberId, let name = members.first(where: { $0.id == id })?.display_name {
+                    toast = outcome == .SAVED_OFFLINE ? "Sleep saved offline for \(name)." : "Sleep saved for \(name)."
+                }
+                showAdd = false; sleepFormRevision += 1; refresh += 1
+            }
             // One night per person: a live 409 hands back the night already logged,
             // offered as an edit — the refused attempt stays reviewable in the store.
             else if let e = result.error as? ApiError, e.status == 409, let id = conflictEntryId(e) {
@@ -1702,6 +1719,8 @@ private struct AddSleepDialog: View {
     let onSave: (SleepEntryCreate) -> Void
     let onUpdate: (String, SleepEntryUpdate) -> Void
     let memberId: String
+    let members: [MemberDto]
+    let onMemberChange: (String) -> Void
     var existing: SleepEntryOut? = nil
     let isPresented: Binding<Bool>?
     let write: CreateSubmit?
@@ -1736,6 +1755,8 @@ private struct AddSleepDialog: View {
         onSave: @escaping (SleepEntryCreate) -> Void,
         onUpdate: @escaping (String, SleepEntryUpdate) -> Void,
         memberId: String,
+        members: [MemberDto] = [],
+        onMemberChange: @escaping (String) -> Void = { _ in },
         existing: SleepEntryOut? = nil,
         isPresented: Binding<Bool>? = nil, write: CreateSubmit? = nil,
         onRetry: (() -> Void)? = nil, onStartNewAfterReview: (() -> Void)? = nil
@@ -1744,6 +1765,8 @@ private struct AddSleepDialog: View {
         self.onSave = onSave
         self.onUpdate = onUpdate
         self.memberId = memberId
+        self.members = members
+        self.onMemberChange = onMemberChange
         self.existing = existing
         self.isPresented = isPresented; self.write = write; self.onRetry = onRetry; self.onStartNewAfterReview = onStartNewAfterReview
         let e = existing
@@ -1766,6 +1789,24 @@ private struct AddSleepDialog: View {
         _awakenings = State(initialValue: (e?.awakenings ?? d?.awakenings).map { String($0) } ?? "0")
         _nocturia = State(initialValue: (e?.nocturia ?? d?.nocturia).map { String($0) } ?? "0")
         _journal = State(initialValue: e?.journal ?? d?.journal ?? "")
+    }
+
+    /// The person changed under an open form: what was typed stays, unless that person's own
+    /// unconfirmed night is held, which shows exactly what was sent.
+    private func showHeldNight() {
+        guard existing == nil, let sent = write?.snapshot.flatMap({ try? $0.decoded(SleepEntryCreate.self) }) else { return }
+        nightOf = sent.night_of
+        mode = sent.sleep_start == nil ? "duration" : "times"
+        if let start = clockField(sent.sleep_start) { bedtime = start }
+        if let end = clockField(sent.sleep_end) { wakeTime = end }
+        if let total = sent.duration_min.map({ mathRound($0) }) {
+            durH = formatDecimalInput(floor(total / 60)); durM = formatDecimalInput(total.truncatingRemainder(dividingBy: 60))
+        }
+        quality = sent.quality
+        latency = sent.latency_min.map { formatDecimalInput($0) } ?? ""
+        awakenings = sent.awakenings.map { String($0) } ?? "0"
+        nocturia = sent.nocturia.map { String($0) } ?? "0"
+        journal = sent.journal ?? ""
     }
 
     // TWIN: web AddSleepDialog.tsx / Android SleepScreen.kt SleepEntryDialog.
@@ -1811,6 +1852,23 @@ private struct AddSleepDialog: View {
         NavigationStack {
             ScrollView {
                 ContentColumn {
+                    // Outside the locked fields: one person's unconfirmed night never blocks another's.
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let person = members.first(where: { $0.id == memberId }) {
+                            MutedText("For \(person.display_name).")
+                            if existing == nil {
+                                if members.count > 1 {
+                                    MutedText("Person")
+                                    ChipRow(options: personOptions(members), selected: memberId) {
+                                        if $0 != memberId { onMemberChange($0) }
+                                    }
+                                    .disabled(write?.saving == true)
+                                }
+                                DeceasedNotice(person: person)
+                            }
+                        }
+                    }
+                    .padding([.horizontal, .top], 16)
                     VStack(alignment: .leading, spacing: 8) {
                         DateField("Night of (morning you woke)", value: nightOf) { nightOf = $0; changed.formUnion(["night_of", "sleep_start", "sleep_end"]) }
                         ChipRow(
@@ -1941,6 +1999,7 @@ private struct AddSleepDialog: View {
             }
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
+        .onChange(of: memberId) { _, _ in showHeldNight() }
         .interactiveDismissDisabled(write?.editsLocked == true)
         .formPresentation(isPresented)
         .presentationDetents([.medium, .large])

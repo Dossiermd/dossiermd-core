@@ -658,12 +658,15 @@ private fun IntimacyHistory(vm: MainViewModel, session: Session, preselectMember
     }
     val editable = canEdit(session) // read-only viewers get no write affordances
     var logOpen by remember { mutableStateOf(false) }
+    val membersState by load(fid) { vm.repo.api.members(fid) }
     ScreenColumn("Intimacy") {
         MutedText("Your logged intimacy days.")
         // The page is the only home for these days, so it logs one too (Cycle may be switched off).
         if (editable && memberId != null) Button(onClick = { logOpen = true }) { Text("Log intimacy") }
         if (logOpen && memberId != null) IntimacyDialog(
             repo = vm.repo, familyId = fid, memberId = memberId, onDismiss = { logOpen = false },
+            // Read-safe: without the roster the form opens unnamed.
+            memberName = membersState?.getOrNull()?.find { it.id == memberId }?.display_name,
         )
         if (memberId != null) queuedIntimacyLogs(
             // Read-safe: ids already synced; none known keeps every queued row.
@@ -893,6 +896,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
             }
             if (editorOpen) key(reviewDayKey) { DayEditorCard(
                 write = dayWrite,
+                personName = members.takeIf { it.size > 1 }?.find { it.id == memberId }?.display_name,
                 date = date,
                 today = currentDay,
                 current = current,
@@ -1439,6 +1443,8 @@ private data class OlderCycleDay(val memberId: String, val date: String, val log
 @Composable
 private fun DayEditorCard(
     write: FormWriteState,
+    /** Whose day, when the family has more than one person. */
+    personName: String?,
     memory: CreateFormMemory,
     date: String,
     today: String = cycleTodayIso(),
@@ -1550,6 +1556,7 @@ private fun DayEditorCard(
     val fieldsEnabled = !write.editsLocked && !dayHeld && (held == null || editingUnsent)
 
     SectionCard(title = if (chipLabel != null) "Log a day · $chipLabel" else "Log a day") {
+        personName?.let { MutedText("For $it.") }
         // A day can't be logged before it happens: a future-dated flow entry forges a phantom
         // period start that corrupts every derived average (and the API rejects it anyway).
         FormActionMessage(write.error, onRetry = if (write.canRetry) ({ write.retry() }) else null, retryEnabled = write.canRetry, failureRevision = write.failureRevision, onStartNewAfterReview = if (write.phase == WritePhase.PARKED) ({ write.startNewAfterReview() }) else null)

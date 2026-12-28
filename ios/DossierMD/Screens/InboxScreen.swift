@@ -744,7 +744,7 @@ private struct InboxItemContent: View {
             case .failed:
                 SectionReadError("the people in this family") { rosterRefresh += 1 }
             case .loaded:
-                ChipRow(options: people.map { ($0.id, $0.display_name) }, selected: itemState.memberId) {
+                ChipRow(options: personOptions(people), selected: itemState.memberId) {
                     itemState.memberId = $0
                     itemState.memberTouched = true
                 }

@@ -240,7 +240,7 @@ fun CalendarScreen(
                 ) { Text("Calendar options") }
                 if (optionsOpen) {
                     if (roster.size > 1) ChipRow(
-                        options = listOf("" to "Everyone") + roster.map { it.id to it.display_name },
+                        options = listOf("" to "Everyone") + personOptions(roster),
                         selected = memberFilter,
                         onSelect = {
                             invalidateSelection()

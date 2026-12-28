@@ -191,7 +191,7 @@ struct CalendarScreen: View {
                 if members.count > 1 {
                     SectionCard("Show") {
                         ChipRow(
-                            options: [("", "Everyone")] + members.map { ($0.id, $0.display_name) },
+                            options: [("", "Everyone")] + personOptions(members),
                             selected: memberFilter,
                             onSelect: { memberFilter = $0 }
                         )

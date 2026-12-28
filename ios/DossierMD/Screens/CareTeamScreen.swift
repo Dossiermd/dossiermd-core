@@ -371,7 +371,7 @@ private struct ProviderDialog: View {
                         Field("Specialty (optional)", text: $specialty)
                         MutedText("Mainly for")
                         ChipRow(
-                            options: [("", "Whole family")] + members.map { ($0.id, $0.display_name) },
+                            options: [("", "Whole family")] + personOptions(members),
                             selected: memberId
                         ) { memberId = $0 }
                         Field(emergency ? "Phone" : "Phone (optional)", text: $phone, keyboard: .phonePad)
