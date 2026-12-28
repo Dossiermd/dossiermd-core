@@ -175,7 +175,11 @@ import com.dossiermd.ui.unitNote
 import com.dossiermd.ui.addDaysIso
 import com.dossiermd.ui.agpRunPoints
 import com.dossiermd.ui.agpRuns
+import com.dossiermd.ui.Phase
 import com.dossiermd.ui.analyzeCycles
+import com.dossiermd.ui.patternPhases
+import com.dossiermd.ui.phaseOfDay
+import com.dossiermd.ui.symptomPhasePatterns
 import com.dossiermd.ui.avatarHue
 import com.dossiermd.ui.initials
 import com.dossiermd.ui.avgSessionRpe
@@ -1579,6 +1583,33 @@ class TwinLogicTest {
         // Periods are still predicted — the pill has a withdrawal bleed worth expecting.
         assertEquals("2026-02-26", s.nextPeriod)
         assertTrue(s.phase.name != "FERTILE")
+    }
+
+    // Twin of cycle.test.ts, same case.
+    @Test
+    fun cycle_symptom_patterns_name_no_fertile_phase_over_contraception_that_stops_ovulation() {
+        val logs = listOf("2026-01-01", "2026-01-29").map { CycleLogOut("p$it", "m", it, "medium") } +
+            listOf("2026-01-10", "2026-01-12", "2026-01-14").map { CycleLogOut("s$it", "m", it, symptoms = listOf("headache")) }
+        val s = analyzeCycles(logs, "2026-02-01", CycleOptions(suppressesOvulation = true))
+        assertEquals(Phase.MENSTRUAL, phaseOfDay("2026-01-01", s))
+        assertEquals(Phase.FOLLICULAR, phaseOfDay("2026-01-14", s)) // day 14 of 28
+        assertEquals(Phase.LUTEAL, phaseOfDay("2026-01-15", s))
+        assertEquals(listOf(Phase.MENSTRUAL, Phase.FOLLICULAR, Phase.LUTEAL), patternPhases(s))
+        val headache = symptomPhasePatterns(logs, s).single()
+        assertEquals(Phase.FOLLICULAR, headache.topPhase)
+        assertEquals(0, headache.byPhase[Phase.FERTILE])
+        assertEquals(3, headache.byPhase[Phase.FOLLICULAR])
+        // A long cycle agrees with today's phase on every day.
+        val long = listOf("2026-01-01", "2026-02-05").map { CycleLogOut("l$it", "m", it, "medium") }
+        for (day in 5L..34L) {
+            val iso = addDaysIso("2026-02-05", day)
+            val on = analyzeCycles(long, iso, CycleOptions(suppressesOvulation = true))
+            assertEquals(iso, on.phase, phaseOfDay(iso, on))
+        }
+        // Without that contraception it is still named.
+        val open = analyzeCycles(logs, "2026-02-01")
+        assertTrue(Phase.FERTILE in patternPhases(open))
+        assertEquals(Phase.FERTILE, symptomPhasePatterns(logs, open).single().topPhase)
     }
 
     // cycleOptionsFor: twin of cycleEngine.test.ts, same cases.

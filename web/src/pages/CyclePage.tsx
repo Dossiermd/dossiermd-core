@@ -67,6 +67,7 @@ import {
   MUCUS_LABEL,
   MUCUS_OPTIONS,
   PHASE_LABEL,
+  patternPhases,
   symptomPhasePatterns,
   todayIso,
   CYCLE_DAY_CONFLICT,
@@ -126,6 +127,7 @@ const SAMPLE_STATS: CycleStats = {
   ovulationConfirmed: null,
   ovulationSource: null,
   fertileWindow: ["2026-06-24", "2026-06-29"],
+  suppressesOvulation: false,
   predictionIsEstimate: false,
   cycleVariability: 4,
   insight: null,
@@ -958,7 +960,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
 
           {patterns.length > 0 && (
             <SectionCard label="Symptom patterns by phase">
-              <PhasePatterns patterns={patterns} />
+              <PhasePatterns patterns={patterns} phases={patternPhases(stats)} />
             </SectionCard>
           )}
 
@@ -1277,8 +1279,7 @@ const PHASE_BAR_COLOR: Record<Phase, string> = {
   unknown: "bg-muted",
 };
 
-function PhasePatterns({ patterns }: { patterns: SymptomPattern[] }) {
-  const phases: Phase[] = ["menstrual", "follicular", "fertile", "luteal"];
+function PhasePatterns({ patterns, phases }: { patterns: SymptomPattern[]; phases: Phase[] }) {
   const shown = patterns.slice(0, 8);
   // Bar LENGTH encodes how often the symptom occurs, scaled to the most frequent one; the
   // phase split rides inside that length. Normalising every bar to 100% made a 14-day symptom

@@ -31,6 +31,25 @@ final class CycleDayConflictTests: XCTestCase {
         XCTAssertEqual(CYCLE_DAY_SENDING, "Your last save of this day hasn't sent yet.")
         XCTAssertEqual(CYCLE_DAY_BEING_SENT, "Your last save of this day is being sent. Try again in a moment.")
         XCTAssertEqual(CYCLE_DAY_EDIT_UNSENT, "Edit unsent save")
+        XCTAssertEqual(CYCLE_DAY_REPLACES, "This day is already saved. If you update it, this is replaced:")
+    }
+
+    /// TWIN: Android a_saved_day_lists_every_field_a_save_replaces.
+    func testASavedDayListsEveryFieldASaveReplaces() throws {
+        let previousUnit = TempUnitPrefs.unit
+        TempUnitPrefs.unit = "c"
+        defer { TempUnitPrefs.unit = previousUnit }
+        let day = try JSONDecoder().decode(CycleLogOut.self, from: Data("""
+            {"id":"c1","member_id":"m1","logged_on":"2026-09-07","flow":"heavy","symptoms":["cramps","bloating"],"mood":"tired",
+             "notes":"Saved note","bbt":36.5,"lh_test":"negative","cervical_mucus":"eggwhite","sexual_activity":"none","updated_at":"r1"}
+            """.utf8))
+        XCTAssertEqual(savedDayLines(day), [
+            "Flow: Heavy", "Symptoms: cramps, bloating", "Mood: tired", "Basal temp: 36.5°C",
+            "Ovulation (LH) test: Negative", "Cervical mucus: Egg-white", "Sex: None", "Notes: Saved note",
+        ])
+        let bare = try JSONDecoder().decode(CycleLogOut.self,
+            from: Data(#"{"id":"c1","member_id":"m1","logged_on":"2026-09-07","symptoms":[],"notes":" "}"#.utf8))
+        XCTAssertEqual(savedDayLines(bare), ["No details"])
     }
 
     /// TWIN: Android a_change_to_an_unsent_save_names_the_revision_it_was_made_against.

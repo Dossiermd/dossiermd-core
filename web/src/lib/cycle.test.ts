@@ -7,6 +7,7 @@ import {
   classifyDay,
   daysBetween,
   detectPeriodStarts,
+  patternPhases,
   phaseOfDay,
   symptomPhasePatterns,
 } from "./cycle";
@@ -291,6 +292,43 @@ describe("symptomPhasePatterns", () => {
     const patterns = symptomPhasePatterns(logs, stats);
     expect(patterns[0].symptom).toBe("cramps");
     expect(patterns[0].total).toBeGreaterThanOrEqual(patterns[1].total);
+  });
+});
+
+// TWIN: TwinLogicTest.kt / TwinLogicTests.swift, same case.
+describe("symptom patterns over contraception that stops ovulation", () => {
+  const days = ["2026-01-10", "2026-01-12", "2026-01-14"];
+  const logs = [
+    log("2026-01-01"),
+    log("2026-01-29"),
+    ...days.map((d) => logX(d, { symptoms: ["headache"] })),
+  ];
+
+  it("names no fertile phase, and halves the cycle as today's phase does", () => {
+    const s = analyzeCycles(logs, "2026-02-01", { suppressesOvulation: true });
+    expect(phaseOfDay("2026-01-01", s)).toBe("menstrual");
+    expect(phaseOfDay("2026-01-14", s)).toBe("follicular"); // day 14 of 28
+    expect(phaseOfDay("2026-01-15", s)).toBe("luteal");
+    expect(patternPhases(s)).toEqual(["menstrual", "follicular", "luteal"]);
+    const [headache] = symptomPhasePatterns(logs, s);
+    expect(headache.topPhase).toBe("follicular");
+    expect(headache.byPhase.fertile).toBe(0);
+    expect(headache.byPhase.follicular).toBe(3);
+  });
+
+  it("agrees with today's phase on every day of a long cycle", () => {
+    const long = [log("2026-01-01"), log("2026-02-05")]; // 35 days
+    for (let day = 6; day <= 35; day++) {
+      const iso = new Date(Date.UTC(2026, 1, 4 + day)).toISOString().slice(0, 10);
+      const s = analyzeCycles(long, iso, { suppressesOvulation: true });
+      expect([iso, phaseOfDay(iso, s)]).toEqual([iso, s.phase]);
+    }
+  });
+
+  it("still names it without that contraception", () => {
+    const s = analyzeCycles(logs, "2026-02-01");
+    expect(patternPhases(s)).toContain("fertile");
+    expect(symptomPhasePatterns(logs, s)[0].topPhase).toBe("fertile");
   });
 });
 

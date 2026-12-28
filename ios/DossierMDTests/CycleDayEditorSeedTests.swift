@@ -111,6 +111,9 @@ import CryptoKit
         let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
         defer { host.close() }
         try await host.activate("Review day")
+        // What an update would replace is on screen before anything is saved.
+        try await host.reveal(CYCLE_DAY_REPLACES)
+        try await host.reveal("Flow: Light")
         try await host.reveal("Clear this day")
         try await Task.sleep(nanoseconds: 300_000_000)
         try await host.activate("Clear this day")

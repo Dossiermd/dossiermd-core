@@ -45,6 +45,19 @@ class CycleDayConflictTest {
         assertEquals("Your last save of this day hasn't sent yet.", CYCLE_DAY_SENDING)
         assertEquals("Your last save of this day is being sent. Try again in a moment.", CYCLE_DAY_BEING_SENT)
         assertEquals("Edit unsent save", CYCLE_DAY_EDIT_UNSENT)
+        assertEquals("This day is already saved. If you update it, this is replaced:", CYCLE_DAY_REPLACES)
+    }
+
+    /** TWIN: iOS testASavedDayListsEveryFieldASaveReplaces. */
+    @Test fun a_saved_day_lists_every_field_a_save_replaces() {
+        val day = com.dossiermd.data.CycleLogOut("c1", "m1", "2026-09-07", "heavy", listOf("cramps", "bloating"), "tired",
+            "Saved note", 36.5, "negative", "eggwhite", "none", false, "r1")
+        assertEquals(
+            listOf("Flow: Heavy", "Symptoms: cramps, bloating", "Mood: tired", "Basal temp: 36.5°C",
+                "Ovulation (LH) test: Negative", "Cervical mucus: Egg-white", "Sex: None", "Notes: Saved note"),
+            savedDayLines(day),
+        )
+        assertEquals(listOf("No details"), savedDayLines(com.dossiermd.data.CycleLogOut("c1", "m1", "2026-09-07", notes = " ")))
     }
 
     /** TWIN: iOS testAChangeToAnUnsentSaveNamesTheRevisionItWasMadeAgainst. */

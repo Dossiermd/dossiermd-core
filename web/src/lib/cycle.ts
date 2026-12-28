@@ -217,6 +217,8 @@ export interface CycleStats {
   /** Which signal confirmed it, for labelling ("confirmed" vs "predicted"). */
   ovulationSource: "bbt" | "lh" | null;
   fertileWindow: [string, string] | null;
+  /** The person's contraception stops ovulation: no day of theirs, past ones included, is fertile. */
+  suppressesOvulation: boolean;
   /** True when the prediction used the 28-day fallback (too little history). */
   predictionIsEstimate: boolean;
   /** Spread of observed cycle lengths in days (max−min); drives the confidence range. */
@@ -461,6 +463,7 @@ export function analyzeCycles(
     ovulationSource,
     ovulation,
     fertileWindow,
+    suppressesOvulation: opts.suppressesOvulation ?? false,
     predictionIsEstimate,
     cycleVariability,
     insight,
@@ -488,7 +491,10 @@ export interface SymptomPattern {
 }
 
 /** Which cycle phase a given date falls in, relative to the period starts (for back-dating a
- *  symptom to the phase it occurred in). Returns "unknown" outside any known cycle. */
+ *  symptom to the phase it occurred in). Returns "unknown" outside any known cycle. With
+ *  contraception that stops ovulation there is no fertile phase, and the cycle splits in half as
+ *  today's phase in `analyzeCycles` does.
+ *  TWIN: Android `ui/CycleScreen.kt` / iOS `Screens/CycleScreen.swift` `phaseOfDay`. */
 export function phaseOfDay(iso: string, s: CycleStats): Phase {
   const starts = s.periodStarts;
   if (starts.length === 0) return "unknown";
@@ -501,9 +507,17 @@ export function phaseOfDay(iso: string, s: CycleStats): Phase {
   const periodLen = s.avgPeriodLength ?? 5;
   const ovDay = cycleLen - LUTEAL; // ovulation cycle-day
   if (day <= periodLen) return "menstrual";
+  if (s.suppressesOvulation) return day > cycleLen / 2 ? "luteal" : "follicular";
   if (day >= ovDay - FERTILE_BEFORE && day <= ovDay) return "fertile";
   if (day > ovDay) return "luteal";
   return "follicular";
+}
+
+/** The phases symptom patterns are sorted into, in cycle order. TWIN: Android / iOS `patternPhases`. */
+export function patternPhases(s: CycleStats): Phase[] {
+  return s.suppressesOvulation
+    ? ["menstrual", "follicular", "luteal"]
+    : ["menstrual", "follicular", "fertile", "luteal"];
 }
 
 /** For each logged symptom, how its occurrences distribute across cycle phases — surfaces
@@ -533,10 +547,9 @@ export function symptomPhasePatterns(logs: CycleLog[], s: CycleStats): SymptomPa
   for (const [symptom, byPhase] of map) {
     const total = Object.values(byPhase).reduce((a, b) => a + b, 0);
     if (total < 2) continue; // need a couple of occurrences to call a pattern
-    const phases: Phase[] = ["menstrual", "follicular", "fertile", "luteal"];
     let topPhase: Phase | null = null;
     let best = 0;
-    for (const p of phases) {
+    for (const p of patternPhases(s)) {
       if (byPhase[p] > best) {
         best = byPhase[p];
         topPhase = p;

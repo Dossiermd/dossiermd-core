@@ -87,6 +87,23 @@ describe("the cycle page", () => {
     expect(screen.getByText(/The next period was expected around/)).toBeTruthy();
   });
 
+  it("sorts no symptom into the fertile phase over that contraception", () => {
+    const rows = [
+      ...["2026-06-01", "2026-06-29"].map((d) => ({ ...FIXTURES.cycle_logs[0], id: d, logged_on: d, flow: "medium", symptoms: [] })),
+      ...["2026-06-11", "2026-06-12"].map((d) => ({ ...FIXTURES.cycle_logs[0], id: d, logged_on: d, flow: null, symptoms: ["headache"] })),
+    ];
+    const mostlyIn = (suppresses_ovulation: boolean) => {
+      ingest(["boot", 0, fixtureBoot()]);
+      ingest(["members", 0, { rows: FIXTURES.members }]);
+      ingest(["cycle_logs", 0, { rows }]);
+      ingest(["cycle_preferences", 0, { rows: [{ ...FIXTURES.cycle_preferences[0], suppresses_ovulation }] }]);
+      ingest(["pregnancies", 0, { rows: [] }]);
+      show();
+      return within(screen.getByRole("region", { name: "Where symptoms fell" })).getAllByRole("cell").pop()?.textContent;
+    };
+    expect(mostlyIn(true)).toBe("Follicular");
+  });
+
   it("pauses predictions after a birth until a period follows it", () => {
     showWith([], [{ ...FIXTURES.pregnancies[0], ended_on: "2026-07-15" }]);
     expect(fertileDays()).toHaveLength(0);

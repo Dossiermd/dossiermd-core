@@ -3726,6 +3726,36 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertNotEqual("FERTILE", s.phase.name)
     }
 
+    // Twin of cycle.test.ts, same case.
+    func testSymptomPatternsNameNoFertilePhaseOverContraceptionThatStopsOvulation() {
+        func log(_ day: String, flow: String? = nil, symptoms: [String] = []) -> CycleLogOut {
+            CycleLogOut(id: day, member_id: "m", logged_on: day, flow: flow, symptoms: symptoms)
+        }
+        let logs = [log("2026-01-01", flow: "medium"), log("2026-01-29", flow: "medium")]
+            + ["2026-01-10", "2026-01-12", "2026-01-14"].map { log($0, symptoms: ["headache"]) }
+        let s = analyzeCycles(logs, "2026-02-01", CycleOptions(suppressesOvulation: true))
+        XCTAssertEqual(phaseOfDay("2026-01-01", s), .MENSTRUAL)
+        XCTAssertEqual(phaseOfDay("2026-01-14", s), .FOLLICULAR) // day 14 of 28
+        XCTAssertEqual(phaseOfDay("2026-01-15", s), .LUTEAL)
+        XCTAssertEqual(patternPhases(s), [.MENSTRUAL, .FOLLICULAR, .LUTEAL])
+        let patterns = symptomPhasePatterns(logs, s)
+        XCTAssertEqual(patterns.count, 1)
+        XCTAssertEqual(patterns.first?.topPhase, .FOLLICULAR)
+        XCTAssertEqual(patterns.first?.byPhase[.FERTILE], 0)
+        XCTAssertEqual(patterns.first?.byPhase[.FOLLICULAR], 3)
+        // A long cycle agrees with today's phase on every day.
+        let long = [log("2026-01-01", flow: "medium"), log("2026-02-05", flow: "medium")]
+        for day in 5...34 {
+            let iso = addDaysIso("2026-02-05", day)
+            let on = analyzeCycles(long, iso, CycleOptions(suppressesOvulation: true))
+            XCTAssertEqual(phaseOfDay(iso, on), on.phase, iso)
+        }
+        // Without that contraception it is still named.
+        let open = analyzeCycles(logs, "2026-02-01")
+        XCTAssertTrue(patternPhases(open).contains(.FERTILE))
+        XCTAssertEqual(symptomPhasePatterns(logs, open).first?.topPhase, .FERTILE)
+    }
+
     // cycleOptionsFor: twin of cycleEngine.test.ts, same cases.
     func testCycleOptionsSuppressTheFertileWindowForOvulationSuppressingContraception() {
         let pref = CyclePreferenceOut(member_id: "m", expected_cycle_length: 30, expected_period_length: 4,

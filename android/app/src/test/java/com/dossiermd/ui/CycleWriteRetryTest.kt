@@ -150,6 +150,12 @@ class CycleWriteRetryTest {
         compose.awaitText("Review day")
         compose.onNodeWithText("Review day").performScrollTo().performClick()
         compose.awaitText("My capture")
+        // What an update would replace is on screen before anything is saved.
+        compose.onNodeWithText(CYCLE_DAY_REPLACES).performScrollTo().assertExists()
+        compose.onNodeWithText("Flow: Light").assertExists()
+        compose.onNodeWithText("Basal temp: 97.88°F").assertExists()
+        compose.onNodeWithText("Notes: Server note").assertExists()
+        compose.capture("cycle-day-review-saved")
         compose.onNodeWithText("Clear this day").performScrollTo().performClick()
         compose.onNodeWithText("Delete day").performClick()
         compose.awaitText(CYCLE_DAY_DELETE_CONFLICT)
@@ -159,6 +165,23 @@ class CycleWriteRetryTest {
         compose.onNodeWithText("Delete day").performClick()
         compose.waitUntil(10_000) { compose.waitForIdle(); asked.size == 1 }
         Assert.assertEquals(listOf("r2"), asked.toList())
+    }
+
+    /** Nothing is replaced on a day nobody saved. */
+    @Test fun aRefusedSaveOfAnUnsavedDayShowsNoSavedDay() {
+        val vault = com.dossiermd.data.offline.OfflineVault(temp.root) { javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES") }
+        val repo = api.repository(vault)
+        open(repo = repo) {
+            vault.setActiveScope("user-1", FAMILY_ID)
+            kotlinx.coroutines.runBlocking { repo.offlineQueue()!!.enqueue(com.dossiermd.data.offline.OfflineQueue.PendingWrite(
+                idempotencyKey = "refused-day", kind = "cycle_log", familyId = FAMILY_ID, pathSuffix = "cycle-logs",
+                bodyJson = """{"member_id":"mem-1","logged_on":"2026-08-30","symptoms":[],"notes":"My capture","exclude_from_processing":true}""",
+                capturedAtEpochMs = 1L, failureStatus = 422)) }
+        }
+        compose.awaitText("Review day")
+        compose.onNodeWithText("Review day").performScrollTo().performClick()
+        compose.awaitText("My capture")
+        compose.onNodeWithText(CYCLE_DAY_REPLACES).assertDoesNotExist()
     }
 
     @Test fun deletingAListedDayThatChangedAsksAgainAboutTheNewerDay() {

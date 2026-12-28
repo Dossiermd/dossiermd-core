@@ -446,6 +446,17 @@ describe("the cycle status waits for what could rule it out", () => {
     expect(fertileDays().length).toBeGreaterThan(0);
   });
 
+  it("sorts no symptom into the fertile phase over contraception that stops ovulation", async () => {
+    vi.mocked(api.listCycle).mockResolvedValue(
+      period(1).map((l, i) => (i < 2 ? { ...l, logged_on: `2026-06-1${i}`, flow: null, symptoms: ["headache"] } : l)) as never,
+    );
+    vi.mocked(api.getCyclePreference).mockResolvedValue({ suppresses_ovulation: true } as never);
+    show();
+    const card = (await screen.findByText(/mostly in follicular/)).closest<HTMLElement>(".space-y-3")!;
+    expect(within(card).getByText("Luteal")).toBeTruthy();
+    expect(within(card).queryByText("Fertile window")).toBeNull();
+  });
+
   it("draws none when the contraception setting can't be read, and keeps the logged days", async () => {
     vi.mocked(api.getCyclePreference).mockImplementation(failed);
     show();

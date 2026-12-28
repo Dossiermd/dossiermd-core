@@ -118,6 +118,8 @@ struct CycleStats {
     // Which signal confirmed it, for labelling ("confirmed" vs "est."): "bbt" | "lh" | null.
     let ovulationSource: String?
     let fertileWindow: (String, String)?
+    // The person's contraception stops ovulation: no day of theirs, past ones included, is fertile.
+    let suppressesOvulation: Bool
     let predictionIsEstimate: Bool
     // Spread of observed cycle lengths in days (max−min); drives the confidence range.
     let cycleVariability: Int?
@@ -363,6 +365,7 @@ func analyzeCycles(
         ovulationConfirmed: ovulationConfirmed,
         ovulationSource: ovulationSource,
         fertileWindow: fertileWindow,
+        suppressesOvulation: opts.suppressesOvulation,
         predictionIsEstimate: predictionIsEstimate,
         cycleVariability: cycleVariability,
         insight: insight
@@ -395,7 +398,10 @@ struct SymptomPattern {
 }
 
 /// Which cycle phase a given date falls in, relative to the period starts (for back-dating a
-/// symptom to the phase it occurred in). Returns UNKNOWN outside any known cycle.
+/// symptom to the phase it occurred in). Returns UNKNOWN outside any known cycle. With
+/// contraception that stops ovulation there is no fertile phase, and the cycle splits in half as
+/// today's phase in `analyzeCycles` does.
+/// TWIN: web `lib/cycle.ts` / Android `ui/CycleScreen.kt` `phaseOfDay`.
 func phaseOfDay(_ iso: String, _ s: CycleStats) -> Phase {
     let starts = s.periodStarts
     if starts.isEmpty { return .UNKNOWN }
@@ -408,9 +414,15 @@ func phaseOfDay(_ iso: String, _ s: CycleStats) -> Phase {
     let periodLen = s.avgPeriodLength ?? 5
     let ovDay = cycleLen - LUTEAL // ovulation cycle-day
     if day <= periodLen { return .MENSTRUAL }
+    if s.suppressesOvulation { return Double(day) > Double(cycleLen) / 2.0 ? .LUTEAL : .FOLLICULAR }
     if day >= ovDay - FERTILE_BEFORE && day <= ovDay { return .FERTILE }
     if day > ovDay { return .LUTEAL }
     return .FOLLICULAR
+}
+
+/// The phases symptom patterns are sorted into, in cycle order. TWIN: web / Android `patternPhases`.
+func patternPhases(_ s: CycleStats) -> [Phase] {
+    s.suppressesOvulation ? [.MENSTRUAL, .FOLLICULAR, .LUTEAL] : [.MENSTRUAL, .FOLLICULAR, .FERTILE, .LUTEAL]
 }
 
 /// For each logged symptom, how its occurrences distribute across cycle phases — surfaces
@@ -442,10 +454,9 @@ func symptomPhasePatterns(_ logs: [CycleLogOut], _ s: CycleStats) -> [SymptomPat
         let byPhase = map[symptom]!
         let total = byPhase.values.reduce(0, +)
         if total < 2 { continue } // need a couple of occurrences to call a pattern
-        let phases: [Phase] = [.MENSTRUAL, .FOLLICULAR, .FERTILE, .LUTEAL]
         var topPhase: Phase? = nil
         var best = 0
-        for p in phases {
+        for p in patternPhases(s) {
             let c = byPhase[p] ?? 0
             if c > best {
                 best = c
@@ -1445,6 +1456,46 @@ func cycleDayPrivacy(chosen: Bool?, reviewed: Bool?, stored: Bool?, familyDefaul
     return stored == true ? true : reviewed ?? stored ?? familyDefault ?? true
 }
 
+/// Said above the saved day while a refused save of it is reviewed: the fields below are the
+/// refused save's, and updating the day replaces everything saved. TWIN (copy byte-identical):
+/// Android `ui/CycleScreen.kt` `CYCLE_DAY_REPLACES`.
+let CYCLE_DAY_REPLACES = "This day is already saved. If you update it, this is replaced:"
+
+/// What a saved day holds, one line a field, under the editor's own names. TWIN: Android `savedDayLines`.
+func savedDayLines(_ day: CycleLogOut) -> [String] {
+    var lines: [String] = []
+    if let flow = day.flow { lines.append("Flow: \(FLOW_LABEL[flow] ?? flow)") }
+    if !day.symptoms.isEmpty { lines.append("Symptoms: \(day.symptoms.joined(separator: ", "))") }
+    if let mood = day.mood { lines.append("Mood: \(mood)") }
+    if let bbt = day.bbt {
+        lines.append("Basal temp: \(bbtText(tidyNumber(metricValueOrNull("temperature", bbt, "°C", tempUnitLabel())!)))\(tempUnitLabel())")
+    }
+    if let lh = day.lh_test { lines.append("Ovulation (LH) test: \(lh == "positive" ? "Positive" : "Negative")") }
+    if let mucus = day.cervical_mucus { lines.append("Cervical mucus: \(MUCUS_LABEL[mucus] ?? mucus)") }
+    if let activity = day.sexual_activity { lines.append("Sex: \(ACTIVITY_LABEL[activity] ?? activity)") }
+    if let notes = day.notes, !notes.isBlank { lines.append("Notes: \(notes)") }
+    return lines.isEmpty ? ["No details"] : lines
+}
+
+/// The saved day a reviewed save would replace. TWIN: Android `SavedDayPanel`.
+private struct SavedDayPanel: View {
+    let day: CycleLogOut
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(CYCLE_DAY_REPLACES)
+                .font(.subheadline)
+                .fontWeight(.medium)
+            ForEach(Array(savedDayLines(day).enumerated()), id: \.offset) { _, line in
+                Text(line).font(.subheadline)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.brandBorder, lineWidth: 1))
+    }
+}
+
 /// One day read by itself, tagged with what it was read for. `log` is nil when none is saved.
 private struct OlderCycleDay {
     let memberId: String
@@ -1687,6 +1738,7 @@ private struct DayEditorCard: View {
                     Button(CYCLE_DAY_EDIT_UNSENT, action: onEditUnsent).frame(minHeight: 44)
                 }
                 if fieldsHeld && !dayFailed { CenteredLoader() }
+                if draft != nil, !draftIsAttempt, !editingUnsent, let dayShown { SavedDayPanel(day: dayShown) }
 
                 Group {
                 Text("Flow")
@@ -2351,7 +2403,7 @@ private struct SymptomPatternsCard: View {
     var body: some View {
         let patterns = symptomPhasePatterns(logs, stats)
         if !patterns.isEmpty {
-            let phases: [Phase] = [.MENSTRUAL, .FOLLICULAR, .FERTILE, .LUTEAL]
+            let phases = patternPhases(stats)
             let shown = Array(patterns.prefix(8))
             // Bar LENGTH encodes how often the symptom occurs, scaled to the most frequent one;
             // the phase split rides inside that length. Normalising every bar to full width made
