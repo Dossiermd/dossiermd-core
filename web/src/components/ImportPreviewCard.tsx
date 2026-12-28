@@ -125,6 +125,7 @@ export function ImportPreviewCard({
   onFormatChange,
   onCommit,
   onDone,
+  onViewReadings,
   busy = false,
 }: {
   preview: ImportPreview;
@@ -136,6 +137,8 @@ export function ImportPreviewCard({
   onFormatChange: (format: string) => void;
   onCommit: () => void;
   onDone: () => void;
+  /** Optional navigation to view the imported readings. */
+  onViewReadings?: () => void;
   /** A re-preview or the commit is in flight. */
   busy?: boolean;
 }) {
@@ -319,9 +322,16 @@ export function ImportPreviewCard({
 
       <div className="flex flex-wrap items-center gap-3">
         {committed ? (
-          <Button variant="outline" className="h-auto min-h-10 max-w-full whitespace-normal" onClick={onDone}>
-            Import another file
-          </Button>
+          <>
+            {onViewReadings && (
+              <Button className="h-auto min-h-10 max-w-full whitespace-normal" onClick={onViewReadings}>
+                View readings
+              </Button>
+            )}
+            <Button variant="outline" className="h-auto min-h-10 max-w-full whitespace-normal" onClick={onDone}>
+              Import another file
+            </Button>
+          </>
         ) : (
           <>
             {headlineCount > 0 && (

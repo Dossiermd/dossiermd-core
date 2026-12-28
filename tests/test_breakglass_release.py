@@ -628,7 +628,7 @@ async def test_an_ended_session_writes_no_emergency_access(client, monkeypatch, 
     token = grantee_tok if write == "request" else owner_tok
     login = uuid.UUID((await client.get("/me", headers=_auth(token))).json()["id"])
     module, name = {
-        "create": (breakglass_api, "acquire_family_crypto_lock"),
+        "create": (breakglass_api, "lock_source_egress_families"),
         "edit": (breakglass_api, "lock_grant"),
         "request": (breakglass, "_locked_grant"),
         "snapshot": (breakglass, "lock_grant"),
@@ -678,7 +678,7 @@ async def test_an_ended_session_writes_no_emergency_access(client, monkeypatch, 
 @pytest.mark.parametrize(
     ("write", "change", "refused"),
     [
-        ("create", "demoted", 403),
+        ("create", "demoted", 404),
         ("save again", "demoted", 403),
         ("edit", "demoted", 403),
         ("save again", "disconnected", 409),
@@ -692,7 +692,7 @@ async def test_a_grant_write_reads_the_role_and_connection_under_the_lock(
     if write != "create":
         grant_id = await _grant(client, owner_tok, owner_fid, mid, conn_id, delay_hours=24)
     login = uuid.UUID((await client.get("/me", headers=_auth(owner_tok))).json()["id"])
-    name = "acquire_family_crypto_lock" if write == "create" else "lock_grant"
+    name = "lock_source_egress_families" if write == "create" else "lock_grant"
     lock = getattr(breakglass_api, name)
 
     async def changed_before_the_lock(*args, **kwargs):

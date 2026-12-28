@@ -154,7 +154,7 @@ function ScopedPrint({ scope }: { scope: ReportPrintScope }) {
     <div className="min-h-screen bg-background">
       <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
         <div className="mb-5 flex items-center gap-2.5 print:hidden">
-          <Link to={backHref(scope)} className="text-sm text-muted-foreground underline">
+          <Link to={backHref(scope)} className="inline-flex min-h-[44px] items-center text-sm text-muted-foreground underline">
             ← Back to Reports
           </Link>
           <span className="ml-auto text-[11px] font-medium text-ink-3">Print view</span>
@@ -177,11 +177,11 @@ function ScopedPrint({ scope }: { scope: ReportPrintScope }) {
           </dl>
           <p className="text-xs text-muted-foreground">{REPORT_REVIEW_COPY.UNSUPPORTED_DOMAINS}</p>
           {needsAck && (
-            <label htmlFor={`${ackId}-ack`} className="flex items-start gap-2 rounded-md border border-ochre/40 bg-ochre-tint p-3 text-sm text-foreground">
+            <label htmlFor={`${ackId}-ack`} className="flex cursor-pointer items-start gap-2.5 rounded-md border border-ochre/40 bg-ochre-tint p-3 text-sm text-foreground">
               <input
                 id={`${ackId}-ack`}
                 type="checkbox"
-                className="mt-0.5"
+                className="mt-0.5 size-4 shrink-0"
                 checked={review.state.acknowledgedHereditary}
                 onChange={(e) => review.acknowledge(e.target.checked)}
               />
@@ -258,12 +258,18 @@ function ReadPrint({
   }
   if (report.isError || !report.data) {
     return (
-      <main className="mx-auto max-w-3xl px-4 py-8 text-sm text-destructive">
-        Couldn't assemble this report.{" "}
-        <Link className="underline" to="/reports">
-          Back to Reports
-        </Link>
-        .
+      <main className="mx-auto max-w-3xl space-y-3 px-4 py-8">
+        <p role="alert" className="text-sm text-destructive">
+          Couldn't assemble this report.
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="button" variant="outline" onClick={() => void report.refetch()}>
+            Try again
+          </Button>
+          <Link className="inline-flex min-h-[44px] items-center text-sm underline" to="/reports">
+            ← Back to Reports
+          </Link>
+        </div>
       </main>
     );
   }
@@ -272,7 +278,7 @@ function ReadPrint({
     <div className="min-h-screen bg-background">
       <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
         <div className="mb-5 flex items-center gap-2.5 print:hidden">
-          <Link to="/reports" className="text-sm text-muted-foreground underline">
+          <Link to="/reports" className="inline-flex min-h-[44px] items-center text-sm text-muted-foreground underline">
             ← Back to Reports
           </Link>
           <span className="ml-auto text-[11px] font-medium text-ink-3">Print view</span>

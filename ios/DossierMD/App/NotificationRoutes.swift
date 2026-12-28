@@ -107,6 +107,7 @@ func notificationUserInfo(_ n: NotificationOut, familyId: String) -> [String: St
         info["family_id"] = familyId
         info["supplement_id"] = supplementId
         info["due_on"] = n.due_on // the day a "✓ Taken" files the dose on
+        info["reminder_time"] = n.scheduled_time // and the reminder it answers
     }
     return info
 }

@@ -518,10 +518,10 @@ private val recordsDocuments = listOf(
             Block.Para("A generated explanation starts with What this record says, followed by Terms explained, the plan recorded in the document or record, What remains unclear, and Questions to take to an appointment. Related-source connections are separate. The recorded plan describes what was documented at that time; it is not a new instruction. Definitions are reference material, not evidence that a diagnosis is true. This feature does not diagnose, recommend treatment, interpret scans, or invent instructions."),
             Block.Para("Numbered View source buttons show exact selected text with its source title and date. Show original opens the original only when you ask; closing it returns to your reading. Selected fields are not the full source. For documents, coverage limits stay visible and About this explanation holds extraction details. If a file preview cannot be read, use the extracted text or download the original. Android opens ordinary document files in the system viewer; web and iOS use their existing previews."),
             Block.Para("Compare with an earlier record lets you explicitly choose one other record for the same person. The comparison shows literal changes, unchanged details and anything that cannot be compared, with evidence from each selected side. A higher or lower number does not mean improvement or worsening. Missing values mean Not recorded in this selection. Unknown dates, different tests or units and incomplete selections can prevent a comparison; no model is needed."),
-            Block.Para("Suggested appointment questions belong to a generated explanation, not to the source record. Authorized editors can save up to three existing suggestions with that explanation or remove them. Saved appointment questions includes accessible older explanations and lets you return to their evidence. Saved with this explanation means the selection is shared with people who already have access, not a private note or a calendar event."),
-            Block.Para("A source marked private cannot be processed. Changing a source or access can make a saved result unavailable. Read-only family members can read authorized saved explanations, comparisons and questions but cannot create, delete or change them."),
+            Block.Para("Suggested appointment questions belong to a generated explanation, not to the source record. Authorised editors can save up to three existing suggestions with that explanation or remove them. Saved appointment questions includes accessible older explanations and lets you return to their evidence. Saved with this explanation means the selection is shared with people who already have access, not a private note or a calendar event."),
+            Block.Para("A source marked private cannot be processed. Changing a source or access can make a saved result unavailable. Read-only family members can read authorised saved explanations, comparisons and questions but cannot create, delete or change them."),
             Block.Para("If generation is unavailable, Original text and details shows selected source fields and available product definitions without generating a summary. A failed generation is shown as a failure. The feature is disabled by default while model and human review gates remain pending. The public demo can show synthetic basic saved reads and literal comparisons only when an operator explicitly targets it; demo reads never generate and demo writes stay denied."),
-            Block.Para("Native apps can retain encrypted saved explanations, comparisons and selected questions offline. Offline access cannot confirm later source or permission changes, and original document files are not saved in this vault. Saving or removing questions requires a live authorized connection. Account or family changes clear the explanation cache. The web clears its explanation query and mutation data at those boundaries, including while the reader is closed."),
+            Block.Para("Native apps can retain encrypted saved explanations, comparisons and selected questions offline. Offline access cannot confirm later source or permission changes, and original document files are not saved in this vault. Saving or removing questions requires a live authorised connection. Account or family changes clear the explanation cache. The web clears its explanation query and mutation data at those boundaries, including while the reader is closed."),
             Block.Para("Encrypted backups retain explanation data. Portable archives include eligible saved explanations, literal comparisons, selected appointment questions and their citations in the offline viewer, with current-check or historical labels. Imported explanations remain historical copies; they are not newly generated or verified clinical advice. The offline viewer cannot generate, change saved questions, contact a model, or open external reference links.")
         ),
     ),
@@ -1316,8 +1316,8 @@ private val supplements = listOf(
             ),
             Block.Heading("Reminders and logging are decoupled"),
             Block.Para(
-                "A reminder is just a prompt — it doesn't record anything by itself. Once you've logged the day's " +
-                    "doses, that day's reminders are considered handled and clear automatically. You can also mark " +
+                "A reminder is just a prompt — it doesn't record anything by itself. Each dose you log clears " +
+                    "that day's earliest reminder, so a dose you've already taken isn't reminded again. You can also mark " +
                     "a supplement reminder done straight from the calendar, which logs a dose for that day.",
             ),
             Block.Callout(
@@ -1777,8 +1777,8 @@ private val remindersCalendar = listOf(
             Block.Para(
                 "Once it's running, the reminder appears on your calendar and pops up in the bell when it's due. " +
                     "Logging the thing it's about — a reading, a supplement dose — never resolves or advances the " +
-                    "reminder itself: that day's reminder clears on its own once the day's reading (or all of the " +
-                    "day's doses) is logged, and the reminder moves on to its next due day by itself, so you rarely " +
+                    "reminder itself: a reading clears that day's reminder, each dose clears that day's earliest one, " +
+                    "and the reminder moves on to its next due day by itself, so you rarely " +
                     "have to dismiss anything by hand. A custom reminder has nothing to log, so mark it done yourself.",
             ),
             Block.Callout(
@@ -1872,8 +1872,8 @@ private val remindersCalendar = listOf(
             ),
             Block.Para(
                 "Supplement and measurement reminders are different: logging a dose or reading never resolves or " +
-                    "advances them. Each one moves on to its next due day by itself, and a day's reminder clears once " +
-                    "that day's reading — or all of that day's doses — is logged. See \"Notifications and the bell\".",
+                    "advances them. Each one moves on to its next due day by itself. A reading clears that day's " +
+                    "reminder, and each dose clears that day's earliest one. See \"Notifications and the bell\".",
             ),
             Block.Action("Open your calendar", HelpRoutes.CALENDAR),
         ),

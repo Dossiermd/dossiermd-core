@@ -86,6 +86,7 @@ from app.services import auth_links
 from app.services import records as records_service
 from app.services.api_key import lock_credential_user
 from app.services.erasure.cut import cut_person
+from app.services.family_live import KINSHIP, going_from, publish_each, publish_going, tree_families
 from app.services.family_tree import (
     DEFAULT_MAX_UNITS,
     assemble_connected_tree,
@@ -94,6 +95,7 @@ from app.services.family_tree import (
     visible_logical_ids,
 )
 from app.services.file_safety import SIGNATURE_BYTES, classify_file
+from app.services.file_scan import forget_interruptions
 from app.services.hereditary import compute_hereditary_risk
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.life_dates import LIFE_DATE_FIELDS, life_date_errors
@@ -135,7 +137,12 @@ from app.services.tree import (
     shared_parent_edges,
     splits_full_siblings,
 )
-from app.tasks import TaskDispatcher, commit_and_run_followups, wake_erasure_safely
+from app.tasks import (
+    TaskDispatcher,
+    commit_and_run_followups,
+    publish_propagated_families,
+    wake_erasure_safely,
+)
 
 router = APIRouter(prefix="/families/{family_id}", tags=["members"])
 
@@ -164,25 +171,32 @@ async def _attach_link_info(
             )
         )
     ).scalars()
-    member_other: dict[uuid.UUID, uuid.UUID] = {}
+    member_others: dict[uuid.UUID, list[uuid.UUID]] = {}
     for link in links:
         if link.a_family_id == family_id:
-            member_other[link.a_member_id] = link.b_family_id
+            member_others.setdefault(link.a_member_id, []).append(link.b_family_id)
         if link.b_family_id == family_id and link.b_member_id is not None:
-            member_other[link.b_member_id] = link.a_family_id
-    if not member_other:
+            member_others.setdefault(link.b_member_id, []).append(link.a_family_id)
+    if not member_others:
         return
     names = dict(
         (
             await session.execute(
-                select(Family.id, Family.name).where(Family.id.in_(set(member_other.values())))
+                select(Family.id, Family.name).where(
+                    Family.id.in_({fid for fids in member_others.values() for fid in fids}),
+                    Family.erasure_requested_at.is_(None),
+                )
             )
         ).all()
     )
     for m in members:
-        other = member_other.get(m.id)
-        if other is not None:
-            m.linked_unit_name = names.get(other)  # type: ignore[attr-defined]
+        others = member_others.get(m.id)
+        if others:
+            # A family being deleted is not named. The person stays marked as linked, because the
+            # link still refuses a delete or a claim until the deletion has run.
+            m.linked_unit_name = next(  # type: ignore[attr-defined]
+                (names[fid] for fid in others if fid in names), "Connected family"
+            )
 
 
 def _member_out(m: FamilyMember, caller_id: uuid.UUID) -> FamilyMemberOut:
@@ -269,6 +283,9 @@ async def create_member(
     )
     if errors:
         raise HTTPException(422, detail=errors)  # int literal: the constant was renamed
+    if not req.is_deceased:
+        # A living person has no date of passing.
+        req.deceased_on, req.deceased_on_approximate = None, False
     # A form's retry after a lost response answers with the person the first attempt
     # created. Looked up BEFORE the seat check: that attempt may have taken the last seat, and
     # its retry would otherwise be refused for the person it is asking about. Nothing else
@@ -361,9 +378,11 @@ async def create_member(
         dispatcher=dispatcher,
     )
     # Commit then broadcast so other views/devices (people list, tree) refetch live.
+    trees = await tree_families(session, family_id)
     await commit_and_run_followups(session)
     await publish_change(redis, family_id, "members")
-    await publish_change(redis, family_id, "tree")
+    await publish_each(redis, trees, *(KINSHIP if rel is not None else ("tree",)))
+    await publish_propagated_families(redis, session)
     if rel is not None:
         await publish_change(redis, family_id, "relationships")
     if created_record:
@@ -510,6 +529,8 @@ async def update_member(
     if data.get("sleep_target_min") == 0:
         data["sleep_target_min"] = None  # 0 = back to the 8-hour default
     new_display_name = data.pop("display_name", None)
+    # The phones send the dates with every edit, so only a new value counts as a change.
+    dates_changed = {f for f in LIFE_DATE_FIELDS & data.keys() if data[f] != getattr(member, f)}
     for field, value in data.items():
         setattr(member, field, value)
     if new_display_name is not None:
@@ -518,16 +539,20 @@ async def update_member(
             await persist_and_mask_member_name(session, tc, member, str(new_display_name))
         finally:
             tc.close()
-    # Validate the MERGED dates (what the row will hold), and only when a date field was
-    # sent: a legacy row with an impossible date stays renameable. A raise rolls back.
-    if LIFE_DATE_FIELDS & data.keys():
+    if not member.is_deceased and LIFE_DATE_FIELDS & data.keys():
+        # A living person has no date of passing.
+        member.deceased_on, member.deceased_on_approximate = None, False
+        dates_changed -= {"deceased_on", "deceased_on_approximate"}
+    # Validate the MERGED dates (what the row will hold), and only when a date field
+    # changed: a legacy row with an impossible date stays renameable. A raise rolls back.
+    if dates_changed:
         errors = life_date_errors(
             birth_year=member.birth_year,
             birth_date=member.birth_date,
             is_deceased=member.is_deceased,
             deceased_on=member.deceased_on,
             deceased_on_approximate=member.deceased_on_approximate,
-            changed=set(data.keys()),
+            changed=dates_changed,
         )
         if errors:
             raise HTTPException(422, detail=errors)  # int literal: the constant was renamed
@@ -558,9 +583,11 @@ async def update_member(
         family_id=family_id,
         resource=str(member.id),
     )
+    trees = await tree_families(session, family_id)
     await commit_and_run_followups(session)
     await publish_change(redis, family_id, "members")
-    await publish_change(redis, family_id, "tree")
+    await publish_each(redis, trees, "tree")
+    await publish_propagated_families(redis, session)
     if created_record:
         await publish_change(redis, family_id, "records")
     if silenced:
@@ -656,11 +683,11 @@ async def delete_member(
         family_id=family_id,
         resource=str(member_id),
     )
+    going = await going_from(session, family_id)
     await session.commit()
     await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
     await wake_erasure_safely(dispatcher)
-    await publish_change(redis, family_id, "members")
-    await publish_change(redis, family_id, "tree")
+    await publish_going(redis, going)
     return ErasureAcceptedOut(request_id=erasure.id)
 
 
@@ -732,6 +759,8 @@ async def upload_member_photo(
     if member.photo_scan_status is ScanStatus.pending:
         await dispatcher.scan_file(session, "member_photo", member.id, scanner=scanner)
     await commit_and_run_followups(session)
+    # The count belongs to the photo this one replaced.
+    await forget_interruptions(redis, "member_photo", member_id)
     await publish_change(redis, family_id, "members")
     return _member_out(member, current.user.id)
 
@@ -784,6 +813,7 @@ async def delete_member_photo(
         return
     await clear_member_photo(session, member, current.principal)
     await commit_and_run_followups(session)
+    await forget_interruptions(redis, "member_photo", member_id)
     await publish_change(redis, family_id, "members")
 
 
@@ -954,8 +984,9 @@ async def create_relationship(
     rel = await _add_relationship(session, family_id, req, current)
     if reservation is not None:
         reservation.resource_id = rel.id
+    trees = await tree_families(session, family_id)
     await session.commit()
-    await publish_change(redis, family_id, "tree")
+    await publish_each(redis, trees, *KINSHIP)
     await publish_change(redis, family_id, "relationships")
     return rel
 
@@ -992,8 +1023,9 @@ async def delete_relationship(
         family_id=family_id,
         resource=str(relationship_id),
     )
+    trees = await tree_families(session, family_id)
     await session.commit()
-    await publish_change(redis, family_id, "tree")
+    await publish_each(redis, trees, *KINSHIP)
     await publish_change(redis, family_id, "relationships")
 
 

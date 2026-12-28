@@ -468,7 +468,8 @@ async def test_always_accept_rejects_oversized_sender_without_writes(client, mon
     )
     assert resp.status_code == 422
     assert "x" * 330 not in resp.text
-    assert await _key_unwraps() == before
+    # Reading the sender opened the key; the refusal keeps that in the log.
+    assert await _key_unwraps() == before + 1
     after = await only_item(ctx.user_id)
     assert after.status == InboundStatus.held and after.accepted_at is None
     async with _db.SessionLocal() as session:

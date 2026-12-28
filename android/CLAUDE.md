@@ -594,7 +594,9 @@ twins. Read `data/TokenStore.kt` before changing any of it.
   durable same-login owner once, or persists the sign-in-required flag. It never applies automatic
   expiry/wipe. `beginReauthentication` uses checked `retainForReauthentication`: write `held.json`,
   remove `active.json`, then retire queue instances and clear auth. Marker failure preserves the
-  original queue/key/credentials and shows Retry. It never calls `hold()` as a fallback. Existing
+  original queue/key/credentials and shows Retry. It never calls `hold()` as a fallback. A
+  background write can make the scope active again before the old guard is retired, so it is held
+  once more after that. Existing
   same-user/different-user `/me` reconciliation and cancelled-sign-in rules still apply.
 - **Reserved cleanup:** vault IO runs outside the token monitor. Detach old publication guards
   under the owner fence, cancel them off-lock, and clear credentials only after scoped cleanup
@@ -678,6 +680,11 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   holds no keys right now (a worker on an app-locked phone), and the rows are held
   (`HealthSyncResult.heldForKeys`) and keep the cursor. `syncScreenTime` has no cursor and the
   phone's history is short, so when the keyed write is refused it sends finished days keyless and leaves today's out.
+  "Re-import" (`resyncHealthFromScratch`) sends every row that way: without
+  keys the server would miss readings from an archive and store them twice. It deletes nothing. If it is
+  cut short, the person asks again: a later sync that finished it would undo corrections.
+  The first sync after a sign-in sends the whole year with keys too, but with `keep_stored`, so that the server
+  leaves out what it has and the person's corrections stay. Only day totals replace there.
 - **A phone's total for a day** covers the whole local day and names it (`total_day`), so a fuller
   one replaces it. It is stamped at local noon, before noon at the sync's time (`dayTotalStamp`, twin iOS).
 - **A wrong password is found on the device.** The server answers every OPAQUE start alike; the

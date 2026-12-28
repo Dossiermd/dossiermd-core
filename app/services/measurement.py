@@ -426,17 +426,10 @@ async def _sealed_custom_metric_names(
     reminder already has. Once a series has readings, only their spelling counts. An open
     reminder that has another one takes it, or no typed reading could meet it. A private reminder
     is left out: an ordinary request doesn't carry the key that opens it."""
-    from app.models.schedule import CalendarEvent, EventStatus
     from app.security.boundary import require_ingest_seed
-    from app.security.envelope import SLOT_PRIVATE
     from app.security.tno_metadata import open_tno_grant_cipher
     from app.services.connector_ingest import UNNAMED_SERIES
-    from app.services.schedule import (
-        EventContent,
-        decrypt_event,
-        public_event_filters,
-        respell_reminder,
-    )
+    from app.services.schedule import open_series_reminders, respell_reminder
 
     if await lacks_keys_to_replace(session, family_id):
         return []
@@ -458,31 +451,7 @@ async def _sealed_custom_metric_names(
         names = set((await sealed_series_names(session, family_id, member_id, cipher)).values())
         if not reminders:
             return sorted(names)
-        events = list(
-            await session.scalars(
-                select(CalendarEvent).where(
-                    CalendarEvent.family_id == family_id,
-                    CalendarEvent.member_id == member_id,
-                    CalendarEvent.metric_type == MetricType.other,
-                    CalendarEvent.custom_metric.is_not(None),
-                    CalendarEvent.status == EventStatus.scheduled,
-                    *public_event_filters(),
-                    # One whose source is public again can still be sealed as private.
-                    func.substr(CalendarEvent.title_ciphertext, 2, 1) != bytes([SLOT_PRIVATE]),
-                )
-            )
-        )
-
-        def _read_events() -> list[tuple[CalendarEvent, EventContent, str]]:
-            found = []
-            for event in events:
-                with contextlib.suppress(InvalidTag, ValueError, KeyError):
-                    content = decrypt_event(cipher, event)
-                    if event.custom_metric and not is_blinded(event.custom_metric):
-                        found.append((event, content, event.custom_metric))
-            return found
-
-        readable = await asyncio.to_thread(_read_events)
+        readable = await open_series_reminders(session, cipher, family_id, {member_id})
         with_readings = {_custom_key(name) for name in names}
         for event, content, name in readable:
             if _custom_key(name) in with_readings and name not in names:
@@ -491,6 +460,53 @@ async def _sealed_custom_metric_names(
         return sorted(names | {n for *_, n in readable if _custom_key(n) not in with_readings})
     finally:
         cipher.close()
+
+
+async def respell_reminders(
+    session: AsyncSession, cipher: FamilyCipher, written: list[Measurement]
+) -> None:
+    """Give open reminders the spelling of the newest reading of their series, of which
+    ``written`` are the ones just stored: the bell matches a reminder by its exact spelling.
+    Needs the family's crypto lock and rows whose names are readable."""
+    from sqlalchemy.orm.attributes import set_committed_value
+
+    from app.security.tno_metadata import blind_if_strict
+    from app.services.schedule import open_series_reminders, respell_reminder
+
+    newest: dict[tuple[uuid.UUID, str], tuple[str, datetime.datetime]] = {}
+    for m in sorted(written, key=lambda m: _utc_us(m.measured_at)):
+        if m.metric_type == MetricType.other and (name := stored_custom_name(m)):
+            if not is_blinded(name):
+                newest[(m.member_id, _custom_key(name))] = (name, m.measured_at)
+    if not newest:
+        return
+    await session.flush()
+    stores: list[tuple[Any, Any]] = [(Measurement, Measurement.measured_at)]
+    if await chunks_available(session):
+        stores.append((MeasurementChunk, MeasurementChunk.end_at))
+    for event, content, name in await open_series_reminders(
+        session, cipher, written[0].family_id, {member_id for member_id, _ in newest}
+    ):
+        # Back to the index, which the request may still compare with readings, as the bell does.
+        token = blind_if_strict(cipher, "custom_metric", name)
+        set_committed_value(event, "custom_metric", token)
+        spelling, at = newest.get((event.member_id, _custom_key(name)), (name, None))
+        if at is None or spelling == name:
+            continue
+        own = [
+            await session.scalar(
+                select(func.max(last)).where(
+                    model.family_id == event.family_id,
+                    model.member_id == event.member_id,
+                    model.custom_metric == token,
+                )
+            )
+            for model, last in stores
+        ]
+        if all(last is None or _utc_us(last) < _utc_us(at) for last in own):
+            await respell_reminder(session, cipher, event, content, spelling)
+            token = blind_if_strict(cipher, "custom_metric", spelling)
+            set_committed_value(event, "custom_metric", token)
 
 
 async def create_measurement(
@@ -593,6 +609,7 @@ async def create_measurement(
                 keys={rollup_key(measurement)},
                 principal=principal,
             )
+            await respell_reminders(session, active, [measurement])
             raw_cm = getattr(measurement, "_raw_custom_metric", None)
             if raw_cm:
                 from sqlalchemy.orm.attributes import set_committed_value
@@ -922,6 +939,7 @@ async def create_measurements_bulk(
                 keys={rollup_key(m) for m in rows} | left_keys,
                 principal=principal,
             )
+            await respell_reminders(session, active, rows)
             await session.flush()
             from sqlalchemy.orm.attributes import set_committed_value
 
@@ -1421,6 +1439,98 @@ async def find_overwrite_measurements(
     finally:
         if tc is not None:
             tc.close()
+
+
+def _series_key(
+    r: MeasurementDraft | Measurement | MeasurementChunk, custom_metric: str | None
+) -> tuple[Any, ...]:
+    """One writer's series. ``custom_metric`` is the name itself, never its blind index."""
+    writer = measurement_writer_source(r.source)
+    return (r.member_id, r.metric_type, custom_metric, writer, r.source_app)
+
+
+async def stored_already(
+    session: AsyncSession,
+    *,
+    family_id: uuid.UUID,
+    drafts: list[MeasurementDraft],
+    principal: Principal,
+) -> list[bool]:
+    """For each draft, whether its reading is stored: what an ``overwrite`` would replace, in raw
+    rows (copies from another unit too) and packed days. Needs the family's keys.
+
+    A stored row without a writer (it came from an archive) is stamped with this login, so that
+    its later uploads without keys find it (``find_keyless_duplicate``)."""
+
+    def matches(d: MeasurementDraft) -> set[tuple[Any, ...]]:
+        """The keys of the readings that are this one, as in ``_same_time_or_total``."""
+        series = _series_key(d, d.custom_metric if d.metric_type == MetricType.other else None)
+        at = _utc_us(d.measured_at)
+        if d.total_day is None:
+            return {(*series, at, False), (*series, at, True)}
+        return {(*series, at, False), (*series, d.total_day)}
+
+    # Held to the commit: a pack in between would move a reading out of sight.
+    await acquire_family_crypto_lock(session, family_id, blocking=True)
+    login = _writer_user_id(principal, None)
+    known: set[tuple[Any, ...]] = set()
+    groups: dict[tuple[uuid.UUID, MetricType], list[MeasurementDraft]] = {}
+    for d in drafts:
+        groups.setdefault((d.member_id, d.metric_type), []).append(d)
+    async with open_family_cipher(
+        session, family_id, principal, reason="find stored measurements"
+    ) as cipher:
+        for (member_id, metric), group in groups.items():
+            wanted = {key for d in group for key in matches(d)}
+            rows = await session.scalars(
+                select(Measurement).where(
+                    Measurement.family_id == family_id,
+                    Measurement.member_id == member_id,
+                    Measurement.metric_type == metric,
+                    or_(
+                        Measurement.measured_at.in_({d.measured_at for d in group}),
+                        Measurement.total_day.in_({d.total_day for d in group} - {None}),
+                    ),
+                )
+            )
+            for row in rows:
+                if row.custom_metric is not None:
+                    # A row whose name can't be read may be another series: it matches nothing.
+                    with contextlib.suppress(MeasurementDataUnreadable):
+                        decrypt_measurement(cipher, row)
+                series = _series_key(row, stored_custom_name(row) or None)
+                keys = {(*series, _utc_us(row.measured_at), row.total_day is not None)}
+                if row.total_day is not None:
+                    keys.add((*series, row.total_day))
+                known |= keys
+                if row.written_by_user_id is None and not wanted.isdisjoint(keys):
+                    row.written_by_user_id = login
+        slots = {
+            (d.member_id, d.metric_type, _rollup_day(d.measured_at))
+            for d in drafts
+            if known.isdisjoint(matches(d))
+        }
+        if slots and await chunks_available(session):
+            chunks = list(
+                await session.scalars(
+                    select(MeasurementChunk)
+                    .where(
+                        MeasurementChunk.family_id == family_id,
+                        tuple_(
+                            MeasurementChunk.member_id,
+                            MeasurementChunk.metric_type,
+                            MeasurementChunk.day,
+                        ).in_(slots),
+                    )
+                    .options(undefer(MeasurementChunk.payload_ciphertext))
+                )
+            )
+            samples = await asyncio.to_thread(_readable_chunks, cipher, chunks)
+            for chunk in chunks:
+                for cr in samples.get(chunk.id, ()):
+                    series = _series_key(chunk, cr.custom_metric or chunk.custom_metric)
+                    known.add((*series, _utc_us(cr.measured_at), False))
+    return [not known.isdisjoint(matches(d)) for d in drafts]
 
 
 async def find_held_copies(

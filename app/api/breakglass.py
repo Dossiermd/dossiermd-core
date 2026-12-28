@@ -56,7 +56,6 @@ from app.schemas import (
     EmergencyReleaseOut,
 )
 from app.schemas.recent_auth import SHARING_RESPONSES
-from app.security.locks import acquire_family_crypto_lock
 from app.services.breakglass import (
     active_grant_for,
     apply_emergency_keys,
@@ -76,7 +75,12 @@ from app.services.breakglass import (
     revoke_grant_links,
     veto_request,
 )
-from app.services.connection_authority import ACTING_FAMILY, require_connection_side
+from app.services.connection_authority import (
+    ACTING_FAMILY,
+    connection_of,
+    require_bridge_admin,
+    require_connection_side,
+)
 from app.services.erasure.guard import pending_erasure_predicate
 from app.services.members import (
     family_names,
@@ -85,6 +89,7 @@ from app.services.members import (
     require_member_present,
 )
 from app.services.outward import outward_error
+from app.services.private_egress import lock_source_egress_families
 from app.services.ratelimit import rate_limit
 from app.services.recent_auth import recent_auth_required, require_sharing_auth
 from app.services.report_share import REPORT_UNAVAILABLE, link_sections
@@ -180,6 +185,18 @@ def _changes_more_than_switch_off(grant: BreakGlassGrant, changes: dict[str, Any
     return False
 
 
+async def _connection(
+    session: AsyncSession, family_id: uuid.UUID, connection_id: uuid.UUID
+) -> UnitConnection | None:
+    """The family's connection, unless the other family is being deleted. Read fresh, so a
+    second look under the locks sees what changed meanwhile."""
+    return await session.scalar(
+        select(UnitConnection)
+        .where(UnitConnection.id == connection_id, connection_of(family_id))
+        .execution_options(populate_existing=True)
+    )
+
+
 async def _member_name(session: AsyncSession, member_id: uuid.UUID) -> str | None:
     m = await session.get(FamilyMember, member_id)
     return readable_name(m) if m else None
@@ -187,7 +204,7 @@ async def _member_name(session: AsyncSession, member_id: uuid.UUID) -> str | Non
 
 async def _family_name(session: AsyncSession, family_id: uuid.UUID) -> str | None:
     f = await session.get(Family, family_id)
-    return f.name if f else None
+    return f.name if f and f.erasure_requested_at is None else None
 
 
 async def _live_release(
@@ -366,7 +383,12 @@ async def list_grants(
     session: AsyncSession = Depends(get_session),
 ) -> list[BreakGlassGrantOut]:
     """Owner/admin: every grant. Anyone else: only grants that cover their own person."""
-    query = select(BreakGlassGrant).where(BreakGlassGrant.family_id == family_id)
+    query = select(BreakGlassGrant).where(
+        BreakGlassGrant.family_id == family_id,
+        BreakGlassGrant.connection_id.in_(
+            select(UnitConnection.id).where(connection_of(family_id))
+        ),
+    )
     if not await user_is_admin(session, current.user.id, family_id):
         query = query.where(
             BreakGlassGrant.member_id.in_(
@@ -422,12 +444,8 @@ async def get_emergency_contact_key(
 
     await admit_contact_key(redis, current.user_id)
     await _require_break_glass(session, current.user_id, family_id, write=False)
-    conn = await session.get(UnitConnection, connection_id)
-    if (
-        conn is None
-        or conn.status != ConnectionStatus.accepted
-        or family_id not in {conn.requester_family_id, conn.addressee_family_id}
-    ):
+    conn = await _connection(session, family_id, connection_id)
+    if conn is None or conn.status != ConnectionStatus.accepted:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "connection not found")
     contact_id = conn.other_family(family_id)
     fk = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == contact_id))
@@ -468,18 +486,18 @@ async def create_grant(
 ) -> BreakGlassGrantOut:
     await _require_break_glass(session, current.user.id, family_id)
     await get_member(session, family_id, req.member_id, named=False)
-    conn = await session.get(UnitConnection, req.connection_id)
-    if conn is None or not conn.involves(family_id):
+    conn = await _connection(session, family_id, req.connection_id)
+    if conn is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "connection not found")
     if conn.status != ConnectionStatus.accepted:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "connection is not active")
     # One grant per (member, connection) — updating re-uses the same row.
-    grant_for_pair = select(BreakGlassGrant).where(
+    same_grant = select(BreakGlassGrant).where(
         BreakGlassGrant.family_id == family_id,
         BreakGlassGrant.member_id == req.member_id,
         BreakGlassGrant.connection_id == req.connection_id,
     )
-    existing = (await session.execute(grant_for_pair)).scalar_one_or_none()
+    existing = await session.scalar(same_grant)
     if (
         req.include_private
         and not (existing is not None and existing.include_private)
@@ -487,6 +505,15 @@ async def create_grant(
     ):
         raise HTTPException(status.HTTP_403_FORBIDDEN, PRIVATE_SUBJECT_ONLY)
     await require_sharing_auth(request, current, session, redis, family_id)
+    # A disconnect or a deletion of either side waits for these locks or has finished, and the
+    # caller may have lost their role: look again.
+    await lock_source_egress_families(session, family_id=family_id, sources=())
+    await require_bridge_admin(session, current.user_id, family_id)
+    await get_member(session, family_id, req.member_id, named=False)
+    conn = await _connection(session, family_id, req.connection_id)
+    if conn is None or conn.status != ConnectionStatus.accepted:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "connection not found")
+    existing = await session.scalar(same_grant)
     if existing is not None:
         # Recheck the subject-only rule against the row as it stands under the cut's lock
         # order: the covered person may have switched private data off since the first read.
@@ -501,17 +528,6 @@ async def create_grant(
             # The same creator-only rule as PATCH: this route re-uses the row,
             # so another admin's keys would replace the creator's epoch and approval.
             raise HTTPException(status.HTTP_403_FORBIDDEN, PRIVATE_KEYS_CREATOR_ONLY)
-    else:
-        # A new grant has no row to lock, so the family's lock orders it against a disconnect,
-        # a second create and the securing of this account.
-        await acquire_family_crypto_lock(session, family_id, blocking=True)
-        await session.refresh(conn)
-        if (
-            conn.status != ConnectionStatus.accepted
-            or await session.scalar(grant_for_pair.with_only_columns(BreakGlassGrant.id))
-            is not None
-        ):
-            raise HTTPException(status.HTTP_409_CONFLICT, "This changed meanwhile. Try again.")
     await require_family_admin(family_id, await refresh_current_user(session, current), session)
     if (
         req.include_private
@@ -625,16 +641,22 @@ async def update_grant(
     ):
         # The covered person may have switched it off since the unlocked look.
         raise HTTPException(status.HTTP_403_FORBIDDEN, PRIVATE_SUBJECT_ONLY)
-    # Disconnect switched this grant off, and while the connection is no longer accepted the
+    # Disconnect, or the deletion of the other family, switched this grant off. From then on the
     # grant is frozen: switching it back on, or changing its terms, would show the ex-family the
     # person and the new terms again (their request history renders the live grant). Switching
     # it off is still allowed.
     edits = {k for k, v in changes.items() if v is not None} - {"active"}
-    if conn.status != ConnectionStatus.accepted and (changes.get("active") or edits):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "this connection has ended — emergency access can only be switched off",
-        )
+    if changes.get("active") or edits:
+        await require_bridge_admin(session, current.user_id, family_id)
+        if (
+            conn.status != ConnectionStatus.accepted
+            or await _connection(session, family_id, conn.id) is None
+        ):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "this connection has ended — emergency access can only be switched off",
+            )
+        await get_member(session, family_id, grant.member_id, named=False)  # not being deleted
     if req.emergency_keys is not None:
         await _require_break_glass(session, current.user_id, family_id)
         if grant.created_by_user_id != current.user_id:
@@ -769,9 +791,18 @@ async def list_incoming_requests(
     # mint the link — the release (and its one-time token) belongs solely to the grantee's own
     # resolve, so the token can never be minted-and-discarded here. A non-admin sees only
     # requests about their own person.
-    query = select(BreakGlassRequest).where(BreakGlassRequest.family_id == family_id)
+    query = (
+        select(BreakGlassRequest)
+        .join(BreakGlassGrant, BreakGlassGrant.id == BreakGlassRequest.grant_id)
+        .where(
+            BreakGlassRequest.family_id == family_id,
+            BreakGlassGrant.connection_id.in_(
+                select(UnitConnection.id).where(connection_of(family_id))
+            ),
+        )
+    )
     if not await user_is_admin(session, current.user.id, family_id):
-        query = query.join(BreakGlassGrant, BreakGlassGrant.id == BreakGlassRequest.grant_id).where(
+        query = query.where(
             BreakGlassGrant.member_id.in_(
                 await _own_member_ids(session, family_id, current.user.id)
             )

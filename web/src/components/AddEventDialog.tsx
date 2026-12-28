@@ -20,6 +20,7 @@ import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api"
 import { clinicalTextFieldErrors } from "@/lib/clinicalText";
 import { useFormWrite, type FormWriteHandle, type WriteSnapshot } from "@/lib/useFormWrite";
 import { newIdempotencyKey } from "@/lib/idempotency";
+import { DECEASED_NO_REMINDERS, DeceasedNotice } from "@/components/DeceasedNotice";
 import { FormWriteError } from "@/components/FormWriteError";
 import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
@@ -28,6 +29,7 @@ import { eventTimezone } from "@/lib/eventActions";
 import { adoptZoneLabel, proposalZoneNote } from "@/lib/zoneNote";
 import { EVENT_TYPES, METRICS, metricLabel, reminderZoneMissing } from "@/lib/schedule";
 import { cn, effectiveTimeZone, today } from "@/lib/utils";
+import { livingFirst } from "@/components/MemberChip";
 import type { CalendarEvent, EventDraft, EventType, Member, MetricType, RecurrenceUnit } from "@/lib/types";
 
 // Mon=0 … Sun=6 (Python/back-end weekday convention).
@@ -415,6 +417,7 @@ export function AddEventDialog({
                         <span>
                           {m.display_name}
                           {m.is_self ? " (you)" : ""}
+                          {m.is_deceased ? " (deceased)" : ""}
                         </span>
                       </label>
                     ))}
@@ -432,13 +435,15 @@ export function AddEventDialog({
                     onChange={(e) => setMemberId(e.target.value)}
                   >
                     <option value="">Select…</option>
-                    {members.map((m) => (
+                    {livingFirst(members).map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.display_name}
                         {m.is_self ? " (you)" : ""}
+                        {m.is_deceased ? " (deceased)" : ""}
                       </option>
                     ))}
                   </Select>
+                  <DeceasedNotice person={members.find((m) => m.id === memberId)}>{DECEASED_NO_REMINDERS}</DeceasedNotice>
                 </Field>
               ))}
             {!reminderMode && !collect && !custom && (

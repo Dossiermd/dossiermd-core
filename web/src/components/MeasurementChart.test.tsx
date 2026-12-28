@@ -467,6 +467,18 @@ describe("MeasurementChart paired-series markers", () => {
     expect(container.querySelectorAll("circle.fill-primary").length).toBeGreaterThanOrEqual(1);
     expect(container.querySelectorAll("circle.fill-muted-foreground").length).toBeGreaterThanOrEqual(1);
   });
+  it("marks hours that stand alone, on both lines, and only the latest of a joined run", () => {
+    const HOUR = DAY / 24;
+    const at = (hoursAgo: number[]) => hoursAgo.map((h) => bp(END - h * HOUR, 120, 80));
+    const show = (hoursAgo: number[]) =>
+      render(<MeasurementChart data={at(hoursAgo)} grain="hour" range={{ preset: "all" }} />).container;
+    const apart = show([40, 30, 20, 10, 0]);
+    expect(apart.querySelectorAll("circle.fill-primary")).toHaveLength(5);
+    expect(apart.querySelectorAll("circle.fill-muted-foreground")).toHaveLength(5);
+    const joined = show([4, 3, 2, 1, 0]);
+    expect(joined.querySelectorAll("circle.fill-primary")).toHaveLength(1);
+    expect(joined.querySelectorAll("circle.fill-muted-foreground")).toHaveLength(0);
+  });
   it("names both series in the text alternative", () => {
     // The picture shows two lines; the description has to say so (Android/iOS say the same).
     const { container, unmount } = render(

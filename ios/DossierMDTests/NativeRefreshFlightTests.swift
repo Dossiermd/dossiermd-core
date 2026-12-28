@@ -432,6 +432,34 @@ final class NativeRefreshFlightTests: XCTestCase {
         XCTAssertEqual(reopened.map(\.idempotencyKey), [captureKey])
     }
 
+    private func installedPublication() throws -> VaultRefreshGuard {
+        try XCTUnwrap(Mirror(reflecting: repo!).children.first { $0.label == "vaultPublication" }?.value as? VaultRefreshGuard)
+    }
+
+    func testABackgroundWriteDuringRetentionCannotRefuseReauthentication() async throws {
+        _ = try await tokens.markRefreshSuperseded(XCTUnwrap(tokens.refreshOwner()))
+        let publication = try installedPublication()
+        let vault = vault!
+        let entered = DispatchSemaphore(value: 0)
+        let ended = expectation(description: "background write ended")
+        vault.beforeRetentionActiveRemoval = {
+            vault.beforeRetentionActiveRemoval = {}
+            Thread.detachNewThread {
+                publication.publish { entered.signal(); vault.setActiveScope("user-1", "family-1") }
+                ended.fulfill()
+            }
+            // Past the guard, and waiting for the vault that the hold has locked.
+            XCTAssertEqual(entered.wait(timeout: .now() + 30), .success)
+        }
+        let retained = try await repo.beginReauthentication()
+        await fulfillment(of: [ended], timeout: 30)
+        XCTAssertTrue(retained)
+        XCTAssertNil(tokens.refreshOwner())
+        XCTAssertNil(vault.activeScope())
+        XCTAssertEqual(vault.heldUser(), "user-1")
+        XCTAssertTrue(try installedPublication().active)
+    }
+
     func testRetentionScopeChangedDoesNothing() throws {
         let stamp = vault.scopeStamp()
         vault.setActiveScope("user-2", "family-2")

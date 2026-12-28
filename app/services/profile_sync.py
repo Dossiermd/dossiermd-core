@@ -501,7 +501,7 @@ async def mirror_measurements_bulk(
                 reading=reading,
                 source=m.source,
                 source_app=m.source_app,
-                custom_metric=m.custom_metric,
+                custom_metric=stored_custom_name(m) or None,
                 origin_id=m.id,
                 total_day=m.total_day,
             )

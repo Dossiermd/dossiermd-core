@@ -922,13 +922,14 @@ async def test_unwrap_aggregation_is_scoped_and_savepoint_rollback_restarts(db_s
         await savepoint.rollback()
     await unwrap()
     await db_session.flush()
-    assert (await db_session.execute(select(AuditLog))).scalar_one().reason == "1 key unwrap"
+    # The savepoint took the first row back, never the fact that the key was opened.
+    assert (await db_session.execute(select(AuditLog))).scalar_one().reason == "2 key unwraps"
     await unwrap()
     await unwrap(actor="other")
     await unwrap(family=uuid.UUID(int=1))
     await db_session.flush()
     rows = (await db_session.execute(select(AuditLog))).scalars().all()
-    assert sorted(r.reason for r in rows) == ["1 key unwrap", "1 key unwrap", "2 key unwraps"]
+    assert sorted(r.reason for r in rows) == ["1 key unwrap", "1 key unwrap", "3 key unwraps"]
     assert all(r.format_version == 1 and r.evidence_ids == [] for r in rows)
 
 
@@ -1107,6 +1108,111 @@ def test_audit_input_never_coerces_objects_or_scans_over_cap():
         fields = sanitize_audit_fields(AuditAction.document_create, value, value)
         assert fields.resource is None and fields.reason == "Action recorded."
         assert fields.evidence_ids == ()
+
+
+@pytest.mark.asyncio
+async def test_a_committed_unwrap_row_never_changes(db_session):
+    from sqlalchemy import select
+
+    from app.audit.log import activate_key_unwrap_aggregation, record_audit
+    from app.models.audit import ActorType, AuditAction, AuditLog
+
+    activate_key_unwrap_aggregation(db_session)
+
+    async def unwrap():
+        await record_audit(
+            db_session,
+            actor_type=ActorType.user,
+            actor_id="someone",
+            action=AuditAction.key_unwrap,
+        )
+
+    async def reasons():
+        rows = (await db_session.scalars(select(AuditLog))).all()
+        return sorted(row.reason for row in rows)
+
+    await unwrap()
+    async with db_session.begin_nested():  # a savepoint is not a commit
+        await unwrap()
+    await unwrap()
+    await db_session.commit()
+    assert await reasons() == ["3 key unwraps"]
+    await unwrap()
+    await unwrap()
+    await db_session.commit()
+    assert await reasons() == ["2 key unwraps", "3 key unwraps"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("handler_rolls_back", [False, True])
+async def test_a_refused_request_keeps_its_key_use_log(db_session, monkeypatch, handler_rolls_back):
+    from fastapi import HTTPException
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    import app.db as appdb
+    from app.audit.log import activate_key_unwrap_aggregation, record_audit
+    from app.models.audit import ActorType, AuditAction, AuditLog
+
+    monkeypatch.setattr(appdb, "SessionLocal", async_sessionmaker(db_session.bind))
+
+    async def write(session, action):
+        await record_audit(session, actor_type=ActorType.user, actor_id="someone", action=action)
+
+    with pytest.raises(HTTPException) as refused:
+        async with appdb.request_session() as session:
+            activate_key_unwrap_aggregation(session)
+            await write(session, AuditAction.key_unwrap)
+            await write(session, AuditAction.key_unwrap)
+            await write(session, AuditAction.document_create)
+            await session.flush()
+            if handler_rolls_back:
+                await session.rollback()
+                await write(session, AuditAction.key_unwrap)
+            raise HTTPException(409, "refused")
+    assert refused.value.detail == "refused"
+    rows = (await db_session.scalars(select(AuditLog))).all()
+    assert [(row.action, row.reason) for row in rows] == [
+        (AuditAction.key_unwrap, f"{3 if handler_rolls_back else 2} key unwraps")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_saving_the_key_use_log_never_replaces_the_answer(db_session, monkeypatch, caplog):
+    from fastapi import HTTPException
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    import app.audit.log as audit_log
+    import app.db as appdb
+
+    async def broken(session):
+        raise RuntimeError("PRIVATE_DETAIL_SENTINEL")
+
+    monkeypatch.setattr(appdb, "SessionLocal", async_sessionmaker(db_session.bind))
+    monkeypatch.setattr(audit_log, "save_lost_key_unwraps", broken)
+    with pytest.raises(HTTPException, match="refused"):
+        async with appdb.request_session():
+            raise HTTPException(409, "refused")
+    assert "could not save the key_unwrap log of a request (RuntimeError)" in caplog.text
+    assert "PRIVATE_DETAIL_SENTINEL" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_saving_the_key_use_log_starts_no_transaction_when_nothing_was_lost(db_session):
+    from app.audit.log import (
+        activate_key_unwrap_aggregation,
+        record_audit,
+        save_lost_key_unwraps,
+    )
+    from app.models.audit import ActorType, AuditAction
+
+    activate_key_unwrap_aggregation(db_session)
+    await record_audit(
+        db_session, actor_type=ActorType.user, actor_id="someone", action=AuditAction.key_unwrap
+    )
+    await db_session.commit()
+    await save_lost_key_unwraps(db_session)
+    assert not db_session.in_transaction()
 
 
 @pytest.mark.asyncio

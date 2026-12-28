@@ -56,6 +56,7 @@ export function AddRelationshipDialog({ familyId, members }: { familyId: string;
     onAcknowledged: () => {
       qc.invalidateQueries({ queryKey: ["tree", familyId] });
       qc.invalidateQueries({ queryKey: ["connected-tree", familyId] });
+      qc.invalidateQueries({ queryKey: ["hereditary-risk", familyId] });
       qc.invalidateQueries({ queryKey: ["members", familyId] });
       qc.invalidateQueries({ queryKey: ["relationships", familyId] });
       toast.success("Relationship added");

@@ -15,16 +15,19 @@ function Host({
   initial,
   onChange,
   allowUnknown,
+  deceased,
 }: {
   initial: Value;
   onChange: (v: Value) => void;
   allowUnknown?: boolean;
+  deceased?: boolean;
 }) {
   const [v, setV] = useState(initial);
   return (
     <BirthDateField
       birthDate={v.birthDate}
       birthYear={v.birthYear}
+      deceased={deceased}
       allowUnknown={allowUnknown}
       unknown={v.unknown}
       onChange={(next) => {
@@ -162,5 +165,14 @@ describe("BirthDateField", () => {
     fireEvent.change(input(), { target: { value: "1950" } });
     fireEvent.click(tab("Exact date"));
     expect(onChange).toHaveBeenLastCalledWith({ birthDate: "", birthYear: "1950", unknown: false });
+  });
+
+  it("questions a birth year from too long ago only for a living person", () => {
+    const old = { birthDate: "", birthYear: "1850" };
+    const { unmount } = render(<Host initial={old} onChange={vi.fn()} />);
+    expect(screen.getByRole("alert").textContent).toMatch(/over 120 years old/);
+    unmount();
+    render(<Host initial={old} onChange={vi.fn()} deceased />);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
