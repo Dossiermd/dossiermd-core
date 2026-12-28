@@ -366,7 +366,8 @@ class PersonShellParityTest {
     private fun awaitDeliveredRange() {
         compose.awaitText("systolic range 90–120")
         // The Snapshot tile reads the policy on its own, so it can land after the vital card does.
-        compose.awaitText("Above your range")
+        // The vital card shows the bare words too; only the tile adds its bounds after them.
+        compose.awaitText("Above your range · ")
         compose.onAllNodesWithText("Targets unavailable", substring = true).assertCountEquals(0)
     }
 
@@ -407,7 +408,7 @@ class PersonShellParityTest {
         awaitDeliveredRange()
         compose.capture("person-shell-two-actions-landscape")
         compose.onNodeWithText("Speak an entry").performClick()
-        compose.awaitText("Recording for Maya")
+        compose.awaitText("New entry for Maya")
         compose.onNodeWithText("Type instead").assertExists()
         Assert.assertEquals("mem-2", ActivePerson.memberId)
         assertReadAudit()

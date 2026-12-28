@@ -1140,7 +1140,7 @@ internal fun CaptureListeningScreen(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Recording for",
+                    "Logging for",
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.weight(1f),
                 )
@@ -1153,7 +1153,7 @@ internal fun CaptureListeningScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    if (listening) "Listening for $firstName" else "Recording for $firstName",
+                    if (listening) "Listening for $firstName" else "New entry for $firstName",
                     style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.padding(top = 6.dp),
                 )
@@ -1197,7 +1197,7 @@ internal fun CaptureListeningScreen(
                         Text(if (partial.isBlank()) "Listening…" else "“$partial”", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = onMicTap) { Text("Stop") }
-                            TextButton(onClick = onCancelListening) { Text("Cancel recording") }
+                            TextButton(onClick = onCancelListening) { Text("Discard") }
                         }
                     }
                     Text(

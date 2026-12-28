@@ -58,6 +58,7 @@ fun StatusTag(
     tone: Tone,
     modifier: Modifier = Modifier,
     maxLines: Int = 1,
+    preserveCase: Boolean = false,
 ) {
     Box(
         modifier
@@ -68,9 +69,13 @@ fun StatusTag(
             .announcedAs(text),
     ) {
         Text(
-            text.uppercase(),
+            if (preserveCase) text else text.uppercase(),
             style = MaterialTheme.typography.bodySmall.copy(
-                letterSpacing = MaterialTheme.typography.labelSmall.letterSpacing,
+                letterSpacing = if (preserveCase) {
+                    MaterialTheme.typography.bodySmall.letterSpacing
+                } else {
+                    MaterialTheme.typography.labelSmall.letterSpacing
+                },
             ),
             fontWeight = FontWeight.SemiBold,
             // Text on a tinted fill is --foreground, never --muted-foreground: muted is calibrated

@@ -140,7 +140,7 @@ function PregnancyCard({
         </p>
         {week && (
           <p className="mt-2 text-sm">
-            Around week {week.week} the baby is about the size of a {week.size}. {week.note}
+            Around week {week.week} the baby is about the size of {/^[aeiou]/i.test(week.size) ? "an" : "a"} {week.size}. {week.note}
           </p>
         )}
         {pregnancy.notes && (

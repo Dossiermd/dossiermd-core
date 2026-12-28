@@ -229,7 +229,7 @@ class CaptureNotificationReachabilityTest {
         compose.runOnIdle { ActivePerson.memberId = "mem-2" }
         compose.awaitText("For Maya Ellison · the form opens ready to fill")
         compose.onNodeWithText("Just say it").performClick()
-        compose.awaitText("Recording for Maya")
+        compose.awaitText("New entry for Maya")
         assertEquals(0, api.requestBodies.count { it.first != "GET" })
 
         compose.onNodeWithText("Type instead").performClick()
@@ -313,7 +313,7 @@ class CaptureNotificationReachabilityTest {
         compose.runOnIdle { ActivePerson.memberId = "mem-2" }
         compose.awaitText("For Maya Ellison · the form opens ready to fill")
         compose.onNodeWithText("Just say it").assertIsDisplayed().performClick()
-        compose.awaitText("Recording for Maya")
+        compose.awaitText("New entry for Maya")
     }
 
     @Test fun linkedOnlyRosterCannotBecomeAQuickAddOrVoiceTarget() {
@@ -355,7 +355,7 @@ class CaptureNotificationReachabilityTest {
         compose.runOnIdle { ActivePerson.memberId = "mem-2" }
         compose.awaitText("For Maya Ellison · the form opens ready to fill")
         compose.onNodeWithText("Just say it").performScrollTo().assertIsDisplayed().performClick()
-        compose.awaitText("Recording for Maya")
+        compose.awaitText("New entry for Maya")
         compose.onNodeWithText("Cancel", substring = false).performClick()
         compose.waitUntil { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
 
