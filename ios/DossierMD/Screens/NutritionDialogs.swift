@@ -109,7 +109,7 @@ struct CreateMealPresetDialog: View {
     }
     private func close() {
         guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { onDismiss() }
+        if submit.unconfirmed { leaving = true } else { onDismiss() }
     }
 
     var body: some View {
@@ -159,7 +159,7 @@ struct CreateMealPresetDialog: View {
             .disabled(submit.editsLocked)
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(submit.saving || submit.snapshot != nil)
+        .interactiveDismissDisabled(submit.unconfirmed)
     }
 }
 
@@ -483,7 +483,7 @@ struct AddFoodDialog: View {
     /// Cancel never abandons a write in flight, and an unresolved one asks first.
     private func close() {
         guard !foodSubmit.saving else { return }
-        if foodSubmit.snapshot != nil { leaving = true } else { onDismiss() }
+        if foodSubmit.unconfirmed || estimateSubmit.unconfirmed { leaving = true } else { onDismiss() }
     }
 
     var body: some View {
@@ -548,7 +548,7 @@ struct AddFoodDialog: View {
             .disabled(estimateSubmit.editsLocked || foodSubmit.editsLocked)
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(estimateSubmit.snapshot != nil || foodSubmit.snapshot != nil)
+        .interactiveDismissDisabled(estimateSubmit.unconfirmed || foodSubmit.unconfirmed)
         .task(id: familyId) {
             await loadEstimateStatus()
         }

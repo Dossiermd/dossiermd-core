@@ -3577,7 +3577,7 @@ private fun GiveLoginAccessDialog(
     val close = { if (write.snapshot == null) { email = ""; invite = null }; onDismiss() }
     val requestClose = {
         if (!write.busy) {
-            if (write.snapshot != null) leaving = true else close()
+            if (write.unconfirmed) leaving = true else close()
         }
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; close() })

@@ -146,9 +146,9 @@ export function AssessmentReminderDialog({
       open={open}
       onOpenChange={(o) => {
         if (!o && requestBusy) return;
-        if (!o && write.snapshot) { setConfirmLeave(true); return; }
+        if (!o && write.unconfirmed) { setConfirmLeave(true); return; }
         setOpen(o);
-        if (!o) setKey("");
+        if (!o && !write.snapshot) setKey("");
       }}
     >
       <DialogTrigger asChild>{trigger}</DialogTrigger>

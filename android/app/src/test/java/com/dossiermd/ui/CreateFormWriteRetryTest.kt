@@ -660,7 +660,7 @@ class CreateFormWriteRetryTest {
             compose.awaitText("Retry")
             if (status == 403 && id.contains("PersistedLabPanelDialog")) {
                 val first = site.wire().single()
-                tap("Cancel"); tap("Leave form"); tap("Add lab panel")
+                tap("Cancel"); tap("Add lab panel") // refused: nothing to ask
                 site.assertFieldsLocked()
                 compose.onNodeWithText("Try again", substring = false).assertDoesNotExist()
                 Assert.assertEquals(listOf(first), site.wire())

@@ -478,7 +478,7 @@ private struct SupplementTakeDialog: View {
     }
     private func close() {
         guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { onDismiss() }
+        if submit.unconfirmed { leaving = true } else { onDismiss() }
     }
 
     private func logTaken(_ create: SupplementIntakeCreate) {
@@ -589,7 +589,7 @@ private struct SupplementTakeDialog: View {
             }
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(submit.saving || submit.snapshot != nil)
+        .interactiveDismissDisabled(submit.unconfirmed)
         .presentationDetents([.medium, .large])
         .loadTask(id: "\(familyId)|\(supplementId)|\(memberId ?? "")", into: $supplements) {
             try await repo.api.supplements(familyId, memberId: memberId, includeInactive: true)

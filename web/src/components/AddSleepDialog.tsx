@@ -250,6 +250,8 @@ export function AddSleepDialog({
     unconfirmed.current.delete(id);
     setSubjectId(id);
   };
+  const waitingWrites = [...unconfirmed.current.keys()].filter((id) => write.waitsUnconfirmed({ subjectId: id }))
+    .map((id) => ({ busy: false, unconfirmed: true, reveal: () => pickSubject(id) }));
   const mutation = useMutation({
     mutationFn: () => {
       const body = buildBody();
@@ -290,7 +292,7 @@ export function AddSleepDialog({
   });
 
   return (
-    <GuardedDialog open={open} onOpenChange={setOpen} writes={[write]}>
+    <GuardedDialog open={open} onOpenChange={setOpen} writes={[write, ...waitingWrites]}>
       {(!controlled || trigger) && (
         <DialogTrigger asChild>
           {trigger ?? (

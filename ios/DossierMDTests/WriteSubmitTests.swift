@@ -265,10 +265,33 @@ final class WriteSubmitTests: XCTestCase {
         submit.end(outcome: nil, error: PartialWriteRefusal(message: routineCleanupRefused))
         XCTAssertEqual(submit.phase, .FAILED)
         XCTAssertEqual(submit.error, routineCleanupRefused)
-        XCTAssertTrue(submit.editsLocked); XCTAssertTrue(submit.canRetry)
+        XCTAssertTrue(submit.editsLocked); XCTAssertTrue(submit.canRetry); XCTAssertTrue(submit.unconfirmed)
         let changed = WriteSnapshot(owner: original.owner, bodyJson: #"{"value":99}"#,
             key: original.key, capturedAtEpochMs: original.capturedAtEpochMs)
         XCTAssertEqual(submit.begin(snapshot: changed, clock: clock.clock), original)
+    }
+
+    /// What leaving the form asks about (TWIN: Android
+    /// FormWriteDeadlineTest.onlyAnAttemptThatMayBeStoredIsUnconfirmed, web useFormWrite.test): a send
+    /// under way or without an answer, never a refusal alone.
+    func testOnlyAnAttemptThatMayBeStoredIsUnconfirmed() {
+        for status in [403, 409, 422] {
+            let clock = MutableRetryClock(), original = snapshot(MutableRetryClock())
+            let refused = ApiError.http(status: status, body: "{}", contentType: "application/json")
+            var submit = CreateSubmit()
+            XCTAssertFalse(submit.unconfirmed)
+            _ = submit.begin(snapshot: original, clock: clock.clock)
+            XCTAssertTrue(submit.unconfirmed, "\(status) under way")
+            submit.end(outcome: nil, error: refused)
+            XCTAssertFalse(submit.unconfirmed, "\(status)")
+            if status == 409 { continue } // a spent key is never sent again
+            _ = submit.begin(snapshot: original, clock: clock.clock)
+            submit.end(outcome: nil, error: URLError(.timedOut))
+            XCTAssertTrue(submit.unconfirmed, "\(status), then lost")
+            _ = submit.begin(snapshot: original, clock: clock.clock)
+            submit.end(outcome: nil, error: refused)
+            XCTAssertTrue(submit.unconfirmed, "\(status) after a lost answer")
+        }
     }
 
     /// The definite refusals that store nothing (TWIN: Android

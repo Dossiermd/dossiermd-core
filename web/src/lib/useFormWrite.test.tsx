@@ -318,6 +318,24 @@ describe("useFormWrite", () => {
     expect(result.current.failureRevision).toBe(2);
   });
 
+  // TWIN: Android FormWriteDeadlineTest / iOS WriteSubmitTests `onlyAnAttemptThatMayBeStoredIsUnconfirmed`.
+  it.each([403, 409, 422])("is unconfirmed only while the attempt may be stored (%s)", async (status) => {
+    const refused = new ApiError(status, "refused", undefined, true);
+    const send = vi.fn().mockRejectedValueOnce(refused).mockRejectedValueOnce(new Error("lost")).mockRejectedValueOnce(refused);
+    const { result } = setup(send);
+    expect(result.current.unconfirmed).toBe(false);
+    let sent!: Promise<void>;
+    act(() => { sent = result.current.submit(body()); });
+    expect(result.current.unconfirmed).toBe(true);
+    await act(() => sent);
+    expect(result.current).toMatchObject({ phase: "failed", unconfirmed: false });
+    if (status === 409) return; // a spent key is never sent again
+    await act(async () => { await result.current.retry(); });
+    expect(result.current.unconfirmed).toBe(true);
+    await act(async () => { await result.current.retry(); });
+    expect(result.current.unconfirmed).toBe(true); // a refusal says nothing about the lost answer
+  });
+
   it("shows the shared copy for a moved event, which proves that a lost attempt stored nothing", async () => {
     const send = vi.fn().mockRejectedValueOnce(new Error("lost"))
       .mockRejectedValueOnce(new ApiError(moved.status, "moved", moved.detail, true));
@@ -325,7 +343,7 @@ describe("useFormWrite", () => {
     await act(async () => { await result.current.submit(body()); });
     expect(result.current.phase).toBe("unknown");
     await act(async () => { await result.current.retry(); });
-    expect(result.current).toMatchObject({ phase: "failed", error: moved.detail.message, canRetry: false });
+    expect(result.current).toMatchObject({ phase: "failed", error: moved.detail.message, canRetry: false, unconfirmed: false });
     act(() => { result.current.startNewAfterReview(); });
     expect(result.current.snapshot).toBeNull();
     // Only DossierMD's own answer with this code: a gateway's page says nothing about the write.

@@ -141,7 +141,7 @@ private fun InviteDialog(
     var leaving by remember { mutableStateOf(false) }
     val requestClose = {
         if (!busy && write?.busy != true) {
-            if (write?.snapshot != null) leaving = true else onDismiss()
+            if (write?.unconfirmed == true) leaving = true else onDismiss()
         }
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; onDismiss() })

@@ -82,9 +82,9 @@ export function NewHubDialog({
       open={open}
       onOpenChange={(o) => {
         if (!o && create.busy) return;
-        if (!o && create.snapshot) { setConfirmLeave(true); return; }
+        if (!o && create.unconfirmed) { setConfirmLeave(true); return; }
         setOpen(o);
-        if (!o) {
+        if (!o && !create.snapshot) {
           setTitle("");
           create.clear();
         }

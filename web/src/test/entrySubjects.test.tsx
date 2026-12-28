@@ -162,6 +162,13 @@ describe("entries for the right person", () => {
     expect(notes().value).toBe("");
     expect(notes().matches(":disabled")).toBe(false);
 
+    // Closing then still asks, about the night it shows again.
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    expect((screen.getByLabelText("Person") as HTMLSelectElement).value).toBe(childMember.id);
+    expect(notes().value).toBe("Woke twice");
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: demoMembers[0].id } });
+
     // And the unconfirmed one is there again, with what was typed.
     fireEvent.change(person, { target: { value: childMember.id } });
     expect(notes().value).toBe("Woke twice");

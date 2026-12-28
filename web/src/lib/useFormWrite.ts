@@ -28,6 +28,14 @@ export type FormWriteHandle<B, R, O extends WriteScope = WriteOwner> = {
   failure: unknown;
   busy: boolean;
   editsLocked: boolean;
+  /** The held attempt may have stored something: its answer is still due or never came, or only part
+   * of it was refused. Leaving the form asks first (components/LeaveFormDialog.tsx); after a refusal
+   * that stored nothing it closes at once. TWIN: Android FormWriteState.unconfirmed / iOS
+   * CreateSubmit.unconfirmed. */
+  unconfirmed: boolean;
+  /** The same about the attempt that waits, hidden, for another person or endpoint of this form.
+   * A form asks it about the ones it was itself switched away from. */
+  waitsUnconfirmed(part: Partial<Pick<WriteOwner, "subjectId" | "endpoint">>): boolean;
   canRetry: boolean;
   submit(body: B, captured?: WriteSnapshot<B, O>): Promise<void>;
   retry(): Promise<void>;
@@ -164,6 +172,9 @@ export function retainedAttempt<T>(owner: WriteOwner, create: () => T): T {
   const lot = retainedLot(owner) as unknown as Map<string, T>, key = `${parkKey(owner)}\u0000attempt`;
   if (!lot.has(key)) lot.set(key, create());
   return lot.get(key)!;
+}
+function mayBeStored(attempt: { uncertain: boolean; failure: unknown }): boolean {
+  return attempt.uncertain || attempt.failure instanceof PartialWriteRefusal;
 }
 function copyBody<B>(body: B): Readonly<B> {
   // File/Blob bytes are immutable; retain them while copying every mutable JSON container.
@@ -378,6 +389,11 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
     failure: displayed.phase === "failed" || displayed.phase === "unknown" ? scope.current.failure : null,
     busy: scope.current.busy,
     editsLocked: scope.current.busy || (displayed.snapshot !== null && !scope.current.correctable),
+    unconfirmed: displayed.snapshot !== null && (scope.current.busy || mayBeStored(scope.current)),
+    waitsUnconfirmed(part) {
+      const owner = { ...scope.current.owner, ...part }, waiting = lotFor(owner).get(parkKey(owner));
+      return !!waiting && mayBeStored(waiting);
+    },
     canRetry: displayed.snapshot !== null && displayed.phase !== "parked" && displayed.phase !== "editing" && !dropsCreateKey(scope.current.failure),
     async submit(body, captured) {
       const s = scope.current;

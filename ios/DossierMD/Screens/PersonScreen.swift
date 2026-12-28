@@ -693,7 +693,7 @@ private struct GiveLoginAccessDialog: View {
             .toolbar {
                 if invite == nil {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { if submit.snapshot != nil { leaving = true } else { close() } }
+                        Button("Cancel") { if submit.unconfirmed { leaving = true } else { close() } }
                             .disabled(submit.saving)
                     }
                     ToolbarItem(placement: .confirmationAction) {
@@ -710,7 +710,7 @@ private struct GiveLoginAccessDialog: View {
         }
         .sharingAuthHost(sharing, repo: repo, familyId: familyId)
         .presentationDetents([.medium, .large])
-        .interactiveDismissDisabled(submit.saving || submit.snapshot != nil)
+        .interactiveDismissDisabled(submit.unconfirmed)
         .leaveFormPrompt($leaving, onLeave: close)
         .formPresentation(isPresented)
         // A navigation push hides this retained launcher without retiring its attempt.
@@ -1112,7 +1112,10 @@ struct AddMeasurementDialog: View {
 
     private func dismiss() {
         guard !isSaving else { return }
-        if creates && submit.snapshot != nil { leaving = true } else { onDismiss() }
+        if creates && submit.unconfirmed { leaving = true } else {
+            if creates { submit.clear() }
+            onDismiss()
+        }
     }
 
     /// A retained reading (its person shown again, or the form reopened) shows exactly what was sent.
@@ -1261,7 +1264,7 @@ struct AddMeasurementDialog: View {
         }
         .leaveFormPrompt($leaving) { submit.clear(); onDismiss() }
         .presentationDetents([.medium, .large])
-        .interactiveDismissDisabled(isSaving || (creates && submit.snapshot != nil))
+        .interactiveDismissDisabled(isSaving || (creates && submit.unconfirmed))
         // Focus the value field on open so the keyboard is right there to type into.
         .onAppear { valueFocused = true }
         // The series' own previous reading: its all-time newest (a limit alone lifts

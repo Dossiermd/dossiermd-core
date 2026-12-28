@@ -389,10 +389,33 @@ class FormWriteDeadlineTest {
         runCurrent()
         assertEquals(WritePhase.FAILED, state.phase)
         assertEquals(ROUTINE_CLEANUP_REFUSED, state.error)
-        assertTrue(state.editsLocked); assertTrue(state.canRetry)
+        assertTrue(state.editsLocked); assertTrue(state.canRetry); assertTrue(state.unconfirmed)
         state.runKeyed(original.copy(bodyJson = """{"value":99}"""), write = { frozen -> sent += frozen; com.dossiermd.data.QuickLogOutcome.SYNCED }) {}
         runCurrent()
         assertEquals(listOf(original, original), sent)
+    }
+
+    /** What leaving the form asks about (TWIN: iOS WriteSubmitTests.testOnlyAnAttemptThatMayBeStoredIsUnconfirmed,
+     *  web useFormWrite.test): a send under way or without an answer, never a refusal alone. */
+    @Test fun onlyAnAttemptThatMayBeStoredIsUnconfirmed() = runTest {
+        fun refused(status: Int) = retrofit2.HttpException(retrofit2.Response.error<Unit>(status,
+            "{}".toResponseBody("application/json".toMediaType())))
+        for (status in listOf(403, 409, 422)) {
+            val answers = ArrayDeque(listOf(refused(status), java.net.SocketException("lost"), refused(status)))
+            val clock = com.dossiermd.MutableRetryClock()
+            val original = WriteSnapshot(keyedOwner, originalJson, "reading-key-0001", clock.wall)
+            val state = FormWriteState(this, retryClock = clock)
+            assertFalse(state.unconfirmed)
+            state.runKeyed(original, write = { throw answers.removeFirst() }) {}
+            assertTrue("$status under way", state.unconfirmed)
+            runCurrent()
+            assertFalse("$status", state.unconfirmed)
+            if (status == 409) continue // a spent key is never sent again
+            state.retry(); runCurrent()
+            assertTrue("$status, then lost", state.unconfirmed)
+            state.retry(); runCurrent()
+            assertTrue("$status after a lost answer", state.unconfirmed)
+        }
     }
 
     /** The definite refusals that store nothing (TWIN: iOS

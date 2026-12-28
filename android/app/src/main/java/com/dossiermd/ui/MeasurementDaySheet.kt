@@ -113,7 +113,7 @@ internal fun MeasurementDaySheet(
         (writeFor(row.id).phase == WritePhase.QUEUED && captureOf(row)?.failureStatus != null))
     fun handedOff(row: DayRowDraft) = writeFor(row.id).phase in setOf(WritePhase.CONFIRMED, WritePhase.QUEUED)
     val started = running || rows.any { it.key != null }
-    val unresolved = running || rows.any { it.key != null && !handedOff(it) }
+    val unresolved = running || rows.any { writeFor(it.id).unconfirmed }
     fun prompt(row: DayRowDraft): String? {
         val v = parseNumber(row.value)?.takeIf { it.isFinite() }
         val v2 = if (paired) parseNumber(row.value2)?.takeIf { it.isFinite() } else null

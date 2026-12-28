@@ -144,6 +144,10 @@ internal class FormWriteState(
     private var keyedDeadlineMs: Long? = null
     private var keyedSuccess: ((QuickLogOutcome) -> Unit)? = null
     val editsLocked get() = snapshot != null && (busy || uncertain || !correctable)
+    /** The held attempt may have stored something: its answer is still due or never came, or only part
+     *  of it was refused. Leaving the form asks first ([leaveGuard]); after a refusal that stored
+     *  nothing it closes at once. TWIN: web useFormWrite `unconfirmed` / iOS CreateSubmit.unconfirmed. */
+    val unconfirmed get() = snapshot != null && (busy || uncertain || lastFailure is PartialWriteRefusal)
     /** What the held attempt sent as "Keep private", while the fields are locked to it: a left-out
      *  value was shown off. Null once the fields are the person's again. */
     val sentPrivacy: Boolean? get() = snapshot?.takeIf { editsLocked && it.upload == null }?.let {

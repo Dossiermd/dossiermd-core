@@ -137,7 +137,8 @@ fun AddMeasurementDialog(
     var reviewed by remember(owner) { mutableStateOf(false) }
     val dismiss = {
         if (!displaySaving) {
-            if (creates && keyed.snapshot != null) leaving = true else onDismiss()
+            if (creates && keyed.unconfirmed) leaving = true
+            else { if (creates) keyed.invalidate(); onDismiss() }
         }
     }
     BackHandler(enabled = creates && (displaySaving || keyed.snapshot != null)) { dismiss() }

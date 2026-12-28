@@ -59,6 +59,10 @@ struct CreateSubmit {
     private var startedMono: Int64 = 0
     private var initialAge: Int64 = 0
     var editsLocked: Bool { snapshot != nil && (saving || uncertain || !correctable) }
+    /// The held attempt may have stored something: its answer is still due or never came, or only part
+    /// of it was refused. Leaving the form asks first (`leaveFormPrompt`); after a refusal that stored
+    /// nothing it closes at once. TWIN: web useFormWrite `unconfirmed` / Android FormWriteState.unconfirmed.
+    var unconfirmed: Bool { snapshot != nil && (saving || uncertain || lastFailure is PartialWriteRefusal) }
     /// The attempt is kept and can be sent again, whether or not its fields are locked. For a write
     /// with nothing to correct (a one-tap entry, a chosen file), whose Retry stays after every refusal.
     var canReplay: Bool { !saving && snapshot != nil && (phase == .FAILED || phase == .UNKNOWN) }
@@ -557,7 +561,7 @@ struct AddEventDialog: View {
             error: submit.error,
             blockedReason: networkFormBlockReason(offline: offlineState.offline, localOnly: draftMode),
             editsLocked: submit.editsLocked,
-            unresolved: submit.snapshot != nil,
+            unresolved: submit.unconfirmed,
             onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
             failureRevision: submit.failureRevision,
             onStartNewAfterReview: submit.phase == .PARKED ? {
@@ -1088,7 +1092,7 @@ struct AddRecordDialog: View {
             error: submit.error,
             blockedReason: networkFormBlockReason(offline: offlineState.offline),
             editsLocked: submit.editsLocked,
-            unresolved: submit.snapshot != nil,
+            unresolved: submit.unconfirmed,
             onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
             failureRevision: submit.failureRevision,
             onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil,
@@ -1363,7 +1367,7 @@ struct AddRelationshipDialog: View {
             error: submit.error,
             blockedReason: offline.offline ? "Connect to save this relationship. Your draft is kept." : nil,
             editsLocked: submit.editsLocked,
-            unresolved: submit.snapshot != nil,
+            unresolved: submit.unconfirmed,
             onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
             failureRevision: submit.failureRevision,
             onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil,

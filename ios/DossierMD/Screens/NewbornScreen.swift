@@ -500,7 +500,7 @@ private struct BottleDialog: View {
     private var locked: Bool { write?.editsLocked == true }
     private func close() {
         guard write?.saving != true else { return }
-        if write?.snapshot != nil { leaving = true } else { onDismiss() }
+        if write?.unconfirmed == true { leaving = true } else { onDismiss() }
     }
 
     var body: some View {
@@ -547,7 +547,7 @@ private struct BottleDialog: View {
             }
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(write?.saving == true || write?.snapshot != nil)
+        .interactiveDismissDisabled(write?.unconfirmed == true)
         .presentationDetents([.medium])
     }
 }

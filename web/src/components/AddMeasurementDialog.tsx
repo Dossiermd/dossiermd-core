@@ -435,6 +435,7 @@ export function AddMeasurementDialog({
   });
   const dayUnresolved = running || Object.entries(rowStates).some(([id, r]) => r.attempted && !confirmedRows.has(id));
   const unresolved = write.snapshot !== null || dayUnresolved;
+  const unconfirmed = write.unconfirmed || running || Object.values(rowStates).some((r) => r.unconfirmed);
   // Rows whose answer can still be had (Retry, in flight). A spent or expired row is history
   // review, not a reason to hold the sheet.
   const dayRetryable = running || Object.entries(rowStates).some(([id, r]) =>
@@ -443,14 +444,16 @@ export function AddMeasurementDialog({
   const serverError = measurementServerRefusal(write.fieldErrors);
   const displayedError = formError ?? serverError;
   const requestOpen = (next: boolean) => {
-    if (!next && unresolved) { setConfirmLeave(true); return; }
+    if (!next && unconfirmed) { setConfirmLeave(true); return; }
     setOpen(next);
-    if (!next) { write.clear(); resetFields(); }
+    if (!next && !unresolved) { write.clear(); resetFields(); }
   };
   // Leaving for the importer goes through the same close confirmation.
   const goTo = (href: string) => {
-    if (unresolved) { setLeaveTo(href); setConfirmLeave(true); return; }
-    setOpen(false); write.clear(); resetFields(); navigate(href);
+    if (unconfirmed) { setLeaveTo(href); setConfirmLeave(true); return; }
+    setOpen(false);
+    if (!unresolved) { write.clear(); resetFields(); }
+    navigate(href);
   };
 
   // A controlled launcher can request a close too; the same confirmation owns every exit.

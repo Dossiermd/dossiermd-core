@@ -814,7 +814,7 @@ export function AddWorkoutDialog({
   }
   // An unresolved create keeps the editor's details locked so what Retry resends is what is shown.
   const editorLocked = logWrite.editsLocked || saveRoutine.editsLocked || replaceRoutine.editsLocked;
-  const unresolved = [createCustom, logWrite, saveRoutine, replaceRoutine].some((w) => w.snapshot !== null);
+  const unresolved = [createCustom, logWrite, saveRoutine, replaceRoutine].some((w) => w.unconfirmed);
   const writeBusy = [createCustom, logWrite, saveRoutine, replaceRoutine].some((w) => w.busy);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const routineErrorId = useId();

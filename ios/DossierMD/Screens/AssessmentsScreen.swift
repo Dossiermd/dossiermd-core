@@ -592,6 +592,7 @@ private struct AssessmentReminderDialog: View {
     @State private var selectedCadence: String? = nil
 
     private var saving: Bool { writes.values.contains { $0.saving } }
+    private var unconfirmed: Bool { writes.values.contains { $0.unconfirmed } }
     private var locked: Bool { saving || writes.values.contains { $0.editsLocked } }
 
     private func schedule(_ def: QuestionnaireDefOut, _ cadence: RetakeCadence) {
@@ -744,7 +745,7 @@ private struct AssessmentReminderDialog: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
-                        if writes.values.contains(where: { $0.snapshot != nil }) { leaving = true } else { onDismiss() }
+                        if unconfirmed { leaving = true } else { onDismiss() }
                     }
                         .disabled(saving)
                 }
@@ -752,7 +753,7 @@ private struct AssessmentReminderDialog: View {
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
         .presentationDetents([.medium, .large])
-        .interactiveDismissDisabled(locked)
+        .interactiveDismissDisabled(unconfirmed)
         .formPresentation(isPresented)
         // A person switch hides this person's reminder attempts (CreateSubmitStore); returning
         // restores them. The session boundary erases them in the store.
@@ -839,7 +840,7 @@ private struct ScheduleRetakeDialog: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("No thanks") {
-                        if submit.snapshot != nil { leaving = true } else { onDismiss(false) }
+                        if submit.unconfirmed { leaving = true } else { onDismiss(submit.snapshot != nil) }
                     }
                         .disabled(submit.saving)
                 }
@@ -847,7 +848,7 @@ private struct ScheduleRetakeDialog: View {
         }
         .leaveFormPrompt($leaving) { onDismiss(true) }
         .presentationDetents([.medium, .large])
-        .interactiveDismissDisabled(submit.editsLocked)
+        .interactiveDismissDisabled(submit.unconfirmed)
         .formPresentation(isPresented)
         // A person switch hides the attempt (CreateSubmitStore); returning restores it.
         .retainsCreateSubmit(owner: writeOwner, row: submitRow)
@@ -1095,7 +1096,7 @@ struct TakeAssessmentDialog: View {
     }
     private func close() {
         guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { onDismiss() }
+        if submit.unconfirmed { leaving = true } else { onDismiss() }
     }
     private var recovery: some View {
         FormActionMessage(error: submit.error, blockedReason: networkFormBlockReason(offline: offline.offline),
@@ -1138,7 +1139,7 @@ struct TakeAssessmentDialog: View {
 
         .safeAreaInset(edge: .bottom) { recovery }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(submit.editsLocked)
+        .interactiveDismissDisabled(submit.unconfirmed)
         .formPresentation(isPresented)
         // TWIN: Android TakeAssessmentDialog / web TakeAssessmentDialog's fresh-open generation.
         // The launcher can change while hidden; an unresolved snapshot always keeps its instrument.
@@ -1159,7 +1160,7 @@ struct TakeAssessmentDialog: View {
             if Thread.isMainThread { close() } else { DispatchQueue.main.async(execute: close) }
         }
         .presentationDetents([.medium, .large])
-        .interactiveDismissDisabled(submit.editsLocked)
+        .interactiveDismissDisabled(submit.unconfirmed)
     }
 
     /// Grouped by the catalog's own `category`, with a filter once the list is long enough to
