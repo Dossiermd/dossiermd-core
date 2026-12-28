@@ -154,7 +154,7 @@ class CycleWriteRetryTest {
         compose.onNodeWithText(CYCLE_DAY_REPLACES).performScrollTo().assertExists()
         compose.onNodeWithText("Flow: Light").assertExists()
         compose.onNodeWithText("Basal temp: 36.6°C").assertExists()
-        compose.onNodeWithText("Notes: Server note").assertExists()
+        compose.onNodeWithText("Notes: Server note").performScrollTo().assertExists()
         compose.capture("cycle-day-review-saved")
         compose.onNodeWithText("Clear this day").performScrollTo().performClick()
         compose.onNodeWithText("Delete day").performClick()
