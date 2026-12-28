@@ -75,7 +75,7 @@ import { useUnitRole } from "@/lib/roles";
 import { intakeTimingLabel } from "@/lib/supplements";
 import { cn, formatDate, today } from "@/lib/utils";
 import type { MedicalRecord, Member, NutritionUnits } from "@/lib/types";
-import { useFeatureFlags, useOperatorFlagOff } from "@/lib/featureFlags";
+import { useFeatureFlags, useFlagOrUnread } from "@/lib/featureFlags";
 import { useActiveMember } from "@/providers/ActiveMemberProvider";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
@@ -453,9 +453,8 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
   const { activeUnit } = useUnit();
   const { user } = useAuth();
   const flag = useFeatureFlags();
-  // Hidden only when known to be off: a failed flag read must not hide a questionnaire's warning.
-  const assessmentsSwitchedOff = useOperatorFlagOff("assessments");
-  const showAssessments = !assessmentsSwitchedOff && !user?.hidden_features?.includes("assessments");
+  // A failed flag read must not hide a questionnaire's warning.
+  const showAssessments = useFlagOrUnread("assessments");
   // Person deletion + issuing login invites are admin-only server-side (require_family_admin).
   const { canManage, canEdit } = useUnitRole();
   const { soloUsers: soloLogins } = useUnitCapabilities();
@@ -1248,7 +1247,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
             {/* Open, so a questionnaire's warning is never behind a closed section. */}
             {showAssessments && (
               <CollapsedSection id="assessments" title="Assessments" defaultOpen anchored={isAnchored("assessments")} className="lg:col-span-2">
-                <AssessmentsCard familyId={activeUnit.id} member={m} />
+                <AssessmentsCard familyId={activeUnit.id} member={m} canTake={flag("assessments")} />
               </CollapsedSection>
             )}
 

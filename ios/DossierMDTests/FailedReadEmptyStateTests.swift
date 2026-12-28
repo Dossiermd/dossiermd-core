@@ -278,13 +278,14 @@ import XCTest
         try await host.waitFor { self.has(host, "predictions paused") }
     }
 
-    /// The Assessments section may hold a questionnaire's warning, so only a known "off" hides it.
+    /// The Assessments section may hold a questionnaire's warning, so a failed flag read keeps it.
     func testPersonKeepsAssessmentsWhenTheFeatureFlagsCantBeRead() async throws {
         RecoveryURLProtocol.route("/questionnaire-catalog", .init(body:
             #"{"questionnaires":[],"crisis_resources":{"lines":[],"fallback_url":"https://example.test/help","emergency_hint":"Fixture help"}}"#))
         let unread = try person(flagResolution: .error)
         defer { unread.close() }
         try await unread.waitFor { self.has(unread, "No assessments yet") }
+        XCTAssertFalse(has(unread, "Take questionnaire"))
 
         let off = try person()
         defer { off.close() }

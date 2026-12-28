@@ -3916,14 +3916,13 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     }
 
     @Test
-    fun aFeatureIsKnownOffOnlyWhenHiddenOrReadAsOff() {
-        assertTrue(sessionWith(flags = mapOf("assessments" to false)).knownOff("assessments"))
-        assertTrue(sessionWith().knownOff("assessments"))
-        assertFalse(sessionWith(flags = mapOf("assessments" to true)).knownOff("assessments"))
-        for (state in listOf(com.dossiermd.data.FlagResolution.PENDING, com.dossiermd.data.FlagResolution.ERROR)) {
-            assertFalse(sessionWith().copy(flagResolution = state).knownOff("assessments"))
-            assertTrue(sessionWith(hidden = listOf("assessments")).copy(flagResolution = state).knownOff("assessments"))
-        }
+    fun aFailedFlagReadKeepsASectionUnlessThePersonHidIt() {
+        val failed = com.dossiermd.data.FlagResolution.ERROR
+        assertFalse(sessionWith(flags = mapOf("assessments" to false)).flagOrUnread("assessments"))
+        assertTrue(sessionWith(flags = mapOf("assessments" to true)).flagOrUnread("assessments"))
+        assertTrue(sessionWith().copy(flagResolution = failed).flagOrUnread("assessments"))
+        assertFalse(sessionWith(hidden = listOf("assessments")).copy(flagResolution = failed).flagOrUnread("assessments"))
+        assertFalse(sessionWith().copy(flagResolution = com.dossiermd.data.FlagResolution.PENDING).flagOrUnread("assessments"))
     }
 
     // --- journal visibility -------------------------------

@@ -164,6 +164,15 @@ export function useOperatorFlagOff(key: string): boolean {
   const state = useContext(FlagContext)?.state;
   return state?.raw !== undefined && !state.operatorFlag(key);
 }
+/** `useFeatureFlags`, but also true when the flags could not be read at all. For a section that
+ *  may hold a warning: a failed read must not hide it. Writes still need the flag itself.
+ *  TWIN: Android and iOS `Session.flagOrUnread`. */
+export function useFlagOrUnread(key: string): boolean {
+  const { user } = useAuth();
+  const state = useFeatureFlagState();
+  return state.flag(key) ||
+    (state.status === "error" && state.raw === undefined && !(user?.hidden_features ?? []).includes(key));
+}
 // Existing hub/chooser consumers share the same canonical resolution.
 export function useFeatureFlagResolution() {
   const state = useFeatureFlagState();

@@ -256,7 +256,9 @@ struct PersonHealthSections: View {
                 // CGM-style analytics for blood-glucose readings (time-in-range, GMI, CV).
                 glucoseBlock
                 DosesSection(repo: repo, fid: fid, memberId: memberId, editable: editable)
-                if !session.knownOff("assessments") { AssessmentsPersonSection(repo: repo, fid: fid, memberId: memberId, editable: editable) }
+                if session.flagOrUnread("assessments") {
+                    AssessmentsPersonSection(repo: repo, fid: fid, memberId: memberId, editable: editable && session.flag("assessments"))
+                }
                 SocialHistorySection(repo: repo, familyId: fid, memberId: memberId, editable: editable)
                 // Weight goals are adults-only (children get growth percentiles; the server
                 // enforces it too).

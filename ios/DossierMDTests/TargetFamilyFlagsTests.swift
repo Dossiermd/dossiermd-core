@@ -21,19 +21,18 @@ final class TargetFamilyFlagsTests: XCTestCase {
         }
     }
 
-    /// Twin: Android TwinLogicTest `aFeatureIsKnownOffOnlyWhenHiddenOrReadAsOff`.
-    func testAFeatureIsKnownOffOnlyWhenHiddenOrReadAsOff() throws {
+    /// Twin: Android TwinLogicTest `aFailedFlagReadKeepsASectionUnlessThePersonHidIt`.
+    func testAFailedFlagReadKeepsASectionUnlessThePersonHidIt() throws {
         var me = try JSONDecoder().decode(Me.self, from: Data(RecoveryURLProtocol.me("Pending").utf8))
         func session(_ flags: [String: Bool], _ state: FlagResolution) -> Session {
             Session(me: me, activeFamilyId: "family-1", selfMemberId: nil, featureFlags: flags, flagResolution: state)
         }
-        XCTAssertTrue(session(["assessments": false], .resolved).knownOff("assessments"))
-        XCTAssertTrue(session([:], .resolved).knownOff("assessments"))
-        XCTAssertFalse(session(["assessments": true], .resolved).knownOff("assessments"))
-        XCTAssertFalse(session([:], .pending).knownOff("assessments"))
-        XCTAssertFalse(session([:], .error).knownOff("assessments"))
+        XCTAssertFalse(session(["assessments": false], .resolved).flagOrUnread("assessments"))
+        XCTAssertTrue(session(["assessments": true], .resolved).flagOrUnread("assessments"))
+        XCTAssertTrue(session([:], .error).flagOrUnread("assessments"))
+        XCTAssertFalse(session([:], .pending).flagOrUnread("assessments"))
         me.hidden_features = ["assessments"]
-        XCTAssertTrue(session([:], .error).knownOff("assessments"))
+        XCTAssertFalse(session([:], .error).flagOrUnread("assessments"))
     }
 
     func testSelectedFamilyTravelsInFlagRequest() async throws {

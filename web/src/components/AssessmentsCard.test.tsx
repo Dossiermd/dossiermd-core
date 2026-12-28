@@ -93,6 +93,18 @@ describe("AssessmentsCard catalogue reads", () => {
   });
 });
 
+it("shows results but no way to take a questionnaire when canTake is false", async () => {
+  const qc = new QueryClient();
+  qc.setQueryData(["questionnaire-catalog", "fam_fixture"], catalog);
+  qc.setQueryData(["assessments", "fam_fixture", member.id], [row]);
+  render(<QueryClientProvider client={qc}><MemoryRouter>
+    <AssessmentsCard familyId="fam_fixture" member={member} canTake={false} />
+  </MemoryRouter></QueryClientProvider>);
+  expect(await screen.findByText("Recorded")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Take" })).toBeNull();
+  cleanup();
+});
+
 /** TWIN: iOS AssessmentPersonWarningTests. */
 describe("AssessmentsCard warnings", () => {
   afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); });
