@@ -444,6 +444,76 @@ async def test_a_vetoed_grant_cannot_be_requested_again_until_it_is_sealed_afres
         assert len(sent) == 2
 
 
+async def test_an_old_emergency_hold_keeps_no_address_and_no_share(
+    sent: list[tuple[str, str, str]],
+) -> None:
+    stack = _Stack()
+    vetoed, released, unused = (stack.breakglass_body(uuid.uuid4()) for _ in range(3))
+    release = f"/breakglass/{released['request_id']}/release"
+    async with stack.client() as hc:
+
+        async def post(path: str, body: dict | None = None) -> httpx.Response:
+            return await hc.post(path, headers=stack.auth, json=body)
+
+        async def ask_again(body: dict) -> httpx.Response:
+            return await post("/breakglass/start", {**body, "request_id": str(uuid.uuid4())})
+
+        for body in (vetoed, released, unused):
+            assert (await post("/breakglass/start", body)).status_code == 201
+        assert b"bg-owner@example.com" not in repr(stack.rows("breakglass_holds")).encode()
+        assert (await post(f"/breakglass/{vetoed['request_id']}/veto")).json() == {"vetoed": True}
+        stack.now += 3600
+        granted = {"grant_id": released["grant_id"]}
+        share = (await post(release, granted)).json()
+
+        assert hsm._purge_finished_holds(stack.state) == 1  # the declined one, at once
+        assert (await ask_again(vetoed)).json()["detail"]["code"] == "breakglass_grant_vetoed"
+        stack.now += 365 * 24 * 3600  # the longest a link can last: it can still be replaced
+        assert hsm._purge_finished_holds(stack.state) == 0
+        assert (await post(release, granted)).json() == share
+        stack.now += 399 * 24 * 3600  # counted from the last release: that one may have made a link
+        assert hsm._purge_finished_holds(stack.state) == 0
+        stack.now += 24 * 3600
+        assert hsm._purge_finished_holds(stack.state) == 1
+        assert hsm._purge_finished_holds(stack.state) == 0
+        assert (await post(release, granted)).status_code == 404
+
+        # A request nobody answered still waits, and a late decline is as final as an early one.
+        late = await post(f"/breakglass/{unused['request_id']}/veto")
+        assert late.json() == {"vetoed": True}
+        assert hsm._purge_finished_holds(stack.state) == 1
+        assert {len(row["wrapped_share_b"]) for row in stack.rows("breakglass_holds")} == {32}
+        assert (await ask_again(unused)).json()["detail"]["code"] == "breakglass_grant_vetoed"
+
+
+async def test_cleared_addresses_and_shares_leave_the_database_files(
+    tmp_path, sent: list[tuple[str, str, str]]
+) -> None:
+    path = tmp_path / "holds.sqlite3"
+    before = _Stack(db_path=str(path))
+    declined = before.breakglass_body(uuid.uuid4())
+    async with before.client() as hc:
+        started = await hc.post("/breakglass/start", headers=before.auth, json=declined)
+        assert started.status_code == 201, started.text
+        veto = f"/breakglass/{declined['request_id']}/veto"
+        assert (await hc.post(veto, headers=before.auth)).json() == {"vetoed": True}
+    share = before.rows("breakglass_holds")[0]["wrapped_share_b"]
+    # An older store kept the address with every hold.
+    before.state.conn.execute("ALTER TABLE breakglass_holds ADD COLUMN owner_email TEXT")
+    before.state.conn.execute("UPDATE breakglass_holds SET owner_email = 'bg-owner@example.com'")
+    before.state.conn.commit()
+
+    def on_disk(value: bytes) -> bool:
+        return any(value in file.read_bytes() for file in tmp_path.iterdir())
+
+    assert on_disk(b"bg-owner@example.com") and on_disk(share[:64])
+    before.state.conn.close()
+    after = _Stack(db_path=str(path))
+    assert not on_disk(b"bg-owner@example.com")
+    assert hsm._purge_finished_holds(after.state) == 1
+    assert not on_disk(share[:64])
+
+
 # ---------------------------------------------------------------- public limiter (4c)
 
 

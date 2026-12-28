@@ -112,6 +112,21 @@ func healthReadResult<T>(_ rows: [T]?, _ error: Error?) -> Result<[T], Error> {
     }
 }
 
+/// The windows a dense type is read in: weeks, cut at fixed whole minutes (a CGM reading is stamped with
+/// its minute), so that the readings of one moment are always in the same one.
+func healthReadSlices(since: Date, until: Date) -> [(start: Date, end: Date)] {
+    let week: TimeInterval = 7 * 86_400
+    var slices: [(start: Date, end: Date)] = []
+    var start = since
+    while start < until {
+        let next = Date(timeIntervalSince1970: (floor(start.timeIntervalSince1970 / week) + 1) * week)
+        let end = min(next, until)
+        slices.append((start: start, end: end))
+        start = end
+    }
+    return slices
+}
+
 /// On-device HealthKit access — the [HealthSyncing] implementation the repository drives. Reads the
 /// same metric set as the Android HealthConnectManager and normalises each to an [HcSample]; the
 /// repository turns those into encrypted measurements via the batch endpoint. Nothing leaves the
@@ -124,12 +139,6 @@ final class HealthKitManager: HealthSyncing {
     // reproductive-health flows (Android requested those permission sets separately).
     private static let vitalsRequestedKey = "healthkit_vitals_requested"
     private static let cycleRequestedKey = "healthkit_cycle_requested"
-
-    /// Bundle ids that contributed data on the last [readSamples] (e.g. com.apple.health,
-    /// com.withings.wiscale2). Surfaced in the UI so the user sees which sources are feeding in
-    /// (parity with HealthConnectManager.lastSources). Best-effort; populated within one sync.
-    private(set) var lastSources: Set<String> = []
-    private var scanSources: Set<String> = []
 
     // MARK: - Availability & permissions
 
@@ -169,51 +178,58 @@ final class HealthKitManager: HealthSyncing {
 
     // MARK: - readSamples (vitals + daily totals + exercise custom)
 
-    /// Read every supported metric in [since, until] and normalise. Each type is isolated (a
-    /// missing type / no data can't sink the whole sync), like the Kotlin `read` wrapper. `complete` is
-    /// false when a type could not be read: the caller must read this window again.
-    func readSamples(since: Date, until: Date) async throws -> (samples: [HcSample], complete: Bool) {
-        guard HKHealthStore.isHealthDataAvailable() else { return ([], true) }
+    /// Read every supported metric in [since, until], normalise it and hand it to [emit] in parts: a year
+    /// of a watch's heart rate does not fit in memory. A part holds every reading a type has at one
+    /// moment, in time order. Each type is isolated (a missing type / no data can't sink the whole sync),
+    /// like the Kotlin `read` wrapper; a failure of [emit] ends the read. False when a type could not be
+    /// read: the caller must read this window again.
+    func readSamples(since: Date, until: Date, emit: ([HcSample]) async throws -> Void) async throws -> Bool {
+        guard HKHealthStore.isHealthDataAvailable() else { return true }
         var failed = false
-        scanSources = []
-        var out: [HcSample] = []
 
         // --- cumulative/interval metrics → DAILY TOTALS (deduplicated per day). ---
-        out += await dailyTotalSamples(since, until, &failed)
+        try await emit(await dailyTotalSamples(since, until, &failed))
+
+        // --- blood pressure (systolic + diastolic correlation). ---
+        try await emit(await bloodPressureSamples(since, until, &failed))
+
+        // --- exercise, sent as a custom (`other`) series. ---
+        // Sleep is not a reading: a night goes up once, as a sleep entry (`readSleepSessions`).
+        let workouts = await read(&failed, { try await fetchWorkouts(since, until) })
+        try await emit(workouts.map { w in
+            let app = w.sourceRevision.source.bundleIdentifier
+            return HcSample(
+                metricType: "other", value: w.duration / 60.0, unit: "min", measuredAt: w.endDate,
+                customMetric: "exercise", originApp: healthConnectOriginLabel(app)
+            )
+        })
 
         // --- per-sample vitals (first-class + custom `other` series). ---
         for m in Self.quantityMaps {
             guard let type = HKQuantityType.quantityType(forIdentifier: m.type) else { continue }
-            for s in await read(&failed, { try await fetchQuantitySamples(type, since, until) }) {
-                let v = s.quantity.doubleValue(for: m.unit) * m.scale
-                let app = s.sourceRevision.source.bundleIdentifier
-                let cgm = m.type == .bloodGlucose && isCgmGlucoseOrigin(app)
-                scanSources.insert(app)
-                out.append(HcSample(
-                    metricType: m.metric, value: v, unit: m.unitLabel,
-                    measuredAt: cgm ? Self.glucoseMinute(s.startDate) : s.startDate,
-                    customMetric: m.custom, originApp: healthConnectOriginLabel(app), isCgm: cgm
-                ))
+            for slice in healthReadSlices(since: since, until: until) {
+                try Task.checkCancellation()
+                var sliceFailed = false
+                let rows = await read(&sliceFailed, { try await fetchQuantitySamples(type, slice.start, slice.end) })
+                // The rest of this type would fail too (the phone locked), and the whole window is read again.
+                if sliceFailed {
+                    failed = true
+                    break
+                }
+                // Sorted again: a CGM reading moved to its minute may now belong before a fingerstick.
+                try await emit(rows.map { s -> HcSample in
+                    let app = s.sourceRevision.source.bundleIdentifier
+                    let cgm = m.type == .bloodGlucose && isCgmGlucoseOrigin(app)
+                    return HcSample(
+                        metricType: m.metric, value: s.quantity.doubleValue(for: m.unit) * m.scale, unit: m.unitLabel,
+                        measuredAt: cgm ? Self.glucoseMinute(s.startDate) : s.startDate,
+                        customMetric: m.custom, originApp: healthConnectOriginLabel(app), isCgm: cgm
+                    )
+                }.sorted { $0.measuredAt < $1.measuredAt })
             }
         }
 
-        // --- blood pressure (systolic + diastolic correlation). ---
-        out += await bloodPressureSamples(since, until, &failed)
-
-        // --- exercise, sent as a custom (`other`) series. ---
-        // Sleep is not a reading: a night goes up once, as a sleep entry (`readSleepSessions`).
-        for w in await read(&failed, { try await fetchWorkouts(since, until) }) {
-            let minutes = w.duration / 60.0
-            let app = w.sourceRevision.source.bundleIdentifier
-            scanSources.insert(app)
-            out.append(HcSample(
-                metricType: "other", value: minutes, unit: "min", measuredAt: w.endDate,
-                customMetric: "exercise", originApp: healthConnectOriginLabel(app)
-            ))
-        }
-
-        lastSources = scanSources
-        return (out, !failed)
+        return !failed
     }
 
     /// One type's rows, or none and [failed] set.
@@ -282,11 +298,11 @@ final class HealthKitManager: HealthSyncing {
               let diaType = HKQuantityType.quantityType(forIdentifier: .bloodPressureDiastolic) else { return [] }
         let mmHg = HKUnit.millimeterOfMercury()
         var out: [HcSample] = []
-        for c in await read(&failed, { try await fetchCorrelations(bpType, since, until) }) {
+        let correlations = await read(&failed, { try await fetchCorrelations(bpType, since, until) })
+        for c in correlations.sorted(by: { $0.startDate < $1.startDate }) {
             guard let sys = c.objects(for: sysType).first as? HKQuantitySample,
                   let dia = c.objects(for: diaType).first as? HKQuantitySample else { continue }
             let app = c.sourceRevision.source.bundleIdentifier
-            scanSources.insert(app)
             out.append(HcSample(
                 metricType: "blood_pressure",
                 value: sys.quantity.doubleValue(for: mmHg),
@@ -421,7 +437,8 @@ final class HealthKitManager: HealthSyncing {
     private func fetchQuantitySamples(_ type: HKQuantityType, _ since: Date, _ until: Date) async throws -> [HKQuantitySample] {
         try await withCheckedThrowingContinuation { cont in
             let pred = HKQuery.predicateForSamples(withStart: since, end: until, options: .strictStartDate)
-            let q = HKSampleQuery(sampleType: type, predicate: pred, limit: HKObjectQueryNoLimit, sortDescriptors: nil) { _, samples, error in
+            let byTime = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
+            let q = HKSampleQuery(sampleType: type, predicate: pred, limit: HKObjectQueryNoLimit, sortDescriptors: [byTime]) { _, samples, error in
                 cont.resume(with: healthReadResult(samples as? [HKQuantitySample], error))
             }
             store.execute(q)
@@ -451,7 +468,8 @@ final class HealthKitManager: HealthSyncing {
     private func fetchWorkouts(_ since: Date, _ until: Date) async throws -> [HKWorkout] {
         try await withCheckedThrowingContinuation { cont in
             let pred = HKQuery.predicateForSamples(withStart: since, end: until, options: .strictStartDate)
-            let q = HKSampleQuery(sampleType: .workoutType(), predicate: pred, limit: HKObjectQueryNoLimit, sortDescriptors: nil) { _, samples, error in
+            let byTime = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: true)
+            let q = HKSampleQuery(sampleType: .workoutType(), predicate: pred, limit: HKObjectQueryNoLimit, sortDescriptors: [byTime]) { _, samples, error in
                 cont.resume(with: healthReadResult(samples as? [HKWorkout], error))
             }
             store.execute(q)
@@ -506,7 +524,6 @@ final class HealthKitManager: HealthSyncing {
     // Explicit type name (not `Self.`): the compiler rejects `Self` inside a stored
     // property initializer, even on a final class.
     private static let quantityMaps: [QMap] = [
-        QMap(.heartRate, "heart_rate", nil, HealthKitManager.bpm, "bpm"),
         QMap(.bodyMass, "weight", nil, .gramUnit(with: .kilo), "kg"),
         QMap(.height, "height", nil, .meterUnit(with: .centi), "cm"),
         QMap(.oxygenSaturation, "oxygen_saturation", nil, .percent(), "%", 100),
@@ -518,6 +535,8 @@ final class HealthKitManager: HealthSyncing {
         QMap(.heartRateVariabilitySDNN, "other", "hrv_sdnn", .secondUnit(with: .milli), "ms"),
         QMap(.bodyFatPercentage, "other", "body_fat", .percent(), "%", 100),
         QMap(.vo2Max, "other", "vo2max", HKUnit(from: "ml/kg*min"), "mL/kg/min"),
+        // Last: by far the most readings, so a read that is cut short has sent everything else.
+        QMap(.heartRate, "heart_rate", nil, HealthKitManager.bpm, "bpm"),
     ]
 
     // MARK: - Background glucose observation (Health/GlucoseObserver.swift)

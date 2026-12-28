@@ -120,6 +120,10 @@ _WARNING_INTERVAL_S = 60.0
 # own row then too). ``_purge_finished_holds`` runs with the warning loop.
 _CLOSED_HOLD_PURGE_S = 24 * 3600
 _EXPIRED_HOLD_PURGE_S = 7 * 24 * 3600
+# A released emergency hold's key share is needed as long as its link can be replaced, which is up
+# to 365 days. After this, or at once after a veto, the share is swapped for its hash. The row
+# stays: a veto is final for the share it answered.
+_BREAKGLASS_SHARE_PURGE_S = 400 * 24 * 3600
 # docker-compose.yml's fallback seed. It is public, so the key it derives protects nothing.
 _DEV_SEED = bytes(range(1, 33))
 
@@ -329,6 +333,7 @@ class RecoveryHsmState:
         if not is_memory_db:
             self.conn.execute("PRAGMA journal_mode=WAL")
             self.conn.execute("PRAGMA synchronous=FULL")
+            self.conn.execute("PRAGMA secure_delete=ON")
             self.conn.execute("PRAGMA busy_timeout=5000")
         self.conn.execute(
             """
@@ -357,7 +362,6 @@ class RecoveryHsmState:
             CREATE TABLE IF NOT EXISTS breakglass_holds (
                 request_id TEXT PRIMARY KEY,
                 grant_id TEXT NOT NULL,
-                owner_email TEXT NOT NULL,
                 wrapped_share_b BLOB NOT NULL,
                 cancel_token_hash BLOB NOT NULL,
                 delay_seconds INTEGER NOT NULL,
@@ -372,6 +376,11 @@ class RecoveryHsmState:
         columns = {r[1] for r in self.conn.execute("PRAGMA table_info(breakglass_holds)")}
         if "epoch" not in columns:  # a store created before the v5 frame
             self.conn.execute("ALTER TABLE breakglass_holds ADD COLUMN epoch INTEGER")
+        if "owner_email" in columns:  # needed only for the warning that starts a hold
+            self.conn.execute("ALTER TABLE breakglass_holds DROP COLUMN owner_email")
+            self.conn.commit()
+            self.conn.execute("VACUUM")  # the file keeps old values until it is rewritten
+            self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         self.conn.execute(
             "CREATE INDEX IF NOT EXISTS ix_breakglass_holds_grant ON breakglass_holds(grant_id)"
         )
@@ -822,7 +831,9 @@ def _run_tick_warnings(st: RecoveryHsmState) -> int:
 def _purge_finished_holds(st: RecoveryHsmState) -> int:
     """Delete holds that can no longer do anything: cancelled or released more than
     ``_CLOSED_HOLD_PURGE_S`` ago, or past ``release_at`` by ``_EXPIRED_HOLD_PURGE_S``.
-    Returns how many rows went."""
+    An emergency hold keeps its row but loses its key share once vetoed, or
+    ``_BREAKGLASS_SHARE_PURGE_S`` after its last release.
+    Returns how many holds were deleted or emptied."""
     with st.lock:
         now = st.now()
         cur = st.conn.execute(
@@ -834,8 +845,21 @@ def _purge_finished_holds(st: RecoveryHsmState) -> int:
             """,
             (now - _CLOSED_HOLD_PURGE_S, now - _CLOSED_HOLD_PURGE_S, now - _EXPIRED_HOLD_PURGE_S),
         )
+        purged = int(cur.rowcount or 0)
+        old = st.conn.execute(
+            "SELECT request_id, wrapped_share_b FROM breakglass_holds "
+            "WHERE length(wrapped_share_b) > ? AND (vetoed_at IS NOT NULL OR released_at <= ?)",
+            (hashlib.sha256().digest_size, now - _BREAKGLASS_SHARE_PURGE_S),
+        ).fetchall()
+        for row in old:
+            st.conn.execute(
+                "UPDATE breakglass_holds SET wrapped_share_b = ? WHERE request_id = ?",
+                (hashlib.sha256(row["wrapped_share_b"]).digest(), row["request_id"]),
+            )
+        purged += len(old)
         st.conn.commit()
-    purged = int(cur.rowcount or 0)
+        if purged:  # the log file still holds the old values until it is emptied
+            st.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     if purged:
         logger.info("recovery_hsm.holds_purged count=%d", purged)
     return purged
@@ -1404,8 +1428,8 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
             # switched off and on again) starts a new hold.
             vetoed = st.conn.execute(
                 "SELECT 1 FROM breakglass_holds "
-                "WHERE grant_id = ? AND vetoed_at IS NOT NULL AND wrapped_share_b = ?",
-                (gid, wrapped),
+                "WHERE grant_id = ? AND vetoed_at IS NOT NULL AND wrapped_share_b IN (?, ?)",
+                (gid, wrapped, hashlib.sha256(wrapped).digest()),
             ).fetchone()
             if vetoed is not None:
                 raise HTTPException(
@@ -1443,14 +1467,13 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
             st.conn.execute(
                 """
                 INSERT INTO breakglass_holds
-                (request_id, grant_id, owner_email, wrapped_share_b, cancel_token_hash,
+                (request_id, grant_id, wrapped_share_b, cancel_token_hash,
                  delay_seconds, requested_at, release_at, epoch)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     rid,
                     gid,
-                    owner_email,
                     wrapped,
                     veto_token_hash,
                     delay_seconds,
@@ -1573,6 +1596,8 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
                 raise HTTPException(status.HTTP_403_FORBIDDEN, "grant mismatch")
             if vetoed_at is not None:
                 raise HTTPException(status.HTTP_409_CONFLICT, "breakglass hold vetoed")
+            if len(wrapped_blob) == hashlib.sha256().digest_size:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "breakglass hold not found")
             if now < int(release_at) or now < int(requested_at) + int(delay_seconds):
                 raise HTTPException(
                     status.HTTP_425_TOO_EARLY,
@@ -1593,8 +1618,7 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
             finally:
                 share_b[:] = b"\x00" * len(share_b)
             st.conn.execute(
-                "UPDATE breakglass_holds SET released_at = COALESCE(released_at, ?) "
-                "WHERE request_id = ?",
+                "UPDATE breakglass_holds SET released_at = ? WHERE request_id = ?",
                 (now, rid),
             )
             st.conn.commit()
