@@ -19,6 +19,7 @@ import com.dossiermd.ui.design.RecordListBody
 import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RowTrail
+import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.plural
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,7 +29,6 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.MemberDataQuality
 import com.dossiermd.data.Session
 import com.dossiermd.ui.theme.Tone
-import com.dossiermd.ui.theme.toneColor
 
 /** The 8 tracked domains, in display order. TWIN: web `DataQualityPage` DOMAIN_LABEL. */
 private val DOMAIN_LABELS = listOf(
@@ -44,10 +44,10 @@ private val DOMAIN_LABELS = listOf(
 
 private data class Staleness(val label: String, val stale: Boolean)
 
-/** "never" / "today" / "N d ago" / "N mo ago" / a date — stale once >30 days.
+/** "no date" / "today" / "N d ago" / "N mo ago" / a date — stale once >30 days.
  *  TWIN: web `DataQualityPage` `staleness` (+ `daysSince`, local calendar days). */
 private fun staleness(last: String?, today: java.time.LocalDate): Staleness {
-    if (last.isNullOrBlank()) return Staleness("never", true)
+    if (last.isNullOrBlank()) return Staleness("no date", true)
     val days = runCatching {
         java.time.temporal.ChronoUnit.DAYS.between(
             java.time.LocalDate.parse(last.take(10)),
@@ -170,7 +170,7 @@ private fun DataQualityContent(
             // SectionCard, and a closed toggle made the per-person answer look absent.
             run {
                 SectionLabel("Freshness by person")
-                MutedText("Most recent entry per domain — em-dash = never tracked.")
+                MutedText("Most recent entry per domain. “—” means not tracked yet.")
                 data.members.forEach { m ->
                     val person = memberById[m.member_id] ?: return@forEach
                     SectionCard {
@@ -196,8 +196,8 @@ private fun DataQualityContent(
     }
 }
 
-/** One label/value row per domain: "count · staleness" (amber once stale, unless the
- *  person is deceased) or an em-dash when never tracked. */
+/** One label/value row per domain: "count · staleness" (on an ochre tag once stale, unless
+ *  the person is deceased) or an em-dash when not tracked yet. */
 @Composable
 private fun MemberDomainRows(m: MemberDataQuality, today: java.time.LocalDate) {
     DOMAIN_LABELS.forEach { (key, label) ->
@@ -213,15 +213,13 @@ private fun MemberDomainRows(m: MemberDataQuality, today: java.time.LocalDate) {
                 MutedText("—")
             } else {
                 val s = staleness(domain.last, today)
-                Text(
-                    "${domain.count} · ${s.label}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (s.stale && !m.is_deceased) {
-                        toneColor(Tone.OCHRE)
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
+                val text = "${domain.count} · ${s.label}"
+                if (s.stale && !m.is_deceased) {
+                    StatusTag(text, Tone.OCHRE, preserveCase = true)
+                } else {
+                    Text(text, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
