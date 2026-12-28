@@ -1538,10 +1538,12 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
             )
             released = False
             if valid:
-                # The whole grant, also through the link of a request a newer one replaced.
+                # The whole grant, also through the link of a request a newer one replaced. A
+                # released hold too: the app may have failed to save that release and would ask
+                # for the share again. The answer still says that a share left this service.
                 st.conn.execute(
                     "UPDATE breakglass_holds SET vetoed_at = ? "
-                    "WHERE grant_id = ? AND vetoed_at IS NULL AND released_at IS NULL",
+                    "WHERE grant_id = ? AND vetoed_at IS NULL",
                     (st.now(), row["grant_id"]),
                 )
                 released = (

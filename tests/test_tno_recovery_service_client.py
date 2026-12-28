@@ -656,7 +656,28 @@ async def test_an_old_veto_link_stops_the_newer_request_or_says_it_was_released(
         )
     assert answer.json() == {"status": "already_released" if released else "vetoed"}
     newer = next(r for r in stack.rows("breakglass_holds") if r["request_id"] == new["request_id"])
-    assert (newer["vetoed_at"] is None) is released
+    assert newer["vetoed_at"] is not None
+
+
+async def test_a_veto_link_stops_a_release_the_app_never_saved(
+    sent: list[tuple[str, str, str]],
+) -> None:
+    """The service handed over the share, the app failed to save that, and asks again."""
+    stack = _Stack()
+    body = stack.breakglass_body(uuid.uuid4())
+    release = f"/breakglass/{body['request_id']}/release"
+    granted = {"grant_id": body["grant_id"]}
+    async with stack.client() as hc:
+        await hc.post("/breakglass/start", headers=stack.auth, json=body)
+        stack.now += 3600
+        assert (await hc.post(release, headers=stack.auth, json=granted)).status_code == 200
+        token = _link_token(sent[0], "kind=breakglass#r=")
+        for _ in range(2):
+            link = await hc.post(
+                "/public/breakglass/veto", json={"request_id": body["request_id"], "token": token}
+            )
+            assert link.json() == {"status": "already_released"}
+        assert (await hc.post(release, headers=stack.auth, json=granted)).status_code == 409
 
 
 async def test_a_decline_from_the_app_also_counts_for_a_release_it_never_saved(
