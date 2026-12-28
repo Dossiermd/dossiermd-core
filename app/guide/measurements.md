@@ -492,7 +492,8 @@ fold lives in `promoted_metric_for`, `app/models/measurement.py`), and the demo 
 blood markers plus chronological age, computed from the person's own `LabPanel` history through
 one boundary open (`lab.phenoage_for_member`) and served by
 `GET .../members/{id}/biological-age`. **404 rather than a partial number** when any marker is
-missing/stale or the person has no birth date — the model never imputes. The unit trap is CRP:
+missing/stale or the person has no birth date — the model never imputes. "Today" is the reader's
+account day (`account_day`), so a lab dated today counts everywhere. The unit trap is CRP:
 the catalog stores mg/L, the formula wants mg/dL, and it sits inside a `ln()`. Web
 `BiologicalAgeCard` sits beside Labs on the person page and always offers "How?" — the nine
 inputs with their individual effects, the Levine citation, and an explicit "not a diagnosis".

@@ -30,10 +30,11 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from app.models.document import Document
 from app.models.record import MedicalRecord
+from app.realtime import publish_change
 from app.security.locks import transaction_scopes
 from app.security.principal import Principal
 from app.services.malware import MalwareScanner
-from app.services.propagation import propagate_record
+from app.services.propagation import family_history_alerted, propagate_record
 
 # Worker runs propagation as this principal; the originating user is still
 # recorded as the share's author (so account-closure revocation works).
@@ -241,12 +242,21 @@ async def run_committed_followups(
                             redis=pool,
                             in_process=pool is None,
                         ):
-                            await propagate_record(
+                            created = await propagate_record(
                                 followup,
                                 record,
                                 PROPAGATION_PRINCIPAL,
                                 shared_by_user_id=entry.actor_id,
                             )
+                        # Published by the producer, as for a share refresh above.
+                        changes: set[tuple[uuid.UUID, str]] = {
+                            (fid, "notifications")
+                            for fid in await family_history_alerted(followup, record.id)
+                        }
+                        if created:
+                            changes.add((record.family_id, "shares"))
+                            changes.update((s.recipient_family_id, "shares") for s in created)
+                        session.info.setdefault(PROPAGATED_CHANGES, set()).update(changes)
                 await followup.commit()
                 await run_committed_followups(followup, session_factory)
         except Exception as exc:
@@ -254,11 +264,19 @@ async def run_committed_followups(
 
 
 REFRESHED_SHARE_FAMILIES = "refreshed_share_families"
+PROPAGATED_CHANGES = "propagated_changes"
 
 
 def take_refreshed_share_families(session: AsyncSession) -> frozenset[uuid.UUID]:
     """Families whose shares an inline follow-up just refreshed (each returned once)."""
     return frozenset(session.info.pop(REFRESHED_SHARE_FAMILIES, set()))
+
+
+async def publish_propagated_families(redis: Any, session: AsyncSession) -> None:
+    """Tell the families an inline propagation just alerted or shared with (each once); the
+    worker path publishes from its job."""
+    for family_id, resource in sorted(session.info.pop(PROPAGATED_CHANGES, set())):
+        await publish_change(redis, family_id, resource)
 
 
 async def run_record_share_refresh(

@@ -46,7 +46,12 @@ from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.measurement import require_keys_to_replace
 from app.services.members import get_member
 from app.services.records import decrypted_record_out
-from app.tasks import TaskDispatcher, commit_and_run_followups, take_refreshed_share_families
+from app.tasks import (
+    TaskDispatcher,
+    commit_and_run_followups,
+    publish_propagated_families,
+    take_refreshed_share_families,
+)
 
 router = APIRouter(prefix="/families/{family_id}", tags=["records"])
 
@@ -142,6 +147,7 @@ async def create_record(
         ),
     ),
     session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
     dispatcher: TaskDispatcher = Depends(get_dispatcher),
 ) -> RecordOut:
     await get_member(session, family_id, req.member_id)
@@ -211,6 +217,7 @@ async def create_record(
     # concurrent rebuild can't re-cache a pre-commit snapshot.
     await commit_and_run_followups(session)
     search_index.invalidate(family_id)
+    await publish_propagated_families(redis, session)
     return await _read_record(session, family_id, record.id, current.user.id, current.principal)
 
 
