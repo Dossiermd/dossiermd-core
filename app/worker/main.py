@@ -41,7 +41,7 @@ from app.models.schedule import CalendarEvent, Notification
 from app.models.user import User
 from app.observability.metrics import METRICS
 from app.observability.private_logging import install_private_logging
-from app.rag.indexer import purge_excluded_chunks, reindex_family
+from app.rag.indexer import families_with_chunks, purge_excluded_chunks, reindex_family
 from app.realtime import publish_change
 from app.security import exec_guard
 from app.security.kms import KMSBusy
@@ -322,9 +322,22 @@ async def propagate_record_job(
 
 async def purge_search_index(ctx: dict[str, Any]) -> int:
     """Cron job: drop search chunks of records and documents that may not be processed any more.
-    The backstop for private items. It needs no family key."""
+    The backstop for private items. It needs no family key. One family's failure (its keys are
+    being changed, or it is busy) never stops the families after it."""
+    dropped = 0
     async with SessionLocal() as session:
-        return await purge_excluded_chunks(session)
+        family_ids = await families_with_chunks(session)
+    for family_id in family_ids:
+        try:
+            async with SessionLocal() as session:
+                purged = await purge_excluded_chunks(session, family_id)
+                await session.commit()
+            dropped += purged
+        except Exception as exc:  # noqa: BLE001 — the next run tries this family again
+            logging.getLogger("mm.worker").warning(
+                "search index purge failed for family %s (%s)", family_id, type(exc).__name__
+            )
+    return dropped
 
 
 async def prune_audit_log_job(ctx: dict[str, Any]) -> int:

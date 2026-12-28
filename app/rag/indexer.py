@@ -141,19 +141,17 @@ async def _purge_excluded_chunks(session: AsyncSession, family_id: uuid.UUID) ->
     return dropped
 
 
-async def purge_excluded_chunks(session: AsyncSession) -> int:
-    """The nightly backstop of the purge above, for every family that has chunks.
-    One transaction per family. Returns the number of chunks dropped."""
+async def families_with_chunks(session: AsyncSession) -> list[uuid.UUID]:
     families: set[uuid.UUID] = set()
     for chunk in (RecordChunk, DocumentChunk):
         families.update(await session.scalars(select(chunk.family_id).distinct()))
-    await session.commit()
-    dropped = 0
-    for family_id in sorted(families):
-        await lock_source_egress_families(session, family_id=family_id, sources=())
-        dropped += await _purge_excluded_chunks(session, family_id)
-        await session.commit()
-    return dropped
+    return sorted(families)
+
+
+async def purge_excluded_chunks(session: AsyncSession, family_id: uuid.UUID) -> int:
+    """The nightly backstop of the purge above, for one family. The caller commits."""
+    await lock_source_egress_families(session, family_id=family_id, sources=())
+    return await _purge_excluded_chunks(session, family_id)
 
 
 def _record_text(cipher: FamilyCipher, record: MedicalRecord) -> str:

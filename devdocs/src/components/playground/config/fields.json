@@ -171,6 +171,13 @@
   "DM_WEATHER_SYNC_ENABLED": {
     "type": "bool"
   },
+  "DM_MEASUREMENT_COMPACTION": {
+    "type": "literal",
+    "options": [
+      "off",
+      "on"
+    ]
+  },
   "DM_MEASUREMENT_COMPACT_AFTER_DAYS": {
     "type": "int"
   },

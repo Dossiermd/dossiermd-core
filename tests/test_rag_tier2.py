@@ -145,3 +145,28 @@ async def test_the_nightly_purge_drops_private_chunks_of_every_family_without_a_
     assert await worker.purge_search_index({}) == 2
     async with db.SessionLocal() as session:
         assert set(await session.scalars(select(RecordChunk.record_id))) == kept
+
+
+async def test_the_nightly_purge_goes_on_after_a_family_it_cannot_lock(client, monkeypatch, caplog):
+    import uuid
+
+    from app.security.locks import FamilyBusy
+    from app.worker import main as worker
+
+    families = [uuid.UUID(int=1), uuid.UUID(int=2), uuid.UUID(int=3)]
+    purged = []
+
+    async def listed(session):
+        return families
+
+    async def purge(session, family_id):
+        if family_id == families[0]:
+            raise FamilyBusy()
+        purged.append(family_id)
+        return 1
+
+    monkeypatch.setattr(worker, "families_with_chunks", listed)
+    monkeypatch.setattr(worker, "purge_excluded_chunks", purge)
+    assert await worker.purge_search_index({}) == 2
+    assert purged == families[1:]
+    assert str(families[0]) in caplog.text
