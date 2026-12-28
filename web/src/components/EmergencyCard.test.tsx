@@ -203,7 +203,7 @@ describe("EmergencyCard (the inline card on the person page)", () => {
     expect(await screen.findByText(PRIVATE_OMITTED_MESSAGE)).toBeTruthy();
     expect(screen.getAllByText("None shown. Private entries are left out.")).toHaveLength(3);
     expect(screen.queryByText(/None recorded/)).toBeNull();
-    act(() => clearPrivateOmitted("family-1"));
+    act(() => clearPrivateOmitted());
     expect(screen.getByText(PRIVATE_OMITTED_MESSAGE)).toBeTruthy();
   });
 
