@@ -678,7 +678,13 @@ async def _set_role(account: dict, role: Role) -> None:
         await db.commit()
 
 
-async def test_the_owner_is_told_of_released_keys_through_a_cancel(client, escrow):
+async def test_the_owner_is_told_of_released_keys_through_a_cancel(client, escrow, monkeypatch):
+    told: list[tuple] = []
+
+    async def publish(_redis, user_id, resource):
+        told.append((user_id, resource))
+
+    monkeypatch.setattr("app.services.key_change.publish_user_change", publish)
     account = await escrow.make_account("tno-told@example.com")
     other = await escrow.make_account("tno-told-other@example.com")
     _, hold_id = await escrow.start(account)
@@ -687,6 +693,7 @@ async def test_the_owner_is_told_of_released_keys_through_a_cancel(client, escro
     assert (await escrow.release(account, hold_id)).status_code == 200
     first = await _stamp(account["family_id"])
     assert first is not None
+    assert told == [(account["user_id"], "profile")]  # an open app reads /me again
     async with appdb.SessionLocal() as db:
         rows = await db.scalars(
             select(AuditLog.family_id).where(AuditLog.action == AuditAction.recovery_keys_released)
@@ -750,8 +757,13 @@ async def test_a_repeated_release_returns_only_what_was_recorded(client, escrow)
     assert (await escrow.release(account, hold_id)).status_code == 409
 
 
-async def test_a_release_waits_while_the_keys_change(client, escrow):
-    account = await escrow.make_account("tno-told-busy@example.com")
+@pytest.mark.parametrize(
+    ("status", "to_purge", "answer"), [("running", False, 503), ("done", True, 409)]
+)
+async def test_a_release_during_or_right_after_a_key_change_gives_nothing(
+    client, escrow, status, to_purge, answer
+):
+    account = await escrow.make_account(f"tno-told-{status}@example.com")
     _, hold_id = await escrow.start(account)
     escrow.clock[0] += 73 * 3600
     async with appdb.SessionLocal() as db:
@@ -761,11 +773,12 @@ async def test_a_release_waits_while_the_keys_change(client, escrow):
                 attempt_id=uuid.uuid4(),
                 requested_by=account["user_id"],
                 requested_token_version=0,
-                status="running",
+                status=status,
+                holds_to_purge=to_purge,
                 status_at=datetime.now(UTC),
                 target_epoch=2,
             )
         )
         await db.commit()
-    assert (await escrow.release(account, hold_id)).status_code == 503
+    assert (await escrow.release(account, hold_id)).status_code == answer
     assert _hsm_hold(escrow.state, hold_id)[1] is None  # nothing counts as released

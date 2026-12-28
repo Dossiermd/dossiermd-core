@@ -7,7 +7,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import Select, and_, func, or_, select
+from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import admit_authenticated
@@ -36,7 +36,7 @@ from app.services.feature_flags import (
 )
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.passkeys import has_passkey
-from app.services.password_reset_hold import hold_kind, hold_release_at
+from app.services.password_reset_hold import hold_kind, hold_release_at, wrap_is_usable
 from app.services.ratelimit import auth_finish, security_store_unavailable
 
 router = APIRouter(tags=["users"])
@@ -54,7 +54,7 @@ async def _me_response(current: CurrentUser, session: AsyncSession) -> MeRespons
                     FamilyKey.recovery_holder_user_id.is_(None),
                 ),
                 FamilyKey.recovery_released_at,
-                func.length(FamilyMemberKey.wrapped_vk),
+                FamilyMemberKey,
             )
             .join(Membership, Membership.family_id == Family.id)
             .outerjoin(FamilyKey, FamilyKey.family_id == Family.id)
@@ -112,9 +112,11 @@ async def _me_response(current: CurrentUser, session: AsyncSession) -> MeRespons
             KeysReleasedOut(
                 family_id=f.id,
                 released_at=released_at,
-                can_change=wrap_len == MEMBER_WRAP_LEN,
+                can_change=wrap is not None
+                and len(wrap.wrapped_vk) == MEMBER_WRAP_LEN
+                and wrap_is_usable(current.user, wrap),
             )
-            for f, role, _, _, released_at, wrap_len in rows
+            for f, role, _, _, released_at, wrap in rows
             if role == Role.owner and released_at is not None
         ],
     )

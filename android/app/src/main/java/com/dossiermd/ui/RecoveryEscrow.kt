@@ -76,7 +76,7 @@ object RecoveryEscrowCopy {
     const val released_notice = "On {date}, a 72-hour recovery gave a device a copy of {family}'s keys."
     const val released_change = "If that wasn't you, change this family's keys now, on this page. If it was you, changing them is still the safest choice."
     const val released_switch = "Switch to {family} first."
-    const val released_cannot_change = "This login came back through a 72-hour recovery, so it can't change them. Another owner can, or you can after you reset your password with the recovery phrase."
+    const val released_cannot_change = "This login can't change them, because it doesn't have all of the family's keys. Another owner can, or you can after you reset your password with the recovery phrase."
     const val released_change_off = "Changing keys is switched off on this server. Ask the person who runs it."
     const val error_disabled = "72-hour recovery isn't available on this server."
     const val error_refused =

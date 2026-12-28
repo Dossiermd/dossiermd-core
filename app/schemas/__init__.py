@@ -363,8 +363,8 @@ class PasskeyRegisterBeginRequest(OwnerProofRequest):
 class KeysReleasedOut(BaseModel):
     family_id: uuid.UUID
     released_at: datetime.datetime
-    # This login holds the private keys too. One that came back through a 72-hour recovery does
-    # not, and the key change needs them.
+    # This login can open all of the family's keys, as the key change needs. One that came back
+    # through a 72-hour recovery has no private keys.
     can_change: bool
 
 

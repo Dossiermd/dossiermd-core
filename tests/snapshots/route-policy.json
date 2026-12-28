@@ -1190,6 +1190,7 @@
         "app.security.locks.acquire_family_crypto_locks",
         "app.security.opaque.b64u_encode",
         "app.services.api_key.lock_credential_user",
+        "app.services.key_change.tell_owners",
         "app.services.password_reset_hold.cancel_escrow_hold",
         "app.services.password_reset_hold.email_fingerprint",
         "app.services.password_reset_hold.password_fingerprint",

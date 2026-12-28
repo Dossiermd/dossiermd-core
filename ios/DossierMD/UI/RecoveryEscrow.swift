@@ -74,7 +74,7 @@ enum RECOVERY_ESCROW_COPY {
         "If that wasn't you, change this family's keys now, on this page. If it was you, changing them is still the safest choice."
     static let released_switch = "Switch to {family} first."
     static let released_cannot_change =
-        "This login came back through a 72-hour recovery, so it can't change them. Another owner can, or you can after you reset your password with the recovery phrase."
+        "This login can't change them, because it doesn't have all of the family's keys. Another owner can, or you can after you reset your password with the recovery phrase."
     static let released_change_off =
         "Changing keys is switched off on this server. Ask the person who runs it."
     static let error_disabled = "72-hour recovery isn't available on this server."

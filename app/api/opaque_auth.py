@@ -33,7 +33,7 @@ from pydantic import (
     ValidationError,
     model_validator,
 )
-from sqlalchemy import ColumnElement, delete, or_, select, update
+from sqlalchemy import ColumnElement, delete, exists, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -56,6 +56,7 @@ from app.models.device import UserDevice
 from app.models.email_challenge import EmailChallenge
 from app.models.family import Family, FamilyMember, Invitation, Membership, Role
 from app.models.family_key import FamilyKey, FamilyMemberKey
+from app.models.family_key_change import FamilyKeyChange
 from app.models.mcp_connector import McpGrant, McpToken
 from app.models.password_reset_authority import PasswordResetAuthority
 from app.models.password_reset_hold import PasswordResetHold
@@ -121,6 +122,7 @@ from app.services.cost_admission import run_kdf
 from app.services.device_hold import require_settled_device
 from app.services.email import MailIntent, send_email, spawn_email
 from app.services.invitations import get_valid_invitation_by_hash
+from app.services.key_change import tell_owners
 from app.services.measurement import mark_rollups_current
 from app.services.members import get_member, readable_name
 from app.services.moveout import MoveOutError, prepare_move_out
@@ -1975,6 +1977,11 @@ async def _escrow_family_ids(session: AsyncSession, user_id: UUID) -> set[UUID]:
                 FamilyKey.strict_tno.is_(False),
                 FamilyKey.recovery_hsm_wrapped.is_not(None),
                 *_usable_escrow_for(user_id),
+                # Until the purge the recovery service still holds the keys from before a change.
+                ~exists().where(
+                    FamilyKeyChange.family_id == FamilyKey.family_id,
+                    FamilyKeyChange.holds_to_purge.is_(True),
+                ),
             )
         )
     )
@@ -2201,6 +2208,8 @@ async def release_recovery_escrow(
     )
     await session.delete(hold)
     await session.commit()
+    with contextlib.suppress(Exception):  # realtime is best-effort
+        await tell_owners(redis, eligible)
     return out
 
 
