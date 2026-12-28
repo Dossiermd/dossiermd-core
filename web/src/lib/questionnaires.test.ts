@@ -12,6 +12,8 @@ import {
   groupByCategory,
   previewScore,
   severityBadgeClass,
+  needsCrisisResources,
+  severeAdvice,
   severityWithFlags,
   suggestedFor,
 } from "./questionnaires";
@@ -145,6 +147,26 @@ describe("item flags", () => {
     expect(severityWithFlags("none", [])).toBe("none");
     expect(severityWithFlags(null, [])).toBeNull();
     expect(severityWithFlags(null, flags)).toBe("high");
+  });
+
+  it("shows crisis lines for a crisis answer, or a severe total on a questionnaire they fit", () => {
+    expect(needsCrisisResources([{ crisis: true }], "none", "respiratory")).toBe(true);
+    expect(needsCrisisResources([], "severe", "mental_health")).toBe(true);
+    expect(needsCrisisResources([], "severe", "substance_use")).toBe(true);
+    expect(needsCrisisResources([], "severe", "respiratory")).toBe(false);
+    expect(needsCrisisResources([], "severe", undefined)).toBe(true);
+    expect(needsCrisisResources([], "high", "mental_health")).toBe(false);
+    expect(needsCrisisResources([], null, "mental_health")).toBe(false);
+  });
+
+  it("gives the advice of a severe band only", () => {
+    const d = def({ bands: [
+      { min: 1, max: 4, label: "Grade 4", severity: "high", advice: "Not this" },
+      { min: 5, max: 5, label: "Grade 5", severity: "severe", advice: "See your doctor promptly." },
+    ] });
+    expect(severeAdvice(d, 5)).toBe("See your doctor promptly.");
+    expect(severeAdvice(d, 4)).toBeNull();
+    expect(severeAdvice(undefined, 5)).toBeNull();
   });
 
   it("orders the ladder the way the backend does", () => {

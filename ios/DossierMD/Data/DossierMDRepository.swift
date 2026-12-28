@@ -35,6 +35,12 @@ struct Session {
     func flag(_ key: String) -> Bool {
         operatorFlag(key) && !me.hidden_features.contains(key)
     }
+    /// Off for certain, not merely unread. For a section that may hold a warning: a failed flag
+    /// read must not hide it. Twins: Android `knownOff`, web `useOperatorFlagOff`.
+    func knownOff(_ key: String) -> Bool {
+        me.hidden_features.contains(key)
+            || (flagResolution == .resolved && !operatorFlagValue(featureFlags, key))
+    }
 
     var canCreateApiKey: Bool { featureFlagsLive && flag("public_api") }
 
