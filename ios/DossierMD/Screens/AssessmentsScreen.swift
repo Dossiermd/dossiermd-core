@@ -1281,7 +1281,10 @@ struct TakeAssessmentDialog: View {
             }
         }
         // The warning appears without moving focus, so VoiceOver has to be told.
-        .onChange(of: riskAnnouncement(fired: fired, bandSeverity: band?.severity, category: def.category)) { _, text in
+        .onChange(of: riskAnnouncement(
+            fired: fired, bandSeverity: band?.severity, category: def.category,
+            advice: complete ? band?.advice : nil
+        )) { _, text in
             if !text.isEmpty { announce(text) }
         }
     }

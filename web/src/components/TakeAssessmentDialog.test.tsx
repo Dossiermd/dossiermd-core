@@ -533,7 +533,7 @@ describe("where a warning shows", () => {
     const bands = [severe.bands[0], { ...severe.bands[1], advice: "Synthetic doctor advice" }];
     const dialog = await open({ ...severe, category: "respiratory", bands });
     fireEvent.click(dialog.getByRole("radio", { name: "Yes" }));
-    expect(dialog.getByText("Synthetic doctor advice")).toBeTruthy();
+    expect(dialog.getByText("Synthetic doctor advice").closest('[aria-live="polite"]')).toBeTruthy();
     expect(dialog.queryByRole("region", help)).toBeNull();
   });
 

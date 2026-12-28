@@ -1113,7 +1113,9 @@ internal fun TakeAssessmentDialog(
                         )
                     }
                 }
-                if (complete) band?.advice?.let { MutedText(it) }
+                if (complete) band?.advice?.let {
+                    Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { MutedText(it) }
+                }
 
                 DateField("Date", takenOn, enabled = !locked) { takenOn = it }
                 OutlinedTextField(
