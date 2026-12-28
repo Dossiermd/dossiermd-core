@@ -61,7 +61,9 @@ Two complementary mechanisms, each the right tool for its case:
   shown only once, and a cut link leaves nothing to follow. When the worker has finished a
   deletion it sends `members`, `links` and `tree` to the same families: the person's place may be
   shown again without their name, or the links are gone. Deleting a family also sends `connections`
-  to the families connected to it. Closing an account sends `shares` to every recipient of a
+  to the families connected to it. A person or family that is going sends
+  `members` and `links` with them (`GOING`), and `shares` to the families it shares records with
+  (`share_recipients`). Closing an account sends `shares` to every recipient of a
   record it takes back.
   A change that touches two families publishes to BOTH: disconnect
   (`connections`, `links`, `notifications`, `shares`, `break-glass` and `members` — the

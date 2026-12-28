@@ -145,3 +145,14 @@ it("keeps a typed code, and finishes a claim, through live refreshes of the pers
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Your login is now linked to Alex Doe."));
   expect(onOpenChange).toHaveBeenCalledWith(false);
 });
+
+it("says the login is linked when the claim worked but its answer was lost", async () => {
+  vi.mocked(api.getMember).mockResolvedValueOnce(unclaimed).mockResolvedValue({ ...unclaimed, user_id: "me", is_self: true });
+  vi.mocked(api.claimSelf).mockRejectedValue(new TypeError("Failed to fetch"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><ClaimSelfDialog familyId="fam_1" memberId="mem_target" open onOpenChange={vi.fn()} /></QueryClientProvider>);
+  fireEvent.change(await screen.findByLabelText("Claim code"), { target: { value: "code" } });
+  fireEvent.click(screen.getByRole("button", { name: "Link my login" }));
+  await client.invalidateQueries({ queryKey: ["member", "fam_1"] });
+  expect(await screen.findByText("Your login is already linked to this person.")).toBeTruthy();
+});

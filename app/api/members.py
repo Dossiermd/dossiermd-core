@@ -86,7 +86,13 @@ from app.services import auth_links
 from app.services import records as records_service
 from app.services.api_key import lock_credential_user
 from app.services.erasure.cut import cut_person
-from app.services.family_live import KINSHIP, publish_each, tree_families
+from app.services.family_live import (
+    GOING,
+    KINSHIP,
+    publish_each,
+    share_recipients,
+    tree_families,
+)
 from app.services.family_tree import (
     DEFAULT_MAX_UNITS,
     assemble_connected_tree,
@@ -667,11 +673,12 @@ async def delete_member(
         resource=str(member_id),
     )
     trees = await tree_families(session, family_id)
+    recipients = await share_recipients(session, family_id)
     await session.commit()
     await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
     await wake_erasure_safely(dispatcher)
-    await publish_change(redis, family_id, "members")
-    await publish_each(redis, trees, *KINSHIP)
+    await publish_each(redis, trees, *GOING)
+    await publish_each(redis, recipients, "shares")
     return ErasureAcceptedOut(request_id=erasure.id)
 
 

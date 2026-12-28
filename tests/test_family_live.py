@@ -15,7 +15,7 @@ import pytest
 from app.models.family import Role
 from app.services import family_live
 from app.services.erasure import sweep
-from app.services.erasure.engine import run_due_erasures
+from app.services.erasure.engine import ClaimLostError, run_due_erasures
 from app.tasks import InlineDispatcher
 from tests.record_share_helpers import share_with
 from tests.recording_bus import RecordingBus
@@ -56,11 +56,12 @@ async def _households(client, bus, tag: str, **kwargs):
 async def test_people_and_relationship_changes_reach_every_linked_family(client, bus):
     s = await _households(client, bus, "live")
 
-    async def expect(answer, status: int, *, kinship: bool = True) -> None:
+    async def expect(answer, status: int, *, kinship=True, going=False) -> None:
         assert answer.status_code == status, answer.text
         assert _told(bus, "tree") == s.all
         assert _told(bus, "family-history") == (s.all if kinship else set())
-        assert _told(bus, "members") <= {s.b_unit}
+        assert going or _told(bus, "members") <= {s.b_unit}
+        assert not going or _told(bus, "members") == _told(bus, "links") == s.all
         assert _committed_before_first_publish(bus.log), bus.log
         _forget(bus)
 
@@ -84,7 +85,7 @@ async def test_people_and_relationship_changes_reach_every_linked_family(client,
     edge = f"/families/{s.b_unit}/relationships/{related.json()['id']}"
     await expect(await client.delete(edge, headers=auth), 204)
     gone = await client.request("DELETE", niece, json={"password": PASSWORD}, headers=auth)
-    await expect(gone, 202)
+    await expect(gone, 202, going=True)
 
 
 async def test_link_changes_reach_families_farther_away(client, bus):
@@ -122,13 +123,23 @@ async def test_a_disconnect_reaches_families_farther_away(client, bus):
 
 async def test_deleting_a_family_reaches_the_families_connected_to_it(client, bus):
     s = await _households(client, bus, "live-erase")
+    record = await client.post(
+        f"/families/{s.b_unit}/records",
+        json={"member_id": s.bob, "record_type": "condition", "title": "Coeliac disease"},
+        headers=_auth(s.b_token),
+    )
+    shared = await share_with(record.json()["id"], s.a_unit)
+    assert shared.status_code == 201, shared.text
+    _forget(bus)
     gone = await client.post(
         f"/families/{s.b_unit}/erase",
         json={"password": PASSWORD, "confirm": "DELETE"},
         headers=_auth(s.b_token),
     )
     assert gone.status_code == 202, gone.text
-    assert _told(bus, "tree") == s.all
+    for resource in ("tree", "members", "links"):
+        assert _told(bus, resource) == s.all
+    assert _told(bus, "shares") == {s.a_unit}
     assert _told(bus, "connections") == {s.a_unit, s.c_unit}
     assert _committed_before_first_publish(bus.log), bus.log
 
@@ -202,10 +213,11 @@ async def test_removing_a_login_refreshes_the_familys_people_and_logins(client, 
     assert _committed_before_first_publish(bus.log), bus.log
 
 
-async def test_a_deletion_that_fails_after_its_links_are_gone_still_tells_the_others(
-    client, bus, monkeypatch
+@pytest.mark.parametrize("error", [RuntimeError, ClaimLostError])
+async def test_a_deletion_that_stops_after_its_links_are_gone_still_tells_the_others(
+    client, bus, monkeypatch, error
 ):
-    s = await _households(client, bus, "live-retry")
+    s = await _households(client, bus, f"live-{error.__name__.lower()}")
     monkeypatch.setattr(InlineDispatcher, "wake_erasure", AsyncMock())
     gone = await client.post(
         f"/families/{s.b_unit}/erase",
@@ -218,7 +230,7 @@ async def test_a_deletion_that_fails_after_its_links_are_gone_still_tells_the_ot
 
     async def fail_at_the_end(*args, **kwargs):
         await sweep_family(*args, **kwargs)
-        raise RuntimeError("busy")
+        raise error("busy")
 
     monkeypatch.setattr(sweep, "sweep_family", fail_at_the_end)
     assert await run_due_erasures(redis=bus) == 0

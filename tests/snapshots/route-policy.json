@@ -841,6 +841,7 @@
         "app.services.family_erase.membership_signature",
         "app.services.family_live.connected_families",
         "app.services.family_live.publish_each",
+        "app.services.family_live.share_recipients",
         "app.services.family_live.tree_families",
         "app.services.sharing.revoke_shares_by_user",
         "app.services.units.has_surviving_owner",
@@ -2718,6 +2719,7 @@
         "app.services.family_claim.require_sole_family",
         "app.services.family_live.connected_families",
         "app.services.family_live.publish_each",
+        "app.services.family_live.share_recipients",
         "app.services.family_live.tree_families",
         "app.tasks.wake_erasure_safely"
       ],
@@ -2767,6 +2769,7 @@
         "app.services.erasure.preparation.prepare_erasure",
         "app.services.family_live.connected_families",
         "app.services.family_live.publish_each",
+        "app.services.family_live.share_recipients",
         "app.services.family_live.tree_families",
         "app.tasks.wake_erasure_safely"
       ],
@@ -3389,6 +3392,7 @@
         "app.services.auth_links.invalidate_changed_auth_links",
         "app.services.erasure.cut.cut_person",
         "app.services.family_live.publish_each",
+        "app.services.family_live.share_recipients",
         "app.services.family_live.tree_families",
         "app.services.members.require_person_departure_authority",
         "app.tasks.wake_erasure_safely"
@@ -13644,6 +13648,7 @@
         "app.services.erasure.preparation.prepare_erasure",
         "app.services.family_erase.locked_login_memberships",
         "app.services.family_live.publish_each",
+        "app.services.family_live.share_recipients",
         "app.services.family_live.tree_families",
         "app.services.inbound_mail.retention.lock_user_inbound_families",
         "app.services.moveout.dispatch_move_out_scans",

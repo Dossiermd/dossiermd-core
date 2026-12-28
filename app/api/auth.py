@@ -188,7 +188,14 @@ from app.services.factors import (
     consume_factor,
     pending_live,
 )
-from app.services.family_live import KINSHIP, connected_families, publish_each, tree_families
+from app.services.family_live import (
+    GOING,
+    KINSHIP,
+    connected_families,
+    publish_each,
+    share_recipients,
+    tree_families,
+)
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.invitations import (
     apply_acceptance,
@@ -3527,16 +3534,17 @@ async def close_account(
         ) from None
     trees: list[uuid.UUID] = []
     connected: set[uuid.UUID] = set()
+    share_families = {fid for s in revoked for fid in (s.owner_family_id, s.recipient_family_id)}
     for family_id, memberships in left.items():
         trees += await tree_families(session, family_id)
+        share_families |= await share_recipients(session, family_id)
         if len(memberships) == 1:  # the family goes with its only login
             connected |= await connected_families(session, family_id)
-    share_families = {fid for s in revoked for fid in (s.owner_family_id, s.recipient_family_id)}
     await session.commit()
     await auth_links.invalidate_auth_links(redis, email=link_email, credential_epoch=link_epoch)
     await wake_erasure_safely(dispatcher)
-    await publish_each(redis, left, "members", "memberships")
-    await publish_each(redis, trees, *KINSHIP)
+    await publish_each(redis, left, "memberships")
+    await publish_each(redis, trees, *GOING)
     await publish_each(redis, connected, "connections")
     await publish_each(redis, share_families, "shares")
     return CloseAccountResponse(

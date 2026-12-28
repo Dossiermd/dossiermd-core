@@ -301,9 +301,11 @@ async def run_due_erasures(
                 req.heartbeat_at = None
                 logger.warning("erasure %s failed (attempt %d)", req.id, req.attempts)
                 await session.commit()
-                # This attempt may have deleted the links already, and the next one can't follow them.
-                await publish_each(redis, trees, *_SWEPT)
                 continue
+            finally:
+                # Every way out, a lost claim and a shutdown included: this attempt may have
+                # deleted the links already, and the next one can't follow them.
+                await publish_each(redis, trees, *_SWEPT)
             if not finished:
                 req.status, req.heartbeat_at = "accepted", None
                 retry_at = clock() + datetime.timedelta(minutes=1)
@@ -326,7 +328,6 @@ async def run_due_erasures(
                     req.next_attempt_at = retry_at
                 await session.commit()
                 continue
-            await publish_each(redis, trees, *_SWEPT)
             if notice_email is not None:
                 from app.services.erasure.login import send_completion_notice
 

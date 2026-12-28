@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.connection import ACTIVE_CONNECTION_STATUSES, ConnectionStatus, UnitConnection
 from app.models.member_link import LinkStatus, MemberLink
+from app.models.share import SharedRecord, ShareStatus
 from app.realtime import publish_change
 
 # Far above the connected tree's own budget: each family spends that budget from its own side, so
@@ -29,6 +30,9 @@ _PUBLISH_TIMEOUT_S = 2.0
 #: kinship. A corrected name or date sends ``tree`` alone: reading family history is costly (it
 #: locks every sharing family and records each read).
 KINSHIP = ("tree", "family-history")
+
+#: A person or a whole family is going: the other side of a link stops naming it at once.
+GOING = ("members", "links", *KINSHIP)
 
 
 async def tree_families(session: AsyncSession, family_id: uuid.UUID) -> list[uuid.UUID]:
@@ -65,6 +69,20 @@ async def connected_families(session: AsyncSession, family_id: uuid.UUID) -> set
         )
     )
     return {fid for sides in rows for fid in sides} - {family_id}
+
+
+async def share_recipients(session: AsyncSession, family_id: uuid.UUID) -> set[uuid.UUID]:
+    """The families this one shares records with, connected or not. A shared record is refused as
+    soon as its person or family is going."""
+    rows = await session.scalars(
+        select(SharedRecord.recipient_family_id)
+        .where(
+            SharedRecord.owner_family_id == family_id,
+            SharedRecord.status == ShareStatus.active,
+        )
+        .distinct()
+    )
+    return set(rows)
 
 
 async def publish_each(redis: Any, family_ids: Iterable[uuid.UUID], *resources: str) -> None:

@@ -52,6 +52,7 @@ function ClaimSelfForm({ familyId, memberId, open, onOpenChange }: Props) {
       toast.success(`Your login is now linked to ${target.display_name}.`);
     } catch (err) {
       if (!alive.current) return;
+      if (!(err instanceof ApiError)) void refreshUser(); // the claim may have worked
       if (err instanceof ApiError && err.retryAfterSeconds) setRetryAt(Date.now() + err.retryAfterSeconds * 1000);
       toast.error(err instanceof ApiError
         ? claimPermissionError(err.status, (err.detail as { code?: string } | undefined)?.code, err.message)
@@ -67,7 +68,7 @@ function ClaimSelfForm({ familyId, memberId, open, onOpenChange }: Props) {
         <DialogDescription>An archive suggestion is not permission to claim a person. Ask another family owner or admin for a claim code for your login. Linking removes your empty starter profile.</DialogDescription>
       </DialogHeader>
       {checking ? <Spinner /> : unchecked ? <p>{member.error instanceof ApiError && member.error.status === 404 ? "This person is no longer available." : "Couldn't check this person. Try again before linking your login."}</p>
-        : stale ? <p>That person is already linked to another login.</p> : <Field label="Claim code" htmlFor="claim-code"><Input id="claim-code" autoComplete="off" maxLength={128} value={code} onChange={e => setCode(e.target.value)} disabled={busy} /><p>Enter the claim code a family owner or admin gave you.</p></Field>}
+        : stale ? <p>{member.data?.is_self ? "Your login is already linked to this person." : "That person is already linked to another login."}</p> : <Field label="Claim code" htmlFor="claim-code"><Input id="claim-code" autoComplete="off" maxLength={128} value={code} onChange={e => setCode(e.target.value)} disabled={busy} /><p>Enter the claim code a family owner or admin gave you.</p></Field>}
       <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Close</Button>
         {!stale && !unchecked && !checking && <Button onClick={() => void claim()} disabled={busy || retryAt > 0 || !code.trim()}>{busy ? "Linking…" : "Link my login"}</Button>}

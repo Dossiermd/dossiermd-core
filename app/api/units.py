@@ -136,7 +136,14 @@ from app.services.email import (
 from app.services.email_verification import email_status, trusted_email
 from app.services.erasure.cut import MembershipChangedError, cut_family, cut_person
 from app.services.erasure.preparation import prepare_erasure
-from app.services.family_live import KINSHIP, connected_families, publish_each, tree_families
+from app.services.family_live import (
+    GOING,
+    KINSHIP,
+    connected_families,
+    publish_each,
+    share_recipients,
+    tree_families,
+)
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.integration_authority import family_actor_allowed
@@ -2108,11 +2115,13 @@ async def finish_family_claim(
         raise HTTPException(409, "Your family access changed. Please try again.") from None
     trees = await tree_families(session, req.replace_family_id)
     connected = await connected_families(session, req.replace_family_id)
+    recipients = await share_recipients(session, req.replace_family_id)
     await session.commit()
     await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
     await wake_erasure_safely(dispatcher)
-    await publish_each(redis, trees, *KINSHIP)
+    await publish_each(redis, trees, *GOING)
     await publish_each(redis, connected, "connections")
+    await publish_each(redis, recipients, "shares")
     await publish_change(redis, req.family_id, "memberships")
     await publish_user_change(redis, current.user.id, "profile")
     return FamilyClaimFinishOut(family_id=req.family_id)
