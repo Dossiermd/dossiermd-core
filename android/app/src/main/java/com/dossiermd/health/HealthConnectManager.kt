@@ -168,6 +168,8 @@ data class HcWorkout(
     val distanceM: Double?,
     val calories: Double?,
     val originLabel: String? = null,
+    /** Health Connect's own ID of the session. It stays when the source app edits the session. */
+    val id: String = "",
 )
 
 /** One merged cycle-log day assembled from Health Connect's reproductive-health records.
@@ -564,6 +566,7 @@ class HealthConnectManager(private val context: Context) {
                 route = route,
                 distanceM = distance,
                 calories = calories,
+                id = rec.metadata.id,
             )
         }
 

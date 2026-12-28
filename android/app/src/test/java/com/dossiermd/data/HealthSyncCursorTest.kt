@@ -6,11 +6,13 @@ import androidx.health.connect.client.aggregate.AggregationResult
 import androidx.health.connect.client.aggregate.AggregationResultGroupedByPeriod
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.BloodGlucoseRecord
+import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.records.metadata.Metadata
@@ -80,7 +82,7 @@ class HealthSyncCursorTest {
     // One reading, one night and one run, all inside the first sync's one-year window.
     private val weighedAt = Instant.now().minus(Duration.ofDays(2))
     private val nightStart = Instant.now().minus(Duration.ofDays(3)).minus(Duration.ofHours(8))
-    private val nightEnd = Instant.now().minus(Duration.ofDays(3))
+    private val nightEnd = nightStart.plus(Duration.ofHours(8))
     private val runStart = Instant.now().minus(Duration.ofDays(4))
     private val runEnd = runStart.plus(Duration.ofMinutes(35))
 
@@ -113,6 +115,7 @@ class HealthSyncCursorTest {
     private val dailyAggregates = mutableListOf<AggregateGroupByPeriodRequest>()
     private var dailyAggregateFailure: Throwable? = null
     private var workoutAggregateFailure: Throwable? = null
+    private var workoutTotals: AggregationResult? = null
     private var workoutAggregateReads = 0
     private var permissionReads = 0
     private var batchFailure: Throwable? = null
@@ -134,6 +137,7 @@ class HealthSyncCursorTest {
     private var skipPlatformOrigin: String? = null
     private var sleepCloudOrigin: String? = null
     private var workoutCloudOrigin: String? = null
+    private var listedWorkouts = emptyList<WorkoutSessionOut>()
     private var exerciseRecords: List<Record>? = null
     private var exercisePages: List<List<Record>>? = null
     private var sleepRecords: List<Record>? = null
@@ -561,6 +565,49 @@ class HealthSyncCursorTest {
         assertNotNull(repo.tokens.lastSync())
     }
 
+    private fun run(start: Instant, id: String) = ExerciseSessionRecord(
+        start, null, start.plusSeconds(1_800), null,
+        originMetadata("com.strava").also {
+            Metadata::class.java.getDeclaredField("id").apply { isAccessible = true }.set(it, id)
+        },
+        ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
+    )
+
+    @Test fun twoWorkoutsOfOneLengthOnOneDayAreBothSentWithTheirIds() = runBlocking {
+        exerciseRecords = listOf(run(runStart, "a"), run(runStart.plusSeconds(7_200), "b"))
+        repo.syncHealth(session)
+        assertEquals(listOf("a", "b"), workoutBodies.map { it.external_id })
+    }
+
+    @Test fun aStoredWorkoutIsFoundByItsIdOrItsMinute() = runBlocking {
+        val later = runStart.plusSeconds(7_200)
+        exerciseRecords = listOf(run(runStart, "a"), run(later, "b"))
+        listedWorkouts = listOf(
+            // The source app moved the start after this one was stored.
+            WorkoutSessionOut("1", "mem-1", "2024-01-01", "running", started_at = "2024-01-01T08:00:00Z", external_id = "a"),
+            WorkoutSessionOut("2", "mem-1", "2024-01-01", "running", started_at = later.toString(), duration_min = 30.0),
+        )
+        repo.syncHealth(session)
+        assertTrue(workoutBodies.isEmpty())
+    }
+
+    @Test fun aWorkoutKeepsItsDistanceAndCalories() = runBlocking {
+        grantedPermissions = repo.health.permissions
+        exerciseRecords = listOf(run(runStart, "a"))
+        workoutTotals = AggregationResult::class.java.getConstructor(Map::class.java, Map::class.java, Set::class.java)
+            .newInstance(
+                emptyMap<String, Long>(),
+                mapOf(
+                    DistanceRecord.DISTANCE_TOTAL.metricKey to 1_500.0,
+                    TotalCaloriesBurnedRecord.ENERGY_TOTAL.metricKey to 420.0,
+                ),
+                emptySet<DataOrigin>(),
+            )
+        repo.syncHealth(session)
+        assertEquals(1_500.0, workoutBodies.single().distance_m!!, 1e-9)
+        assertEquals(420.0, workoutBodies.single().calories!!, 1e-9)
+    }
+
     @Before fun setUp() {
         repo = api.repository()
         grantedPermissions = repo.health.permissions
@@ -638,7 +685,7 @@ class HealthSyncCursorTest {
                 familyId: String, memberId: String, start: String?, end: String?, limit: Int, cursor: String?,
             ): retrofit2.Response<List<WorkoutSessionOut>> {
                 workoutLookupFailure?.let { throw it }
-                return retrofit2.Response.success(emptyList())
+                return retrofit2.Response.success(listedWorkouts)
             }
             override suspend fun logWorkout(familyId: String, body: WorkoutSessionCreate, idempotencyKey: String?): CreateReceipt {
                 received("workout") { workoutBodies += body; workoutPosts++ }
@@ -852,7 +899,7 @@ class HealthSyncCursorTest {
                 }
                 "aggregate" -> {
                     workoutAggregateReads++
-                    throw (workoutAggregateFailure ?: UnsupportedOperationException(method.name))
+                    workoutTotals ?: throw (workoutAggregateFailure ?: UnsupportedOperationException(method.name))
                 }
                 "toString" -> "FakeHealthConnect"
                 "hashCode" -> 0

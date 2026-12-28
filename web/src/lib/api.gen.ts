@@ -27785,14 +27785,20 @@ export interface components {
              * @default strength_training
              */
             activity_type: string;
+            /** Calories */
+            calories?: number | null;
             /** Class Name */
             class_name?: string | null;
+            /** Distance M */
+            distance_m?: number | null;
             /** Duration Min */
             duration_min?: number | null;
             /** Ended At */
             ended_at?: string | null;
             /** Exercises */
             exercises?: components["schemas"]["WorkoutExerciseIn"][];
+            /** External Id */
+            external_id?: string | null;
             /** Instructor */
             instructor?: string | null;
             /**
@@ -27906,6 +27912,56 @@ export interface components {
             total_distance_m?: number | null;
             /** Tz Offset Min */
             tz_offset_min?: number | null;
+        };
+        /** WorkoutSessionUpdate */
+        WorkoutSessionUpdate: {
+            /**
+             * Activity Type
+             * @default strength_training
+             */
+            activity_type: string;
+            /** Class Name */
+            class_name?: string | null;
+            /** Duration Min */
+            duration_min?: number | null;
+            /** Ended At */
+            ended_at?: string | null;
+            /** Exercises */
+            exercises?: components["schemas"]["WorkoutExerciseIn"][];
+            /** Instructor */
+            instructor?: string | null;
+            /**
+             * Member Id
+             * Format: uuid
+             */
+            member_id: string;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Performed On
+             * Format: date
+             */
+            performed_on: string;
+            /** Route */
+            route?: components["schemas"]["RoutePoint"][] | null;
+            /**
+             * Source
+             * @default manual
+             */
+            source: string;
+            /** Source App */
+            source_app?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /**
+             * Status
+             * @default completed
+             */
+            status: string;
+            /** Studio */
+            studio?: string | null;
+            /** Title */
+            title?: string | null;
         };
         /** WorkoutSetIn */
         WorkoutSetIn: {
@@ -52274,7 +52330,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WorkoutSessionCreate"];
+                "application/json": components["schemas"]["WorkoutSessionUpdate"];
             };
         };
         responses: {

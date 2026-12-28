@@ -3494,18 +3494,18 @@ class DossierMDRepository(
             }
         }
         // Import wearable WORKOUTS as real workout-sessions (type/duration/route) — not just
-        // the flat exercise-minutes metric. Dedup mirrors the sleep import: re-syncs skip a
-        // health_app session already recorded for the same day/type/length. Route points ride
-        // the normal create path (server computes the Tier-0 summary + encrypts the track).
+        // the flat exercise-minutes metric. Re-syncs skip a session whose Health Connect ID is on
+        // the record, or one of the same type and length that began in the same minute (stored
+        // before IDs were sent, or by another phone). Route points ride the normal create path
+        // (server computes the Tier-0 summary + encrypts the track).
         val startDay = since.atZone(zone).toLocalDate().toString()
-        fun key(day: String, activity: String, minutes: Long) = "$day|$activity|$minutes"
+        fun key(start: Instant, activity: String, minutes: Long) = "${start.epochSecond / 60}|$activity|$minutes"
         var workoutsListed = false
         var existing: MutableSet<String>? = null
         health.readExerciseSessions(since, until, grantedPermissions) { hcWorkouts ->
-            // The ONLY duplicate check a workout has: its create carries no Idempotency-Key and the
-            // server no uniqueness rule. So a lookup that failed is not "none on the server yet" —
-            // read that way, it re-POSTed every run in the window (a held cursor re-reads a whole
-            // year) as a second copy. Send none this time, and keep the window open instead.
+            // The server refuses only a second copy of the same ID. So a lookup that failed is not
+            // "none on the server yet": read that way, it would re-POST workouts that are stored
+            // without one. Send none this time, and keep the window open instead.
             if (!workoutsListed && hcWorkouts.isNotEmpty()) {
                 workoutsListed = true
                 val listed = try {
@@ -3517,14 +3517,13 @@ class DossierMDRepository(
                     null
                 }
                 existing = listed
-                    ?.map {
+                    ?.flatMap {
+                        val start = runCatching { Instant.parse(it.started_at) }.getOrNull()
                         val mins = it.duration_min?.toLong()
                             ?: runCatching {
-                                java.time.Duration.between(
-                                    Instant.parse(it.started_at), Instant.parse(it.ended_at),
-                                ).toMinutes()
+                                java.time.Duration.between(start, Instant.parse(it.ended_at)).toMinutes()
                             }.getOrDefault(0L)
-                        key(it.performed_on, it.activity_type, mins)
+                        listOfNotNull(it.external_id, start?.let { s -> key(s, it.activity_type, mins) })
                     }
                     ?.toMutableSet()
             }
@@ -3538,8 +3537,8 @@ class DossierMDRepository(
                     return@forEach
                 }
                 val day = w.start.atZone(zone).toLocalDate().toString()
-                val k = key(day, w.activityType, minutes)
-                if (k in known) return@forEach
+                val k = key(w.start, w.activityType, minutes)
+                if (k in known || w.id in known) return@forEach
                 // Keyed per synced workout, as each night above: a re-send of this request (an auth
                 // refresh) replays its receipt; a later sync skips it by the read above.
                 val idempotencyKey = java.util.UUID.randomUUID().toString()
@@ -3560,6 +3559,9 @@ class DossierMDRepository(
                             route = w.route
                                 .map { RoutePoint(lat = it.lat, lng = it.lng, ele = it.ele, t = it.t.epochSecond.toDouble()) }
                                 .ifEmpty { null },
+                            distance_m = w.distanceM,
+                            calories = w.calories,
+                            external_id = w.id.ifEmpty { null },
                         ),
                     )
                 }

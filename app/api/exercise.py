@@ -20,6 +20,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.uploads import read_capped, reject_oversized_body, scan_uploads_if_warm
@@ -51,6 +52,7 @@ from app.schemas import (
     WorkoutRouteOut,
     WorkoutSessionCreate,
     WorkoutSessionOut,
+    WorkoutSessionUpdate,
 )
 from app.schemas.quota import QuotaRefusalOut, quota_responses
 from app.schemas.read_budgets import CATALOGUE_RESPONSES, HISTORY_RESPONSES
@@ -267,6 +269,17 @@ async def log_workout(
         at=req.started_at or req.performed_on,
     ):
         raise HTTPException(status.HTTP_409_CONFLICT, detail=CLOUD_PRECEDENCE_DETAIL)
+    if req.external_id is not None:
+        # The lock makes two syncs of one workout take turns, so the second finds the first.
+        await acquire_family_crypto_lock(session, family_id, blocking=True)
+        if await session.scalar(
+            select(WorkoutSession.id).where(
+                WorkoutSession.member_id == req.member_id,
+                WorkoutSession.source == req.source,
+                WorkoutSession.external_id == req.external_id,
+            )
+        ):
+            raise HTTPException(status.HTTP_409_CONFLICT, "this workout is already stored")
     out = await create_workout_session(
         session, family_id=family_id, data=req.model_dump(), principal=current.principal
     )
@@ -285,7 +298,7 @@ async def log_workout(
 async def update_workout(
     family_id: uuid.UUID,
     session_id: uuid.UUID,
-    req: WorkoutSessionCreate,
+    req: WorkoutSessionUpdate,
     current: CurrentUser = Depends(require_family_member),
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
