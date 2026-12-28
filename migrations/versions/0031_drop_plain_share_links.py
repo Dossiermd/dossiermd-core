@@ -6,7 +6,7 @@ before that was never activated: it stays unavailable, and the outward sweep del
 like any other link that was never finished.
 
 Revision ID: 0031_drop_plain_share_links
-Revises: 0028_drop_server_held_keys
+Revises: 0030_link_names
 Create Date: 2026-12-28
 """
 
@@ -15,7 +15,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0031_drop_plain_share_links"
-down_revision = "0028_drop_server_held_keys"
+down_revision = "0030_link_names"
 branch_labels = None
 depends_on = None
 

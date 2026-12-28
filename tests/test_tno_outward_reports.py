@@ -12,8 +12,7 @@ uniform "unavailable" answer (the same as an expired or revoked link), never the
 428 ``vault_locked``, which would disclose the family's custody mode.
 
 Also pinned: hereditary auto-share works between two device-held families once the people are
-linked (the worker gets a sealed ticket), but the link itself cannot be confirmed through the
-API today; and the operator ``export`` command takes the recovery phrase like ``archive``.
+linked (the worker gets a sealed ticket); and the operator ``export`` command takes the recovery phrase like ``archive``.
 """
 
 from __future__ import annotations
@@ -326,16 +325,16 @@ async def test_hereditary_auto_share_works_once_linked_between_device_held_famil
     accepted = await bob.post(f"/connections/{connection.json()['id']}/accept")
     assert accepted.status_code == 200, accepted.text
     proposed = await amy.post(
-        f"/connections/{connection.json()['id']}/links", {"member_id": bob_in_amy}
+        f"/families/{amy.fid}/connections/{connection.json()['id']}/links",
+        {"member_id": bob_in_amy},
     )
     assert proposed.status_code == 201, proposed.text
-    link_path = f"/links/{proposed.json()['id']}/confirm"
-    # Bob confirms with his own grant alone: Amy's person is checked from Tier-0 columns,
-    # and her name, which only Amy's devices can read, comes back empty.
-    confirmed = await bob.post(link_path, {"member_id": bob_self})
+    confirmed = await bob.post(
+        f"/families/{bob.fid}/links/{proposed.json()['id']}/confirm", {"member_id": bob_self}
+    )
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["status"] == "confirmed"
-    assert confirmed.json()["a_member_name"] == ""
+    assert confirmed.json()["a_member_name"] == "Bob (brother)"
     assert confirmed.json()["b_member_id"] == bob_self
     related = await amy.post(
         f"/families/{amy.fid}/relationships",

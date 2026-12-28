@@ -6521,8 +6521,15 @@
             "title": "Degree"
           },
           "display_name": {
-            "title": "Display Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
           },
           "generation": {
             "anyOf": [
@@ -22646,59 +22653,6 @@
         "title": "LegacySessionValidationOut",
         "type": "object"
       },
-      "LinkCandidateOut": {
-        "description": "A member of the *other* connected unit, offered (Tier-0 only) so the\nproposer can pick / suggest who to link to. Deliberately leaner than\nFamilyMemberOut \u2014 no cross-tenant login/photo leakage.",
-        "properties": {
-          "birth_year": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Birth Year"
-          },
-          "display_name": {
-            "title": "Display Name",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "is_deceased": {
-            "title": "Is Deceased",
-            "type": "boolean"
-          },
-          "is_self": {
-            "title": "Is Self",
-            "type": "boolean"
-          },
-          "sex": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BiologicalSex"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "display_name",
-          "sex",
-          "birth_year",
-          "is_deceased",
-          "is_self"
-        ],
-        "title": "LinkCandidateOut",
-        "type": "object"
-      },
       "LinkStatus": {
         "enum": [
           "pending",
@@ -25976,15 +25930,32 @@
             "title": "A Family Id",
             "type": "string"
           },
+          "a_member_birth_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "A Member Birth Year"
+          },
           "a_member_id": {
             "format": "uuid",
             "title": "A Member Id",
             "type": "string"
           },
           "a_member_name": {
-            "default": "",
-            "title": "A Member Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "A Member Name"
           },
           "b_family_id": {
             "format": "uuid",
@@ -26070,19 +26041,6 @@
             "format": "uuid",
             "title": "Member Id",
             "type": "string"
-          },
-          "suggested_member_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Optional: the likely matching person in the OTHER unit, pre-filling the confirmer's choice. They still confirm (or change it).",
-            "title": "Suggested Member Id"
           }
         },
         "required": [
@@ -65002,64 +64960,6 @@
         ]
       }
     },
-    "/connections/{connection_id}/candidate-members": {
-      "get": {
-        "description": "The *other* connected unit's members (Tier-0 only) so an owner/admin can pick who to\nlink. Owner/admin only \u2014 proposing and confirming a link need that role, so nobody else\nneeds the roster. Disclosed to users before a request is sent or accepted\n(ConnectionScopeNotice).",
-        "operationId": "list_candidate_members_connections__connection_id__candidate_members_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "connection_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Connection Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/LinkCandidateOut"
-                  },
-                  "title": "Response List Candidate Members Connections  Connection Id  Candidate Members Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Candidate Members",
-        "tags": [
-          "links"
-        ]
-      }
-    },
     "/connections/{connection_id}/copy-routine": {
       "post": {
         "description": "Copy a connected unit's shared routine into ``family_id`` (a fresh, owned copy).",
@@ -65149,124 +65049,6 @@
           }
         },
         "summary": "Copy Shared Routine",
-        "tags": [
-          "links"
-        ]
-      }
-    },
-    "/connections/{connection_id}/links": {
-      "get": {
-        "operationId": "list_links_connections__connection_id__links_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "connection_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Connection Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/MemberLinkOut"
-                  },
-                  "title": "Response List Links Connections  Connection Id  Links Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Links",
-        "tags": [
-          "links"
-        ]
-      },
-      "post": {
-        "operationId": "propose_link_connections__connection_id__links_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "connection_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Connection Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MemberLinkPropose"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberLinkOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Propose Link",
         "tags": [
           "links"
         ]
@@ -68994,6 +68776,146 @@
         "summary": "Condition Pack Catalog",
         "tags": [
           "triggers"
+        ]
+      }
+    },
+    "/families/{family_id}/connections/{connection_id}/links": {
+      "get": {
+        "description": "The people linked over this connection, as this family may see them.",
+        "operationId": "list_links_families__family_id__connections__connection_id__links_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Family Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MemberLinkOut"
+                  },
+                  "title": "Response List Links Families  Family Id  Connections  Connection Id  Links Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Links",
+        "tags": [
+          "links"
+        ]
+      },
+      "post": {
+        "description": "Offer one of this family's people to the connected family, which says who that is among\nits own. The person's name is sealed for the other family, whose apps show it.",
+        "operationId": "propose_link_families__family_id__connections__connection_id__links_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Family Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberLinkPropose"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Propose Link",
+        "tags": [
+          "links"
         ]
       }
     },
@@ -78536,6 +78458,144 @@
         "summary": "Leave Family",
         "tags": [
           "erasure"
+        ]
+      }
+    },
+    "/families/{family_id}/links/{link_id}/confirm": {
+      "post": {
+        "description": "Say which of this family's people the other family offered. Refused when the offered\nperson's name can't be read: nobody should confirm someone they can't name.",
+        "operationId": "confirm_link_families__family_id__links__link_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Family Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberLinkConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Link",
+        "tags": [
+          "links"
+        ]
+      }
+    },
+    "/families/{family_id}/links/{link_id}/remove": {
+      "post": {
+        "description": "Either side's admin may sever the identity link.",
+        "operationId": "remove_link_families__family_id__links__link_id__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Family Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Link",
+        "tags": [
+          "links"
         ]
       }
     },
@@ -93480,123 +93540,6 @@
         "summary": "Start Accept Invitation",
         "tags": [
           "units"
-        ]
-      }
-    },
-    "/links/{link_id}/confirm": {
-      "post": {
-        "operationId": "confirm_link_links__link_id__confirm_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "link_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Link Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MemberLinkConfirm"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberLinkOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Confirm Link",
-        "tags": [
-          "links"
-        ]
-      }
-    },
-    "/links/{link_id}/remove": {
-      "post": {
-        "description": "Either side's admin may sever the identity link.",
-        "operationId": "remove_link_links__link_id__remove_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "link_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Link Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberLinkOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Remove Link",
-        "tags": [
-          "links"
         ]
       }
     },

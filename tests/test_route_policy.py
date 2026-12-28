@@ -1813,6 +1813,11 @@ def test_measurement_reference_sealed_input_amendment():
         ("POST", "/shared/intake/{token}"),
         ("GET", "/shared/{token}"),
         ("GET", "/shared/{token}/meta"),
+        ("GET", "/connections/{connection_id}/candidate-members"),
+        ("GET", "/connections/{connection_id}/links"),
+        ("POST", "/connections/{connection_id}/links"),
+        ("POST", "/links/{link_id}/confirm"),
+        ("POST", "/links/{link_id}/remove"),
     }
     assert not retired_operations & reviewed_keys
     # A restored family's one-time claim link: the start closed-admitted, the finish under the
@@ -1823,6 +1828,15 @@ def test_measurement_reference_sealed_input_amendment():
     # recovery-phrase re-auth (no baseline or debt row).
     key_change_operations = {("GET", family + "/key-change"), ("POST", family + "/key-change")}
     assert key_change_operations <= reviewed_keys
+    # Links between two families' people, on the path of the family that acts: closed-admitted
+    # (no baseline or debt row).
+    person_link_operations = {
+        ("GET", family + "/connections/{connection_id}/links"),
+        ("POST", family + "/connections/{connection_id}/links"),
+        ("POST", family + "/links/{link_id}/confirm"),
+        ("POST", family + "/links/{link_id}/remove"),
+    }
+    assert person_link_operations <= reviewed_keys
     assert len(reviewed_keys) == (
         # The core alone lacks the 47 operations of moved handlers with sealed rows (and the
         # agent MCP routes).
@@ -1853,6 +1867,7 @@ def test_measurement_reference_sealed_input_amendment():
         + len(client_policy_operations)
         + len(family_claim_operations)
         + len(key_change_operations)
+        + len(person_link_operations)
         # One hosted operation reviewed without a baseline row.
         + (1 if hosted() else 0)
     )

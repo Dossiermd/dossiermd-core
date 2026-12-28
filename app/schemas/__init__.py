@@ -1964,11 +1964,6 @@ class MemberLinkPropose(BaseModel):
     member_id: uuid.UUID = Field(
         description="One of YOUR unit's members, to be linked to a person in the connected unit."
     )
-    suggested_member_id: uuid.UUID | None = Field(
-        default=None,
-        description="Optional: the likely matching person in the OTHER unit, pre-filling "
-        "the confirmer's choice. They still confirm (or change it).",
-    )
 
 
 class MemberLinkConfirm(BaseModel):
@@ -1984,27 +1979,18 @@ class MemberLinkOut(BaseModel):
     status: LinkStatus
     a_family_id: uuid.UUID
     a_member_id: uuid.UUID
-    a_member_name: str = ""  # resolved display name (Tier-0)
+    # Null when the reading family can't read the name: show a stand-in, never a blank. A pending
+    # link names the other family's person to owners and admins only.
+    a_member_name: str | None = None
+    # Beside the name while the link is pending, so two people of one name can be told apart.
+    a_member_birth_year: int | None = None
     b_family_id: uuid.UUID
     b_member_id: uuid.UUID | None
     b_member_name: str | None = None
-    # Proposer's suggested counterpart in the other unit (pre-fills confirm).
+    # Set when a move-out offered the link: which of the confirmer's people it is about. Only
+    # the confirming family sees it.
     suggested_member_id: uuid.UUID | None = None
     suggested_member_name: str | None = None
-
-
-class LinkCandidateOut(BaseModel):
-    """A member of the *other* connected unit, offered (Tier-0 only) so the
-    proposer can pick / suggest who to link to. Deliberately leaner than
-    FamilyMemberOut — no cross-tenant login/photo leakage."""
-
-    model_config = ConfigDict(from_attributes=True)
-    id: uuid.UUID
-    display_name: str
-    sex: BiologicalSex | None
-    birth_year: int | None
-    is_deceased: bool
-    is_self: bool
 
 
 class NewMemberRelationship(BaseModel):
@@ -2230,7 +2216,9 @@ class TreeRepresentation(BaseModel):
 
 class ConnectedTreeNode(BaseModel):
     logical_id: uuid.UUID
-    display_name: str
+    # Null for another family's person whose name only that family can read: clients say which
+    # family they belong to instead.
+    display_name: str | None
     sex: BiologicalSex | None
     birth_year: int | None
     is_deceased: bool

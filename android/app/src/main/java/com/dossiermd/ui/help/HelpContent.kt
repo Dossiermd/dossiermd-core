@@ -2095,10 +2095,9 @@ private val sharing = listOf(
             ),
             Block.Heading("What connecting shows"),
             Block.Para(
-                "Connecting shares no health records. Once the request is accepted, owners and admins in each " +
-                    "family can see the other family's list of people — names, sex, birth year, whether they have " +
-                    "died, and who holds the account — so relatives can be matched. Either family can disconnect " +
-                    "later, but what has already been seen can't be taken back.",
+                "Connecting shares no health records. Neither family sees the other's people until one of them offers " +
+                    "to link a person: the other family then sees that person's name and birth year before it answers. " +
+                    "Either family can disconnect later, but what has already been seen can't be taken back.",
             ),
             // Connection-code lifecycle/share copy: shared/src/help/content/sharing.tsx ↔
             // iOS Help/HelpContentB.swift; frozen share sentence: connection_codes_v1.json.
@@ -2145,8 +2144,9 @@ private val sharing = listOf(
             ),
             Block.Heading("What linking shows"),
             Block.Para(
-                "While your families are linked, your family tree shows everyone in their family — names, sex, " +
-                    "birth year, whether they've died and how they're related — and everyone with access to their " +
+                "While your families are linked, your family tree shows everyone in their family — sex, birth year, " +
+                    "whether they've died, how they're related, and their names unless only their own family can " +
+                    "read them — and everyone with access to their " +
                     "family sees everyone in yours. From families linked only through them, you see just the close " +
                     "blood relatives of people in your family, and families that their family is linked with, now or " +
                     "later, see the people in yours who are their close blood relatives. After linking, a condition " +
@@ -2160,8 +2160,8 @@ private val sharing = listOf(
             Block.Steps(
                 listOf(
                     "On the Connections page, open the accepted connection and find the \"Linked people\" panel.",
-                    "Propose a link: pick one of your people, and the likely match on the other side (the app suggests one by name).",
-                    "The other family gets a notification and confirms with their matching person. Once both sides agree, the link is set.",
+                    "Propose a link: pick one of your people. The other family sees their name and birth year.",
+                    "The other family gets a notification, picks who that is among their own people, and confirms. Once both sides agree, the link is set.",
                 ),
             ),
             Block.Para(

@@ -22,7 +22,7 @@ pytestmark = pytest.mark.asyncio
 
 
 @pytest.mark.parametrize("bulk", [False, True])
-async def test_delete_refuses_unauthorized_dependent_mirror(
+async def test_delete_leaves_an_unauthorized_dependent_mirror(
     client, monkeypatch, frozen_app_clock, bulk
 ):
     token, fid, mid, dst, uid = await mirror_case(client)
@@ -49,9 +49,9 @@ async def test_delete_refuses_unauthorized_dependent_mirror(
         headers=_auth(token),
         params={"member_id": str(mid), "source": "manual"} if bulk else {},
     )
-    assert response.status_code in (404, 409), response.text
-    assert await measurement_count(fid) == await measurement_count(dst) == 1
-    assert opened == []
+    assert response.status_code == 204, response.text
+    assert (await measurement_count(fid), await measurement_count(dst)) == (0, 1)
+    assert dst not in opened
 
 
 @pytest.mark.parametrize("bulk", [False, True])

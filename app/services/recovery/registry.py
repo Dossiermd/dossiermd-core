@@ -446,9 +446,15 @@ TABLE_POLICIES: dict[str, Policy] = {
     ),
     "member_links": _P(
         "invalidate",
-        frozenset(),
+        frozenset({"a_name_ciphertext", "b_name_ciphertext"}),
         "person links removed",
-        _set_values("member_links", _status_in("pending", "confirmed"), status="removed"),
+        _set_values(
+            "member_links",
+            _status_in("pending", "confirmed"),
+            status="removed",
+            a_name_ciphertext=None,
+            b_name_ciphertext=None,
+        ),
     ),
     "break_glass_grants": _P(
         "invalidate",

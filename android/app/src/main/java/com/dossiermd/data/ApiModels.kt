@@ -1941,7 +1941,8 @@ data class TreeRepresentation(
 
 data class ConnectedTreeNode(
     val logical_id: String,
-    val display_name: String,
+    // Null for another family's person whose name only that family can read.
+    val display_name: String? = null,
     val sex: String? = null,
     val birth_year: Int? = null,
     val is_deceased: Boolean = false,
@@ -2501,7 +2502,10 @@ data class MemberLinkOut(
     val status: String, // pending | confirmed | removed
     val a_family_id: String,
     val a_member_id: String,
-    val a_member_name: String = "",
+    // Null when it can't be read here, or before an admin has answered the offer.
+    val a_member_name: String? = null,
+    // Only for the other family's person, to tell namesakes apart.
+    val a_member_birth_year: Int? = null,
     val b_family_id: String,
     val b_member_id: String? = null,
     val b_member_name: String? = null,
@@ -2509,16 +2513,7 @@ data class MemberLinkOut(
     val suggested_member_name: String? = null,
 )
 
-data class LinkCandidateOut(
-    val id: String,
-    val display_name: String,
-    val sex: String? = null,
-    val birth_year: Int? = null,
-    val is_deceased: Boolean = false,
-    val is_self: Boolean = false,
-)
-
-data class MemberLinkPropose(val member_id: String, val suggested_member_id: String? = null)
+data class MemberLinkPropose(val member_id: String)
 data class MemberLinkConfirm(val member_id: String)
 
 // --- break-glass emergency access (per accepted connection) ---

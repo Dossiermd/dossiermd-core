@@ -124,7 +124,6 @@ import type {
   LabPanel,
   LabTrendPoint,
   TravelCatalog,
-  LinkCandidate,
   Me,
   UnitUsage,
   Measurement,
@@ -4096,19 +4095,20 @@ export const api = {
     ),
 
   // --- cross-unit member links & combined tree ---
-  listLinks: (connectionId: string) =>
-    request<MemberLink[]>(`/connections/${seg(connectionId)}/links`),
-  listCandidateMembers: (connectionId: string) =>
-    request<LinkCandidate[]>(`/connections/${seg(connectionId)}/candidate-members`),
-  proposeLink: (connectionId: string, member_id: string, suggested_member_id?: string | null) =>
-    request<MemberLink>(`/connections/${seg(connectionId)}/links`, {
+  listLinks: (familyId: string, connectionId: string) =>
+    request<MemberLink[]>(`/families/${seg(familyId)}/connections/${seg(connectionId)}/links`),
+  proposeLink: (familyId: string, connectionId: string, member_id: string) =>
+    request<MemberLink>(`/families/${seg(familyId)}/connections/${seg(connectionId)}/links`, {
       method: "POST",
-      body: { member_id, suggested_member_id: suggested_member_id ?? null },
+      body: { member_id },
     }),
-  confirmLink: (linkId: string, member_id: string) =>
-    request<MemberLink>(`/links/${seg(linkId)}/confirm`, { method: "POST", body: { member_id } }),
-  removeLink: (linkId: string) =>
-    request<MemberLink>(`/links/${seg(linkId)}/remove`, { method: "POST" }),
+  confirmLink: (familyId: string, linkId: string, member_id: string) =>
+    request<MemberLink>(`/families/${seg(familyId)}/links/${seg(linkId)}/confirm`, {
+      method: "POST",
+      body: { member_id },
+    }),
+  removeLink: (familyId: string, linkId: string) =>
+    request<MemberLink>(`/families/${seg(familyId)}/links/${seg(linkId)}/remove`, { method: "POST" }),
   connectedTree: (familyId: string) =>
     request<ConnectedTree>(`/families/${seg(familyId)}/tree/connected`),
 

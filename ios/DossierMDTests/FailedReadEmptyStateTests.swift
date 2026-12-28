@@ -20,7 +20,7 @@ import XCTest
         [{"id":"member-1","display_name":"Robert Ellison","is_self":true,"user_id":"user-1","sex":"male","birth_date":"2024-03-01","journal_visibility":"private"}]
         """#))
         for path in ["/supplements", "/supplement-intakes", "/records", "/events", "/measurements", "/measurements/summary", "/sleep",
-                     "/assessments", "/metric-ranges", "/cycle-logs", "/pregnancies", "/pregnancy-logs", "/candidate-members", "/links"] {
+                     "/assessments", "/metric-ranges", "/cycle-logs", "/pregnancies", "/pregnancy-logs", "/links"] {
             RecoveryURLProtocol.route(path, empty)
         }
         RecoveryURLProtocol.route("/cycle-preference", .init(body: #"{"member_id":"member-1"}"#))
@@ -185,7 +185,7 @@ import XCTest
         RecoveryURLProtocol.route("/connection-code", .init(body: #"{"exists":false}"#))
         RecoveryURLProtocol.route("/connections", .init(body: #"[{"id":"conn-1","status":"accepted","direction":"outgoing","other_family_id":"family-2","other_family_name":"The Lowes"}]"#))
         RecoveryURLProtocol.route("/links", refused, empty)
-        RecoveryURLProtocol.route("/candidate-members", refused)
+        RecoveryURLProtocol.route("/members", refused)
         let host = DecimalFormHost(AnyView(ConnectionsScreen(repo: fixture.repository, session: try session())))
         defer { host.close() }
         try await host.waitFor { self.has(host, "The people linked on this connection could not be loaded.") }
@@ -193,7 +193,7 @@ import XCTest
         try await host.activate("Try again")
         try await host.waitFor { self.has(host, "No people linked yet.") }
         try await host.activate("Manage links")
-        try await host.waitFor { self.has(host, self.unread("who can be linked")) }
+        try await host.waitFor { self.has(host, self.unread("your people")) }
     }
 
     // MARK: Person

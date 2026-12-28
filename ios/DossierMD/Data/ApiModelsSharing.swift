@@ -45,7 +45,10 @@ struct MemberLinkOut: Codable, Hashable, Identifiable {
     var status: String // pending | confirmed | removed
     var a_family_id: String
     var a_member_id: String
-    var a_member_name: String
+    // Nil when it can't be read here, or before an admin has answered the offer.
+    var a_member_name: String?
+    // Only for the other family's person, to tell namesakes apart.
+    var a_member_birth_year: Int?
     var b_family_id: String
     var b_member_id: String?
     var b_member_name: String?
@@ -53,18 +56,8 @@ struct MemberLinkOut: Codable, Hashable, Identifiable {
     var suggested_member_name: String?
 }
 
-struct LinkCandidateOut: Codable, Hashable, Identifiable {
-    var id: String
-    var display_name: String
-    var sex: String?
-    var birth_year: Int?
-    @DefaultFalse var is_deceased: Bool = false
-    @DefaultFalse var is_self: Bool = false
-}
-
 struct MemberLinkPropose: Codable, Hashable {
     var member_id: String
-    var suggested_member_id: String?
 }
 
 struct MemberLinkConfirm: Codable, Hashable {

@@ -2933,10 +2933,10 @@
             "callable": "app.api.measurement._require_profile_write",
             "kind": "dependency",
             "phase": "handler",
-            "regression_node": "tests/test_local_refusals_preserve_records.py::test_delete_refuses_unauthorized_dependent_mirror"
+            "regression_node": "tests/test_local_refusals_preserve_records.py::test_delete_leaves_an_unauthorized_dependent_mirror"
           }
         ],
-        "reason": "Freeze the complete sorted source/sibling/existing-mirror/actor family set before affected-key reads or deletes; refresh source write authority and authorize dependent mirrors for exactly the member/source/source_id selection under those locks. Local 404/409 refusals preserve the session.",
+        "reason": "Freeze the complete sorted source/sibling/existing-mirror/actor family set before affected-key reads or deletes; refresh source write authority and delete the mirrors of exactly the member/source/source_id selection under those locks, except those in a unit the caller may not edit, which stay there (leave_copies). Local 404/409 refusals preserve the session.",
         "role": "member",
         "scope": null,
         "subject_rule": "Current active access-token login must hold member/admin/owner role in the path family. Member/person proof and validated source scope the SQL delete, but affected_rollup_keys enumerates all matching day keys and recompute_rollups -> _refresh_rollups can materialize/decrypt history across their min..max span without a cap. Packed source chunks are also deleted; source_id is not a cost bound."
@@ -3010,10 +3010,10 @@
             "callable": "app.api.measurement._require_profile_write",
             "kind": "dependency",
             "phase": "handler",
-            "regression_node": "tests/test_local_refusals_preserve_records.py::test_delete_refuses_unauthorized_dependent_mirror"
+            "regression_node": "tests/test_local_refusals_preserve_records.py::test_delete_leaves_an_unauthorized_dependent_mirror"
           }
         ],
-        "reason": "Freeze the complete sorted source/sibling/existing-mirror/actor family set before row lookup or cipher access; refresh source write authority and authorize every dependent mirror deletion under those locks. Local 404/409 refusals preserve the session.",
+        "reason": "Freeze the complete sorted source/sibling/existing-mirror/actor family set before row lookup or cipher access; refresh source write authority and delete the dependent mirrors under those locks, except those in a unit the caller may not edit, which stay there (leave_copies). Local 404/409 refusals preserve the session.",
         "role": "member",
         "scope": null,
         "subject_rule": "Current active access-token login must hold member/admin/owner role in the path family. Family-checks a raw id or located chunk reading. Raw deletion recomputes its day; packed deletion decrypts/rewrites the chunk and recomputes. recompute_rollups -> _refresh_rollups materializes/decrypts all matching affected-day rows/chunks without a row budget, so this DELETE does have decrypt cost."
@@ -10299,10 +10299,6 @@
         [
           "feature",
           "No require_flag dependency or inline registered feature evaluation runs on this reviewed handler/service path. Provider switched-off checks, when mentioned, are configuration checks rather than per-user feature-flag admission."
-        ],
-        [
-          "limiter",
-          "No registered rate/concurrency admission runs on this call path. Data size, row-count, quota and lock checks mentioned in the source review are not closed distributed request admission."
         ]
       ],
       "authentication": [
@@ -10319,128 +10315,35 @@
         "enforcement": [
           {
             "arguments": [],
-            "call_chain": [
-              "app.api.links.list_candidate_members",
-              "app.deps.user_is_admin"
-            ],
-            "callable": "app.deps.user_is_admin",
-            "kind": "service-call",
+            "call_chain": [],
+            "callable": "app.deps.require_family_access",
+            "kind": "dependency",
             "phase": "handler",
-            "regression_node": "tests/test_links.py::test_propose_and_confirm_link"
+            "regression_node": ""
           }
         ],
-        "reason": "Requires accepted connection and owner/admin on either stored side, then selects opposite-family people as candidates. This is stored connection authorization, not arbitrary member-id lookup. The read-bounds work owns collection/field/read-work bounds on this path; source-specific scope checks remain as described.",
-        "role": "owner|admin",
-        "scope": null,
-        "subject_rule": "Accepted connection and owner/admin of at least one stored side; candidates come only from the other stored side."
-      },
-      "capability": null,
-      "cost": [
-        "bounded-db"
-      ],
-      "endpoint": "app.api.links.list_candidate_members",
-      "exposure": "public",
-      "family_source": "stored-binding",
-      "feature_actions": [],
-      "key": {
-        "method": "GET",
-        "path": "/connections/{connection_id}/candidate-members"
-      },
-      "legacy_cost_debt": {
-        "cost": [
-          "bounded-db"
-        ],
-        "endpoint": "app.api.links.list_candidate_members",
-        "key": {
-          "method": "GET",
-          "path": "/connections/{connection_id}/candidate-members"
-        },
-        "missing_controls": [
-          "closed-admission"
-        ],
-        "owner_finding": "admission-reads",
-        "owner_package": "admission-reads",
-        "reason": "bounded-db; missing closed-admission"
-      },
-      "limiter_ids": [],
-      "overlap_reasons": [],
-      "payload_bounds": [],
-      "realm": "patient-session",
-      "session_adapter": null
-    },
-    {
-      "absence_reasons": [
-        [
-          "capability",
-          "No public capability authenticates this operation; minted tokens are outputs, and PAT proof is recorded in its separate realm."
-        ],
-        [
-          "feature",
-          "No require_flag dependency or inline registered feature evaluation runs on this reviewed handler/service path. Provider switched-off checks, when mentioned, are configuration checks rather than per-user feature-flag admission."
-        ],
-        [
-          "limiter",
-          "No registered rate/concurrency admission runs on this call path. Data size, row-count, quota and lock checks mentioned in the source review are not closed distributed request admission."
-        ]
-      ],
-      "authentication": [
-        {
-          "arguments": [],
-          "call_chain": [],
-          "callable": "app.deps.get_current_user",
-          "kind": "dependency",
-          "phase": "handler",
-          "regression_node": ""
-        }
-      ],
-      "authority": {
-        "enforcement": [
-          {
-            "arguments": [],
-            "call_chain": [
-              "app.api.links.list_links",
-              "app.deps.user_is_member"
-            ],
-            "callable": "app.deps.user_is_member",
-            "kind": "service-call",
-            "phase": "handler",
-            "regression_node": "tests/test_links.py::test_propose_and_confirm_link"
-          }
-        ],
-        "reason": "Loads connection and checks membership in either stored side, then lists connection link/member metadata. No medical ciphertext is accessed. The read-bounds work owns collection/field/read-work bounds on this path; source-specific scope checks remain as described. Stored-side membership and accepted connection required before link metadata. Pending requests disclose no person-link roster.",
+        "reason": "Path-family membership precedes the closed read budget. The family must be a side of the accepted connection. Its own people are named with its own cipher and the other family's only from the name sealed for it on the link; no other family's key is opened. An unanswered offer shows the other family's person to owners and admins only.",
         "role": "viewer|member|admin|owner",
         "scope": null,
-        "subject_rule": "Inline membership of either loaded UnitConnection side before reading its links."
+        "subject_rule": "Member of the path family, which must be a side of the connection."
       },
       "capability": null,
       "cost": [
-        "bounded-db"
+        "bounded-db",
+        "decrypt"
       ],
       "endpoint": "app.api.links.list_links",
       "exposure": "public",
-      "family_source": "stored-binding",
+      "family_source": "path",
       "feature_actions": [],
       "key": {
         "method": "GET",
-        "path": "/connections/{connection_id}/links"
+        "path": "/families/{family_id}/connections/{connection_id}/links"
       },
-      "legacy_cost_debt": {
-        "cost": [
-          "bounded-db"
-        ],
-        "endpoint": "app.api.links.list_links",
-        "key": {
-          "method": "GET",
-          "path": "/connections/{connection_id}/links"
-        },
-        "missing_controls": [
-          "closed-admission"
-        ],
-        "owner_finding": "admission-reads",
-        "owner_package": "admission-reads",
-        "reason": "bounded-db; missing closed-admission"
-      },
-      "limiter_ids": [],
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "connections.links.read.user"
+      ],
       "overlap_reasons": [],
       "payload_bounds": [],
       "realm": "patient-session",
@@ -34069,10 +33972,6 @@
         [
           "feature",
           "No require_flag dependency or inline registered feature evaluation runs on this reviewed handler/service path. Provider switched-off checks, when mentioned, are configuration checks rather than per-user feature-flag admission."
-        ],
-        [
-          "limiter",
-          "No registered rate/concurrency admission runs on this call path. Data size, row-count, quota and lock checks mentioned in the source review are not closed distributed request admission."
         ]
       ],
       "authentication": [
@@ -34091,49 +33990,36 @@
             "arguments": [],
             "call_chain": [
               "app.api.links.propose_link",
-              "app.services.connection_authority.require_bridge_admin",
-              "app.deps.user_is_admin"
+              "app.services.connection_authority.require_connection_side"
             ],
-            "callable": "app.deps.user_is_admin",
+            "callable": "app.services.connection_authority.require_connection_side",
             "kind": "service-call",
             "phase": "handler",
-            "regression_node": "tests/test_links.py::test_propose_and_confirm_link"
+            "regression_node": "tests/test_links.py::test_link_routes_have_their_own_budgets"
           }
         ],
-        "reason": "Requires accepted connection and a supplied person on one stored side, then owner/admin of that person's family; validates person/optional suggestion against stored sides before inserting a pending link/notification. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied. Sorted stored family locks precede refreshed accepted connection, current side-admin and live-person checks. A suggested counterpart remains pending without any absent-side signature.",
+        "reason": "Path-family owner/admin and the connection side are checked before the closed per-family offer budget. Sorted family locks precede the refreshed role, accepted connection and person checks. The offered person's name is sealed one-way for the other family.",
         "role": "owner|admin",
         "scope": null,
-        "subject_rule": "Accepted stored connection; supplied person must belong to one stored side and caller must administer that family; suggested person must belong to the opposite side."
+        "subject_rule": "Owner/admin of the path family, a side of the accepted connection; the offered person belongs to it."
       },
       "capability": null,
       "cost": [
-        "bounded-db"
+        "bounded-db",
+        "decrypt"
       ],
       "endpoint": "app.api.links.propose_link",
       "exposure": "public",
-      "family_source": "stored-binding",
+      "family_source": "path",
       "feature_actions": [],
       "key": {
         "method": "POST",
-        "path": "/connections/{connection_id}/links"
+        "path": "/families/{family_id}/connections/{connection_id}/links"
       },
-      "legacy_cost_debt": {
-        "cost": [
-          "bounded-db"
-        ],
-        "endpoint": "app.api.links.propose_link",
-        "key": {
-          "method": "POST",
-          "path": "/connections/{connection_id}/links"
-        },
-        "missing_controls": [
-          "closed-admission"
-        ],
-        "owner_finding": "admission-general",
-        "owner_package": "admission-general",
-        "reason": "bounded-db; missing closed-admission"
-      },
-      "limiter_ids": [],
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "connections.links.offer.family"
+      ],
       "overlap_reasons": [],
       "payload_bounds": [],
       "realm": "patient-session",
@@ -44694,10 +44580,6 @@
         [
           "feature",
           "No require_flag dependency or inline registered feature evaluation runs on this reviewed handler/service path. Provider switched-off checks, when mentioned, are configuration checks rather than per-user feature-flag admission."
-        ],
-        [
-          "limiter",
-          "No registered rate/concurrency admission runs on this call path. Data size, row-count, quota and lock checks mentioned in the source review are not closed distributed request admission."
         ]
       ],
       "authentication": [
@@ -44716,49 +44598,36 @@
             "arguments": [],
             "call_chain": [
               "app.api.links.confirm_link",
-              "app.services.connection_authority.require_bridge_admin",
-              "app.deps.user_is_admin"
+              "app.api.connections._require_admin"
             ],
-            "callable": "app.deps.user_is_admin",
+            "callable": "app.api.connections._require_admin",
             "kind": "service-call",
             "phase": "handler",
-            "regression_node": "tests/test_links.py::test_only_other_unit_can_confirm"
+            "regression_node": "tests/test_links.py::test_link_routes_have_their_own_budgets"
           }
         ],
-        "reason": "Loads pending link and accepted connection, requires owner/admin on stored b_family_id, validates chosen b-side person and active-link uniqueness before confirmation. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied. Sorted stored family locks precede refreshed connection/link row locks, accepted/pending state, current opposite-side admin and live-person checks. Actual b_family_id admin independently confirms; revoke first returns local 409.",
+        "reason": "Path-family owner/admin and the closed answer budget precede the family locks; the role, link, pending state and accepted connection are read again under them. Only the family that received the offer can confirm, only with its own person, and only when the offered person's sealed name can be read.",
         "role": "owner|admin",
         "scope": null,
-        "subject_rule": "Pending stored link and accepted connection; caller administers b_family_id and chosen person belongs there."
+        "subject_rule": "Owner/admin of the path family, which must be the link's receiving side; the chosen person belongs to it."
       },
       "capability": null,
       "cost": [
-        "bounded-db"
+        "bounded-db",
+        "decrypt"
       ],
       "endpoint": "app.api.links.confirm_link",
       "exposure": "public",
-      "family_source": "stored-binding",
+      "family_source": "path",
       "feature_actions": [],
       "key": {
         "method": "POST",
-        "path": "/links/{link_id}/confirm"
+        "path": "/families/{family_id}/links/{link_id}/confirm"
       },
-      "legacy_cost_debt": {
-        "cost": [
-          "bounded-db"
-        ],
-        "endpoint": "app.api.links.confirm_link",
-        "key": {
-          "method": "POST",
-          "path": "/links/{link_id}/confirm"
-        },
-        "missing_controls": [
-          "closed-admission"
-        ],
-        "owner_finding": "admission-general",
-        "owner_package": "admission-general",
-        "reason": "bounded-db; missing closed-admission"
-      },
-      "limiter_ids": [],
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "connections.links.answer.user"
+      ],
       "overlap_reasons": [],
       "payload_bounds": [],
       "realm": "patient-session",
@@ -44773,10 +44642,6 @@
         [
           "feature",
           "No require_flag dependency or inline registered feature evaluation runs on this reviewed handler/service path. Provider switched-off checks, when mentioned, are configuration checks rather than per-user feature-flag admission."
-        ],
-        [
-          "limiter",
-          "No registered rate/concurrency admission runs on this call path. Data size, row-count, quota and lock checks mentioned in the source review are not closed distributed request admission."
         ]
       ],
       "authentication": [
@@ -44795,48 +44660,36 @@
             "arguments": [],
             "call_chain": [
               "app.api.links.remove_link",
-              "app.deps.user_is_admin"
+              "app.api.connections._require_admin"
             ],
-            "callable": "app.deps.user_is_admin",
+            "callable": "app.api.connections._require_admin",
             "kind": "service-call",
             "phase": "handler",
-            "regression_node": "tests/test_links.py::test_remove_link_frees_member_to_relink"
+            "regression_node": "tests/test_links.py::test_link_routes_have_their_own_budgets"
           }
         ],
-        "reason": "Loads link, requires owner/admin on stored a_family_id or b_family_id and active status, then retires the link/notification. No path-family inference or plaintext read. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied. Sorted stored family locks precede refreshed connection/link and current side-admin authority; removed links cannot later be confirmed.",
+        "reason": "Path-family owner/admin and the closed answer budget precede the family locks; the role and link are read again under them. Either side may remove an active link, which also clears both sealed names.",
         "role": "owner|admin",
         "scope": null,
-        "subject_rule": "Caller must administer loaded link.a_family_id or link.b_family_id before active link removal."
+        "subject_rule": "Owner/admin of the path family, which must be a side of the link."
       },
       "capability": null,
       "cost": [
-        "bounded-db"
+        "bounded-db",
+        "decrypt"
       ],
       "endpoint": "app.api.links.remove_link",
       "exposure": "public",
-      "family_source": "stored-binding",
+      "family_source": "path",
       "feature_actions": [],
       "key": {
         "method": "POST",
-        "path": "/links/{link_id}/remove"
+        "path": "/families/{family_id}/links/{link_id}/remove"
       },
-      "legacy_cost_debt": {
-        "cost": [
-          "bounded-db"
-        ],
-        "endpoint": "app.api.links.remove_link",
-        "key": {
-          "method": "POST",
-          "path": "/links/{link_id}/remove"
-        },
-        "missing_controls": [
-          "closed-admission"
-        ],
-        "owner_finding": "admission-general",
-        "owner_package": "admission-general",
-        "reason": "bounded-db; missing closed-admission"
-      },
-      "limiter_ids": [],
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "connections.links.answer.user"
+      ],
       "overlap_reasons": [],
       "payload_bounds": [],
       "realm": "patient-session",

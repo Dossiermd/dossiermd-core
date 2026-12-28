@@ -125,6 +125,12 @@ _WALKER_BODY = {
         "cadence": "weekly",
     },
     ("post", "/units/{family_id}/connections"): lambda: {"target_family_id": str(uuid.uuid4())},
+    ("post", "/families/{family_id}/connections/{connection_id}/links"): lambda: {
+        "member_id": str(uuid.uuid4())
+    },
+    ("post", "/families/{family_id}/links/{link_id}/confirm"): lambda: {
+        "member_id": str(uuid.uuid4())
+    },
     ("patch", "/families/{family_id}/assistant/threads/{thread_id}"): lambda: {"title": "new"},
     ("post", "/families/{family_id}/assistant/chat"): lambda: {"question": "repeat"},
     ("post", "/families/{family_id}/assistant/chat/stream"): lambda: {"question": "repeat"},
@@ -251,6 +257,9 @@ async def test_every_family_mutation_is_viewer_403(client, *, mail):
                     "/families/{family_id}/measurements/import",
                     "/families/{family_id}/measurements/import/{run_id}/commit",
                     "/families/{family_id}/profile-sync",
+                    "/families/{family_id}/connections/{connection_id}/links",
+                    "/families/{family_id}/links/{link_id}/confirm",
+                    "/families/{family_id}/links/{link_id}/remove",
                     "/units/{family_id}/connections",
                     "/units/{family_id}/connection-code",
                     "/families/{family_id}/members/{member_id}/move-out",
@@ -417,7 +426,9 @@ async def test_viewer_cannot_use_connection_endpoints(client, *, mail):
 
     # The other inline-guarded connection actions are admin-gated: local 404s preserve viewer sessions.
     propose = await client.post(
-        f"/connections/{conn}/links", json={"member_id": self1}, headers=_auth(viewer)
+        f"/families/{unit1}/connections/{conn}/links",
+        json={"member_id": self1},
+        headers=_auth(viewer),
     )
     assert propose.status_code == 404
     assert (

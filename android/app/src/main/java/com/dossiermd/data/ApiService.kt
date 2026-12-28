@@ -1295,23 +1295,25 @@ interface ApiService {
     ): ConnectionRevokeOut
 
     // Member-linking across an accepted connection.
-    @GET("connections/{connectionId}/links")
-    suspend fun connectionLinks(@Path("connectionId") connectionId: String): List<MemberLinkOut>
+    @GET("families/{familyId}/connections/{connectionId}/links")
+    suspend fun connectionLinks(@Path("familyId") familyId: String, @Path("connectionId") connectionId: String): List<MemberLinkOut>
 
-    @GET("connections/{connectionId}/candidate-members")
-    suspend fun candidateMembers(@Path("connectionId") connectionId: String): List<LinkCandidateOut>
-
-    @POST("connections/{connectionId}/links")
+    @POST("families/{familyId}/connections/{connectionId}/links")
     suspend fun proposeLink(
+        @Path("familyId") familyId: String,
         @Path("connectionId") connectionId: String,
         @Body body: MemberLinkPropose,
     ): MemberLinkOut
 
-    @POST("links/{linkId}/confirm")
-    suspend fun confirmLink(@Path("linkId") linkId: String, @Body body: MemberLinkConfirm): MemberLinkOut
+    @POST("families/{familyId}/links/{linkId}/confirm")
+    suspend fun confirmLink(
+        @Path("familyId") familyId: String,
+        @Path("linkId") linkId: String,
+        @Body body: MemberLinkConfirm,
+    ): MemberLinkOut
 
-    @POST("links/{linkId}/remove")
-    suspend fun removeLink(@Path("linkId") linkId: String): MemberLinkOut
+    @POST("families/{familyId}/links/{linkId}/remove")
+    suspend fun removeLink(@Path("familyId") familyId: String, @Path("linkId") linkId: String): MemberLinkOut
 
     // --- break-glass emergency access ---
     // Owner side (/families/{fid}/…): manage standing grants + veto incoming requests.

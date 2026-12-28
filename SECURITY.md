@@ -93,6 +93,13 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
   it first sees and asks for confirmation when one changes (trust on first use). A first
   connection to a server that already presents an attacker's keys is not detected. Expired
   epochs are rejected.
+- **A linked person's name crosses families once, sealed (ADR-0090):** offering or confirming a
+  person link seals that one name to the other family's public vault key, with associated data
+  that names the link and the column (`app/services/link_names.py`). The server can't open it
+  afterwards without the reading family's keys. The other family's owners and admins see who is
+  offered; its other members see the name once the link is confirmed. Offers are limited per
+  family, and no route lists another family's people to choose from. The combined tree sends
+  other families' sealed names as null.
 - **Minimal-scope `X-Vault-Grant`:** Default interactive requests carry `DK_Standard` (`0x01`)
   only, bound to `kid || ts || SHA256(Bearer) || method || path` and checked against
   `FamilyKey.key_epoch`. `DK_Private` (`0x02`) and one-way ingest seeds are sent only on demand

@@ -432,7 +432,7 @@ class FailedReadSectionsTest {
         compose.awaitText("Manage links")
         compose.settleFakeApi()
         compose.onNodeWithText("Manage links").performScrollTo().performClick()
-        compose.awaitText(sectionReadError("who can be linked"))
+        compose.awaitText(sectionReadError("your people"))
         assertTrue(api.requests.none { it.startsWith("POST ") })
     }
 

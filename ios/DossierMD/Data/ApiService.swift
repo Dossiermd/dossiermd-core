@@ -2202,24 +2202,20 @@ class ApiService: @unchecked Sendable {
 
     // Member-linking across an accepted connection.
 
-    func connectionLinks(_ connectionId: String) async throws -> [MemberLinkOut] {
-        try await request("GET", "connections/\(p(connectionId))/links")
+    func connectionLinks(_ familyId: String, _ connectionId: String) async throws -> [MemberLinkOut] {
+        try await request("GET", "families/\(p(familyId))/connections/\(p(connectionId))/links")
     }
 
-    func candidateMembers(_ connectionId: String) async throws -> [LinkCandidateOut] {
-        try await request("GET", "connections/\(p(connectionId))/candidate-members")
+    func proposeLink(_ familyId: String, _ connectionId: String, _ body: MemberLinkPropose) async throws -> MemberLinkOut {
+        try await request("POST", "families/\(p(familyId))/connections/\(p(connectionId))/links", body: body)
     }
 
-    func proposeLink(_ connectionId: String, _ body: MemberLinkPropose) async throws -> MemberLinkOut {
-        try await request("POST", "connections/\(p(connectionId))/links", body: body)
+    func confirmLink(_ familyId: String, _ linkId: String, _ body: MemberLinkConfirm) async throws -> MemberLinkOut {
+        try await request("POST", "families/\(p(familyId))/links/\(p(linkId))/confirm", body: body)
     }
 
-    func confirmLink(_ linkId: String, _ body: MemberLinkConfirm) async throws -> MemberLinkOut {
-        try await request("POST", "links/\(p(linkId))/confirm", body: body)
-    }
-
-    func removeLink(_ linkId: String) async throws -> MemberLinkOut {
-        try await request("POST", "links/\(p(linkId))/remove")
+    func removeLink(_ familyId: String, _ linkId: String) async throws -> MemberLinkOut {
+        try await request("POST", "families/\(p(familyId))/links/\(p(linkId))/remove")
     }
 
     // --- break-glass emergency access ---

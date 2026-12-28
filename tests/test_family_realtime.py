@@ -84,13 +84,15 @@ async def _link_units(client, a_token, a_unit, a_member, b_token, b_unit, b_memb
     conn_id = await _connect(client, a_token, a_unit, b_token, b_unit)
     link = (
         await client.post(
-            f"/connections/{conn_id}/links",
+            f"/families/{a_unit}/connections/{conn_id}/links",
             json={"member_id": a_member},
             headers=_auth(a_token),
         )
     ).json()
     await client.post(
-        f"/links/{link['id']}/confirm", json={"member_id": b_member}, headers=_auth(b_token)
+        f"/families/{b_unit}/links/{link['id']}/confirm",
+        json={"member_id": b_member},
+        headers=_auth(b_token),
     )
 
 
@@ -838,13 +840,15 @@ async def test_link_confirm_and_remove_publish_links_and_tree_to_both_families(c
     app.dependency_overrides[get_redis] = lambda: bus
     try:
         link = await client.post(
-            f"/connections/{conn_id}/links", json={"member_id": brother}, headers=_auth(a_token)
+            f"/families/{a_unit}/connections/{conn_id}/links",
+            json={"member_id": brother},
+            headers=_auth(a_token),
         )
         assert link.status_code == 201, link.text
 
         bus.events.clear()
         confirmed = await client.post(
-            f"/links/{link.json()['id']}/confirm",
+            f"/families/{b_unit}/links/{link.json()['id']}/confirm",
             json={"member_id": b_self},
             headers=_auth(b_token),
         )
@@ -854,7 +858,9 @@ async def test_link_confirm_and_remove_publish_links_and_tree_to_both_families(c
             assert (fid, "tree") in bus.events
 
         bus.events.clear()
-        removed = await client.post(f"/links/{link.json()['id']}/remove", headers=_auth(a_token))
+        removed = await client.post(
+            f"/families/{a_unit}/links/{link.json()['id']}/remove", headers=_auth(a_token)
+        )
         assert removed.status_code == 200, removed.text
         for fid in (a_unit, b_unit):
             assert (fid, "links") in bus.events
