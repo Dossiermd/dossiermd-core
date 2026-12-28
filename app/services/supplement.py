@@ -1202,7 +1202,7 @@ async def set_reminders(
             .join(CalendarEvent, SupplementIntake.reminder_event_id == CalendarEvent.id)
             .where(
                 SupplementIntake.supplement_id == supp.id,
-                SupplementIntake.reminder_on >= today - datetime.timedelta(days=1),
+                SupplementIntake.taken_on >= today - datetime.timedelta(days=1),
                 CalendarEvent.supplement_id == supp.id,
                 CalendarEvent.status == EventStatus.scheduled,
             )
@@ -1245,18 +1245,18 @@ async def set_reminders(
         )
         ev.timezone = schedule.tz
         created_events.append(ev)
-    # They answer the new reminder at the same time, or in the same place when only times changed,
-    # so an edit doesn't ask for them again.
+    # They answer the new reminder at the same time, or the one that time was changed to, so an edit
+    # doesn't ask for them again.
     new_times = sorted({ev.scheduled_time for ev in created_events if ev.scheduled_time})
-    retimed = (
-        dict(zip(old_times, new_times, strict=True)) if len(old_times) == len(new_times) else {}
-    )
+    was = [t for t in old_times if t not in new_times]
+    now = [t for t in new_times if t not in old_times]
+    retimed = dict(zip(was, now, strict=True)) if len(was) == len(now) else {}
     moved: set[tuple[uuid.UUID, datetime.date | None]] = set()
     for intake, old_clock in answers:
         clock = old_clock if old_clock in new_times else retimed.get(old_clock)
         same = [ev for ev in created_events if ev.scheduled_time == clock]
-        same.sort(key=lambda ev: ev.scheduled_for != intake.reminder_on)
-        if same and (same[0].id, intake.reminder_on) not in moved:
+        same.sort(key=lambda ev: ev.scheduled_for != intake.taken_on)
+        if same and (intake.reminder_on is None or (same[0].id, intake.reminder_on) not in moved):
             moved.add((same[0].id, intake.reminder_on))
             intake.reminder_event_id = same[0].id
     if supp.exclude_from_processing and created_events:
@@ -1998,8 +1998,8 @@ async def list_supplements(
     ).all():
         counts = daily_counts.setdefault(sid, {})
         counts[taken_on] = counts.get(taken_on, 0) + n
-        if event_id is not None and taken_on == day_of[sid]:
-            answered_of.setdefault(sid, []).append(clock_of.get(event_id, ""))
+        if event_id in clock_of and taken_on == day_of[sid]:
+            answered_of.setdefault(sid, []).extend([clock_of[event_id]] * n)
     doses_today_of = {s.id: daily_counts.get(s.id, {}).get(day_of[s.id], 0) for s in supps}
     complete_of = {s.id: course_complete(s, day_of[s.id]) for s in supps}
 
@@ -2264,9 +2264,8 @@ async def covered_dose_reminders(
 ) -> set[tuple[uuid.UUID, datetime.date]]:
     """Of the given dose reminders, each with the day it is for, the ``(event_id, day)`` pairs that
     a logged dose already covers. A day whose target is met covers them all. Before that, a dose
-    logged from a reminder covers that reminder, or none when it has since moved or gone. Every
-    other dose, which names no slot, uses up the day's earliest one, after any slots that have no
-    reminder.
+    logged from a reminder covers that reminder, and every other dose, which names no slot, uses
+    up the day's earliest one, after any slots that have no reminder.
 
     TWIN: ``doseCover`` (Android notify/DoseAlarms.kt, iOS Notify/DoseNotices.swift)."""
     asked = [(ev, ev.supplement_id, day) for ev, day in reminders if ev.supplement_id is not None]
@@ -2307,10 +2306,8 @@ async def covered_dose_reminders(
             covered.add((event.id, day))
             continue
         left = sorted(set(time_of.values()) - set(answered))
-        gone = sum(i is not None and i not in time_of for i in logged)
-        untimed = max(0, target - len(set(time_of.values())) - gone)
-        unnamed = len(logged) - len(answered) - gone
-        if event.scheduled_time in left[: max(0, unnamed - untimed)]:
+        untimed = max(0, target - len(set(time_of.values())))
+        if event.scheduled_time in left[: max(0, len(logged) - len(answered) - untimed)]:
             covered.add((event.id, day))
     return covered
 

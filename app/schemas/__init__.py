@@ -6462,8 +6462,7 @@ class SupplementOut(SupplementOutBase):
     # The first day the current schedule set the doses; null = since the start. Adherence leaves
     # earlier days out, because an older schedule set their doses.
     schedule_from: datetime.date | None = None
-    # The clock times of today's reminders that a dose in ``doses_today`` was logged from; "" for a
-    # dose whose reminder has since moved or gone, which covers no other.
+    # The clock time of today's reminder that a dose in ``doses_today`` was logged from, per dose.
     answered_times: list[str] = Field(default_factory=list)
 
 
