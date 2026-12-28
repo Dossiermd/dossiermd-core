@@ -358,7 +358,9 @@ async def edit_supplement(
     except RegimenDuplicateReviewRequired as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, exc.detail) from None
     except CurrentPeriodConflict as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+        # A 422 like the edit's other refusals: a client reads one as "nothing was saved", where a
+        # 409 may answer for an earlier attempt under the same key.
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from None
     except RegimenClassInvalid:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY, {"code": "regimen_class_invalid"}

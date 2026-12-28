@@ -371,5 +371,5 @@ async def test_ambiguous_legacy_creation_order_preserves_every_closed_period(cli
     assert response.status_code == 200, response.text
     before = await _stored_spans(sid)
     response = await client.patch(url, headers=_auth(token), json={"started_on": None})
-    assert response.status_code == 409, response.text
+    assert response.status_code == 422, response.text
     assert await _stored_spans(sid) == before

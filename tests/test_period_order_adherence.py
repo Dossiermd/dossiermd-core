@@ -137,7 +137,7 @@ async def test_tied_periods_use_summary_end_or_refuse_atomic_date_edit(client, m
     response = await client.patch(
         url, headers=_auth(token), json={"started_on": None, "notes": "Synthetic edit"}
     )
-    assert response.status_code == (409 if ambiguous else 200), response.text
+    assert response.status_code == (422 if ambiguous else 200), response.text
     if ambiguous:
         assert (
             response.json()["detail"]
@@ -232,7 +232,7 @@ async def test_ambiguous_history_stays_exportable_but_import_cannot_invent_ident
         headers=_auth(dest_token),
         json={"started_on": None},
     )
-    assert response.status_code == 409, response.text
+    assert response.status_code == 422, response.text
     assert await _stored_spans(copied["id"]) == before
 
 
