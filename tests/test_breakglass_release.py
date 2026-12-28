@@ -361,7 +361,7 @@ async def test_the_owner_sees_who_asked_and_who_received_the_report(client, *, m
     polled = await _poll(client, co_tok, conn_id)
     assert polled[0]["url"]
     # Reading the list again hands nothing over, so it adds no entry.
-    assert (await _poll(client, grantee_tok, conn_id))[0]["url"] is None
+    assert (await _poll(client, grantee_tok, conn_id))[0].get("url") is None
     asked = ("break_glass_request", "grantee-receiver")
     received = ("break_glass_release", "receiver-co")
     assert await _activity(client, owner_tok, owner_fid) == [received, asked]
