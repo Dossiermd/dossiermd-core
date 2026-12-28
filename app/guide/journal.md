@@ -28,8 +28,8 @@ newer revision by itself.
 72-hour recovery), with the revision and no content. Only a damaged one may be replaced, by a save with
 `replace_unreadable` after its own question; any other save is 409 `journal_entry_unreadable`. A locked
 one may open later, so no client offers to replace or delete it, and an unknown value reads as locked.
-A cycle day follows the same rule (`CycleLogOut.unreadable`, 409 `cycle_day_unreadable`), and one between
-two bleeding days counts as bleeding (`bleeding_days`), so it doesn't split a period. The reason comes
+A cycle day follows the same rule (`CycleLogOut.unreadable`, 409 `cycle_day_unreadable`), and one or
+two of them between bleeding days count as bleeding (`bleeding_days`), so they don't split a period. The reason comes
 from `app/services/unreadable_day.py`. Mood tiles and series draw the days that open. An archive leaves
 such a day out and names it (`manifest.unreadable_days`, the README, `X-Archive-Unreadable-Days` for the
 apps' note); a move to another family refuses with 409 `unreadable_day`. A key change keeps it as damaged

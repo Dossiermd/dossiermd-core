@@ -159,17 +159,18 @@ private func cycleMean(_ xs: [Double]) -> Double {
     xs.reduce(0, +) / Double(xs.count)
 }
 
-/// The days with a flow, and the damaged days between two of them: what such a day said is unknown,
-/// and read as "no bleeding" it would split one period in two.
+/// The days with a flow, and one or two damaged days between two of them: what such a day said is
+/// unknown, and read as "no bleeding" it would split one period in two. A longer gap may be the time
+/// between two periods.
 /// TWIN: web `lib/cycle.ts` / Android `ui/CycleScreen.kt` `bleedingDays`, server
 /// `app/services/cycle.py` `bleeding_days`.
 func bleedingDays(_ logs: [CycleLogOut]) -> Set<String> {
     var bleeding = Set(logs.filter { !($0.flow ?? "").isEmpty }.map { $0.logged_on })
     let unreadable = Set(logs.filter { $0.unreadable != nil }.map { $0.logged_on })
     for day in unreadable.sorted() {
-        var after = addDaysIso(day, 1)
-        while unreadable.contains(after) { after = addDaysIso(after, 1) }
-        if bleeding.contains(addDaysIso(day, -1)) && bleeding.contains(after) { bleeding.insert(day) }
+        let next = addDaysIso(day, 1)
+        let gap = unreadable.contains(next) ? [day, next] : [day]
+        if bleeding.contains(addDaysIso(day, -1)) && bleeding.contains(addDaysIso(gap[gap.count - 1], 1)) { bleeding.formUnion(gap) }
     }
     return bleeding
 }
@@ -188,7 +189,7 @@ func detectPeriodStarts(_ logs: [CycleLogOut]) -> [String] {
     let unreadable = Set(logs.filter { $0.unreadable != nil }.map { $0.logged_on })
     func nextOpen(_ day: String) -> String {
         var next = addDaysIso(day, 1)
-        while unreadable.contains(next) { next = addDaysIso(next, 1) }
+        while unreadable.contains(next) && bleeding.contains(next) { next = addDaysIso(next, 1) }
         return next
     }
     let days = bleeding.sorted()

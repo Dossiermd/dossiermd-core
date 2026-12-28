@@ -1942,11 +1942,12 @@ async def _collect(
         # Journal and cycle days that don't open. The archive names each one it left out; a move
         # to another family must not lose one.
         unreadable_days: list[dict[str, Any]] = []
+        moving = export_actor is not None and export_actor.export_mode == "transport"
 
         def leave_out(
             dataset: str, member_id: uuid.UUID, day: datetime.date, reason: str, *, private: bool
         ) -> None:
-            if export_actor is not None and export_actor.export_mode == "transport":
+            if moving:
                 raise UnreadableDayError(reason)
             unreadable_days.append(
                 {
@@ -1977,6 +1978,8 @@ async def _collect(
                 reason = unreadable_reason(cipher, cl.payload_ciphertext, exc)
                 if reason is None:
                     raise
+                if cl.exclude_from_processing and not cipher.has_private_key and not moving:
+                    continue  # left out too: damage in its header hides which key it is under
                 leave_out(
                     "cycle_logs",
                     cl.member_id,
@@ -2138,6 +2141,8 @@ async def _collect(
                 reason = unreadable_reason(cipher, je.payload_ciphertext, exc)
                 if reason is None:
                     raise
+                if not cipher.has_private_key and not moving:
+                    continue
                 leave_out("journal_entries", je.member_id, je.entry_date, reason, private=True)
                 continue
             je_row: dict[str, Any] = {

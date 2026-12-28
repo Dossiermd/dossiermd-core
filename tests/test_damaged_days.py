@@ -151,6 +151,10 @@ async def test_a_damaged_cycle_day_can_be_deleted(client):
 def test_a_damaged_day_between_two_bleeding_days_does_not_split_a_period():
     d = [datetime.date(2026, 5, n) for n in range(1, 9)]
     assert bleeding_days({d[0]: "heavy", d[2]: "light"}, {d[1]}) == {d[0], d[1], d[2]}
+    # Three in a row may be the time between two periods.
+    assert bleeding_days({d[0]: "heavy", d[3]: "light"}, set(d[1:3])) == set(d[:4])
+    assert bleeding_days({d[0]: "heavy", d[4]: "heavy"}, set(d[1:4])) == {d[0], d[4]}
+    assert period_starts({d[0]: "spotting", d[4]: "heavy"}, set(d[1:4])) == [d[4]]
     # At an edge nobody knows, so it is not counted.
     assert bleeding_days({d[1]: "heavy"}, {d[0], d[2]}) == {d[1]}
     # A period that opens with spotting is found by its next day that opens.

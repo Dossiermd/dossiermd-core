@@ -283,17 +283,18 @@ private const val LH_SURGE_TO_OVULATION = 1L // a positive LH test precedes ovul
 // the user's own variability, then floored so a very regular cycle still gets a day's grace.
 private const val LATE_GRACE_DAYS = 1
 
-/** The days with a flow, and the damaged days between two of them: what such a day said is unknown,
- *  and read as "no bleeding" it would split one period in two.
+/** The days with a flow, and one or two damaged days between two of them: what such a day said is
+ *  unknown, and read as "no bleeding" it would split one period in two. A longer gap may be the time
+ *  between two periods.
  *  TWIN: web `lib/cycle.ts` / iOS `Screens/CycleScreen.swift` `bleedingDays`, server
  *  `app/services/cycle.py` `bleeding_days`. */
 fun bleedingDays(logs: List<CycleLogOut>): Set<String> {
     val bleeding = logs.filter { !it.flow.isNullOrBlank() }.map { it.logged_on }.toMutableSet()
     val unreadable = logs.filter { it.unreadable != null }.map { it.logged_on }.toSet()
     for (day in unreadable.sorted()) {
-        var after = addDaysIso(day, 1)
-        while (after in unreadable) after = addDaysIso(after, 1)
-        if (addDaysIso(day, -1) in bleeding && after in bleeding) bleeding += day
+        val next = addDaysIso(day, 1)
+        val gap = if (next in unreadable) listOf(day, next) else listOf(day)
+        if (addDaysIso(day, -1) in bleeding && addDaysIso(gap.last(), 1) in bleeding) bleeding += gap
     }
     return bleeding
 }
@@ -310,7 +311,7 @@ fun detectPeriodStarts(logs: List<CycleLogOut>): List<String> {
     val unreadable = logs.filter { it.unreadable != null }.map { it.logged_on }.toSet()
     fun nextOpen(day: String): String {
         var next = addDaysIso(day, 1)
-        while (next in unreadable) next = addDaysIso(next, 1)
+        while (next in unreadable && next in bleeding) next = addDaysIso(next, 1)
         return next
     }
     val days = bleeding.sorted()

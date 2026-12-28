@@ -218,17 +218,16 @@ def decrypt_cycle(cipher: FamilyCipher, entry: CycleLog) -> dict:
 def bleeding_days(
     flow_by_day: dict[datetime.date, str | None], unreadable: set[datetime.date]
 ) -> set[datetime.date]:
-    """The days with a flow, and the damaged days between two of them: what such a day said is
-    unknown, and read as "no bleeding" it would split one period in two.
+    """The days with a flow, and one or two damaged days between two of them: what such a day said
+    is unknown, and read as "no bleeding" it would split one period in two. A longer gap may be the
+    time between two periods.
     Twin of ``bleedingDays`` in web/src/lib/cycle.ts, Android and iOS."""
     bleeding = {day for day, flow in flow_by_day.items() if flow}
     one = datetime.timedelta(days=1)
     for day in sorted(unreadable):
-        after = day + one
-        while after in unreadable:
-            after += one
-        if day - one in bleeding and after in bleeding:
-            bleeding.add(day)
+        gap = [day] if day + one not in unreadable else [day, day + one]
+        if day - one in bleeding and gap[-1] + one in bleeding:
+            bleeding.update(gap)
     return bleeding
 
 
@@ -245,7 +244,7 @@ def period_starts(
 
     def next_open(day: datetime.date) -> datetime.date:
         day += one
-        while day in unreadable:
+        while day in unreadable and day in bleeding:
             day += one
         return day
 
@@ -360,12 +359,12 @@ async def list_cycle_logs(
                 if cipher.has_private_key:
                     raise  # a private day while its key is locked is left out
             except Exception as exc:
-                if entry.exclude_from_processing and not cipher.has_private_key:
-                    continue  # the same: damage in its header hides which key it is under
                 # Listed without its content, so nobody takes it for a day with nothing logged.
                 reason = unreadable_reason(cipher, entry.payload_ciphertext, exc)
                 if reason is None:
                     raise
+                if entry.exclude_from_processing and not cipher.has_private_key:
+                    continue  # left out too: damage in its header hides which key it is under
                 out.append((entry, {"unreadable": reason}))
     await record_audit(
         session,

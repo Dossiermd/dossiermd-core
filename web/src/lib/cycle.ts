@@ -269,17 +269,18 @@ function mean(xs: number[]): number {
   return xs.reduce((a, b) => a + b, 0) / xs.length;
 }
 
-/** The days with a flow, and the damaged days between two of them: what such a day said is unknown,
- *  and read as "no bleeding" it would split one period in two.
+/** The days with a flow, and one or two damaged days between two of them: what such a day said is
+ *  unknown, and read as "no bleeding" it would split one period in two. A longer gap may be the time
+ *  between two periods.
  *  TWIN: Android `ui/CycleScreen.kt` / iOS `Screens/CycleScreen.swift` `bleedingDays`, server
  *  `app/services/cycle.py` `bleeding_days`. */
 export function bleedingDays(logs: Pick<CycleLog, "logged_on" | "flow" | "unreadable">[]): Set<string> {
   const bleeding = new Set(logs.filter((l) => l.flow).map((l) => l.logged_on));
   const unreadable = new Set(logs.filter((l) => l.unreadable).map((l) => l.logged_on));
   for (const day of [...unreadable].sort()) {
-    let after = addDaysIso(day, 1);
-    while (unreadable.has(after)) after = addDaysIso(after, 1);
-    if (bleeding.has(addDaysIso(day, -1)) && bleeding.has(after)) bleeding.add(day);
+    const next = addDaysIso(day, 1);
+    const gap = unreadable.has(next) ? [day, next] : [day];
+    if (bleeding.has(addDaysIso(day, -1)) && bleeding.has(addDaysIso(gap[gap.length - 1], 1))) gap.forEach((d) => bleeding.add(d));
   }
   return bleeding;
 }
@@ -298,7 +299,7 @@ export function detectPeriodStarts(logs: CycleLog[]): string[] {
   const unreadable = new Set(logs.filter((l) => l.unreadable).map((l) => l.logged_on));
   const nextOpen = (day: string) => {
     let next = addDaysIso(day, 1);
-    while (unreadable.has(next)) next = addDaysIso(next, 1);
+    while (unreadable.has(next) && bleeding.has(next)) next = addDaysIso(next, 1);
     return next;
   };
   const days = [...bleeding].sort();

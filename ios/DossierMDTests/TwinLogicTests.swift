@@ -3627,6 +3627,10 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         }
         XCTAssertEqual(["2026-05-01"], detectPeriodStarts(opening("heavy")))
         XCTAssertEqual([], detectPeriodStarts(opening("spotting")))
+        // Three damaged days in a row may be the time between two periods.
+        let apart = [cycleFlow("2026-05-01", "spotting"), cycleFlow("2026-05-05", "heavy")] + (2...4).map { damaged("2026-05-0\($0)") }
+        XCTAssertEqual(["2026-05-01", "2026-05-05"], bleedingDays(apart))
+        XCTAssertEqual(["2026-05-05"], detectPeriodStarts(apart))
         // At the edge of a period, or alone, nobody can say there was a flow.
         XCTAssertEqual(Set(period.map(\.logged_on)), bleedingDays(period + [damaged("2026-01-06"), damaged("2026-01-20")]))
         let alone = damaged("2026-01-20")

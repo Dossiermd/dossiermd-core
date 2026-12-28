@@ -356,6 +356,12 @@ describe("damaged days", () => {
     expect(detectPeriodStarts(days("spotting"))).toEqual([]);
   });
 
+  it("does not join two periods across three damaged days", () => {
+    const logs = [day("2026-05-01", "spotting"), ...["02", "03", "04"].map((d) => day(`2026-05-${d}`, null, "locked")), day("2026-05-05", "heavy")];
+    expect([...bleedingDays(logs)].sort()).toEqual(["2026-05-01", "2026-05-05"]);
+    expect(detectPeriodStarts(logs)).toEqual(["2026-05-05"]);
+  });
+
   it("marks a damaged day as logged, never as a day without an entry", () => {
     const log = day("2026-05-02", null, "damaged");
     const s = analyzeCycles([log], "2026-05-30");
