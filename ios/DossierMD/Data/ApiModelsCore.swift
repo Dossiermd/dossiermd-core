@@ -1385,6 +1385,13 @@ struct DemoVaultBundleOut: Codable, Hashable {
     var priv_vault_private_seed: String? = nil
 }
 
+/// A family this login belongs to whose key no owner has shared with it yet.
+struct PendingFamilyKeyOut: Codable, Hashable {
+    var family_id: String
+    var key_epoch: Int
+    var code: String
+}
+
 struct VaultKeysOut: Codable, Hashable {
     var user_id: String
     var has_secret_key: Bool
@@ -1393,6 +1400,7 @@ struct VaultKeysOut: Codable, Hashable {
     var wrapped_user_keys: String? = nil
     var wrapped_vk_journal: String? = nil
     var family_keys: [FamilyMemberKeyOut]? = nil
+    var pending_family_keys: [PendingFamilyKeyOut]? = nil
     var demo_bundles: [DemoVaultBundleOut]? = nil
     var vault_epoch: [String: JSONValue]
 }

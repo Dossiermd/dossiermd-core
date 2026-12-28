@@ -45,7 +45,7 @@ import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { canRescheduleEvent, eventTimeLabel, rescheduledEventCreate } from "@/lib/eventActions";
 import { createOutcomeUnknown, newIdempotencyKey } from "@/lib/idempotency";
-import { EVENT_MOVED, isEventMoved, useFormWrite } from "@/lib/useFormWrite";
+import { isEventMoved, useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useAuth } from "@/providers/AuthProvider";
 import type { Schemas } from "@/lib/schema";
@@ -106,7 +106,7 @@ type Outcome = "completed" | "cancelled" | "missed";
 // retried answer the NEXT occurrence's resolve as a replay (nothing logged, "Marked attended").
 //   event id → the key of a resolve not yet confirmed, and the occurrence its first attempt was
 //   made on.
-const pendingResolveKeys = new Map<string, { key: string; day: string; on: string; capturedAt: number; status: Outcome; uncertain?: boolean }>();
+const pendingResolveKeys = new Map<string, { key: string; day: string; on: string; capturedAt: number; status: Outcome; sending: number; uncertain?: boolean }>();
 window.addEventListener(LOCAL_PHI_CLEARED_EVENT, () => { pendingResolveKeys.clear(); });
 
 /**
@@ -150,18 +150,21 @@ export async function resolveEventKeyed(
     }
   }
   if (!pending) {
-    pending = { key: createKey ?? newIdempotencyKey(), day: event.scheduled_for, on: today(), capturedAt: Date.now(), status };
+    pending = { key: createKey ?? newIdempotencyKey(), day: event.scheduled_for, on: today(), capturedAt: Date.now(), status, sending: 0 };
     pendingResolveKeys.set(scope, pending);
   }
   let next: CalendarEvent;
+  pending.sending++;
   try {
     next = await api.resolveEvent(familyId, event.id, pending.status, pending.day, { idempotencyKey: pending.key });
   } catch (error) {
-    // A refusal the person can correct stored nothing, so the next tap may choose another outcome.
+    pending.sending--;
+    // A refusal stored nothing, so the next tap may choose another outcome, unless another
+    // launcher's send of the same key is still on its way.
     // After an answer that was lost, the first outcome stays: it may have been recorded.
     // A moved event proves that it was not: a recorded one is answered before the date is checked.
     if (createOutcomeUnknown(error)) pending.uncertain = true;
-    else if ((isEventMoved(error) || (!pending.uncertain && error instanceof ApiError && (error.status === 422 || error.status === 428)))
+    else if ((isEventMoved(error) || (!pending.uncertain && !pending.sending && error instanceof ApiError && [403, 422, 428, 429].includes(error.status)))
       && pendingResolveKeys.get(scope) === pending) pendingResolveKeys.delete(scope);
     throw error;
   }
@@ -247,7 +250,7 @@ function EventDetailContent({
     send: async (snapshot) => ({ outcome: "confirmed", result: await api.createEvent(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }) }),
     onAcknowledged: () => { refresh(); toast.success("Rescheduled — new event added"); onDone(); },
   });
-  const unresolved = (resolve.snapshot !== null && resolve.phase !== "confirmed" && resolve.error !== EVENT_MOVED) || (reschedule.snapshot !== null && reschedule.phase !== "confirmed");
+  const unresolved = resolve.unconfirmed || reschedule.unconfirmed;
   useEffect(() => { onPendingChange?.(unresolved); }, [unresolved, onPendingChange]);
   useEffect(() => {
     if (!unresolved) return;

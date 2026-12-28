@@ -526,7 +526,7 @@ private fun AssessmentReminderDialog(
     val locked = saving || write?.editsLocked == true
     var picked by remember { mutableStateOf<QuestionnaireDefOut?>(null) }
     var leaving by remember { mutableStateOf(false) }
-    val dismiss = { if (!saving) { if (write?.snapshot != null) leaving = true else onDismiss() } }
+    val dismiss = { if (!saving) { if (write?.unconfirmed == true) leaving = true else onDismiss() } }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; onDismiss() })
     if (open) AlertDialog(
         onDismissRequest = dismiss,
@@ -653,7 +653,7 @@ private fun ScheduleRetakeDialog(
 ) {
     val locked = saving || write?.editsLocked == true
     var leaving by remember { mutableStateOf(false) }
-    val dismiss = { if (!saving) { if (write?.snapshot != null) leaving = true else onDismiss() } }
+    val dismiss = { if (!saving) { if (write?.unconfirmed == true) leaving = true else onDismiss() } }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; onDismiss() })
     if (open) AlertDialog(
         onDismissRequest = dismiss,
