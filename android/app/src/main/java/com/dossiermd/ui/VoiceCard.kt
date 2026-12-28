@@ -574,19 +574,20 @@ internal fun VoiceApplyRequest.needsJournalSeal(sealAuthorUserId: String?): Bool
  * The server cannot append to sealed prose: a sealed request REPLACES the day's prose. So the
  * request carries the day's WHOLE text, [dayText] (what the day already holds) with the note
  * added. [sealDictatedNotes] supplies it.
- * Mood and tags carry no prose and are untouched. [seal] is `VaultCustody.encryptJournalText`.
+ * Mood and tags carry no prose and are untouched.
  * TWIN: iOS UI/VoiceCard.swift `sealedJournal` ↔ web lib/api.ts `sealVoiceJournalAction`.
  */
 internal fun VoiceApplyRequest.sealedJournal(
     sealAuthorUserId: String?,
     entryDayIso: String,
     occurredAtIso: String,
+    familyId: String,
     dayText: String = "",
-    seal: (authorUserId: String, entryDayIso: String, text: String) -> String? = com.dossiermd.security.VaultCustody::encryptJournalText,
 ): VoiceApplyRequest {
     if (sealAuthorUserId == null || !needsJournalSeal(sealAuthorUserId)) return this
     val whole = joinedJournalText(dayText, journal_text.orEmpty())
-    val sealed = seal(sealAuthorUserId, entryDayIso, whole) ?: throw JournalKeyLockedException()
+    val sealed = com.dossiermd.security.VaultCustody.encryptJournalText(sealAuthorUserId, entryDayIso, whole, familyId, member_id)
+        ?: throw JournalKeyLockedException()
     return copy(journal_text = null, encrypted_text = sealed, occurred_at = occurred_at ?: occurredAtIso)
 }
 
@@ -633,15 +634,17 @@ internal suspend fun sealDictatedNotes(
             } catch (_: Exception) {
                 throw JournalDayUnreadException()
             }
-            val entry = read?.let { com.dossiermd.security.VaultCustody.decryptJournalEntry(it, familyId = familyId) }
+            val entry = read?.let { com.dossiermd.security.VaultCustody.decryptJournalEntry(it, familyId, request.member_id) }
             // It can't be opened, so it reads as empty: the note would replace it unseen.
             if (entry?.unreadable != null) throw LocalWriteRefusal(JournalUnreadableCopy.REFUSED)
             // Still sealed after opening: this device cannot read it, so it must not replace it.
             if (entry != null && entry.text.isEmpty() && !entry.encrypted_text.isNullOrBlank()) throw JournalDayUnreadException()
+            // The whole day would be sealed again as written here, with words from somewhere else in it.
+            if (entry != null && !entry.encrypted_text.isNullOrBlank() && !entry.words_from_here) throw LocalWriteRefusal(JournalElsewhereCopy.DICTATED)
             entry?.text.orEmpty() to entry?.updated_at
         }
         held[slot] = joinedJournalText(dayText, request.journal_text.orEmpty()) to revision
-        request.sealedJournal(author, day, occurredAtIso, dayText = dayText)
+        request.sealedJournal(author, day, occurredAtIso, familyId, dayText = dayText)
             .copy(journal_expected_updated_at = revision)
     }
 }

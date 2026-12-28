@@ -4784,6 +4784,9 @@ data class JournalEntryOut(
     val updated_at: String? = null,
     // "damaged" | "locked": the saved entry can't be opened, so everything it says is missing here.
     val unreadable: String? = null,
+    // Set by `VaultCustody.decryptJournalEntry` from inside the seal, never taken from the server: the
+    // words were sealed for this journal. TWIN: web `sealed_elsewhere` (its opposite).
+    @Transient val words_from_here: Boolean = false,
 )
 
 // Author-only: open this person's journal to the family, or close it again. Sharing

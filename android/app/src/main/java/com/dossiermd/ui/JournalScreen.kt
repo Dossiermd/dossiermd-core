@@ -291,11 +291,11 @@ internal const val JOURNAL_UNREADABLE_DAY =
 
 /** A captured day's words, or null while its sealed text cannot be opened here. */
 internal fun capturedJournalDraft(q: QueuedWrite<JournalEntryUpsert>, userId: String): JournalDraft? {
-    val sealed = q.body.encrypted_text
-    val words = if (q.body.text.isNotEmpty() || sealed.isNullOrBlank()) q.body.text else {
+    val sealed = q.body.encrypted_text?.takeIf { it.isNotBlank() }
+    val words = if (q.body.text.isNotEmpty() || sealed == null) q.body.text else {
         com.dossiermd.security.VaultCustody.decryptJournalText(userId, q.body.entry_date, sealed) ?: return null
     }
-    return JournalDraft(words, q.body.mood, q.body.tags, q.body.record_ids)
+    return JournalDraft(words, q.body.mood, q.body.tags, q.body.record_ids, sealed)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -343,7 +343,7 @@ fun JournalScreen(
                 .filter { it.kind == "journal_entry" && (it.confirmedId != null || isJournalConflict(it)) }.map { it.idempotencyKey }.toSet()
             val rows = repo.api.journalEntries(fid, memberId, start = since, end = todayIso) +
                 olderDays.flatMap { repo.api.journalEntries(fid, memberId, start = it, end = it) }
-            val entries = rows.distinctBy { it.id }.map { com.dossiermd.security.VaultCustody.decryptJournalEntry(it, familyId = fid) }
+            val entries = rows.distinctBy { it.id }.map { com.dossiermd.security.VaultCustody.decryptJournalEntry(it, fid, memberId) }
             if (OfflineState.offline) JournalRead(entries) else JournalRead(entries, answered, olderDays.toSet())
         }
     } }
@@ -485,7 +485,7 @@ fun JournalScreen(
         if (!draftReady || draftUnopened() || memberId == null) flushDraft[0] = null
         else if (activeMemberDto != null) {
             flushDraft[0] = {
-                if (editor.dirty) StoredJournalDraft.of(editor.draft, editor.base, sealAuthor, day)
+                if (editor.dirty) StoredJournalDraft.of(editor.draft, editor.base, sealAuthor, day, fid, memberId)
                     ?.let { repo.keepJournalDraft(session.me.id, fid, memberId, day, it) }
             }
         }
@@ -817,10 +817,12 @@ fun JournalScreen(
                 fun save(replacesDamaged: Boolean) {
                     val rawText = editor.text.trim()
                     val sealedText = if (sealAuthor != null && rawText.isNotEmpty()) {
-                        com.dossiermd.security.VaultCustody.encryptJournalText(
+                        editor.draft.sealed ?: com.dossiermd.security.VaultCustody.encryptJournalText(
                             sealAuthor,
                             day,
                             rawText,
+                            fid,
+                            memberId,
                         )
                     } else {
                         null
@@ -1011,7 +1013,7 @@ fun JournalScreen(
                             }
                             val now = rows.firstOrNull { it.id == entry.id }
                             if (now != null) {
-                                toDelete = com.dossiermd.security.VaultCustody.decryptJournalEntry(now, familyId = fid)
+                                toDelete = com.dossiermd.security.VaultCustody.decryptJournalEntry(now, fid, memberId)
                                 deleteChanged = true
                                 throw refused
                             }

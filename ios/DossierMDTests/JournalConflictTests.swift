@@ -327,7 +327,7 @@ import XCTest
     func testAnUnsavedPrivateDraftIsKeptSealedAndComesBack() async throws {
         server.visibility = "private"
         let day = "2026-09-05"
-        let kept = try XCTUnwrap(StoredJournalDraft.of(JournalDraft(text: "Half a thought", mood: 4, tags: ["work"]), base: nil, sealAuthor: "user-1", day: day))
+        let kept = try XCTUnwrap(StoredJournalDraft.of(JournalDraft(text: "Half a thought", mood: 4, tags: ["work"]), base: nil, sealAuthor: "user-1", day: day, familyId: "family-1", memberId: "m1"))
         XCTAssertEqual(kept.text, "")
         repo.keepJournalDraft("user-1", "family-1", "m1", day, kept)
         let stored = await repo.journalDrafts("user-1", "family-1", "m1").kept.first
@@ -386,7 +386,7 @@ import XCTest
 
     /// A password reset makes a new journal key; words sealed with the old one never open again.
     func testWordsSealedWithAReplacedJournalKeyCanBeDiscarded() async throws {
-        let sealed = try XCTUnwrap(StoredJournalDraft.of(JournalDraft(text: "Sealed"), base: nil, sealAuthor: "user-1", day: today))
+        let sealed = try XCTUnwrap(StoredJournalDraft.of(JournalDraft(text: "Sealed"), base: nil, sealAuthor: "user-1", day: today, familyId: "family-1", memberId: "m1"))
         repo.keepJournalDraft("user-1", "family-1", "m1", today, sealed)
         let opens = openJournalDrafts(await repo.journalDrafts("user-1", "family-1", "m1"), "user-1")
         XCTAssertEqual(opens.unreadable, [])
@@ -528,7 +528,7 @@ import XCTest
 
     func testAServerThatSaysSharedNeverGetsTheWordsWithoutAYesOnThisDevice() async throws {
         defer { JournalShareAgreement.clear() }
-        let words = try XCTUnwrap(VaultCustody.encryptJournalText(authorUserId: "user-1", entryDateIso: today, plaintext: "Mine alone."))
+        let words = try XCTUnwrap(VaultCustody.encryptJournalText(authorUserId: "user-1", entryDateIso: today, plaintext: "Mine alone.", familyId: "family-1", memberId: "m1"))
         server.entries = entry("", "r1").replacingOccurrences(of: #""mood":null"#, with: #""mood":null,"author_user_id":"user-1","encrypted_text":"\#(words)""#)
         func sent() -> Int { RepoStubURLProtocol.requests(pathSuffix: "/journal-words", method: "POST").count }
         let host = render(inScene: true)

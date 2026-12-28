@@ -11,6 +11,9 @@ struct JournalDraft: Hashable {
     var mood: Int? = nil
     var tags: [String] = []
     var conditions: [String] = []
+    /// The seal `text` came out of, sent back while the words are still the ones it holds: sealing them
+    /// again would make words from another journal look written in this one. TWIN: web `sealedAsWritten`.
+    var sealed: String? = nil
 
     var isEmpty: Bool { text.isBlank && mood == nil && tags.isEmpty && conditions.isEmpty }
 
@@ -21,7 +24,9 @@ struct JournalDraft: Hashable {
 }
 
 extension JournalEntryOut {
-    var draft: JournalDraft { JournalDraft(text: text, mood: mood, tags: tags, conditions: record_ids) }
+    var draft: JournalDraft {
+        JournalDraft(text: text, mood: mood, tags: tags, conditions: record_ids, sealed: text.isEmpty || words_from_here ? nil : encrypted_text)
+    }
     /// Sealed prose this device could not open.
     var isLocked: Bool { text.isEmpty && !(encrypted_text ?? "").isBlank }
     /// The saved entry can never be opened: the person may replace or delete it.
@@ -44,7 +49,7 @@ let SEALED_PROSE_NOTE = "Personal diary prose is sealed with the author's journa
 /// Someone else's shared entry whose words the author's device has not shared yet. Copy twin of web
 /// and Android `WORDS_NOT_SHARED_NOTE`.
 let WORDS_NOT_SHARED_NOTE =
-    "The words of this entry aren't shared yet. They appear once the author opens the journal on the device they shared it from."
+    "The words of this entry aren't shared yet. The author can share them from their own device."
 
 // Copy byte-identical with web `JOURNAL_UNREADABLE_COPY` and Android `JournalUnreadableCopy`. `REFUSED`
 // is also the server's message in `app/api/journal.py`.
@@ -100,7 +105,7 @@ struct StoredJournalDraft: Codable, Equatable {
             guard let opened = VaultCustody.decryptJournalText(authorUserId: userId, entryDateIso: day, encryptedTextB64: encrypted_text) else { return nil }
             words = opened
         }
-        return JournalDraft(text: words, mood: mood, tags: tags, conditions: conditions)
+        return JournalDraft(text: words, mood: mood, tags: tags, conditions: conditions, sealed: encrypted_text)
     }
 
     /// The author's journal key is here and does not fit: it was replaced (a password reset makes a
@@ -112,10 +117,14 @@ struct StoredJournalDraft: Codable, Equatable {
     }
 
     /// Nil when the text must be sealed and the key is not here: it is then kept in memory only.
-    static func of(_ draft: JournalDraft, base: String?, sealAuthor: String?, day: String) -> StoredJournalDraft? {
+    static func of(
+        _ draft: JournalDraft, base: String?, sealAuthor: String?, day: String, familyId: String, memberId: String
+    ) -> StoredJournalDraft? {
         var stored = StoredJournalDraft(text: draft.text, mood: draft.mood, tags: draft.tags, conditions: draft.conditions, base: base)
         guard let sealAuthor, !draft.text.isEmpty else { return stored }
-        guard let sealed = VaultCustody.encryptJournalText(authorUserId: sealAuthor, entryDateIso: day, plaintext: draft.text) else { return nil }
+        guard let sealed = draft.sealed ?? VaultCustody.encryptJournalText(
+            authorUserId: sealAuthor, entryDateIso: day, plaintext: draft.text, familyId: familyId, memberId: memberId
+        ) else { return nil }
         stored.text = ""
         stored.encrypted_text = sealed
         return stored
@@ -165,12 +174,18 @@ struct JournalEditorState: Equatable {
     private(set) var restored = false
     /// False while `saved` is not what restored words were started from: only their revision was kept.
     private var savedKnown = true
+    /// What the form was last filled with.
+    private var filled = JournalDraft()
 
     var tags: [String] { tagsInput.split(separator: ",").map { String($0).trimmed }.filter { !$0.isEmpty } }
-    var draft: JournalDraft { JournalDraft(text: text, mood: mood, tags: tags, conditions: conditions.sorted()) }
+    var draft: JournalDraft {
+        let sealed = [filled, saved].first { $0.sealed != nil && $0.text.trimmed == text.trimmed }?.sealed
+        return JournalDraft(text: text, mood: mood, tags: tags, conditions: conditions.sorted(), sealed: sealed)
+    }
     var dirty: Bool { draftWorthRestoring(draft, saved) }
 
     private mutating func fill(_ content: JournalDraft) {
+        filled = content
         text = content.text
         mood = content.mood
         tagsInput = content.tags.joined(separator: ", ")
@@ -306,11 +321,12 @@ func capturedJournalDraft(_ write: OfflineQueue.PendingWrite, _ userId: String) 
 /// The words of a sealed or plain whole-day body.
 func sentJournalDraft(_ body: JournalEntryUpsert, _ userId: String) -> JournalDraft? {
     var words = body.text
-    if words.isEmpty, let sealed = body.encrypted_text, !sealed.isBlank {
+    let sealed = body.encrypted_text.flatMap { $0.isBlank ? nil : $0 }
+    if words.isEmpty, let sealed {
         guard let opened = VaultCustody.decryptJournalText(authorUserId: userId, entryDateIso: body.entry_date, encryptedTextB64: sealed) else { return nil }
         words = opened
     }
-    return JournalDraft(text: words, mood: body.mood, tags: body.tags, conditions: body.record_ids)
+    return JournalDraft(text: words, mood: body.mood, tags: body.tags, conditions: body.record_ids, sealed: sealed)
 }
 
 /// The mood, tags and conditions on one line.

@@ -32,7 +32,7 @@ import {
   cacheVaultEpoch,
   cacheVaultEpochFromHeader,
   canSealVaultGrantSync,
-  decryptClientJournalText,
+  journalWrittenHere,
   ensureServerKeysPinned,
   familyIdFromApiPath,
   finishOpaqueLoginClient,
@@ -45,6 +45,7 @@ import {
   parseSignedEpoch,
   prepareOpaqueRegistration,
   prepareVaultRequestHeaders,
+  openClientJournalText,
   requireClientJournalCiphertext,
   resealStaleRecoveryCopies,
   restoreVaultCustodyFromReloadShare,
@@ -89,7 +90,7 @@ import type {
   HubUpdate,
 } from "@/lib/hubTypes";
 
-import { JOURNAL_SHARE_PREFIX, JOURNAL_UNREADABLE_COPY, type JournalVisibility } from "@/lib/journal";
+import { JOURNAL_ELSEWHERE_COPY, JOURNAL_SHARE_PREFIX, JOURNAL_UNREADABLE_COPY, type JournalVisibility } from "@/lib/journal";
 import type { DoseSchedule } from "@/lib/doseSchedule";
 import type {
   AssistantCitation,
@@ -2711,16 +2712,19 @@ export const api = {
     );
     return Promise.all(
       rows.map(async (row) => {
+        // Only an open seal says where the words were written, never the server's answer.
+        const sealed_elsewhere = Boolean(row.encrypted_text);
         if (!row.text && row.encrypted_text && row.author_user_id) {
-          const decrypted = await decryptClientJournalText(
+          const opened = await openClientJournalText(
             row.author_user_id,
             row.entry_date,
             row.encrypted_text,
             { familyId, entryId: row.id },
           );
-          if (decrypted !== null) return { ...row, text: decrypted };
+          if (opened)
+            return { ...row, text: opened.text, sealed_elsewhere: !journalWrittenHere(opened, { familyId, memberId }) };
         }
-        return row;
+        return { ...row, sealed_elsewhere };
       }),
     );
   },
@@ -2746,6 +2750,7 @@ export const api = {
         opts.sealAuthorUserId,
         body.entry_date,
         body.text,
+        { familyId, memberId: body.member_id },
       );
       wireBody = { ...body, text: "", encrypted_text: sealed };
     }
@@ -4465,12 +4470,15 @@ async function sealVoiceJournalAction(
       throw Object.assign(new Error(JOURNAL_UNREADABLE_COPY.refused), { nothingSent: true });
     // Sealed prose this browser could not open: appending would overwrite it.
     if (stored?.encrypted_text && !stored.text) throw journalKeyLockedError();
+    // The whole day would be sealed again as written here, with words from somewhere else in it.
+    if (stored?.sealed_elsewhere)
+      throw Object.assign(new Error(JOURNAL_ELSEWHERE_COPY.dictated), { nothingSent: true });
     before = { text: (stored?.text ?? "").trim(), revision: stored?.updated_at ?? null };
   }
   const whole = before.text ? `${before.text}\n\n${spoken}` : spoken;
   const tooLong = clinicalTextError(whole);
   if (tooLong) throw Object.assign(new Error(tooLong), { nothingSent: true });
-  const sealed = await requireClientJournalCiphertext(author, day, whole);
+  const sealed = await requireClientJournalCiphertext(author, day, whole, { familyId, memberId });
   sealedDays.set(dayKey, { ...before, text: whole });
   const wire: Schemas["VoiceApplyRequest"] = {
     ...action,

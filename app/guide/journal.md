@@ -68,7 +68,12 @@ forms and keeps mood, tags, links and the revision. It takes `text` only while t
 `encrypted_text` only while it is `private`, else 409 `journal_visibility_changed`. The apps call
 it after the author agreed on that device, and finish what is left when the journal is opened
 (`web/src/lib/journalWords.ts` ↔ `ui/JournalShare.kt` ↔ `UI/JournalShare.swift`); never send
-readable words because the server says `family`.
+readable words because the server says `family`. **The family and person are inside the seal**
+(`encryptJournalProse`, form v5): only words sealed for this journal are ever sent readable
+(`journalWrittenHere` ↔ `writtenIn`). An entry from an import, a move or an older version opens but
+is not shared until its author changes the words. So never seal unchanged words again: send the
+`encrypted_text` back as it came (`sealedAsWritten` ↔ `JournalDraft.sealed`), and refuse a voice note
+for such a day.
 
 **Privacy invariant:
 journal entries never ride reports/shares** (no report section exists — regression-tested)

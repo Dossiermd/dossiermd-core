@@ -25,6 +25,22 @@ enum JournalShareCopy {
     static let NO_KEY = "This device can't open your journal's words, so it can't share or lock them. Open the journal on a device that can."
 }
 
+/// Own entries whose words were sealed for another journal, or before a seal named its journal: they are
+/// never shared as they are, because a compromised server could have put them in this list. `notShared`:
+/// `latest` is the newest one's day as shown. Copy byte-identical with web `JOURNAL_ELSEWHERE_COPY` and
+/// Android `JournalElsewhereCopy`.
+enum JournalElsewhereCopy {
+    static func notShared(_ count: Int, _ latest: String) -> String {
+        count == 1
+            ? "Your entry for \(latest) came from another journal or an older version of the app, so its words aren't shared. "
+                + "To share them, open the entry, change the words and save it."
+            : "\(count) entries, the latest for \(latest), came from another journal or an older version of the app, so their words aren't shared. "
+                + "To share one, open the entry, change the words and save it."
+    }
+    static let DICTATED = "The entry saved for this day came from another journal or an older version of the app, so your note wasn't added. "
+        + "Open the entry in your journal and add it there."
+}
+
 /// Whether the person agreed on this device that the family may read this journal's words.
 /// Cleared at every session end with the other local state (`LocalPHI.clearAll`).
 enum JournalShareAgreement {
@@ -58,7 +74,16 @@ func journalWordsToChange(_ rows: [JournalEntryOut], _ userId: String, _ visibil
     rows.filter { row in
         guard row.unreadable == nil, row.updated_at != nil, !row.text.isBlank, !clinicalTextTooLarge(row.text) else { return false }
         let sealed = !(row.encrypted_text ?? "").isBlank
-        return visibility == "family" ? sealed && row.author_user_id == userId : !sealed
+        return visibility == "family" ? sealed && row.author_user_id == userId && row.words_from_here : !sealed
+    }
+}
+
+/// The person's own entries that `journalWordsToChange` never shares: their words were not sealed for
+/// this journal. Only the author can bring them in, by writing in the entry.
+func journalWordsFromElsewhere(_ rows: [JournalEntryOut], _ userId: String) -> [JournalEntryOut] {
+    rows.filter { row in
+        !(row.encrypted_text ?? "").isBlank && !row.words_from_here && row.updated_at != nil
+            && row.author_user_id == userId && !row.text.isBlank
     }
 }
 
@@ -84,7 +109,7 @@ struct JournalWordsNotSealed: Error {}
     var rows: [JournalEntryOut] = []
     while true {
         let page = try await readPage(rows.last?.entry_date, WORDS_PAGE)
-        rows += page.map { VaultCustody.decryptJournalEntry($0, familyId: familyId) }
+        rows += page.map { VaultCustody.decryptJournalEntry($0, familyId: familyId, memberId: memberId) }
         if page.count < WORDS_PAGE { break }
     }
     let todo = Array(journalWordsToChange(rows.filter { $0.member_id == memberId }, userId, visibility).reversed())
@@ -97,8 +122,10 @@ struct JournalWordsNotSealed: Error {}
                 item.text = row.text
             } else {
                 // The plain copy is about to go: only a sealed one that opens again may replace it.
-                guard let sealed = VaultCustody.encryptJournalText(authorUserId: userId, entryDateIso: row.entry_date, plaintext: row.text),
-                      VaultCustody.decryptJournalText(authorUserId: userId, entryDateIso: row.entry_date, encryptedTextB64: sealed) == row.text
+                guard let sealed = VaultCustody.encryptJournalText(
+                          authorUserId: userId, entryDateIso: row.entry_date, plaintext: row.text, familyId: familyId, memberId: memberId),
+                      let opened = VaultCustody.openJournalText(authorUserId: userId, entryDateIso: row.entry_date, encryptedTextB64: sealed),
+                      opened.text == row.text, opened.writtenIn(familyId, memberId)
                 else { throw JournalWordsNotSealed() }
                 item.encrypted_text = sealed
             }
@@ -146,6 +173,10 @@ struct JournalVisibilityCard: View {
         guard let authorUserId, !VaultCustody.hasJournalKey(authorUserId) else { return false }
         return journalWordsNeedKey(entries, authorUserId, value)
     }
+    private var elsewhere: [JournalEntryOut] {
+        guard let authorUserId, shared else { return [] }
+        return journalWordsFromElsewhere(entries, authorUserId)
+    }
     private var leftKey: String { left.map { "\($0.id)@\($0.updated_at ?? "")" }.joined(separator: ",") }
 
     var body: some View {
@@ -165,6 +196,9 @@ struct JournalVisibilityCard: View {
                     else { run(value, switched: true) }
                 }
                 .buttonStyle(.brandProminent)
+            }
+            if let latest = elsewhere.map(\.entry_date).max() {
+                Text(JournalElsewhereCopy.notShared(elsewhere.count, fmtDate(latest))).font(.subheadline)
             }
             if needsKey && error != JournalShareCopy.NO_KEY { Text(JournalShareCopy.NO_KEY).font(.subheadline) }
             if let error { Text(error).font(.subheadline).foregroundStyle(Color.brandDestructive) }

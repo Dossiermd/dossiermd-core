@@ -1145,37 +1145,45 @@ object TnoCrypto {
         return hkdfSha256(xwingSeed, null, "dm-vk-journal-v1|${userId.trim().lowercase()}".toByteArray(Charsets.UTF_8), 32)
     }
 
-    /** What every save is sealed for: the author and the day, so the words still open after an import
-     *  or a move, which give the entry a new id in another family. [entryId] is only for opening an
-     *  entry that an earlier version edited. TWIN: web `tnoCrypto.ts` ↔ iOS `TnoCrypto.swift`. */
-    private fun journalV4Aad(
-        authorUserId: String,
-        entryDateIso: String,
-        familyId: String? = null,
-        entryId: String? = null,
-    ): ByteArray {
-        val cleanEntryId = entryId?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
-        if (cleanEntryId != null) {
-            val cleanFamilyId = familyId?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
-                ?: authorUserId.trim().lowercase(Locale.ROOT)
-            return "dm-journal-v3:v2:$cleanFamilyId:$cleanEntryId".toByteArray(Charsets.US_ASCII)
-        }
-        return "dossiermd/journal/v4|user:${authorUserId.trim().lowercase(Locale.ROOT)}|date:${entryDateIso.trim()}"
-            .toByteArray(Charsets.US_ASCII)
+    /** Journal words with the place they were sealed for. The place is inside the seal, so the server
+     *  can neither read nor change it. [familyId] is null for an entry sealed before the place was
+     *  written; [memberId] alone is null for one that an earlier version edited, whose seal names the
+     *  family only. */
+    data class OpenedJournal(val text: String, val familyId: String?, val memberId: String?) {
+        /** Whether the words were sealed for this journal. False for one that an import or a move
+         *  brought, for one sealed before the place was written, and for one a server put in the wrong
+         *  list. TWIN: web `journalWrittenHere`. */
+        fun writtenIn(family: String, member: String): Boolean =
+            familyId == family.trim().lowercase(Locale.ROOT) && (memberId == null || memberId == member.trim().lowercase(Locale.ROOT))
     }
 
+    private fun journalDayAad(version: String, authorUserId: String, entryDateIso: String): String =
+        "dossiermd/journal/$version|user:${authorUserId.trim().lowercase(Locale.ROOT)}|date:${entryDateIso.trim()}"
+
+    private fun journalSubkey(version: String, vkJournal: ByteArray, aad: ByteArray): ByteArray =
+        hkdfSha256(vkJournal, null, concat("dossiermd/envelope/$version/journal|".toByteArray(Charsets.US_ASCII), aad), 32)
+
+    private val journalPlace = Regex("^family:([^|\n]+)\\|member:([^|\n]+)\n")
+
+    /** The seal is bound to the author and the day only, so the words still open after an import or a
+     *  move, which give the entry new ids. The family and the person whose journal it is are written
+     *  before the words, so the app can tell where an entry was written.
+     *  TWIN: web `tnoCrypto.ts` ↔ iOS `TnoCrypto.swift`. */
     fun encryptJournalProse(
         vkJournal: ByteArray,
         text: String,
         authorUserId: String,
         entryDateIso: String,
+        familyId: String,
+        memberId: String,
         detNonce: ByteArray? = null,
     ): String {
         require(vkJournal.size == 32) { "vkJournal must be 32 bytes" }
-        val aad = journalV4Aad(authorUserId, entryDateIso)
-        val subkey = hkdfSha256(vkJournal, null, concat("dossiermd/envelope/v4/journal|".toByteArray(Charsets.US_ASCII), aad), 32)
+        val place = "family:${familyId.trim().lowercase(Locale.ROOT)}|member:${memberId.trim().lowercase(Locale.ROOT)}\n"
+        require(journalPlace.matches(place)) { "a journal entry needs its family and person" }
+        val aad = journalDayAad("v5", authorUserId, entryDateIso).toByteArray(Charsets.US_ASCII)
         val nonce = detNonce ?: ByteArray(12).also { rng.nextBytes(it) }
-        val ct = aesGcmEncrypt(subkey, nonce, text.toByteArray(Charsets.UTF_8), aad)
+        val ct = aesGcmEncrypt(journalSubkey("v5", vkJournal, aad), nonce, (place + text).toByteArray(Charsets.UTF_8), aad)
         return b64uEncode(concat(byteArrayOf(SLOT_JOURNAL), nonce, ct))
     }
 
@@ -1183,6 +1191,8 @@ object TnoCrypto {
     fun isJournalProse(encryptedTextB64: String): Boolean =
         runCatching { b64uDecode(encryptedTextB64).let { it.size >= 29 && it[0] == SLOT_JOURNAL } }.getOrDefault(false)
 
+    /** Opens every form: today's, then the two before it. [familyId] and [entryId] are only for an
+     *  entry that an earlier version edited. */
     fun decryptJournalProse(
         vkJournal: ByteArray,
         encryptedTextB64: String,
@@ -1190,13 +1200,24 @@ object TnoCrypto {
         entryDateIso: String,
         familyId: String? = null,
         entryId: String? = null,
-    ): String {
+    ): OpenedJournal {
         require(vkJournal.size == 32) { "vkJournal must be 32 bytes" }
         val raw = b64uDecode(encryptedTextB64)
         require(raw.size >= 29 && raw[0] == SLOT_JOURNAL) { "invalid 0x04 journal ciphertext" }
-        val aad = journalV4Aad(authorUserId, entryDateIso, familyId = familyId, entryId = entryId)
-        val subkey = hkdfSha256(vkJournal, null, concat("dossiermd/envelope/v4/journal|".toByteArray(Charsets.US_ASCII), aad), 32)
-        val pt = aesGcmDecrypt(subkey, raw.copyOfRange(1, 13), raw.copyOfRange(13, raw.size), aad)
-        return String(pt, Charsets.UTF_8)
+        fun open(version: String, aadText: String): String {
+            val aad = aadText.toByteArray(Charsets.US_ASCII)
+            val pt = aesGcmDecrypt(journalSubkey(version, vkJournal, aad), raw.copyOfRange(1, 13), raw.copyOfRange(13, raw.size), aad)
+            return String(pt, Charsets.UTF_8)
+        }
+        runCatching { open("v5", journalDayAad("v5", authorUserId, entryDateIso)) }.getOrNull()?.let { placed ->
+            val place = requireNotNull(journalPlace.find(placed)) { "invalid journal place" }
+            return OpenedJournal(placed.substring(place.value.length), place.groupValues[1], place.groupValues[2])
+        }
+        val family = familyId?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val entry = entryId?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (family.isNotEmpty() && entry.isNotEmpty()) {
+            runCatching { open("v4", "dm-journal-v3:v2:$family:$entry") }.getOrNull()?.let { return OpenedJournal(it, family, null) }
+        }
+        return OpenedJournal(open("v4", journalDayAad("v4", authorUserId, entryDateIso)), null, null)
     }
 }

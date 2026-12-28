@@ -79,8 +79,8 @@ class JournalShareTest {
             }
             answer()
         }
-    private fun sealed(day: Int, author: String = "user-1") = LocalDate.of(2026, 9, day).toString().let { date ->
-        JournalEntryOut("e$day", "mem-1", date, "", encrypted_text = VaultCustody.encryptJournalText("user-1", date, "words $day"),
+    private fun sealed(day: Int, author: String = "user-1", family: String = FAMILY_ID, member: String = "mem-1") = LocalDate.of(2026, 9, day).toString().let { date ->
+        JournalEntryOut("e$day", "mem-1", date, "", encrypted_text = VaultCustody.encryptJournalText("user-1", date, "words $day", family, member),
             author_user_id = author, updated_at = "r$day")
     }
     private fun plain(day: Int) = JournalEntryOut("e$day", "mem-1", LocalDate.of(2026, 9, day).toString(), "words $day", updated_at = "r$day")
@@ -104,6 +104,17 @@ class JournalShareTest {
         assertEquals(listOf(JournalWordsItem("e5", "r5", text = "words 5"), JournalWordsItem("e6", "r6", text = "words 6")), sent.toList())
         assertTrue(agreed())
         assertEquals(0, compose.countOf(JournalShareCopy.NOT_SHARED))
+    }
+
+    @Test fun wordsSealedForAnotherJournalAreNeverSharedAndTheCardSaysSo() {
+        visibility = "family"
+        JournalShareAgreement.set(context, "user-1", FAMILY_ID, "mem-1", true)
+        rows = listOf(sealed(6, family = "another-family"), sealed(5, member = "mem-2"), sealed(4))
+        render()
+        compose.awaitText(JournalElsewhereCopy.notShared(2, fmtDate("2026-09-06")))
+        until { sent.isNotEmpty() }
+        compose.waitForIdle()
+        assertEquals(listOf("e4"), sent.map { it.id })
     }
 
     @Test fun aServerThatSaysSharedNeverGetsTheWordsWithoutAYesOnThisPhone() {
@@ -130,7 +141,7 @@ class JournalShareTest {
         val writes = api.requests.filter { it.startsWith("PATCH") || it.startsWith("POST") }
         assertTrue(writes.first().contains("journal-visibility"))
         assertNull(sent.single().text)
-        assertEquals("words 6", VaultCustody.decryptJournalText("user-1", "2026-09-06", sent.single().encrypted_text!!))
+        assertEquals("words 6", VaultCustody.openJournalText("user-1", "2026-09-06", sent.single().encrypted_text!!)?.takeIf { it.writtenIn(FAMILY_ID, "mem-1") }?.text)
         assertFalse(agreed())
     }
 
@@ -194,6 +205,7 @@ class JournalShareTest {
         listOf(
             JournalShareCopy.title(unit), JournalShareCopy.body(unit), JournalShareCopy.CONFIRM, JournalShareCopy.NOT_SHARED,
             JournalShareCopy.SHARE_HERE, JournalShareCopy.NOT_LOCKED, JournalShareCopy.LOCK_HERE, JournalShareCopy.FAILED, JournalShareCopy.NO_KEY, WORDS_NOT_SHARED_NOTE,
+            JournalElsewhereCopy.notShared(1, "\${latest}"), JournalElsewhereCopy.notShared(7, "\${latest}").replace("7", "\${count}"), JournalElsewhereCopy.DICTATED,
         ).forEach { assertTrue(it, web.contains(it)) }
     }
 }

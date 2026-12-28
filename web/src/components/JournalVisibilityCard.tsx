@@ -6,16 +6,19 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/feedback";
 import { SectionCard } from "@/components/ui/section";
 import { api, ApiError } from "@/lib/api";
-import { JOURNAL_SHARE_COPY, type JournalVisibility } from "@/lib/journal";
+import { JOURNAL_ELSEWHERE_COPY, JOURNAL_SHARE_COPY, type JournalVisibility } from "@/lib/journal";
 import {
   changeJournalWords,
   isJournalVisibilityChanged,
   journalShareAgreed,
+  journalWordsFromElsewhere,
   journalWordsNeedKey,
   journalWordsToChange,
   setJournalShareAgreed,
 } from "@/lib/journalWords";
+import { useFormatPreferences } from "@/lib/formatPreferences";
 import type { JournalEntry } from "@/lib/types";
+import { formatDate } from "@/lib/utils";
 import { hasJournalKey, mustSealOwnJournal } from "@/lib/vaultCustody";
 
 /**
@@ -48,6 +51,7 @@ export function JournalVisibilityCard({
   /** The entries on screen: what is still in the wrong form shows here. */
   entries: JournalEntry[];
 }) {
+  useFormatPreferences();
   const qc = useQueryClient();
   const shared = value === "family";
   const [asking, setAsking] = useState(false);
@@ -108,6 +112,8 @@ export function JournalVisibilityCard({
   }, [authorUserId, entries]);
 
   const left = authorUserId && key === "here" ? journalWordsToChange(entries, authorUserId, value) : [];
+  const elsewhere = authorUserId && shared ? journalWordsFromElsewhere(entries, authorUserId) : [];
+  const latest = elsewhere.map((e) => e.entry_date).sort().pop();
   const leftKey = left.map((e) => `${e.id}@${e.updated_at}`).join();
   const tried = useRef("");
   useEffect(() => {
@@ -153,6 +159,7 @@ export function JournalVisibilityCard({
         ) : authorUserId && key === "missing" && journalWordsNeedKey(entries, authorUserId, value) ? (
           <p className="text-sm">{copy.noKey}</p>
         ) : null}
+        {latest && <p className="text-sm">{JOURNAL_ELSEWHERE_COPY.notShared(elsewhere.length, formatDate(latest))}</p>}
         <Button
           variant="outline"
           size="sm"

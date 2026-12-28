@@ -41,6 +41,9 @@ internal data class JournalDraft(
     val mood: Int? = null,
     val tags: List<String> = emptyList(),
     val conditions: List<String> = emptyList(),
+    /** The seal [text] came out of, sent back while the words are still the ones it holds: sealing them
+     *  again would make words from another journal look written in this one. TWIN: web `sealedAsWritten`. */
+    val sealed: String? = null,
 ) {
     val isEmpty: Boolean get() = text.isBlank() && mood == null && tags.isEmpty() && conditions.isEmpty()
 
@@ -48,7 +51,8 @@ internal data class JournalDraft(
         tags.sorted() == other.tags.sorted() && conditions.sorted() == other.conditions.sorted()
 }
 
-internal fun JournalEntryOut.toDraft() = JournalDraft(text, mood, tags, record_ids)
+internal fun JournalEntryOut.toDraft() =
+    JournalDraft(text, mood, tags, record_ids, encrypted_text.takeIf { text.isNotEmpty() && !words_from_here })
 
 /** Is this draft worth offering back? Only if it holds something AND differs from what is already
  *  saved for that day. TWIN: web `draftWorthRestoring`. */
@@ -72,7 +76,7 @@ internal data class StoredJournalDraft(
     /** The draft in the clear, or null while its sealed text cannot be opened here. */
     fun open(userId: String, day: String): JournalDraft? {
         val words = if (encrypted_text == null) text else VaultCustody.decryptJournalText(userId, day, encrypted_text) ?: return null
-        return JournalDraft(words, mood, tags, conditions)
+        return JournalDraft(words, mood, tags, conditions, encrypted_text)
     }
 
     /** The author's journal key is here and does not fit: it was replaced (a password reset makes a
@@ -84,10 +88,10 @@ internal data class StoredJournalDraft(
 
     companion object {
         /** Null when the text must be sealed and the key is not here: it is then kept in memory only. */
-        fun of(draft: JournalDraft, base: String?, sealAuthor: String?, day: String): StoredJournalDraft? {
+        fun of(draft: JournalDraft, base: String?, sealAuthor: String?, day: String, familyId: String, memberId: String): StoredJournalDraft? {
             val stored = StoredJournalDraft(draft.text, draft.mood, draft.tags, draft.conditions, base)
             if (sealAuthor == null || draft.text.isEmpty()) return stored
-            val sealed = VaultCustody.encryptJournalText(sealAuthor, day, draft.text) ?: return null
+            val sealed = draft.sealed ?: VaultCustody.encryptJournalText(sealAuthor, day, draft.text, familyId, memberId) ?: return null
             return stored.copy(text = "", encrypted_text = sealed)
         }
     }
@@ -137,12 +141,16 @@ internal class JournalEditorState {
         private set
     /** False while [saved] is not what restored words were started from: only their revision was kept. */
     private var savedKnown = true
+    /** What the form was last filled with. */
+    private var filled = JournalDraft()
 
     val tags: List<String> get() = tagsInput.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-    val draft: JournalDraft get() = JournalDraft(text, mood, tags, conditions.toList())
+    val draft: JournalDraft get() = JournalDraft(text, mood, tags, conditions.toList(),
+        listOf(filled, saved).firstOrNull { it.sealed != null && it.text.trim() == text.trim() }?.sealed)
     val dirty: Boolean get() = draftWorthRestoring(draft, saved)
 
     private fun fill(content: JournalDraft) {
+        filled = content
         text = content.text
         mood = content.mood
         tagsInput = content.tags.joinToString(", ")
@@ -220,7 +228,7 @@ internal const val SEALED_PROSE_NOTE =
 /** Someone else's shared entry whose words the author's device has not shared yet. Copy twin of web
  *  and iOS `WORDS_NOT_SHARED_NOTE`. */
 internal const val WORDS_NOT_SHARED_NOTE =
-    "The words of this entry aren't shared yet. They appear once the author opens the journal on the device they shared it from."
+    "The words of this entry aren't shared yet. The author can share them from their own device."
 
 // Copy byte-identical with web `JOURNAL_UNREADABLE_COPY` and iOS `JournalUnreadableCopy`. [REFUSED]
 // is also the server's message in `app/api/journal.py`.
@@ -371,11 +379,11 @@ internal fun RefusedJournalCapture(
     }
     SectionCard("Journal · ${fmtDate(body.entry_date)}") {
         val locked = mine == null || saved?.sealedHere == true
-        // Sealed again; the revision is the one on screen.
+        // The same words in the same seal; the revision is the one on screen.
         val keepMine = {
             settle {
                 val corrected = body.copy(
-                    text = mine!!.text, encrypted_text = null, expected_updated_at = saved?.updated_at,
+                    expected_updated_at = saved?.updated_at,
                     replace_unreadable = saved?.isDamaged == true,
                 )
                 recaptureReviewed(repo, capture, corrected) { idempotencyKey ->

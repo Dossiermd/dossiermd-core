@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { JOURNAL_SHARE_COPY } from "@/lib/journal";
+import { JOURNAL_ELSEWHERE_COPY, JOURNAL_SHARE_COPY } from "@/lib/journal";
 import { journalShareAgreed, setJournalShareAgreed } from "@/lib/journalWords";
 import type { JournalEntry } from "@/lib/types";
-import { clearVaultCustody, decryptClientJournalText, encryptClientJournalText, markOpaqueSession, storeJournalKey } from "@/lib/vaultCustody";
+import { formatDate } from "@/lib/utils";
+import { clearVaultCustody, encryptClientJournalText, markOpaqueSession, openClientJournalText, storeJournalKey } from "@/lib/vaultCustody";
 import { toast } from "sonner";
 import { JournalVisibilityCard } from "./JournalVisibilityCard";
 
@@ -19,7 +20,8 @@ const day = (n: number) => new Date(Date.UTC(2026, 0, 1 + n)).toISOString().slic
 const sealed = async (n: number, text = `words ${n}`): Promise<JournalEntry> => ({
   id: `e${n}`, member_id: "p1", entry_date: day(n), text, mood: null, tags: [], record_ids: [],
   updated_at: `2026-02-01T00:00:00.${n}Z`, author_user_id: "u1",
-  encrypted_text: await encryptClientJournalText("u1", day(n), text),
+  encrypted_text: await encryptClientJournalText("u1", day(n), text, { familyId: "f1", memberId: "p1" }),
+  sealed_elsewhere: false,
 });
 const plain = (n: number): JournalEntry => ({
   id: `e${n}`, member_id: "p1", entry_date: day(n), text: `words ${n}`, mood: null, tags: [], record_ids: [],
@@ -109,7 +111,7 @@ describe("JournalVisibilityCard", () => {
     expect(calls.setJournalVisibility).toHaveBeenCalledWith("f1", "p1", "private");
     expect(calls.setJournalVisibility.mock.invocationCallOrder[0]).toBeLessThan(calls.saveJournalWords.mock.invocationCallOrder[0]);
     expect(sent()[0].text).toBeUndefined();
-    expect(await decryptClientJournalText("u1", day(1), sent()[0].encrypted_text)).toBe("words 1");
+    expect(await openClientJournalText("u1", day(1), sent()[0].encrypted_text)).toEqual({ text: "words 1", familyId: "f1", memberId: "p1" });
     expect(journalShareAgreed("u1", "f1", "p1")).toBe(false);
   });
 
@@ -156,6 +158,22 @@ describe("JournalVisibilityCard", () => {
     update("private", [plain(1)]);
     expect(await screen.findByText(JOURNAL_SHARE_COPY.noKey)).toBeTruthy();
     expect(calls.saveJournalWords).not.toHaveBeenCalled();
+  });
+
+  it("never shares words that were sealed for another journal, and says which are missing", async () => {
+    setJournalShareAgreed("u1", "f1", "p1", true);
+    const elsewhere = async (n: number) => ({ ...(await sealed(n)), sealed_elsewhere: true });
+    const rows = newestFirst([await sealed(1), await elsewhere(2), await elsewhere(3)]);
+    calls.listJournalEntries.mockResolvedValue(rows);
+    const update = show("family", rows);
+    await waitFor(() => expect(sent().map((e) => e.id)).toEqual(["e1"]));
+    expect(screen.getByText(JOURNAL_ELSEWHERE_COPY.notShared(2, formatDate(day(3))))).toBeTruthy();
+    // Nothing on this device ever marked these: they count as from elsewhere, not as from here.
+    const { sealed_elsewhere: _, ...unmarked } = await sealed(4);
+    calls.listJournalEntries.mockResolvedValue([unmarked]);
+    update("family", [unmarked]);
+    await settle();
+    expect(sent()).toHaveLength(1);
   });
 
   it("leaves another author's words, and a caregiver's journal, alone", async () => {

@@ -58,6 +58,7 @@ import {
   JOURNAL_UNREADABLE_COPY,
   SEALED_PROSE_NOTE,
   isJournalAuthor,
+  sealedAsWritten,
   sealedProseNote,
   unreadableNote,
   type JournalDraft,
@@ -719,6 +720,7 @@ const entryDraft = (entry: JournalEntry | null): JournalDraft => ({
   mood: entry?.mood ?? null,
   tags: entry?.tags ?? [],
   conditions: entry?.record_ids ?? [],
+  sealed: entry?.sealed_elsewhere && entry.text ? entry.encrypted_text : null,
 });
 
 /** The revision of the saved entry as the person has seen it: null when none is saved, or while
@@ -804,6 +806,8 @@ function EntryEditor({
     rescued ? (rescued.base ?? null) : seenRevision(stored),
   );
 
+  // What the form was last filled with. Its seal goes back while the words are unchanged.
+  const filled = useRef<JournalDraft>(rescued ?? savedDraft);
   const [text, setText] = useState(rescued?.text ?? existing?.text ?? "");
   const [mood, setMood] = useState<number | null>(rescued?.mood ?? existing?.mood ?? null);
   const [tags, setTags] = useState<string[]>(rescued?.tags ?? existing?.tags ?? []);
@@ -831,6 +835,7 @@ function EntryEditor({
 
   /** Fill the form (and what it is compared with) from `content`, started from `revision`. */
   const seed = (content: JournalDraft, revision: string | null | undefined) => {
+    filled.current = content;
     setSavedDraft(content);
     setBase(revision);
     setText(content.text);
@@ -856,7 +861,7 @@ function EntryEditor({
 
   const persist = () => {
     if (voided.current) return; // the session this draft belongs to has ended
-    window.localStorage.setItem(key, JSON.stringify({ ...draft, base: base ?? null } satisfies StoredJournalDraft));
+    window.localStorage.setItem(key, JSON.stringify({ ...draft, sealed: sealedAsWritten(text, [filled.current, savedDraft]), base: base ?? null } satisfies StoredJournalDraft));
   };
 
   // Persist while typing (debounced) so a crash, a refresh or a mis-tap can't take the words.
@@ -921,6 +926,7 @@ function EntryEditor({
           sealAuthorUserId,
           body.entry_date,
           cleanText,
+          { familyId: owner.familyId, memberId: body.member_id },
         );
         wireBody = { ...body, text: "", encrypted_text: sealed };
       }
@@ -1002,10 +1008,12 @@ function EntryEditor({
     setTextError(tooLong);
     if (tooLong) return;
     const capturedBody = (() => { 
+      const sealed = sealedAsWritten(text, [filled.current, savedDraft]);
       return {
         member_id: memberId,
         entry_date: date,
-        text: text.trim(),
+        text: sealed ? "" : text.trim(),
+        ...(sealed ? { encrypted_text: sealed } : {}),
         mood,
         tags,
         record_ids: conditions,

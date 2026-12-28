@@ -2,7 +2,7 @@ import { api, ApiError } from "./api";
 import { clinicalTextError } from "./clinicalText";
 import { JOURNAL_SHARE_PREFIX, type JournalVisibility } from "./journal";
 import type { JournalEntry } from "./types";
-import { decryptClientJournalText, encryptClientJournalText } from "./vaultCustody";
+import { encryptClientJournalText, journalWrittenHere, openClientJournalText } from "./vaultCustody";
 
 /**
  * The words of the signed-in person's own journal, saved again after they share it with the family
@@ -40,8 +40,16 @@ export function setJournalShareAgreed(userId: string, familyId: string, memberId
 export function journalWordsToChange(rows: JournalEntry[], userId: string, visibility: JournalVisibility): JournalEntry[] {
   return rows.filter((row) => {
     if (row.unreadable || !row.updated_at || !row.text.trim() || clinicalTextError(row.text)) return false;
-    return visibility === "family" ? Boolean(row.encrypted_text) && row.author_user_id === userId : !row.encrypted_text;
+    return visibility === "family"
+      ? Boolean(row.encrypted_text) && row.author_user_id === userId && row.sealed_elsewhere === false
+      : !row.encrypted_text;
   });
+}
+
+/** The person's own entries that `journalWordsToChange` never shares: their words were not sealed for
+ *  this journal. Only the author can bring them in, by writing in the entry. */
+export function journalWordsFromElsewhere(rows: JournalEntry[], userId: string): JournalEntry[] {
+  return rows.filter((row) => row.sealed_elsewhere && row.updated_at && row.author_user_id === userId && row.text.trim());
 }
 
 /** Whether words are in the wrong form while this browser has no key to change them with. */
@@ -76,9 +84,11 @@ export async function changeJournalWords(
       todo.slice(i, i + BATCH).map(async (row) => {
         const item = { id: row.id, expected_updated_at: row.updated_at as string };
         if (visibility === "family") return { ...item, text: row.text };
-        const sealed = await encryptClientJournalText(userId, row.entry_date, row.text);
+        const place = { familyId, memberId };
+        const sealed = await encryptClientJournalText(userId, row.entry_date, row.text, place);
         // The plain copy is about to go: only a sealed one that opens again may replace it.
-        if (!sealed || (await decryptClientJournalText(userId, row.entry_date, sealed)) !== row.text)
+        const opened = sealed && (await openClientJournalText(userId, row.entry_date, sealed));
+        if (!opened || opened.text !== row.text || !journalWrittenHere(opened, place))
           throw new Error("journal words could not be sealed");
         return { ...item, encrypted_text: sealed };
       }),

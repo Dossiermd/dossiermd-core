@@ -692,7 +692,7 @@ class OfflineFallbackApi(
         familyId, VaultDatasets.JOURNAL_ENTRIES, object : TypeToken<List<JournalEntryOut>>() {},
         filter = { list -> list.filter { it.member_id == memberId && inWindow(it.entry_date, start, end) } },
     ) { delegate.journalEntries(familyId, memberId, start, end) }
-        .map { com.dossiermd.security.VaultCustody.decryptJournalEntry(it) }
+        .map { com.dossiermd.security.VaultCustody.decryptJournalEntry(it, familyId, memberId) }
 
     override suspend fun cycleLogs(
         familyId: String,

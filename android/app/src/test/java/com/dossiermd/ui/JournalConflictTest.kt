@@ -147,6 +147,28 @@ class JournalConflictTest {
         assertTrue(puts.isEmpty())
     }
 
+    /** Sealed again, words from another journal would look written in this one. */
+    @Test fun aMoodOnlySaveSendsWordsFromAnotherJournalInTheirOwnSeal() {
+        val elsewhere = VaultCustody.encryptJournalText("user-1", today.toString(), "From another family.", "another-family", "mem-1")!!
+        stored = entry("", "r1").replace(""""mood":null""", """"mood":null,"author_user_id":"user-1","encrypted_text":"$elsewhere"""")
+        savesAre { stored = stored.replace(""""mood":null""", """"mood":4""").replace("r1", "r2"); json("""{"id":"j1"}""") }
+        fun reads() = api.requests.count { it.startsWith("GET") && it.contains("/journal-entries") }
+        render(signedIn())
+        holds("From another family.")
+        tap(MOODS.first { it.value == 4 }.let { "${it.emoji} ${it.label}" })
+        tap("Save today's entry")
+        until { puts.size == 1 }
+        assertEquals(4, puts.single().mood)
+        assertEquals(elsewhere, puts.single().encrypted_text)
+        until { reads() > 1 }
+        type("From another family, and more.")
+        tap("Save today's entry")
+        until { puts.size == 2 }
+        val here = VaultCustody.openJournalText("user-1", today.toString(), puts.last().encrypted_text!!)!!
+        assertEquals("From another family, and more.", here.text)
+        assertTrue(here.writtenIn(FAMILY_ID, "mem-1"))
+    }
+
     @Test fun aRefusedSaveIsHeldAndKeepMineReplacesTheVersionShown() {
         stored = entry("Version one.", "r1")
         savesAre { stored = entry("Someone else's words.", "r2"); json(refusal, 409) }
@@ -405,7 +427,7 @@ class JournalConflictTest {
         val repo = signedIn()
         val day = "2026-09-05"
         val dataset = VaultDatasets.journalDraft("mem-1", day)
-        val kept = StoredJournalDraft.of(JournalDraft("Half a thought", 4, listOf("work")), null, "user-1", day)!!
+        val kept = StoredJournalDraft.of(JournalDraft("Half a thought", 4, listOf("work")), null, "user-1", day, FAMILY_ID, "mem-1")!!
         assertEquals("", kept.text)
         repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", day, kept)
         render(repo)
@@ -566,7 +588,7 @@ class JournalConflictTest {
     @Test fun wordsSealedWithAReplacedJournalKeyCanBeDiscarded() {
         val repo = signedIn()
         val day = today.toString()
-        repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", day, StoredJournalDraft.of(JournalDraft("Sealed"), null, "user-1", day))
+        repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", day, StoredJournalDraft.of(JournalDraft("Sealed"), null, "user-1", day, FAMILY_ID, "mem-1"))
         fun unreadable() = openJournalDrafts(runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }, "user-1").unreadable
         fun discard() = runBlocking { repo.discardJournalDraft("user-1", FAMILY_ID, "mem-1", day) }
         assertEquals(emptyList<UnreadableJournalDraft>(), unreadable())

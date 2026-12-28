@@ -334,7 +334,7 @@ struct JournalScreen: View {
             let answered = known.filter { $0.kind == "journal_entry" && ($0.confirmedId != nil || isJournalConflict($0)) }.map(\.idempotencyKey)
             var rows = try await repo.api.journalEntries(fid, memberId: m, start: since)
             for day in older { rows += try await repo.api.journalEntries(fid, memberId: m, start: day, end: day) }
-            let entries = rows.map { VaultCustody.decryptJournalEntry($0, familyId: fid) }
+            let entries = rows.map { VaultCustody.decryptJournalEntry($0, familyId: fid, memberId: m) }
             // The offline copy says nothing about what this device just sent, or about older days.
             if OfflineState.shared.offline { return JournalRead(entries: entries) }
             return JournalRead(entries: entries, answered: Set(answered), olderDays: Set(older))
@@ -377,7 +377,7 @@ struct JournalScreen: View {
                 let asked = await MainActor.run {
                     guard memberId == person, toDelete == nil else { return false }
                     deleteChanged = reason
-                    toDelete = VaultCustody.decryptJournalEntry(now, familyId: fid)
+                    toDelete = VaultCustody.decryptJournalEntry(now, familyId: fid, memberId: person)
                     return true
                 }
                 // Another entry's question is open: say that this one was not deleted.
@@ -781,7 +781,7 @@ private struct JournalDayEditor: View {
 
     private func flushDraft() {
         guard draftReady, !draftUnopened, editor.dirty,
-              let stored = StoredJournalDraft.of(editor.draft, base: editor.base, sealAuthor: sealAuthor, day: day) else { return }
+              let stored = StoredJournalDraft.of(editor.draft, base: editor.base, sealAuthor: sealAuthor, day: day, familyId: fid, memberId: memberId) else { return }
         repo.keepJournalDraft(session.me.id, fid, memberId, day, stored)
     }
 
@@ -822,7 +822,8 @@ private struct JournalDayEditor: View {
         guard canSave else { return }
         let rawText = editor.text.trimmed
         let sealedText = (sealAuthor != nil && !rawText.isEmpty)
-            ? VaultCustody.encryptJournalText(authorUserId: sealAuthor!, entryDateIso: day, plaintext: rawText)
+            ? editor.draft.sealed ?? VaultCustody.encryptJournalText(
+                authorUserId: sealAuthor!, entryDateIso: day, plaintext: rawText, familyId: fid, memberId: memberId)
             : nil
         if sealAuthor != nil && !rawText.isEmpty && sealedText == nil {
             error = JOURNAL_KEY_LOCKED
@@ -935,11 +936,9 @@ private struct RefusedJournalCapture: View {
     }
 
     private func keepMine() {
-        guard let mine else { return }
-        // Sealed again; the revision is the one on screen.
+        guard mine != nil else { return }
+        // The same words in the same seal; the revision is the one on screen.
         var corrected = capture.body
-        corrected.text = mine.text
-        corrected.encrypted_text = nil
         corrected.expected_updated_at = saved?.updated_at
         corrected.replace_unreadable = saved?.isDamaged == true ? true : nil
         let author = sealAuthor, body = corrected

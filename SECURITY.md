@@ -230,7 +230,9 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
   the client under `VK_Journal` with user- and date-bound AAD (`0x04`). The AAD stops a sealed
   text being moved to another author or day; it does not stop the server replaying an OLDER
   sealed text for the same author and day, which the client cannot detect. The family and the entry
-  id are left out on purpose, because an import or a move changes both. The server rejects
+  id are not in the AAD, because an import or a move changes both. The family and person whose
+  journal it was written in stand inside the seal instead, before the words, where the server can
+  neither read nor change them. The server rejects
   plaintext diary text and never receives `VK_Journal`; 72-hour recovery
   does not restore sealed diary prose. In a portable archive the server includes the sealed text
   only. The author's app opens it after the download and writes the words into the file on the
@@ -247,10 +249,14 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
   the server says a journal is shared: it needs the author's own confirmation, kept on the device
   and dropped when the journal is private again or the session ends. A device that confirmed once and
   has not yet seen that another device made the journal private can still be told by a compromised
-  server that it is shared. A login has one journal key for all its families, and a sealed text does not
-  say which family it belongs to. So a compromised server could also give a device that shares the
-  journal of one family the author's sealed texts from another, and the device would send their
-  words. Making the journal private closes it at once, and the author's device then seals the
+  server that it is shared. A login has one journal key for all its families, so a compromised
+  server could also give that device the author's sealed texts from another journal. The device
+  sends only words whose seal names the family and person of the journal it shares. An entry from an
+  import or a move, or from an older version of the app, stays sealed until its author changes the
+  words, and the card says so. A change of the mood alone sends the old seal back as it was. The
+  place in the seal is the one the server named when the words were written. So this does not help
+  against a server that lied about the family at that moment, or that replays an older text of the
+  same journal and day. Making the journal private closes it at once, and the author's device then seals the
   words again, when it has the key; that can't take back what was read or backed up.
 - **Honest compromise boundaries:**
   - *Database / S3 / backup theft:* A dump holds no conventional password hash and no

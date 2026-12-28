@@ -29,6 +29,7 @@ import {
   ed25519Sign,
   ed25519Verify,
   encryptJournalProse,
+  type OpenedJournal,
   familyKeyWrapAad,
   familyKeyWrapSignedMessage,
   opaqueClientFinishLogin,
@@ -1421,17 +1422,24 @@ export async function hasJournalKey(userId: string): Promise<boolean> {
   return Boolean(workerHas);
 }
 
+/** Whose journal an entry belongs to: the family and the person on screen. */
+export type JournalPlace = { familyId: string; memberId: string };
+
 export async function encryptClientJournalText(
   authorUserId: string,
   entryDateIso: string,
   plaintext: string,
+  place: JournalPlace,
 ): Promise<string | null> {
   if (!authorUserId || !plaintext) return null;
+  const { familyId, memberId } = place;
   const fromWorker = await callWorker<string | null>({
     type: "SEAL_JOURNAL",
     authorUserId,
     entryDateIso,
     plaintext,
+    familyId,
+    memberId,
   });
   if (fromWorker) return fromWorker;
   const vk = fallbackJournalKeys.get(authorUserId.toLowerCase());
@@ -1441,6 +1449,8 @@ export async function encryptClientJournalText(
     text: plaintext,
     authorUserId,
     entryDateIso,
+    familyId,
+    memberId,
   });
 }
 
@@ -1448,8 +1458,9 @@ export async function requireClientJournalCiphertext(
   authorUserId: string,
   entryDateIso: string,
   plaintext: string,
+  place: JournalPlace,
 ): Promise<string> {
-  const sealed = await encryptClientJournalText(authorUserId, entryDateIso, plaintext);
+  const sealed = await encryptClientJournalText(authorUserId, entryDateIso, plaintext, place);
   if (!sealed) {
     throw journalKeyLockedError();
   }
@@ -1465,49 +1476,33 @@ export function journalKeyLockedError(): Error {
   return Object.assign(new Error(JOURNAL_KEY_LOCKED_MESSAGE), { status: 428, nothingSent: true });
 }
 
-export async function decryptClientJournalText(
+/** The words and the place inside the seal, or null when this browser can't open them. */
+export async function openClientJournalText(
   authorUserId: string,
   entryDateIso: string,
   encryptedTextB64: string,
   opts?: JournalAadOptions,
-): Promise<string | null> {
+): Promise<OpenedJournal | null> {
   if (!authorUserId || !encryptedTextB64) return null;
-  const fromWorker = await callWorker<string | null>({
-    type: "OPEN_JOURNAL",
-    authorUserId,
-    entryDateIso,
-    encryptedTextB64,
-    familyId: opts?.familyId,
-    entryId: opts?.entryId,
-  });
-  if (fromWorker !== null) return fromWorker;
+  const sealed = { authorUserId, entryDateIso, encryptedTextB64, familyId: opts?.familyId, entryId: opts?.entryId };
+  const fromWorker = await callWorker<OpenedJournal | null>({ type: "OPEN_JOURNAL", ...sealed });
+  if (fromWorker) return fromWorker;
   const vk = fallbackJournalKeys.get(authorUserId.toLowerCase());
   if (!vk) return null;
-  try {
-    return await decryptJournalProse({
-      vkJournal: vk,
-      encryptedTextB64,
-      authorUserId,
-      entryDateIso,
-      familyId: opts?.familyId,
-      entryId: opts?.entryId,
-    });
-  } catch {
-    if (opts?.entryId) {
-      try {
-        return await decryptJournalProse({
-          vkJournal: vk,
-          encryptedTextB64,
-          authorUserId,
-          entryDateIso,
-        });
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  }
+  return decryptJournalProse({ vkJournal: vk, ...sealed }).catch(() => null);
 }
+
+export async function decryptClientJournalText(
+  ...sealed: Parameters<typeof openClientJournalText>
+): Promise<string | null> {
+  return (await openClientJournalText(...sealed))?.text ?? null;
+}
+
+/** Whether the words were sealed for this journal. False for one that an import or a move brought,
+ *  for one sealed before the place was written, and for one a server put in the wrong list. */
+export const journalWrittenHere = (opened: OpenedJournal, place: JournalPlace): boolean =>
+  opened.familyId === place.familyId.trim().toLowerCase() &&
+  (opened.memberId === null || opened.memberId === place.memberId.trim().toLowerCase());
 
 // --- Device-sealed outward sharing (ADR-0061) -----------------------------------
 // The family keys never leave the worker (or the in-page fallback): callers hand in the secret

@@ -236,13 +236,27 @@ class TnoCryptoTwinTest {
             text = jv4.get("plaintext").asString,
             authorUserId = jv4.get("user_id").asString,
             entryDateIso = jv4.get("entry_date").asString,
+            familyId = jv4.get("family_id").asString.uppercase(),
+            memberId = jv4.get("member_id").asString,
             detNonce = TnoCrypto.hexToBytes(jv4.get("entry_nonce").asString),
         )
         assertEquals(jv4.get("encrypted_text").asString, encJ)
         assertEquals(
-            jv4.get("plaintext").asString,
+            TnoCrypto.OpenedJournal(jv4.get("plaintext").asString, jv4.get("family_id").asString, jv4.get("member_id").asString),
             TnoCrypto.decryptJournalProse(vkJ, encJ, jv4.get("user_id").asString, jv4.get("entry_date").asString),
         )
+        // Words sealed before the place was written: it is unknown, whatever family the server names.
+        assertEquals(
+            TnoCrypto.OpenedJournal(jv4.get("plaintext").asString, null, null),
+            TnoCrypto.decryptJournalProse(vkJ, jv4.get("sealed_without_place").asString, jv4.get("user_id").asString,
+                jv4.get("entry_date").asString, familyId = jv4.get("family_id").asString, entryId = "e1"),
+        )
+        // The words can't claim a place, and an id can't leave it out or break it.
+        fun seal(family: String, member: String) = TnoCrypto.encryptJournalProse(vkJ, "family:x|member:y\nmine", "u1", "2026-11-30", family, member)
+        assertEquals(TnoCrypto.OpenedJournal("family:x|member:y\nmine", "f1", "p1"), TnoCrypto.decryptJournalProse(vkJ, seal("f1", "p1"), "u1", "2026-11-30"))
+        listOf("" to "p1", "f1" to " ", "f1|member:p2\n" to "p1").forEach { (family, member) ->
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { seal(family, member) }
+        }
 
         // 6. Recovery Escrow v4
         val re4 = root.getAsJsonObject("recovery_escrow_v4")

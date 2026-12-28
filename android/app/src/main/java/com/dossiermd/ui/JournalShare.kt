@@ -52,6 +52,21 @@ internal object JournalShareCopy {
     const val NO_KEY = "This device can't open your journal's words, so it can't share or lock them. Open the journal on a device that can."
 }
 
+/** Own entries whose words were sealed for another journal, or before a seal named its journal: they are
+ *  never shared as they are, because a compromised server could have put them in this list. [notShared]:
+ *  `latest` is the newest one's day as shown. Copy byte-identical with web `JOURNAL_ELSEWHERE_COPY` and
+ *  iOS `JournalElsewhereCopy`. */
+internal object JournalElsewhereCopy {
+    fun notShared(count: Int, latest: String) =
+        if (count == 1) "Your entry for $latest came from another journal or an older version of the app, so its words aren't shared. " +
+            "To share them, open the entry, change the words and save it."
+        else "$count entries, the latest for $latest, came from another journal or an older version of the app, so their words aren't shared. " +
+            "To share one, open the entry, change the words and save it."
+    const val DICTATED =
+        "The entry saved for this day came from another journal or an older version of the app, so your note wasn't added. " +
+            "Open the entry in your journal and add it there."
+}
+
 /** Whether the person agreed on this device that the family may read this journal's words.
  *  Cleared at sign-out with the other local state (`LocalPhi.clearAll`). */
 internal object JournalShareAgreement {
@@ -80,9 +95,16 @@ private const val WORDS_PAGE = 200
 internal fun journalWordsToChange(rows: List<JournalEntryOut>, userId: String, visibility: String): List<JournalEntryOut> =
     rows.filter { row ->
         row.unreadable == null && row.updated_at != null && row.text.isNotBlank() && !clinicalTextTooLarge(row.text) &&
-            if (visibility == "family") !row.encrypted_text.isNullOrBlank() && row.author_user_id == userId
+            if (visibility == "family") !row.encrypted_text.isNullOrBlank() && row.author_user_id == userId && row.words_from_here
             else row.encrypted_text.isNullOrBlank()
     }
+
+/** The person's own entries that [journalWordsToChange] never shares: their words were not sealed for
+ *  this journal. Only the author can bring them in, by writing in the entry. */
+internal fun journalWordsFromElsewhere(rows: List<JournalEntryOut>, userId: String): List<JournalEntryOut> = rows.filter { row ->
+    !row.encrypted_text.isNullOrBlank() && !row.words_from_here && row.updated_at != null &&
+        row.author_user_id == userId && row.text.isNotBlank()
+}
 
 /** Whether words are in the wrong form while this device has no key to change them with. */
 internal fun journalWordsNeedKey(rows: List<JournalEntryOut>, userId: String, visibility: String): Boolean = rows.any { row ->
@@ -105,7 +127,7 @@ internal suspend fun changeJournalWords(
     val rows = mutableListOf<JournalEntryOut>()
     do {
         val page = readPage(rows.lastOrNull()?.entry_date, WORDS_PAGE)
-        rows += page.map { VaultCustody.decryptJournalEntry(it, familyId = familyId) }
+        rows += page.map { VaultCustody.decryptJournalEntry(it, familyId, memberId) }
     } while (page.size >= WORDS_PAGE)
     val todo = journalWordsToChange(rows.filter { it.member_id == memberId }, userId, visibility).asReversed()
     todo.chunked(WORDS_BATCH).forEachIndexed { i, batch ->
@@ -113,9 +135,10 @@ internal suspend fun changeJournalWords(
         val items = batch.map { row ->
             val revision = row.updated_at.orEmpty()
             if (visibility == "family") return@map JournalWordsItem(row.id, revision, text = row.text)
-            val sealed = VaultCustody.encryptJournalText(userId, row.entry_date, row.text)
+            val sealed = VaultCustody.encryptJournalText(userId, row.entry_date, row.text, familyId, memberId)
             // The plain copy is about to go: only a sealed one that opens again may replace it.
-            check(sealed != null && VaultCustody.decryptJournalText(userId, row.entry_date, sealed) == row.text) {
+            val opened = sealed?.let { VaultCustody.openJournalText(userId, row.entry_date, it) }
+            check(opened != null && opened.text == row.text && opened.writtenIn(familyId, memberId)) {
                 "journal words could not be sealed"
             }
             JournalWordsItem(row.id, revision, encrypted_text = sealed)
@@ -209,6 +232,7 @@ internal fun JournalVisibilityCard(
     val hasKey = authorUserId != null && VaultCustody.hasJournalKey(authorUserId)
     val left = if (authorUserId != null && hasKey) journalWordsToChange(entries, authorUserId, value) else emptyList()
     val needsKey = authorUserId != null && !hasKey && journalWordsNeedKey(entries, authorUserId, value)
+    val elsewhere = if (authorUserId != null && shared) journalWordsFromElsewhere(entries, authorUserId) else emptyList()
     val leftKey = left.joinToString { "${it.id}@${it.updated_at}" }
     val agreed = authorUserId != null && JournalShareAgreement.given(context, authorUserId, familyId, member.id)
     LaunchedEffect(value, leftKey, state.busy) {
@@ -238,6 +262,9 @@ internal fun JournalVisibilityCard(
                 Button(onClick = { if (shared && !agreed) state.asking = true else run(value, switched = true) }) {
                     Text(if (shared) JournalShareCopy.SHARE_HERE else JournalShareCopy.LOCK_HERE)
                 }
+            }
+            elsewhere.maxOfOrNull { it.entry_date }?.let {
+                Text(JournalElsewhereCopy.notShared(elsewhere.size, fmtDate(it)), style = MaterialTheme.typography.bodyMedium)
             }
             if (needsKey && state.error != JournalShareCopy.NO_KEY) Text(JournalShareCopy.NO_KEY, style = MaterialTheme.typography.bodyMedium)
             state.error?.takeIf { !state.asking }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
