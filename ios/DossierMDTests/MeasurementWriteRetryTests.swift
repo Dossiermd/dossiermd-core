@@ -202,7 +202,7 @@ final class MeasurementWriteRetryTests: XCTestCase {
         }
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session())
         let repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens)
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user-1","email":"alex@example.test","display_name":"Alex"}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user-1","email":"alex@example.test","display_name":"Alex","units":[]}"#.utf8))
         var done = 0
         let host = UIHostingController(rootView: LogMeasurementScreen(repo: repo,
             session: Session(me: me, activeFamilyId: "family-1", selfMemberId: "m", flagResolution: .resolved), eventId: "reminder-1", onDone: { done += 1 }))

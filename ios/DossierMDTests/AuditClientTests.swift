@@ -73,7 +73,7 @@ final class AuditClientTests: XCTestCase {
     // The apps know up front, like web: `/me.mfa_enrolled` with the authenticator app off.
     @MainActor func testAPasskeyOnlyAccountIsKnownUpFrontAndSendsThePasskeyTheFirstTime() async throws {
         func me(_ extra: String) throws -> Me {
-            try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"a@example.com","display_name":"A"\#(extra)}"#.utf8))
+            try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"a@example.com","display_name":"A","units":[]\#(extra)}"#.utf8))
         }
         XCTAssertTrue(passkeyNeededUpFront(try me(#","mfa_enrolled":true"#), twoFactorEnabled: false))
         XCTAssertFalse(passkeyNeededUpFront(try me(#","mfa_enrolled":true"#), twoFactorEnabled: true), "an authenticator app answers instead")
