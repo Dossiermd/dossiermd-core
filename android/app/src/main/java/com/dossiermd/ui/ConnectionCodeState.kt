@@ -26,5 +26,7 @@ class ConnectionCodeState {
         return true
     }
     fun expire() { issued = null }
+    /** The display timer of [shown]. A replacement that arrived meanwhile stays. */
+    fun expire(shown: ConnectionCodeIssued) { if (issued?.code == shown.code) expire() }
     fun clear() { generation++; owner = null; expire() }
 }

@@ -45,6 +45,16 @@ final class ConnectionCodeTests: XCTestCase {
         state.clear()
         XCTAssertFalse(state.isCurrent(owner: "owner", generation: replacement))
     }
+    func testTheTimerOfAReplacedCodeLeavesTheNewCode() {
+        let state = ConnectionCodeState()
+        XCTAssertTrue(state.publish(owner: "owner", generation: state.begin(owner: "owner"), issued: issued))
+        let next = ConnectionCodeIssued(code: "DC1-1111-2222-3333-4444-5555", expires_at: issued.expires_at)
+        XCTAssertTrue(state.publish(owner: "owner", generation: state.begin(owner: "owner"), issued: next))
+        state.expire(issued)
+        XCTAssertEqual(state.issued?.code, next.code)
+        state.expire(next)
+        XCTAssertNil(state.issued)
+    }
     func testExpiryUsesAccountTimeAndFormats() {
         let old = (DateFormatPrefs.timeZone, DateFormatPrefs.dateStyle, DateFormatPrefs.timeStyle)
         defer { DateFormatPrefs.timeZone = old.0; DateFormatPrefs.dateStyle = old.1; DateFormatPrefs.timeStyle = old.2 }
@@ -320,7 +330,7 @@ final class ConnectionCodeTests: XCTestCase {
                 XCTAssertFalse(self.elements(host.view).contains { $0.accessibilityLabel == self.issued.code })
                 server.releaseWrite()
                 try await self.settle { self.button(stop ? "Create code" : "Replace code", in: host)?.accessibilityTraits.contains(.notEnabled) == false }
-                if !stop { XCTAssertTrue(self.elements(host.view).contains { $0.accessibilityLabel == server.next.code }) }
+                if !stop { try await self.settle { self.elements(host.view).contains { $0.accessibilityLabel == server.next.code } } }
                 XCTAssertEqual(server.stops, stop ? 1 : 0)
                 XCTAssertEqual(server.mints, stop ? 1 : 2)
             }
