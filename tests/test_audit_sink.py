@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app import db
-from app.audit.log import record_audit
+from app.audit.log import activate_key_unwrap_aggregation, record_audit
 from app.config import get_settings
 from app.models.audit import ActorType, AuditAction, AuditLog
 from app.models.instance_setting import InstanceSetting
@@ -134,6 +134,35 @@ async def test_a_flush_writes_one_chained_locked_object(client, enabled):
     assert all(row.keys() == SAFE_FIELDS for row in rows)
     assert await _pending() == 0
     assert await _chain() == {"seq": 1, "sha256": digest}
+
+
+async def test_the_copy_counts_key_uses_after_a_commit_too(client, enabled):
+    """The copy may run between two commits of one request; its rows must add up to the
+    database's."""
+    s3 = FakeS3()
+
+    async def unwrap(session):
+        await record_audit(
+            session,
+            actor_type=ActorType.user,
+            actor_id="someone",
+            action=AuditAction.key_unwrap,
+        )
+
+    async with db.SessionLocal() as session:
+        activate_key_unwrap_aggregation(session)
+        await unwrap(session)
+        await session.commit()
+        assert await _flush(s3) == 1
+        await unwrap(session)
+        await unwrap(session)
+        await session.commit()
+    assert await _flush(s3) == 1
+    copied = {row["id"]: row["reason"] for stored in s3.objects for row in _lines(stored)[1:]}
+    async with db.SessionLocal() as session:
+        kept = {str(row.id): row.reason for row in await session.scalars(select(AuditLog))}
+    assert copied == kept
+    assert sorted(copied.values()) == ["1 key unwrap", "2 key unwraps"]
 
 
 async def test_the_next_object_links_to_the_last(client, enabled):
