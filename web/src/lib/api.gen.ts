@@ -6201,6 +6201,31 @@ export interface paths {
         patch: operations["set_journal_visibility_families__family_id__members__member_id__journal_visibility_patch"];
         trace?: never;
     };
+    "/families/{family_id}/members/{member_id}/journal-words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Journal Words
+         * @description Save the words of the caller's own entries again after the journal was shared with the
+         *     family, or made private again. **Author only.**
+         *
+         *     The only way plain words of a sealed journal reach the server: every ordinary save stays
+         *     sealed. The words must fit who may read the journal now, else 409
+         *     ``journal_visibility_changed`` and nothing is stored.
+         */
+        post: operations["save_journal_words_families__family_id__members__member_id__journal_words_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/families/{family_id}/members/{member_id}/move-out": {
         parameters: {
             query?: never;
@@ -17102,6 +17127,40 @@ export interface components {
          */
         JournalVisibilityUpdate: {
             journal_visibility: components["schemas"]["JournalVisibility"];
+        };
+        /**
+         * JournalWordsItem
+         * @description One entry's words in their other form: exactly one of the two fields.
+         */
+        JournalWordsItem: {
+            /** Encrypted Text */
+            encrypted_text?: string | null;
+            /**
+             * Expected Updated At
+             * Format: date-time
+             */
+            expected_updated_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Text */
+            text?: string | null;
+        };
+        /** JournalWordsOut */
+        JournalWordsOut: {
+            /** Skipped Ids */
+            skipped_ids: string[];
+        };
+        /**
+         * JournalWordsUpdate
+         * @description The author's device saves the words of its own entries again: plain while the journal is
+         *     shared with the family, sealed while it is private.
+         */
+        JournalWordsUpdate: {
+            /** Entries */
+            entries: components["schemas"]["JournalWordsItem"][];
         };
         /** KeyChangeMemberCopy */
         KeyChangeMemberCopy: {
@@ -46281,6 +46340,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JournalVisibilityOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_journal_words_families__family_id__members__member_id__journal_words_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JournalWordsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalWordsOut"];
                 };
             };
             /** @description Validation Error */

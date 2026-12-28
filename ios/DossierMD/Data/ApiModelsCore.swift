@@ -663,6 +663,22 @@ struct JournalVisibilityOut: Codable {
     var journal_visibility: String
 }
 
+/// One own entry's words in their other form: exactly one of the two is sent (UI/JournalShare.swift).
+struct JournalWordsItem: Codable {
+    var id: String
+    var expected_updated_at: String
+    var text: String? = nil
+    var encrypted_text: String? = nil
+}
+
+struct JournalWordsUpdate: Codable {
+    var entries: [JournalWordsItem]
+}
+
+struct JournalWordsOut: Codable {
+    var skipped_ids: [String]
+}
+
 struct TreeNode: Codable, Hashable, Identifiable {
     var id: String
     var display_name: String

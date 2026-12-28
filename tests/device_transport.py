@@ -326,6 +326,7 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
                 body["text"].strip(),
                 author_user_id=device.user_id,
                 entry_date_iso=body["entry_date"],
+                place=(request.url.path.split("/families/")[1].split("/")[0], body["member_id"]),
             )
             headers = {
                 k: v
