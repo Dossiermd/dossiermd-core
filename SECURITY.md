@@ -439,6 +439,9 @@ Accepted limitations:
 - **A copy is a snapshot.** It shows the data as of its build time, which the page states; later
   edits that leave every source eligible do not refresh or retire it. A released emergency copy,
   and anything a recipient saved, cannot be taken back.
+- **Old open tabs.** A recipient page left open from a build before every link was sealed still
+  sends a typed share password to a route that no longer exists. The route answers 404 and stores
+  nothing, but reload the page before you enter a password.
 
 ## Data tiers
 

@@ -2,7 +2,8 @@
 
 Every share link and scheduled report is sealed on a device: the recipient proves its password
 with ``auth_verifier``. ``password_hash`` and ``sealing`` have no reader left. A link from
-before that was never activated, so it stays unavailable.
+before that was never activated: it stays unavailable, and the outward sweep deletes its row
+like any other link that was never finished.
 
 Revision ID: 0031_drop_plain_share_links
 Revises: 0028_drop_server_held_keys

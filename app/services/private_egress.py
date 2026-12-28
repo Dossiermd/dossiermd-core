@@ -196,7 +196,14 @@ def capability_egress_guard(
                     link.revoked_at = link.revoked_at or _now()
                 # An already paused schedule keeps its own status: the erasure cut's
                 # "Paused: the person is being deleted." is never rewritten as a denial.
-                if schedule is not None and schedule.family_id == family_id and schedule.active:
+                # A password or recipient changed since the mint retires only this link: the
+                # schedule goes on under the new one, with the status that change gave it.
+                if (
+                    schedule is not None
+                    and schedule.family_id == family_id
+                    and schedule.active
+                    and not (link is not None and schedule.auth_verifier != link.auth_verifier)
+                ):
                     schedule.active = False
                     schedule.last_status = POLICY_DENIED
                 await session.commit()

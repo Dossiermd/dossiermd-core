@@ -289,20 +289,22 @@ final class OutwardSharesTests: XCTestCase {
         XCTAssertEqual(EmergencyApprovalSeqs.rememberedEpoch(userId: "u", grantId: grantId), 5)
     }
 
-    /// A released link or sealed block is sent once: a later read that no longer carries it keeps
+    /// A released sealed block is sent once: a later read that no longer carries it keeps
     /// it, and a request no longer released drops it. TWIN: Android `keepReleases`.
     func testAReleasedCopySurvivesALaterReadThatNoLongerCarriesIt() throws {
-        func req(_ id: String, _ status: String, url: String? = nil, emergency: String? = nil) throws -> BreakGlassRequestOut {
-            let extra = (url.map { #","url":"\#($0)""# } ?? "") + (emergency.map { #","emergency":\#($0)"# } ?? "")
+        func req(_ id: String, _ status: String, emergency: String? = nil) throws -> BreakGlassRequestOut {
+            let extra = emergency.map { #","emergency":\#($0)"# } ?? ""
             let json = #"{"id":"\#(id)","grant_id":"g","member_id":"m-\#(id)","status":"\#(status)","veto_deadline":"2026-12-06T00:00:00Z","created_at":"2026-12-05T00:00:00Z"\#(extra)}"#
             return try JSONDecoder().decode(BreakGlassRequestOut.self, from: Data(json.utf8))
         }
         let kept = KeptReleases()
-        let sealed = #"{"request_id":"r1","owner_family_id":"fam","epoch":2,"wrapped_share_a":"AA","wrapped_share_b_release":"BB"}"#
-        _ = keepReleases(kept, [try req("r1", "released", emergency: sealed), try req("r2", "released", url: "https://x/report#token=t")])
+        let sealed = { (id: String, epoch: Int) in
+            #"{"request_id":"\#(id)","owner_family_id":"fam","epoch":\#(epoch),"wrapped_share_a":"AA","wrapped_share_b_release":"BB"}"#
+        }
+        _ = keepReleases(kept, [try req("r1", "released", emergency: sealed("r1", 2)), try req("r2", "released", emergency: sealed("r2", 5))])
         let later = keepReleases(kept, [try req("r1", "released"), try req("r2", "released"), try req("r3", "pending")])
         XCTAssertEqual(later[0].emergency?.epoch, 2)
-        XCTAssertEqual(later[1].url, "https://x/report#token=t")
+        XCTAssertEqual(later[1].emergency?.epoch, 5)
         XCTAssertNil(later[2].emergency)
         let after = keepReleases(kept, [try req("r1", "cancelled"), try req("r2", "released")])
         XCTAssertNil(after[0].emergency)

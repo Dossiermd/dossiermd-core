@@ -134,6 +134,22 @@ describe("the contact opens a released sealed copy", () => {
     expect(link.getAttribute("href")).toBe("https://app.example/report#token=t&k=KEY");
   });
 
+  it("keeps the link when the list is read again without the release", async () => {
+    vi.spyOn(api, "listBreakGlassGrants").mockResolvedValue([]);
+    vi.spyOn(api, "listAvailableBreakGlass").mockResolvedValue([grant]);
+    // The server hands the release over once: every later read says `emergency: null`.
+    const list = vi.spyOn(api, "listBreakGlassOutgoing").mockResolvedValueOnce([released]).mockResolvedValue([{ ...released, emergency: null }]);
+    flows.emergencyReleaseUrl = async () => "https://app.example/report#token=t&k=KEY";
+    mount(panel());
+    await screen.findByRole("link", { name: "Open report" });
+    await act(async () => {
+      await qc!.refetchQueries({ queryKey: ["break-glass-outgoing"] });
+      await new Promise((done) => setTimeout(done, 0)); // the row renders a tick after the read
+    });
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("link", { name: "Open report" }).getAttribute("href")).toBe("https://app.example/report#token=t&k=KEY");
+  });
+
   it("offers no link at all when the device builds none", async () => {
     vi.spyOn(api, "listBreakGlassGrants").mockResolvedValue([]);
     vi.spyOn(api, "listAvailableBreakGlass").mockResolvedValue([grant]);

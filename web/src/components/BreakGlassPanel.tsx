@@ -921,14 +921,15 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
   // A request is live for a member if a pending/released one exists for that member.
   const statusFor = (memberId: string) =>
     reqs.find((r) => r.member_id === memberId && (r.status === "pending" || r.status === "released"));
-  // A release opens only through the URL this device built with its key.
-  const urlFor = (req: BreakGlassRequest) => (req.emergency ? keptUrls[req.id] : undefined);
+  // A release opens only through the URL this device built with its key. Later reads carry no
+  // `emergency`, so the kept URL alone decides.
+  const urlFor = (req: BreakGlassRequest): string | undefined => keptUrls[req.id];
   const openReport = (url: string, req?: BreakGlassRequest) => (
     <span className="flex flex-col items-end gap-0.5">
       <a href={url} target="_blank" rel="noreferrer" className="font-semibold text-primary hover:underline">
         Open report
       </a>
-      {req?.emergency && req.released_at && (
+      {req?.released_at && (
         <span className="text-muted-foreground">{emergencyReleasedNote(formatDate(req.released_at))}</span>
       )}
     </span>
