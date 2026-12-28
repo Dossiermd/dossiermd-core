@@ -700,10 +700,9 @@ item says what does not work or is simplified and, where there is one, the worka
   A long history takes several visits, and its long charts show single readings over a shorter
   period until then.
 - A custom series name typed while the app has no keys keeps its own
-  spelling. "ketones" then stays a separate series from "Ketones". A reminder for a custom series there is
-  met only by readings with the reminder's exact spelling. When a device sends the name in other
-  letters, the reminder stays due until the next reading typed in an unlocked app, which gives the
-  reminder the device's spelling. A private reminder keeps its own spelling.
+  spelling. "ketones" then stays a separate series from "Ketones". A reminder for a custom series there
+  takes the spelling of the newest reading as soon as the app has the keys, and until then it can stay
+  due. A private reminder keeps its own spelling, and only readings with that exact spelling meet it.
 - Switching an integration off in the operator console hides it and stops new connections. It
   does not stop existing ones, and phone sync and file import stay open.
 - Integration targeting by family or country uses the signed-in person's family and their

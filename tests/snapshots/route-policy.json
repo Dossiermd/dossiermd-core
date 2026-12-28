@@ -2917,7 +2917,8 @@
       "direct_calls": [
         "app.api.connections._view",
         "app.deps.note_foreign_refusal",
-        "app.deps.user_is_member"
+        "app.deps.user_is_member",
+        "app.services.connection_authority.connection_of"
       ],
       "endpoint": "app.api.connections.list_connections",
       "middleware": 0,
@@ -3418,6 +3419,7 @@
         "app.realtime.publish_change",
         "app.schemas.quota.quota_responses",
         "app.services.file_safety.classify_file",
+        "app.services.file_scan.forget_interruptions",
         "app.services.photo.set_member_photo",
         "app.services.quota.lock_family",
         "app.tasks.commit_and_run_followups"
@@ -3511,6 +3513,7 @@
       "direct_calls": [
         "app.api.members._lock_member_for_photo",
         "app.realtime.publish_change",
+        "app.services.file_scan.forget_interruptions",
         "app.services.measurement.require_keys_to_replace",
         "app.services.photo.clear_member_photo",
         "app.tasks.commit_and_run_followups"
@@ -4295,6 +4298,7 @@
         "app.deps.require_family_member",
         "app.deps.require_locked_family_access",
         "app.realtime.publish_change",
+        "app.realtime.publish_respelled_reminders",
         "app.schemas.MeasurementCreateReplayOut",
         "app.security.grant_context.accept_background_write",
         "app.security.grant_context.keyless_write_permitted",
@@ -4354,6 +4358,7 @@
         "app.deps.require_family_member",
         "app.deps.require_locked_family_access",
         "app.realtime.publish_change",
+        "app.realtime.publish_respelled_reminders",
         "app.schemas.MeasurementBatchOut",
         "app.schemas.measurement_reference.MeasurementBatchRejectionOut",
         "app.schemas.measurement_reference.MeasurementSchemaRejectionOut",
@@ -4956,6 +4961,7 @@
         "app.deps.require_locked_family_access",
         "app.models.measurement.ObservationSource",
         "app.realtime.publish_change",
+        "app.realtime.publish_respelled_reminders",
         "app.schemas.MeasurementImportResult",
         "app.security.boundary.open_family_cipher",
         "app.services.health_import.count_failed_rows",
@@ -5056,6 +5062,7 @@
         "app.deps.require_family_member",
         "app.deps.require_locked_family_access",
         "app.realtime.publish_change",
+        "app.realtime.publish_respelled_reminders",
         "app.services.integration_registry.integration_enabled_for",
         "app.services.measurement_import.commit_import",
         "app.services.measurement_import.mark_import_run_failed",
@@ -9198,6 +9205,7 @@
         "app.deps.require_family_member",
         "app.deps.require_flag",
         "app.realtime.publish_change",
+        "app.realtime.publish_respelled_reminders",
         "app.schemas.VoiceApplyOut",
         "app.security.locks.acquire_family_crypto_lock",
         "app.services.feature_flags.PolicyAction",
@@ -9252,6 +9260,7 @@
         "app.deps.require_family_member",
         "app.deps.require_flag",
         "app.realtime.publish_change",
+        "app.realtime.publish_respelled_reminders",
         "app.schemas.VoiceApplyBatchOut",
         "app.security.locks.acquire_family_crypto_lock",
         "app.services.feature_flags.PolicyAction",
@@ -9381,6 +9390,7 @@
         "app.api.integrations._require_oauth_provider",
         "app.models.integration.Integration",
         "app.realtime.publish_change",
+        "app.realtime.publish_respelled_reminders",
         "app.security.locks.acquire_family_crypto_lock",
         "app.services.integration_registry.integration_enabled_for",
         "app.services.members.family_names",
@@ -9427,6 +9437,7 @@
         "app.api.integrations._out",
         "app.api.integrations._reauthorize",
         "app.realtime.publish_change",
+        "app.realtime.publish_respelled_reminders",
         "app.services.feature_flags.PolicyAction",
         "app.services.feature_flags.PolicyActor",
         "app.services.feature_flags.require_target_policy",
@@ -11140,6 +11151,7 @@
         "app.schemas.ReportScheduleOverviewItem",
         "app.schemas.ShareOverviewItem",
         "app.schemas.SharesOverview",
+        "app.services.connection_authority.connection_of",
         "app.services.link_revoke.link_revoke_rights",
         "app.services.link_revoke.may_revoke_link",
         "app.services.report_sections.link_review_required"
