@@ -52,8 +52,10 @@ struct HistoryContinuation<T>: View {
         busy = true
         state.failed = false
         defer { busy = false }
+        let rereads = PrivateOmitted.shared.rereads
         do {
             let next = try await fetch(cursor)
+            guard PrivateOmitted.shared.rereads == rereads else { return }
             // Only append onto the window this continuation was started from.
             guard state.nextCursor == cursor, let current = rows.value else { return }
             rows = .loaded(dedupById(current + next.items, idOf: idOf))

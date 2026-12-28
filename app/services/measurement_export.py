@@ -157,7 +157,7 @@ async def _packed_copies(
 ) -> set[uuid.UUID]:
     """The copies in ``rows``, all of one unit, whose reading that unit holds packed.
     ``listed_once`` can't see inside a packed day."""
-    copies = {m.id: writer_key(m, m.custom_metric) for m in rows if m.origin_id is not None}
+    copies = {m.id: writer_key(m, m.custom_metric) for m in rows if m.copied}
     if not copies or not await chunks_available(session):
         return set()
     slots = {
@@ -291,7 +291,7 @@ async def _write_chunks(
             Measurement.measured_at,
         ).where(
             Measurement.family_id == family_id,
-            Measurement.origin_id.is_(None),
+            ~Measurement.copied,
             or_(
                 *[
                     and_(

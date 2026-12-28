@@ -117,7 +117,6 @@ fun addJournalWords(file: File, familyId: String, userId: String): Int? {
             if (!ownSealed(row, userId)) return@rewriteJournal null
             val (id, day, sealed) = listOf("id", "entry_date", "encrypted_text").map(row::text)
             val text = VaultCustody.decryptJournalText(userId, day, sealed, familyId = familyId, entryId = id)
-                ?: VaultCustody.decryptJournalText(userId, day, sealed)
             if (text == null) unopened++
             text
         }

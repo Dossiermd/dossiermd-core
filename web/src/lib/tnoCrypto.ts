@@ -1381,69 +1381,70 @@ export async function deriveFallbackVkJournal(
   );
 }
 
-/** What every save is sealed for: the author and the day, so the words still open after an import or a
- *  move, which give the entry a new id in another family. [entryId] is only for opening an entry that
- *  an earlier version edited. TWIN: Android/iOS `TnoCrypto`; server `envelope.py` `_journal_v4_aad`. */
-function journalV4Aad(params: {
-  authorUserId: string;
-  entryDateIso: string;
-  familyId?: string | null;
-  entryId?: string | null;
-}): Uint8Array {
-  const entryId = params.entryId?.trim().toLowerCase();
-  if (entryId) {
-    const familyId = (params.familyId?.trim() || params.authorUserId.trim()).toLowerCase();
-    return utf8Bytes(`dm-journal-v3:v2:${familyId}:${entryId}`);
-  }
-  return utf8Bytes(
-    `dossiermd/journal/v4|user:${params.authorUserId.trim().toLowerCase()}|date:${entryDateIsoOrTrim(params.entryDateIso)}`,
-  );
-}
+/** Journal words with the place they were sealed for. The place is inside the seal, so the server can
+ *  neither read nor change it. `familyId` is null for an entry sealed before the place was written;
+ *  `memberId` alone is null for one that an earlier version edited, whose seal names the family only. */
+export type OpenedJournal = { text: string; familyId: string | null; memberId: string | null };
 
-export async function encryptJournalProse(params: {
-  vkJournal: Uint8Array;
+type JournalEntryKey = { vkJournal: Uint8Array; authorUserId: string; entryDateIso: string };
+
+const journalDayAad = (version: "v4" | "v5", p: JournalEntryKey) =>
+  `dossiermd/journal/${version}|user:${p.authorUserId.trim().toLowerCase()}|date:${p.entryDateIso.trim()}`;
+
+const journalSubkey = (version: "v4" | "v5", vkJournal: Uint8Array, aad: Uint8Array) =>
+  hkdfSha256(vkJournal, null, concatBytes(utf8Bytes(`dossiermd/envelope/${version}/journal|`), aad), 32);
+
+const JOURNAL_PLACE = /^family:([^|\n]+)\|member:([^|\n]+)\n/;
+
+/** The seal is bound to the author and the day only, so the words still open after an import or a
+ *  move, which give the entry new ids. The family and the person whose journal it is are written
+ *  before the words, so the app can tell where an entry was written.
+ *  TWIN: Android/iOS `TnoCrypto`; server `envelope.py` `encrypt_journal_prose`. */
+export async function encryptJournalProse(params: JournalEntryKey & {
   text: string;
-  authorUserId: string;
-  entryDateIso: string;
+  familyId: string;
+  memberId: string;
   detNonce?: Uint8Array;
 }): Promise<string> {
   if (params.vkJournal.length !== 32) throw new Error("vkJournal must be 32 bytes");
-  const aad = journalV4Aad(params);
-  const subkey = await hkdfSha256(
-    params.vkJournal,
-    null,
-    concatBytes(utf8Bytes("dossiermd/envelope/v4/journal|"), aad),
-    32,
-  );
+  const place = `family:${params.familyId.trim().toLowerCase()}|member:${params.memberId.trim().toLowerCase()}\n`;
+  // The whole of it, so an id can't bring a place of its own.
+  if (JOURNAL_PLACE.exec(place)?.[0] !== place) throw new Error("a journal entry needs its family and person");
+  const aad = utf8Bytes(journalDayAad("v5", params));
+  const subkey = await journalSubkey("v5", params.vkJournal, aad);
   const nonce = params.detNonce ?? crypto.getRandomValues(new Uint8Array(12));
-  const ct = await aesGcmEncrypt(subkey, nonce, utf8Bytes(params.text), aad);
+  const ct = await aesGcmEncrypt(subkey, nonce, utf8Bytes(place + params.text), aad);
   return b64uEncode(concatBytes(new Uint8Array([SLOT_JOURNAL]), nonce, ct));
 }
 
-export async function decryptJournalProse(params: {
-  vkJournal: Uint8Array;
+/** Opens every form: today's, then the two before it. `familyId` and `entryId` are only for an entry
+ *  that an earlier version edited. */
+export async function decryptJournalProse(params: JournalEntryKey & {
   encryptedTextB64: string;
-  authorUserId: string;
-  entryDateIso: string;
   familyId?: string | null;
   entryId?: string | null;
-}): Promise<string> {
+}): Promise<OpenedJournal> {
   if (params.vkJournal.length !== 32) throw new Error("vkJournal must be 32 bytes");
   const raw = b64uDecode(params.encryptedTextB64);
   if (raw.length < 29 || raw[0] !== SLOT_JOURNAL) {
     throw new Error("invalid 0x04 journal ciphertext");
   }
-  const aad = journalV4Aad(params);
-  const subkey = await hkdfSha256(
-    params.vkJournal,
-    null,
-    concatBytes(utf8Bytes("dossiermd/envelope/v4/journal|"), aad),
-    32,
-  );
-  const pt = await aesGcmDecrypt(subkey, raw.subarray(1, 13), raw.subarray(13), aad);
-  return bytesToUtf8(pt);
-}
-
-function entryDateIsoOrTrim(s: string): string {
-  return s.trim();
+  const open = async (version: "v4" | "v5", aadText: string) => {
+    const aad = utf8Bytes(aadText);
+    const subkey = await journalSubkey(version, params.vkJournal, aad);
+    return bytesToUtf8(await aesGcmDecrypt(subkey, raw.subarray(1, 13), raw.subarray(13), aad));
+  };
+  const placed = await open("v5", journalDayAad("v5", params)).catch(() => null);
+  if (placed !== null) {
+    const place = JOURNAL_PLACE.exec(placed);
+    if (!place) throw new Error("invalid journal place");
+    return { text: placed.slice(place[0].length), familyId: place[1], memberId: place[2] };
+  }
+  const familyId = params.familyId?.trim().toLowerCase();
+  const entryId = params.entryId?.trim().toLowerCase();
+  if (familyId && entryId) {
+    const text = await open("v4", `dm-journal-v3:v2:${familyId}:${entryId}`).catch(() => null);
+    if (text !== null) return { text, familyId, memberId: null };
+  }
+  return { text: await open("v4", journalDayAad("v4", params)), familyId: null, memberId: null };
 }

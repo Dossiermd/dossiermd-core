@@ -88,7 +88,7 @@ vi.mock("@/lib/api", async (original) => {
     ...actual,
     api: {
       ...actual.api,
-      featureFlags: vi.fn().mockResolvedValue({genetics: true, documents: true, family_history: true, labs: true, reports: true}),
+      featureFlags: vi.fn().mockResolvedValue({genetics: true, documents: true, family_history: true, labs: true, reports: true, assessments: true}),
       getMember: vi.fn(),
       listMembers: vi.fn(),
       listMemberships: vi.fn(),
@@ -264,7 +264,7 @@ describe("person section disclosure", () => {
     expect(within(region).getByText(content, { exact: false })).toBe(body);
   });
 
-  it.each(["Records", "Allergies", "Measurements", "Medications"])("lets %s collapse and opens it from the section nav", async (title) => {
+  it.each(["Records", "Allergies", "Measurements", "Medications", "Assessments"])("lets %s collapse and opens it from the section nav", async (title) => {
     page();
     const region = await screen.findByRole("region", { name: title });
     const toggle = within(region).getByRole("button", { name: title });

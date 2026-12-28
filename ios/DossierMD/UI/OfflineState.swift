@@ -156,6 +156,7 @@ import SwiftUI
     private func goOnline() {
         retryArmedAt = nil
         if offline {
+            PrivateOmitted.shared.backOnline()
             offline = false
             snapshotAt = nil
             recoveryVersion += 1

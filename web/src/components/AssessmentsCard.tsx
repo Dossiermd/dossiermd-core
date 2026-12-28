@@ -1,8 +1,9 @@
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useQuery } from "@tanstack/react-query";
 import { ClipboardList } from "lucide-react";
-import { useMemo } from "react";
+import { Fragment, useMemo } from "react";
 import { Link } from "react-router-dom";
+import { AssessmentFlagCallout } from "@/components/AssessmentRisk";
 import { PollReadError } from "@/components/PollReadError";
 import { TakeAssessmentDialog } from "@/components/TakeAssessmentDialog";
 import { WriteGate } from "@/components/WriteGate";
@@ -10,9 +11,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MedicalDisclaimer } from "@/components/ui/disclaimer";
 import { api } from "@/lib/api";
-import { severityBadgeClass } from "@/lib/questionnaires";
+import { assessmentFlags, severeAdvice, severityBadgeClass } from "@/lib/questionnaires";
 import { readState, sectionReadError } from "@/lib/readState";
-import type { Assessment, Member } from "@/lib/types";
+import type { Assessment, Member, QuestionnaireDef } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
 
 /**
@@ -34,10 +35,10 @@ export function AssessmentsCard({ familyId, member }: { familyId: string; member
     enabled: !!familyId && !!member.id,
   });
 
-  const nameFor = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const d of catalog.data?.questionnaires ?? []) map.set(d.key, d.short_name);
-    return (key: string) => map.get(key) ?? key;
+  const defFor = useMemo(() => {
+    const map = new Map<string, QuestionnaireDef>();
+    for (const d of catalog.data?.questionnaires ?? []) map.set(d.key, d);
+    return (key: string) => map.get(key);
   }, [catalog.data]);
 
   // Latest result per instrument (rows arrive newest-first from the API). "No assessments yet."
@@ -110,27 +111,33 @@ export function AssessmentsCard({ familyId, member }: { familyId: string; member
         ) : (
           <>
             {read.value.map((a) => (
-              <div
-                key={a.id}
-                className="flex items-center justify-between gap-3 rounded-md border bg-card px-3 py-2"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{nameFor(a.questionnaire_key)}</p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {formatDate(a.taken_on)} · {a.score}/{a.max_score}
-                  </p>
+              <Fragment key={a.id}>
+                <div className="flex items-center justify-between gap-3 rounded-md border bg-card px-3 py-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{defFor(a.questionnaire_key)?.short_name ?? a.questionnaire_key}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {formatDate(a.taken_on)} · {a.score}/{a.max_score}
+                    </p>
+                  </div>
+                  {a.interpretation && (
+                    <span
+                      className={cn(
+                        "shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium",
+                        severityBadgeClass(a.severity),
+                      )}
+                    >
+                      {a.interpretation}
+                    </span>
+                  )}
                 </div>
-                {a.interpretation && (
-                  <span
-                    className={cn(
-                      "shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium",
-                      severityBadgeClass(a.severity),
-                    )}
-                  >
-                    {a.interpretation}
-                  </span>
-                )}
-              </div>
+                <AssessmentFlagCallout
+                  flags={assessmentFlags(a)}
+                  bandSeverity={a.band_severity}
+                  category={defFor(a.questionnaire_key)?.category}
+                  advice={severeAdvice(defFor(a.questionnaire_key), a.score)}
+                  resources={catalog.data?.crisis_resources}
+                />
+              </Fragment>
             ))}
             <Link
               to={`/assessments?member=${member.id}`}
