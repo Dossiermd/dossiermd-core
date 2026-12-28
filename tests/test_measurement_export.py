@@ -230,7 +230,7 @@ async def test_export_custom_series_filter_reaches_compacted_history(client):
     import uuid
 
     import app.db as _db
-    from app.services.measurement_compaction import compact_family
+    from tests.compaction_helpers import compact_family
 
     token, unit_id, self_id = await _ctx(client, "csv-custom-chunks@example.com")
     day = datetime.datetime.now(tz=datetime.UTC).date() - datetime.timedelta(days=109)
@@ -256,7 +256,6 @@ async def test_export_custom_series_filter_reaches_compacted_history(client):
         stats = await compact_family(
             session,
             uuid.UUID(unit_id),
-            mode="on",
             now=datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(hours=25),
         )
     assert stats.rows_packed == 60, stats
@@ -279,7 +278,7 @@ async def test_export_row_wins_over_chunk_sample(client, monkeypatch, source_app
 
     import app.db as _db
     from app.services import measurement_export
-    from app.services.measurement_compaction import compact_family
+    from tests.compaction_helpers import compact_family
 
     monkeypatch.setattr(measurement_export, "_ROW_BATCH", 2)
     monkeypatch.setattr(measurement_export, "_CHUNK_BATCH", 1)
@@ -308,7 +307,6 @@ async def test_export_row_wins_over_chunk_sample(client, monkeypatch, source_app
         stats = await compact_family(
             session,
             uuid.UUID(unit_id),
-            mode="on",
             now=datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(hours=25),
         )
     assert stats.rows_packed == 48 and stats.chunks_written == 2, stats
@@ -352,7 +350,7 @@ async def test_export_source_filter_reaches_compacted_history(client, source):
     import uuid
 
     import app.db as _db
-    from app.services.measurement_compaction import compact_family
+    from tests.compaction_helpers import compact_family
 
     token, unit_id, self_id = await _ctx(client, "csv-source-chunks@example.com")
     day = datetime.datetime.now(tz=datetime.UTC).date() - datetime.timedelta(days=109)
@@ -377,7 +375,6 @@ async def test_export_source_filter_reaches_compacted_history(client, source):
         stats = await compact_family(
             session,
             uuid.UUID(unit_id),
-            mode="on",
             now=datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(hours=25),
         )
     assert stats.rows_packed == 48 and stats.chunks_written == 2, stats
@@ -735,7 +732,7 @@ async def test_csv_formulas_raw_and_compacted(client, monkeypatch, packed):
     import app.db as _db
     from app.models.measurement import Measurement, MeasurementChunk
     from app.services import measurement_export
-    from app.services.measurement_compaction import compact_family
+    from tests.compaction_helpers import compact_family
 
     monkeypatch.setattr(measurement_export, "_ROW_BATCH", 2)
     monkeypatch.setattr(measurement_export, "_CHUNK_BATCH", 1)
@@ -774,7 +771,6 @@ async def test_csv_formulas_raw_and_compacted(client, monkeypatch, packed):
             stats = await compact_family(
                 session,
                 uuid.UUID(unit_id),
-                mode="on",
                 now=datetime.datetime(2026, 10, 16, 12, tzinfo=datetime.UTC),
             )
         assert stats.rows_packed == 30 and stats.chunks_written == 1, stats

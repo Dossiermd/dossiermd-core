@@ -33,7 +33,6 @@ _ARGUMENTS = {
     "reindex_family_job": ((_ID,), {}),
     "propagate_record_job": ((_ID, _ID, _ID), {}),
     "refresh_record_shares_job": ((_ID, _ID), {}),
-    "parse_document_job": ((_ID,), {}),
     "scan_file_job": (("document", _ID), {}),
     "sync_one_integration": ((_ID,), {}),
     "bulk_food_import_job": (("off", "https://catalog.example/data", 10, True), {}),
@@ -94,7 +93,7 @@ def test_each_job_and_cron_arguments_round_trip_as_json(name, fn):
 def test_non_json_job_arguments_are_refused(value):
     with pytest.raises(SerializationError):
         serialize_job(
-            "parse_document_job",
+            "scan_file_job",
             (value,),
             {},
             1,
@@ -109,7 +108,7 @@ def test_non_json_job_arguments_are_refused(value):
 )
 def test_successful_job_results_round_trip_without_arq_fallback(result):
     payload = serialize_result(
-        "parse_document_job",
+        "scan_file_job",
         (_ID,),
         {},
         1,
@@ -135,7 +134,7 @@ def test_successful_job_results_round_trip_without_arq_fallback(result):
 )
 def test_failed_job_results_store_only_error_class(error):
     payload = serialize_result(
-        "parse_document_job",
+        "scan_file_job",
         (_ID,),
         {},
         1,

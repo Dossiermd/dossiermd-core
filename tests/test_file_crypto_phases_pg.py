@@ -6,9 +6,9 @@ from tests.file_crypto_phase_cases import (
     PARSE_PREPARATION_CASES,
     SCAN_PREPARATION_CASES,
     run_file_phase_rotation_race,
-    run_legacy_parse_job,
     run_parked_document_preparation,
     run_parked_scan,
+    run_queued_parse_job,
 )
 
 pytestmark = [
@@ -18,11 +18,9 @@ pytestmark = [
 ]
 
 
-@pytest.mark.parametrize("rotate", [False, True])
-async def test_legacy_parse_job_releases_crypto_and_target_rows(pg_race, monkeypatch, rotate):
-    result = await run_legacy_parse_job(pg_race, monkeypatch, rotate=rotate)
-    assert result.status == "parsed"
-    assert result.parser_calls == (2 if rotate else 1)
+async def test_queued_parse_job_releases_crypto_and_target_rows(pg_race, monkeypatch):
+    result = await run_queued_parse_job(pg_race, monkeypatch)
+    assert result.parser_calls == 1
     assert result.lock_available_during_prepare
     assert result.target_row_available_during_prepare
     assert result.audit_committed_before_prepare

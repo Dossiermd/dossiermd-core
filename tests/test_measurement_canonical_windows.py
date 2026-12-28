@@ -14,8 +14,8 @@ from app.models.measurement import Measurement, MeasurementChunk, MetricType, Ob
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.measurement import MeasurementValue, explode_chunk, write_measurement_value
-from app.services.measurement_compaction import compact_family
 from app.services.measurement_window import parse_measurement_window
+from tests.compaction_helpers import compact_family
 from tests.measurement_window_cases import VECTORS, as_utc
 from tests.recent_auth_cases import proof_headers
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
@@ -101,9 +101,7 @@ async def canonical_window_case(client, request):
                 session.add(row)
         await session.commit()
         if storage == "chunks":
-            stats = await compact_family(
-                session, family_id, mode="on", now=end + datetime.timedelta(days=120)
-            )
+            stats = await compact_family(session, family_id, now=end + datetime.timedelta(days=120))
             assert stats.rows_packed >= len(expected)
             await session.commit()
         chunks = list(
