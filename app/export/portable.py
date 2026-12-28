@@ -42,7 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
 from app.audit.log import record_audit
-from app.db import RestoreGuardedSession
+from app.db import side_session
 from app.export import fhir
 from app.export.dicom_preview import (
     MAX_SOURCE_BYTES,
@@ -2678,11 +2678,7 @@ async def build_portable_archive(
         )
         staged = _PreparedArchiveFiles()
         try:
-            async with AsyncSession(
-                bind=session.bind,
-                expire_on_commit=False,
-                sync_session_class=RestoreGuardedSession,
-            ) as reading:
+            async with side_session(session) as reading:
                 await acquire_family_crypto_lock(reading, family_id, blocking=True)
                 # A keyed read folds pending one-way batches, rewriting rows: before the fence.
                 await fold_pending_batches_for_read(
@@ -2771,11 +2767,7 @@ async def build_portable_archive(
                     path, payload, stored=path.startswith("viewer/data/journal_entries-")
                 )
             spool = await writer.finish()
-            async with AsyncSession(
-                bind=session.bind,
-                expire_on_commit=False,
-                sync_session_class=RestoreGuardedSession,
-            ) as checking:
+            async with side_session(session) as checking:
                 await acquire_family_crypto_lock(checking, family_id, blocking=True)
                 # Membership is also part of the revision: report lost authority before
                 # a generic source change so clients can request a newly filtered archive.
