@@ -1801,22 +1801,30 @@ class DossierMDRepository(
     suspend fun beginReauthentication(leaveUnkept: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         val owner = tokens.refreshOwner() ?: return@withContext false
         val reservation = tokens.reserveReauthentication(owner) ?: return@withContext false
+        val publication = synchronized(vaultSweepLock) { vaultPublication }
+        var retained = vault == null
         try {
-            val stamp = vault?.scopeStamp()
-            val publication = synchronized(vaultSweepLock) { vaultPublication }
-            var retained = vault == null
-            var retainedStamp = stamp
-            if (vault != null && stamp != null) {
+            var retainedStamp: OfflineVault.ScopeStamp? = null
+            // Hold and retire the guard in one step: a background write landing between the two would
+            // make the scope active again, and this ending would then be refused.
+            // TWIN: iOS beginReauthentication.
+            if (vault != null) publication.publish {
+                val stamp = vault.scopeStamp()
                 vault.withReservedScope(stamp, { reservation.active }) {
                     retained = vault.retainForReauthentication(stamp, leaveUnkept)
                     if (retained) retainedStamp = vault.scopeStamp()
                 }
+                if (retained) publication.cancel()
             }
             if (!retained || !reservation.active) return@withContext false
             // The marker is durable. Retire only this owner's publications, then remove auth.
             if (!endReservedVaultSession(reservation, retainedStamp, publication) {}) return@withContext false
             tokens.finishEnding(reservation)
-        } finally { tokens.releaseEnding(reservation) }
+        } finally {
+            // An ending given up after the hold must not leave later vault writes behind a retired guard.
+            if (retained) synchronized(vaultSweepLock) { if (vaultPublication === publication) vaultPublication = VaultRefreshGuard() }
+            tokens.releaseEnding(reservation)
+        }
     }
 
     internal var onReservedPublicationDetached: () -> Unit = {}

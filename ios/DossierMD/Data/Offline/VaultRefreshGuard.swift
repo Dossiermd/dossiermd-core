@@ -23,9 +23,9 @@ final class VaultRefreshGuard: @unchecked Sendable {
         lock.unlock()
     }
 
-    func publish(_ write: () -> Void) {
+    func publish(_ write: () throws -> Void) rethrows {
         lock.lock()
         defer { lock.unlock() }
-        if valid { write() }
+        if valid { try write() }
     }
 }

@@ -432,6 +432,45 @@ final class NativeRefreshFlightTests: XCTestCase {
         XCTAssertEqual(reopened.map(\.idempotencyKey), [captureKey])
     }
 
+    private func installedPublication() throws -> VaultRefreshGuard {
+        try XCTUnwrap(Mirror(reflecting: repo!).children.first { $0.label == "vaultPublication" }?.value as? VaultRefreshGuard)
+    }
+
+    func testABackgroundWriteDuringRetentionCannotRefuseReauthentication() async throws {
+        _ = try await tokens.markRefreshSuperseded(XCTUnwrap(tokens.refreshOwner()))
+        let publication = try installedPublication()
+        let vault = vault!
+        let entered = DispatchSemaphore(value: 0)
+        let ended = expectation(description: "background write ended")
+        vault.beforeRetentionActiveRemoval = {
+            Thread.detachNewThread {
+                publication.publish { entered.signal(); vault.setActiveScope("user-1", "family-1") }
+                ended.fulfill()
+            }
+            // Time for the write to get past the guard, if the guard lets it.
+            _ = entered.wait(timeout: .now() + 1)
+        }
+        let retained = try await repo.beginReauthentication()
+        await fulfillment(of: [ended], timeout: 30)
+        XCTAssertTrue(retained)
+        XCTAssertNil(tokens.refreshOwner())
+        XCTAssertNil(vault.activeScope())
+        XCTAssertEqual(vault.heldUser(), "user-1")
+        XCTAssertTrue(try installedPublication().active)
+    }
+
+    func testReauthenticationOvertakenByANewLoginLeavesAWorkingGuard() async throws {
+        _ = try await tokens.markRefreshSuperseded(XCTUnwrap(tokens.refreshOwner()))
+        let tokens = tokens!
+        vault.beforeRetentionActiveRemoval = {
+            try tokens.save(NativeRefreshFixtures.pair(generation: 0, sid: NativeRefreshFixtures.OTHER_SID))
+        }
+        let retained = try await repo.beginReauthentication()
+        XCTAssertFalse(retained)
+        XCTAssertEqual(tokens.refreshOwner()?.sessionId, NativeRefreshFixtures.OTHER_SID)
+        XCTAssertTrue(try installedPublication().active)
+    }
+
     func testRetentionScopeChangedDoesNothing() throws {
         let stamp = vault.scopeStamp()
         vault.setActiveScope("user-2", "family-2")

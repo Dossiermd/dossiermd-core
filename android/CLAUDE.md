@@ -594,7 +594,9 @@ twins. Read `data/TokenStore.kt` before changing any of it.
   durable same-login owner once, or persists the sign-in-required flag. It never applies automatic
   expiry/wipe. `beginReauthentication` uses checked `retainForReauthentication`: write `held.json`,
   remove `active.json`, then retire queue instances and clear auth. Marker failure preserves the
-  original queue/key/credentials and shows Retry. It never calls `hold()` as a fallback. Existing
+  original queue/key/credentials and shows Retry. It never calls `hold()` as a fallback. The hold
+  and the publication guard's retirement are one step under that guard, so a late background write
+  cannot make the scope active again. Existing
   same-user/different-user `/me` reconciliation and cancelled-sign-in rules still apply.
 - **Reserved cleanup:** vault IO runs outside the token monitor. Detach old publication guards
   under the owner fence, cancel them off-lock, and clear credentials only after scoped cleanup

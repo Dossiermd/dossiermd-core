@@ -182,7 +182,9 @@ neutral copy neutral. A dose still waiting for its time keeps its sound and bann
   owner once, or persists sign-in-required. The explicit `beginReauthentication` action calls
   checked `retainForReauthentication`: write held marker, remove active marker, then invalidate
   queues and clear auth. Marker failure keeps credentials, ciphertext, key and usable queue
-  instances for Retry; it never falls back to destructive `hold()`. Existing same-/different-user
+  instances for Retry; it never falls back to destructive `hold()`. The hold and the publication
+  guard's retirement are one step under that guard, so a late background write cannot make the scope
+  active again. Existing same-/different-user
   `/me` reconciliation and cancelled-sign-in retention stay binding.
 - **Reserved refusal cleanup.** Verified expiry holds before credential removal; other verified
   refusals retain the existing wipe policy. Vault IO runs outside the token monitor. Detach old
