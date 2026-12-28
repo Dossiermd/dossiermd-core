@@ -60,7 +60,7 @@ concept, never N siloed modules.
 - **Clients** — the "Take" flow renders the **actual questionnaire** (each question +
   its options), not a "type your score" box. Web: `pages/AssessmentsPage.tsx`,
   `components/TakeAssessmentDialog.tsx` (interactive), `components/AssessmentsCard.tsx`
-  (person-page summary), nav in the **Track** group (flag `assessments`), route in
+  (person-page summary: each questionnaire's latest result, with its `AssessmentFlagCallout`), nav in the **Track** group (flag `assessments`), route in
   `App.tsx`. Android lockstep: `ui/AssessmentsScreen.kt` (screen + `TakeAssessmentDialog`
   + `AssessmentsPersonSection` + score chart via the shared `MeasurementChart`),
   `Dest.Assessments` in `AppRoot.kt`. **Shared client logic is a twin** —

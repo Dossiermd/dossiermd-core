@@ -93,6 +93,32 @@ describe("AssessmentsCard catalogue reads", () => {
   });
 });
 
+/** TWIN: iOS AssessmentPersonWarningTests. */
+describe("AssessmentsCard warnings", () => {
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); });
+  const flag = { question_id: "q1", severity: "severe" as const, label: "Fixture warning", advice: "Fixture advice", crisis: true };
+
+  it("shows the warning and where to get help for a flagged answer below the severe total", async () => {
+    mount([{ ...row, severity: "severe", band_severity: "minimal", flags: [flag] }], true);
+    expect(await screen.findByText("Fixture warning")).toBeTruthy();
+    expect(screen.getByText("Fixture advice")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Where to get help" }).textContent).toContain("Synthetic guidance.");
+  });
+
+  it("shows where to get help for a severe total with no flagged answer", async () => {
+    mount([{ ...row, severity: "severe", band_severity: "severe" }], true);
+    expect(await screen.findByRole("region", { name: "Where to get help" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "What stood out in your answers" })).toBeNull();
+  });
+
+  it("warns only about the latest result of a questionnaire", async () => {
+    mount([row, { ...row, id: "older", severity: "severe", band_severity: "severe", flags: [flag] }], true);
+    expect(await screen.findByText("Recorded")).toBeTruthy();
+    expect(screen.queryByText("Fixture warning")).toBeNull();
+    expect(screen.queryByText("Where to get help")).toBeNull();
+  });
+});
+
 describe("AssessmentsCard empty-history read matrix", () => {
   afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); });
   const states = ["first-pending", "first-failed", "known", "refresh-failed"] as const;

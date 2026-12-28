@@ -1418,6 +1418,12 @@ private struct ScopedAssessmentsPersonSection: View {
                                     }
                                 }
                             )
+                            AssessmentFlagCallout(
+                                flags: a.flags.map { ($0.question_id, $0.label, $0.advice) },
+                                anyCrisis: a.flags.contains { $0.crisis },
+                                bandSeverity: a.band_severity,
+                                crisis: crisis
+                            )
                         }
                         MedicalDisclaimer(
                             "Screening scores are a starting point for a conversation with a healthcare " +
