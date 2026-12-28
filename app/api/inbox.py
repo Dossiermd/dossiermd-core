@@ -8,6 +8,7 @@ the read-only demo viewer. All look items up by (family, owner) — see actions.
 from __future__ import annotations
 
 import asyncio
+import datetime
 import logging
 import threading
 import uuid
@@ -58,6 +59,7 @@ from app.services.inbound_mail.process import (
 from app.services.inbound_mail.split_sandbox import split_isolated
 from app.services.malware import MalwareScanner, get_email_in_scanner
 from app.services.processing_names import processing_name
+from app.services.supplement import account_day
 
 logger = logging.getLogger("mm.inbox")
 
@@ -190,7 +192,11 @@ async def inbox_item(
     if msg.status in TERMINAL_STATUSES:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "item not found")
     summary = await load_matched_summary(
-        session, msg, principal=current.principal, reason="read inbox item"
+        session,
+        msg,
+        principal=current.principal,
+        reason="read inbox item",
+        today=account_day(current.user.timezone, datetime.datetime.now(datetime.UTC)),
     )
     base = _item_out(msg, summary)
     # What filing will accept from this caller; nothing for a private or unready item.

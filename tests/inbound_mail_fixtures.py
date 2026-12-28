@@ -216,10 +216,17 @@ def ics_request(
     tzid: str | None = "Europe/London",
     summary: str = "Asthma review",
     location: str = "Clinic B",
+    extra: tuple[str, ...] = (),
 ) -> bytes:
     m = _message(sender=sender, to=to, subject="Appointment booked", body="Invite attached.")
     data = ics_text(
-        method="REQUEST", uid=uid, dtstart=dtstart, tzid=tzid, summary=summary, location=location
+        method="REQUEST",
+        uid=uid,
+        dtstart=dtstart,
+        tzid=tzid,
+        summary=summary,
+        location=location,
+        extra=extra,
     )
     _attach(m, data, "text/calendar", "invite.ics")
     return m.as_bytes()

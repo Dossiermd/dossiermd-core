@@ -236,6 +236,7 @@ async def _match_one(
     family_id: uuid.UUID,
     member_id: uuid.UUID | None,
     proposal: Proposal,
+    today: datetime.date,
 ) -> Proposal:
     if member_id is None:
         return proposal
@@ -258,10 +259,14 @@ async def _match_one(
         CalendarEvent.scheduled_for >= _shift_days(proposal.date, -MATCH_WINDOW_DAYS),
         CalendarEvent.scheduled_for <= _shift_days(proposal.date, MATCH_WINDOW_DAYS),
     )
+    known_uid = (
+        select(CalendarEvent.id)
+        .where(*in_scope, CalendarEvent.external_uid_hash == proposal.uid_hash)
+        .limit(1)
+    )
     if proposal.kind == "cancel_series":
         # A series' rule starts at its first visit, so the date can't find the open one.
         if proposal.uid_hash:
-            today = datetime.datetime.now(datetime.UTC).date()
             visits = [
                 event
                 for event in await session.scalars(
@@ -277,14 +282,30 @@ async def _match_one(
                 if len(visits) == 1 and visit.recurrence_interval is None:
                     proposal = dataclasses.replace(proposal, kind="cancel")
                 return _about_visit(proposal, visit)
+            if await session.scalar(known_uid):
+                return proposal  # every visit is over or marked: nothing is left to cancel
         # Not a series here, or one typed in by hand: only the visit on the email's date.
         found = await _match_one(
-            session, cipher, family_id, member_id, dataclasses.replace(proposal, kind="cancel")
+            session,
+            cipher,
+            family_id,
+            member_id,
+            dataclasses.replace(proposal, kind="cancel"),
+            today,
         )
         if found.match_event_id is None:
             return proposal
         visit = await session.get_one(CalendarEvent, found.match_event_id)
-        return found if visit.recurrence_interval is None else _about_visit(proposal, visit)
+        if visit.recurrence_interval is None:
+            return found
+        # The date alone may be another series' visit, and this would end that one.
+        content = decrypt_event(cipher, visit)
+        if visit.external_uid_hash is not None or not (
+            _words(proposal.title, proposal.location, proposal.clinician)
+            & _words(content.title, content.location)
+        ):
+            return proposal
+        return _about_visit(proposal, visit)
     cancelling = proposal.kind == "cancel"
     if cancelling:
         # Each visit of a series is its own event: only the one on the email's date is meant.
@@ -306,31 +327,33 @@ async def _match_one(
             default=None,
         )
         if by_uid is not None and proposal.kind == "new" and by_uid.scheduled_for != proposal.date:
-            # The last visit was cancelled and the series went on, so this most likely books that
-            # visit again. It is proposed as new; changing the open visit is the other choice.
+            # The last visit was cancelled, nothing replaced it and the new date is nearer to it
+            # than to the open visit, so this most likely books that visit again. It is proposed
+            # as new; changing the open visit is the other choice.
             previous = await session.scalar(
-                select(CalendarEvent.status)
+                select(CalendarEvent)
                 .where(
                     *in_scope,
                     CalendarEvent.external_uid_hash == proposal.uid_hash,
-                    CalendarEvent.recurrence_interval.is_not(None),
                     CalendarEvent.scheduled_for < by_uid.scheduled_for,
                 )
                 .order_by(CalendarEvent.scheduled_for.desc())
                 .limit(1)
             )
-            if by_uid.recurrence_interval is not None and previous == EventStatus.cancelled:
+            if (
+                by_uid.recurrence_interval is not None
+                and previous is not None
+                and previous.status == EventStatus.cancelled
+                and abs(proposal.date - previous.scheduled_for)
+                < abs(proposal.date - by_uid.scheduled_for)
+            ):
                 return dataclasses.replace(proposal, match_event_id=by_uid.id)
         if by_uid is not None:
             kind: ProposalKind = "reschedule" if proposal.kind == "new" else proposal.kind
             return dataclasses.replace(proposal, kind=kind, match_event_id=by_uid.id)
         # The UID names an event that is out of reach (another visit of its series, or one already
         # cancelled): no look-alike may be cancelled in its place.
-        if cancelling and await session.scalar(
-            select(CalendarEvent.id)
-            .where(*in_scope, CalendarEvent.external_uid_hash == proposal.uid_hash)
-            .limit(1)
-        ):
+        if cancelling and await session.scalar(known_uid):
             return proposal
     if proposal.kind == "new":
         return proposal
@@ -362,10 +385,16 @@ async def match_events(
     family_id: uuid.UUID,
     member_id: uuid.UUID | None,
     proposals: Sequence[Proposal],
+    today: datetime.date,
 ) -> list[Proposal]:
     """Return copies of ``proposals`` with ``match_event_id`` (and, for a re-sent invite,
     ``kind``) filled in. ``cipher`` must be the open family cipher — event titles and
-    locations are Tier-1 and are decrypted here, in memory only, to compare words."""
-    return [
-        await _match_one(session, cipher, family_id, member_id, proposal) for proposal in proposals
+    locations are Tier-1 and are decrypted here, in memory only, to compare words. ``today`` is
+    the owner's account day."""
+    matched = [
+        await _match_one(session, cipher, family_id, member_id, proposal, today)
+        for proposal in proposals
     ]
+    # The email may name the open visit as well as the series; one choice covers both.
+    ending = {p.match_event_id for p in matched if p.kind == "cancel_series" and p.match_event_id}
+    return [p for p in matched if p.kind != "cancel" or p.match_event_id not in ending]

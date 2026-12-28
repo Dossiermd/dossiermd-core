@@ -468,10 +468,10 @@ async def test_cancelling_one_visit_keeps_the_repeating_appointment(client, monk
     assert [e["status"] for e in after] == ["cancelled", "scheduled"]
 
 
-async def _series_cancelled_by_email(client, monkeypatch, email: str, days: int):
+async def _series_cancelled_by_email(client, monkeypatch, email: str, days: int, raw=None):
     """A visit every four weeks, ``days`` from today, one rebooked by itself two days later, and
     the email that cancels them all."""
-    raw = ics_cancel(
+    raw = raw or ics_cancel(
         sender=SENDER, uid=UID, dtstart="20250108T093000", extra=("RRULE:FREQ=WEEKLY;INTERVAL=4",)
     )
     ctx, msg = await _ready(client, monkeypatch, email, raw)
@@ -494,7 +494,7 @@ async def _series_cancelled_by_email(client, monkeypatch, email: str, days: int)
             update(CalendarEvent).values(external_uid_hash=hashlib.sha256(UID.encode()).hexdigest())
         )
         await session.commit()
-    [proposal] = (await _detail(client, ctx, msg))["proposals"]
+    proposal = (await _detail(client, ctx, msg))["proposals"][-1]
     assert (proposal["kind"], proposal["date"]) == ("cancel_series", str(day))
     assert proposal["match_event_id"] == ids[0]
     return ctx, msg, {"proposal_id": proposal["proposal_id"], "event_id": ids[0]}
@@ -525,6 +525,37 @@ async def test_a_cancelled_series_ends_unless_only_its_visit_is_chosen(
     resp = await _file(client, ctx, msg, appointments=[{**chosen, "action": action}])
     assert resp.status_code == 200, resp.text
     assert await _visits() == visits
+
+
+@pytest.mark.asyncio
+async def test_a_visit_added_with_the_cancelled_series_stays(client, monkeypatch):
+    kept = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=20)
+    raw = ics_request(
+        sender=SENDER,
+        uid=UID,
+        dtstart=f"{kept:%Y%m%d}T093000",
+        extra=(
+            "RECURRENCE-ID;TZID=Europe/London:20250205T093000",
+            "END:VEVENT",
+            "BEGIN:VEVENT",
+            f"UID:{UID}",
+            "DTSTART;TZID=Europe/London:20250108T093000",
+            "RRULE:FREQ=WEEKLY;INTERVAL=4",
+            "STATUS:CANCELLED",
+        ),
+    )
+    ctx, msg, chosen = await _series_cancelled_by_email(
+        client, monkeypatch, "file-kept@example.com", 14, raw
+    )
+    added = {"proposal_id": (await _detail(client, ctx, msg))["proposals"][0]["proposal_id"]}
+    resp = await _file(
+        client,
+        ctx,
+        msg,
+        appointments=[{**added, "action": "add"}, {**chosen, "action": "cancel_series"}],
+    )
+    assert resp.status_code == 200, resp.text
+    assert await _visits() == [("cancelled", True), ("cancelled", False), ("scheduled", False)]
 
 
 @pytest.mark.asyncio

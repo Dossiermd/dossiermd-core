@@ -303,7 +303,7 @@ async def _other_visits(
     today: datetime.date,
 ) -> list[CalendarEvent]:
     """The coming visits of ``target``'s series that were added one by one (a rebooked visit is).
-    One that is private, or that this filing names itself, is left alone."""
+    One that is private, or that this filing names or adds itself, is left alone."""
     if target.external_uid_hash is None:
         return []
     return list(
@@ -380,7 +380,7 @@ async def _apply_appointments(
             # As in the calendar: a repeating appointment goes on, unless the series is cancelled.
             cancelled = [target]
             if action.action == "cancel_series":
-                cancelled += await _other_visits(session, target, targets, today)
+                cancelled += await _other_visits(session, target, {*targets, *ids}, today)
                 if target.scheduled_for < today:
                     # It may have taken place: it stops repeating and stays for the person to mark.
                     target.recurrence_interval = target.recurrence_unit = None
@@ -496,10 +496,10 @@ async def file_item(
     private = msg.is_private or await creation_private(
         session, family_id=family_id, explicit=req.private
     )
-    changes = {(a.event_id, a.action) for _p, a in wanted if a.event_id is not None}
+    event_changes = {(a.event_id, a.action) for _p, a in wanted if a.event_id is not None}
     # Applied to one row, a cancellation would hit the date it was just moved to, and the whole
     # series would go with a visit.
-    if len({event_id for event_id, _action in changes}) != len(changes):
+    if len({event_id for event_id, _action in event_changes}) != len(event_changes):
         raise HTTPException(422, TWO_CHANGES)
     if private and any(a.action in {"add", "update"} for _p, a in wanted):
         raise HTTPException(422, "A private item can't add or change appointments.")
