@@ -40,7 +40,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -115,6 +114,9 @@ import com.dossiermd.data.SupplementUpdate
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.toneColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -1356,7 +1358,7 @@ private fun RegimenContent(
             title = { Text("Delete ${s.name}?") },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(regimenVocabulary(s.kind).deleteDescription)
-                deletion.error?.let { Text(if (it == VIEW_ONLY_MESSAGE) it else "Couldn't delete ${s.name}. Try again.", color = MaterialTheme.colorScheme.error) }
+                deletion.error?.let { WriteError(if (it == VIEW_ONLY_MESSAGE) it else "Couldn't delete ${s.name}. Try again.") }
             } },
         )
     }
@@ -3484,12 +3486,7 @@ internal fun EditSupplementDialog(
         confirmButton = {
             // Beside the action, not at the top of a page the user has scrolled away from.
             error?.let {
-                Text(
-                    it,
-                    modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
+                WriteError(it)
             }
             Button(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
@@ -4060,7 +4057,7 @@ private fun MedChangeCard(
             }
         }
         when {
-            analysis == null -> CenteredLoader()
+            analysis == null -> SectionLoading()
             // `locked` = no dose change logged yet, which the sentence above already describes.
             a?.status == "locked" -> Unit
             a?.status == "ready" && measured.isNotEmpty() -> {
@@ -4168,10 +4165,10 @@ internal fun DoseChangeDialog(
                     label = { Text("Medication") }, placeholder = { Text("e.g. Sertraline") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(from, { from = it }, enabled = !locked,
-                    label = { Text("From") }, placeholder = { Text("50 mg") },
+                    label = { Text("From") }, placeholder = { Text("e.g. 50 mg") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(to, { to = it }, enabled = !locked,
-                    label = { Text("To") }, placeholder = { Text("100 mg") },
+                    label = { Text("To") }, placeholder = { Text("e.g. 100 mg") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 if (locked) MutedText("Date of change: ${fmtDate(date)}")
                 else DateField("Date of change", date) { date = it }

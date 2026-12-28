@@ -10,6 +10,7 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 
 /** One direct claim flow for archive suggestions and PersonScreen. TWIN: web ClaimSelfDialog ↔ iOS. */
 @Composable
@@ -48,7 +49,7 @@ fun ClaimSelfDialog(repo: DossierMDRepository, familyId: String, memberId: Strin
                     }
                     if (target != null && !stale && code.isBlank()) MutedText("Enter the claim code a family owner or admin gave you.")
                     success?.let { Text(it) }
-                    write.error?.let { Text(if (it == UNCONFIRMED_WRITE_MESSAGE) "We couldn't confirm whether your login was linked. Check this person before trying again." else it, color = MaterialTheme.colorScheme.error) }
+                    write.error?.let { WriteError(if (it == UNCONFIRMED_WRITE_MESSAGE) "We couldn't confirm whether your login was linked. Check this person before trying again." else it) }
                 }
             },
         )

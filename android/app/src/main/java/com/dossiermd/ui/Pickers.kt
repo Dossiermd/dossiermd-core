@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TimePicker
@@ -33,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.DatePickerDialog
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
 import java.util.Locale
 
 // Twins: web components/ui/input.tsx ↔ iOS UI/Pickers.swift; ISO callbacks, observable account format.

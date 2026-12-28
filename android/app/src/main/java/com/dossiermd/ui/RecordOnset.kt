@@ -10,7 +10,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +23,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.RecordOut
+import com.dossiermd.ui.design.OutlinedTextField
 
 // Typed age at onset: the label formatter, the record form's onset model and its copy.
 // Twins: web `web/src/lib/recordOnset.ts` ↔ iOS `ios/DossierMD/UI/RecordOnset.swift` (same names, same
