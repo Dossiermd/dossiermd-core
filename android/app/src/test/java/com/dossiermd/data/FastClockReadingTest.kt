@@ -53,6 +53,7 @@ class FastClockReadingTest {
     @Volatile private var refusal = """{"detail":[{"loc":["body","measured_at"],"msg":"Value error, measured_at cannot be in the future"}]}"""
     @Volatile private var refusalType = "application/json"
     @Volatile private var failAfterRefusal = false
+    @Volatile private var keyGone = false
 
     @Before fun setup() {
         OfflineState.markOnline()
@@ -82,7 +83,7 @@ class FastClockReadingTest {
 
     /** A new one over the same folder is the app after a restart. */
     private fun repository(): DossierMDRepository {
-        val vault = OfflineVault(tmp.root, { SecretKeySpec(ByteArray(32) { it.toByte() }, "AES") }, retryClock = clock)
+        val vault = OfflineVault(tmp.root, { if (keyGone) throw IllegalStateException("No key") else SecretKeySpec(ByteArray(32) { it.toByte() }, "AES") }, retryClock = clock)
         vault.setActiveScope("user-1", FAMILY)
         val service = Retrofit.Builder().baseUrl(server.url("/"))
             .addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
@@ -154,6 +155,54 @@ class FastClockReadingTest {
 
         assertEquals(1, sent.size)
         assertEquals(422, stored().failureStatus)
+    }
+
+    @Test fun aClockMovedAheadWhileTheReadingWaitedDoesNotMoveIt() = runBlocking {
+        repo.offlineQueue()!!.enqueue(waiting())
+        pass(10 * 60_000)
+        clock.wall += 3_600_000
+
+        drainOfflineQueue(repo) { error("Unexpected refusal") }
+
+        assertEquals(real.toString(), sent.last().second)
+    }
+
+    @Test fun aReadingThatWaitedThroughAnAppRestartKeepsTheTimeItWasTaken() = runBlocking {
+        repo.offlineQueue()!!.enqueue(waiting())
+        pass(20 * 60_000)
+        repo = repository()
+
+        drainOfflineQueue(repo) { error("Unexpected refusal") }
+
+        assertEquals(real.toString(), sent.last().second)
+        assertEquals("row-1", stored().confirmedId)
+    }
+
+    @Test fun aClockPartlySetBackWhileTheAppWasClosedIsNotGuessed() = runBlocking {
+        repo.offlineQueue()!!.enqueue(waiting())
+        // Later than the capture, so the wall clock alone looks right, but 30 minutes are missing.
+        pass(40 * 60_000)
+        clock.wall -= 30 * 60_000; clock.mono = 5
+        repo = repository()
+
+        drainOfflineQueue(repo) {}
+
+        assertEquals(1, sent.size)
+        assertEquals(422, stored().failureStatus)
+    }
+
+    @Test fun aCorrectedTimeThatCantBeStoredLeavesTheReadingWaiting() = runBlocking {
+        val entry = waiting()
+        val queue = repo.offlineQueue()!!
+        queue.enqueue(entry); queue.prepareForSend(entry.idempotencyKey, clock.wall)
+        keyGone = true
+
+        val failure = runCatching { com.dossiermd.data.offline.sendReplayPuttingTimeRight(repo.rawApi, queue, entry) { true } }.exceptionOrNull()
+
+        assertTrue("$failure", failure is java.io.IOException)
+        assertEquals(1, sent.size)
+        keyGone = false
+        assertTrue(stored().willReplay)
     }
 
     @Test fun aClockSetBackBeforeTheReadingWasCapturedIsNotGuessed() = runBlocking {

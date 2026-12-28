@@ -2651,7 +2651,7 @@ class DossierMDRepository(
                             // its time put right. TWIN: iOS sendCaptured.
                             val serverMs = refused.response()?.let { com.dossiermd.data.offline.futureReadingServerMs(it) }
                             val corrected = if (serverMs == null || !current()) null
-                                else try { queue.putTimeRight(idempotencyKey, serverMs) } catch (_: IOException) { null }
+                                else try { queue.putTimeRight(idempotencyKey, serverMs) } catch (_: Exception) { null }
                             send(corrected ?: throw refused)
                         }
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
