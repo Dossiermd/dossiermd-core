@@ -80,6 +80,14 @@ it.each([virtual, record])("does not star a hub that a private star of its condi
   expect(write).not.toHaveBeenCalled();
 });
 
+it("does not star a private hub that can't be read itself", async () => {
+  vi.spyOn(api, "getHub").mockRejectedValue(refused("vault_private_key_required"));
+  const write = vi.spyOn(api, "updateProfile").mockResolvedValue(demoMe);
+  mount(saved, [virtual]);
+  fireEvent.click(await screen.findByRole("button", { name: "Try again to load shortcuts" }));
+  expect(write).not.toHaveBeenCalled();
+});
+
 it("does not replace favorites after any other key refusal", async () => {
   vi.spyOn(api, "getHub").mockRejectedValue(refused("vault_locked"));
   const write = vi.spyOn(api, "updateProfile").mockResolvedValue(demoMe);

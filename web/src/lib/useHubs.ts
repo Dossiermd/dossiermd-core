@@ -59,7 +59,7 @@ function needsPrivateKey(error: unknown): boolean {
 /** the server resolves legacy records and shadowed virtual IDs to the current hub UUID.
  * Resolve every saved alias before a whole-list write; a refused read must not lose pins.
  * A star that needs the private key stays saved as it is and stops only a hub of its own condition,
- * which may be the one it stands for.
+ * which may be the one it stands for, or a hub that can't be read either.
  * Twin: Android/iOS HubShortcuts resolveHubFavorites. Family-scoped query keys discard redirects
  * when the active unit changes, and realtime invalidation refreshes them after Revert. */
 export function useHubFavoriteAliases(familyId: string, favs: readonly string[], hubId: string) {
@@ -75,9 +75,9 @@ export function useHubFavoriteAliases(familyId: string, favs: readonly string[],
   });
   const aliases = new Map<string, string>();
   reads.forEach((read, i) => { if (read.data) aliases.set(distinct[i], read.data.id); });
-  const recordId = reads[distinct.indexOf(hubId)].data?.record_id;
+  const hub = reads[distinct.indexOf(hubId)].data;
   const blocks = (error: unknown, id: string) => {
-    if (needsPrivateKey(error)) return !!recordId && (id === recordId || id.startsWith(`r:${recordId}:`));
+    if (needsPrivateKey(error)) return !hub || (!!hub.record_id && (id === hub.record_id || id.startsWith(`r:${hub.record_id}:`)));
     return !(error instanceof ApiError && error.status === 404);
   };
   return {
