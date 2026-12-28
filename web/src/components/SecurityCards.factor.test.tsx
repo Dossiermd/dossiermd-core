@@ -16,10 +16,10 @@ import { RECOVERY_NOT_SHOWN } from "@/lib/authMessages";
 import { resetOfflineState } from "@/lib/offlineState";
 import { FORM_WRITE_TIMEOUT_MS, UNCONFIRMED_WRITE_MESSAGE } from "@/lib/writeOutcome";
 import { PasskeysCard, TwoFactorCard } from "./SecurityCards";
-import { passwordHashAccount } from "@/test/accountMode";
-import { beforeEach as beforeEachAccountMode } from "vitest";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEachAccountMode(() => { passwordHashAccount(); });
+import { proofOf } from "@/test/passwordProof";
+
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
 
 function mount(card = <TwoFactorCard />, enabled = false, statusError?: Error) {
   vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled, recovery_acknowledged: false, recovery_codes_remaining: enabled ? 10 : 0, has_passkey: false });
@@ -102,7 +102,7 @@ it("renders the native readable disable422 sentence", async () => {
   fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "correct-password" } });
   fireEvent.click(screen.getByRole("button", { name: "Disable" }));
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Enter the 6-digit code from your app or a recovery code."));
-  expect(api.twofaDisable).toHaveBeenCalledWith("123456", { current_password: "correct-password" });
+  expect(api.twofaDisable).toHaveBeenCalledWith("123456", { current_password: "", ...proofOf("correct-password") });
 });
 
 it.each([true, false])("rereads a lost enable and keeps a truthful retry (server enabled: %s)", async (enabled) => {
@@ -172,7 +172,7 @@ it("keeps recovery reachable after a lost enable followed by a refused retry", a
   await waitFor(() => expect(screen.getByRole("button", { name: "Get recovery codes" })).toHaveProperty("disabled", false));
   fireEvent.click(screen.getByRole("button", { name: "Get recovery codes" }));
   expect(await screen.findByText("fresh-code")).toBeTruthy();
-  expect(enable).toHaveBeenLastCalledWith({ code: "654321", current_password: "correct-password" });
+  expect(enable).toHaveBeenLastCalledWith({ code: "654321", current_password: "", ...proofOf("correct-password") });
 });
 
 it("keeps normal status reads at 30 seconds, proof at four seconds, and security writes to the canonical 20-second deadline", async () => {
@@ -265,7 +265,7 @@ it("setup needs the current password and sends it", async () => {
   expect(setup).toHaveProperty("disabled", true);
   await startSetup("my-password");
   await screen.findByLabelText("Code from app");
-  expect(api.twofaSetup).toHaveBeenCalledWith({ current_password: "my-password" });
+  expect(api.twofaSetup).toHaveBeenCalledWith({ current_password: "", ...proofOf("my-password") });
 });
 
 it("finishes only the shown generation after the checkbox, and only on 204", async () => {
@@ -337,7 +337,7 @@ it("reissues only on an explicit Get new recovery codes with fresh password and 
   fireEvent.click(screen.getByRole("button", { name: "Get new recovery codes" }));
   expect(await screen.findByText("rc-new")).toBeTruthy();
   expect(enable).toHaveBeenCalledTimes(1);
-  expect(enable).toHaveBeenCalledWith({ code: "654321", current_password: "correct-password" });
+  expect(enable).toHaveBeenCalledWith({ code: "654321", current_password: "", ...proofOf("correct-password") });
 });
 
 it("links the authenticator app only for an otpauth address", async () => {

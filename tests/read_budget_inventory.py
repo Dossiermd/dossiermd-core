@@ -100,7 +100,6 @@ REVIEWED_UNBOUNDED: dict[str, str] = {
     "ProfileUpdate.onboarding.<value>": _TOK,
     "RecoveryReissueRequest.passkey_assertion.<key>": _AUTH,
     "RecoveryReissueRequest.password": _AUTH,
-    "RecoveryVerifyRequest.phrase": _AUTH,
     "RefreshRequest.refresh_token": _AUTH,
     "RegisterAndAcceptRequest.country": _AUTH,
     "RegisterAndGraduateRequest.country": _AUTH,

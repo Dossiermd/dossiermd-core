@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 from sqlalchemy import event, text
 
 import app.db as db
@@ -13,6 +13,7 @@ from app.db import get_session
 from app.main import app
 from app.security import recovery
 from app.security.locks import acquire_family_crypto_lock
+from tests.device_transport import DeviceTransport
 from tests.test_closure import _register
 from tests.test_journal_visibility import PASSWORD, _auth
 
@@ -20,7 +21,9 @@ from tests.test_journal_visibility import PASSWORD, _auth
 @pytest.mark.pg
 @pytest.mark.asyncio
 @pytest.mark.parametrize("correct_phrase", [False, True])
-async def test_recovery_remains_400_under_postgres_lock_timeout(pg_client, correct_phrase):
+async def test_a_recovery_that_times_out_on_the_family_lock_changes_nothing(
+    pg_client, correct_phrase
+):
     email = f"holder-contention-{uuid.uuid4().hex}@example.com"
     holder = await _register(pg_client, email)
     me = (await pg_client.get("/me", headers=_auth(holder["access_token"]))).json()
@@ -42,7 +45,8 @@ async def test_recovery_remains_400_under_postgres_lock_timeout(pg_client, corre
                 raise
 
     app.dependency_overrides[get_session] = limited_session
-    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    transport = DeviceTransport(app=app, raise_app_exceptions=False)
+    transport.logins = pg_client._transport.logins
     async with db.SessionLocal() as competing:
         await acquire_family_crypto_lock(competing, family_id, blocking=True)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -58,10 +62,12 @@ async def test_recovery_remains_400_under_postgres_lock_timeout(pg_client, corre
                         "new_password": PASSWORD,
                     },
                 )
-                assert response.status_code == 400, response.text
-                assert (
-                    response.json()["detail"] == "email and recovery phrase don't match an account"
-                )
+                if correct_phrase and target == email:
+                    # Only someone who holds the phrase gets as far as the lock.
+                    assert response.status_code == 500, response.text
+                else:
+                    assert response.status_code == 400, response.text
+                    assert response.json()["detail"]["code"] == "reset_unavailable"
         await competing.rollback()
     # A candidate timeout must not reset the password or revoke the holder's session.
     assert (await pg_client.get("/me", headers=_auth(holder["access_token"]))).status_code == 200

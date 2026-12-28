@@ -5,6 +5,7 @@ import pytest
 
 from app import db
 from app.security.principal import Principal
+from tests.device_transport import holding_keys
 from tests.policy_assertions import no_policy_effects
 from tests.test_measurements import _ctx
 
@@ -26,11 +27,11 @@ async def test_real_boundary_and_imported_alias_are_counted(client, monkeypatch)
                     reason="export",
                     for_write=False,
                 )
-                assert effects.boundary_opens == effects.kms_unwraps
-                async with context:
-                    pass
+                with holding_keys(family_id):
+                    async with context:
+                        pass
         assert effects.boundary_opens == 2
-        assert effects.kms_unwraps == 2
+        assert effects.kms_unwraps == 0  # the family's own keys open it, never the key service
 
 
 @pytest.mark.asyncio

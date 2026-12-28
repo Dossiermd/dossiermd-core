@@ -278,8 +278,9 @@ async def test_graduation_invite_returns_the_raw_token_once_and_stores_only_its_
     async with _db.SessionLocal() as session:
         stored = await session.get(Invitation, uuid.UUID(body["id"]))
         assert stored is not None
-        assert stored.token == hash_token(raw)
-        assert stored.token != raw
+        link, _, keys = raw.partition("&gk=")  # the handed-over keys never reach the server
+        assert keys and stored.token == hash_token(link)
+        assert stored.token != link
 
 
 @pytest.mark.asyncio
@@ -315,7 +316,7 @@ async def test_lookup_reports_the_invite_kind(client):
     body = looked.json()
     assert body["valid"] is True
     assert body["kind"] == "graduation"
-    assert body["invited_name"] == "Lookup Kid"
+    assert body["invited_name"] is None  # only the family's devices can read the name
     assert "has_account" not in body
 
     # An ordinary join invite still reports the default kind, so old clients read "join".
@@ -1087,7 +1088,7 @@ async def test_resend_keeps_the_kind_and_mints_a_fresh_link(client):
         "email": "resendkid@example.com",
         "family_id": None,
         "family_name": "grad-resend-owner's unit",
-        "invited_name": "Resend Kid",
+        "invited_name": None,
         "kind": "graduation",
         # Graduation invites default to keeping the two families connected.
         "keep_connected": True,

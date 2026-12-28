@@ -9,6 +9,7 @@ from sqlalchemy import event
 from app import db
 from app.services import measurement as svc
 from tests.connector_policy_support import configured_connectors  # noqa: F401
+from tests.device_transport import holding_keys
 from tests.quota_cases import legacy_create_unit
 from tests.test_connector_ingest import put, sample
 from tests.test_oauth_sync import _creator_user_id, _make_integration
@@ -127,7 +128,9 @@ async def test_primary_and_mirror_lock_all_families_before_refresh(rclient, monk
     assert (await put(integration_id, [sample(at, 60)])).created == 1
     assert list(dict.fromkeys(locked)) == families
     locked.clear()
-    assert (await put(integration_id, [sample(at, 65)])).updated == 1
+    await rclient.get(f"/families/{other.json()['id']}/members", headers=_auth(token))
+    with holding_keys(*families):
+        assert (await put(integration_id, [sample(at, 65)])).updated == 1
     assert list(dict.fromkeys(locked)) == families
     reading = {"member_id": member, "metric_type": "heart_rate", "unit": "bpm", "value": 61}
     for path, body in [
@@ -155,7 +158,7 @@ async def test_primary_and_mirror_lock_all_families_before_refresh(rclient, monk
         assert response.status_code == 204, response.text
         assert list(dict.fromkeys(locked)) == families
 
-    # Coverage stays synchronous and complete in every affected family.
+    # Coverage stays synchronous and complete in the family whose keys the request carries. The
+    # copy in the other one is sealed without keys, so its cache waits for that family's own read.
     async with db.SessionLocal() as session:
-        for fid in families:
-            assert (await svc.rollup_coverage(session, fid))["complete"] is True
+        assert (await svc.rollup_coverage(session, uuid.UUID(family)))["complete"] is True

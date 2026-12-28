@@ -769,11 +769,7 @@ struct PersonHealthSections: View {
     @ViewBuilder private var glucoseBlock: some View {
         let glucose = (measurements.value ?? []).filter { $0.metric_type == "blood_glucose" }
         if !glucose.isEmpty {
-            if lineDays(glucose, measurementDays) == nil {
-                GlucoseAnalyticsCard(points: glucose, unit: accountGlucoseUnit(explanationSession?.me))
-            } else {
-                PersonGlucoseAnalytics(repo: repo, familyId: fid, memberId: memberId, unit: accountGlucoseUnit(explanationSession?.me), refresh: measRefresh)
-            }
+            PersonGlucoseAnalytics(repo: repo, familyId: fid, memberId: memberId, unit: accountGlucoseUnit(explanationSession?.me), refresh: measRefresh)
         }
     }
 
@@ -1351,9 +1347,9 @@ func personCardSeries(_ originals: [MeasurementOut], _ metric: String, _ me: Me?
     return (points, points.first?.unit ?? accountDisplayUnit(metric, me) ?? (fallback.isEmpty ? nil : fallback))
 }
 
-/// The glucose card over a history too dense for the page's own read: time in range needs every
-/// reading, so each chosen window is read in full, up to `rawTirDays`, and never from the thinned saved copy. TWIN: Android PersonScreen.kt.
-private struct PersonGlucoseAnalytics: View {
+/// The person page's glucose card: the server's complete summary of the window chosen on the card.
+/// TWIN: web GlucoseAnalyticsCard, Android PersonScreen.kt.
+struct PersonGlucoseAnalytics: View {
     let repo: DossierMDRepository
     let familyId: String
     let memberId: String
@@ -1362,41 +1358,17 @@ private struct PersonGlucoseAnalytics: View {
 
     @State private var range = TimeRangeSel(preset: "14d")
     @State private var retry = 0
-    @State private var points: LoadState<[MeasurementOut]> = .loading
-    @ObservedObject private var offline = OfflineState.shared
+    @State private var summary: LoadState<ScopedSummaryState> = .loading
 
     var body: some View {
-        let asked = editableMeasurementWindow(range)
-        let window = asked.map { clampMeasurementWindow($0, maxDays: rawTirDays) }
-        Group {
-            if let asked, let window, let rows = points.value {
-                GlucoseAnalyticsCard(
-                    points: rows,
-                    unit: unit,
-                    controlledWindow: range,
-                    windowNote: window.start == asked.start ? nil
-                        : "Individual readings since \(fmtDate(window.startDate)). Time in range needs every reading, so it looks back at most \(rawTirDays) days.",
-                    onWindow: { range = $0 }
-                )
-            } else {
-                SectionCard("Glucose analytics") {
-                    TimeRangeChips(value: range, onChange: { range = $0 })
-                    if window == nil {
-                        MutedText("Choose valid measurement dates.")
-                    } else if offline.offline {
-                        MutedText(GLUCOSE_NEEDS_CONNECTION)
-                    } else {
-                        ReadFactSection(points, subject: "this person's glucose readings", onRetry: { retry += 1 }) { _ in EmptyView() }
-                    }
-                }
+        let scope = editableMeasurementWindow(range).map { glucoseScope(memberId, $0) }
+        let key = summaryScopeKey(familyId, scope)
+        GlucoseAnalyticsCard(summaryState: scopedSummary(summary, key), unit: unit, window: range,
+                             onWindow: { range = $0 }, onRetry: { retry += 1 })
+            .loadTask(id: "\(key)|\(refresh)|\(retry)", into: $summary) {
+                guard let scope else { return ScopedSummaryState(key: key, state: .unavailable(SUMMARY_UNAVAILABLE)) }
+                return ScopedSummaryState(key: key, state: await repo.measurementSummaryState(familyId, scope))
             }
-        }
-        .loadTask(id: "\(familyId)|\(memberId)|\(window?.start ?? "")|\(window?.end ?? "")|\(refresh)|\(retry)", into: $points) {
-            guard let window else { return [] }
-            return try await repo.rawApi.measurements(familyId, memberId: memberId, metricType: "blood_glucose",
-                                                   start: window.start, end: window.end, tz: window.tz)
-                .sorted { $0.measured_at < $1.measured_at }
-        }
     }
 }
 

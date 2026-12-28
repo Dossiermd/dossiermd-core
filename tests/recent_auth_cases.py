@@ -250,16 +250,21 @@ async def proof_headers(
                 values[key] = (value, time.monotonic() + kwargs["ex"])
                 return True
 
+            # A key can be kept here by a request without a base store and read by one with it.
             async def get(self, key):
-                if not self._kept_here(key):
+                if key not in values and not self._kept_here(key):
                     return await self.base.get(key)
                 value, deadline = values.get(key, (None, 0))
                 return value if time.monotonic() < deadline else None
 
             async def delete(self, key):
-                if not self._kept_here(key):
-                    return await self.base.delete(key)
-                values.pop(key, None)
+                if values.pop(key, None) is None and not self._kept_here(key):
+                    await self.base.delete(key)
+
+            async def getdel(self, key):
+                value = await self.get(key)
+                await self.delete(key)
+                return value
 
         def supplied(request: Request):
             base = previous(request) if inspect.signature(previous).parameters else previous()

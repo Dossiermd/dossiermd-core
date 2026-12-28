@@ -335,26 +335,16 @@ async def _finish(
     if not await _policy_allows(session, current):
         return await _pause_for_policy(session, family_id, message_id, claim, redis)
     owner_member = await owner_member_id(session, family_id, current.owner_user_id)
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3, open_public_family_cipher
+    from app.security.boundary import open_public_family_cipher
 
-    custody = await session.scalar(
-        select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
-    )
-    if custody == CUSTODY_TNO_V3:
-        # Processing an outsider's mail is still the outsider's write: it counts against the
-        # outsider pending-batch allowance, never the family's own.
-        async with open_public_family_cipher(
-            session, family_id, private=is_private, outsider=True
-        ) as pub_cipher:
-            current.summary_ciphertext = pub_cipher.encrypt_str(
-                summary.model_dump_json(), context=current.aad_context("summary_ciphertext")
-            )
-    else:
-        async with open_family_cipher(
-            session, family_id, INBOUND_PRINCIPAL, reason="store forwarded email summary"
-        ) as cipher:
-            current.summary_ciphertext = encrypt_summary(cipher, current, summary)
+    # Processing an outsider's mail is still the outsider's write: it counts against the
+    # outsider pending-batch allowance, never the family's own.
+    async with open_public_family_cipher(
+        session, family_id, private=is_private, outsider=True
+    ) as pub_cipher:
+        current.summary_ciphertext = pub_cipher.encrypt_str(
+            summary.model_dump_json(), context=current.aad_context("summary_ciphertext")
+        )
     # Immediately burn the transient Pub_Worker_Epoch staging envelope once processed!
     current.worker_staging_envelope = None
     current.attachment_count = sum(
@@ -385,7 +375,7 @@ async def _finish(
                 due_on=_today(),
             )
         )
-    # The same transaction-scoped lock used by receive/rotate-dek survives until commit.
+    # The same transaction-scoped lock used by receive and a key change survives until commit.
     await session.commit()
     await publish_change(redis, family_id, "inbox")
     await publish_change(redis, family_id, "notifications")

@@ -7,6 +7,7 @@ import io
 import pytest
 
 from app import cli
+from app.security.opaque import normalize_recovery_key
 
 PHRASE = "abandon " * 23 + "art"
 
@@ -19,7 +20,8 @@ def test_dash_reads_the_phrase_from_stdin(monkeypatch: pytest.MonkeyPatch) -> No
 def test_at_reads_the_phrase_from_a_file(tmp_path) -> None:
     path = tmp_path / "phrase.txt"
     path.write_text(PHRASE + "\n", encoding="utf-8")
-    assert cli.resolve_recovery_code(f"@{path}", prompt=False) == PHRASE
+    read = cli.resolve_recovery_code(f"@{path}", prompt=False)
+    assert read is not None and normalize_recovery_key(read) == PHRASE
 
 
 def test_a_literal_phrase_still_works() -> None:
@@ -37,8 +39,7 @@ def test_restore_without_a_phrase_and_no_terminal_exits_2(
 
 
 def test_a_phrase_file_saved_with_a_byte_order_mark_is_accepted(tmp_path) -> None:
-    from app.security.recovery import is_valid_recovery_code
-
     path = tmp_path / "phrase.txt"
     path.write_text("\ufeff" + PHRASE + "\r\n", encoding="utf-8")
-    assert is_valid_recovery_code(cli.resolve_recovery_code(f"@{path}", prompt=False) or "")
+    read = cli.resolve_recovery_code(f"@{path}", prompt=False)
+    assert read is not None and normalize_recovery_key(read) == PHRASE

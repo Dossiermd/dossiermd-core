@@ -122,11 +122,7 @@ private fun detailCode(body: String?): String? = runCatching {
 fun isVaultKeyEpochMismatch(status: Int, body: String?): Boolean =
     status == VAULT_KEY_EPOCH_STATUS && detailCode(body) == VAULT_KEY_EPOCH_CODE
 
-enum class TnoMode(val wire: String) { COMPAT("compat"), ENFORCE("enforce"), UPDATE_REQUIRED("update_required") }
+enum class TnoMode(val wire: String) { ENFORCE("enforce"), UPDATE_REQUIRED("update_required") }
 
-/** Anything but the exact strings "compat" / "enforce" is a mode this build does not know. */
-fun tnoModeOf(value: Any?): TnoMode = when (value) {
-    "compat" -> TnoMode.COMPAT
-    "enforce" -> TnoMode.ENFORCE
-    else -> TnoMode.UPDATE_REQUIRED
-}
+/** Anything but the exact string "enforce" is a mode this build does not know. */
+fun tnoModeOf(value: Any?): TnoMode = if (value == "enforce") TnoMode.ENFORCE else TnoMode.UPDATE_REQUIRED

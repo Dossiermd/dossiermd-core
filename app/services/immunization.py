@@ -21,7 +21,7 @@ from app.security.boundary import open_family_cipher
 from app.security.envelope import FamilyCipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
-from app.security.tno_metadata import blind_if_strict, is_blinded, is_tno_v3_family
+from app.security.tno_metadata import blind_if_strict, is_blinded
 from app.services.clinical_text import validate_new_clinical_fields
 
 PAYLOAD_FIELDS = ("lot", "provider", "site", "notes")
@@ -42,7 +42,7 @@ async def create_immunization(
     validate_new_clinical_fields({k: payload.get(k) for k in PAYLOAD_FIELDS})
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     # The id is set up front (the AAD binds to it) and the code blinded BEFORE the row is
-    # added: a self-keyed family's first INSERT must never carry the plaintext code.
+    # added: the first INSERT must never carry the plaintext code.
     imm = Immunization(
         id=uuid.uuid4(),
         family_id=family_id,
@@ -51,19 +51,15 @@ async def create_immunization(
         dose_number=dose_number,
         given_on=given_on,
     )
-    tno_v3 = await is_tno_v3_family(session, family_id)
-    has_details = any(payload.get(k) for k in PAYLOAD_FIELDS)
-    if tno_v3 or has_details:
-        async with open_family_cipher(
-            session, family_id, principal, reason="record immunization"
-        ) as cipher:
-            doc = {k: payload.get(k) for k in PAYLOAD_FIELDS}
-            if cipher.strict_versioned:
-                doc["vaccine_code"] = vaccine_code
-                imm.vaccine_code = blind_if_strict(cipher, "vaccine_code", vaccine_code)
-            imm.payload_ciphertext = cipher.encrypt_str(
-                json.dumps(doc), context=imm.aad_context("payload_ciphertext")
-            )
+    async with open_family_cipher(
+        session, family_id, principal, reason="record immunization"
+    ) as cipher:
+        doc = {k: payload.get(k) for k in PAYLOAD_FIELDS}
+        doc["vaccine_code"] = vaccine_code
+        imm.vaccine_code = blind_if_strict(cipher, "vaccine_code", vaccine_code)
+        imm.payload_ciphertext = cipher.encrypt_str(
+            json.dumps(doc), context=imm.aad_context("payload_ciphertext")
+        )
     session.add(imm)
     await session.flush()
     if imm.vaccine_code != vaccine_code:

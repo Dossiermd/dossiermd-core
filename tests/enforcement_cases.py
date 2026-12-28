@@ -1,7 +1,7 @@
 """Reset-race plumbing for session enforcement (tests/test_reset_enforcement_pg.py).
 
-Test plumbing only: every actor calls a real route or the real production
-``confirm_reset_reference``; nothing here decides or mutates authority itself. Each request
+Test plumbing only: every actor calls the real routes; nothing here decides or mutates
+authority itself, except that ``release`` makes a waiting reset due. Each request
 gets its own pooled PostgreSQL session from ``pg_client``'s sessionmaker; the observer reads
 on a fresh ``pg_race`` connection. The held race (tests/test_session_enforcement_pg.py
 ``race``) pauses the first actor at its authority commit, with its account lock held,
@@ -14,25 +14,23 @@ import contextlib
 import hashlib
 import re
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException, Request
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 import app.db as app_db
 from app.models import AuthSession, RefreshCredential, User, UserDevice
 from app.models.api_key import PersonalAccessToken
-from app.models.passkey import WebauthnCredential
 from app.models.password_reset_authority import PasswordResetAuthority
-from app.services import password_reset
+from app.models.password_reset_hold import PasswordResetHold
+from app.security.opaque import b64u_encode, oprf_blind
+from app.services import password_reset_hold
 from tests.capability_client import reset_password
 from tests.test_auth_session_end import PASSWORD, _register
 from tests.test_session_enforcement_http import NEW_PASSWORD, _auth, _login
-
-RESET_INVALID = {"code": "reset_invalid", "message": password_reset.RESET_INVALID}
-TOTP_SECRET = "A" * 32
 
 
 def _digest(value: str) -> str:
@@ -64,30 +62,27 @@ class ResetCase:
     async def post(self, token: str, password: str = NEW_PASSWORD):
         return await reset_password(self.client, token, password)
 
-    async def reference(self, token: str) -> password_reset.ResetCapabilityReference:
-        """Open-equivalent: resolve the typed reference twice, without mutation."""
-        async with app_db.SessionLocal() as s:
-            found = await password_reset.lookup_reset_authority(s, token_hash=_digest(token))
-            assert found is not None
-            again = await password_reset.resolve_reset_reference(s, reference_id=found.reference_id)
-            assert again == found
-            return found
+    async def guess(self):
+        """Someone who knows the address tries a made-up link."""
+        return await self.client.post(
+            "/auth/opaque/reset/start",
+            json={
+                "email": self.email,
+                "blinded_element": b64u_encode(oprf_blind(NEW_PASSWORD)[1]),
+                "reset_token": "not-a-link",
+            },
+        )
 
-    async def handle(
-        self, reference, password: str = NEW_PASSWORD, *, redis: Any = None
-    ) -> SimpleNamespace:
-        """The handle leg: the real confirmation on its own participant and Request.
-        ``redis`` is the store the action admits against: a real-Redis test passes its
-        client; ``None`` relies on the memory admission seam of non-Redis tests."""
-        request = Request({"type": "http", "headers": [], "client": ("203.0.113.77", 4000)})
+    async def release(self) -> int:
+        """The 72 hours pass for this account's waiting reset."""
         async with app_db.SessionLocal() as s:
-            try:
-                await password_reset.confirm_reset_reference(
-                    s, redis, request, reference=reference, new_password=password
-                )
-            except HTTPException as exc:
-                return SimpleNamespace(status_code=exc.status_code, detail=exc.detail)
-        return SimpleNamespace(status_code=204, detail=None)
+            await s.execute(
+                update(PasswordResetHold)
+                .where(PasswordResetHold.user_id == self.user_id)
+                .values(release_at=datetime.now(UTC) - timedelta(minutes=1))
+            )
+            await s.commit()
+            return await password_reset_hold.release_due_holds(s)
 
     async def change_password(self):
         return await self.client.post(
@@ -97,15 +92,9 @@ class ResetCase:
         )
 
     async def change_email(self, address: str):
-        import time
-
-        from app.security import totp
-
-        # The account has TOTP on (``reset_case``): an email change asks for the factor too.
-        code = totp._hotp(TOTP_SECRET, int(time.time()) // 30)
         reply = await self.client.post(
             "/auth/change-email",
-            json={"new_email": address, "current_password": PASSWORD, "totp_code": code},
+            json={"new_email": address, "current_password": PASSWORD},
             headers=_auth(self.pair["access_token"]),
         )
         if reply.status_code == 204:
@@ -132,7 +121,7 @@ class ResetCase:
                 AuthSession.id, AuthSession.revoked_at, where=AuthSession.user_id == self.user_id
             )
             return SimpleNamespace(
-                password=_digest(user.password_hash),
+                password=_digest(user.opaque_record.hex()),
                 email=user.email,
                 verified=user.email_verified_at,
                 token_version=user.token_version,
@@ -152,9 +141,6 @@ class ResetCase:
                     PersonalAccessToken.id,
                     PersonalAccessToken.revoked_at,
                     where=PersonalAccessToken.user_id == self.user_id,
-                ),
-                passkeys=await rows(
-                    WebauthnCredential.id, where=WebauthnCredential.user_id == self.user_id
                 ),
                 resets=await rows(
                     PasswordResetAuthority.id,
@@ -185,7 +171,7 @@ class ResetCase:
 
 @contextlib.asynccontextmanager
 async def reset_case(pg_client, pg_race, mail):
-    """A fictional account with one opaque session, one PAT and one passkey on migrated PG."""
+    """A fictional account with one opaque session and one PAT on migrated PG."""
     from app.models.family import Membership
 
     email = f"reset-race-{uuid4().hex[:12]}@example.com"
@@ -195,24 +181,15 @@ async def reset_case(pg_client, pg_race, mail):
         family_id = await s.scalar(
             select(Membership.family_id).where(Membership.user_id == user.id)
         )
-        # TOTP on: a passkey alone holds the reset.
-        user.totp_enabled, user.totp_secret = True, TOTP_SECRET
-        s.add_all(
-            [
-                PersonalAccessToken(
-                    user_id=user.id,
-                    family_id=family_id,
-                    name="Race fixture",
-                    token_hash=_digest(email),
-                    last_four="aaaa",
-                    scopes=["read"],
-                ),
-                WebauthnCredential(
-                    user_id=user.id,
-                    credential_id=f"race-{uuid4().hex}",
-                    public_key=b"synthetic",
-                ),
-            ]
+        s.add(
+            PersonalAccessToken(
+                user_id=user.id,
+                family_id=family_id,
+                name="Race fixture",
+                token_hash=_digest(email),
+                last_four="aaaa",
+                scopes=["read"],
+            )
         )
         await s.commit()
         user_id, version = user.id, user.token_version
@@ -221,81 +198,20 @@ async def reset_case(pg_client, pg_race, mail):
     yield case
 
 
-async def run_reset_race(c: ResetCase, monkeypatch, *, first: str, competitor: str):
+async def run_reset_race(c: ResetCase, monkeypatch, *, first: str, second: str):
     """One reset link; two actual actors race for the account lock, ``first`` holding it.
 
-    ``first``/``competitor`` name the actors: ``direct`` (the route), ``handle`` (the real
-    confirmation over a typed reference), ``reset-a``/``reset-b`` (two direct posts of the
-    same link), ``password_change`` or ``email_change``. Returns the two statuses, the
-    fixed refusal codes and the number of observed blocking edges (the held race fails
-    unless PostgreSQL reports the second backend blocked behind the first)."""
-    import tests.test_session_enforcement_pg as job_a
+    The actors are ``reset``, ``password_change`` and ``email_change``. Returns the two replies; the held race fails
+    unless PostgreSQL reports the second backend blocked behind the first."""
+    from tests.test_session_enforcement_pg import race
 
-    # Count the blocking edges the held race actually observed (pg_blocking_pids).
-    edges: list[int] = []
-    observe = job_a._until_blocked
-
-    async def counted(pg_race, waiter):
-        await observe(pg_race, waiter)
-        edges.append(1)
-
-    monkeypatch.setattr(job_a, "_until_blocked", counted)
     token = await c.request_reset()
-    reference = await c.reference(token)
-    before = await c.snapshot()
-    again = await c.reference(token)  # lookups never consume or mutate
-    assert again == reference and await c.snapshot() == before
-
-    async def opened() -> dict[str, str]:
-        # The HTTP reset is open + handle confirm. Open BEFORE the race, so the held
-        # commit is the confirmation's own transaction, never the open's.
-        from tests.capability_client import handle_headers
-
-        headers = await handle_headers(c.client, "reset", token)
-        assert isinstance(headers, dict), headers
-        return headers
-
-    handles: dict[str, dict[str, str]] = {}
-    names = {first, competitor if competitor != first else f"{competitor}-b"}
-    if first in ("reset-a", "reset-b"):
-        names = {"reset-a", "reset-b"}
-    for name in names & {"direct", "reset-a", "reset-b", "reset"}:
-        handles[name] = await opened()
-
-    def actor(name: str):
-        if name in ("direct", "reset-a", "reset-b", "reset"):
-            password = NEW_PASSWORD if name != "reset-b" else "another reset passphrase 333"
-            return lambda: c.client.post(
-                "/capabilities/reset/confirm",
-                json={"new_password": password},
-                headers=handles[name],
-            )
-        if name == "handle":
-            return lambda: c.handle(reference)
-        if name == "handle-b":  # a second, independent reference to the same link
-            return lambda: c.handle(again, "another handle passphrase 444")
-        if name == "password_change":
-            return c.change_password
-        if name == "email_change":
-            return lambda: c.change_email(f"moved-{uuid4().hex[:8]}@example.com")
-        raise ValueError(name)
-
-    second = competitor if competitor != first else f"{competitor}-b"
-    if first in ("reset-a", "reset-b"):
-        second = "reset-b" if first == "reset-a" else "reset-a"
-    replies = await job_a.race(c.pg_race, monkeypatch, True, actor(first), actor(second))
-    statuses, codes = [], []
-    for reply in replies:
-        statuses.append(reply.status_code)
-        detail = (
-            reply.detail
-            if isinstance(reply, SimpleNamespace)
-            else (
-                reply.json().get("detail") if reply.status_code != 204 and reply.content else None
-            )
-        )
-        codes.append(detail.get("code", "") if isinstance(detail, dict) else "")
-    return statuses, codes, len(edges)
+    actors = {
+        "reset": lambda: c.post(token),
+        "password_change": c.change_password,
+        "email_change": lambda: c.change_email(f"moved-{uuid4().hex[:8]}@example.com"),
+    }
+    return await race(c.pg_race, monkeypatch, True, actors[first], actors[second])
 
 
 # --- Factor proofs -------------------------------------------------------

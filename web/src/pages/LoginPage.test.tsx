@@ -42,7 +42,7 @@ it("keeps the password wait after the real cookie sign-in reservation", async ()
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: { code: "rate_limited" } }), {
     status: 429, headers: { "content-type": "application/json", "Retry-After": "120" },
   })));
-  renderLogin(authStub({ login: async (email, password) => { await api.login({ email, password }); return null; } }));
+  renderLogin(authStub({ login: async () => { await api.opaqueLoginFinish({ ceremony_id: "ceremony", ke3: "proof" }); return null; } }));
   submitPassword();
   expect(await screen.findByText("Too many attempts. Try again in 2 minutes.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Sign in" })).toHaveProperty("disabled", true);

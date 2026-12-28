@@ -36,7 +36,7 @@ internal fun FakeApi.withAdaptiveMeasurementFixture(
         onQuery("$base/measurements",mapOf("metric_type" to "weight"),canonicalReadingsJson(gson.toJson(listOf(weight))))
         on("$base/metric-ranges", """[{"id":"bp-band","member_id":"mem-1","metric_type":"blood_pressure","unit":"mmHg","low":110,"high":135,"value2_low":70,"value2_high":85}]""")
         // The band reaches the screen as the summary's SERVER-RESOLVED policy.
-        onSummaryPolicies(FAMILY_ID) { _, metric -> if (metric == "blood_pressure") testDelivered("mmHg", 110.0, 135.0, 70.0, 85.0, label = "Personal target") else null }
+        onSummaryPolicies(FAMILY_ID, readings = bp) { _, metric -> if (metric == "blood_pressure") testDelivered("mmHg", 110.0, 135.0, 70.0, 85.0, label = "Personal target") else null }
         val buckets=bp.map { reading -> mapOf("member_id" to "mem-1", "metric_type" to "blood_pressure",
             "day" to reading.measured_at.substringBefore("T"), "grain" to "hour", "hour" to reading.measured_at.substring(11,13).toInt(),
             "count" to 300, "mean" to reading.value, "min" to reading.value, "max" to reading.value,

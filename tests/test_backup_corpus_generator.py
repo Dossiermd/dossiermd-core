@@ -7,12 +7,12 @@ import zipfile
 import pytest
 from sqlalchemy import delete
 
-from tests.restore_helpers import replay_restored, restore_in_scope
+from tests.restore_helpers import hold_restored_keys, replay_restored, restore_in_scope
 
 pytestmark = pytest.mark.usefixtures("host_restore_runner")
 
 
-async def assert_generated_recovery(session, path, metadata, monkeypatch):
+async def assert_generated_recovery(session, path, metadata):
     import uuid
 
     from app.backup.archive import restore_backup_archive
@@ -20,8 +20,6 @@ async def assert_generated_recovery(session, path, metadata, monkeypatch):
     from app.export.portable import build_portable_archive
     from app.models.family import Family
     from app.models.family_key import FamilyKey
-    from app.security import boundary
-    from app.security.kms import LocalKMS
     from app.security.principal import Principal
     from app.services.feature_flags import PolicyActor
 
@@ -29,11 +27,6 @@ async def assert_generated_recovery(session, path, metadata, monkeypatch):
     await session.execute(delete(Family).where(Family.id == family_id))
     await session.execute(delete(FamilyKey).where(FamilyKey.family_id == family_id))
     await session.commit()
-    destination = hashlib.sha256(
-        b"dossiermd/backup-corpus/synthetic/destination-master/v1"
-    ).digest()
-    assert destination != hashlib.sha256(metadata["source_master_key_label"].encode()).digest()
-    monkeypatch.setattr(boundary, "get_kms", lambda: LocalKMS(destination))
     with path.open("rb") as source:
         assert (
             await restore_in_scope(
@@ -47,6 +40,7 @@ async def assert_generated_recovery(session, path, metadata, monkeypatch):
         )
     await session.commit()
     assert await replay_restored(session) == 1  # The restore/replay fence before export.
+    await hold_restored_keys(session, family_id, metadata["recovery_code"])
     for fmt in ["json", "fhir"]:
         payload = await export_family(
             session, family_id, Principal.worker("generator-control"), fmt=fmt
@@ -78,7 +72,7 @@ async def assert_generated_recovery(session, path, metadata, monkeypatch):
 
 
 async def test_largest_generator_fills_exact_decoded_ceiling_with_bounded_members(
-    db_session, monkeypatch, tmp_path
+    db_session, tmp_path
 ):
     from app.backup.inventory import inventory_zip
     from app.backup.limits import BackupLimits
@@ -104,4 +98,4 @@ async def test_largest_generator_fills_exact_decoded_ceiling_with_bounded_member
     assert sum(e.decoded_bytes for e in inventory.entries) == limits["max_decoded_bytes"]
     assert max(e.decoded_bytes for e in inventory.entries) == limits["max_member_bytes"]
     assert metadata["actual_inventory"]["decoded_bytes"] == limits["max_decoded_bytes"]
-    await assert_generated_recovery(db_session, tmp_path / "backup.zip", metadata, monkeypatch)
+    await assert_generated_recovery(db_session, tmp_path / "backup.zip", metadata)

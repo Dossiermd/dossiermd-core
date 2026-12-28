@@ -155,7 +155,7 @@ Every response action asks for a passkey step-up.
 The console is built around running the service. It has no screen for reading a family's
 records, and its directories, audit views and security pages show operational fields. That is a
 property of the tool, and the console is not the boundary that protects health data from the
-operator. An operator who controls the server holds a legacy family's keys, and can change the
-software to keep a zero-standing-key family's key when a member next sends it.
+operator. An operator who controls the server can change the software to keep a family's key when a
+member next sends it.
 [What an operator can see and do](../security/operator-access.md) sets out that boundary exactly,
 and the [threat model](../security/threat-model.md) explains why the server still decrypts.

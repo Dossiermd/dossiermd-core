@@ -38,7 +38,7 @@ No other service publishes a port. The database, Redis, the key service, the rec
 | --- | --- | --- | --- | --- | --- |
 | `db` | `postgres:16-bookworm` | PostgreSQL 16 | none | `data_internal` | no |
 | `redis` | `redis:7-alpine` | Job queue, real-time events and rate limits | none | `data_internal` | no |
-| `kms` | built from [`kms/`](gh:kms/) | Key service: holds the master key. It wraps legacy families' keys and the server's own secrets, and issues the short-lived keys that zero-standing-key families' grants and job tickets are sealed to | none | `kms_internal` | yes (see below) |
+| `kms` | built from [`kms/`](gh:kms/) | Key service: holds the master key. It wraps the server's own secrets, and issues the short-lived keys that grants and job tickets are sealed to | none | `kms_internal` | yes (see below) |
 | `recovery-hsm` | built from [`recovery_hsm/Dockerfile`](gh:recovery_hsm/Dockerfile) | Recovery service for the 72-hour recovery escrow and emergency release, on port 8003 | none | `recovery_hsm_internal`, `recovery_cancel_internal`, `recovery_hsm_egress` | no |
 | `ollama` | `ollama/ollama:0.31.1` | Local language-model host with an OpenAI-compatible API on port 11434 | none | `ai_internal` | yes |
 | `ai` | built from [`ai/Dockerfile`](gh:ai/Dockerfile) | Embeddings, grounded chat, speech-to-text and the OCR router, on port 8001 | none | `ai_internal` | yes |
@@ -63,7 +63,7 @@ Redis 7. It carries the arq job queue, the real-time change events behind the li
 
 ### `kms`
 
-The key service from [`kms/main.py`](gh:kms/main.py). It holds `DM_MASTER_KEY` so that the API and worker processes never do, and answers requests on port 8002 from callers that present a token. With `DM_TNO_MODE=enforce` it refuses to wrap or unwrap a family's data key; see [The key service](../explanation/architecture/sidecars.md#kms-the-key-service). The API and worker present different tokens, and the API has a third, separate token for its readiness probe. It runs with the same read-only, no-capabilities hardening as `api` and `worker`. The service counts unwraps, raises `kms.alert` log lines for unusual patterns and canary units, and refuses requests over its rate limit. Its settings are listed in [Configuration settings](./configuration.md#key-service-sidecar).
+The key service from [`kms/main.py`](gh:kms/main.py). It holds `DM_MASTER_KEY` so that the API and worker processes never do, and answers requests on port 8002 from callers that present a token. It refuses to wrap or unwrap a family's data key; see [The key service](../explanation/architecture/sidecars.md#kms-the-key-service). The API and worker present different tokens, and the API has a third, separate token for its readiness probe. It runs with the same read-only, no-capabilities hardening as `api` and `worker`. The service counts unwraps, raises `kms.alert` log lines for unusual patterns and for any request for a family's key, and refuses requests over its rate limit. Its settings are listed in [Configuration settings](./configuration.md#key-service-sidecar).
 
 Compose always runs the API and worker with `DM_KMS_BACKEND=service` and blanks `DM_MASTER_KEY` in their environment, whatever `.env` says. The `api` and `worker` dependency on `kms` is marked `required: false`, so an installation that switches to the `local` backend in a `docker-compose.override.yml` can run without this container. See [Keep the master key in the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md) and [ADR-0032](/adr/0032-kms-sidecar).
 

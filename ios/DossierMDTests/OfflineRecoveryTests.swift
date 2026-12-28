@@ -662,6 +662,12 @@ final class RecoveryURLProtocol: URLProtocol {
         for session in takeSessions() { for task in await session.allTasks { task.cancel() } }
     }
 
+    /// The same for every test, called before each one starts (`TestBundleSetup`). A cancelled task
+    /// may still start late: its session is refused from now on, so it is never counted.
+    static func retireSessions() {
+        for session in takeSessions() { session.getAllTasks { $0.forEach { $0.cancel() } } }
+    }
+
     private static func takeSessions() -> [URLSession] {
         lock.lock(); defer { lock.unlock() }
         defer { sessions = [:] }

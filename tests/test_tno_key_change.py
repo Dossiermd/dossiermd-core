@@ -567,7 +567,7 @@ async def test_a_malformed_change_is_refused_before_anything_moves(client, broke
 
 # Every binary column outside ENCRYPTED_MODELS and ``*_ciphertext``, with what a key change does.
 KEY_CHANGE_RULE = {
-    "family_keys": "replaced: pub_vault*, recovery_*, kc_*; wrapped_dek is server custody only",
+    "family_keys": "replaced: pub_vault*, recovery_*, kc_*",
     "family_member_keys": "replaced by the new member copies",
     "users": "each person's own login keys, not the family's",
     "webauthn_credentials": "each person's own login, not the family's",

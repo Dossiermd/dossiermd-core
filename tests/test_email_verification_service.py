@@ -201,7 +201,9 @@ async def test_pending_email_for_reports_only_a_change(db_session) -> None:
 @pytest.mark.parametrize(
     "purpose", [ev.ChallengePurpose.signup, ev.ChallengePurpose.change, ev.ChallengePurpose.verify]
 )
-async def test_code_mail_carries_code_and_link(db_session, mail, purpose) -> None:
+async def test_code_mail_carries_the_code_and_a_link_only_after_signup(
+    db_session, mail, purpose
+) -> None:
     issued = await ev.issue_challenge(
         db_session,
         purpose=purpose,
@@ -211,14 +213,13 @@ async def test_code_mail_carries_code_and_link(db_session, mail, purpose) -> Non
     ev.spawn_code_mail(issued)
     await mail.flush()
     assert mail.last_code("m@example.com") == issued.code
-    assert mail.last_link_token("m@example.com") == issued.link_token
     text = mail.to("m@example.com")[-1]["text"]
-    line = "If you use the link, you'll be asked for the password you chose when you signed up."
     if purpose is ev.ChallengePurpose.signup:
         assert "finish creating your DossierMD account" in text
-        assert f"{ev.verify_email_link(issued.link_token)}\n{line}\n" in text
+        assert "in the browser or app where you started signing up" in text
+        assert issued.link_token not in text and "http" not in text
     else:
-        assert line not in text
+        assert mail.last_link_token("m@example.com") == issued.link_token
 
 
 def _wrong(*codes: str) -> str:

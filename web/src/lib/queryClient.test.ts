@@ -26,7 +26,6 @@ import { vi } from "vitest";
 // and the offline cases must exercise the real request().
 vi.unmock("@/lib/api");
 // A fixed country so the graduate submit is enabled whatever the test machine's locale.
-import { passwordEraServer } from "@/test/accountMode";
 
 vi.mock("@/lib/countryGuess", () => ({ guessCountryCode: () => "GB" }));
 
@@ -536,7 +535,7 @@ describe("sign-in flows survive the boundary", () => {
       .spyOn(api, "lookupInvitation")
       .mockResolvedValueOnce(join)
       .mockResolvedValue({ ...join, valid: false });
-    // Sign-in is always the password-never-sent exchange (api.opaqueLogin); the legacy api.login is never called.
+    // Sign-in is the exchange that never sends the password (api.opaqueLogin).
     vi.spyOn(api, "opaqueLogin").mockImplementation(async () => { await saveTokens(tokens("sam")); return browserAccess(1, "tok-sam") as never; });
     vi.spyOn(api, "startInvitationAccept").mockResolvedValue({ status: "verification_sent", challenge_id: "inbox-challenge" });
     let accepted: () => void = () => {};
@@ -606,7 +605,7 @@ describe("sign-in flows survive the boundary", () => {
       .mockResolvedValueOnce({ id: "admin-A", email: "admin@example.com", units: [] } as unknown as Me)
       .mockImplementation(async () => ({ id: "sam", email: "sam@example.com", units: [] }) as unknown as Me);
     const lookup = vi.spyOn(api, "lookupInvitation").mockResolvedValueOnce(join).mockResolvedValue({ ...join, valid: false });
-    // Sign-in is always the password-never-sent exchange (api.opaqueLogin); the legacy api.login is never called.
+    // Sign-in is the exchange that never sends the password (api.opaqueLogin).
     vi.spyOn(api, "opaqueLogin").mockImplementation(async () => { await saveTokens(tokens("sam")); return browserAccess(1, "tok-sam") as never; });
     await mountInvite();
     const user = userEvent.setup();
@@ -621,12 +620,12 @@ describe("sign-in flows survive the boundary", () => {
 
   it("a graduate signing in over someone else's session still gets the one-time recovery phrase", async () => {
     await appClient(true); // another account is signed in on this tab
-    passwordEraServer(); // the password-era graduation (the new mode has its own suite)
     vi.spyOn(api, "me").mockResolvedValue({ id: "admin-A", email: "admin@example.com", units: [] } as unknown as Me);
     vi.spyOn(api, "lookupInvitation").mockResolvedValue(graduation);
     vi.spyOn(api, "accountPolicy").mockResolvedValue(accountPolicy);
-    vi.spyOn(api, "registerAndGraduate").mockResolvedValue({ status: "verification_sent", challenge_id: "graduate-challenge" });
-    vi.spyOn(api, "verifyInvitation").mockImplementation(async () => { await saveTokens(tokens("robin")); return { ...browserAccess(), kind: "graduated", recovery_code: "amber basin cedar delta ember fjord", recovery_message: "Save it" }; });
+    // The exchange itself has its own suite; its finish signs this browser in.
+    const opaque = await import("@/lib/opaqueAccount");
+    vi.spyOn(opaque, "startOpaqueInvitation").mockResolvedValue({ challengeId: "graduate-challenge", discard: vi.fn(), finish: async () => { await saveTokens(tokens("robin")); return { ...browserAccess(), kind: "graduated", recovery_code: "amber basin cedar delta ember fjord", recovery_message: "Save it" }; } });
     client.setQueryData(RELEASED_KEY, RELEASED);
     await mountInvite();
     const user = userEvent.setup();

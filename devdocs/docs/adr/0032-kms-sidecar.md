@@ -9,7 +9,7 @@ description: Why the KMS master key can be held by a separate key service instea
 
 # ADR-0032: The master key can live in a separate key service
 
-- **Status:** Accepted
+- **Status:** Accepted (unwrapping family keys, the family limits and the canaries superseded by [ADR-0089](/adr/0089-members-devices-hold-every-key))
 - **Date:** 2026-07-29
 - **Deciders:** Project maintainers
 

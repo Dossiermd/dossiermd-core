@@ -66,13 +66,6 @@
   "DM_ACCESS_TOKEN_TTL_SECONDS": {
     "type": "int"
   },
-  "DM_TNO_MODE": {
-    "type": "literal",
-    "options": [
-      "compat",
-      "enforce"
-    ]
-  },
   "DM_AUTH_DEPLOYMENT_EPOCH": {
     "type": "uuid"
   },

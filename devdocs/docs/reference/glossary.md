@@ -39,7 +39,7 @@ both are given.
 
 **Co-membership.** Several logins managing one family and sharing its key, such as two spouses. See [the family model](../explanation/design/family-model.md#three-ways-people-relate-to-a-familys-data).
 
-**Compaction.** Optional packing of device readings older than a watermark into day chunks, after which the packed rows are deleted. A nightly job does it, or a chart read for a zero-standing-key family. Off by default (`DM_MEASUREMENT_COMPACTION`). See [measurements](../explanation/design/measurements.md#compaction-packing-old-device-history).
+**Compaction.** Optional packing of device readings older than a watermark into day chunks, after which the packed rows are deleted. A chart read does it, with the family's own keys. Off by default (`DM_MEASUREMENT_COMPACTION`). See [measurements](../explanation/design/measurements.md#compaction-packing-old-device-history).
 
 **Connection.** A two-sided, revocable consent link between two separate families. Connected families never share keys. See [the family model](../explanation/design/family-model.md).
 
@@ -47,7 +47,7 @@ both are given.
 
 ## D
 
-**DEK (data encryption key).** The per-family AES-256 key that encrypts every Tier 1 and Tier 2 field. In a legacy family it is stored only wrapped by the master key, and also by the recovery phrase. A zero-standing-key family has two, a standard key and a key for private items, and the server stores them wrapped only by the recovery phrase and for each member's login. See [the encryption model](../explanation/security/encryption-model.md).
+**DEK (data encryption key).** A per-family AES-256 key that encrypts Tier 1 and Tier 2 fields. A family has two, a standard key and a key for private items. The server stores them only wrapped by the recovery phrase and for each member's login. See [the encryption model](../explanation/security/encryption-model.md).
 
 **Decimation.** Thinning a long series for plotting with `max_points`, keeping each slice's lowest and highest reading. A decimated payload is never used for statistics. See [measurements](../explanation/design/measurements.md#why-charts-never-compute-statistics-over-buckets-or-sampled-data).
 
@@ -57,7 +57,7 @@ both are given.
 
 **Egress.** Any path by which data leaves the encrypted store towards a person or system: export, share, report, AI processing, the public API. Every egress path honours Tier 2. See the [data tier reference](data-tiers.md).
 
-**Envelope encryption.** Encrypting data with a data key and storing that key encrypted ("wrapped") by another key. A legacy family's DEK is wrapped by the master key. See [the encryption model](../explanation/security/encryption-model.md).
+**Envelope encryption.** Encrypting data with a data key and storing that key encrypted ("wrapped") by another key. A family's keys are wrapped for each member's login and by the recovery phrase. See [the encryption model](../explanation/security/encryption-model.md).
 
 **`exclude_from_processing`.** A per-item flag that gives a record, document or medication Tier 2 treatment: no AI or background job reads it, and it is filtered from automated sharing and other egress. In the apps it appears as keeping an item private. See [data tiers](../explanation/security/data-tiers.md).
 
@@ -91,7 +91,7 @@ both are given.
 
 ## K
 
-**KMS (key management service).** Whatever holds the master key. It wraps and unwraps legacy families' keys and the server's own secrets; with `DM_TNO_MODE=enforce` it refuses family keys. The backend is chosen with `DM_KMS_BACKEND`: `local` (the key in the server's environment) or `service` (the KMS sidecar). See [configuration](configuration.md).
+**KMS (key management service).** Whatever holds the master key. It wraps and unwraps the server's own secrets and refuses family keys. The backend is chosen with `DM_KMS_BACKEND`: `local` (the key in the server's environment) or `service` (the KMS sidecar). See [configuration](configuration.md).
 
 **KMS sidecar.** An optional separate service that holds the master key, so the API process never holds it. See [Keep the master key in the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md).
 
@@ -99,7 +99,7 @@ both are given.
 
 **Managed person.** A family member with no login, such as a child or a grandparent. See [the family model](../explanation/design/family-model.md#people-and-logins-are-different-things).
 
-**Master key.** The operator's root key. It wraps every legacy family's data key and the server's own secrets, and the sign-in keys derive from it. It does not open a zero-standing-key family. With the local backend it is `DM_MASTER_KEY`. See [Rotate the master key](../how-to/self-hosting/rotate-the-master-key.md).
+**Master key.** The operator's root key. It wraps the server's own secrets, and the sign-in keys derive from it. It does not open any family's data. With the local backend it is `DM_MASTER_KEY`. See [Rotate the master key](../how-to/self-hosting/rotate-the-master-key.md).
 
 **MCP (Model Context Protocol).** A protocol that lets AI assistants call tools. DossierMD has an MCP server for patients' assistants, behind the `mcp_connector` feature flag and off by default. See [the public API and MCP servers](../explanation/architecture/public-api-and-mcp.md).
 
@@ -117,7 +117,7 @@ both are given.
 
 **`open_family_cipher`.** The only sanctioned way to decrypt or encrypt a family's data. It is audited and scoped to one family and one unit of work. See [the encryption model](../explanation/security/encryption-model.md).
 
-**Operator.** The person or team running a DossierMD installation. An operator controls the master key and the software, and can therefore decrypt a legacy family's data at any time, and a zero-standing-key family's data by changing the software to keep a key a member sends. See [what an operator can see and do](../explanation/security/operator-access.md).
+**Operator.** The person or team running a DossierMD installation. An operator controls the master key and the software, and can therefore decrypt a family's data by changing the software to keep a key a member sends. See [what an operator can see and do](../explanation/security/operator-access.md).
 
 **Operator console.** The separate web app for operators ([`admin/`](gh:admin/)), with its own accounts and authentication realm, apart from patient logins. See [the operator console](../explanation/architecture/operator-console.md).
 
@@ -149,7 +149,7 @@ both are given.
 
 ## T
 
-**Tier 0, Tier 1, Tier 2.** The data sensitivity tiers. Tier 0 is operational metadata stored in plain text (record type, dates, ids). Tier 1 is medical content, encrypted with the family key; background jobs may read it under an audited grant. Tier 2 is private content, encrypted (under its own key in a zero-standing-key family) and excluded from all automated processing. See [data tiers](../explanation/security/data-tiers.md).
+**Tier 0, Tier 1, Tier 2.** The data sensitivity tiers. Tier 0 is operational metadata stored in plain text (record type, dates, ids). Tier 1 is medical content, encrypted with the family key; background jobs may read it under an audited grant. Tier 2 is private content, encrypted (under its own key) and excluded from all automated processing. See [data tiers](../explanation/security/data-tiers.md).
 
 **Twin.** One piece of client logic implemented once per client and kept identical, pinned by shared test vectors. See [cross-platform parity](../explanation/design/cross-platform-parity.md) and the [twins reference](shared-logic-twins.md).
 

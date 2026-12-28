@@ -1,8 +1,8 @@
 """A login left without a family gets a unit of its own, with keys only its device can open.
 
-Before the fix the paths that go through ``detach_login`` asked for the older key custody,
-which ``DM_TNO_MODE=enforce`` refuses: leaving a family, or having one's person erased there,
-answered 500 and nothing changed.
+Before the fix the paths that go through ``detach_login`` asked for a key the server holds,
+which it refuses: leaving a family, or having one's person erased there, answered 500 and
+nothing changed.
 """
 
 from __future__ import annotations
@@ -11,11 +11,9 @@ import pytest
 from sqlalchemy import select
 
 import app.db as appdb
-from app.config import get_settings
 from app.models.family import FamilyMember, Membership, Role
 from app.models.family_key import FamilyKey, FamilyMemberKey
 from app.models.user import User
-from app.security.boundary import CUSTODY_TNO_V3
 from app.security.envelope import unwrap_key_from_xwing
 from app.security.xwing import xwing_keygen_derand
 from app.services.erasure.cut import cut_family, cut_person
@@ -25,11 +23,6 @@ from tests.test_tno_account_support import register
 pytestmark = pytest.mark.asyncio
 
 PASSWORD = "Correct-Horse-Battery-77!"
-
-
-@pytest.fixture(autouse=True)
-def _enforced(monkeypatch):
-    monkeypatch.setattr(get_settings(), "tno_mode", "enforce")
 
 
 async def _member_of(client) -> tuple[dict, dict]:
@@ -66,7 +59,6 @@ async def _assert_own_unit(guest: dict, old_family_id) -> None:
         ).one()
         assert membership.role is Role.owner and membership.family_id != old_family_id
         key = await db.scalar(select(FamilyKey).where(FamilyKey.family_id == membership.family_id))
-        assert key.custody_mode == CUSTODY_TNO_V3 and key.wrapped_dek == b""
         # Nobody saw the new unit's phrase, so nobody is recorded as holding it.
         assert key.recovery_holder_user_id is None
         wrap = (

@@ -25,6 +25,21 @@ func regimenInspectionTime(_ at: String?) -> String {
     let parts = cal.dateComponents([.hour, .minute], from: Date(timeIntervalSince1970: Double(millis) / 1000))
     return fmtTime(String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0))
 }
+/// One logged dose in the history: its time, plus the recorded dose when it differed.
+/// TWIN: Android intakeHistoryLabel; web SupplementsPage IntakeHistory tooltip.
+func intakeHistoryLabel(_ entry: SupplementIntakeOut) -> String {
+    let time = regimenInspectionTime(entry.taken_at)
+    return doseChipLabel(time == "Time not recorded" ? "time not recorded" : time, entry.dose)
+}
+/// A day's line in the recent-doses list: every dose, or only the count when none has a time or
+/// a recorded dose. TWIN: Android intakeHistoryDetail.
+func intakeHistoryDetail(_ entries: [SupplementIntakeOut]) -> String {
+    let recorded = entries.contains {
+        $0.taken_at != nil || !($0.dose ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    guard recorded else { return "\(entries.count) dose\(entries.count == 1 ? "" : "s")" }
+    return entries.sorted { ($0.taken_at ?? "") < ($1.taken_at ?? "") }.map(intakeHistoryLabel).joined(separator: ", ")
+}
 func regimenRemovalDescription(time: String, person: String, item: String, date: String, amount: String?, position: Int, count: Int, duplicate: Bool) -> String {
     (time == "Time not recorded" ? "Remove the dose with time not recorded" : "Remove the \(time) dose")
         + " · \(person) · \(item) · \(fmtDate(date))"

@@ -63,7 +63,7 @@ _CURRENT = (
     "shows no percentage",
     # Supply tracking: each logged dose counts,
     # a count is ground truth, a recorded amount counts as such, private items raise no alert,
-    # and alerts are daily and never overnight.
+    # and alerts are checked on opening the app and never arrive overnight.
     "tracking your supply",
     "count against your supply",
     "a count replaces the running total",
@@ -74,7 +74,7 @@ _CURRENT = (
     "each in the unit it was recorded in",
     "a count entered when you changed the unit can't be removed",
     "you keep private gets no alert",
-    "checked once a day and never arrive overnight",
+    "the app checks for these when you open it, and alerts never arrive overnight",
 )
 
 

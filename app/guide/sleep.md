@@ -51,7 +51,7 @@ opened now. A night or workout whose stored row can't be decrypted marks `<kind>
 **An unreadable stored row, by path:** an `overwrite` upload replaces the row it matches, readable or
 not. It names that very reading and never compares or keeps what it replaces, so nothing more is lost
 and the day can be read again. A sync leaves the row: a correction has to compare the old value and
-carry its note. On a `tno_v3` family a custom series' exact name is only in the ciphertext, so an
+carry its note. A custom series' exact name is only in the ciphertext, so an
 unreadable one is never matched and the upload is stored beside it. Its `custom_metric` index keeps
 the exact spelling (`_index_input` in `app/security/tno_metadata.py`), so two series that differ
 only in case stay apart. A typed name takes the stored spelling before it is indexed, which needs

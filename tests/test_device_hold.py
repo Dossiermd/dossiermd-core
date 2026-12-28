@@ -34,6 +34,12 @@ NEW = "new-device-0001"
 PASS = {"current_password": PASSWORD}
 
 
+@pytest.fixture(autouse=True)
+def unhurried(monkeypatch):
+    """Password proofs in a row are slowed down, which is not the subject here."""
+    monkeypatch.setattr("app.services.ratelimit.auth_delay_seconds", lambda failures: 0)
+
+
 async def _age_account(email: str = EMAIL) -> None:
     user = await account(email)
     async with db.SessionLocal() as session:

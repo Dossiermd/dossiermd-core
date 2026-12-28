@@ -13,8 +13,11 @@ from tests.capability_helpers import (
     auth,
     link_token,
     open_handle,
+    plain_document_link,
+    plain_report_link,
     register,
 )
+from tests.device_transport import open_families_on_the_server
 from tests.edition import hosted_cases
 from tests.report_review_cases import (
     mint_report_link,
@@ -37,7 +40,7 @@ async def _report_token(client, monkeypatch, *, password: bool):  # type: ignore
     return raw, created.json().get("password"), uuid.UUID(created.json()["id"])
 
 
-async def _document_token(client, *, password: bool):  # type: ignore[no-untyped-def]
+async def _upload(client) -> dict[str, str]:  # type: ignore[no-untyped-def]
     token, unit, me = await register(client, f"pd-{uuid.uuid4().hex[:8]}@example.com")
     uploaded = await client.post(
         f"/families/{unit}/documents",
@@ -46,14 +49,7 @@ async def _document_token(client, *, password: bool):  # type: ignore[no-untyped
         headers=auth(token),
     )
     assert uploaded.status_code == 201, uploaded.text
-    link = await client.post(
-        f"/families/{unit}/documents/{uploaded.json()[0]['id']}/share-links",
-        json={"password_protect": password},
-        headers=auth(token),
-    )
-    assert link.status_code == 201, link.text
-    raw = link_token(link.json()["url"])
-    return raw, link.json().get("password"), uuid.UUID(link.json()["id"])
+    return {"unit": unit, "doc": uploaded.json()[0]["id"]}
 
 
 async def _intake_token(client):  # type: ignore[no-untyped-def]
@@ -150,28 +146,35 @@ async def seed_operation(client, mail, monkeypatch, operation: str) -> Capabilit
             action_path="/capabilities/open",
             action_body={"purpose": "report", "token": raw},
         )
-    if operation in ("report_meta", "report_content"):
+    if operation in ("report_content", "document_meta", "document_content"):
+        # The unsealed links these serve can't be made any more; see plain_document_link.
+        open_families_on_the_server(monkeypatch.setattr)
+        purpose, _, action = operation.partition("_")
+        if purpose == "report":
+            _, unit, me = await register(client, f"pr-{uuid.uuid4().hex[:8]}@example.com")
+            link_id, raw = await plain_report_link(unit, me, password=PASSWORD)
+        else:
+            link_id = uuid.uuid4()
+            raw = await plain_document_link(await _upload(client), password=PASSWORD)
+        handle = await open_handle(client, purpose, raw)
+        return CapabilityCase(
+            purpose,
+            raw,
+            link_id,
+            None,
+            headers=_handle(handle, **{"X-Share-Password": PASSWORD}),
+            action_path=f"/capabilities/{purpose}/{action}",
+        )
+    if operation == "report_meta":
         raw, password, link_id = await _report_token(client, monkeypatch, password=True)
         handle = await open_handle(client, "report", raw)
-        path = "/capabilities/report/" + operation.split("_")[1]
         return CapabilityCase(
             "report",
             raw,
             link_id,
             None,
             headers=_handle(handle, **{"X-Share-Password": password}),
-            action_path=path,
-        )
-    if operation in ("document_meta", "document_content"):
-        raw, password, link_id = await _document_token(client, password=True)
-        handle = await open_handle(client, "document", raw)
-        return CapabilityCase(
-            "document",
-            raw,
-            link_id,
-            None,
-            headers=_handle(handle, **{"X-Share-Password": password}),
-            action_path="/capabilities/document/" + operation.split("_")[1],
+            action_path="/capabilities/report/meta",
         )
     if operation in ("report_sealed", "document_sealed"):
         return await _sealed_case(client, monkeypatch, operation)
@@ -189,18 +192,13 @@ async def seed_operation(client, mail, monkeypatch, operation: str) -> Capabilit
             headers=auth(token),
         )
         assert created.status_code == 201, created.text
-        link = await client.post(
-            f"/families/{unit}/collections/{created.json()['id']}/share-links",
-            json={"expires_in_days": 7, "password_protect": False},
-            headers=auth(token),
-        )
-        assert link.status_code == 201, link.text
-        raw = link_token(link.json()["url"])
+        open_families_on_the_server(monkeypatch.setattr)
+        raw = await plain_document_link({"unit": unit}, collection=created.json()["id"])
         handle = await open_handle(client, "document", raw)
         return CapabilityCase(
             "document",
             raw,
-            uuid.UUID(link.json()["id"]),
+            uuid.uuid4(),
             None,
             headers=_handle(handle),
             action_path="/capabilities/document/content",
@@ -243,21 +241,10 @@ async def seed_operation(client, mail, monkeypatch, operation: str) -> Capabilit
             action_path="/capabilities/sender_confirmation/confirm",
         )
     if operation == "verify_email_confirm":
-        from tests.account_acceptance import valid_acceptance
-
-        monkeypatch.setattr(get_settings(), "email_verification", True)
         email = f"pv-{uuid.uuid4().hex[:8]}@example.com"
-        started = await client.post(
-            "/auth/register",
-            json={
-                "email": email,
-                "password": PASSWORD,
-                "display_name": "Ada",
-                "family_name": "Ada's",
-                "country": "GB",
-                "acceptance": valid_acceptance(),
-            },
-        )
+        token, _, _ = await register(client, email)
+        monkeypatch.setattr(get_settings(), "email_verification", True)
+        started = await client.post("/auth/email/verify", headers=auth(token))
         assert started.status_code == 202, started.text
         await mail.flush()
         raw = mail.last_link_token(email)
@@ -269,7 +256,7 @@ async def seed_operation(client, mail, monkeypatch, operation: str) -> Capabilit
             None,
             headers=_handle(handle),
             action_path="/capabilities/verify_email/confirm",
-            action_body={"password": PASSWORD},
+            extra={"email": email},
         )
     if operation == "signin_exchange":
         import re
@@ -413,5 +400,5 @@ async def seed_reset(client, mail, monkeypatch) -> CapabilityCase:  # type: igno
         headers=_handle(handle),
         action_path="/capabilities/reset/confirm",
         action_body={"new_password": "a long unrelated passphrase"},
-        success_status=204,
+        success_status=202,  # a mailed reset waits before it applies
     )

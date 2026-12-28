@@ -29,7 +29,8 @@ P, S = RelationType.parent, RelationType.sibling
 
 
 async def _family(client, tag: str, *, sealed: bool = False) -> SimpleNamespace:
-    """A household with its owner. ``sealed``: its names are held by its own devices."""
+    """A household with its owner. ``sealed``: ``_person`` seals the names it adds, as a device
+    does; otherwise they are readable, which tells the tests who was copied."""
     if sealed:
         v = await _vault(client, f"{tag}@example.com")
         return SimpleNamespace(
@@ -38,7 +39,12 @@ async def _family(client, tag: str, *, sealed: bool = False) -> SimpleNamespace:
     token, unit, me = await _ctx(client, f"{tag}@example.com")
     user = (await client.get("/me", headers=_auth(token))).json()["id"]
     return SimpleNamespace(
-        token=token, id=uuid.UUID(unit), me=uuid.UUID(me), user=uuid.UUID(user), sealed=False
+        token=token,
+        id=uuid.UUID(unit),
+        me=uuid.UUID(me),
+        user=uuid.UUID(user),
+        vault=client._transport._device_with(user),
+        sealed=False,
     )
 
 
@@ -96,7 +102,11 @@ async def _keep(client, fam, conn_id):
 
 async def _people(fam) -> dict[uuid.UUID, FamilyMember]:
     async with db.SessionLocal() as s:
-        rows = await s.scalars(select(FamilyMember).where(FamilyMember.family_id == fam.id))
+        rows = list(await s.scalars(select(FamilyMember).where(FamilyMember.family_id == fam.id)))
+        if not fam.sealed:
+            with with_vault_bundle(fam.vault.bundle(fam.id)):
+                await hydrate_member_display_names(s, fam.id, rows)
+            s.expunge_all()
         return {m.id: m for m in rows}
 
 
@@ -141,12 +151,11 @@ async def _reset_spent(fam, count: int = 0) -> None:
 
 
 @pytest.mark.parametrize("theirs_sealed", [False, True])
-@pytest.mark.parametrize("mine_sealed", [False, True])
 async def test_kept_people_have_a_name_and_a_sealing_family_never_stores_it_in_clear(
-    client, mine_sealed, theirs_sealed
+    client, theirs_sealed
 ):
-    tag = f"keep-names-{mine_sealed}-{theirs_sealed}".lower()
-    a = await _family(client, f"{tag}-a", sealed=mine_sealed)
+    tag = f"keep-names-{theirs_sealed}".lower()
+    a = await _family(client, f"{tag}-a", sealed=True)
     b = await _family(client, f"{tag}-b", sealed=theirs_sealed)
     async with db.SessionLocal() as s:
         kids = [await _person(s, b, f"Zebedee {i}") for i in range(3)]
@@ -166,15 +175,14 @@ async def test_kept_people_have_a_name_and_a_sealing_family_never_stores_it_in_c
     expected = [f"Relative from {family_name}"[:200]] * 3
     if not theirs_sealed:
         expected = [f"Zebedee {i}" for i in range(3)]
-    if mine_sealed:
-        assert all(m.display_name == "" and m.display_name_ciphertext for m in copies)
-        assert not [row for row in written if "Zebedee" in row or "Relative from" in row]
-        async with db.SessionLocal() as s:
-            batches = await s.scalars(select(VaultBatch).where(VaultBatch.family_id == a.id))
-            used = {bytes(m.display_name_ciphertext)[:17] for m in copies}
-            assert len(used) == 1 and list(batches)  # one batch, however many people
-            with with_vault_bundle(a.vault.bundle()):
-                await hydrate_member_display_names(s, a.id, copies)
+    assert all(m.display_name == "" and m.display_name_ciphertext for m in copies)
+    assert not [row for row in written if "Zebedee" in row or "Relative from" in row]
+    async with db.SessionLocal() as s:
+        batches = await s.scalars(select(VaultBatch).where(VaultBatch.family_id == a.id))
+        used = {bytes(m.display_name_ciphertext)[:17] for m in copies}
+        assert len(used) == 1 and list(batches)  # one batch, however many people
+        with with_vault_bundle(a.vault.bundle()):
+            await hydrate_member_display_names(s, a.id, copies)
     assert sorted(m.display_name for m in copies) == sorted(expected)
 
 

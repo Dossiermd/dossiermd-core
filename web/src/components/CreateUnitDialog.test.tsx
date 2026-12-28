@@ -4,9 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api, ApiError } from "@/lib/api";
 import { CreateUnitDialog } from "./CreateUnitDialog";
-import { passwordHashAccount } from "@/test/accountMode";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEach(() => { passwordHashAccount(); });
+import { proofOf } from "@/test/passwordProof";
+
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
 
 const refreshUser = vi.fn();
 let authUser: { units: { id: string }[] } | null = null;
@@ -44,7 +45,7 @@ it("sends the name with the password and authenticator code", async () => {
   await user.type(screen.getByLabelText("Your password"), "password123");
   await user.type(await screen.findByLabelText("Authentication code"), "123456");
   await user.click(create);
-  await waitFor(() => expect(api.createUnit).toHaveBeenCalledWith({ name: "Mum & Dad", password: "password123", totp_code: "123456" }));
+  await waitFor(() => expect(api.createUnit).toHaveBeenCalledWith({ name: "Mum & Dad", password: "", ...proofOf("password123"), totp_code: "123456" }));
   expect(await screen.findByText("Unit created")).toBeTruthy();
 });
 

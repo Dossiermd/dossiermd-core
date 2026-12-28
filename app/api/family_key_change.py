@@ -40,7 +40,6 @@ from app.schemas.family_key_change import (
     FamilyKeyChangeIn,
     FamilyKeyChangeOut,
 )
-from app.security.boundary import CUSTODY_TNO_V3
 from app.security.grant_context import (
     open_new_keys_grant,
     resolve_vault_bundle_for_family,
@@ -142,9 +141,7 @@ async def request_family_key_change(
         request,
         session,
         "recovery_reissue",
-        req.password,
         req.totp_code,
-        family_id=family_id,
         degraded=redis_degraded,
         owner_proof=req,
         passkey=reauth_passkey(req),
@@ -172,7 +169,7 @@ async def request_family_key_change(
                 .where(FamilyKey.family_id == family_id)
                 .execution_options(populate_existing=True)
             )
-            if key_row is None or key_row.custody_mode != CUSTODY_TNO_V3:
+            if key_row is None:
                 raise HTTPException(status.HTTP_404_NOT_FOUND, "family key not found")
             _require_replacement(old_keys, new_keys, key_row)
             try:

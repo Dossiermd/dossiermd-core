@@ -777,6 +777,34 @@ def _session_guard_realm(guard, realm, arguments=(), depth=0, *, issuing, replac
     return False
 
 
+# Reviewed: these operations were sealed with work they no longer do. Source evidence still refuses
+# the smaller cost if that work comes back.
+RETIRED_COSTS: Mapping[OperationKey, frozenset[str]] = {
+    # The server checked a password hash. A password is now proved by an OPAQUE key exchange.
+    OperationKey("DELETE", "/auth/passkeys/{passkey_id}"): frozenset({"kdf"}),
+    OperationKey("POST", "/auth/2fa/enable"): frozenset({"kdf"}),
+    OperationKey("POST", "/auth/change-email"): frozenset({"kdf"}),
+    OperationKey("POST", "/auth/close-account"): frozenset({"kdf"}),
+    OperationKey("POST", "/auth/passkeys/register/begin"): frozenset({"kdf"}),
+    OperationKey("POST", "/me/api-tokens"): frozenset({"kdf"}),
+    # The server hashed a share password, built the report and mailed the link. The device now seals
+    # every shared file, so these refuse, and a schedule has no password on the server.
+    OperationKey(
+        "POST", "/families/{family_id}/collections/{collection_id}/share-links"
+    ): frozenset({"kdf", "email"}),
+    OperationKey("POST", "/families/{family_id}/documents/{document_id}/share-links"): frozenset(
+        {"kdf", "email"}
+    ),
+    OperationKey("POST", "/families/{family_id}/members/{member_id}/report-links"): frozenset(
+        {"decrypt", "kdf", "email"}
+    ),
+    OperationKey("POST", "/families/{family_id}/report-schedules"): frozenset({"kdf"}),
+    OperationKey(
+        "POST", "/families/{family_id}/report-schedules/{schedule_id}/password"
+    ): frozenset({"kdf"}),
+}
+
+
 def validate_policies(
     observed: tuple[RouteObservation, ...],
     policies: Mapping[OperationKey, OperationPolicy],
@@ -901,7 +929,8 @@ def validate_policies(
                 "Changed handler needs an independently reviewed baseline amendment",
             )
         evidenced = {cost for cost, _ in observation.cost_evidence}
-        if (base and not set(base.cost) <= set(policy.cost)) or not evidenced <= set(policy.cost):
+        sealed = set(base.cost) - RETIRED_COSTS.get(key, frozenset()) if base else set()
+        if not (sealed | evidenced) <= set(policy.cost):
             fail(
                 "cost_downgrade",
                 key,

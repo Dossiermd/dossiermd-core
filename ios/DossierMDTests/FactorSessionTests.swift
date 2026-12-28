@@ -21,7 +21,7 @@ final class FactorSessionTests: XCTestCase {
     }
 
     private func repository() -> DossierMDRepository {
-        DossierMDRepository(api: ApiService(tokens: tokens, session: RecoveryURLProtocol.session()), tokens: tokens)
+        DossierMDRepository(api: ApiService(tokens: tokens, session: RecoveryURLProtocol.session()).provingPasswords(), tokens: tokens)
     }
 
     private static let replacement = #"{"access_token":"factor-access","refresh_token":"\#(NativeRefreshFixtures.R1)","token_type":"bearer","session_id":"\#(NativeRefreshFixtures.OTHER_SID)","refresh_generation":0,"session_expires_at":"\#(NativeRefreshFixtures.ABSOLUTE)","idle_expires_at":"\#(NativeRefreshFixtures.IDLE)","transport":"native"}"#

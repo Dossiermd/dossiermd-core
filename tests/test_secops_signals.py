@@ -64,7 +64,6 @@ TABLE = [
         {"probe_class": PROBES},
     ),
     ("WEBHOOK_FORGED", "webhook.forged", "platform", "low", 14, 60, True, {"provider": PROVIDERS}),
-    ("KMS_INTEGRITY", "kms.integrity", "platform", "high", 90, 60, False, {}),
     ("CIPHER_AUTH_FAILED", "cipher.auth_failed", "platform", "high", 90, 60, False, {}),
     (
         "VAULT_KEY_COMMITMENT_MISMATCH",
@@ -99,14 +98,14 @@ TABLE = [
         {"role": {"api", "worker"}},
     ),
     (
-        "KMS_CANARY_UNWRAP",
-        "kms.canary_unwrap",
+        "KMS_FAMILY_KEY_REQUEST",
+        "kms.family_key_request",
         "platform",
         "high",
         90,
         60,
         False,
-        {"caller": {"api", "worker", "app"}},
+        {"caller": {"api", "worker", "app", "probe"}},
     ),
     (
         "KMS_KEY_SWEEP",
@@ -116,7 +115,7 @@ TABLE = [
         90,
         60,
         False,
-        {"namespace": {"family", "totp", "inbound_address", "other"}, "limit_hit": "flag"},
+        {"namespace": {"totp", "inbound_address", "other"}},
     ),
     (
         "EXEC_UNEXPECTED",
@@ -169,8 +168,8 @@ TABLE = [
 
 
 def test_catalog_matches_the_table():
-    assert len(TABLE) == 30
-    assert len(SIGNALS) == 30
+    assert len(TABLE) == 29
+    assert len(SIGNALS) == 29
     assert set(SIGNALS) == set(SignalKind)
     for member, value, category, priority, keep, bucket, network, attrs in TABLE:
         kind = SignalKind[member]
@@ -243,7 +242,7 @@ def test_every_named_audit_category_is_a_real_action():
 
 def test_signal_category_comes_from_the_catalog():
     assert category_of("admin_login.failed") == "operator"
-    assert category_of("kms.integrity") == "platform"
+    assert category_of("cipher.auth_failed") == "platform"
 
 
 def test_an_unknown_kind_is_refused():

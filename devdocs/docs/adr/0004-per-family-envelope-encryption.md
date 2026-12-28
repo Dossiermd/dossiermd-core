@@ -9,7 +9,7 @@ description: "Why each family has its own data key, stored only wrapped by a mas
 
 # ADR-0004: Per-family data keys wrapped by a master key
 
-- **Status:** Accepted
+- **Status:** Accepted (the server-wrapped key and `rotate-dek` superseded by [ADR-0089](/adr/0089-members-devices-hold-every-key))
 - **Date:** 2026-06-29
 - **Deciders:** Project maintainers
 
@@ -100,7 +100,7 @@ The application never unwraps a DEK except through the crypto boundary
   `FamilyCipher`
 - [`app/security/kms.py`](gh:app/security/kms.py): the `KMS` interface and the `LocalKMS`,
   `VaultKMS` and `ServiceKMS` backends
-- [`app/security/boundary.py`](gh:app/security/boundary.py#provision_family_key): `provision_family_key`
+- [`app/security/boundary.py`](gh:app/security/boundary.py): opening a family
   and the `family:<id>` associated data
 - [`app/models/family_key.py`](gh:app/models/family_key.py): the stored, wrapped keys
 - [`app/security/rotation.py`](gh:app/security/rotation.py): DEK rotation and master-key

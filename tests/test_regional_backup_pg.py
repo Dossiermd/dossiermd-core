@@ -198,13 +198,13 @@ async def test_a_capture_restores_with_the_custody_private_key(database, enabled
         await engine.dispose()
 
 
-async def test_the_capture_and_rotate_dek_exclude_each_other(database, enabled, tmp_path):
+async def test_two_captures_exclude_each_other(database, enabled, tmp_path):
     engine = create_async_engine(database, pool_size=3, max_overflow=0)
     try:
         async with backup_capture_lock(engine) as held:
             assert held
             async with backup_capture_lock(engine) as second:
-                assert not second  # rotate-dek's attempt while a capture runs
+                assert not second  # another capture's attempt
             skipped = await regional.run_regional_backup(
                 source=regional.PgSource(engine, database),
                 bucket=regional.FsBucket(str(tmp_path / "bucket")),

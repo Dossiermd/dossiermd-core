@@ -2,16 +2,26 @@ import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { Button, Field, Output, Panel, TextInput } from "../kit";
 import { ByteView } from "./ByteView";
-import { deriveSubkey, fieldAad, hasWebCrypto, hkdfInfo, pythonCheck, recordContext, TITLE_COLUMN, wrapAad } from "./envelope";
+import {
+  blobAad,
+  deriveSubkey,
+  envelopeHeader,
+  fieldAad,
+  hasWebCrypto,
+  HKDF_LABEL,
+  pythonCheck,
+  recordContext,
+  SLOT_STANDARD,
+  TITLE_COLUMN,
+  toHex,
+} from "./envelope";
 import {
   EXPERIMENTS,
-  type ExperimentDef,
   type FieldName,
   type LabState,
   createFamilies,
   emptyState,
   encryptRecord,
-  generateMaster,
   isReady,
 } from "./experiments";
 import { ExperimentCard } from "./ExperimentCard";
@@ -46,12 +56,13 @@ export function Bench() {
   const [announce, setAnnounce] = useState("");
   const versionRef = useRef(0);
 
-  // The record's subkey, derived again whenever the keys or the record change.
+  // The title's subkey, derived again whenever the keys or the record change.
   useEffect(() => {
     const fa = state.families.find((f) => f.label === "A");
     if (!state.record || !fa) return setSubkey(null);
     let live = true;
-    void deriveSubkey(fa.dek, fieldAad(fa.id, recordContext(state.record.id, TITLE_COLUMN))).then((k) => live && setSubkey(k));
+    const aad = blobAad(envelopeHeader(SLOT_STANDARD, fa.keys.epoch), fa.id, recordContext(state.record.id, TITLE_COLUMN));
+    void deriveSubkey(fa.keys.standard, aad).then((k) => live && setSubkey(k));
     return () => {
       live = false;
     };
@@ -87,9 +98,8 @@ export function Bench() {
   const a = state.families.find((f) => f.label === "A");
   const ready = isReady(state);
 
-  function onExperimentChange(next: LabState, def: ExperimentDef): number {
-    if (def.id === "rotate-master") return commit(next, { master: "New key", A: "Rewrapped", B: "Rewrapped" }, "Master key rotated.");
-    return commit(next, { A: "New key", fields: "Re-encrypted" }, "Family A's data key rotated.");
+  function onExperimentChange(next: LabState): number {
+    return commit(next, { A: "New keys", fields: "Re-encrypted" }, "Family A's keys changed.");
   }
 
   return (
@@ -98,34 +108,18 @@ export function Bench() {
         {announce}
       </p>
 
-      <Panel title="The key hierarchy, as it stands" hint="This map follows what you do below. A badge marks what the last step changed." tone="sunken">
+      <Panel title="The keys, as they stand" hint="This map follows what you do below. A badge marks what the last step changed." tone="sunken">
         <Hierarchy state={state} touched={touched} pulse={pulse} />
       </Panel>
 
       <Panel
-        title={<Step n={1} done={Boolean(state.master)}>Make a master key</Step>}
-        hint="32 random bytes from crypto.getRandomValues. On a server this key belongs to the KMS: the key service container, or DM_MASTER_KEY with the local backend. It never touches a field."
-        actions={
-          <Button variant="primary" disabled={Boolean(state.master) || busy} onClick={() => commit(generateMaster(state), { master: "New" }, "Master key made.")}>
-            Generate master key
-          </Button>
-        }
-      >
-        {state.master ? <ByteView label={`Master key, generation ${state.master.generation}`} bytes={state.master.key} layout="key" /> : null}
-      </Panel>
-
-      <Panel
-        title={<Step n={2} done={state.families.length === 2}>Create two families</Step>}
-        hint="Each family gets its own 32-byte data key. The master key wraps it with AES-256-GCM, bound to family:<id>, and only the wrapped form is stored."
+        title={<Step n={1} done={state.families.length === 2}>Make two families' keys</Step>}
+        hint="A device makes a family's keys: 32 random bytes for the standard key and 32 for the key of private items. The server stores them only sealed for the family's members and under its recovery phrase. The lab leaves that sealing out."
         actions={
           <Button
             variant="primary"
-            disabled={!state.master || state.families.length === 2 || busy}
-            onClick={() =>
-              step(async () => {
-                commit(await createFamilies(state), { A: "New", B: "New" }, "Family A and Family B created, each with a wrapped data key.");
-              })
-            }
+            disabled={state.families.length === 2 || busy}
+            onClick={() => commit(createFamilies(state), { A: "New", B: "New" }, "Family A and Family B created, each with its own keys.")}
           >
             Create Family A and B
           </Button>
@@ -139,27 +133,23 @@ export function Bench() {
                 <dl className={styles.facts}>
                   <dt>Family id</dt>
                   <dd>{f.id}</dd>
-                  <dt>Wrap bound to</dt>
-                  <dd>{wrapAad(f.id)}</dd>
-                  <dt>Key version</dt>
-                  <dd>{f.keyVersion}</dd>
+                  <dt>Key epoch</dt>
+                  <dd>{f.keys.epoch}</dd>
                 </dl>
-                <ByteView label="Wrapped data key (what the database stores)" bytes={f.wrapped} layout="wrap" />
                 <details className={styles.details}>
-                  <summary>Show the unwrapped data key</summary>
-                  <ByteView label={`Family ${f.label} data key`} bytes={f.dek} layout="key" />
+                  <summary>Show the keys</summary>
+                  <ByteView label={`Family ${f.label} standard key`} bytes={f.keys.standard} layout="key" />
+                  <ByteView label={`Family ${f.label} private key`} bytes={f.keys.private} layout="key" />
                 </details>
               </div>
             ))}
           </div>
-        ) : !state.master ? (
-          <p className={styles.note}>Make the master key first.</p>
         ) : null}
       </Panel>
 
       <Panel
-        title={<Step n={3} done={Boolean(state.record)}>Encrypt a record in Family A</Step>}
-        hint="Both fields are sealed under a subkey derived from Family A's data key and the record's context, record:<id>, with envelope version 2."
+        title={<Step n={2} done={Boolean(state.record)}>Encrypt a record in Family A</Step>}
+        hint="Each field is sealed under its own subkey, derived from Family A's standard key and the field's context, record:<id>|<column>, with envelope version 2.1."
       >
         <div className={styles.stack}>
           <div className={styles.inputs}>
@@ -183,7 +173,7 @@ export function Bench() {
               {state.record ? "Encrypt again" : "Encrypt"}
             </Button>
             {state.families.length !== 2 ? <p className={styles.note}>Create the two families first.</p> : null}
-            {state.record ? <p className={styles.note}>Encrypting again draws fresh nonces, so every byte after the version changes.</p> : null}
+            {state.record ? <p className={styles.note}>Encrypting again draws fresh nonces, so every byte after the first four changes.</p> : null}
           </div>
           {state.record && a ? (
             <>
@@ -193,14 +183,16 @@ export function Bench() {
                 <dt>Context</dt>
                 <dd>{recordContext(state.record.id, TITLE_COLUMN)}</dd>
                 <dt>Associated data</dt>
-                <dd>{fieldAad(a.id, recordContext(state.record.id, TITLE_COLUMN))}</dd>
+                <dd>
+                  bytes {toHex(envelopeHeader(SLOT_STANDARD, a.keys.epoch))}, then |{fieldAad(a.id, recordContext(state.record.id, TITLE_COLUMN))}
+                </dd>
                 <dt>HKDF info</dt>
-                <dd>{hkdfInfo(fieldAad(a.id, recordContext(state.record.id, TITLE_COLUMN)))}</dd>
+                <dd>{HKDF_LABEL} then the associated data</dd>
               </dl>
               {subkey ? (
                 <details className={styles.details}>
                   <summary>Show the derived subkey</summary>
-                  <ByteView label="Record subkey (never stored)" bytes={subkey} layout="key" />
+                  <ByteView label="Title subkey (never stored)" bytes={subkey} layout="key" />
                 </details>
               ) : null}
               <ByteView label="Title ciphertext" bytes={state.record.blobs.title} layout="field" />
@@ -216,8 +208,8 @@ export function Bench() {
             Experiments
           </h3>
           <p className={styles.sectionHint}>
-            Predict, then run. Each run works on the bytes above and shows the read step by step, as the server makes it. The last two
-            change the lab's keys.
+            Predict, then run. Each run works on the bytes above and shows the read step by step, as the server makes it. The last one
+            changes Family A's keys.
           </p>
         </div>
         <ol className={styles.experiments}>
@@ -229,16 +221,16 @@ export function Bench() {
 
       <Panel
         title="Check these bytes with the server's code"
-        hint="This Python reads the lab's current master key, Family A's wrapped data key and the title ciphertext with the real LocalKMS and FamilyCipher. Run it from a checkout of the repository with the backend's dependencies installed. It should print the title."
+        hint="This Python reads the title ciphertext with Family A's current keys and the real FamilyCipher. Run it from a checkout of the repository with the backend's dependencies installed. It should print the title."
       >
-        {ready && a && state.master && state.record ? (
+        {ready && a && state.record ? (
           <Output
             label="Python"
             wrap
-            value={pythonCheck({ masterKey: state.master.key, familyId: a.id, wrappedDek: a.wrapped, recordId: state.record.id, blob: state.record.blobs.title })}
+            value={pythonCheck({ keys: a.keys, familyId: a.id, recordId: state.record.id, blob: state.record.blobs.title })}
           />
         ) : (
-          <p className={styles.note}>Appears once the three set-up steps are done.</p>
+          <p className={styles.note}>Appears once both set-up steps are done.</p>
         )}
       </Panel>
     </div>

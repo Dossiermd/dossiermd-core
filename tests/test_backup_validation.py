@@ -21,28 +21,22 @@ pytestmark = [pytest.mark.security_foundation, pytest.mark.usefixtures("host_res
 @pytest.mark.parametrize("attack", RESTORE_ATTACKS)
 async def test_restore_rejects_graph_before_unwrap(backup_case, attack, monkeypatch):
     from app.backup.validation import BackupValidationError
-    from app.security import boundary, recovery
+    from app.security import opaque
 
     case = backup_case
-    unwrap = AsyncMock(side_effect=AssertionError("unwrap before validation"))
-    prepared_unwrap = Mock(side_effect=AssertionError("AES unwrap before validation"))
-    wrap = AsyncMock(side_effect=AssertionError("KMS wrap before validation"))
-    monkeypatch.setattr(recovery, "unwrap_dek_async", unwrap)
-    monkeypatch.setattr(recovery, "unwrap_dek_prepared", prepared_unwrap)
-    monkeypatch.setattr(boundary.get_kms(), "wrap_async", wrap)
-    # Graph attacks are rejected even before candidate KDF derivation. Destination
-    # conflicts require a locked DB read, but still precede AES unwrap/wrap.
+    unwrap = Mock(side_effect=AssertionError("unwrap before validation"))
+    # Graph attacks are rejected even before the phrase is derived. A destination conflict
+    # needs a locked read, which comes after it.
     if attack != "destination_id":
-        monkeypatch.setattr(recovery, "prepare_recovery_unwrap", unwrap)
+        monkeypatch.setattr(opaque, "unwrap_recovery_v4", unwrap)
     before = await case.snapshot_destination()
     with pytest.raises(BackupValidationError) as error:
         await case.restore(mutate_backup(case.manifest, attack))
     assert str(error.value) == (
         "restore_unavailable" if attack == "destination_id" else "invalid_backup"
     )
-    unwrap.assert_not_awaited()
-    prepared_unwrap.assert_not_called()
-    wrap.assert_not_awaited()
+    if attack != "destination_id":
+        unwrap.assert_not_called()
     await case.rollback_and_assert_unchanged(before)
 
 
@@ -217,12 +211,19 @@ def minimal_manifest():
     import base64
 
     return {
-        "format": "dossiermd.backup.v2",
+        "format": "dossiermd.backup.v3",
         "encrypted": True,
         "family": {"id": "00000000-0000-0000-0000-000000000001", "name": "Synthetic"},
         "key": {
+            "custody_mode": "tno_v3",
+            "key_epoch": 1,
+            "pub_vault": None,
+            "pub_vault_sig": None,
+            "pub_vault_private": None,
+            "pub_vault_private_sig": None,
             "recovery_salt": base64.b64encode(b"s" * 16).decode(),
-            "recovery_wrapped_dek": base64.b64encode(b"\x01" + b"w" * 60).decode(),
+            "recovery_wrapped_dek": base64.b64encode(b"\x04" + b"w" * 172).decode(),
+            "strict_tno": False,
         },
         "tables": {
             "family_members": [
@@ -276,11 +277,11 @@ def test_hub_ancestry_normalizes_after_bounded_graph_admission(value, omit_sourc
 @pytest.mark.parametrize(
     "table", ["sleep_entries", "workout_sessions", "workout_goals", "calendar_events"]
 )
-async def test_duplicate_unique_keys_refuse_before_recovery_or_kms(backup_case, table, monkeypatch):
+async def test_duplicate_unique_keys_refuse_before_recovery(backup_case, table, monkeypatch):
     import uuid
 
     from app.backup.validation import BackupValidationError
-    from app.security import boundary, recovery
+    from app.security import opaque
 
     case = backup_case
     manifest = copy.deepcopy(case.manifest)
@@ -318,22 +319,12 @@ async def test_duplicate_unique_keys_refuse_before_recovery_or_kms(backup_case, 
         duplicate["status"] = "scheduled"
     tables[table] = [row, duplicate]
     manifest["counts"][table] = 2
-    prepare = AsyncMock(wraps=recovery.prepare_recovery_unwrap)
-    unwrap = Mock(wraps=recovery.unwrap_dek_prepared)
-    kms = boundary.get_kms()
-    kms_unwrap = AsyncMock(wraps=kms.unwrap_async)
-    kms_wrap = AsyncMock(wraps=kms.wrap_async)
-    monkeypatch.setattr(recovery, "prepare_recovery_unwrap", prepare)
-    monkeypatch.setattr(recovery, "unwrap_dek_prepared", unwrap)
-    monkeypatch.setattr(kms, "unwrap_async", kms_unwrap)
-    monkeypatch.setattr(kms, "wrap_async", kms_wrap)
+    unwrap = Mock(wraps=opaque.unwrap_recovery_v4)
+    monkeypatch.setattr(opaque, "unwrap_recovery_v4", unwrap)
     before = await case.snapshot_destination()
     with pytest.raises(BackupValidationError, match="^invalid_backup$"):
         await case.restore(manifest)
-    prepare.assert_not_awaited()
     unwrap.assert_not_called()
-    kms_unwrap.assert_not_awaited()
-    kms_wrap.assert_not_awaited()
     await case.rollback_and_assert_unchanged(before)
 
 
@@ -536,7 +527,10 @@ async def test_restore_failure_rolls_back_only_its_savepoint(backup_case, failur
         if failure != "wrong_phrase":
             event.remove(session.sync_session, "before_flush", fail_after_flushed_table)
     assert session.is_active
-    assert case.family_id in session.info["family_crypto_locks"]
+    # A wrong phrase is found before the family is locked or a row is written.
+    assert (failure == "wrong_phrase") is (
+        case.family_id not in session.info.get("family_crypto_locks", ())
+    )
     assert (failure == "wrong_phrase") is (not before_failure)
     for model in (Family, FamilyKey, MedicalRecord, Document):
         column = model.id if model is Family else model.family_id
@@ -679,46 +673,6 @@ def test_json_column_keeps_its_declared_container_type(table, field, value, extr
     ]
     with pytest.raises(BackupValidationError, match="^invalid_backup$"):
         normalize_backup(manifest, member_names=frozenset())
-
-
-@pytest.mark.parametrize("mismatch", ["family", "salt", "wrap", "closed"])
-async def test_apply_refuses_prepared_material_for_a_different_envelope(
-    backup_case, mismatch, monkeypatch
-):
-    import io
-    import uuid
-
-    from app.backup.archive import apply_validated_backup
-    from app.backup.validation import BackupValidationError, normalize_backup
-    from app.security import recovery
-
-    case = backup_case
-    backup = normalize_backup(case.manifest, member_names=frozenset(case.blobs))
-    before = await case.snapshot_destination()
-    with await recovery.prepare_recovery_unwrap(
-        backup.family_id, case.phrase, backup.recovery_salt, backup.recovery_wrapped_dek
-    ) as prepared:
-        if mismatch == "family":
-            prepared.family_id = uuid.uuid4()
-        elif mismatch == "salt":
-            prepared.salt = b"different salt"
-        elif mismatch == "wrap":
-            prepared.wrapped = b"different wrap"
-        else:
-            prepared.close()
-        unwrap = Mock(side_effect=AssertionError("mismatched prepared unwrap"))
-        monkeypatch.setattr(recovery, "unwrap_dek_prepared", unwrap)
-        with pytest.raises(BackupValidationError, match="^invalid_backup$"):
-            await restore_in_scope(
-                apply_validated_backup,
-                case.destination,
-                backup,
-                {n: io.BytesIO(b) for n, b in case.blobs.items()},
-                prepared,
-                PRINCIPAL,
-            )
-        unwrap.assert_not_called()
-    await case.rollback_and_assert_unchanged(before)
 
 
 @pytest.mark.parametrize("link_kind", ["document", "collection"])
@@ -958,12 +912,12 @@ async def test_semantic_refusal_precedes_all_recovery_work(backup_case, attack, 
             }
         ]
         manifest["counts"]["member_relationships"] = 1
-    no_kdf = AsyncMock(side_effect=AssertionError("KDF before semantic refusal"))
-    monkeypatch.setattr("app.security.recovery.prepare_recovery_unwrap", no_kdf)
+    no_kdf = Mock(side_effect=AssertionError("KDF before semantic refusal"))
+    monkeypatch.setattr("app.security.opaque.unwrap_recovery_v4", no_kdf)
     before = await case.snapshot_destination()
     with pytest.raises(BackupValidationError, match="^invalid_backup$"):
         await case.restore(manifest)
-    no_kdf.assert_not_awaited()
+    no_kdf.assert_not_called()
     await case.rollback_and_assert_unchanged(before)
 
 
@@ -1102,10 +1056,10 @@ async def test_restore_never_admits_report_capability_or_schedule_authority(
         "active": True,
     }
     target[table] = [row]
-    no_kdf = AsyncMock(side_effect=AssertionError("KDF before the refusal"))
-    monkeypatch.setattr("app.security.recovery.prepare_recovery_unwrap", no_kdf)
+    no_kdf = Mock(side_effect=AssertionError("KDF before the refusal"))
+    monkeypatch.setattr("app.security.opaque.unwrap_recovery_v4", no_kdf)
     before = await case.snapshot_destination()
     with pytest.raises(BackupValidationError, match="^invalid_backup$"):
         await case.restore(manifest)
-    no_kdf.assert_not_awaited()
+    no_kdf.assert_not_called()
     await case.rollback_and_assert_unchanged(before)
