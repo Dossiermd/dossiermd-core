@@ -14,6 +14,7 @@ import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.*
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -186,11 +187,11 @@ private fun ShareLinkForm(repo: DossierMDRepository, familyId: String, targetId:
         (target.collectionId == null || !shownFiles.isNullOrEmpty())
     val createLabel = retries.label(CREATE_LINK_ACTION, "Create link", now)
     val content: @Composable ColumnScope.() -> Unit = {
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        error?.let { WriteError(it) }
         AuthRetryNotice(retries, CREATE_LINK_ACTION, "", now)
         if (sealing) MutedText(OutwardSharingCopy.PREPARING)
         if (unconfirmed) {
-            Text(DoctorSharingCopy.MINT_UNCONFIRMED, color = MaterialTheme.colorScheme.error)
+            WriteError(DoctorSharingCopy.MINT_UNCONFIRMED)
             TextButton(enabled = !busy, onClick = { act("refresh-links") { loadLinks(); unconfirmed = false; showLinks = true } }) {
                 Text(DoctorSharingCopy.REFRESH_LINKS)
             }
@@ -253,7 +254,7 @@ private fun ShareLinkForm(repo: DossierMDRepository, familyId: String, targetId:
     else ScreenColumn("Share this document", intro = titleName, onBack = { if (!busy) onDismiss() },
         footer = { Button(onClick = create, enabled = canCreate, modifier = Modifier.fillMaxWidth()) { Text(createLabel) } }, content = content)
     pending?.let { link -> FormDialog(onDismissRequest = { if (!busy) pending = null }, title = { Text("Revoke this link?") },
-        text = { Column { Text("Future access through this link will stop. Copies already downloaded remain outside this control."); error?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
+        text = { Column { Text("Future access through this link will stop. Copies already downloaded remain outside this control."); error?.let { WriteError(it) } } },
         confirmButton = { TextButton(enabled = !busy, onClick = { act("revoke") { revokeLinkRequest { repo.api.revokeShareLink(familyId, link.id) }; if (created?.linkId == link.id) created = null; pending = null } }) { Text("Revoke") } },
         dismissButton = { TextButton(enabled = !busy, onClick = { pending = null }) { Text("Keep link") } }) }
 }
@@ -289,7 +290,7 @@ internal fun sealedFilesHeading(count: Int) = OutwardSharingCopy.filesHeading(co
 
 @Composable
 private fun SealedCollectionFiles(files: List<DocumentOut>?, changed: Boolean, failed: Boolean) {
-    if (changed) Text(SEALED_FILES_CHANGED, color = MaterialTheme.colorScheme.error)
+    if (changed) WriteError(SEALED_FILES_CHANGED)
     when {
         files == null && failed -> MutedText(OutwardSharingCopy.FILES_LIST_FAILED)
         files == null -> MutedText(OutwardSharingCopy.FILES_CHECKING)

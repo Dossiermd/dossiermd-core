@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +28,7 @@ import com.dossiermd.data.SupplementSpanOut
 import com.dossiermd.data.offline.OfflinePolicy
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.dossiermd.ui.design.OutlinedTextField
 
 // What the medication and supplement forms check before they save: the dose pair and a course's
 // length, with the one field group for each, and the review of an entry the person already has. TWIN: web lib/regimenCreation.ts and

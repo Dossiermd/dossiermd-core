@@ -37,6 +37,7 @@ import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
+import com.dossiermd.ui.design.SectionLoading
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -311,7 +312,7 @@ private fun ResetPasswordContent(vm: MainViewModel, link: ResetLink, onClose: ()
                 if (held != null) MutedText(RESET_HELD_CANCEL)
             }
             // The session may still be opening: decide nothing about servers before it is known.
-            otherServer != null && vm.auth == AuthState.Loading && !vm.locked && vm.restoreError == null -> CenteredLoader()
+            otherServer != null && vm.auth == AuthState.Loading && !vm.locked && vm.restoreError == null -> SectionLoading()
             otherServer != null -> {
                 Text(RESET_TITLE, style = MaterialTheme.typography.headlineMedium)
                 MutedText(resetOtherServer(otherServer.label, signedIn = !signedOut))

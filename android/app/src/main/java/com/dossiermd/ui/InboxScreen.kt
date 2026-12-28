@@ -30,7 +30,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +75,7 @@ import com.dossiermd.ui.design.map
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.design.readFact
 import com.dossiermd.ui.design.zipKnown
+import com.dossiermd.ui.design.OutlinedTextField
 import com.dossiermd.ui.theme.Tone
 import java.time.LocalTime
 import kotlin.coroutines.coroutineContext
@@ -493,7 +493,7 @@ private fun InboxItemForm(
                     ) { Text("Discard") }
                 }
                 error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    WriteError(it)
                 }
             }
         }
@@ -766,7 +766,6 @@ private fun AttachmentRow(
                     enabled = !busy,
                     onValueChange = onPassword,
                     label = { Text("Password") },
-                    placeholder = { Text("Not needed") },
                     supportingText = { Text("Only if the file itself is protected.") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
