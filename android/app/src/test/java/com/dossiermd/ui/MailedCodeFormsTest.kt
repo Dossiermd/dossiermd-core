@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -120,5 +121,10 @@ class MailedCodeFormsTest {
         compose.waitUntil(20_000) { sent.size == 2 }
         assertEquals("owner-grant", sent.first().get("attempt_grant").asString)
         assertFalse(sent.last().has("attempt_grant"))
+        // The change ended the wait, so the card asks for no other code.
+        compose.waitUntil(20_000) { compose.onAllNodes(hasText(STRICT_PROMPT_PASSWORD_LABEL)).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText(CUSTODY_TURN_OFF_RECOVERY).performClick()
+        type(STRICT_PROMPT_PASSWORD_LABEL, password)
+        compose.onAllNodes(hasText(CUSTODY_TURN_OFF_RECOVERY)).let { it[it.fetchSemanticsNodes().lastIndex] }.assertIsEnabled()
     }
 }

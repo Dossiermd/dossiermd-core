@@ -1350,6 +1350,46 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
     expect(setStrictSpy.mock.calls[1][0]).not.toHaveProperty("attempt_grant");
   });
 
+  it("asks for the passkey before the start, so a failed prompt spends neither the code nor an attempt", async () => {
+    vi.spyOn(api, "vaultKeys").mockResolvedValue(vaultKeysOff as never);
+    vi.spyOn(api, "vaultEpoch").mockResolvedValue({ epoch: null, pub_recovery: null, tno_mode: "enforce" } as never);
+    const twofa = vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, has_passkey: true } as never);
+    const begin = vi.spyOn(api, "stepUpPasskeyBegin").mockRejectedValue(new ApiError(503, "busy"));
+    const setStrictSpy = vi.spyOn(api, "setStrictTno").mockRejectedValue(
+      new ApiError(400, "Use your passkey", { code: "passkey_required", message: "Use your passkey" }),
+    );
+    const user = renderCard();
+    await screen.findByText("72-hour recovery is on");
+    await confirmStrict(user);
+    const dialog = screen.getByRole("dialog", { name: "Turn off 72-hour recovery?" });
+    // The first refusal is how the form learns that a passkey is needed.
+    await within(dialog).findByText(/confirm with your passkey/i);
+    expect(setStrictSpy).toHaveBeenCalledTimes(1);
+    await user.click(within(dialog).getByRole("button", { name: "Turn off 72-hour recovery" }));
+    await waitFor(() => expect(begin).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Turn off 72-hour recovery" })).toHaveProperty("disabled", false));
+    expect(setStrictSpy).toHaveBeenCalledTimes(1);
+    twofa.mockRestore();
+    begin.mockRestore();
+  });
+
+  it("does not submit while a typed sign-in code is still being checked", async () => {
+    vi.spyOn(api, "vaultKeys").mockResolvedValue(vaultKeysOff as never);
+    vi.spyOn(api, "vaultEpoch").mockResolvedValue({ epoch: null, pub_recovery: null, tno_mode: "enforce" } as never);
+    vi.spyOn(api, "exchangeSigninLink").mockReturnValue(new Promise(() => {}));
+    const user = renderCard();
+    await screen.findByText("72-hour recovery is on");
+    await user.click(screen.getByRole("button", { name: "Turn off 72-hour recovery" }));
+    const dialog = await screen.findByRole("dialog", { name: "Turn off 72-hour recovery?" });
+    await user.type(within(dialog).getByLabelText("Current password"), PASSWORD);
+    const submit = within(dialog).getByRole("button", { name: "Turn off 72-hour recovery" });
+    expect(submit).toHaveProperty("disabled", false);
+    await user.click(within(dialog).getByRole("button", { name: "Enter sign-in code" }));
+    await user.type(within(dialog).getByLabelText("Sign-in code"), "00000-00000-00000-00000-000001");
+    await user.click(within(dialog).getByRole("button", { name: "Continue" }));
+    expect(submit).toHaveProperty("disabled", true);
+  });
+
   it("changes nothing when the current password is wrong, and says so in the prompt", async () => {
     vi.spyOn(api, "vaultKeys").mockResolvedValue(vaultKeysOff as never);
     vi.spyOn(api, "vaultEpoch").mockResolvedValue({ epoch: null, pub_recovery: null, tno_mode: "enforce" } as never);

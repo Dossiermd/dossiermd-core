@@ -271,6 +271,27 @@ final class StrictModeToggleTests: XCTestCase {
         XCTAssertNil(sent.first?.strict_tno)
     }
 
+    /// Parity with Android `aCancelledPasskeyPromptStartsNoProof`: a mailed code and a sign-in attempt
+    /// go with the first step of the password proof, so the passkey prompt comes before both.
+    func testACancelledPasskeyPromptStartsNoProof() async {
+        var started = 0
+        do {
+            _ = try await changeStrictMode(
+                familyId: familyId, nextStrict: false, email: "pat@example.com", password: "right-password",
+                secretKey: nil,
+                unlockKeys: { started += 1; return true },
+                sealRecoveryCopy: { "sealed-copy" },
+                challenge: { _ in started += 1; throw SealFailed() },
+                apply: { _ in started += 1; throw SealFailed() },
+                secondFactor: { throw CancellationError() }
+            )
+            XCTFail("a closed passkey prompt must stop the change")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "unexpected error \(error)")
+        }
+        XCTAssertEqual(started, 0)
+    }
+
     /// Parity with Android `anAccountWithASecretKeyNamesItInTheRefusal`.
     func testAnAccountWithASecretKeyNamesItInTheRefusal() async {
         do {

@@ -2838,6 +2838,8 @@ internal fun ZeroKnowledgeCustodyCard(
                     scope.launch {
                         var activating = false
                         runCatching {
+                            // Asked for first, as in `changeStrictMode`.
+                            val factor = reauth.secondFactor(familyId, code)
                             val st = com.dossiermd.security.TnoCrypto.opaqueClientStartLogin(
                                 password = password,
                                 userIdentity = userEmail.trim().lowercase(java.util.Locale.ROOT),
@@ -2900,7 +2902,7 @@ internal fun ZeroKnowledgeCustodyCard(
                                 rebindCeremonyId = rebindCeremonyId,
                                 rebindKe3 = rebindKe3,
                             )
-                            val body = reauth.secondFactor(familyId, code).on(rebindBody)
+                            val body = factor.on(rebindBody)
                             activating = true
                             repo.activateSecretKey(body)
                         }.onSuccess {
@@ -2910,6 +2912,7 @@ internal fun ZeroKnowledgeCustodyCard(
                             previewSecretKey = null
                             keyUnconfirmed = false
                             owner.clear()
+                            retries.clear()
                             refreshTick++
                         }.onFailure { e ->
                             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -3031,6 +3034,7 @@ internal fun ZeroKnowledgeCustodyCard(
                                     noServerRecovery = noServerRecovery,
                                 )
                                 closePrompt()
+                                retries.clear()
                                 refreshTick++
                             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                 throw cancelled

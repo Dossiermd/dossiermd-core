@@ -1348,6 +1348,8 @@ export function ZeroKnowledgeCustodyCard() {
           tier1.privVaultSeed.fill(0);
         }
       }
+      // Asked for before the start: a cancelled passkey prompt spends no attempt and no mailed code.
+      const factor = await strictFactor.fields();
       // Proof of the current credential, the same exchange the Secret Key rebind below performs:
       // the server answers KE1 with KE2, and only the right password (and Secret Key) yields KE3.
       const hasSecretKey = Boolean(vaultKeys.data?.has_secret_key);
@@ -1384,7 +1386,7 @@ export function ZeroKnowledgeCustodyCard() {
         strict_tno: nextStrict,
         recovery_hsm_wrapped: escrowWrapped,
         ...proof,
-        ...(proof ? await strictFactor.fields() : {}),
+        ...(proof ? factor : {}),
       });
       return out;
     },
@@ -1409,6 +1411,8 @@ export function ZeroKnowledgeCustodyCard() {
         throw new Error("Missing enrollment state.");
       }
       const isRotating = Boolean(vaultKeys.data.has_secret_key);
+      // Before the start, as in `toggleStrict`.
+      const factor = await keyFactor.fields();
       const cState = await opaqueClientStartLogin({
         password: confirmPassword,
         userIdentity: user.email.trim().toLowerCase(),
@@ -1474,7 +1478,7 @@ export function ZeroKnowledgeCustodyCard() {
           rebind_ke3: b64uEncode(ke3),
           ...rebind,
           wrapped_vk_journal: rebind.wrapped_vk_journal,
-          ...await keyFactor.fields(),
+          ...factor,
         }).catch((err: unknown) => {
           if (!outcomeUnknown(err)) throw err;
           setKeyUnconfirmed(true);
@@ -1608,7 +1612,7 @@ export function ZeroKnowledgeCustodyCard() {
                   !confirmPassword ||
                   !keyFactor.complete ||
                   (Boolean(vaultKeys.data?.has_secret_key) && !currentSecretKey.trim()) ||
-                  enrollSecretKey.isPending
+                  enrollSecretKey.isPending || admission.busy
                 }
                 onClick={() => enrollSecretKey.mutate()}
               >
@@ -1649,7 +1653,7 @@ export function ZeroKnowledgeCustodyCard() {
           </DialogHeader>
           <form className="space-y-4" onSubmit={(e) => {
             e.preventDefault();
-            if (strictPrompt === null || toggleStrict.isPending || !strictPassword || !strictFactor.complete) return;
+            if (strictPrompt === null || toggleStrict.isPending || admission.busy || !strictPassword || !strictFactor.complete) return;
             if (vaultKeys.data?.has_secret_key && !strictSecretKey.trim()) return;
             toggleStrict.mutate(strictPrompt);
           }}>
@@ -1689,6 +1693,7 @@ export function ZeroKnowledgeCustodyCard() {
                 type="submit"
                 disabled={
                   toggleStrict.isPending ||
+                  admission.busy ||
                   !strictPassword ||
                   !strictFactor.complete ||
                   (Boolean(vaultKeys.data?.has_secret_key) && !strictSecretKey.trim())

@@ -1448,6 +1448,8 @@ final class DossierMDRepository: @unchecked Sendable {
         admission: @escaping @MainActor @Sendable () -> SigninAttemptProof?,
         secondFactor: () async throws -> SecondFactor
     ) async throws {
+        // Asked for first: a cancelled passkey prompt spends no attempt and no mailed code.
+        let factor = try await secondFactor()
         let (vaultKeys, built, credential) = try await beforeChange(OpaqueAccount.passwordChangeNotPrepared) { [self, api] () async throws -> PreparedPasswordChange in
             #if DEBUG
             if let prepared = preparedPasswordChangeForTest { return prepared }
@@ -1464,7 +1466,6 @@ final class DossierMDRepository: @unchecked Sendable {
             }
             return (vaultKeys, built, credential)
         }
-        let factor = try await secondFactor()
         var finish = built
         finish.totp_code = factor.totpCode
         finish.passkey_handle = factor.passkey?.handle

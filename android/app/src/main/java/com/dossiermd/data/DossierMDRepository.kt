@@ -1252,6 +1252,8 @@ class DossierMDRepository(
         // An earlier change with no known outcome first: a second one would replace its ID.
         if (!settlePendingChange()) throw IOException("an earlier change is unsettled")
         suspend fun attempt() {
+            // Asked for first: a cancelled passkey prompt spends no attempt and no mailed code.
+            val factor = secondFactor()
             val (vaultKeys, prepared) = preparedPasswordChange?.invoke() ?: beforeChange(com.dossiermd.security.OpaqueAccount.PASSWORD_CHANGE_NOT_PREPARED) {
                 val vaultKeys = api.vaultKeys()
                 if (vaultKeys.has_secret_key) throw com.dossiermd.security.OpaqueAccount.Refusal(com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE)
@@ -1264,7 +1266,6 @@ class DossierMDRepository(
             }
             val (finish, credential) = prepared
             try {
-                val factor = secondFactor()
                 val body = finish.copy(totp_code = factor.totpCode, passkey_handle = factor.passkey?.handle, passkey_assertion = factor.passkey?.assertion)
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
                     sendPasswordChange { id -> api.opaqueChangePasswordFinish(body.copy(change_id = id)) }

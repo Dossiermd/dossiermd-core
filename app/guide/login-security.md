@@ -177,7 +177,8 @@
   (`/auth/opaque/reauth/start`, `/auth/opaque/change-password/start`, and `/auth/strict-tno` with
   `rebind_ke1`), the step that waits; the form that carries the proof needs no admission. All
   three apps move it there. A form that also needs the passkey works with the same one grant:
-  `/auth/step-up/passkey/begin` only hands out a challenge, so it does not wait. A grant never
+  `/auth/step-up/passkey/begin` only hands out a challenge, so it does not wait. The apps ask for the
+  passkey before the start, so a cancelled prompt leaves the grant unspent. A grant never
   stands in for the password: a request confirmed by a passkey alone waits, and is refused with one.
   Primary factor continuation is in the signed challenge; clients do not resend a consumed
   grant or send an unpaired nonce on factor verification. Reauth proof stays scoped to the

@@ -115,9 +115,12 @@ class RecentAuthState(private val repo:DossierMDRepository,private val purpose:S
     // A declined share says so in the form that asked; only a download has nowhere else to say it.
     fun cancel(){signinCode.clear();pending?.complete(null);pending=null;owner=null;retry.clear();busy=false;if(!sharing)announcement=RECENT_AUTH_ACTION_CANCELLED;focusReturn=returnFocus}
     fun dispose(){controller.ownerChanged();cancel();announcement=null}
+    /** A mailed code lifts the wait for the password only: a passkey never spends it.
+     *  TWIN: web useRecentAuth.tsx ↔ iOS UI/RecentAuth.swift. */
+    fun allowed(method:String,now:Double=System.currentTimeMillis()/1_000.0)=!signinCode.busy && (method=="password" && signinCode.ready || retry.canRetry(method,now))
     suspend fun prove(method:String,password:String?,code:String?,passkeys:StepUpPasskeys){
         val reply=pending ?:return;val captured=owner ?:return
-        if(busy || signinCode.busy || (!signinCode.ready && !retry.canRetry(method)))return
+        if(busy || !allowed(method))return
         busy=true;error=null
         try{
             val body=if(method=="password")StepUpRequest(captured.family_id,current_password=password,totp_code=code,purpose=purpose) else {
@@ -129,9 +132,7 @@ class RecentAuthState(private val repo:DossierMDRepository,private val purpose:S
                 StepUpRequest(captured.family_id,totp_code=code,passkey_handle=begin.handle,credential=JsonParser.parseString(json).asJsonObject,purpose=purpose)
             }
             if(pending!==reply || getOwner()!=captured)return
-            // TWIN: web useRecentAuth.tsx / iOS UI/RecentAuth.swift: either method
-            // consumes the grant only on completion submission, never a cancelled prompt.
-            val admission=signinCode.takeProof()
+            val admission=if(method=="password")signinCode.takeProof() else null
             val proof=repo.api.stepUp(StepUpRequest(body.family_id,current_password=body.current_password,
                 totp_code=body.totp_code,passkey_handle=body.passkey_handle,credential=body.credential,
                 purpose=body.purpose,preauth_nonce=admission?.nonce,attempt_grant=admission?.grant))
@@ -169,6 +170,6 @@ private fun RecentAuthHost(repo:DossierMDRepository,state:RecentAuthState,descri
     LaunchedEffect(state,locked){if(locked && state.pending!=null)state.cancel()}
     state.announcement?.let{Text(it,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})}
     if(state.pending!=null)RecentAuthDialog(state.factor,state.busy,state.retry.message("password",now) ?:state.retry.message("passkey",now) ?:state.error,
-        !state.signinCode.busy && (state.signinCode.ready || state.retry.canRetry("password",now)),!state.signinCode.busy && (state.signinCode.ready || state.retry.canRetry("passkey",now)),
+        state.allowed("password",now),state.allowed("passkey",now),
         onPassword={password,code->scope.launch{state.prove("password",password,code,adapter)}},onPasskey={code->scope.launch{state.prove("passkey",null,code,adapter)}},onCancel=state::cancel,ownerCode={SigninCodeEntry(repo,state.signinCode,enabled=!state.busy,showFactor=false)},description=description,ownerNeeded=!state.signinCode.ready && !(state.retry.canRetry("password",now) && state.retry.canRetry("passkey",now)),passkeyOffered=state.passkeyOffered)
 }

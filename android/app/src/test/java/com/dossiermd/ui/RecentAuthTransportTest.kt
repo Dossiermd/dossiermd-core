@@ -39,21 +39,12 @@ class RecentAuthTransportTest {
             assertTrue(state.signinCode.accept(ticket,grant))
             assertFalse(action.isCompleted)
             assertEquals(1,fake.requests.count{it=="POST auth/step-up"})
-            // A cancelled passkey prompt hasn't submitted the grant and must leave it usable.
-            state.prove("passkey",null,"123456",StepUpPasskeys{null})
+            // The server never lets a code stand in for the password, so a passkey must not spend it.
+            assertFalse(state.allowed("passkey"))
+            assertTrue(state.allowed("password"))
+            state.prove("passkey",null,"123456",passkeys)
             assertTrue(state.signinCode.ready)
             assertEquals(1,fake.requests.count{it=="POST auth/step-up"})
-            fake.onMethod("auth/step-up","POST","""{"step_up_token":"receipt","expires_at":"2099-01-01T00:00:00Z"}""",200)
-            withTimeout(10_000){state.prove("passkey",null,"123456",passkeys);assertEquals("admitted",action.await())}
-            val sent=JsonParser.parseString(fake.requestBodies.last{it.second=="auth/step-up"}.third).asJsonObject
-            assertEquals("owner-grant",sent["attempt_grant"].asString)
-            assertEquals(nonce,sent["preauth_nonce"].asString)
-            assertEquals("handle",sent["passkey_handle"].asString)
-            assertEquals("credential",sent["credential"].asJsonObject["id"].asString)
-            assertEquals("123456",sent["totp_code"].asString)
-            assertFalse(sent.has("current_password"))
-            assertFalse(state.signinCode.ready)
-            assertEquals(2,fake.requests.count{it=="POST auth/step-up"})
             fake.assertNoUnmatchedRequests()
         }finally{state.dispose();action.cancel();fake.stop()}
     }

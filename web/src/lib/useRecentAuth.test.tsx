@@ -83,8 +83,9 @@ it("passes the owner admission with password and enrolled factor on the existing
   expect(admittedWith[admittedWith.length - 1]).toEqual({ attempt_grant: "owner-grant", preauth_nonce: exchange.mock.calls[0][0].preauth_nonce });
 });
 
+// The server never lets a mailed code stand in for the password, so a passkey must not spend it.
 // TWIN: Android RecentAuthTransportTest / iOS RecentAuthTests.
-it("enables an explicit owner-proven passkey retry after refusal and keeps the enrolled factor", async () => {
+it("keeps a mailed code for the password while the passkey still waits, and keeps the enrolled factor", async () => {
   const { api } = await import("./api");
   const { AuthContext } = await import("@/providers/AuthProvider");
   vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: true } as never);
@@ -104,13 +105,15 @@ it("enables an explicit owner-proven passkey retry after refusal and keeps the e
   await userEvent.click(screen.getByRole("button", { name: "Enter sign-in code" }));
   await userEvent.type(screen.getByLabelText("Sign-in code"), "00000000000000000000000001");
   await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-  await waitFor(() => expect(passkey).toHaveProperty("disabled", false));
-  expect(step).toHaveBeenCalledTimes(1);
+  await screen.findByText("Sign-in code accepted. Enter your password to continue.");
+  expect(passkey).toHaveProperty("disabled", true);
   expect(screen.getByLabelText("Authenticator or recovery code")).toHaveProperty("value", "123456");
-  await userEvent.click(passkey);
+  await userEvent.type(screen.getByLabelText("Current password"), "correct password");
+  await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
   await screen.findByText("Admitted");
   expect(step).toHaveBeenCalledTimes(2);
-  expect(step).toHaveBeenLastCalledWith({ family_id: familyId, purpose: "bulk_egress", passkey_handle: "handle", credential, totp_code: "123456", attempt_grant: "owner-grant", preauth_nonce: exchange.mock.calls[0][0].preauth_nonce });
+  expect(step).toHaveBeenLastCalledWith({ family_id: familyId, purpose: "bulk_egress", ...proofOf("correct password"), totp_code: "123456" });
+  expect(admittedWith[admittedWith.length - 1]).toEqual({ attempt_grant: "owner-grant", preauth_nonce: exchange.mock.calls[0][0].preauth_nonce });
 });
 
 // The browser journeys found the raw "current password is incorrect" in this prompt: a

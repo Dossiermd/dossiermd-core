@@ -964,6 +964,8 @@ func changeStrictMode(
     secondFactor: () async throws -> SecondFactor = { SecondFactor(totpCode: nil, passkey: nil) },
     noServerRecovery: Bool = false
 ) async throws -> StrictTnoOut {
+    // Asked for first: a cancelled passkey prompt spends no attempt and no mailed code.
+    let factor = try await secondFactor()
     var recoveryCopy: String?
     let wrongPassword = secretKey != nil ? STRICT_WRONG_PASSWORD_OR_KEY : STRICT_WRONG_PASSWORD
     if !nextStrict && !noServerRecovery {
@@ -1005,7 +1007,7 @@ func changeStrictMode(
     // The proof shows the password only: the enrolled second factor rides the change, never the
     // challenge. With no proof the server's recent-sign-in rule applies instead.
     guard ke3 != nil else { return try await apply(body) }
-    return try await apply(try await secondFactor().on(body))
+    return try await apply(factor.on(body))
 }
 
 /// What the strict-mode confirmation shows for `error`: the wrong-password sentence, the
@@ -1177,6 +1179,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                                         factorCode = ""
                                         pendingStrictToggle = nil
                                         ownerCode.clear()
+                                        retries.clearAll()
                                         refreshTick += 1
                                     } catch {
                                         reauth.learn(error)
@@ -1279,6 +1282,8 @@ private struct ZeroKnowledgeCustodyCard: View {
                                 defer { busy = false }
                                 var sent = false
                                 do {
+                                    // Asked for first, as in `changeStrictMode`.
+                                    let factor = try await reauth.secondFactor(repo.api, familyId: familyId, totpCode: code)
                                     let st = try TnoCrypto.opaqueClientStartLogin(
                                         password: password,
                                         userIdentity: userEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
@@ -1316,7 +1321,6 @@ private struct ZeroKnowledgeCustodyCard: View {
                                         rebindCeremonyId: rCid,
                                         rebindKe3: TnoCrypto.b64uEncode(fin.ke3)
                                     )
-                                    let factor = try await reauth.secondFactor(repo.api, familyId: familyId, totpCode: code)
                                     sent = true
                                     try await repo.activateSecretKey(factor.on(rebindBody))
                                     confirmPassword = ""
@@ -1325,6 +1329,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                                     previewSecretKey = nil
                                     keyUnconfirmed = false
                                     ownerCode.clear()
+                                    retries.clearAll()
                                     refreshTick += 1
                                 } catch {
                                     reauth.learn(error)
@@ -1358,9 +1363,12 @@ private struct ZeroKnowledgeCustodyCard: View {
                         .buttonStyle(.bordered)
                         .disabled(busy)
                     }
-                    AuthRetryNotice(state: retries, action: "proof")
-                    if !retries.showsRetry("proof"), let err = errorMsg {
-                        WriteErrorText(message: err)
+                    if let err = errorMsg {
+                        if retries.showsRetry("proof") {
+                            AuthRetryNotice(state: retries, action: "proof")
+                        } else {
+                            WriteErrorText(message: err)
+                        }
                     }
                 }
             }
