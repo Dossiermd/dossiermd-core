@@ -103,6 +103,9 @@ object LocalPhi {
      *  with the attachment), so a lock can't delete every file. */
     const val OPENED_FILE_MS = 60 * 60 * 1000L
 
+    /** Before any file this process wrote, because [cacheDir] is the only way to write one. */
+    val startedAt = System.currentTimeMillis()
+
     /** An archive opened for an import. No other app reads it, so one that a killed app left behind goes
      *  at the next start, whatever its age. */
     const val IMPORT_PREFIX = "import-"
@@ -111,15 +114,22 @@ object LocalPhi {
         cacheDir(context, "exports").listFiles { file -> file.name.startsWith(IMPORT_PREFIX) }?.forEach { it.delete() }
     }
 
-    /** Delete the cached decrypted files older than [OPENED_FILE_MS], at an app lock and when the app
-     *  starts. A date over an hour ahead counts as old too: the clock was changed.
-     *  iOS deletes its opened originals at once, because its share sheet closes with the lock. */
-    fun clearOldFiles(context: Context) {
+    /** Delete the cached decrypted files older than [OPENED_FILE_MS], at an app lock, when the app
+     *  starts and every few hours while it isn't used ([com.dossiermd.notify.OldFilesWorker]). A date
+     *  over an hour ahead counts as old too: the clock was changed.
+     *  iOS deletes its opened originals at once, because its share sheet closes with the lock.
+     *
+     *  A screen left in the background may still need its own files (a photo waiting for Upload, an open
+     *  preview), so the background job passes [startedAt]: those written since then stay. */
+    fun clearOldFiles(context: Context, keepOwnSince: Long = Long.MAX_VALUE) {
         for (name in CACHE_DIR_NAMES) {
             java.io.File(context.cacheDir, name).listFiles()?.forEach { file ->
                 // One step with the lock: a new download can be renamed over an old file.
                 synchronized(publicationLock) {
-                    if (kotlin.math.abs(System.currentTimeMillis() - file.lastModified()) > OPENED_FILE_MS) {
+                    val modified = file.lastModified()
+                    if (kotlin.math.abs(System.currentTimeMillis() - modified) > OPENED_FILE_MS &&
+                        (modified < keepOwnSince || isSafeFileName(file.name))
+                    ) {
                         file.deleteRecursively()
                     }
                 }

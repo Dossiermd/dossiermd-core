@@ -24,6 +24,7 @@ from app.services.measurement import backfill_rollups
 from app.services.profile_sync import leave_copies
 from tests.compaction_helpers import compact_family
 from tests.quota_cases import legacy_create_unit
+from tests.read_budget_cases import capture_sql
 from tests.recent_auth_cases import proof_headers
 from tests.test_device_precedence import ago, counted, iso, reading
 from tests.test_measurements import _auth
@@ -302,3 +303,17 @@ async def test_the_archive_holds_each_reading_once(client, packed, left):
     with zipfile.ZipFile(io.BytesIO(r.content)) as z:
         readings = json.loads(z.read("data/measurements.json"))
     assert sorted(m["value"] for m in readings) == expected
+
+
+async def test_replacing_a_reading_costs_one_statement(client):
+    """Permission and sealed copies are checked per unit and series. Only the lookup is per row."""
+    token, a, a_self, _ = await _two_units(client, "replace-cost@example.com")
+    sent = []
+    for count in (10, 40):
+        rows = [reading(a_self, value=60, measured_at=iso(ago(n + 1))) for n in range(count)]
+        await _send(client, token, a, *rows)
+        async with db.SessionLocal() as session:
+            with capture_sql(session) as statements:
+                await _send(client, token, a, *[r | {"value": 61, "overwrite": True} for r in rows])
+        sent.append(len(statements))
+    assert sent[1] - sent[0] <= 30
