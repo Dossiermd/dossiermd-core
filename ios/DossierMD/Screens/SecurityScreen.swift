@@ -158,6 +158,7 @@ struct SecurityScreen: View {
                 if offline.offline { MutedText("Connect to the internet to change your email.") }
                 Button {
                     pendingEmailCode = nil
+                    emailNote = nil
                     changeEmailOpen = true
                 } label: {
                     Text("Change email").frame(maxWidth: .infinity)

@@ -994,10 +994,10 @@ fun SecurityScreen(
             emailNote?.let {
                 Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
-            emailError?.let { WriteError(retries.errorMessage(it, retryNow, "verify-email", "resend-email")) }
+            emailError?.let { WriteError(retries.errorMessage(it, retryNow, "verify-email", "resend-email", "cancel-email")) }
             if (offline) MutedText("Connect to the internet to change your email.")
             OutlinedButton(
-                onClick = { pendingEmailCode = null; changeEmailOpen = true },
+                onClick = { pendingEmailCode = null; emailNote = null; changeEmailOpen = true },
                 enabled = emailEditable && !emailBusy,
                 modifier = Modifier.fillMaxWidth(),
             ) {
