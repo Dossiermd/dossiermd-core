@@ -402,8 +402,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const detail = (event as CustomEvent<{ family_id?: string; asked?: boolean } | undefined>).detail;
       const lockedFamily = detail?.family_id;
       if (familyKeyState(lockedFamily) && !detail?.asked) return;
-      vaultUnlockFamily.current = lockedFamily;
       if (vaultUnlockOpenRef.current || vaultKeysProbeInFlightRef.current) return;
+      vaultUnlockFamily.current = lockedFamily;
       vaultUnlockOpenRef.current = true;
       vaultKeysProbeInFlightRef.current = true;
       setVaultUnlockError(null);
