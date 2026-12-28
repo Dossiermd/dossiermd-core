@@ -79,15 +79,18 @@ object LocalPhi {
      *
      * `docs/` and `exports/` are the two roots `res/xml/file_paths.xml` exposes to the
      * FileProvider — opened documents, camera captures, meal photos, archive/backup ZIPs and the
-     * audit JSON; `previews/` holds the document preview temp files. Before this
-     * list they survived sign-out, session rejection AND the duress decoy. That is the
+     * audit JSON; `previews/` holds the document preview temp files and [SCANS_DIR] the document
+     * scans. Before this list they survived sign-out, session rejection AND the duress decoy. That is the
      * on-device half of the rule `SECURITY.md` states for HTTP caches: a copy of decrypted content
      * outliving its session is the exact failure the encryption model exists to prevent. The
      * `exports/` case is the sharpest — it holds the whole portable archive of a family record.
      *
      * Anything the FileProvider can serve MUST be named here.
      */
-    val CACHE_DIR_NAMES = listOf("docs", "exports", "previews")
+    val CACHE_DIR_NAMES = listOf("docs", "exports", "previews", SCANS_DIR)
+
+    /** The document scanner library (ML Kit) names this directory itself and never empties it. */
+    const val SCANS_DIR = "mlkit_docscan_ui_client"
 
     /** The document-preview directory. Named so the one caller cannot spell it differently. */
     const val PREVIEWS_DIR = "previews"

@@ -41,7 +41,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import com.dossiermd.data.AppGson
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.EstimatedItemOut
@@ -56,8 +55,9 @@ import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Tone
 import java.io.ByteArrayOutputStream
-import java.io.File
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import okio.ByteString.Companion.toByteString
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -111,8 +111,22 @@ internal fun EstimateTab(
     var busy by remember { mutableStateOf(false) }
     val locked = busy || write.editsLocked || photoWrite.editsLocked
     var consentOpen by remember { mutableStateOf(false) }
+    val captured = rememberCapturedFiles()
+    // The photo a batch was sent with. A saved meal may show it, even when the answer was lost.
+    var batchedPhotoId by memory.state<String?>("estimate-batched-photo") { null }
     // Held so granting consent can re-run the request that triggered the 409.
     var retryAfterConsent by remember { mutableStateOf(false) }
+
+    /** Web and iOS delete it too. A failure is silent: the server removes an unused photo within a day or so. */
+    fun discardPhoto() {
+        val id = photoId ?: return
+        onDiscardPhoto()
+        if (id == batchedPhotoId) return
+        // Started at once and not cancelled, so closing the dialog doesn't stop it.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable) { runCatching { repo.api.deleteMealPhoto(familyId, id) } }
+        }
+    }
 
     fun estimate() {
         scope.launch {
@@ -123,7 +137,8 @@ internal fun EstimateTab(
                     familyId,
                     FoodEstimateRequest(
                         member_id = memberId,
-                        description = description.trim().ifBlank { null },
+                        // The server takes one of the two. TWIN: web and iOS send only the photo as well.
+                        description = if (photoId == null) description.trim().ifBlank { null } else null,
                         meal_photo_id = photoId,
                     ),
                 )
@@ -161,12 +176,13 @@ internal fun EstimateTab(
             busy = true
             message = null
             val bytes = withContext(Dispatchers.IO) { transcodeMealPhoto(context, uri) }
+            captured.deleteAllBut(null)
             busy = false
             if (bytes == null) {
                 message = "We couldn't read that photo."
                 return@launch
             }
-            onDiscardPhoto() // replacing a picture drops the one already uploaded
+            discardPhoto() // replacing a picture drops the one already uploaded
             val frozen = WriteSnapshot(WriteOwner(repo.tokens.formEpoch.value,
                 repo.offlineScope()?.first.orEmpty(), familyId, memberId, "meal-photos"),
                 AppGson.toJson(MealPhotoFields(memberId, day, meal)),
@@ -198,7 +214,7 @@ internal fun EstimateTab(
     var captureUri by remember { mutableStateOf<Uri?>(null) }
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture(), afterUnlock { ok ->
         val u = captureUri
-        if (ok && u != null) upload(u)
+        if (ok && u != null) upload(u) else captured.deleteAllBut(null)
     })
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent(), afterUnlock { uri ->
         if (uri != null) upload(uri)
@@ -208,7 +224,7 @@ internal fun EstimateTab(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            val uri = newMealPhotoUri(context)
+            val uri = captured.newPhoto()
             captureUri = uri
             takePhoto.launch(uri)
         } else {
@@ -222,7 +238,7 @@ internal fun EstimateTab(
             cameraPermission.launch(Manifest.permission.CAMERA)
             return
         }
-        val uri = newMealPhotoUri(context)
+        val uri = captured.newPhoto()
         captureUri = uri
         takePhoto.launch(uri)
     }
@@ -259,7 +275,7 @@ internal fun EstimateTab(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     MealPhotoThumbnail(repo, familyId, pid, size = 56.dp)
-                    TextButton(enabled = !locked, onClick = { onDiscardPhoto() }) { Text("Remove photo") }
+                    TextButton(enabled = !locked, onClick = { discardPhoto() }) { Text("Remove photo") }
                 }
             }
             Button(
@@ -291,6 +307,7 @@ internal fun EstimateTab(
                             member_id = memberId, logged_on = day, meal = meal, meal_photo_id = photoId,
                             entries = entries.map { requireNotNull(it) },
                         )
+                        batchedPhotoId = photoId
                         val prior = write.snapshot
                         val attempt = WriteSnapshot(WriteOwner(repo.tokens.formEpoch.value,
                             repo.offlineScope()?.first.orEmpty(), familyId, memberId, "food-entries/batch"),
@@ -521,14 +538,6 @@ private fun decodeSampled(bytes: ByteArray, targetPx: Int): Bitmap? {
     }
     val opts = BitmapFactory.Options().apply { inSampleSize = sample }
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-}
-
-/** The FileProvider only exposes the cache's `docs/` and `exports/` subdirectories, so a
- *  camera capture is written there too. */
-private fun newMealPhotoUri(context: Context): Uri {
-    val dir = LocalPhi.cacheDir(context, "docs")
-    val file = File.createTempFile("meal_", ".jpg", dir)
-    return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 }
 
 /**

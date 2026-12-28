@@ -85,6 +85,8 @@ PIN ([`LocalPhi`](gh:android/app/src/main/java/com/dossiermd/ui/WorkoutDraft.kt#
 is also deleted when its preview closes and when the app locks. On Android another app may still be
 reading the file, so files older than an hour are deleted when the app locks and when it starts. For
 a downloaded archive or backup the hour starts again each time you save or share it.
+A photo or scan that you take for an upload is deleted as soon as the form has no more use for it
+([`CapturedFiles.kt`](gh:android/app/src/main/java/com/dossiermd/ui/CapturedFiles.kt)).
 
 ### The snapshot
 
