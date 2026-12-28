@@ -33,7 +33,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, or_, select, true, union, update
+from sqlalchemy import String, and_, cast, exists, func, or_, select, true, union, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -265,6 +265,18 @@ async def _changed_since(
     return schedules, grants
 
 
+def _received_release(user_id: UUID) -> ColumnElement[bool]:
+    """Whether this login received an emergency link for the grant's person."""
+    return exists().where(
+        AuditLog.action == AuditAction.break_glass_release,
+        AuditLog.actor_id == str(user_id),
+        AuditLog.family_id == BreakGlassGrant.family_id,
+        # SQLite keeps a UUID without its hyphens.
+        func.replace(AuditLog.resource, "-", "")
+        == func.replace(cast(BreakGlassGrant.member_id, String), "-", ""),
+    )
+
+
 def _planted_all(user_id: UUID, now: datetime) -> tuple[_Planted, ...]:
     revoked = {"revoked_at": now}
     return (
@@ -286,11 +298,17 @@ def _planted_all(user_id: UUID, now: datetime) -> tuple[_Planted, ...]:
                 or_(
                     ProfileShareLink.created_by_user_id == user_id,
                     # An emergency link is minted in the granting family under its grant's
-                    # creator, but handed to the account that requested it.
+                    # creator, but handed to the admin who received it: the release's own audit
+                    # row names them, and the person asking may be someone else.
                     ProfileShareLink.id.in_(
-                        select(BreakGlassRequest.released_link_id).where(
-                            BreakGlassRequest.requested_by_user_id == user_id,
+                        select(BreakGlassRequest.released_link_id)
+                        .join(BreakGlassGrant, BreakGlassGrant.id == BreakGlassRequest.grant_id)
+                        .where(
                             BreakGlassRequest.released_link_id.is_not(None),
+                            or_(
+                                BreakGlassRequest.requested_by_user_id == user_id,
+                                _received_release(user_id),
+                            ),
                         )
                     ),
                 ),
