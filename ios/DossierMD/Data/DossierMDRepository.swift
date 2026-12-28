@@ -3098,10 +3098,9 @@ final class DossierMDRepository: @unchecked Sendable {
     /// than "the health store is empty".
     func syncHealth(_ session: Session, login: Int? = nil, reimport: Bool = false) async throws -> HealthSyncResult {
         let login = login ?? tokens.loginGeneration()
-        // A background run has little time and starts again later, so it does not wait for its turn.
-        // Everyone else asks again, because a sign-out must be able to end the wait.
+        // Asks again instead of queueing, so that a sign-out or the end of a background run ends the wait.
+        // A background run waits too: its time lets a sync that was suspended with the app go on.
         while await !healthSyncLease.tryAcquire() {
-            if ApiService.backgroundWrite { throw RepositoryError("another health sync is running") }
             try await Task.sleep(nanoseconds: 200_000_000)
         }
         do {

@@ -667,7 +667,7 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertEqual(sent.last?.map(\.value), [60, 90, 60])
     }
 
-    /// Two syncs of a first year would send it twice: the app waits for its turn, a background run gives up.
+    /// Two syncs of a first year would send it twice, so the later one waits. A sign-out ends the wait.
     func testOneHealthSyncAtATime() async throws {
         health.samples = [Self.reading]
         RepoStubURLProtocol.respond(Self.server())
@@ -675,10 +675,6 @@ final class HealthSyncCursorTests: XCTestCase {
         var second: Task<HealthSyncResult, Error>?
         var signedOut: Task<HealthSyncResult, Error>?
         health.duringRead = { [repo] in
-            let refused = await ApiService.$backgroundWrite.withValue(true) {
-                (try? await repo!.syncHealth(session)) == nil
-            }
-            XCTAssertTrue(refused)
             second = Task { try await repo!.syncHealth(session) }
             signedOut = Task { try await repo!.syncHealth(session) }
             try? await Task.sleep(nanoseconds: 50_000_000)
