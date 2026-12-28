@@ -306,7 +306,7 @@ final class SharePasswordsTests: XCTestCase {
     @MainActor
     private func settle(_ state: ReportScheduleWrites) async throws {
         let deadline = Date().addingTimeInterval(30)
-        while state.submit.saving {
+        while state.createBusy {
             guard Date() < deadline else { XCTFail("Password write did not settle"); return }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -685,6 +685,34 @@ final class SharePasswordsTests: XCTestCase {
         XCTAssertNil(state.password)
         XCTAssertNil(state.template)
         XCTAssertEqual(state.refresh, 2)
+    }
+
+    /// The schedule exists before its password does: the form stays locked until its keys are
+    /// bound, so a second tap never creates a second schedule.
+    @MainActor
+    func testTheCreateFormStaysLockedWhileTheKeysAreBound() async throws {
+        RepoStubURLProtocol.reset()
+        defer { RepoStubURLProtocol.reset() }
+        try storeTestFamilyKeys("f1")
+        let repo = testRepo(), state = ReportScheduleWrites()
+        openCreate(state)
+        let answer = scheduleJSON
+        RepoStubURLProtocol.respond { request in
+            .init(status: 200, contentType: "application/json", body: answer, delay: request.httpMethod == "PATCH" ? 0.5 : 0)
+        }
+        state.create(repo, "f1")
+        let deadline = Date().addingTimeInterval(30)
+        while !state.sealingKeys, Date() < deadline { try await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertTrue(state.sealingKeys)
+        XCTAssertTrue(state.passwordBusy)
+        XCTAssertTrue(state.createFieldsReadOnly)
+        state.create(repo, "f1")
+        state.dismissCreate()
+        XCTAssertNotNil(state.template, "the sheet can't close before the password is shown")
+        try await settle(state)
+        XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/report-schedules", method: "POST").count, 1)
+        XCTAssertNotNil(state.password?.password)
+        XCTAssertNil(state.template)
     }
 
     @MainActor
