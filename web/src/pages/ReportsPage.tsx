@@ -897,7 +897,8 @@ function SaveTemplateDialog({
     <>
     <Dialog open={open} onOpenChange={(o) => {
       if (!o && save.busy) return;
-      if (!o && save.snapshot && save.phase !== "confirmed") { setConfirmLeave(true); return; }
+      if (!o && save.unconfirmed) { setConfirmLeave(true); return; }
+      if (!o && save.snapshot) { save.clear(); setName(""); }
       onOpenChange(o);
     }}>
       <DialogContent>

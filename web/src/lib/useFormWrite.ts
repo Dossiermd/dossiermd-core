@@ -28,6 +28,14 @@ export type FormWriteHandle<B, R, O extends WriteScope = WriteOwner> = {
   failure: unknown;
   busy: boolean;
   editsLocked: boolean;
+  /** The held attempt may have stored something: its answer is still due or never came, or only part
+   * of it was refused. Leaving the form asks first (components/LeaveFormDialog.tsx); after a refusal
+   * that stored nothing it closes at once. TWIN: Android FormWriteState.unconfirmed / iOS
+   * CreateSubmit.unconfirmed. */
+  unconfirmed: boolean;
+  /** The same about the attempt that waits, hidden, for another person or endpoint of this form.
+   * A form asks it about the ones it was itself switched away from. */
+  waitsUnconfirmed(part: Partial<Pick<WriteOwner, "subjectId" | "endpoint">>): boolean;
   canRetry: boolean;
   submit(body: B, captured?: WriteSnapshot<B, O>): Promise<void>;
   retry(): Promise<void>;
@@ -105,7 +113,7 @@ function empty<B, R, O extends WriteScope>(): WriteState<B, R, O> {
   return { phase: "editing", snapshot: null, error: null, fieldErrors: null, result: null, failureRevision: 0 };
 }
 /** A hidden owner's unresolved attempt, with the recovery facts its Retry needs. */
-type Parked<B, R, O extends WriteScope> = { state: WriteState<B, R, O>; uncertain: boolean; correctable: boolean; failure: unknown; lastWall: number | null };
+type Parked<B, R, O extends WriteScope> = { state: WriteState<B, R, O>; uncertain: boolean; partlyStored: boolean; correctable: boolean; failure: unknown; lastWall: number | null };
 function isCapability(owner: WriteScope): owner is CapabilityWriteOwner {
   return "realm" in owner && owner.realm === "capability";
 }
@@ -202,7 +210,9 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
   latest.current = options;
   const scope = useRef({
     owner: { ...options.owner }, version: 0, busy: false, mounted: true,
-    uncertain: false, correctable: false, failure: null as unknown, lastWall: null as number | null,
+    uncertain: false, correctable: false, failure: null as unknown,
+    /** Part of the attempt was stored; a later refusal of its Retry does not undo that. */
+    partlyStored: false, lastWall: null as number | null,
   });
 
   const publish = (next: WriteState<B, R, O>) => {
@@ -212,7 +222,7 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
   const clear = useCallback(() => {
     const s = scope.current;
     s.version++;
-    s.busy = s.uncertain = s.correctable = false;
+    s.busy = s.uncertain = s.partlyStored = s.correctable = false;
     s.failure = s.lastWall = null;
     key.reset();
     const next = empty<B, R, O>();
@@ -236,14 +246,14 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
     const inFlight = s.busy;
     lotFor(owner).set(parkKey(owner), {
       state: inFlight ? { ...shown, phase: "unknown", error: UNKNOWN, failureRevision: shown.failureRevision + 1 } : shown,
-      uncertain: s.uncertain || inFlight, correctable: s.correctable && !inFlight, failure: s.failure, lastWall: s.lastWall,
+      uncertain: s.uncertain || inFlight, partlyStored: s.partlyStored, correctable: s.correctable && !inFlight, failure: s.failure, lastWall: s.lastWall,
     });
   };
   const restore = (owner: WriteScope): boolean => {
     const lot = lotFor(owner), restored = lot.get(parkKey(owner));
     if (!restored) return false;
     lot.delete(parkKey(owner));
-    Object.assign(scope.current, { uncertain: restored.uncertain, correctable: restored.correctable, failure: restored.failure, lastWall: restored.lastWall });
+    Object.assign(scope.current, { uncertain: restored.uncertain, partlyStored: restored.partlyStored, correctable: restored.correctable, failure: restored.failure, lastWall: restored.lastWall });
     publish(restored.state);
     return true;
   };
@@ -271,7 +281,7 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       parked.current.clear();
       scope.current.mounted = false;
       scope.current.version++;
-      scope.current.busy = scope.current.uncertain = scope.current.correctable = false;
+      scope.current.busy = scope.current.uncertain = scope.current.partlyStored = scope.current.correctable = false;
       scope.current.failure = scope.current.lastWall = null;
       data.current = empty<B, R, O>();
       key.reset();
@@ -321,6 +331,7 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       // though a lost earlier answer still keeps the attempt uncertain.
       const status = (failure as { status?: unknown } | null)?.status;
       const spent = dropsCreateKey(failure);
+      s.partlyStored ||= failure instanceof PartialWriteRefusal;
       s.uncertain ||= createOutcomeUnknown(failure) && !latest.current.correctable?.(failure);
       // A sharing proof declined or refused (always a 428): nothing was stored, the form stays as
       // typed and Retry sends the same key.
@@ -358,7 +369,7 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
     }
     if (!current(snapshot, version)) return;
     s.version++;
-    s.busy = s.uncertain = s.correctable = false;
+    s.busy = s.uncertain = s.partlyStored = s.correctable = false;
     s.failure = s.lastWall = null;
     key.reset();
     publish({ ...data.current, phase: ack.outcome, snapshot: null, error: null, fieldErrors: null,
@@ -378,6 +389,11 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
     failure: displayed.phase === "failed" || displayed.phase === "unknown" ? scope.current.failure : null,
     busy: scope.current.busy,
     editsLocked: scope.current.busy || (displayed.snapshot !== null && !scope.current.correctable),
+    unconfirmed: displayed.snapshot !== null && (scope.current.busy || scope.current.uncertain || scope.current.partlyStored),
+    waitsUnconfirmed(part) {
+      const owner = { ...scope.current.owner, ...part }, waiting = lotFor(owner).get(parkKey(owner));
+      return !!waiting && (waiting.uncertain || waiting.partlyStored);
+    },
     canRetry: displayed.snapshot !== null && displayed.phase !== "parked" && displayed.phase !== "editing" && !dropsCreateKey(scope.current.failure),
     async submit(body, captured) {
       const s = scope.current;

@@ -119,7 +119,8 @@ struct MeasurementDaySheet: View {
         !isConfirmed(id) && (submit(id).phase == .PARKED || (handedOff(id) && capture(id)?.failureStatus != nil))
     }
     private var started: Bool { running || rows.contains { $0.key != nil } }
-    private var unresolved: Bool { running || rows.contains { submit($0.id).snapshot != nil } }
+    private var held: Bool { rows.contains { submit($0.id).snapshot != nil } }
+    private var unresolved: Bool { running || rows.contains { submit($0.id).unconfirmed } }
     private var baseline: MeasurementOut? { prev ?? previousReading(prevRows.value ?? [], metric) }
 
     private func prompt(_ row: DayRowDraft) -> String? {
@@ -260,7 +261,7 @@ struct MeasurementDaySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { if unresolved { leaving = "" } else { forget(); onDismiss() } }
+                    Button("Cancel") { if unresolved { leaving = "" } else { if !held { forget() }; onDismiss() } }
                 }
             }
         }

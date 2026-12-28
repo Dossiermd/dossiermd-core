@@ -295,12 +295,19 @@ class MainViewModel(
         (repo.tokens.reminderPublication.currentRetirement ?: reminderTeardown)?.finish()
     }
 
-    internal suspend fun adoptReminderSession(session: Session, onReadFailure: ((String) -> Unit)? = null): Boolean {
+    internal suspend fun adoptReminderSession(loaded: Session, onReadFailure: ((String) -> Unit)? = null): Boolean {
         if (repo.tokens.requiresRefreshSignIn()) { showRefreshSignIn(); return false }
         val publication = repo.tokens.reminderPublication
         val identity = repo.tokens.reminderAdoptionIdentity() ?: return false
-        val scope = ReminderScope(session.me.id, session.activeFamilyId)
         val previous = (auth as? AuthState.LoggedIn)?.session
+        // A read without the family's key doesn't say which person this login is; the open session does.
+        val session = if (loaded.selfLocked && previous?.me?.id == loaded.me.id && previous.activeFamilyId == loaded.activeFamilyId) {
+            loaded.copy(selfMemberId = previous.selfMemberId ?: loaded.selfMemberId,
+                selfUnknown = loaded.selfUnknown && previous.selfUnknown)
+        } else {
+            loaded
+        }
+        val scope = ReminderScope(session.me.id, session.activeFamilyId)
         val oldLease = publication.capture()
         if ((oldLease != null && oldLease.scope != scope) ||
             (previous != null && (previous.me.id != session.me.id || previous.activeFamilyId != session.activeFamilyId))) {
@@ -1134,6 +1141,8 @@ class MainViewModel(
                                 com.dossiermd.data.offline.ReplayTrigger.SESSION_READY,
                             )
                         }
+                        // Without the family's key every read of the saved copy would be refused.
+                        if (fresh.selfLocked) return@launch
                         val publication = VaultRefreshGuard()
                         recoveryPublication = publication
                         recoverySnapshotOwner = owner

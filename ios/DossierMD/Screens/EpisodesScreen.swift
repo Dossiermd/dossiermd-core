@@ -625,7 +625,7 @@ private struct AddEpisodeDialog: View {
     private var locked: Bool { edits ? write.saving : write.editsLocked }
     private func close() {
         guard !write.saving else { return }
-        if write.snapshot != nil { leaving = true } else { onDismiss() }
+        if write.unconfirmed { leaving = true } else { onDismiss() }
     }
 
     private var finalKind: String {
@@ -725,7 +725,7 @@ private struct AddEpisodeDialog: View {
                 onStartNewAfterReview: write.phase == .PARKED ? onStartNewAfterReview : nil)
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(saving || write.snapshot != nil)
+        .interactiveDismissDisabled(saving || write.unconfirmed)
         .presentationDetents([.medium, .large])
     }
 }

@@ -22,7 +22,10 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { toast } from "sonner";
 import { FamilyAccessInventory, WAITING_FOR_ACCESS } from "@/components/FamilyAccessInventory";
-import { FAMILY_KEY_WAITING_STILL, FAMILY_KEY_WAITING_TITLE, FamilyKeyGate } from "@/components/FamilyKeyGate";
+import {
+  FAMILY_KEY_CHECK_AGAIN, FAMILY_KEY_TRY_AGAIN, FAMILY_KEY_UNREADABLE_BODY, FAMILY_KEY_UNREADABLE_TITLE, FAMILY_KEY_WAITING_BODY,
+  FAMILY_KEY_WAITING_STILL, FAMILY_KEY_WAITING_TITLE, FAMILY_KEY_WAITING_UNREAD, FamilyKeyGate,
+} from "@/components/FamilyKeyGate";
 import { ReauthFields, useReauthForm } from "@/components/ReauthFields";
 import { SECRET_KEY_PROMPT_TITLE, SecretKeyPromptHost } from "@/components/SecretKeyPrompt";
 import { EmailCard, PasswordCard, ResetHoldBanner } from "@/components/SecurityCards";
@@ -35,8 +38,9 @@ import { forgetAccountNeedsSecretKey, startOpaqueInvitation } from "@/lib/opaque
 import { createQueryClient } from "@/lib/queryClient";
 import type { Me } from "@/lib/types";
 import { RecentAuthBoundary, useRecentAuth } from "@/lib/useRecentAuth";
-import { clearVaultCustody, hasVaultBundle, notePendingFamilyKeys, setServerKeyConfirmHandler } from "@/lib/vaultCustody";
+import { VAULT_LOCKED_EVENT, clearVaultCustody, hasVaultBundle, notePendingFamilyKeys, setServerKeyConfirmHandler } from "@/lib/vaultCustody";
 import { AuthContext } from "@/providers/AuthProvider";
+import gateFixture from "../../../tests/fixtures/family_key_gate_v1.json";
 import { expectNeverOnWire, FakeOpaqueServer, INVITE_HANDLE, MAILED_CODE } from "@/test/opaqueServer";
 
 const PASSWORD = "Correct-Horse-Battery-77!";
@@ -261,6 +265,46 @@ describe("waiting for the family key, and the owner sharing it", () => {
     // Once an owner has shared access the notice goes away.
     notePendingFamilyKeys({ pending_family_keys: [] });
     expect(await screen.findByText("family records")).toBeTruthy();
+  });
+
+  it("uses the copy all three clients share", () => {
+    const { copy } = gateFixture;
+    expect([FAMILY_KEY_WAITING_TITLE, FAMILY_KEY_WAITING_BODY, FAMILY_KEY_WAITING_STILL, FAMILY_KEY_WAITING_UNREAD, FAMILY_KEY_CHECK_AGAIN])
+      .toEqual([copy.waiting_title, copy.waiting_body, copy.waiting_still, copy.check_failed, copy.check_again]);
+    expect([FAMILY_KEY_UNREADABLE_TITLE, FAMILY_KEY_UNREADABLE_BODY, FAMILY_KEY_TRY_AGAIN])
+      .toEqual([copy.unreadable_title, copy.unreadable_body, copy.try_again]);
+  });
+
+  it("says when a family's key doesn't open here, and asks for the password only on request", async () => {
+    await clearVaultCustody();
+    const shared = server.families.get(familyId)!.wraps.get(me.id)!;
+    const good = shared.wrapped_vk;
+    shared.wrapped_vk = "AAAA";
+    // The password is right and the unlock succeeds; only this family stays closed.
+    await expect(api.unlockVaultInPlace({ email: EMAIL, password: PASSWORD })).resolves.toMatchObject({ unlocked: 0 });
+    const asked = vi.fn();
+    window.addEventListener(VAULT_LOCKED_EVENT, asked);
+    try {
+      const user = userEvent.setup();
+      const view = render(wrap(<FamilyKeyGate familyId={familyId}><p>family records</p></FamilyKeyGate>));
+      expect(screen.getByRole("heading", { name: FAMILY_KEY_UNREADABLE_TITLE })).toBeTruthy();
+      expect(screen.queryByText("family records")).toBeNull();
+      expect(await axe.run(view.container, { rules: { "color-contrast": { enabled: false } } })).toMatchObject({ violations: [] });
+      for (const path of ["/support", "/audit"]) {
+        const open = render(<MemoryRouter initialEntries={[path]}><FamilyKeyGate familyId={familyId}><p>open page</p></FamilyKeyGate></MemoryRouter>);
+        expect(screen.getByText("open page")).toBeTruthy();
+        open.unmount();
+      }
+      expect(asked).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: FAMILY_KEY_TRY_AGAIN }));
+      expect(asked).toHaveBeenCalledTimes(1);
+      expect((asked.mock.calls[0][0] as CustomEvent).detail).toMatchObject({ family_id: familyId, asked: true });
+      shared.wrapped_vk = good;
+      await api.unlockVaultInPlace({ email: EMAIL, password: PASSWORD });
+      expect(await screen.findByText("family records")).toBeTruthy();
+    } finally {
+      window.removeEventListener(VAULT_LOCKED_EVENT, asked);
+    }
   });
 
   it("lets an owner share access only after naming the person and an explicit click; the password stays here", async () => {
