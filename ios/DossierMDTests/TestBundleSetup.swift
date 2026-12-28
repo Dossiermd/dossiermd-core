@@ -19,8 +19,11 @@ import UIKit
     }
 
     /// `OfflineState` is shared by the whole process: a test that ended offline must not make the
-    /// next one's requests fail before they are sent. XCTest calls this on the main thread.
+    /// next one's requests fail before they are sent. The request recorders are shared too: what an
+    /// earlier test left running must not be counted in the next. XCTest calls this on the main thread.
     func testCaseWillStart(_ testCase: XCTestCase) {
+        RecoveryURLProtocol.retireSessions()
+        RepoStubURLProtocol.retireSessions()
         MainActor.assumeIsolated { OfflineState.shared.markOnline() }
     }
 
