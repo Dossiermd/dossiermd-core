@@ -733,7 +733,7 @@ function AccountActionsForm() {
   const closing = useRef(false);
   const submitted = useRef<{
     mode: "revoke" | "keep";
-    payload: Pick<Schemas["CloseAccountRequest"], "password" | "totp_code" | "shared_families" | "preauth_nonce" | "attempt_grant">;
+    payload: Pick<Schemas["CloseAccountRequest"], "password" | "totp_code" | "shared_families">;
     membership: string;
   } | null>(null);
   const alive = useRef(true);
@@ -775,11 +775,10 @@ function AccountActionsForm() {
       // Snapshot stays in component memory; credentials never become mutation-cache variables.
       const request = submitted.current!;
       const body = request.payload;
-      request.payload = { ...body, preauth_nonce: undefined, attempt_grant: undefined };
       // A passkey-only account closes with its passkey too (fresh per try).
       const receipt = await api.closeAccount(request.mode, {
         ...body,
-        ...(body.password ? await closePasskey.reauth("password", body.password) : await closePasskey.proof()),
+        ...(body.password ? await closePasskey.reauth("password", body.password, owner.take) : await closePasskey.proof()),
       });
       if (receipt.closed !== true) throw new Error("The server did not confirm account closure.");
       return receipt;
@@ -875,7 +874,7 @@ function AccountActionsForm() {
     const choices = sharedFamilies.map((choice) => ({ ...choice }));
     submitted.current = {
       mode,
-      payload: { ...owner.take(), password, totp_code: totpCode.trim() || undefined, shared_families: choices },
+      payload: { password, totp_code: totpCode.trim() || undefined, shared_families: choices },
       membership: closeMembership(preview.data),
     };
     closing.current = true;

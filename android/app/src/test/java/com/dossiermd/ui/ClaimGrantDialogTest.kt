@@ -47,6 +47,50 @@ class ClaimGrantDialogTest {
             compose.awaitText("Unused claim codes have been cancelled.")
         } finally { api.stop() }
     }
+    /** With no sharing receipt the server asks for one before it looks at the password, so the code is
+     *  spent on the send that counts. TWIN: web ClaimGrantDialog.code.test.tsx. */
+    @Test fun aMailedCodeWaitsForTheSendAfterTheSharingPrompt() {
+        val path = "families/$FAMILY_ID/members/target/claim-grants"
+        val sent = java.util.concurrent.ConcurrentLinkedQueue<JsonObject>()
+        val api = FakeApi()
+            .on("families/$FAMILY_ID/memberships", """[{"user_id":"other","email":"alex@example.test","display_name":"Alex login","role":"member","email_status":"verified"}]""")
+            .on("auth/2fa/status", """{"enabled":false}""")
+            .on("auth/signin-link/exchange", """{"attempt_grant":"owner-grant","expires_in":300}""")
+            .onMethod("auth/step-up", "POST", """{"step_up_token":"receipt","expires_at":"2099-01-01T00:00:00Z"}""")
+        api.onMethodResponse(path, "POST") { request ->
+            sent += Gson().fromJson(request.body.readUtf8(), JsonObject::class.java)
+            val answer = okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json")
+            if (request.getHeader("X-Step-Up-Token") == null) answer.setResponseCode(428).setBody("""{"detail":{"code":"recent_auth_required","purpose":"sharing"}}""")
+            else answer.setResponseCode(201).setBody("""{"id":"g1","token":"one-use-code","expires_at":"2099-10-19T00:00:00Z"}""")
+        }
+        val repo = api.repository()
+        try {
+            compose.renderScreen { ClaimGrantDialog(repo, testSession(), FAMILY_ID, "target", {}) }
+            compose.awaitText("Alex login (alex@example.test)")
+            compose.onNodeWithText("Alex login (alex@example.test)").performClick()
+            compose.onNodeWithText("Enter sign-in code").performScrollTo().performClick()
+            compose.onNodeWithText("Sign-in code", substring = false).performScrollTo().performTextInput("00000-00000-00000-00000-000001")
+            compose.onNodeWithText("Continue", substring = false).performScrollTo().performClick()
+            compose.awaitText("Sign-in code accepted")
+            compose.onNodeWithText("Your password").performScrollTo().performTextInput("secret")
+            compose.waitUntil(10_000) { runCatching { compose.onNodeWithText("Create claim code").assertIsEnabled() }.isSuccess }
+            // The proof dialog focuses an animated text field; drive its frames explicitly.
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithText("Create claim code").performScrollTo().performClick()
+            compose.awaitUiWithFrames { runCatching { compose.onNodeWithContentDescription("Current password").assertIsEnabled().assertIsFocused() }.isSuccess }
+            val asked = sent.single()
+            Assert.assertEquals("", asked["current_password"].asString)
+            Assert.assertFalse(asked.has("attempt_grant"))
+            compose.onNodeWithContentDescription("Current password").performTextInput("secret")
+            compose.awaitUiWithFrames { runCatching { compose.onNodeWithContentDescription("Confirm").assertIsEnabled() }.isSuccess }
+            compose.onNodeWithContentDescription("Confirm").scrollIntoViewWithFrames(compose).performScrollTo().performClick()
+            compose.awaitUiWithFrames { sent.size == 2 }
+            compose.mainClock.autoAdvance = true
+            Assert.assertEquals("secret", sent.last()["current_password"].asString)
+            Assert.assertEquals("owner-grant", sent.last()["attempt_grant"].asString)
+        } finally { api.stop() }
+    }
+
     @Test fun failedRosterCannotAuthorizeAClaim() {
         val api = FakeApi().on("families/$FAMILY_ID/memberships", "{}", statusCode = 503)
             .on("auth/2fa/status", """{"enabled":false}""")

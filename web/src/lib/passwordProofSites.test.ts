@@ -57,6 +57,13 @@ describe("password confirmation call sites", () => {
     expect(unlock).not.toContain("opaqueLoginStart");
   });
 
+  // A mailed code's grant lifts the wait, and the wait is on the start of the password proof. Only a
+  // sign-in, and a request a passkey confirms without a password, take the grant themselves.
+  it("a password-confirmed form hands its grant to the proof, never to its own body", () => {
+    const takers = files.flatMap((f) => (f.text.match(/\b(?:owner|admission)\.take\(\)/g) ?? []).map(() => f.path.replace(/^.*\/src\//, "")));
+    expect(takers.sort()).toEqual(["components/SecurityCards.tsx", "lib/useRecentAuth.tsx", "pages/LoginPage.tsx"]);
+  });
+
   it("no component puts a typed password under a re-auth field itself", () => {
     const offenders = files
       .filter((f) => !/lib\/(api|opaqueAccount|useReauthPasskey)\.ts$/.test(f.path))

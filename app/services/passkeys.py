@@ -318,7 +318,15 @@ async def complete_registration(
             elif current is not None and request is not None:
                 from app.api.auth import admit_authenticated
 
-                reservation = await admit_authenticated(redis, current, request, "passkey_enroll")
+                # The begin waited and proved the person. The device makes its passkey before
+                # this request, so a wait here would leave one the server does not know.
+                reservation = await admit_authenticated(
+                    redis,
+                    current,
+                    request,
+                    "passkey_enroll",
+                    charged_at_start=state is not None,
+                )
             cleanup_deadline = admission_deadline
             if state is None:
                 raise RegistrationError("That passkey setup has expired. Start again.")

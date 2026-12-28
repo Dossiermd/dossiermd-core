@@ -11,7 +11,7 @@ import { api, ApiError, clearTokens } from "@/lib/api";
 import { AuthContext } from "@/providers/AuthProvider";
 import type { Me } from "@/lib/types";
 import { EmailCard, PasswordCard, PasskeysCard, TwoFactorCard } from "./SecurityCards";
-import { changeOf, proofOf } from "@/test/passwordProof";
+import { admittedWith, changeOf, proofOf } from "@/test/passwordProof";
 
 vi.mock("@/lib/opaqueAccount", async (original) =>
   (await import("@/test/passwordProof")).withoutExchange(await original()));
@@ -105,9 +105,13 @@ it.each(["password", "email"])("uses a same-session owner code for %s reauth wit
   else fireEvent.change(screen.getByLabelText("New email address"), { target: { value: "next@example.com" } });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: kind === "password" ? "Change password" : "Change email" })));
   expect(exchange.mock.calls[0][0]).toMatchObject({ stage: "reauth", email: "ada@example.com" });
-  // The password change is an exchange that takes the factor only; the email change spends the grant.
+  // The grant goes with the start of the password proof, the step that waits, never with the form.
+  expect(admittedWith[admittedWith.length - 1]).toEqual({ attempt_grant: "owner-grant", preauth_nonce: exchange.mock.calls[0][0].preauth_nonce });
   if (kind === "password") expect(change.mock.calls[1][0]).toMatchObject({ ...changeOf("current password", "new long password"), totp_code: "123456" });
-  else expect(change.mock.calls[1][2]).toMatchObject({ ...proofOf("current password"), attempt_grant: "owner-grant", preauth_nonce: exchange.mock.calls[0][0].preauth_nonce, totp_code: "123456" });
+  else {
+    expect(change.mock.calls[1][2]).toMatchObject({ ...proofOf("current password"), totp_code: "123456" });
+    expect(change.mock.calls[1][2]).not.toHaveProperty("attempt_grant");
+  }
 });
 
 it("cannot submit credentials while its owner exchange is pending", async () => {
@@ -142,5 +146,56 @@ it("requires current password before spending the protected factor-disable grant
   expect(disable).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "current password" } });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Disable" })));
-  expect(disable).toHaveBeenCalledWith("123456", expect.objectContaining({ current_password: "", ...proofOf("current password"), attempt_grant: "owner-grant" }));
+  expect(disable).toHaveBeenCalledWith("123456", { current_password: "", ...proofOf("current password") });
+  expect(admittedWith[admittedWith.length - 1]).toMatchObject({ attempt_grant: "owner-grant" });
+});
+
+async function acceptCode() {
+  vi.spyOn(api, "exchangeSigninLink").mockResolvedValue({ attempt_grant: "owner-grant", expires_in: 300 });
+  fireEvent.click(screen.getByRole("button", { name: "Enter sign-in code" }));
+  fireEvent.change(screen.getByLabelText("Sign-in code"), { target: { value: "00000-00000-00000-00000-000001" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Continue" })));
+  await screen.findByText("Sign-in code accepted. Enter your password to continue.");
+}
+function card(content: React.ReactNode, user: Partial<Me> = {}) {
+  const auth = { user: { id: "owner", email: "ada@example.com", ...user }, refreshUser: vi.fn(async () => {}) } as never;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  render(<QueryClientProvider client={client}><AuthContext.Provider value={auth}><MemoryRouter>{content}</MemoryRouter></AuthContext.Provider></QueryClientProvider>);
+}
+
+it("asks for a fresh authenticator code after a mistyped password", async () => {
+  const account = await import("@/lib/opaqueAccount");
+  vi.spyOn(account, "opaqueEmailChangeFields").mockImplementationOnce(async ({ admission }) => {
+    admission?.();
+    throw new ApiError(400, "current password is incorrect");
+  });
+  const change = vi.spyOn(api, "changeEmail").mockResolvedValue(undefined);
+  card(<EmailCard />);
+  await acceptCode();
+  fireEvent.change(screen.getByLabelText("New email address"), { target: { value: "next@example.com" } });
+  fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "mistyped" } });
+  fireEvent.change(screen.getByLabelText("Authenticator or recovery code (if enabled)"), { target: { value: "123456" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Change email" })));
+  const factor = screen.getByLabelText<HTMLInputElement>("Authenticator or recovery code (if enabled)");
+  expect(factor.value).toBe("");
+  fireEvent.change(factor, { target: { value: "654321" } });
+  fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "current password" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Change email" })));
+  expect(change).toHaveBeenCalledTimes(1);
+  expect(change.mock.calls[0][2]).toMatchObject({ totp_code: "654321" });
+});
+
+it("a cancelled passkey prompt leaves the mailed code for the next password change", async () => {
+  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: true });
+  const prompt = vi.spyOn(api, "stepUpPasskeyBegin").mockRejectedValue(new ApiError(503, "busy"));
+  const change = vi.spyOn(api, "opaqueChangePasswordFinish").mockResolvedValue(undefined);
+  card(<PasswordCard />, { mfa_enrolled: true, units: [{ id: "family" }] as never });
+  await acceptCode();
+  for (const field of ["Current password", "New password", "Confirm new password"]) fireEvent.change(screen.getByLabelText(field), { target: { value: "long current password" } });
+  const before = admittedWith.length;
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Change password" })));
+  expect(prompt).toHaveBeenCalledTimes(1);
+  expect(change).not.toHaveBeenCalled();
+  expect(admittedWith).toHaveLength(before);
+  expect(screen.getByText("Sign-in code accepted. Enter your password to continue.")).toBeTruthy();
 });
