@@ -1091,6 +1091,11 @@ async def test_phone_workout_keeps_its_totals_and_is_stored_once(client):
     with_route = (await client.post(url, headers=headers, json=routed)).json()
     assert with_route["total_distance_m"] == pytest.approx(200, abs=2)
 
+    # A single fix measures nothing.
+    treadmill = _phone_workout(member, external_id="hc-3", route=_ROUTE[:1])
+    one_fix = (await client.post(url, headers=headers, json=treadmill)).json()
+    assert one_fix["total_distance_m"] == 1500.0
+
 
 @pytest.mark.parametrize(
     "extra",

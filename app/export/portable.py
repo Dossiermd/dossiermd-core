@@ -5284,8 +5284,8 @@ async def apply_portable_import(
                         "route_truncated": route_truncated,
                     },
                 )
-            elif provider == ObservationSource.health_app and not points:
-                # A phone workout without a track: the distance its health store gave.
+            elif provider == ObservationSource.health_app and ws.total_distance_m is None:
+                # A phone workout whose track gives no distance: the distance its health store gave.
                 ws.total_distance_m = _plausible_vendor_totals(w)["total_distance_m"]
             imported_workouts.append((ws, w))
             counts["workouts"] += 1

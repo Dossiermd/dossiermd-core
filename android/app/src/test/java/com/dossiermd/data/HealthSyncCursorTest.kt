@@ -565,12 +565,12 @@ class HealthSyncCursorTest {
         assertNotNull(repo.tokens.lastSync())
     }
 
-    private fun run(start: Instant, id: String) = ExerciseSessionRecord(
+    private fun run(start: Instant, id: String, type: Int = ExerciseSessionRecord.EXERCISE_TYPE_RUNNING) = ExerciseSessionRecord(
         start, null, start.plusSeconds(1_800), null,
         originMetadata("com.strava").also {
             Metadata::class.java.getDeclaredField("id").apply { isAccessible = true }.set(it, id)
         },
-        ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
+        type,
     )
 
     @Test fun twoWorkoutsOfOneLengthOnOneDayAreBothSentWithTheirIds() = runBlocking {
@@ -578,6 +578,23 @@ class HealthSyncCursorTest {
         repo.syncHealth(session)
         assertEquals(listOf("a", "b"), workoutBodies.map { it.external_id })
     }
+
+    @Test fun oneWorkoutWrittenByTwoAppsOrTypedInByHandIsNotSentAgain() = runBlocking {
+        val later = runStart.plusSeconds(7_200)
+        exerciseRecords = listOf(run(runStart, "watch"), run(runStart.plusSeconds(65), "strava"))
+        repo.syncHealth(session)
+        assertEquals(listOf("watch"), workoutBodies.map { it.external_id })
+
+        workoutBodies.clear()
+        repo.tokens.clearLastSync()
+        exerciseRecords = listOf(run(later, "watch"))
+        val day = workoutDay(later)
+        listedWorkouts = listOf(WorkoutSessionOut("1", "mem-1", day, "running", duration_min = 30.0))
+        repo.syncHealth(session)
+        assertTrue(workoutBodies.isEmpty())
+    }
+
+    private fun workoutDay(at: Instant) = at.atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
 
     @Test fun aStoredWorkoutIsFoundByItsIdOrItsMinute() = runBlocking {
         val later = runStart.plusSeconds(7_200)
@@ -593,7 +610,10 @@ class HealthSyncCursorTest {
 
     @Test fun aWorkoutKeepsItsDistanceAndCalories() = runBlocking {
         grantedPermissions = repo.health.permissions
-        exerciseRecords = listOf(run(runStart, "a"))
+        exerciseRecords = listOf(
+            run(runStart, "a"),
+            run(runStart.plusSeconds(7_200), "gym", ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING),
+        )
         workoutTotals = AggregationResult::class.java.getConstructor(Map::class.java, Map::class.java, Set::class.java)
             .newInstance(
                 emptyMap<String, Long>(),
@@ -604,8 +624,8 @@ class HealthSyncCursorTest {
                 emptySet<DataOrigin>(),
             )
         repo.syncHealth(session)
-        assertEquals(1_500.0, workoutBodies.single().distance_m!!, 1e-9)
-        assertEquals(420.0, workoutBodies.single().calories!!, 1e-9)
+        assertEquals(listOf(1_500.0, null), workoutBodies.map { it.distance_m })
+        assertEquals(420.0, workoutBodies.first().calories!!, 1e-9)
     }
 
     @Before fun setUp() {

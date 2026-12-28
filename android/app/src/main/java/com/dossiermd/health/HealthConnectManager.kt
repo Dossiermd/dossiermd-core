@@ -467,6 +467,8 @@ class HealthConnectManager(private val context: Context) {
 
     /** Health Connect exercise-type int → our activity_type vocabulary (twin of the web
      *  ACTIVITY_TYPES ids). Unmapped sport-ish types land on "other" (the Sport & other view). */
+    private val DISTANCE_ACTIVITIES = setOf("running", "cycling", "walking", "swimming", "rowing")
+
     private fun mapExerciseType(t: Int): String = when (t) {
         ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
         ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL,
@@ -536,7 +538,12 @@ class HealthConnectManager(private val context: Context) {
                 else -> emptyList()
             }
             val window = TimeRangeFilter.between(rec.startTime, rec.endTime)
-            val distance = if (HealthPermission.getReadPermission(DistanceRecord::class) !in granted) null else try {
+            val activityType = mapExerciseType(rec.exerciseType)
+            // Health Connect adds up every distance in the window, so a strength session would get the
+            // steps walked around the gym.
+            val distance = if (activityType !in DISTANCE_ACTIVITIES ||
+                HealthPermission.getReadPermission(DistanceRecord::class) !in granted
+            ) null else try {
                 client.aggregate(
                     androidx.health.connect.client.request.AggregateRequest(
                         setOf(DistanceRecord.DISTANCE_TOTAL), window,
@@ -559,7 +566,7 @@ class HealthConnectManager(private val context: Context) {
             HcWorkout(
                 start = rec.startTime,
                 end = rec.endTime,
-                activityType = mapExerciseType(rec.exerciseType),
+                activityType = activityType,
                 title = rec.title?.takeIf { it.isNotBlank() },
                 originApp = healthConnectOriginLabel(rec.metadata.dataOrigin.packageName),
                 originLabel = healthConnectAppLabel(rec.metadata.dataOrigin.packageName),

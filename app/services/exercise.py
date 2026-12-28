@@ -516,7 +516,7 @@ async def create_workout_session(
         )
         await _build_children(session, boundary, ws, data.get("exercises", []))
         await _apply_route(session, boundary, ws, prepared, store=store)
-        if not ws.has_route:
+        if ws.total_distance_m is None:
             ws.total_distance_m = data.get("distance_m")
         if (pulled := data.get("_pulled_summary")) is not None:
             _apply_vendor_summary(ws, pulled)

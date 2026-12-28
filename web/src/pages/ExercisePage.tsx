@@ -435,6 +435,11 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
       studio: s.studio ?? null,
       instructor: s.instructor ?? null,
       duration_min: s.duration_min ?? null,
+      ...(s.source === "health_app" && {
+        distance_m: s.total_distance_m,
+        calories: s.calories,
+        external_id: s.external_id,
+      }),
       exercises: s.exercises.map((ex) => ({
         catalog_item_id: ex.catalog_item_id,
         name: ex.name,
@@ -481,6 +486,9 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
     void restore.submit(next);
   }, [restoreQueue, restore]);
 
+  // From a connected account, whose syncs leave a deleted workout out. A phone's health store
+  // gives its workouts an ID too, but those can be restored.
+  const fromAccount = (s: WorkoutSession) => !!s.external_id && s.source !== "health_app";
   const del = useMutation({
     mutationFn: (s: WorkoutSession) => api.deleteWorkout(familyId!, s.id),
     onSuccess: (_res, s) => {
@@ -489,7 +497,7 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
       // quietly restore a lesser workout. Say what happened instead of half-recovering it.
       if (s.has_route) {
         toast.success("Workout removed — the GPS track can't be restored");
-      } else if (s.external_id) {
+      } else if (fromAccount(s)) {
         // Nor for a synced one: create takes no heart rate, calories or vendor id, and later
         // syncs leave a deleted workout out.
         toast.success("Workout removed — a synced workout can't be restored");
@@ -890,7 +898,7 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
               `Delete “${pendingSession.title || activityLabel(pendingSession.activity_type)}”?` +
               (pendingSession.has_route
                 ? " Its GPS track is deleted with it and can't be restored."
-                : pendingSession.external_id
+                : fromAccount(pendingSession)
                   ? " It came from a connected account and can't be restored."
                   : "")
             : undefined

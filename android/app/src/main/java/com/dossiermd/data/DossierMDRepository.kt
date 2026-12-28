@@ -3495,13 +3495,11 @@ class DossierMDRepository(
         }
         // Import wearable WORKOUTS as real workout-sessions (type/duration/route) — not just
         // the flat exercise-minutes metric. Re-syncs skip a session whose Health Connect ID is on
-        // the record, or one of the same type and length that began in the same minute (stored
-        // before IDs were sent, or by another phone). Route points ride the normal create path
+        // the record, and one that is there without it ([StoredWorkout.isSame]). Route points ride the normal create path
         // (server computes the Tier-0 summary + encrypts the track).
         val startDay = since.atZone(zone).toLocalDate().toString()
-        fun key(start: Instant, activity: String, minutes: Long) = "${start.epochSecond / 60}|$activity|$minutes"
         var workoutsListed = false
-        var existing: MutableSet<String>? = null
+        var existing: MutableList<StoredWorkout>? = null
         health.readExerciseSessions(since, until, grantedPermissions) { hcWorkouts ->
             // The server refuses only a second copy of the same ID. So a lookup that failed is not
             // "none on the server yet": read that way, it would re-POST workouts that are stored
@@ -3517,15 +3515,15 @@ class DossierMDRepository(
                     null
                 }
                 existing = listed
-                    ?.flatMap {
+                    ?.map {
                         val start = runCatching { Instant.parse(it.started_at) }.getOrNull()
                         val mins = it.duration_min?.toLong()
                             ?: runCatching {
                                 java.time.Duration.between(start, Instant.parse(it.ended_at)).toMinutes()
                             }.getOrDefault(0L)
-                        listOfNotNull(it.external_id, start?.let { s -> key(s, it.activity_type, mins) })
+                        StoredWorkout(it.external_id, it.activity_type, it.performed_on, start, mins)
                     }
-                    ?.toMutableSet()
+                    ?.toMutableList()
             }
             val known = existing
             hcWorkouts.forEach { w ->
@@ -3537,8 +3535,8 @@ class DossierMDRepository(
                     return@forEach
                 }
                 val day = w.start.atZone(zone).toLocalDate().toString()
-                val k = key(w.start, w.activityType, minutes)
-                if (k in known || w.id in known) return@forEach
+                val workout = StoredWorkout(w.id.ifEmpty { null }, w.activityType, day, w.start, minutes)
+                if (known.any { it.isSame(workout) }) return@forEach
                 // Keyed per synced workout, as each night above: a re-send of this request (an auth
                 // refresh) replays its receipt; a later sync skips it by the read above.
                 val idempotencyKey = java.util.UUID.randomUUID().toString()
@@ -3559,14 +3557,15 @@ class DossierMDRepository(
                             route = w.route
                                 .map { RoutePoint(lat = it.lat, lng = it.lng, ele = it.ele, t = it.t.epochSecond.toDouble()) }
                                 .ifEmpty { null },
-                            distance_m = w.distanceM,
-                            calories = w.calories,
+                            // Past these the server refuses the whole workout.
+                            distance_m = w.distanceM?.takeIf { it in 0.0..1_000_000.0 },
+                            calories = w.calories?.takeIf { it in 0.0..100_000.0 },
                             external_id = w.id.ifEmpty { null },
                         ),
                     )
                 }
                 when (upload) {
-                    HealthItemUpload.STORED, HealthItemUpload.ALREADY_STORED -> known += k
+                    HealthItemUpload.STORED, HealthItemUpload.ALREADY_STORED -> known += workout
                     HealthItemUpload.SKIPPED_CLOUD -> skippedCloud++
                     HealthItemUpload.REFUSED -> workoutsFailed++
                     HealthItemUpload.UNSENT -> { workoutsFailed++; unsent++ }
@@ -3609,6 +3608,18 @@ class DossierMDRepository(
             skippedStored = skippedStored,
             heldForKeys = heldForKeys,
         )
+    }
+
+    /** A workout on the record, as far as the Health Connect sync needs it to know it again. */
+    private class StoredWorkout(
+        val id: String?, val activity: String, val day: String, val start: Instant?, val minutes: Long,
+    ) {
+        /** One Health Connect ID, or one type and length on one day with starts at most two minutes
+         *  apart: two apps can write one workout. A workout typed in by hand has no start. */
+        fun isSame(other: StoredWorkout): Boolean = (id != null && id == other.id) ||
+            (activity == other.activity && kotlin.math.abs(minutes - other.minutes) <= 1 &&
+                if (start == null || other.start == null) day == other.day
+                else java.time.Duration.between(start, other.start).abs() <= java.time.Duration.ofMinutes(2))
     }
 
     /** How one Health Connect sleep session's or workout's POST ended. */
