@@ -180,7 +180,7 @@ final class MainViewModel: ObservableObject {
     }
 
     @Published var pendingServerKeyConfirmation: PendingServerKeyConfirmation?
-    @Published private(set) var syncing = false
+    @Published var syncing = false
     /// The running health, LibreView or cycle upload, cancelled when the session ends: an upload may wait
     /// minutes, and until it returned the next login could not sync.
     private var healthSyncTask: Task<Void, Never>?
