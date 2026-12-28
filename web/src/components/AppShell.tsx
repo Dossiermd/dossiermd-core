@@ -1,6 +1,5 @@
 import { useOutwardRefresh } from "@/lib/useOutwardRefresh";
 import { useFeatureQuery } from "@/lib/useFeatureQuery";
-import { familyKeyState, subscribeFamilyKeys } from "@/lib/vaultCustody";
 import {
   Activity,
   BookOpen,
@@ -30,7 +29,7 @@ import {
   X,
 } from "lucide-react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Fragment, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { Fragment, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { DisclaimerGate } from "@/components/DisclaimerGate";
 import { useSettingsDraftGuard } from "@/components/settings/SettingsDraftGuard";
@@ -47,7 +46,7 @@ import { focusFirstAvailable } from "@dossiermd/shared/ui/focus";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { NotificationsBell } from "@/components/NotificationsBell";
-import { QuickActionsProvider, useQuickActionLoading, useQuickActions, type QuickAction } from "@/components/QuickActions";
+import { QuickActionsProvider, useCanAdd, useQuickActionLoading, useQuickActions, type QuickAction } from "@/components/QuickActions";
 import { VoiceAssistantDialog } from "@/components/VoiceAssistantDialog";
 import { Button } from "@/components/ui/button";
 import { LoadError, PageSkeleton } from "@/components/ui/feedback";
@@ -776,9 +775,7 @@ function AppShellContent({ children }: { children?: ReactNode }) {
   const { pathname } = location;
   const { activeUnit } = useUnit();
   const { canEdit, canManage: canManageUnit } = useUnitRole();
-  // Nothing can be saved for a family whose key isn't here (FamilyKeyGate says why).
-  const keyState = useSyncExternalStore(subscribeFamilyKeys, () => familyKeyState(activeUnit?.id));
-  const canAdd = canEdit && !keyState;
+  const canAdd = useCanAdd();
   const { user, logout } = useAuth();
   const flag = useFeatureFlags();
   // The demo session is a viewer with its own banner — the banner supersedes the chip.

@@ -1506,7 +1506,7 @@ private fun MainShellContent(
         val gated = (flag != null && state.session.flagResolution != com.dossiermd.data.FlagResolution.RESOLVED) ||
             !operatorOn || (flag != null && flag in state.session.me.hidden_features) ||
             !offlineRouteCanRender(route, OfflineState.offline, openedOnline) ||
-            familyKeyGated(route, state.session.activeFamilyId)
+            familyKeyGated(route, state.session.activeFamilyId) || selfPending(route, state.session)
         // The routed quick-add backstop: a frame after this destination resumes, a launch that
         // nothing took (a gate below composes no consumer) expires instead of stranding Add.
         LaunchedEffect(entry.id, gated) {
@@ -1531,6 +1531,7 @@ private fun MainShellContent(
                 )
             familyKeyGated(route, state.session.activeFamilyId) ->
                 FamilyKeyGate(vm.repo, state.session.activeFamilyId) { nav.navigate(Dest.Settings.route) }
+            selfPending(route, state.session) -> SelfPendingPage(onRetry = vm::reloadSession)
             else -> Column {
                 FeatureAvailabilityNotice(state.session)
                 Box(Modifier.weight(1f)) { content(entry) }
@@ -1548,15 +1549,16 @@ private fun MainShellContent(
     val lifecycleOwner = LocalLifecycleOwner.current
     val realtime = remember { RealtimeClient(vm.repo.api) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    if (foregroundServices) AutoSyncHealthEffect(state.session, vm::autoSyncHealth)
+    val liveSession by rememberUpdatedState(state.session)
     if (foregroundServices) DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
                     // On every foreground: refresh the bell, poll for new system
-                    // notifications, auto-sync health, and (re)open the live stream.
+                    // notifications, and (re)open the live stream.
                     notifRefresh++
                     Reminders.pollNow(context)
-                    vm.autoSyncHealth(state.session)
                     // Offline vault: replay any queued quick-logs + refresh the snapshot
                     // (both no-op quickly when online/idle),
                     // and re-mint the access token an offline unlock couldn't get.
@@ -1571,7 +1573,7 @@ private fun MainShellContent(
                     // their data — and the moment they'll next glance at the widget. Freshen the
                     // snapshot and the glanceable surfaces from whatever has landed since the last
                     // background tick. Neither starts while the app knows it is offline.
-                    vm.refreshOnForeground(state.session)
+                    vm.refreshOnForeground(liveSession)
                     vm.refreshAccessIfMissing()
                 }
                 else -> {}

@@ -88,7 +88,8 @@ vi.mock("@/components/WelcomeSetup", () => ({
   WelcomeSetupProvider: ({ children }: { children: ReactNode }) => children,
 }));
 const quickLoading = vi.hoisted(() => ({ now: false }));
-vi.mock("@/components/QuickActions", () => ({
+vi.mock("@/components/QuickActions", async (original) => ({
+  ...await original<typeof import("@/components/QuickActions")>(),
   QuickActionsProvider: ({ children }: { children: ReactNode }) => children,
   useQuickActions: () => vi.fn(),
   useQuickActionLoading: () => (action: string) => quickLoading.now && action !== "event",

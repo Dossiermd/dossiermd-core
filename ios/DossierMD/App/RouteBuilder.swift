@@ -28,6 +28,8 @@ struct RouteView: View {
             // notification, a restored route). A page's flag comes from `routeGateFlag`.
             if familyKeyGated(route, session.activeFamilyId) {
                 FamilyKeyGate(repo: vm.repo, familyId: session.activeFamilyId) { navigate(Dest.Settings.route) }
+            } else if selfPending(route, session) {
+                SelfPendingPage(onRetry: vm.reloadSession)
             } else if let flag = routeGateFlag(route) {
                 RequireFlag(flag, session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
                     routeContent

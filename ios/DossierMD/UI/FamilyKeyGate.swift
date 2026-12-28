@@ -30,6 +30,44 @@ func familyKeyGated(_ route: String, _ familyId: String) -> Bool {
     !familyKeyOpenRoutes.contains(parseRoute(route).0) && familyKeyBlock(familyId) != nil
 }
 
+/// The family's records may open, but which person this login is was not read yet: a page would take
+/// the first person instead. While the password is still needed, each page says so itself.
+@MainActor
+func selfPending(_ route: String, _ session: Session) -> Bool {
+    !familyKeyOpenRoutes.contains(parseRoute(route).0) && session.selfUnknown
+        && !VaultUnlockPrompt.shared.knows(session.activeFamilyId, epoch: 1)
+}
+
+let SELF_PENDING_TITLE = "Loading your records"
+
+/// In place of a page while `selfPending`. The shell reads the session again by itself; when that
+/// takes too long, or offline, it can be asked for. TWIN: Android `SelfPendingPage`.
+struct SelfPendingPage: View {
+    let onRetry: () -> Void
+    @ObservedObject private var offlineState = OfflineState.shared
+    @State private var tries = 0
+    @State private var late = false
+
+    var body: some View {
+        ScreenColumn(SELF_PENDING_TITLE) {
+            if late || offlineState.offline {
+                SectionReadError(message: readFailureMessage(ReadFailure(kind: .unavailable))) {
+                    late = false
+                    tries += 1
+                    onRetry()
+                }
+            } else {
+                ProgressView().accessibilityLabel(SELF_PENDING_TITLE)
+            }
+        }
+        .task(id: tries) {
+            try? await Task.sleep(nanoseconds: UInt64(OfflinePolicy.readDeadline * 1_000_000_000))
+            if !Task.isCancelled { late = true }
+        }
+        .focusDestinationGate()
+    }
+}
+
 /// Ask the server why this phone lacks the current key for `familyId`, until it answers: a page's own
 /// refusal doesn't say, so without this nothing would ask for the password, and a prompt whose own
 /// key read failed would ask for one that opens nothing. TWIN: Android `checkMissingFamilyKeys`.

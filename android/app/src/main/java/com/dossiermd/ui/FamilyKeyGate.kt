@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -18,11 +20,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.FamilyKeyBlock
+import com.dossiermd.data.Session
 import com.dossiermd.data.VaultUnlockPrompt
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.security.VaultCustody
 import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.ListReadLoading
 import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.SectionReadError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -53,6 +58,36 @@ internal fun familyKeyBlock(familyId: String): FamilyKeyBlock? =
 
 internal fun familyKeyGated(route: String, familyId: String): Boolean =
     route !in OPEN_ROUTES && familyKeyBlock(familyId) != null
+
+/** The family's records may open, but which person this login is was not read yet: a page would take
+ *  the first person instead. While the password is still needed, each page says so itself. */
+internal fun selfPending(route: String, session: Session): Boolean =
+    route !in OPEN_ROUTES && session.selfUnknown && !VaultUnlockPrompt.knows(session.activeFamilyId, 1)
+
+/** In place of a page while [selfPending]. The shell reads the session again by itself; when that
+ *  takes too long, or offline, it can be asked for. TWIN: iOS `SelfPendingPage`. */
+@Composable
+internal fun SelfPendingPage(onRetry: () -> Unit) {
+    var tries by remember { mutableIntStateOf(0) }
+    var late by remember { mutableStateOf(false) }
+    LaunchedEffect(tries) {
+        delay(OfflinePolicy.READ_DEADLINE_MS)
+        late = true
+    }
+    ScreenColumn(SELF_PENDING_TITLE) {
+        if (late || OfflineState.offline) {
+            SectionReadError(readFailureMessage(ReadFailure(ReadFailureKind.UNAVAILABLE)), onRetry = {
+                late = false
+                tries++
+                onRetry()
+            }, retryLabel = "Try again")
+        } else {
+            ListReadLoading(SELF_PENDING_TITLE)
+        }
+    }
+}
+
+internal const val SELF_PENDING_TITLE = "Loading your records"
 
 /**
  * Ask the server why this phone lacks the current key for [familyId], until it answers: a page's own

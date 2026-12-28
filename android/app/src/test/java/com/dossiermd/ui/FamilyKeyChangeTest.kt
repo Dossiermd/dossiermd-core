@@ -736,10 +736,13 @@ class FamilyKeyChangeTest {
             compose.waitForIdle()
             assertTrue(live().selfUnknown)
             assertNull(ActivePerson.memberId)
+            // No page stands in the first person for the login's own: it waits.
+            compose.onNode(androidx.compose.ui.test.hasContentDescription(SELF_PENDING_TITLE)).assertExists()
             fake.on("me", meIn(family))
             compose.waitUntilShowing(20_000) { !live().selfLocked }
             assertEquals("mem-1", live().selfMemberId)
             compose.waitUntilShowing(20_000) { ActivePerson.memberId == "mem-1" }
+            waitUntilGone(SELF_PENDING_TITLE)
 
             // Changed again while the app is open: the person it already knows stays.
             fake.on("families/$family/members", refusal("vault_locked"), statusCode = 428)
@@ -750,6 +753,28 @@ class FamilyKeyChangeTest {
             vm.onAppBackgrounded()
             ActivePerson.clear()
         }
+    }
+
+    @Test fun aPageWaitsForTheOwnPersonAndOffersARetry() {
+        val waiting = keyOwnerSession(family, owner, email, flag = false).copy(selfMemberId = null, selfLocked = true)
+        assertTrue(selfPending(Dest.Reports.route, waiting))
+        assertFalse(selfPending(Dest.Settings.route, waiting))
+        assertFalse(selfPending(Dest.Reports.route, waiting.copy(selfMemberId = "mem-1")))
+        // While the password is asked for, each page says why itself.
+        VaultUnlockPrompt.raise(family, 1)
+        assertFalse(selfPending(Dest.Reports.route, waiting))
+
+        OfflineState.markOnline()
+        var retries = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent { SelfPendingPage { retries++ } }
+        compose.onNode(androidx.compose.ui.test.hasContentDescription(SELF_PENDING_TITLE)).assertExists()
+        compose.mainClock.advanceTimeBy(21_000)
+        compose.onNodeWithText("Try again").performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(1, retries)
+        compose.onNode(androidx.compose.ui.test.hasContentDescription(SELF_PENDING_TITLE)).assertExists()
+        compose.mainClock.autoAdvance = true
     }
 
     private fun shows(text: String) = compose.waitUntilShowing(15_000) {

@@ -597,6 +597,13 @@ final class FamilyKeyChangeTests: XCTestCase {
         XCTAssertTrue(session.selfUnknown)
         XCTAssertNil(session.selfMemberId)
         XCTAssertEqual(session.role, "owner")
+        // While the password is asked for, each page says why; then it waits for the own person.
+        let prompt = VaultUnlockPrompt.shared
+        prompt.raise(second, neededEpoch: 1)
+        XCTAssertFalse(selfPending(Dest.Reports.route, session))
+        prompt.keepOnly([])
+        XCTAssertTrue(selfPending(Dest.Reports.route, session))
+        XCTAssertFalse(selfPending(Dest.Settings.route, session))
         // The saved copy still says which person this login is.
         fixture.seedVault()
         RecoveryURLProtocol.route("/me", .init(body: RecoveryURLProtocol.me("Robert")))

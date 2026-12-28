@@ -515,7 +515,6 @@ struct MainShell: View {
             if inFront {
                 notifRefresh += 1
                 Reminders.pollNow()
-                vm.autoSyncHealth(session: session)
                 // Offline vault: replay any queued quick-logs + refresh the snapshot
                 // (both no-op quickly when online/idle),
                 // and re-mint the access token an offline unlock couldn't get.
@@ -524,6 +523,11 @@ struct MainShell: View {
                 vm.refreshAccessIfMissing()
                 prepareOutwardShares()
             }
+        }
+        // Also as soon as the login's own person becomes known: a session opened without the family's
+        // key can't say whose readings they are.
+        .onChange(of: scenePhase == .active && !vm.locked && session.selfMemberId != nil, initial: true) { _, ready in
+            if ready { vm.autoSyncHealth(session: session) }
         }
         // Only the stream restarts after recovery. The view-model already owns guarded
         // snapshot publication/replay; do not rerun detached foreground snapshot work.
