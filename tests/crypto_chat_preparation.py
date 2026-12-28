@@ -87,8 +87,9 @@ async def _run_parked_chat(harness, *, endpoint, existing_thread, change, phase)
     source_id = account.cells[0].row_id
     dependency_id = source_id
     if phase == "model":
-        # The seeded condition is reachable only through vector retrieval. An allergy is read by the structured snapshot, so the in-flight
-        # reservation has a real source dependency to commit before inference.
+        # The seeded condition is reachable only through vector retrieval. An allergy is read by
+        # the structured snapshot, so the in-flight reservation has a real source dependency to
+        # commit before inference.
         from app.models.record import RecordType
         from app.services.records import create_record
         from tests.crypto_write_cases import DAY
