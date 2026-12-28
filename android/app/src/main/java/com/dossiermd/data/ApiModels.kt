@@ -4042,6 +4042,8 @@ data class SupplementOut(
     // doses per dose day (the schedule's slot count; null only for as_needed).
     val taken_today: Boolean = false,
     val doses_today: Int = 0,
+    // The times of today's reminders that a dose in doses_today was logged from.
+    val answered_times: List<String> = emptyList(),
     val target_per_day: Int? = null,
     // adherence_30d = doses taken / the doses the SCHEDULE expected over the days the regimen was
     // active (schedule-aware: a skipped day expects nothing). Its null means TWO different things
@@ -4280,8 +4282,9 @@ data class SupplementIntakeCreate(
     val taken_at: String? = null,
     // Free-text dose taken when it differed from the regimen (e.g. "10 mg").
     val dose: String? = null,
-    // The clock time of the reminder this dose answers, on the day it is filed on.
+    // The reminder this dose answers: its clock time and its day.
     val reminder_time: String? = null,
+    val reminder_on: String? = null,
 )
 
 data class SupplementCatalogItemOut(

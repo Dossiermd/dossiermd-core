@@ -13,7 +13,6 @@ import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.TokenPair
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.ui.FAMILY_ID
-import com.dossiermd.ui.answeredReminder
 import com.dossiermd.ui.displayZone
 import com.dossiermd.ui.isoAtLocal
 import com.dossiermd.ui.lateDoseDay
@@ -94,9 +93,11 @@ class DoseSlotsTest {
         val early = Instant.parse("2026-10-19T06:00:00Z")
         fun today(item: SupplementOut) = times(item, early).filter { it.startsWith("2026-10-19") }
         assertEquals(listOf("2026-10-19T20:00:00Z"), today(dose("08:00", "20:00").copy(doses_today = 1)))
-        val morning = upcomingDoseSlots(listOf(dose("08:00", "20:00").copy(doses_today = 1)), living, early).first()
-        assertEquals("the dose may have answered the evening reminder, so the feed is still read",
-            "2026-10-19T08:00:00Z" to 0, Instant.ofEpochMilli(morning.atMs).toString() to morning.dosesLeft)
+        assertEquals("the evening one was answered early", listOf("2026-10-19T08:00:00Z"),
+            today(dose("08:00", "20:00").copy(doses_today = 1, answered_times = listOf("20:00"))))
+        val thrice = dose("08:00", "14:00", "20:00")
+        assertEquals(listOf(1, 0, 2), thrice.reminder_times.map { doseCover(thrice, "2026-10-19", it, 1, listOf("14:00")) })
+        assertEquals(listOf(0, 0, 1), thrice.reminder_times.map { doseCover(thrice, "2026-10-19", it, 2, listOf("14:00")) })
         fun covers(item: SupplementOut, logged: Int) = item.reminder_times.map { doseCover(item, "2026-10-19", it, logged) }
         val twice = dose("08:00", "20:00")
         assertEquals(listOf(1, 2), covers(twice, 0))
@@ -126,15 +127,14 @@ class DoseSlotsTest {
         assertTrue(coveredByQueue(slot, listOf(noon), "12:00"))
         assertFalse(coveredByQueue(slot.copy(dosesLeft = 1), listOf(noon), "08:00"))
         assertTrue(coveredByQueue(slot, listOf(noon, one), "20:00"))
+        val yesterdays = one.copy(bodyJson = "{\"reminder_time\":\"12:00\",\"reminder_on\":\"2026-10-18\"}")
+        assertFalse("filed today, for yesterday's reminder", coveredByQueue(slot, listOf(yesterdays), "12:00"))
     }
 
     @Test fun `the reminder dialog files a late dose on its own day`() {
         val late = Instant.parse("2026-12-22T23:05:00Z") // 00:05 on the 23rd in Zurich
         val item = dose("23:59", tz = "Europe/Zurich")
         assertEquals("2026-12-22", lateDoseDay(item, "2026-12-22", late))
-        assertEquals("23:59", answeredReminder(item, "2026-12-22", "23:59", late))
-        assertEquals("23:59", answeredReminder(item, "2026-12-23", "23:59", late))
-        assertEquals("a notice ahead of its day is a dose of today", null, answeredReminder(item, "2026-12-24", "23:59", late))
         assertEquals("its day still lasts", null, lateDoseDay(item, "2026-12-22", Instant.parse("2026-12-22T22:59:30Z")))
         assertEquals(null, lateDoseDay(item, "2026-12-23", late))
         assertEquals("no zone, no day to compare", null,

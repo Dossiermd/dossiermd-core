@@ -564,7 +564,7 @@ private struct SupplementTakeDialog: View {
                                 taken_on: lateDay,
                                 taken_at: takenAt(time, lateDay: lateDay, now: now),
                                 dose: trimmed.isEmpty ? nil : trimmed,
-                                reminder_time: answeredReminder(supplement, dueOn: dueOn, time: reminderTime, now: now)
+                                reminder_time: reminderTime, reminder_on: dueOn
                             ))
                         }
                         .fontWeight(.semibold)
@@ -578,7 +578,7 @@ private struct SupplementTakeDialog: View {
                             logTaken(SupplementIntakeCreate(
                                 taken_on: lateDay,
                                 taken_at: lateDay == nil ? ISO8601DateFormatter().string(from: now) : nil,
-                                reminder_time: answeredReminder(supplement, dueOn: dueOn, time: reminderTime, now: now)))
+                                reminder_time: reminderTime, reminder_on: dueOn))
                         }
                             .fontWeight(.semibold)
                             .disabled(supplement == nil || locked)
@@ -597,14 +597,6 @@ private struct SupplementTakeDialog: View {
             if let supplement, dose.isEmpty { dose = regimenDose(supplement) }
         }
     }
-}
-
-/// The clock time of the reminder a dose logged now answers; nil for a notice shown ahead of its day,
-/// whose dose is filed today. TWIN: web SupplementReminderDialog.tsx `answers`, Android
-/// NotificationsScreen.kt `answeredReminder`.
-func answeredReminder(_ item: SupplementOut?, dueOn: String?, time: String?, now: Date) -> String? {
-    guard let item, let dueOn, dueOn <= scheduleDayOf(item, isoDate(now, in: displayZone()), at: now) else { return nil }
-    return time
 }
 
 /// The day a dose is filed on when its reminder's day has already ended on the schedule's own clock;

@@ -44723,6 +44723,18 @@
             ],
             "title": "Dose"
           },
+          "reminder_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminder On"
+          },
           "reminder_time": {
             "anyOf": [
               {
@@ -44855,6 +44867,13 @@
                 "type": "null"
               }
             ]
+          },
+          "answered_times": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Answered Times",
+            "type": "array"
           },
           "brand": {
             "anyOf": [
@@ -100295,6 +100314,18 @@
                   }
                 ],
                 "title": "Dose"
+              },
+              "reminder_on": {
+                "anyOf": [
+                  {
+                    "format": "date",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reminder On"
               },
               "reminder_time": {
                 "anyOf": [

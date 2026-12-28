@@ -127,10 +127,8 @@ export function SupplementReminderDialog({
       const typed = zonedIso(takenDate, takenTime);
       return lateDay && dateLeftAlone && Date.parse(typed) > now.getTime() + 3_600_000 ? zonedIso(lateDay, takenTime) : typed;
     };
-    // Which of the day's reminders this answers: only when the dose is filed on the reminder's day.
-    // TWIN: Android and iOS `answeredReminder`.
-    const onDueDay = lateDay ? dateLeftAlone || takenDate === lateDay : dateLeftAlone && dueOn === (tz ? todayIn(tz, now) : today());
-    const answers = onDueDay && reminderTime ? { reminder_time: reminderTime } : {};
+    // The server ties the dose to this reminder when it files it on the reminder's day.
+    const answers = reminderTime && dueOn ? { reminder_time: reminderTime, reminder_on: dueOn } : {};
     const capturedBody: { payload: Parameters<typeof api.logSupplement>[2]; target: string; input: boolean } = { payload: adjusted
           ? { ...(lateDay && (dateLeftAlone || takenDate === lateDay) && { taken_on: lateDay }), dose: dose.trim() || undefined, taken_at: takenAt(), ...answers }
           : { ...(lateDay ? { taken_on: lateDay } : { taken_at: now.toISOString() }), ...answers }, target: supplementId, input: adjusted };

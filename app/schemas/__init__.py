@@ -6462,6 +6462,8 @@ class SupplementOut(SupplementOutBase):
     # The first day the current schedule set the doses; null = since the start. Adherence leaves
     # earlier days out, because an older schedule set their doses.
     schedule_from: datetime.date | None = None
+    # The clock times of today's reminders that a dose in ``doses_today`` was logged from.
+    answered_times: list[str] = Field(default_factory=list)
 
 
 class SupplementIntakeOut(BaseModel):
@@ -6494,9 +6496,11 @@ class SupplementIntakeCreate(BaseModel):
     # Optional overrides for "taken with different parameters" (e.g. from a reminder).
     taken_at: DoseTime | None = None  # actual time taken
     dose: str | None = Field(default=None, max_length=120)  # actual dose if it differed
-    # The clock time ("HH:MM") of the reminder this dose answers, on the day it is filed on. That
-    # reminder then stops, instead of the day's earliest. A time with no reminder is ignored.
+    # The reminder this dose answers: its clock time ("HH:MM") and its day, by default the day the
+    # dose is filed on. That reminder then stops, instead of the day's earliest. One that doesn't
+    # exist, or is for another day than the dose, is ignored.
     reminder_time: str | None = Field(default=None, max_length=PROTOCOL_TEXT_MAX)
+    reminder_on: datetime.date | None = None
 
 
 class SupplementCatalogItemOut(BaseModel):

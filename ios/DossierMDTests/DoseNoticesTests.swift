@@ -100,10 +100,11 @@ final class DoseNoticesTests: XCTestCase {
         let cancelled = slots([two], reminders: [Self.event("s", "2026-12-22", "08:00"), Self.event("s", "2026-12-23", "20:00")])
         XCTAssertEqual(cancelled.prefix(3).map(\.id),
                        ["dose:s:2026-12-22:08:00", "dose:s:2026-12-23:08:00", "dose:s:2026-12-23:20:00"])
-        // Today's 20:00 was marked taken early: its dose is its own, so the morning still reminds.
-        let early = slots([item(times: ["08:00", "20:00"], today: 1)],
-                          reminders: [Self.event("s", "2026-12-22", "08:00"), Self.event("s", "2026-12-23", "20:00")])
-        XCTAssertEqual(early.first?.id, "dose:s:2026-12-22:08:00")
+        // One dose logged and today's 20:00 cancelled: the dose is the morning's, unless it was logged from the 20:00.
+        let later = [Self.event("s", "2026-12-22", "08:00"), Self.event("s", "2026-12-23", "20:00")]
+        XCTAssertEqual(slots([item(times: ["08:00", "20:00"], today: 1)], reminders: later).first?.day, "2026-12-23")
+        let early = item(times: ["08:00", "20:00"], today: 1, extra: ["answered_times": ["20:00"]])
+        XCTAssertEqual(slots([early], reminders: later).first?.id, "dose:s:2026-12-22:08:00")
         // A Thursday dose moved to Wednesday reminds on Wednesday, then on Thursdays.
         let weekly = item(schedule: ["pattern": "weekdays", "weekdays": [3]])
         let moved = slots([weekly], reminders: [Self.event("s", "2026-12-23", "08:00", unit: "week", weekdays: "3")])
@@ -125,6 +126,8 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertEqual(covered([queuedDose(#"{"taken_at":"2026-12-22T23:30:00Z"}"#)]), [false, false, true])
         // A dose logged from the evening reminder covers that one, not the missed morning one.
         XCTAssertEqual(covered([queuedDose(#"{"taken_on":"2026-12-22","reminder_time":"20:00"}"#)]), [false, true, false])
+        XCTAssertEqual(covered([queuedDose(#"{"taken_on":"2026-12-22","reminder_time":"20:00","reminder_on":"2026-12-21"}"#)]),
+                       [true, false, false], "for yesterday's reminder, so it names none of today's")
         // One dose is on the server already, so one more covers the evening.
         let evening = slots([item(times: ["08:00", "20:00"], today: 1)])[0]
         XCTAssertTrue(doseCovered(evening.id, evening.scheduled(neutral: false), by: [now], familyId: "family-1"))
@@ -189,7 +192,7 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertNotNil(today.taken_at)
         for dueOn in ["2026-12-23", nil] {
             let now = takenIntake(dueOn: dueOn, reminderTime: "20:00", now: morning, zone: zone)
-            XCTAssertNil(now.reminder_time, "filed on another day than the notice's")
+            XCTAssertEqual(now.reminder_on, dueOn, "the server compares it with the day it files the dose on")
             XCTAssertNil(now.taken_on)
             XCTAssertNotNil(now.taken_at)
         }
