@@ -1110,6 +1110,39 @@ def test_audit_input_never_coerces_objects_or_scans_over_cap():
 
 
 @pytest.mark.asyncio
+async def test_a_committed_unwrap_row_never_changes(db_session):
+    from sqlalchemy import select
+
+    from app.audit.log import activate_key_unwrap_aggregation, record_audit
+    from app.models.audit import ActorType, AuditAction, AuditLog
+
+    activate_key_unwrap_aggregation(db_session)
+
+    async def unwrap():
+        await record_audit(
+            db_session,
+            actor_type=ActorType.user,
+            actor_id="someone",
+            action=AuditAction.key_unwrap,
+        )
+
+    async def reasons():
+        rows = (await db_session.scalars(select(AuditLog))).all()
+        return sorted(row.reason for row in rows)
+
+    await unwrap()
+    async with db_session.begin_nested():  # a savepoint is not a commit
+        await unwrap()
+    await unwrap()
+    await db_session.commit()
+    assert await reasons() == ["3 key unwraps"]
+    await unwrap()
+    await unwrap()
+    await db_session.commit()
+    assert await reasons() == ["2 key unwraps", "3 key unwraps"]
+
+
+@pytest.mark.asyncio
 async def test_typed_unwrap_counts_survive_aggregation_and_overflow_is_atomic(db_session):
     from sqlalchemy import select
 
