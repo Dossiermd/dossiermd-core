@@ -988,13 +988,27 @@ final class MainViewModel: ObservableObject {
             }
             return
         }
-        stopRecovery()
         let identity = repo.tokens.reminderAdoptionIdentity()
         let epoch = reminderLifecycleEpoch
-        let fresh = try await repo.loadSession()
-        guard !Task.isCancelled, !sessionEnding, epoch == reminderLifecycleEpoch,
-              identity == repo.tokens.reminderAdoptionIdentity() else { return }
-        await adoptReminderSession(fresh)
+        func current() -> Bool {
+            !Task.isCancelled && !sessionEnding && epoch == reminderLifecycleEpoch
+                && identity == repo.tokens.reminderAdoptionIdentity()
+        }
+        var attempt = 1
+        while true {
+            stopRecovery()
+            do {
+                let fresh = try await repo.loadSession()
+                guard current() else { return }
+                await adoptReminderSession(fresh)
+                return
+            } catch let ended as CancellationError {
+                // A profile answer or another session read ended this one. Recovery never adopts a
+                // changed family, so read again, or the app stays on the deleted one.
+                guard current(), attempt < 3 else { throw ended }
+                attempt += 1
+            }
+        }
     }
 
     /// The offline banner's Retry: the user asked, so lift the exit dwell and the known-offline

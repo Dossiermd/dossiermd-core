@@ -236,6 +236,20 @@ class PendingLeaveCancellationTest {
         assertFalse(vm.leaveSessionRefreshFailed)
     }
 
+    // TWIN: iOS PendingLeaveRecoveryTests.testAnotherSessionReadCannotEndTheReadAfterAFamilyIsDeleted.
+    @Test fun anotherSessionReadCannotEndTheReadAfterAFamilyIsDeleted() {
+        compose.runOnIdle { vm.acceptedLeave = null }
+        lateinit var erased: Job
+        withHeldResponse("me") {
+            erased = compose.runOnIdle { CoroutineScope(Dispatchers.Main).launch { vm.adoptErasedFamilySession() } }
+            await { api.requests.contains("GET me") }
+            compose.runOnIdle { repo.invalidateFeatureFlags() } // what a newer session read does first
+        }
+        await { erased.isCompleted }
+        assertFalse("the read was ended", erased.isCancelled)
+        assertEquals("fam-2", (vm.auth as AuthState.LoggedIn).session.activeFamilyId)
+    }
+
     @Test fun clearingDuringAccessMintCannotContinuePendingLeaveRecovery() {
         compose.runSessionIo {
             NativeRefreshFixtures.armPinSession(repo.tokens, TokenPair("access", "refresh"))
