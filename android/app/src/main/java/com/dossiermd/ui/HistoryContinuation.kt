@@ -80,7 +80,7 @@ fun <T> rememberHistoryContinuation(
 ): HistoryContinuationState<T> {
     val latestFetch by rememberUpdatedState(fetch)
     // Pages loaded before a private key arrived are short, even when the first one comes back equal.
-    return remember(window, PrivateOmitted.arrivals) { HistoryContinuationState(window, idOf) { latestFetch(it) } }
+    return remember(window, PrivateOmitted.rereadFor) { HistoryContinuationState(window, idOf) { latestFetch(it) } }
 }
 
 /** Renders nothing for a complete history; otherwise "Load more" (and the failure line). */

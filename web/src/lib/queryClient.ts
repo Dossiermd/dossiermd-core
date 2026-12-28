@@ -1,4 +1,4 @@
-import { QueryClient, onlineManager, type Query } from "@tanstack/react-query";
+import { QueryClient, onlineManager, skipToken, type Query } from "@tanstack/react-query";
 import { hasSession, LOCAL_PHI_CLEARED_EVENT, sessionIdentity, NetworkError } from "@/lib/api";
 import { forgetReadsBeforeKey, onPrivateKeyArrived } from "@/lib/privateOmitted";
 import { NEVER_AUTO_REFRESH } from "@/lib/realtime";
@@ -150,6 +150,8 @@ export function rereadWhenPrivateKeyArrives(client: QueryClient): () => void {
   };
   const drop = (query: Query) => {
     if (query.getObserversCount() === 0) cache.remove(query);
+    // Switched off with its feature: nothing shows it, and it can't be read.
+    else if (query.options.queryFn === skipToken) query.reset();
   };
   const changes = cache.subscribe((event) => {
     if (settled || !short.has(event.query)) return;
@@ -167,9 +169,11 @@ export function rereadWhenPrivateKeyArrives(client: QueryClient): () => void {
       cache.findAll({ predicate: lists }).forEach(drop);
       await client.cancelQueries({ predicate: lists });
       const reread = client.invalidateQueries({ predicate: lists });
-      short = new Set(cache.findAll({ type: "active", predicate: lists }).filter((query) => query.state.data !== undefined && !query.isStatic()));
+      short = new Set(cache.findAll({ predicate: lists }).filter((query) => query.state.data !== undefined && !query.isStatic()));
       settled = false;
-      await reread;
+      // A closed dialog that stays mounted opens on what it read before.
+      const closed = [...short].filter((query) => !query.isActive()).map((query) => query.fetch().catch(() => {}));
+      await Promise.all([reread, ...closed]);
       settle();
     })();
   });

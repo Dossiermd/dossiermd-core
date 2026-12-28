@@ -744,6 +744,25 @@ it("reads the lists again when the private key arrives, and keeps the note while
   clearPrivateOmitted();
 });
 
+it("reads a closed dialog's list again, so it never opens on the short one", async () => {
+  await appClient(false);
+  const stop = rereadWhenPrivateKeyArrives(client);
+  const path = "/families/f1/supplements?member_id=m1";
+  let rows = ["shared"];
+  const queryFn = async () => { notePrivateOmitted(path, rows.length === 1); return rows; };
+  const dialog = new QueryObserver(client, { queryKey: ["supplements", "f1", "dose"], queryFn });
+  const end = dialog.subscribe(() => {});
+  await waitFor(() => expect(dialog.getCurrentResult().data).toEqual(["shared"]));
+  dialog.setOptions({ queryKey: ["supplements", "f1", "dose"], queryFn, enabled: false });
+  rows = ["shared", "private"];
+  privateKeyArrived("f1");
+  await waitFor(() => expect(dialog.getCurrentResult().data).toEqual(["shared", "private"]));
+  await waitFor(() => expect(hasPrivateOmitted(["supplements"], "m1")).toBe(false));
+  end();
+  stop();
+  clearPrivateOmitted();
+});
+
 it("reads each open list once more when several first answers arrive late", async () => {
   await appClient(false);
   const stop = rereadWhenPrivateKeyArrives(client);

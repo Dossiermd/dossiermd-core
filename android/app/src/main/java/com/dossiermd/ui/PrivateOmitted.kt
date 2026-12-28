@@ -88,10 +88,12 @@ object PrivateOmitted {
     private val lists = mutableMapOf<Any, Int>()
 
     /** How often a private key has arrived: taken when a read is sent, for [note]. */
-    var arrivals by mutableStateOf(0)
+    @Volatile
+    var arrivals = 0
         private set
     /** The arrival the open lists were last read again for. */
-    private var rereadFor = 0
+    var rereadFor by mutableStateOf(0)
+        private set
     /** Reads answered short after a key they were sent without had arrived, for [pageLeftOut]. */
     private val lateReads = mutableSetOf<String>()
     private val answers = mutableMapOf<OmittedRead, Int>()

@@ -20,7 +20,6 @@ struct SearchScreen: View {
     let onQuickAdd: (_ route: String, _ key: String) -> Void
 
     @ObservedObject private var activePerson = ActivePerson.shared
-    @ObservedObject private var offline = OfflineState.shared
     @State private var boundary = 0
 
     var body: some View {
@@ -34,6 +33,7 @@ struct SearchScreen: View {
 }
 
 private struct SearchContent: View {
+    @ObservedObject private var offline = OfflineState.shared
     let repo: DossierMDRepository
     let session: Session
     let selfId: String?
