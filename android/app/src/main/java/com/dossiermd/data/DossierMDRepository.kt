@@ -3243,6 +3243,8 @@ class DossierMDRepository(
     suspend fun resyncHealthFromScratch(session: Session): HealthSyncResult =
         tokens.duringLogin {
             healthSyncLock.withLock {
+                // Resolved first: with no connection nothing starts, and no later sync replaces anything.
+                ensureSource(session.activeFamilyId, session.selfMemberId ?: error("no personal record to sync into"))
                 tokens.startHealthReimport()
                 syncHealthNow(session)
             }
@@ -3263,12 +3265,12 @@ class DossierMDRepository(
         // First sync (or after a reset): look back a full year so existing history is
         // pulled, not just data created since install. Then incremental from the cursor.
         val lastSyncIso = tokens.lastSync()
-        val cursor = lastSyncIso?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        val reimporting = tokens.healthReimportStarted()
+        val cursor = lastSyncIso?.takeUnless { reimporting }?.let { runCatching { Instant.parse(it) }.getOrNull() }
         val incremental = cursor != null
         // True when a previous FIRST sync began sending and never reached the cursor advance —
         // i.e. an unknown prefix of the window is already on the server. See the `overwrite` note.
         val firstSyncResumed = !incremental && tokens.healthFirstSyncStarted()
-        val reimporting = !incremental && tokens.healthReimportStarted()
         // Overlap the incremental window by a few days. Health Connect source apps (watches,
         // Fitbit, Oura, OMRON, Google Fit…) commonly write readings LATER but stamped with an
         // EARLIER time — a pure time-cursor at `since` never sees those back-dated inserts, so
@@ -3385,7 +3387,7 @@ class DossierMDRepository(
                     // the server replaces only the same phone writer (health_app and device count as
                     // one source family, keyed by source_app), preserving other apps' and manual
                     // readings at the same timestamp.
-                    overwrite = incremental || firstSyncResumed || (it.metricType == "blood_glucose" && it.isCgm) ||
+                    overwrite = incremental || firstSyncResumed || reimporting || (it.metricType == "blood_glucose" && it.isCgm) ||
                         (series(it) to it.measuredAt) in duplicateKeys ||
                         newest[series(it)]?.let { last -> it.measuredAt <= last } == true,
                 )
@@ -3401,6 +3403,7 @@ class DossierMDRepository(
         }
         sendKeyless(1)
         sendKeyed(1)
+        if (reimporting && heldForKeys == 0) tokens.endHealthReimport()
         // Sleep sessions and workouts go up one POST per item, and each can fail on its own. Every
         // failure used to vanish into runCatching, and the cursor then advanced on the measurements
         // alone — BACKFILL_LOOKBACK_DAYS behind it, a night that failed a week ago was never re-read.
@@ -3582,7 +3585,7 @@ class DossierMDRepository(
             tokens.setLastSync(DateTimeFormatter.ISO_INSTANT.format(until))
             // The cursor now covers this window, so a later run is incremental by definition and
             // the resume flag has done its job.
-            tokens.endHealthFirstSync()
+            tokens.setHealthFirstSyncStarted(false)
         }
         return HealthSyncResult(
             count = accepted,

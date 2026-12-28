@@ -443,9 +443,10 @@ final class DossierMDRepository: @unchecked Sendable {
     // Set while a FIRST health-store sync (no cursor yet) has begun sending and not yet advanced the
     // cursor — see syncHealth. The Android key string.
     private static let HEALTH_FIRST_SYNC_STARTED = "health_first_sync_started"
-    // Set while a "Re-import" was asked for and has not reached its cursor advance: only then does a
-    // year go up with the family's keys to replace the stored readings. A sign-in that finds its old
-    // source must not undo the person's corrections. The Android key string.
+    // Set while a "Re-import" was asked for and not all its readings were sent: only then does a year
+    // go up with the family's keys to replace the stored readings. A sign-in that finds its old source,
+    // or a later sync that only a night holds open, must not undo the person's corrections. The Android
+    // key string.
     private static let HEALTH_REIMPORT_STARTED = "health_reimport_started"
 
     private static let isoInstant: ISO8601DateFormatter = {
@@ -3079,16 +3080,21 @@ final class DossierMDRepository: @unchecked Sendable {
     /// deleted first: readings the phone no longer holds, or that are older than a year, stay.
     /// TWIN: Android `resyncHealthFromScratch`.
     func resyncHealthFromScratch(_ session: Session) async throws -> HealthSyncResult {
+        guard let memberId = session.selfMemberId else {
+            throw RepositoryError("no personal record to sync into")
+        }
         let login = tokens.loginGeneration()
+        // Resolved first: with no connection nothing starts, and no later sync replaces anything.
+        _ = try await ensureSource(session.activeFamilyId, memberId, login)
         try tokens.withLogin(login) {
-            // Marked before the cursor goes, or an interruption here would leave a clean first sync,
-            // which adds the year beside the readings already stored.
             UserDefaults.standard.set(true, forKey: Self.HEALTH_FIRST_SYNC_STARTED)
             UserDefaults.standard.set(true, forKey: Self.HEALTH_REIMPORT_STARTED)
             tokens.clearLastSync()
         }
         return try await syncHealth(session, login: login)
     }
+
+    func healthReimportStarted() -> Bool { UserDefaults.standard.bool(forKey: Self.HEALTH_REIMPORT_STARTED) }
 
     /// Read the health store since the last sync and push to the encrypted record via
     /// the batch endpoint (stamped with our registered source). [HealthSyncResult.incremental]
@@ -3107,12 +3113,13 @@ final class DossierMDRepository: @unchecked Sendable {
         // First sync (or after a reset): look back a full year so existing history is
         // pulled, not just data created since install. Then incremental from the cursor.
         let lastSyncIso = tokens.lastSync()
-        let cursor = lastSyncIso.flatMap { Self.parseInstant($0) }
+        // A background sync that began before a re-import can end during it and set the cursor again.
+        let reimporting = healthReimportStarted()
+        let cursor = reimporting ? nil : lastSyncIso.flatMap { Self.parseInstant($0) }
         let incremental = cursor != nil
         // True when a previous FIRST sync began sending and never reached the cursor advance — i.e.
         // an unknown prefix of the window is already on the server. See the `overwrite` note below.
         let firstSyncResumed = !incremental && UserDefaults.standard.bool(forKey: Self.HEALTH_FIRST_SYNC_STARTED)
-        let reimporting = !incremental && UserDefaults.standard.bool(forKey: Self.HEALTH_REIMPORT_STARTED)
         // Overlap the incremental window by a few days. Health-store source apps (watches,
         // Fitbit, Oura, OMRON, …) commonly write readings LATER but stamped with an EARLIER
         // time — a pure time-cursor at `since` never sees those back-dated inserts, so
@@ -3134,7 +3141,7 @@ final class DossierMDRepository: @unchecked Sendable {
         // still inserts unique non-glucose rows directly; resumed pulls, glucose and conflicting keys
         // use per-row dedup. Twin: Android `healthFirstSyncStarted`.
         let measurements = Self.buildHealthDrafts(
-            samples: samples, memberId: memberId, overwrite: incremental || firstSyncResumed
+            samples: samples, memberId: memberId, overwrite: incremental || firstSyncResumed || reimporting
         )
         if !incremental && !measurements.isEmpty {
             try tokens.withLogin(login) {
@@ -3179,6 +3186,9 @@ final class DossierMDRepository: @unchecked Sendable {
                 if (error as? ApiError)?.status == 404 { try? tokens.withLogin(login) { tokens.clearHealthSourceId() } }
                 throw error
             }
+        }
+        if reimporting, heldForKeys == 0 {
+            try tokens.withLogin(login) { UserDefaults.standard.removeObject(forKey: Self.HEALTH_REIMPORT_STARTED) }
         }
         // Sleep sessions go up one POST per night, and each can fail on its own. Every failure used
         // to vanish into `try?`, and the cursor then advanced on the readings alone — with only
@@ -3285,7 +3295,6 @@ final class DossierMDRepository: @unchecked Sendable {
                 // The cursor now covers this window, so a later run is incremental by definition and
                 // the resume flag has done its job.
                 UserDefaults.standard.removeObject(forKey: Self.HEALTH_FIRST_SYNC_STARTED)
-                UserDefaults.standard.removeObject(forKey: Self.HEALTH_REIMPORT_STARTED)
             }
         }
         return HealthSyncResult(

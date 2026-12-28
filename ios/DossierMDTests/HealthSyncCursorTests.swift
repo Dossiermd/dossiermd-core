@@ -715,6 +715,50 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertNotNil(tokens.lastSync())
     }
 
+    /// A night that failed keeps the window open, not the re-import: the next sync must not undo a
+    /// correction made since.
+    func testAReImportEndsWithItsReadings() async throws {
+        health.samples = [Self.reading]
+        health.sleep = [Self.night]
+        RepoStubURLProtocol.respond(Self.server(sleepPost: 503))
+        _ = try await repo.resyncHealthFromScratch(session())
+        XCTAssertNil(tokens.lastSync())
+
+        RepoStubURLProtocol.reset()
+        RepoStubURLProtocol.respond(Self.server())
+        let next = try await repo.syncHealth(session())
+        XCTAssertFalse(next.incremental)
+        XCTAssertEqual(sentBatches().map(\.marked), [true])
+    }
+
+    /// A background sync that began before the re-import ends during it and sets the cursor again.
+    func testAReImportSurvivesACursorSetByAnotherSync() async throws {
+        health.samples = [Self.reading]
+        RepoStubURLProtocol.respond { request in
+            guard request.url?.path.hasSuffix("/measurements/batch") == true else { return Self.server()(request) }
+            return Self.json(428, #"{"detail":{"code":"vault_locked","family_id":"family-1"}}"#)
+        }
+        _ = try await repo.resyncHealthFromScratch(session())
+        tokens.setLastSync("2026-09-01T00:00:00Z")
+
+        RepoStubURLProtocol.reset()
+        RepoStubURLProtocol.respond(Self.server())
+        let next = try await repo.syncHealth(session())
+        XCTAssertFalse(next.incremental, "the rest of the year was never sent")
+        XCTAssertEqual(sentBatches().map(\.marked), [false])
+    }
+
+    /// With no source to be found nothing starts, so no later sync replaces anything.
+    func testAReImportThatCannotStartLeavesNothingBehind() async throws {
+        let cursor = "2026-09-01T00:00:00Z"
+        tokens.setLastSync(cursor)
+        tokens.clearHealthSourceId()
+        RepoStubURLProtocol.respond { _ in Self.unavailable }
+        do { _ = try await repo.resyncHealthFromScratch(session()); XCTFail("there was no source") } catch {}
+        XCTAssertFalse(repo.healthReimportStarted())
+        XCTAssertEqual(tokens.lastSync(), cursor)
+    }
+
     // MARK: - source lookup
 
     /// A cleared store (a re-login) adopts the source the server already has: its readings are on the

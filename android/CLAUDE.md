@@ -677,7 +677,7 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   holds no keys right now (a worker on an app-locked phone), and the rows are held
   (`HealthSyncResult.heldForKeys`) and keep the cursor. `syncScreenTime` has no cursor and the
   phone's history is short, so when the keyed write is refused it sends finished days keyless and leaves today's out.
-  "Re-import" (`resyncHealthFromScratch`) sends every row that way until its cursor lands: without
+  "Re-import" (`resyncHealthFromScratch`) sends every row that way until all are sent: without
   keys the server would miss readings from an archive and store them twice. It deletes nothing.
   Any other full year (a new sign-in, a resumed first sync) goes keyless, or it would undo the person's corrections.
 - **A phone's total for a day** covers the whole local day and names it (`total_day`), so a fuller

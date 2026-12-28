@@ -204,6 +204,30 @@ class HealthSyncCursorTest {
         assertNotNull(repo.tokens.lastSync())
     }
 
+    /** A night that failed keeps the window open, not the re-import: the next sync must not undo a correction made since. */
+    @Test fun aReimportEndsWithItsReadings() = runBlocking {
+        sleepFailure = httpError(503)
+        repo.resyncHealthFromScratch(session)
+        assertNull(repo.tokens.lastSync())
+        val before = batches.size
+        assertFalse(repo.syncHealth(session).incremental)
+        val again = batches.zip(batchMarkers).drop(before)
+        val keyless = again.filter { it.second.isNotEmpty() }.flatMap { it.first.measurements }
+        assertEquals(again.flatMap { it.first.measurements }.filterNot(::needsVaultKeysToReplace), keyless)
+        assertTrue(keyless.isNotEmpty())
+    }
+
+    /** With no source to be found nothing starts, so no later sync replaces anything. */
+    @Test fun aReimportThatCannotStartLeavesNothingBehind() = runBlocking {
+        val cursor = Instant.now().minus(Duration.ofDays(1)).toString()
+        repo.tokens.setLastSync(cursor)
+        repo.tokens.clearHealthSourceId()
+        sourceLookupFailure = httpError(503)
+        assertTrue(runCatching { repo.resyncHealthFromScratch(session) }.isFailure)
+        assertFalse(repo.tokens.healthReimportStarted())
+        assertEquals(cursor, repo.tokens.lastSync())
+    }
+
     @Test fun sleepUploadUsesIndependentAsleepStages() = runBlocking {
         sleepRecords = listOf(SleepSessionRecord(nightStart, null, nightEnd, null, originMetadata("com.sec.android.app.shealth"),
             stages = listOf(

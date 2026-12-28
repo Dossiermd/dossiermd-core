@@ -1755,9 +1755,9 @@ class TokenStore(
     suspend fun setHealthFirstSyncStarted(value: Boolean) =
         editPrefs { it[healthFirstSyncStarted] = value }.let { }
 
-    /** Whether a "Re-import" was asked for and has not reached its cursor advance: only then does a year go
-     *  up with the family's keys to replace the stored readings. A sign-in that finds its old source must not
-     *  undo the person's corrections. */
+    /** Whether a "Re-import" was asked for and not all its readings were sent: only then does a year go up with
+     *  the family's keys to replace the stored readings. A sign-in that finds its old source, or a later sync
+     *  that only a night holds open, must not undo the person's corrections. */
     suspend fun healthReimportStarted(): Boolean =
         context.dataStore.data.first()[healthReimportStarted] == true
     suspend fun startHealthReimport() = editPrefs {
@@ -1765,10 +1765,7 @@ class TokenStore(
         it[healthReimportStarted] = true
         it.remove(lastSync)
     }.let { }
-    suspend fun endHealthFirstSync() = editPrefs {
-        it[healthFirstSyncStarted] = false
-        it[healthReimportStarted] = false
-    }.let { }
+    suspend fun endHealthReimport() = editPrefs { it.remove(healthReimportStarted) }.let { }
     suspend fun clearLastSync() = editPrefs { it.remove(lastSync) }.let { }
 
     /** Whether Health Connect access was confirmed granted on a prior check — armed while we
