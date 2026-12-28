@@ -12,7 +12,6 @@ from app.config import get_settings
 from app.models.feature_flag import FeatureFlag
 from app.services.instance_settings import set_setting
 from tests.policy_assertions import (
-    assert_no_new_key_unwrap,
     key_unwrap_rows,
     no_photo_policy_effects,
 )
@@ -55,15 +54,6 @@ class PhotoPolicyCase:
         async with db.SessionLocal() as session:
             return await key_unwrap_rows(
                 session, family_id=self.identity.denied_family_id, actor_id=self.identity.user_id
-            )
-
-    async def assert_no_new_unwrap(self):
-        async with db.SessionLocal() as session:
-            await assert_no_new_key_unwrap(
-                session,
-                family_id=self.identity.denied_family_id,
-                actor_id=self.identity.user_id,
-                baseline_rows=self.baseline,
             )
 
 
@@ -120,7 +110,9 @@ async def test_photo_flag_off_prevents_read_audit_and_model(client, monkeypatch,
     assert response.status_code == 404, response.text
     assert response.json()["detail"] == "feature not available"
     effects.assert_zero()
-    await case.assert_no_new_unwrap()
+    # Only the person's name was opened, to check the person: never the photo.
+    opened = await case.unwrap_rows() - case.baseline
+    assert [reason for _, reason in opened] == ["1 key unwrap"]
     with no_photo_policy_effects(monkeypatch) as status_effects:
         status = await client.get(
             f"/families/{case.identity.denied_family_id}/food-estimate/status",

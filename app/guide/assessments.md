@@ -69,7 +69,7 @@ concept, never N siloed modules.
   `web/src/lib/questionnaires.ts` ↔ Android `ui/Questionnaires.kt` (severity→colour map,
   live-preview score/band, `audienceHint`); scoring stays server-side, so these hold
   only presentation. Assessments **round-trip through the portable archive**
-  (`app/export/portable.py`, re-encrypted on import + an offline-viewer tab) and ride the
+  (`app/export/portable.py`, re-encrypted on import + an offline-viewer tab; `created_at` travels too, because it orders the results of one day) and ride the
   encrypted `backup` (`BACKUP_TABLES`); not in the older JSON export (like supplements/doses).
 - **Demographic surfacing is suggest-only.** `sex`/`min_age`/`max_age` on a definition
   are *hints* to surface the right instrument for a person — **never a hard gate**; any

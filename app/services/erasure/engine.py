@@ -9,6 +9,7 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from typing import Any
 
 from sqlalchemy import and_, case, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +23,7 @@ from app.models.erasure import ErasureRequest, ErasureSideEffect
 from app.models.user import User
 from app.services.erasure import sweep
 from app.services.erasure.outbox import STUCK_AFTER_ATTEMPTS, backoff, due_side_effects
+from app.services.family_live import Going, going_from, publish_swept
 
 logger = logging.getLogger("dossiermd.erasure.engine")
 HEARTBEAT_STALE = datetime.timedelta(minutes=10)
@@ -194,7 +196,9 @@ async def execute_request(session: AsyncSession, req: ErasureRequest) -> bool:
     raise ValueError("unknown erasure scope")
 
 
-async def run_due_erasures(*, now: datetime.datetime | None = None, limit: int = 20) -> int:
+async def run_due_erasures(
+    *, now: datetime.datetime | None = None, limit: int = 20, redis: Any = None
+) -> int:
     def clock() -> datetime.datetime:
         return now if now is not None else datetime.datetime.now(datetime.UTC)
 
@@ -232,11 +236,15 @@ async def run_due_erasures(*, now: datetime.datetime | None = None, limit: int =
             swept_before = sum((req.counts or {}).values())
             # Capture only in memory: the row will be gone after the successful commit.
             notice_email = None
+            going = Going([], set(), set())
             try:
                 if req.scope == "login":
                     notice_email = await session.scalar(
                         select(User.email).where(User.id == req.target_user_id)
                     )
+                if req.target_family_id is not None:
+                    # Before the sweep deletes the links that lead to them.
+                    going = await going_from(session, req.target_family_id)
                 async with _beating(claim):
                     finished = await execute_request(session, req)
                 await _hold_claim(session)
@@ -291,6 +299,10 @@ async def run_due_erasures(*, now: datetime.datetime | None = None, limit: int =
                 logger.warning("erasure %s failed (attempt %d)", req.id, req.attempts)
                 await session.commit()
                 continue
+            finally:
+                # Every way out, a lost claim and a shutdown included: this attempt may have
+                # deleted the links already, and the next one can't follow them.
+                await publish_swept(redis, going)
             if not finished:
                 req.status, req.heartbeat_at = "accepted", None
                 retry_at = clock() + datetime.timedelta(minutes=1)

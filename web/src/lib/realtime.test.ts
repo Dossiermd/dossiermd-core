@@ -35,7 +35,7 @@ describe("realtime fan-out (the other family's open views must refresh)", () => 
     expect(invalidated(qc, ["connected-tree", "f2"])).toBe(false);
   });
 
-  it("tree refreshes the connected tree and hereditary risk, not family history", async () => {
+  it("tree refreshes the connected tree, hereditary risk, not family history", async () => {
     const qc = seeded(
       ["connected-tree", "f1"],
       ["hereditary-risk", "f1", "m1"],
@@ -45,6 +45,9 @@ describe("realtime fan-out (the other family's open views must refresh)", () => 
     expect(invalidated(qc, ["connected-tree", "f1"])).toBe(true);
     expect(invalidated(qc, ["hereditary-risk", "f1", "m1"])).toBe(true);
     expect(invalidated(qc, ["family-history", "f1"])).toBe(false);
+    // The server names it when kinship changed.
+    await refreshRealtimeResources(qc, "f1", ["family-history"]);
+    expect(invalidated(qc, ["family-history", "f1"])).toBe(true);
   });
 
   // A record's hereditary flag, onset or privacy changes every relative's risk list.
@@ -107,6 +110,14 @@ describe("realtime fan-out (the other family's open views must refresh)", () => 
     await expect(refreshRealtimeResources(qc, "f1", ["journal", "shares"])).resolves.toBeUndefined();
     expect(invalidated(qc, ["journal", "f1"])).toBe(true);
     expect(invalidated(qc, ["family-history", "f1"])).toBe(true);
+  });
+
+  it("members refreshes every person page of that family", async () => {
+    const qc = seeded(["member", "f1", "m1"], ["member", "f1", "m2"], ["member", "f2", "m9"]);
+    await refreshRealtimeResources(qc, "f1", ["members"]);
+    expect(invalidated(qc, ["member", "f1", "m1"])).toBe(true);
+    expect(invalidated(qc, ["member", "f1", "m2"])).toBe(true);
+    expect(invalidated(qc, ["member", "f2", "m9"])).toBe(false);
   });
 
   it("a corrected birth date refreshes the measurement summary, which depends on age", async () => {
