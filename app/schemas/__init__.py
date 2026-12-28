@@ -360,9 +360,14 @@ class PasskeyRegisterBeginRequest(OwnerProofRequest):
         return self
 
 
+class KeysReleasedOut(BaseModel):
+    family_id: uuid.UUID
+    released_at: datetime.datetime
+
+
 class ResetHoldCancelOut(BaseModel):
-    """``keys_released``: a 72-hour recovery had already given its device the family keys, so
-    this cancel stopped only the reset they were for."""
+    """``keys_released``: a 72-hour recovery has given a device keys that a family of this login
+    still uses, so this cancel stopped only the reset."""
 
     keys_released: bool
 
@@ -581,7 +586,7 @@ class RescueSharesEndedOut(BaseModel):
 
 class AccountRescueOut(BaseModel):
     outcome: Literal["email_restored", "account_secured", "reset_cancelled", "keys_released"]
-    # ``keys_released``: a reset was cancelled, but its recovery had already released the keys.
+    # ``keys_released``: a reset was cancelled, but a recovery had already released the keys.
     # Absent for these two: that link only cancels a waiting reset.
     shares_ended: RescueSharesEndedOut | None = None
 
@@ -1028,6 +1033,9 @@ class MeResponse(BaseModel):
     # Families the caller owns whose recovery phrase nobody holds: until an owner makes a new one
     # (``POST /units/{id}/recovery-phrase``) no phrase can reset a forgotten password there.
     recovery_phrase_needed: list[uuid.UUID] = []
+    # Families the caller owns whose current keys a 72-hour recovery gave to a device: until an
+    # owner changes the keys (``POST /families/{id}/key-change``) that device can keep a copy.
+    keys_released: list[KeysReleasedOut] = []
     # Whether this instance really sends email (SMTP configured) rather than printing it to the
     # console. Lets a client say "we'll email" only where that is true, instead of hedging.
     email_configured: bool = True

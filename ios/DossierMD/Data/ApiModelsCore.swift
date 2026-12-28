@@ -598,12 +598,19 @@ struct Me: Codable, Hashable, Identifiable {
     var mfa_enrolled: Bool? = nil
     // Families this person owns whose recovery phrase nobody holds.
     @DefaultEmptyList var recovery_phrase_needed: [String] = []
+    // Families this person owns whose current keys a 72-hour recovery gave to a device.
+    @DefaultEmptyList var keys_released: [KeysReleasedOut] = []
     // When a held password reset takes effect; nil = none waiting.
     var reset_hold_release_at: String? = nil
     // What is waiting: "reset" | "recovery" (a 72-hour recovery) | "recovery_ready" (released,
     // not yet finished). Nil from an older server: a release time alone is a reset hold.
     // Rendered by `holdBanner` (UI/RecoveryEscrow.swift). TWIN: web `MeResponse.reset_hold_kind`.
     var reset_hold_kind: String? = nil
+}
+
+struct KeysReleasedOut: Codable, Hashable {
+    var family_id: String
+    var released_at: String
 }
 
 // One row of GET /me/security-activity; the caller's own account events, newest first.

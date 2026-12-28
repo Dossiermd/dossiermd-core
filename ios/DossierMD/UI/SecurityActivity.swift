@@ -122,6 +122,27 @@ struct SecurityActivityCard: View {
     }
 }
 
+/// A 72-hour recovery gave a device this person's family keys. It stays until the keys change: no
+/// cancel, and no finished reset, takes the copy back. So it has no "dismiss".
+/// TWIN: web SecurityCards.tsx ↔ Android ui/SecurityActivity.kt.
+struct KeysReleasedNotice: View {
+    let session: Session
+
+    var body: some View {
+        ForEach(session.me.keys_released, id: \.family_id) { row in
+            SectionCard { Text(text(row)) }
+        }
+    }
+
+    func text(_ row: KeysReleasedOut) -> String {
+        keysReleasedNotice(
+            date: fmtDate(row.released_at),
+            family: session.me.units.first { $0.id == row.family_id }?.name ?? "your family",
+            active: row.family_id == session.activeFamilyId,
+            changeOff: session.flagResolution == .resolved && !session.operatorFlag(FamilyKeyChange.FLAG))
+    }
+}
+
 /// A held password reset, and the one way to stop it from here. The rescue link in the mail opens
 /// on the web. Cancelling proves it's you: the password, or a passkey older than the
 /// reset, through the canonical re-auth prompt. TWIN: web SecurityCards.tsx ↔ Android ui/SecurityActivity.kt.
@@ -131,11 +152,9 @@ struct ResetHoldBanner: View {
     /// server, whose release time alone means a reset hold.
     let kind: String?
     let releaseAt: String?
-    /// The cancelled toast's text (`cancelled_reset` / `cancelled_recovery`); the host owns the
+    /// The cancelled toast's text (a `cancelled_*` string); the host owns the
     /// toast because this banner leaves the screen once `/me` says nothing is waiting.
     var onCancelled: (String) -> Void = { _ in }
-    /// The keys were already out: the host keeps `cancelled_keys_released` on the page.
-    var onKeysReleased: () -> Void = {}
 
     /// The hold's sentence and button (UI/RecoveryEscrow.swift `holdBanner`, web `ResetHoldBanner`).
     static func banner(kind: String?, releaseAt: String?) -> (text: String, button: String)? {
@@ -165,12 +184,10 @@ struct ResetHoldBanner: View {
                 }
                 ownerCode.clear()
                 proving = false
-                if out.keys_released {
-                    onKeysReleased()
-                } else {
-                    onCancelled((kind ?? "reset") == "reset" ? RECOVERY_ESCROW_COPY.cancelled_reset
-                                                             : RECOVERY_ESCROW_COPY.cancelled_recovery)
-                }
+                // `KeysReleasedNotice` stays on the page with the next step.
+                onCancelled(out.keys_released ? RECOVERY_ESCROW_COPY.cancelled_keys_released
+                            : (kind ?? "reset") == "reset" ? RECOVERY_ESCROW_COPY.cancelled_reset
+                            : RECOVERY_ESCROW_COPY.cancelled_recovery)
             } catch is CancellationError {
                 return
             } catch {

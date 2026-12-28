@@ -50,15 +50,15 @@ import {
 import { deviceIpLine, deviceRowReference, deviceSoftwareLine } from "@/lib/deviceIdentity";
 import { authRetryFromError } from "@/lib/authMessages";
 import { SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE } from "@/lib/aiAssistants";
-import { KEY_CHANGE_COPY, pendingKeyChange, subscribeKeyChange } from "@/lib/familyKeyChange";
-import { useFeatureFlags, useOperatorFlag } from "@/lib/featureFlags";
+import { KEY_CHANGE_COPY, KEY_CHANGE_FLAG, pendingKeyChange, subscribeKeyChange } from "@/lib/familyKeyChange";
+import { useFeatureFlags, useOperatorFlag, useOperatorFlagOff } from "@/lib/featureFlags";
 import { canVerify, changeCodeSentCopy, emailBadge, PENDING_COPY, RESEND_COPY } from "@/lib/emailVerification";
 import { readState, type ReadState } from "@/lib/readState";
 import { securityActivityLabel } from "@/lib/securityActivity";
 import { acknowledgeBody, afterAcknowledge, canFinish, recoveryStepFrom, recoveryStepNotShown, type RecoveryStep } from "@/lib/twoFactorRecovery";
 import { RECOVERY_ACK_RETRY, RECOVERY_FINISH, RECOVERY_GET_NEW, RECOVERY_NOT_SHOWN, RECOVERY_REISSUE_WARNING, RECOVERY_REPLACED, RECOVERY_SAVED_LABEL, SECRET_KEY_SAVED, SECRET_KEY_UNCONFIRMED } from "@/lib/authMessages";
 import { useUnitRole } from "@/lib/roles";
-import { holdBanner, RECOVERY_ESCROW_COPY } from "@/lib/recoveryEscrow";
+import { holdBanner, keysReleasedNotice, RECOVERY_ESCROW_COPY } from "@/lib/recoveryEscrow";
 import { useAuthRetry } from "@/lib/useAuthRetry";
 import { formatDate, formatDateTime } from "@/lib/utils";
 import { outcomeUnknown, UNCONFIRMED_WRITE_MESSAGE } from "@/lib/writeOutcome";
@@ -80,7 +80,6 @@ export function ResetHoldBanner() {
   const { activeUnit } = useUnit();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [keysReleased, setKeysReleased] = useState(false);
   const owner = useReauthOwner(open ? "reset-hold" : "closed");
   const retry = useAuthRetry();
   const provePassword = usePasswordProofOmitting();
@@ -96,7 +95,8 @@ export function ResetHoldBanner() {
     },
     onSuccess: ({ keys_released }) => {
       close();
-      if (keys_released) setKeysReleased(true);
+      // `KeysReleasedNotice` stays on the page with the next step.
+      if (keys_released) toast.warning(RECOVERY_ESCROW_COPY.cancelled_keys_released);
       else toast.success(kind === "reset" ? RECOVERY_ESCROW_COPY.cancelled_reset : RECOVERY_ESCROW_COPY.cancelled_recovery);
     },
     onError: (err, _password, recordRetry) => {
@@ -109,14 +109,6 @@ export function ResetHoldBanner() {
   // An older server sends no kind: a release time alone is a reset hold.
   const kind = user?.reset_hold_kind ?? (user?.reset_hold_release_at ? "reset" : null);
   const banner = holdBanner(kind, user?.reset_hold_release_at ? formatDateTime(user.reset_hold_release_at) : null);
-  // It asks for a next step, so it stays; a banner still waiting (another request) goes first.
-  if (!banner && keysReleased) {
-    return (
-      <p role="alert" className="mb-4 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">
-        {RECOVERY_ESCROW_COPY.cancelled_keys_released}
-      </p>
-    );
-  }
   if (!banner) return null;
   return (
     <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">
@@ -133,6 +125,20 @@ export function ResetHoldBanner() {
         onCancel={() => { if (!cancel.isPending) close(); }} />
     </div>
   );
+}
+
+/** A 72-hour recovery gave a device this person's family keys. It stays until the keys change: no
+ *  cancel, and no finished reset, takes the copy back. So it has no "dismiss". */
+export function KeysReleasedNotice() {
+  useFormatPreferences();
+  const { user } = useAuth();
+  const { activeUnit } = useUnit();
+  const changeOff = useOperatorFlagOff(KEY_CHANGE_FLAG);
+  return user?.keys_released?.map(({ family_id, released_at }) => (
+    <p key={family_id} role="status" className="mb-4 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">
+      {keysReleasedNotice(formatDate(released_at), user.units.find((u) => u.id === family_id)?.name ?? "your family", family_id === activeUnit?.id, changeOff)}
+    </p>
+  ));
 }
 
 /** The reset-hold cancel's refusals: typed codes by `detail.code`, a wrong password, a ceremony

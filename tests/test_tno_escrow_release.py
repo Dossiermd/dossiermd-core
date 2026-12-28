@@ -28,6 +28,7 @@ from sqlalchemy import select, update
 
 import app.db as appdb
 from app.config import get_settings
+from app.models.audit import AuditAction, AuditLog
 from app.models.family import Membership, Role
 from app.models.family_key import FamilyKey
 from app.models.password_reset_hold import PasswordResetHold
@@ -203,6 +204,7 @@ async def test_a_release_hands_only_sealed_data_and_repeats_until_the_reset(clie
     assert finished.status_code == 200, finished.text
     signed_in, _ = await login(client, email=account["email"], password=NEW_PASSWORD)
     assert signed_in.status_code == 200
+    assert await _stamp(account["family_id"]) is not None  # whoever finished it, a device has them
     # Done: the recovery-service hold is deleted outright and the release answers no more.
     assert _hsm_hold(escrow.state, hold_id) is None
     assert (await escrow.release(account, hold_id)).status_code in (404, 409)
@@ -643,3 +645,89 @@ async def test_escrow_holds_expire_with_the_grant_ttl(client, escrow):
     refused, _, _ = await _reset(client, account, {"recovery_grant": grant})
     assert refused.status_code == 400
     assert (await escrow.release(account, hold_id)).status_code == 404
+
+
+# ---------------------------------------------------------------- the lasting notice
+
+
+async def _told(client, account: dict) -> list[str]:
+    me = await client.get("/me", headers=bearer(account["tokens"]))
+    assert me.status_code == 200, me.text
+    return [row["family_id"] for row in me.json()["keys_released"]]
+
+
+async def _stamp(family_id) -> datetime | None:
+    async with appdb.SessionLocal() as db:
+        return await db.scalar(
+            select(FamilyKey.recovery_released_at).where(FamilyKey.family_id == family_id)
+        )
+
+
+async def _set_role(account: dict, role: Role) -> None:
+    async with appdb.SessionLocal() as db:
+        await db.execute(
+            update(Membership)
+            .where(
+                Membership.user_id == account["user_id"],
+                Membership.family_id == account["family_id"],
+            )
+            .values(role=role)
+        )
+        await db.commit()
+
+
+async def test_the_owner_is_told_of_released_keys_through_a_cancel(client, escrow):
+    account = await escrow.make_account("tno-told@example.com")
+    other = await escrow.make_account("tno-told-other@example.com")
+    _, hold_id = await escrow.start(account)
+    assert await _told(client, account) == []
+    escrow.clock[0] += 73 * 3600
+    assert (await escrow.release(account, hold_id)).status_code == 200
+    first = await _stamp(account["family_id"])
+    assert first is not None
+    async with appdb.SessionLocal() as db:
+        rows = await db.scalars(
+            select(AuditLog.family_id).where(AuditLog.action == AuditAction.recovery_keys_released)
+        )
+        assert list(rows) == [account["family_id"]]
+
+    # A repeated release (a lost answer) is the same release.
+    assert (await escrow.release(account, hold_id)).status_code == 200
+    assert await _stamp(account["family_id"]) == first
+
+    for _ in range(2):  # the cancel ends the reset, not the copy
+        reply = await client.request(
+            "DELETE",
+            "/auth/reset-hold",
+            headers=bearer(account["tokens"]),
+            json=await reauth_proof(client, account),
+        )
+        assert reply.json() == {"keys_released": True}
+        assert await _told(client, account) == [str(account["family_id"])]
+    assert await _told(client, other) == []
+
+    await _set_role(account, Role.member)
+    assert await _told(client, account) == []
+
+
+async def test_keys_changed_during_the_release_are_not_reported(client, escrow, monkeypatch):
+    account = await escrow.make_account("tno-told-race@example.com")
+    _, hold_id = await escrow.start(account)
+    escrow.clock[0] += 73 * 3600
+    hsm = get_recovery_hsm_client()
+    real = hsm.release_hold
+
+    async def release(**kwargs):
+        out = await real(**kwargs)
+        async with appdb.SessionLocal() as db:
+            await db.execute(
+                update(FamilyKey)
+                .where(FamilyKey.family_id == account["family_id"])
+                .values(key_epoch=FamilyKey.key_epoch + 1)
+            )
+            await db.commit()
+        return out
+
+    monkeypatch.setattr(hsm, "release_hold", release)
+    assert (await escrow.release(account, hold_id)).status_code == 200
+    assert await _stamp(account["family_id"]) is None

@@ -114,6 +114,16 @@ final class RecoveryEscrowTests: XCTestCase {
         }
     }
 
+    func testReleasedNotice() throws {
+        for row in try table("released_notice") {
+            XCTAssertEqual(
+                keysReleasedNotice(
+                    date: try XCTUnwrap(row["date"] as? String), family: try XCTUnwrap(row["family"] as? String),
+                    active: try XCTUnwrap(row["active"] as? Bool), changeOff: try XCTUnwrap(row["change_off"] as? Bool)),
+                row["text"] as? String)
+        }
+    }
+
     func testGrantUnseal() throws {
         let rows = try table("grant_unseal")
         XCTAssertFalse(rows.isEmpty)

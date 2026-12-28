@@ -269,9 +269,9 @@ async def _cancel_held_reset(
     await session.rollback()
     now = datetime.now(UTC)
     try:
-        user = await lock_credential_user(session, user_id)
+        await lock_credential_user(session, user_id)
         link = await _locked_link(session, link_id, now)
-        released = recovery_released(user)
+        released = await recovery_released(session, user_id)
         # ``cancel_hold`` queues, in this transaction, the end of each recovery-service hold
         # it lets go of: the one the api hold names, and the one a released escrow's staged
         # grant came from; never "every hold of this login".

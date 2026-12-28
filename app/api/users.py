@@ -17,7 +17,14 @@ from app.models.audit import SECURITY_ACTIVITY_PREDICATE, AuditLog
 from app.models.family import Family, Membership, Role
 from app.models.family_key import FamilyKey
 from app.realtime import publish_user_change
-from app.schemas import ONBOARDING_GOALS, MeResponse, ProfileUpdate, SecurityActivityOut, UnitOut
+from app.schemas import (
+    ONBOARDING_GOALS,
+    KeysReleasedOut,
+    MeResponse,
+    ProfileUpdate,
+    SecurityActivityOut,
+    UnitOut,
+)
 from app.services import email_verification as ev
 from app.services.email import email_delivery_configured
 from app.services.feature_flags import (
@@ -45,6 +52,7 @@ async def _me_response(current: CurrentUser, session: AsyncSession) -> MeRespons
                     FamilyKey.id.is_not(None),
                     FamilyKey.recovery_holder_user_id.is_(None),
                 ),
+                FamilyKey.recovery_released_at,
             )
             .join(Membership, Membership.family_id == Family.id)
             .outerjoin(FamilyKey, FamilyKey.family_id == Family.id)
@@ -83,11 +91,18 @@ async def _me_response(current: CurrentUser, session: AsyncSession) -> MeRespons
                 role=role,
                 pending_role=pending_role,
             )
-            for f, role, pending_role, _ in rows
+            for f, role, pending_role, _, _ in rows
         ],
         recovery_phrase_needed=[]
         if current.user.is_demo
-        else [f.id for f, role, _, unheld in rows if role == Role.owner and unheld],
+        else [f.id for f, role, _, unheld, _ in rows if role == Role.owner and unheld],
+        keys_released=[]
+        if current.user.is_demo
+        else [
+            KeysReleasedOut(family_id=f.id, released_at=released_at)
+            for f, role, _, _, released_at in rows
+            if role == Role.owner and released_at is not None
+        ],
     )
 
 

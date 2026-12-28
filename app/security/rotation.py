@@ -1338,6 +1338,7 @@ async def rotate_tno_family_keys(
         key_row.recovery_holder_user_id = actor_id
         key_row.recovery_phrase_disclosed = False
         key_row.rotation_recommended_at = None
+        key_row.recovery_released_at = None
 
         await session.flush()
         invalidate_family_ciphers(session, family_id)

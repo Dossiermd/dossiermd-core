@@ -334,8 +334,9 @@ from another of the person's signed-in devices, from the family's recovery phras
   hold is cancelled by the owner's notice link, by a signed-in cancel in Settings → Security
   (`/me` reports `reset_hold_kind` as `recovery`, or `recovery_ready` once released), and by any
   change of password or sign-in email. A cancel after the release still refuses the reset, but it
-  cannot take back the keys the new device has: the page and the apps then say so and tell the owner
-  to change the family's keys. Android and iOS do not offer it yet.
+  cannot take back the keys the new device has. From the release until the keys change, the Security
+  page and the apps tell every owner of the family so (`/me` `keys_released`), whatever becomes of
+  the reset. Android and iOS do not offer it yet.
   Each escrow copy names the owner's sign-in email at the time it was sealed, and the service
   opens a hold only for that address. A change of sign-in email therefore marks the owner's copies
   out of date (`recovery_escrow_stale` on `/auth/vault-keys`), and a recovery started meanwhile is

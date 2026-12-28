@@ -574,12 +574,16 @@ data class Me(
     val mfa_enrolled: Boolean? = null,
     // Families this person owns whose recovery phrase nobody holds. Null in an old snapshot.
     val recovery_phrase_needed: List<String>? = null,
+    // Families this person owns whose current keys a 72-hour recovery gave to a device. Null in an old snapshot.
+    val keys_released: List<KeysReleasedOut>? = null,
     // When a held password reset takes effect; null = none waiting.
     val reset_hold_release_at: String? = null,
     // What is held: "reset" | "recovery" | "recovery_ready" (a 72-hour recovery whose keys were
     // released). Null = none, or an older server (a release time alone then means "reset").
     val reset_hold_kind: String? = null,
 )
+
+data class KeysReleasedOut(val family_id: String, val released_at: String)
 
 // One row of GET /me/security-activity; the caller's own account events, newest first.
 data class SecurityActivityOut(

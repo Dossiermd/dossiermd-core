@@ -2079,7 +2079,8 @@ async def release_recovery_escrow(
         or live_hold.email_fingerprint != password_reset_hold.email_fingerprint(user.email)
     ):
         raise HTTPException(status.HTTP_409_CONFLICT, _RECOVERY_HOLD_SUPERSEDED)
-    if not await _escrow_family_ids(session, user.id):
+    owned = await _escrow_family_ids(session, user.id)
+    if not owned:
         # Strict mode, a demotion or a removal since the hold began: nothing may release.
         locked = await lock_credential_user(session, user.id)
         await password_reset_hold.cancel_escrow_hold(
@@ -2091,6 +2092,12 @@ async def release_recovery_escrow(
         await send_hold_ends(session, user_id=locked_id)
         raise HTTPException(status.HTTP_409_CONFLICT, _RECOVERY_HOLD_CLOSED)
     user_id = user.id
+    epochs = {
+        family_id: epoch
+        for family_id, epoch in await session.execute(
+            select(FamilyKey.family_id, FamilyKey.key_epoch).where(FamilyKey.family_id.in_(owned))
+        )
+    }
     await session.rollback()  # no transaction held across the recovery-service call
     try:
         # Refusals (403/404 -> 404, 409, 425 with its timer) arrive as fixed-code errors.
@@ -2105,9 +2112,10 @@ async def release_recovery_escrow(
     pub_client_rec = released.get("pub_client_rec")
     if not isinstance(pub_client_rec, bytes):
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN)
+    await acquire_family_crypto_locks(session, epochs)  # families before the login, as elsewhere
     locked = await lock_credential_user(session, user_id)
     now = datetime.now(UTC)
-    eligible = await _escrow_family_ids(session, locked.id)
+    eligible = await _escrow_family_ids(session, locked.id) & epochs.keys()
     hold = await session.scalar(
         select(PasswordResetHold)
         .where(PasswordResetHold.user_id == locked.id)
@@ -2157,6 +2165,26 @@ async def release_recovery_escrow(
         "staged_cred_version": locked.opaque_cred_version,
         "expires_at": (now + timedelta(seconds=_RECOVERY_GRANT_TTL_S)).isoformat(),
     }
+    # The owners are told until the keys change. Keys that changed during the call above are
+    # already retired, so what went out opens nothing current.
+    for item in families:
+        stamped = await session.scalar(
+            update(FamilyKey)
+            .where(
+                FamilyKey.family_id == item.family_id,
+                FamilyKey.key_epoch == epochs[item.family_id],
+            )
+            .values(recovery_released_at=now)
+            .returning(FamilyKey.family_id)
+        )
+        if stamped is not None:
+            await record_audit(
+                session,
+                actor_type=ActorType.user,
+                actor_id=str(locked.id),
+                action=AuditAction.recovery_keys_released,
+                family_id=item.family_id,
+            )
     # Built before the hold goes, so a failure below rolls back with the hold intact.
     out = RecoveryEscrowReleaseOut(
         hold_id=str(req.hold_id), families=families, sealed_recovery_grant=sealed_grant

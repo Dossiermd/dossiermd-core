@@ -17214,6 +17214,19 @@ export interface components {
             /** Wrapped Vk */
             wrapped_vk: string;
         };
+        /** KeysReleasedOut */
+        KeysReleasedOut: {
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /**
+             * Released At
+             * Format: date-time
+             */
+            released_at: string;
+        };
         /** LabPanelCreate */
         LabPanelCreate: {
             /**
@@ -17788,6 +17801,11 @@ export interface components {
              * @default false
              */
             is_superuser: boolean;
+            /**
+             * Keys Released
+             * @default []
+             */
+            keys_released: components["schemas"]["KeysReleasedOut"][];
             /** Location Cell */
             location_cell?: string | null;
             /**
@@ -22932,8 +22950,8 @@ export interface components {
         };
         /**
          * ResetHoldCancelOut
-         * @description ``keys_released``: a 72-hour recovery had already given its device the family keys, so
-         *     this cancel stopped only the reset they were for.
+         * @description ``keys_released``: a 72-hour recovery has given a device keys that a family of this login
+         *     still uses, so this cancel stopped only the reset.
          */
         ResetHoldCancelOut: {
             /** Keys Released */

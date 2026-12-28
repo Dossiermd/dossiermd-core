@@ -1186,6 +1186,8 @@
         "app.api.opaque_auth._escrow_family_ids",
         "app.api.opaque_auth._grant_digest",
         "app.api.opaque_auth._replayable_grant",
+        "app.audit.log.record_audit",
+        "app.security.locks.acquire_family_crypto_locks",
         "app.security.opaque.b64u_encode",
         "app.services.api_key.lock_credential_user",
         "app.services.password_reset_hold.cancel_escrow_hold",

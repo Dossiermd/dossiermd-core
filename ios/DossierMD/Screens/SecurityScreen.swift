@@ -20,7 +20,6 @@ struct SecurityScreen: View {
 
     @State private var changePwOpen = false
     @State private var holdToast: String?
-    @State private var keysReleased = false
     @State private var changeEmailOpen = false
     @State private var verifyEmailOpen = false
     @State private var pendingEmailCode: String?
@@ -54,10 +53,9 @@ struct SecurityScreen: View {
             // released recovery has no release time left. TWIN: web SecurityCards `ResetHoldBanner`.
             if ResetHoldBanner.banner(kind: session.me.reset_hold_kind, releaseAt: session.me.reset_hold_release_at) != nil {
                 ResetHoldBanner(vm: vm, kind: session.me.reset_hold_kind, releaseAt: session.me.reset_hold_release_at,
-                                onCancelled: { holdToast = $0 }, onKeysReleased: { keysReleased = true })
-            } else if keysReleased {
-                SectionCard { Text(RECOVERY_ESCROW_COPY.cancelled_keys_released) }
+                                onCancelled: { holdToast = $0 })
             }
+            KeysReleasedNotice(session: session)
             SignInProtectionCard(repo: repo, offline: offline.offline, onOpen: onOpenProtection)
             SectionCard("Email address") {
                 MutedText(

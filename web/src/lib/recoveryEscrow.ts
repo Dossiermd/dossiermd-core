@@ -67,8 +67,11 @@ export const RECOVERY_ESCROW_COPY = {
   banner_cancel_recovery: "Cancel recovery",
   cancelled_reset: "Password reset cancelled",
   cancelled_recovery: "Recovery cancelled",
-  cancelled_keys_released:
-    "The recovery is stopped, but the device that asked already has a copy of your family's keys. Next, change the keys of each family you own, on this page.",
+  cancelled_keys_released: "Recovery stopped, but the keys were already released",
+  released_notice: "On {date}, a 72-hour recovery gave a device a copy of {family}'s keys.",
+  released_change: "If that wasn't you, change this family's keys now, on this page. If it was you, changing them is still the safest choice.",
+  released_switch: "Switch to {family} first.",
+  released_change_off: "Changing keys is switched off on this server. Ask the person who runs it.",
   error_disabled: "72-hour recovery isn't available on this server.",
   error_refused:
     "A 72-hour recovery can't be started with this link. The link may already be used or expired, or recovery isn't switched on for your family. Request a new reset link to try again.",
@@ -95,6 +98,17 @@ type TextCopyKey = Exclude<RecoveryEscrowCopyKey, "start_points">;
 /** Fill `{release}` in a copy template. */
 export function withRelease(template: string, release: string): string {
   return template.replace("{release}", release);
+}
+
+/** One family whose keys a recovery gave out (`/me` `keys_released`), told until they change.
+ *  `active`: it is the family the page's key change acts on. */
+export function keysReleasedNotice(date: string, family: string, active: boolean, changeOff: boolean): string {
+  const copy = RECOVERY_ESCROW_COPY;
+  return [
+    copy.released_notice.replace("{date}", date),
+    changeOff ? copy.released_change_off : copy.released_change,
+    ...(active || changeOff ? [] : [copy.released_switch]),
+  ].map((sentence) => sentence.replace("{family}", () => family)).join(" ");
 }
 
 /** What the screens do with a refusal:

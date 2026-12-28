@@ -7,6 +7,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
+import com.dossiermd.data.FamilyKeyChange
+import com.dossiermd.data.KeysReleasedOut
 import com.dossiermd.data.LoginResult
 import com.dossiermd.data.Me
 import com.dossiermd.data.NotificationOut
@@ -201,7 +203,7 @@ class AccountTakeoverClientTest {
     }
 
     @Test fun aCancelAfterTheReleaseKeepsTheNextStepOnTheSecurityScreen() {
-        // The hold is gone from /me by then: the screen itself must still say the keys are out.
+        // The hold is gone from /me by then; the released keys are not.
         api.onMethodResponse("auth/reset-hold", "DELETE") {
             okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody("""{"keys_released":true}""")
         }
@@ -214,8 +216,9 @@ class AccountTakeoverClientTest {
         compose.onNodeWithText("Current password").performTextInput("correct horse")
         compose.onNodeWithText("Confirm").performClick()
         compose.waitForSessionCondition { api.requests.contains("DELETE auth/reset-hold") }
-        compose.runOnIdle { me = session.me }
-        compose.awaitText(RecoveryEscrowCopy.cancelled_keys_released)
+        val releasedAt = "2026-11-09T10:00:00Z"
+        compose.runOnIdle { me = session.me.copy(keys_released = listOf(KeysReleasedOut(session.activeFamilyId, releasedAt))) }
+        compose.awaitText(keysReleasedNotice(fmtDate(releasedAt), session.me.units.first { it.id == session.activeFamilyId }.name, active = true, changeOff = !session.operatorFlag(FamilyKeyChange.FLAG)))
         compose.onNodeWithText("Cancel recovery").assertDoesNotExist()
     }
 
