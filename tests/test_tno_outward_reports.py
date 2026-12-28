@@ -317,7 +317,7 @@ async def test_break_glass_never_rebuilds_the_vault_on_the_server(client, monkey
                 session,
                 grant=g,
                 connection=c,
-                requested_by_user_id=grantee.reg["user_id"],
+                current=await current_for(session, grantee.reg["user_id"]),
                 reason="ICU",
             )
             request.veto_deadline = datetime.datetime.now(datetime.UTC) - datetime.timedelta(

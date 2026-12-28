@@ -360,7 +360,8 @@ below work together ([ADR-0052](/adr/0052-account-takeover-defences)):
   one, removes passkeys, the authenticator app and recovery-phrase
   holds set up since the alert, cancels any held reset, restores the previous email address
   when it changed, and ends what the account shared since the alert (links, invitations,
-  connection codes and requests, report schedules, claim permissions, emergency grants). People
+  connection codes and requests, report schedules, claim permissions, emergency grants
+  and requests). People
   added and connections made since are counted for the owner to review, not undone. The server
   then mails a password-reset link to the
   restored address, and that reset keeps the hold rule above. A rescue link sent for a held

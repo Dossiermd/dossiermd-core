@@ -610,6 +610,67 @@ async def test_an_ended_session_receives_no_link(client, operation):
         assert req.status == ("released" if operation == "reissue" else "pending")
 
 
+@pytest.mark.parametrize("write", ["create", "edit", "request", "snapshot"])
+async def test_an_ended_session_writes_no_emergency_access(client, monkeypatch, write):
+    """The account is secured after the request signed in and before it holds the family locks."""
+    from app.services import breakglass
+
+    owner_tok, owner_fid, mid, grantee_tok, grantee_fid, conn_id = await _setup(
+        client, f"late-{write}"
+    )
+    grant_id = None
+    if write != "create":
+        grant_id = await _grant(client, owner_tok, owner_fid, mid, conn_id, delay_hours=24)
+    token = grantee_tok if write == "request" else owner_tok
+    login = uuid.UUID((await client.get("/me", headers=_auth(token))).json()["id"])
+    module, name = {
+        "create": (breakglass_api, "acquire_family_crypto_lock"),
+        "edit": (breakglass_api, "lock_grant"),
+        "request": (breakglass, "_locked_grant"),
+        "snapshot": (breakglass, "lock_grant"),
+    }[write]
+    lock = getattr(module, name)
+
+    async def secured_before_the_lock(*args, **kwargs):
+        async with db.SessionLocal() as other:
+            await other.execute(
+                update(User).where(User.id == login).values(token_version=User.token_version + 1)
+            )
+            await other.commit()
+        return await lock(*args, **kwargs)
+
+    monkeypatch.setattr(module, name, secured_before_the_lock)
+    grants = f"/families/{owner_fid}/break-glass-grants"
+    if write == "create":
+        r = await client.post(
+            grants,
+            json={"member_id": mid, "connection_id": conn_id, "delay_hours": 24},
+            headers=_auth(token),
+        )
+    elif write == "edit":
+        r = await client.patch(
+            f"{grants}/{grant_id}", json={"link_expires_days": 3}, headers=_auth(token)
+        )
+    elif write == "request":
+        r = await client.post(
+            f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
+            json={"member_id": mid},
+            headers=_auth(token),
+        )
+    else:
+        r = await client.post(
+            f"/families/{owner_fid}/breakglass/grants/{grant_id}/snapshot/prepare",
+            headers=_auth(token),
+        )
+    assert r.status_code == 401, r.text
+    async with db.SessionLocal() as session:
+        rows = list(await session.scalars(select(BreakGlassGrant)))
+        assert [row.link_expires_days == 3 for row in rows] == (
+            [] if write == "create" else [False]
+        )
+        assert await session.scalar(select(func.count(BreakGlassRequest.id))) == 0
+
+
 # --- realtime ----------------------------------------------------------------------------
 
 
@@ -1143,7 +1204,7 @@ async def test_a_device_held_name_is_never_snapshotted_in_plaintext(client):
             session,
             connection=connection,
             grant=grant,
-            requested_by_user_id=uuid.UUID(me.json()["id"]),
+            current=await current_for(session, uuid.UUID(me.json()["id"])),
             reason=None,
         )
         assert req.member_name is None

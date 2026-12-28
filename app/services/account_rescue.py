@@ -455,6 +455,7 @@ async def _end_outward_shares(redis: Any, user_id: UUID, since: datetime) -> Res
         invitations=planted.invitations,
         schedules_paused=planted.schedules_paused,
         emergency_grants=planted.emergency_grants,
+        emergency_requests=planted.emergency_requests,
         members_joined=joined,
         connections_made=connected,
         incomplete=planted.failed or failed or uncounted,

@@ -31,6 +31,7 @@ from app.deps import (
     CurrentUser,
     get_current_user,
     get_redis,
+    refresh_current_user,
     require_family_access,
     require_family_admin,
     require_family_member,
@@ -55,6 +56,7 @@ from app.schemas import (
     EmergencyReleaseOut,
 )
 from app.schemas.recent_auth import SHARING_RESPONSES
+from app.security.locks import acquire_family_crypto_lock
 from app.services.breakglass import (
     active_grant_for,
     apply_emergency_keys,
@@ -476,15 +478,12 @@ async def create_grant(
     if conn.status != ConnectionStatus.accepted:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "connection is not active")
     # One grant per (member, connection) — updating re-uses the same row.
-    existing = (
-        await session.execute(
-            select(BreakGlassGrant).where(
-                BreakGlassGrant.family_id == family_id,
-                BreakGlassGrant.member_id == req.member_id,
-                BreakGlassGrant.connection_id == req.connection_id,
-            )
-        )
-    ).scalar_one_or_none()
+    grant_for_pair = select(BreakGlassGrant).where(
+        BreakGlassGrant.family_id == family_id,
+        BreakGlassGrant.member_id == req.member_id,
+        BreakGlassGrant.connection_id == req.connection_id,
+    )
+    existing = (await session.execute(grant_for_pair)).scalar_one_or_none()
     if (
         req.include_private
         and not (existing is not None and existing.include_private)
@@ -502,6 +501,18 @@ async def create_grant(
             # The same creator-only rule as PATCH: this route re-uses the row,
             # so another admin's keys would replace the creator's epoch and approval.
             raise HTTPException(status.HTTP_403_FORBIDDEN, PRIVATE_KEYS_CREATOR_ONLY)
+    else:
+        # A new grant has no row to lock, so the family's lock orders it against a disconnect,
+        # a second create and the securing of this account.
+        await acquire_family_crypto_lock(session, family_id, blocking=True)
+        await session.refresh(conn)
+        if (
+            conn.status != ConnectionStatus.accepted
+            or await session.scalar(grant_for_pair.with_only_columns(BreakGlassGrant.id))
+            is not None
+        ):
+            raise HTTPException(status.HTTP_409_CONFLICT, "This changed meanwhile. Try again.")
+    await refresh_current_user(session, current)
     if (
         req.include_private
         and not (existing is not None and existing.include_private)
@@ -604,6 +615,7 @@ async def update_grant(
     grant, conn = await lock_grant(session, grant_id)
     if grant is None or conn is None or grant.family_id != family_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "grant not found")
+    await refresh_current_user(session, current)
     if not sharing_proved and _changes_more_than_switch_off(grant, changes):
         raise recent_auth_required("sharing")  # changed since the unlocked look
     if (
@@ -905,7 +917,7 @@ async def request_break_glass(
         session,
         connection=conn,
         grant=grant,
-        requested_by_user_id=current.user.id,
+        current=current,
         reason=req.reason,
     )
     await session.commit()

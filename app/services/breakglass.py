@@ -100,16 +100,17 @@ async def create_request(
     *,
     connection: UnitConnection,
     grant: BreakGlassGrant,
-    requested_by_user_id: uuid.UUID,
+    current: CurrentUser,
     reason: str | None,
 ) -> BreakGlassRequest:
     """Invoke a grant. Assumes the caller has already verified the connection is accepted,
     involves the caller's family, and that ``grant`` is the active grant for the target."""
     locked_grant, locked_connection = await _locked_grant(session, grant.id)
+    await refresh_current_user(session, current)
     if (
         locked_grant is None
         or locked_connection is None
-        or not await _grant_allowed(session, locked_grant, locked_connection, requested_by_user_id)
+        or not await _grant_allowed(session, locked_grant, locked_connection, current.user_id)
     ):
         raise emergency_unavailable()
     grant, connection = locked_grant, locked_connection
@@ -143,7 +144,7 @@ async def create_request(
     req = BreakGlassRequest(
         grant_id=grant.id,
         family_id=grant.family_id,  # owner family
-        requested_by_user_id=requested_by_user_id,
+        requested_by_user_id=current.user_id,
         reason=(reason or "").strip()[:300] or None,
         veto_deadline=_now() + datetime.timedelta(hours=grant.delay_hours),
         status="pending",
@@ -210,7 +211,7 @@ async def create_request(
     await record_audit(
         session,
         actor_type=ActorType.user,
-        actor_id=str(requested_by_user_id),
+        actor_id=str(current.user_id),
         actor_family_id=connection.other_family(grant.family_id),
         action=AuditAction.break_glass_request,
         family_id=grant.family_id,

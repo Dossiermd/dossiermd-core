@@ -563,6 +563,7 @@ class RescueSharesEndedOut(BaseModel):
     invitations: int = 0
     schedules_paused: int = 0
     emergency_grants: int = 0
+    emergency_requests: int = 0
     # Left in place for the owner to review (a real relative may have joined): logins that joined
     # through invitations this login sent since the alert, and connections it requested or
     # accepted since then that are now accepted.

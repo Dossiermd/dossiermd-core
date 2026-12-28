@@ -24,6 +24,7 @@ from app.models.report import ProfileShareLink
 from app.models.user import User
 from app.security.locks import acquire_family_crypto_locks
 from app.security.principal import Principal
+from tests.connection_code_support import current_for
 from tests.connector_policy_support import configured_connectors  # noqa: F401
 
 pytestmark = pytest.mark.security_foundation
@@ -143,13 +144,13 @@ async def owner_case(client, operation):
                     session,
                     connection=connection,
                     grant=grant,
-                    requested_by_user_id=uid,
+                    current=await current_for(session, uid),
                     reason="Synthetic emergency",
                 )
             else:
                 request = await session.get(BreakGlassRequest, target_id)
                 result, raw = await breakglass.resolve_request(
-                    session, req=request, actor_user_id=uid
+                    session, req=request, current=await current_for(session, uid)
                 )
                 assert raw is None  # a release hands over the sealed copy, never a link
             await session.commit()

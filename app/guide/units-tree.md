@@ -366,6 +366,9 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   A link follows its receiver: `BreakGlassRequest.received_by_user_id` is set at each release and
   reissue, and `report_share.current_report_link` checks that login's role and policy at each
   opening. The person who asked can lose their role without ending somebody else's link.
+  Every write here (grant, request, sealed copy, release, reissue) checks the caller's session again
+  under the family locks (`refresh_current_user`), and `secops/response.end_planted` relies on that:
+  it ends a secured account's grants, links and pending requests, also those already under way.
   The services never publish — the API publishes after commit, to owner AND grantee (the other
   family only while the connection is accepted). Create/edit stay owner/admin, but the covered person's own login (member role
   or higher; viewers only list) can list, veto and delete grants and requests about themselves.

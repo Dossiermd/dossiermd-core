@@ -22909,6 +22909,11 @@ export interface components {
              */
             emergency_grants: number;
             /**
+             * Emergency Requests
+             * @default 0
+             */
+            emergency_requests: number;
+            /**
              * Incomplete
              * @default false
              */
@@ -24135,6 +24140,8 @@ export interface components {
             document_links: number;
             /** Emergency Grants */
             emergency_grants: number;
+            /** Emergency Requests */
+            emergency_requests: number;
             /** Failed */
             failed: boolean;
             /** Intake Links */

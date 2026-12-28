@@ -33,6 +33,7 @@ from app.models.family import Invitation, InvitationStatus, Membership, Role
 from app.models.intake import IntakeLink
 from app.models.passkey import WebauthnCredential
 from app.models.report import ProfileShareLink, ReportSchedule, ReportTemplate
+from app.models.schedule import Notification
 from app.models.user import User
 from app.security.passwords import needs_rehash, verify_password
 from app.services import auth_links, passkeys, report_share, share_link
@@ -894,6 +895,56 @@ async def test_securing_ends_an_emergency_link_released_to_the_account(client, m
     assert not await _ended("report_link", case.kept["report_link"])
 
 
+async def test_securing_cancels_the_emergency_requests_the_account_made(client, memory_redis):
+    """Another admin of the asking family could still receive the report it asked for."""
+    case = await _two_accounts(client, "asked-pending")
+    old = datetime.now(UTC) - timedelta(days=2)
+    async with db.SessionLocal() as session:
+        first = await session.get(BreakGlassGrant, case.kept["emergency_grant"])
+        waiting = await session.scalar(
+            select(BreakGlassRequest).where(BreakGlassRequest.grant_id == first.id)
+        )
+        waiting.requested_by_user_id = case.user_id
+        waiting.created_at = old
+        bell = Notification(
+            family_id=case.other_family,
+            member_id=case.other_member,
+            kind="break_glass",
+            source_record_id=waiting.id,
+            due_on=old.date(),
+        )
+        session.add(bell)
+        await session.commit()
+
+    async def end(**since) -> response.PlantedEnded:
+        return await response.end_planted(
+            case.user_id,
+            actor=console_actor(OPERATOR),
+            alert_id=None,
+            now=datetime.now(UTC),
+            **since,
+        )
+
+    async def status() -> str:
+        async with db.SessionLocal() as session:
+            return (await session.get(BreakGlassRequest, waiting.id)).status
+
+    # The account rescue ends only what was made since its alert.
+    await end(since=old + timedelta(days=1))
+    assert await status() == "pending"
+
+    ended = await end()
+    assert (ended.emergency_requests, ended.failed) == (1, False)
+    assert await status() == "cancelled"
+    async with db.SessionLocal() as session:
+        assert await session.get(Notification, bell.id) is None
+    [entry] = await _audits(AuditAction.break_glass_veto)
+    assert (entry.family_id, entry.resource) == (case.other_family, str(waiting.id))
+    # The other family's own grant stays.
+    assert not await _ended("emergency_grant", case.kept["emergency_grant"])
+    assert (await end()).emergency_requests == 0
+
+
 async def test_a_second_secure_finds_nothing_left_to_end(client, memory_redis):
     case = await _two_accounts(client, "twice-planted")
     await after_secure(memory_redis, await _secure(case.user_id))
@@ -966,8 +1017,6 @@ def test_every_capability_table_is_ended_or_left_on_purpose():
 _SET_UP_AND_LEFT = {
     "archive_imports": "a job the account ran; it opens nothing to anyone",
     "assistant_threads": "a chat thread, read only by a signed-in member",
-    "break_glass_requests": "a pending one releases only to a session the secure ended; a released "
-    "one's link ends with the account's report links",
     "export_jobs": "a job the account ran; its download needs a session",
     "family_key_changes": "a key change an owner asked for; signing the account out ends one that "
     "waits, and a finished one opens nothing to anyone",
@@ -1001,7 +1050,7 @@ _ENDED_IN_PART = {
 
 def test_every_row_an_account_sets_up_is_ended_or_left_on_purpose():
     ended = {kind.model.__tablename__ for kind in response._planted(uuid4(), datetime.now(UTC))}
-    ended.add(BreakGlassGrant.__tablename__)
+    ended |= {BreakGlassGrant.__tablename__, BreakGlassRequest.__tablename__}
     set_up = {
         table.name
         for table in Base.metadata.tables.values()

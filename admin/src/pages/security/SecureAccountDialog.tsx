@@ -34,6 +34,7 @@ const PLANTED_LINES: [Exclude<keyof SecopsPlantedEndedOut, "failed">, string, st
   ["connection_codes", "connection code", "ended"],
   ["claim_grants", "claim grant", "ended"],
   ["emergency_grants", "break-glass grant", "switched off"],
+  ["emergency_requests", "break-glass request", "cancelled"],
   ["invitations", "invitation", "cancelled"],
   ["schedules_paused", "report schedule", "paused"],
 ];

@@ -933,6 +933,7 @@ async def _snapshot_grant(
     from app.services.breakglass import break_glass_enabled, is_sealed_grant, lock_grant
 
     grant, conn = await lock_grant(session, grant_id)
+    await refresh_current_user(session, current)
     if (
         grant is None
         or conn is None
