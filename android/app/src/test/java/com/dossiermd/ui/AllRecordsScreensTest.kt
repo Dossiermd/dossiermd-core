@@ -45,6 +45,7 @@ class AllRecordsScreensTest {
     @After fun teardown() {
         api.stop()
         ActivePerson.memberId = null
+        OfflineState.markOnline()
     }
 
     private fun answering(read: (limit: Int?, offset: Int?) -> List<RecordOut>): DossierMDRepository {
@@ -103,5 +104,37 @@ class AllRecordsScreensTest {
         compose.onNodeWithText("Profile").performClick()
         compose.awaitText(EMERGENCY_INCOMPLETE)
         absent("None recorded.")
+    }
+
+    @Test fun meListsWhatACopyThatMayBeIncompleteHoldsAndSaysSo() {
+        val vm = testViewModel(cappedCopy(listOf(allergy)))
+        compose.renderScreen { MeScreen(vm, testSession(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
+        compose.awaitText("More about your health")
+        compose.onNodeWithText("More about your health").performScrollTo().performClick()
+        compose.awaitText("Penicillin")
+        compose.awaitText(EMERGENCY_INCOMPLETE)
+        absent("None recorded.")
+    }
+
+    @Test fun recordsGiveNoCountFromACopyThatMayBeIncomplete() {
+        api.on("$base/supplements", """[{"id":"s","member_id":"mem-1","kind":"medication","name":"Metformin","active":true,"frequency":"daily"}]""")
+        show(cappedCopy(listOf(allergy))) { RecordsScreen(it, testSession(), "mem-1", MemberDto("mem-1", "Maya Ellison", is_self = true), false, {}) }
+        compose.awaitText("Current medicines")
+        for (label in listOf("Conditions", "Allergies")) compose.onNode(hasText(label) and hasText("—") and hasClickAction()).assertExists()
+        compose.onNode(hasText("Current medicines") and hasText("1") and hasClickAction()).assertExists()
+        absent("No open conditions recorded")
+    }
+
+    @Test fun anOfflineHubLinkOpensARecordTheCopyHoldsAndNeverSaysAnotherIsMissing() {
+        api.on("$base/members/mem-1/hubs", """[{"id":"hub","member_id":"mem-1","record_id":"old","title":"Asthma","tile_count":3,"inherited_private":false}]""")
+        OfflineState.markOffline(null)
+        val copy = cappedCopy(listOf(record("old", "condition", "Asthma")))
+        val opened = mutableListOf<String>()
+        val wanted = androidx.compose.runtime.mutableStateOf("old")
+        show(copy) { ConditionHubRedirect(it, testSession(), wanted.value) { hub -> opened.add(hub) } }
+        compose.waitUntil(10_000) { opened == listOf("hub") }
+        compose.runOnIdle { wanted.value = "older" }
+        compose.awaitText("Couldn't load this hub")
+        absent("wasn't found")
     }
 }

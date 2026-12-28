@@ -46,6 +46,7 @@ import { reportPrintUrl } from "@/lib/reportPrint";
 import { recipientValidationError, reportRecipientError } from "@/lib/reportRecipients";
 import { Input } from "@/components/ui/input";
 import { AuthContext } from "@/providers/AuthProvider";
+import { sectionReadError } from "@/lib/readState";
 import { withSharingAuth } from "@/lib/useRecentAuth";
 import { useAvailableReportSections } from "@/lib/useReportSections";
 import {
@@ -852,6 +853,10 @@ export function ReportShareDialog({
                 </div>
               )}
 
+              {/* Without the list there is no way to share less, so its absence is said. */}
+              {records.isError && (
+                <LoadError variant="inline" title={sectionReadError("this person's conditions")} onRetry={() => void records.refetch()} />
+              )}
               {conditions.length > 0 && (
                 <div>
                   <p className="mb-1 text-sm font-medium">Limit to conditions (optional)</p>

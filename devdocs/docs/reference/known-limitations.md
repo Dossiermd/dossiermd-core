@@ -186,8 +186,8 @@ item says what does not work or is simplified and, where there is one, the worka
   Within one year, an exact day and a year-only record have no defined order. A procedure shows its
   free-text outcome as its status.
 - The phones' saved copy holds the newest 2,000 records of a family. Offline in a family with that many,
-  the allergies and medical history screens show the copy and say it may be incomplete, and lists to pick
-  a condition from can lack an older one.
+  Me and the allergies and medical history screens show the copy and say it may be incomplete, the Android
+  Records page gives no counts of conditions and allergies, and lists to pick a condition from can lack an older one.
 - A single older history entry larger than 8 MiB, or with more than 10,000 child rows, cannot be
   shown in the history pages. The full record is still in the export.
 - The person timeline shows records, events, lab panels, documents and episodes, but not

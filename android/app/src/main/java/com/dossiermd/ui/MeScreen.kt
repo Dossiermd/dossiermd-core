@@ -179,7 +179,7 @@ private fun MeScreenContent(
     val suppRefresh = SupplementsRefresh.version
     val meds by load(listOf(fid, meId, medsEnabled, readRefresh, suppRefresh)) { if(medsEnabled) repo.api.supplements(fid, meId, kind = "medication") else emptyList() }
     val supps by load(listOf(fid, meId, suppsEnabled, readRefresh, suppRefresh)) { if(suppsEnabled) repo.api.supplements(fid, meId, kind = "supplement") else emptyList() }
-    val records by featureLoad(session, emptyList(), Triple(fid, meId, readRefresh)) { readPersonRecords(repo.api, fid, meId) }
+    val records by featureLoad(session, emptyList(), Triple(fid, meId, readRefresh)) { readRecordsOrSaved(repo.api, fid, meId) }
     val events by load(Triple(fid, meId, readRefresh)) { repo.api.events(fid, meId) }
     val summaryReadings by load(listOf(fid, meId, today, displayZone().id)) { loadMeSummaryReadings(repo, fid, meId, today) }
     val sleepEntries by load(Triple(meId, today, sleepEnabled)) {
@@ -193,7 +193,8 @@ private fun MeScreenContent(
     fun List<SupplementOut>.taking() = filter { it.active && !it.course_complete && aggregateRegimenVisible(it, session.selfMemberId, !vm.locked, false) }
     val medsFact = meds.readFact().map { it.taking() }
     val suppsFact = supps.readFact().map { it.taking() }
-    val allergyFact = records.readFact().map { list -> list.filter { it.record_type in listOf("allergy", "intolerance") && it.ended_on == null } }
+    val allergyFact = records.readFact().map { read -> read.rows.filter { it.record_type in listOf("allergy", "intolerance") && it.ended_on == null } }
+    val recordsIncomplete = records?.getOrNull()?.complete == false
     val upcomingFact = events.readFact().map { list -> list.filter { it.status == "scheduled" && it.scheduled_for >= today.toString() }.sortedBy { it.scheduled_for } }
     val nextAppt = (upcomingFact as? ReadFact.Known)?.value?.firstOrNull { it.event_type in listOf("appointment", "test") }
     // Read-safe: the card adds a line when either read failed.
@@ -217,7 +218,7 @@ private fun MeScreenContent(
         val tiles = buildList {
             if (medsEnabled) add(MeCount("Medications", countOrDash(medsFact), "active", openMedications))
             if (suppsEnabled) add(MeCount("Supplements", countOrDash(suppsFact), "active", openSupplements))
-            add(MeCount("Allergies", countOrDash(allergyFact), "", openAllergies))
+            add(MeCount("Allergies", if (recordsIncomplete) "—" else countOrDash(allergyFact), "", openAllergies))
             add(MeCount("Next appt.", nextAppt?.let { fmtShortDate(it.scheduled_for) } ?: "—", "") { onOpenCalendar(meId) })
         }
         tiles.chunked(if(LocalDensity.current.fontScale >= 1.6f) 1 else 2).forEach { row ->
@@ -280,7 +281,7 @@ private fun MeScreenContent(
                 // "None recorded." about an allergy is the one empty state that can get someone
                 // hurt if it is really a failed read, so it is said only after a successful one.
                 ReadFactSection(allergyFact, "your allergies", onRetry = { readRefresh++ }) { allergyRecords ->
-                    if(allergyRecords.isEmpty()) MutedText(noAllergiesText(meId))
+                    if(recordsIncomplete || allergyRecords.isEmpty()) MutedText(noAllergiesText(meId, complete = !recordsIncomplete))
                     allergyRecords.sortedByDescending { allergySeverityRank(it.details?.get("severity")) }.forEach { AllergyRow(it) }
                 }
             }

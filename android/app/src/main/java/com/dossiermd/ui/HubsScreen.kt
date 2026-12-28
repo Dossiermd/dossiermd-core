@@ -310,7 +310,12 @@ fun ConditionHubRedirect(
     var retryPending by remember { mutableStateOf(false) }
     val recordsOwner = rememberFeatureReadOwner(session, emptyList(), recordId)
     val records by key(fid, recordId) { featureLoad(session, emptyList(), listOf(fid, recordId, retry)) {
-        if (OfflineState.offline) readPersonRecords(repo.api, fid, null) else readFamilyRecords(repo, fid, recordsOwner)
+        if (OfflineState.offline) {
+            // A saved copy that may lack this record is a failed read, never "wasn't found".
+            val saved = readRecordsOrSaved(repo.api, fid, null)
+            if (!saved.complete && saved.rows.none { it.id == recordId }) throw com.dossiermd.data.offline.IncompleteSavedCopyException()
+            saved.rows
+        } else readFamilyRecords(repo, fid, recordsOwner)
     } }
     val record = records?.getOrNull()?.firstOrNull { it.id == recordId }
     val hubs by key(fid, record?.member_id) { load(listOf(fid, record?.member_id, retry, "redirect-hubs")) {

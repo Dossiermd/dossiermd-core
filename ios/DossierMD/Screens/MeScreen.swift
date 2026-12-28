@@ -104,7 +104,7 @@ private struct MeScreenContent: View {
     @State private var membersState: LoadState<[MemberDto]> = .loading
     @State private var meds: LoadState<[SupplementOut]> = .loading
     @State private var supps: LoadState<[SupplementOut]> = .loading
-    @State private var records: LoadState<[RecordOut]> = .loading
+    @State private var records: LoadState<RecordsRead> = .loading
     @State private var hubRecords: LoadState<[HubSummaryOut]> = .loading
     @ObservedObject private var hubFavorites = HubShortcutFavorites.shared
     @ObservedObject private var recordsRefresh = RecordExplanationsRefresh.shared
@@ -191,8 +191,8 @@ private struct MeScreenContent: View {
             return try await repo.api.supplements(fid, memberId: meId, kind: "supplement")
         }
         .loadTask(id: "\(meId)|rec|\(readRefresh)", session: session, flags: [], into: $records) {
-            guard !meId.isEmpty else { return [] }
-            return try await repo.api.allRecords(fid, memberId: meId)
+            guard !meId.isEmpty else { return RecordsRead(rows: [], complete: true, observation: ReadObservation()) }
+            return try await readRecordsOrSaved(repo.api, fid, memberId: meId)
         }
         .loadTask(id: "\(fid)|\(hubFavorites.favorites(session))|\(session.flag("condition_hubs"))|\(recordsRefresh.version)|\(hubsRefresh.layout)|\(shortcutsRefresh.version)", into: $hubRecords) {
             guard session.flag("condition_hubs"), !hubFavorites.favorites(session).isEmpty else { return [] }
@@ -258,8 +258,9 @@ private struct MeScreenContent: View {
             Dictionary((activeMeds + activeSupps).map { ($0.id, dosesOnScheduleDay($0, intakes, today()).count) }, uniquingKeysWith: { first, _ in first })
         }
         let pendingIds = Set(intakes.filter { $0.id.hasPrefix("pending:") }.map(\.supplement_id))
-        let allergiesRead = records.map { list in
-            list.filter { ($0.record_type == "allergy" || $0.record_type == "intolerance") && $0.ended_on == nil }
+        let recordsIncomplete = records.value?.complete == false
+        let allergiesRead = records.map { read in
+            read.rows.filter { ($0.record_type == "allergy" || $0.record_type == "intolerance") && $0.ended_on == nil }
         }
         let todayIso = today()
         let upcomingRead = events.map { list in
@@ -361,7 +362,7 @@ private struct MeScreenContent: View {
                     HStack(alignment: .top, spacing: 8) {
                         StatCard(
                             label: "Allergies",
-                            value: countOrDash(allergiesRead),
+                            value: recordsIncomplete ? "—" : countOrDash(allergiesRead),
                             icon: "exclamationmark.triangle",
                             onClick: { onOpenAllergies(meId) }
                         )
@@ -449,7 +450,7 @@ private struct MeScreenContent: View {
                     ) {
                         // "None recorded." about an allergy is said only from a read that landed.
                         ReadFactSection(allergiesRead, subject: "your allergies", onRetry: { readRefresh += 1 }) { allergies in
-                            if allergies.isEmpty { MutedText(noAllergiesText(meId)) }
+                            if recordsIncomplete || allergies.isEmpty { MutedText(noAllergiesText(meId, complete: !recordsIncomplete)) }
                             ForEach(allergies.sorted {
                                 allergySeverityRank($0.details?["severity"]) > allergySeverityRank($1.details?["severity"])
                             }) { r in

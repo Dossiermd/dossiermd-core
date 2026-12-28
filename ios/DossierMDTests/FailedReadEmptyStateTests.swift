@@ -112,7 +112,7 @@ import XCTest
 
     /// A saved copy at the server's cap may have lost its oldest rows: it is shown, and proves no absence.
     /// TWIN: Android AllRecordsScreensTest.
-    func testAllergiesNeverSayNoneFromACopyThatMayBeIncomplete() async throws {
+    func testAllergiesAndMeNeverSayNoneFromACopyThatMayBeIncomplete() async throws {
         RecoveryURLProtocol.route("/records", .init(status: 503, body: "{}"))
         fixture.vault.setActiveScope("user-1", "family-1")
         func save(_ type: String) {
@@ -128,6 +128,10 @@ import XCTest
         let some = try allergies()
         defer { some.close() }
         try await some.waitFor { self.has(some, EMERGENCY_INCOMPLETE) && self.has(some, "Penicillin") }
+        let profile = try me()
+        defer { profile.close() }
+        try await profile.waitFor { self.has(profile, EMERGENCY_INCOMPLETE) && self.has(profile, "Penicillin") }
+        XCTAssertFalse(has(profile, "None recorded."))
     }
 
     // MARK: Cycle

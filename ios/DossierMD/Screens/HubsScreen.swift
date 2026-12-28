@@ -364,8 +364,12 @@ struct ConditionHubRedirect: View {
             }
         }
         .loadTask(id: "\(fid)|\(recordId)|\(retry)|redirect-records", session: session, flags: [], into: $records) {
-            // Offline, a saved copy that may lack this record is a failed read, never "wasn't found".
-            if OfflineState.shared.offline { return try await repo.api.allRecords(fid) }
+            if OfflineState.shared.offline {
+                // A saved copy that may lack this record is a failed read, never "wasn't found".
+                let saved = try await readRecordsOrSaved(repo.api, fid)
+                guard saved.complete || saved.rows.contains(where: { $0.id == recordId }) else { throw IncompleteSavedCopyError() }
+                return saved.rows
+            }
             return try await readHubShortcutRecords(repo, fid, currentSession: currentSession)
         }
         .loadTask(id: "\(fid)|\(record?.member_id ?? "")|\(retry)|redirect-hubs", into: $hubs) {
