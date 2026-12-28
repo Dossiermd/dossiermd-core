@@ -198,7 +198,7 @@ private struct DoctorSharingFlowBody: View {
     @State private var cycleAck = false
     @State private var conditionIds: Set<String>
     @State private var expiryDays = "14"
-    @State private var records: LoadState<[RecordOut]> = .loading
+    @State private var records: LoadState<RecordsRead> = .loading
     // Hub disclosure (additional, never receipt authority)
     @State private var hubState: LoadState<HubOut?> = .loading
     @State private var sharePreview: LoadState<HubSharePreviewOut?> = .loading
@@ -255,11 +255,10 @@ private struct DoctorSharingFlowBody: View {
         return roster.contains { $0.id == id } ? id : nil
     }
     private var member: MemberDto? { roster.first { $0.id == memberId } }
-    private var conditions: [RecordOut] { (records.value ?? []).filter { $0.record_type == "condition" } }
+    private var conditions: [RecordOut] { (records.value?.rows ?? []).filter { $0.record_type == "condition" } }
     /// A preset condition that is not this person's condition is never sent.
     private var effectiveConditions: Set<String> {
-        guard records.value != nil else { return conditionIds }
-        return conditionIds.filter { id in conditions.contains { $0.id == id } }
+        keptConditionSelection(conditionIds, records: records, conditions.map { ConditionOption(id: $0.id, label: $0.title) })
     }
     private var expiry: Int { min(max(Int(expiryDays) ?? 14, 1), 365) }
     private var sendable: [String] { hubOnly ? [] : sendableReportSections(selected, available) }
@@ -372,8 +371,11 @@ private struct DoctorSharingFlowBody: View {
             }
         }
         .loadTask(id: "\(fid)|\(memberId ?? "")|\(hubOnly)|\(recordsRetry)", into: $records) {
-            guard let memberId, !hubOnly else { return [] }
-            return try await owned { try await repo.api.allRecords(fid, memberId: memberId) }
+            guard let memberId, !hubOnly else { return RecordsRead(rows: [], complete: true, observation: ReadObservation()) }
+            return try await owned {
+                let read = try await withReadObservation { try await repo.api.allRecords(fid, memberId: memberId) }
+                return RecordsRead(rows: read.value, complete: true, observation: read.observation)
+            }
         }
         .loadTask(id: "\(fid)|\(memberId ?? "")|\(linksRefresh)|\(sharingRefresh.version)", into: $links) {
             guard let memberId else { return [] }

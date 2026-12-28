@@ -251,14 +251,16 @@ private fun DoctorSharingFlowBody(
     val expiry = expiryDays.toIntOrNull()?.coerceIn(1, 365) ?: 14
     var recordsRetry by remember { mutableStateOf(0) }
     val records by featureLoad(session, emptyList(), listOf(memberId, hubOnly, recordsRetry)) {
-        if (memberId == null || hubOnly) emptyList()
-        else documentsOwnedRequest(onReadFailure) { readPersonRecords(repo.api, fid, memberId) }
+        if (memberId == null || hubOnly) RecordsRead(emptyList(), complete = true)
+        else documentsOwnedRequest(onReadFailure) {
+            val read = withReadObservation { readPersonRecords(repo.api, fid, memberId) }
+            RecordsRead(read.value, complete = true, live = read.observation.failure == null)
+        }
     }
     // Read-safe: a failed read shows an error where the condition filter would be.
-    val conditions = records?.getOrNull().orEmpty().filter { it.record_type == "condition" }
+    val conditions = records?.getOrNull()?.rows.orEmpty().filter { it.record_type == "condition" }
     // Effective scope: a preset condition that is not this person's condition is never sent.
-    val effectiveConditions = if (records?.isSuccess == true) conditionIds.filter { id -> conditions.any { it.id == id } }.toSet()
-        else conditionIds
+    val effectiveConditions = keptConditionSelection(conditionIds, records, conditions.map { ConditionOption(it.id, it.title) })
     val sendable = if (hubOnly) emptyList() else sendableReportSections(selected, available)
 
     // --- Hub disclosure (additional, never receipt authority) -----------------------------------

@@ -69,6 +69,7 @@ struct AllergiesScreen: View {
 
     @State private var members: LoadState<[MemberDto]> = .loading
     @State private var records: LoadState<RecordsRead> = .loading
+    @State private var recordsReadFor: String?
     @State private var usage: LoadState<UsageOut> = .loading
 
     private var fid: String { session.activeFamilyId }
@@ -131,6 +132,8 @@ struct AllergiesScreen: View {
         let memberId = preselectMemberId ?? activePerson.memberId ?? session.selfMemberId
             ?? memberList.first { $0.is_self }?.id ?? memberList.first?.id
 
+        // One person's rows say nothing about the next one picked, not even for a frame.
+        let records = scopedRead(self.records, readScope: recordsReadFor, owner: memberId ?? "")
         let all = (records.value?.rows ?? [])
             .filter { $0.record_type == "allergy" || $0.record_type == "intolerance" }
         let shown = memberId == nil ? all : all.filter { $0.member_id == memberId }
@@ -210,7 +213,10 @@ struct AllergiesScreen: View {
         .onChange(of: memberId) { _, _ in edit = nil }
         .onChange(of: editable) { _, _ in edit = nil }
         .loadTask(id: fid, session: session, flags: [], into: $members) { try await repo.api.members(fid) }
-        .loadTask(id: "\(fid)|\(memberId ?? "")|\(refresh)", session: session, flags: [], into: $records) { try await readRecordsOrSaved(repo.api, fid, memberId: memberId) }
+        .loadTask(id: "\(fid)|\(memberId ?? "")|\(refresh)", session: session, flags: [], into: $records) {
+            recordsReadFor = memberId ?? ""
+            return try await readRecordsOrSaved(repo.api, fid, memberId: memberId)
+        }
         .loadTask(id: fid, session: session, flags: [], into: $usage) { try await repo.api.usage(fid) }
     }
 
