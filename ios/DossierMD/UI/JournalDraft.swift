@@ -121,10 +121,10 @@ struct StoredJournalDraft: Codable, Equatable {
         _ draft: JournalDraft, base: String?, sealAuthor: String?, day: String, familyId: String, memberId: String
     ) -> StoredJournalDraft? {
         var stored = StoredJournalDraft(text: draft.text, mood: draft.mood, tags: draft.tags, conditions: draft.conditions, base: base)
-        guard let sealAuthor, !draft.text.isEmpty else { return stored }
-        guard let sealed = draft.sealed ?? VaultCustody.encryptJournalText(
-            authorUserId: sealAuthor, entryDateIso: day, plaintext: draft.text, familyId: familyId, memberId: memberId
-        ) else { return nil }
+        guard !draft.text.isEmpty, sealAuthor != nil || draft.sealed != nil else { return stored }
+        guard let sealed = draft.sealed ?? sealAuthor.flatMap({
+            VaultCustody.encryptJournalText(authorUserId: $0, entryDateIso: day, plaintext: draft.text, familyId: familyId, memberId: memberId)
+        }) else { return nil }
         stored.text = ""
         stored.encrypted_text = sealed
         return stored

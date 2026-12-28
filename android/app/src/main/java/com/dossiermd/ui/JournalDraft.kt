@@ -90,8 +90,8 @@ internal data class StoredJournalDraft(
         /** Null when the text must be sealed and the key is not here: it is then kept in memory only. */
         fun of(draft: JournalDraft, base: String?, sealAuthor: String?, day: String, familyId: String, memberId: String): StoredJournalDraft? {
             val stored = StoredJournalDraft(draft.text, draft.mood, draft.tags, draft.conditions, base)
-            if (sealAuthor == null || draft.text.isEmpty()) return stored
-            val sealed = draft.sealed ?: VaultCustody.encryptJournalText(sealAuthor, day, draft.text, familyId, memberId) ?: return null
+            if (draft.text.isEmpty() || (sealAuthor == null && draft.sealed == null)) return stored
+            val sealed = draft.sealed ?: sealAuthor?.let { VaultCustody.encryptJournalText(it, day, draft.text, familyId, memberId) } ?: return null
             return stored.copy(text = "", encrypted_text = sealed)
         }
     }

@@ -169,6 +169,21 @@ class JournalConflictTest {
         assertTrue(here.writtenIn(FAMILY_ID, "mem-1"))
     }
 
+    /** A compromised server can put the caregiver's own sealed words in the journal of a child. */
+    @Test fun ownSealedWordsNeverLeaveReadableFromAJournalWithoutALogin() {
+        api.on("$base/members", """[{"id":"mem-1","display_name":"Maya Ellison","is_self":false,"user_id":null,"journal_visibility":"private"}]""")
+        val mine = VaultCustody.encryptJournalText("user-1", today.toString(), "Mine alone.", FAMILY_ID, "mem-9")!!
+        stored = entry("", "r1").replace(""""mood":null""", """"mood":null,"author_user_id":"user-1","encrypted_text":"$mine"""")
+        render(signedIn())
+        holds("Mine alone.")
+        tap(MOODS.first { it.value == 4 }.let { "${it.emoji} ${it.label}" })
+        tap("Save today's entry")
+        until { puts.size == 1 }
+        assertEquals(mine, puts.single().encrypted_text) // savesAre checks that the plain text is empty
+        val kept = StoredJournalDraft.of(JournalDraft("Mine alone.", sealed = mine), null, null, today.toString(), FAMILY_ID, "mem-1")!!
+        assertEquals("" to mine, kept.text to kept.encrypted_text)
+    }
+
     @Test fun aRefusedSaveIsHeldAndKeepMineReplacesTheVersionShown() {
         stored = entry("Version one.", "r1")
         savesAre { stored = entry("Someone else's words.", "r2"); json(refusal, 409) }

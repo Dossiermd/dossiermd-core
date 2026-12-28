@@ -77,6 +77,11 @@ import XCTest
         let kept = try XCTUnwrap(StoredJournalDraft.of(
             editor.draft, base: "r1", sealAuthor: "user-1", day: elsewhere.entry_date, familyId: "f1", memberId: "m1"))
         XCTAssertEqual(kept.encrypted_text, sealed)
+        // Also in the journal of someone without a login, where nothing else is sealed.
+        let unclaimed = try XCTUnwrap(StoredJournalDraft.of(
+            editor.draft, base: "r1", sealAuthor: nil, day: elsewhere.entry_date, familyId: "f1", memberId: "m1"))
+        XCTAssertEqual(unclaimed.encrypted_text, sealed)
+        XCTAssertEqual(unclaimed.text, "")
         var restored = JournalEditorState()
         restored.restore(try XCTUnwrap(kept.open("user-1", elsewhere.entry_date)), "r1")
         XCTAssertEqual(restored.draft.sealed, sealed)

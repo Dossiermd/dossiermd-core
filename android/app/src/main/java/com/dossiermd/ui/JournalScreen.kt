@@ -816,16 +816,9 @@ fun JournalScreen(
                 val hasOtherContent = editor.mood != null || editor.tags.isNotEmpty() || editor.conditions.isNotEmpty()
                 fun save(replacesDamaged: Boolean) {
                     val rawText = editor.text.trim()
-                    val sealedText = if (sealAuthor != null && rawText.isNotEmpty()) {
-                        editor.draft.sealed ?: com.dossiermd.security.VaultCustody.encryptJournalText(
-                            sealAuthor,
-                            day,
-                            rawText,
-                            fid,
-                            memberId,
-                        )
-                    } else {
-                        null
+                    // Words that came sealed leave sealed, also from the journal of someone without a login.
+                    val sealedText = if (rawText.isEmpty()) null else editor.draft.sealed ?: sealAuthor?.let {
+                        com.dossiermd.security.VaultCustody.encryptJournalText(it, day, rawText, fid, memberId)
                     }
                     if (sealAuthor != null && rawText.isNotEmpty() && sealedText == null) {
                         error = JOURNAL_KEY_LOCKED

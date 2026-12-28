@@ -821,10 +821,10 @@ private struct JournalDayEditor: View {
     private func save(replacesDamaged: Bool) {
         guard canSave else { return }
         let rawText = editor.text.trimmed
-        let sealedText = (sealAuthor != nil && !rawText.isEmpty)
-            ? editor.draft.sealed ?? VaultCustody.encryptJournalText(
-                authorUserId: sealAuthor!, entryDateIso: day, plaintext: rawText, familyId: fid, memberId: memberId)
-            : nil
+        // Words that came sealed leave sealed, also from the journal of someone without a login.
+        let sealedText = rawText.isEmpty ? nil : editor.draft.sealed ?? sealAuthor.flatMap {
+            VaultCustody.encryptJournalText(authorUserId: $0, entryDateIso: day, plaintext: rawText, familyId: fid, memberId: memberId)
+        }
         if sealAuthor != nil && !rawText.isEmpty && sealedText == nil {
             error = JOURNAL_KEY_LOCKED
             return

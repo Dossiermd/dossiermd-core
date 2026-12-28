@@ -255,7 +255,7 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
   import or a move, or from an older version of the app, stays sealed until its author changes the
   words, and the card says so when the journal is shared. A change of the mood alone sends the old seal back as it was. The
   place in the seal is the one the server named when the words were written. So this does not help
-  against a server that lied about the family at that moment, or that replays an older text of the
+  against a server that lied at that moment about the family, the person or whether they have a login, or that replays an older text of the
   same journal and day. Making the journal private closes it at once, and the author's device then seals the
   words again, when it has the key; that can't take back what was read or backed up.
 - **Honest compromise boundaries:**
