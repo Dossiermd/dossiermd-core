@@ -43,6 +43,7 @@ from app.models.api_key import PersonalAccessToken
 from app.models.audit import ActorType, AuditAction, AuditLog
 from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
 from app.models.claim_grant import ClaimGrant
+from app.models.connection import UnitConnection
 from app.models.connection_code import ConnectionCode
 from app.models.document import DocumentShareLink
 from app.models.family import Invitation, InvitationStatus, Membership
@@ -58,6 +59,7 @@ from app.services import email_verification as ev
 from app.services.api_key import revoke_all_for_user, revoke_token
 from app.services.breakglass import (
     clear_emergency_keys,
+    is_sealed_grant,
     lock_grant,
     retire_grant_blobs,
     retire_grant_requests,
@@ -577,6 +579,10 @@ async def _cancel_request(
         )
         if request_id is None:
             return 0
+        if is_sealed_grant(grant):
+            # The recovery service never times these keys again after the veto below, so the grant
+            # asks its creator's device for new ones.
+            grant.epoch_released = True
         await session.execute(
             delete(Notification).where(
                 Notification.kind == "break_glass", Notification.source_record_id == request_id
@@ -643,6 +649,9 @@ async def _end_in_family(
                 session,
                 actor_type=actor.actor_type,
                 actor_id=actor.actor_id,
+                actor_family_id=await _asking_family(session, row_id, family_id, actor)
+                if kind.model is ProfileShareLink and actor.actor_type == ActorType.user
+                else None,
                 action=kind.action,
                 family_id=family_id,
                 resource=str(row_id),
@@ -651,6 +660,24 @@ async def _end_in_family(
         if ids:
             counts[kind.counted_as] += len(ids)
     return counts
+
+
+async def _asking_family(
+    session: AsyncSession, link_id: UUID, family_id: UUID, actor: Actor
+) -> UUID | None:
+    """The rescue acts as the login itself. For an emergency link it asked for or received, that
+    login belongs to the connected family, and the owner family's log says so."""
+    connection = await session.scalar(
+        select(UnitConnection)
+        .join(BreakGlassGrant, BreakGlassGrant.connection_id == UnitConnection.id)
+        .join(BreakGlassRequest, BreakGlassRequest.grant_id == BreakGlassGrant.id)
+        .join(ProfileShareLink, ProfileShareLink.id == BreakGlassRequest.released_link_id)
+        .where(
+            ProfileShareLink.id == link_id,
+            ProfileShareLink.created_by_user_id.is_distinct_from(UUID(actor.actor_id)),
+        )
+    )
+    return connection.other_family(family_id) if connection is not None else None
 
 
 async def _end_grant(

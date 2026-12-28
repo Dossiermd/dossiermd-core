@@ -419,7 +419,10 @@ async def test_an_emergency_request_made_while_the_account_is_secured_is_cancell
 
     assert (ended.emergency_requests, ended.failed) == (1, False)
     async with db.SessionLocal() as session:
-        assert (await session.get(BreakGlassRequest, UUID(request_id))).status == "cancelled"
+        request = await session.get(BreakGlassRequest, UUID(request_id))
+        assert request.status == "cancelled"
+        # The recovery service never times the same keys twice, so the grant asks for new ones.
+        assert (await session.get(BreakGlassGrant, request.grant_id)).epoch_released
 
 
 @pytest.mark.usefixtures("patient_hsm")

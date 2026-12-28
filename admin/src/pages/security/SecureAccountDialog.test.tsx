@@ -102,7 +102,7 @@ it("says what else securing ends", () => {
   open();
   expect(
     screen.getByText(
-      "It also ends the share links, intake links, connection codes, claim grants and break-glass grants this account set up, cancels the invitations it sent and pauses its report schedules.",
+      "It also ends the share links, intake links, connection codes, claim grants and break-glass grants this account set up, cancels the invitations and break-glass requests it sent and pauses its report schedules.",
     ),
   ).toBeInTheDocument();
 });
@@ -140,7 +140,7 @@ it("tells the operator to check by hand when ending them failed", async () => {
   expect(screen.getByText("1 document share link ended.")).toBeInTheDocument();
   expect(
     screen.getByText(
-      "Some of what this account set up could not be ended, so it may still work. Check the person's share links, intake links, connection codes, claim grants, break-glass grants, invitations and report schedules.",
+      "Some of what this account set up could not be ended, so it may still work. Check the person's share links, intake links, connection codes, claim grants, break-glass grants and requests, invitations and report schedules.",
     ),
   ).toBeInTheDocument();
   expect(screen.queryByText("Nothing else this account set up was still live.")).not.toBeInTheDocument();

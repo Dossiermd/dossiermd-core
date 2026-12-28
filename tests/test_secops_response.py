@@ -42,7 +42,7 @@ from app.services.email import MailResult
 from app.services.erasure.cut import new_request
 from app.services.erasure.sweep import capability_tables
 from app.services.secops import entities, response
-from app.services.secops.actors import CLI_ACTOR, console_actor
+from app.services.secops.actors import CLI_ACTOR, Actor, console_actor
 from app.services.secops.response import (
     SECURED_PARTIAL_TEXT,
     SECURED_SUBJECT,
@@ -839,7 +839,7 @@ async def test_securing_ends_what_the_account_planted(client, memory_redis):
     assert len(await _audits(AuditAction.secops_account_secured)) == 1
 
 
-@pytest.mark.parametrize("role", ["asked", "received"])
+@pytest.mark.parametrize("role", ["asked", "received", "rescued"])
 async def test_securing_ends_an_emergency_link_released_to_the_account(client, memory_redis, role):
     """A released link is minted in the granting family under its grant's
     creator, so matching report links by creator alone left the requester's URL working, and so
@@ -873,7 +873,7 @@ async def test_securing_ends_an_emergency_link_released_to_the_account(client, m
                         case.user_id if role == "asked" and link is released else None
                     ),
                     received_by_user_id=(
-                        case.user_id if role == "received" and link is released else None
+                        case.user_id if role != "asked" and link is released else None
                     ),
                     veto_deadline=datetime.now(UTC) - timedelta(hours=1),
                     status="released",
@@ -883,7 +883,22 @@ async def test_securing_ends_an_emergency_link_released_to_the_account(client, m
             )
         await session.commit()
 
-    ended = await after_secure(memory_redis, await _secure(case.user_id))
+    if role == "rescued":
+        ended = await response.end_planted(
+            case.user_id,
+            actor=Actor(ActorType.user, str(case.user_id), None, "rescue"),
+            alert_id=None,
+            now=datetime.now(UTC),
+        )
+        # The login acts itself, so the other family's log says it belongs to a connected one.
+        outside = {
+            row.resource: row.actor_family_id
+            for row in await _audits(AuditAction.report_link_revoke)
+        }
+        assert outside[str(released.id)] not in (None, case.other_family)
+        assert outside[str(case.planted["report_link"])] is None
+    else:
+        ended = await after_secure(memory_redis, await _secure(case.user_id))
 
     assert ended.report_links == 2
     assert not ended.failed

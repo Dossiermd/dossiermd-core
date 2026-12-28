@@ -42,7 +42,7 @@ const PLANTED_LINES: [Exclude<keyof SecopsPlantedEndedOut, "failed">, string, st
 export const PLANTED_NONE = "Nothing else this account set up was still live.";
 export const PLANTED_FAILED =
   "Some of what this account set up could not be ended, so it may still work. Check the person's share links, " +
-  "intake links, connection codes, claim grants, break-glass grants, invitations and report schedules.";
+  "intake links, connection codes, claim grants, break-glass grants and requests, invitations and report schedules.";
 
 function resultLines(result: SecureAccountResult): string[] {
   const planted = PLANTED_LINES.filter(([key]) => result.planted[key] > 0).map(
@@ -115,7 +115,7 @@ function SecureAccountForm({ userId, alertId, onClose, onDone }: SecureAccountDi
       </p>
       <p className="mt-3 text-sm">
         It also ends the share links, intake links, connection codes, claim grants and break-glass grants this account
-        set up, cancels the invitations it sent and pauses its report schedules.
+        set up, cancels the invitations and break-glass requests it sent and pauses its report schedules.
       </p>
       <ul className="mt-3 list-disc space-y-1 pl-5 text-sm">
         <li>Unsent entries on this person's phones will be lost, because their devices are signed out.</li>
