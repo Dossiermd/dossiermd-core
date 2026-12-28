@@ -1,6 +1,6 @@
 import { QueryClient, onlineManager, type Query } from "@tanstack/react-query";
 import { hasSession, LOCAL_PHI_CLEARED_EVENT, sessionIdentity, NetworkError } from "@/lib/api";
-import { onPrivateKeyArrived } from "@/lib/privateOmitted";
+import { forgetReadsBeforeKey, onPrivateKeyArrived } from "@/lib/privateOmitted";
 import { NEVER_AUTO_REFRESH } from "@/lib/realtime";
 
 /** TanStack refetches every stale, observed query when the browser comes back online. Left at its
@@ -124,17 +124,29 @@ export function clearQueriesOnSessionBoundary(client: QueryClient): () => void {
   };
 }
 
+/** Written by the app itself and never fetched: dropping one loses what it holds. */
+const APP_WRITTEN = ["import-staging", "hub-data-access"];
+
 /**
  * When a family's private key arrives, read again what was read without it. Lists on screen keep
  * their rows until the answer lands, and the "left out" line stays with them until then
  * (lib/privateOmitted.ts). A list no page shows is dropped: opened later from the cache, it would
- * show its short rows after another read had ended the line.
+ * show its short rows with no line. A read in flight is cancelled first, because TanStack's
+ * invalidate would settle for the first answer of a list that has none yet.
  *
  * Wire it to a fresh client. Returns the unsubscribe.
  */
 export function rereadWhenPrivateKeyArrives(client: QueryClient): () => void {
+  const lists = (query: Query) => refetchOnReconnect(query) && !APP_WRITTEN.includes(String(query.queryKey[0]));
   return onPrivateKeyArrived(() => {
-    client.removeQueries({ type: "inactive", predicate: refetchOnReconnect });
-    void client.invalidateQueries({ predicate: refetchOnReconnect });
+    void (async () => {
+      client.removeQueries({ predicate: (query) => lists(query) && query.getObserversCount() === 0 });
+      await client.cancelQueries({ predicate: lists });
+      await client.invalidateQueries({ predicate: lists });
+      // A list that failed keeps its short rows, so the notes stay too, until each is answered.
+      const short = client.getQueryCache().findAll({ type: "active", predicate: lists })
+        .some((query) => query.state.data !== undefined && query.state.isInvalidated);
+      if (!short) forgetReadsBeforeKey();
+    })();
   });
 }

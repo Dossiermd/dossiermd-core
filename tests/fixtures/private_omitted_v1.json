@@ -35,6 +35,11 @@
   ],
   "same_question": [
     {
+      "before": "/families/11111111-2222-3333-4444-555555555555/supplements?member_id=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee&kind=medication",
+      "after": "/families/11111111-2222-3333-4444-555555555555/supplements?member_id=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee&kind=supplement",
+      "same": false
+    },
+    {
       "before": "/families/11111111-2222-3333-4444-555555555555/events?member_id=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee&start=2026-12-01&end=2026-12-31",
       "after": "/families/11111111-2222-3333-4444-555555555555/events?end=2027-01-31&member_id=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee&start=2027-01-01",
       "same": true

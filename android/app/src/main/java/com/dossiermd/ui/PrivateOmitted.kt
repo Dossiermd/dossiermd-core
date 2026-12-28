@@ -67,12 +67,15 @@ internal fun omittedRead(key: String): OmittedRead? {
     )
 }
 
+/** What a page changes while it asks the same question. */
+private val MOVING = setOf("start", "end", "since", "until", "q")
+
 /** The same question asked again, whatever its dates or search words are now: the same list, person,
- *  page and page size. */
+ *  filters and page. */
 internal fun omittedReadShape(key: String): String {
     val address = key.substringBefore('#')
     val names = address.substringAfter('?', "").split('&').filter { it.isNotEmpty() }
-        .map { if (it.substringBefore('=') in setOf("member_id", "limit", "offset")) it else it.substringBefore('=') }
+        .map { if (it.substringBefore('=') in MOVING) it.substringBefore('=') else it }
     return "${address.substringBefore('?')}?${names.sorted().joinToString("&")}#${key.substringAfter('#', "")}"
         .lowercase(Locale.ROOT)
 }
@@ -84,26 +87,34 @@ object PrivateOmitted {
      *  changes only when its copy is written again ([com.dossiermd.data.offline.VaultSync]). */
     private var saved by mutableStateOf<Map<String, String>>(emptyMap())
     /** The resources of [saved] when the phone came back online: rows from those copies can still
-     *  be on screen, so each counts until that list is answered live. */
+     *  be on screen, so each counts until the page's own read of that list ([readLive]) or the
+     *  next page. */
     private var fromCopies by mutableStateOf<Set<String>>(emptySet())
+    private var readLive by mutableStateOf<Set<OmittedRead>>(emptySet())
     /** The family on screen. */
     private var family by mutableStateOf<String?>(null)
     /** The [reads] answered before the private key arrived: their rows are still short. */
     private val beforeKey = mutableSetOf<String>()
+
+    /** How often a private key has arrived: taken when a read is sent, for [note]. */
+    @Volatile
+    var arrivals = 0
+        private set
     private val answers = mutableMapOf<OmittedRead, Int>()
 
     /** Remember what the latest answer to this read said. A condition page's tiles are one address
      *  for every page of a person, so they are kept by [hubId]. */
     @Synchronized
-    fun note(path: String, omitted: Boolean, hubId: String? = null) {
+    fun note(path: String, omitted: Boolean, hubId: String? = null, sentAt: Int = arrivals) {
         val families = path.indexOf("/families/").takeIf { it >= 0 } ?: return
         val key = path.substring(families) + hubId?.let { "#$it" }.orEmpty()
         val read = omittedRead(key)
         if (omitted && read != null) answers.merge(read, 1, Int::plus)
-        if (read != null && read.resource in fromCopies && family?.let { isOf(it, key) } == true) fromCopies -= read.resource
+        if (read != null && read.resource in fromCopies && wholeList(key) && family?.let { isOf(it, key) } == true) readLive += read
         if (omitted) {
-            beforeKey -= key
+            if (sentAt == arrivals) beforeKey -= key else beforeKey += key
             if (key !in reads) reads = reads + key
+            if (sentAt != arrivals) OfflineState.refreshReads()
             return
         }
         // A page can ask again with other dates, and never repeat the address noted before the key.
@@ -130,6 +141,7 @@ object PrivateOmitted {
         beforeKey.clear()
         saved = emptyMap()
         fromCopies = emptySet()
+        readLive = emptySet()
         family = null
     }
 
@@ -137,6 +149,7 @@ object PrivateOmitted {
      *  note stays until its list is read again, which is asked for here. */
     fun keyArrived(familyId: String) {
         synchronized(this) {
+            arrivals++
             val short = reads.filter { isOf(familyId, it) }
             if (short.isEmpty()) return
             beforeKey += short
@@ -148,6 +161,16 @@ object PrivateOmitted {
     @Synchronized
     fun backOnline() {
         fromCopies = saved.values.toSet()
+        readLive = emptySet()
+    }
+
+    /** Another page is on screen, and it reads its own lists: rows short from before the key or
+     *  from an offline copy went with the page before it. */
+    @Synchronized
+    fun pageOpened() {
+        reads = reads - beforeKey
+        beforeKey.clear()
+        fromCopies = emptySet()
     }
 
     /** The family on screen, and which of its offline copies lack private entries. */
@@ -164,7 +187,7 @@ object PrivateOmitted {
     fun has(resources: List<String>, memberId: String?): Boolean {
         val offline = OfflineState.offline
         if (offline && saved.values.any { it in resources }) return true
-        if (!offline && fromCopies.any { it in resources }) return true
+        if (!offline && fromCopies.any { it in resources && OmittedRead(it, memberId?.lowercase(Locale.ROOT)) !in readLive }) return true
         val person = memberId?.takeUnless { offline }?.lowercase(Locale.ROOT)
         return reads.any { key ->
             val read = omittedRead(key)
@@ -179,6 +202,10 @@ object PrivateOmitted {
         isOf(familyId, key) && omittedRead(key)?.resource == resource &&
             (Regex("[?&]offset=(\\d+)").find(key)?.groupValues?.get(1)?.toIntOrNull() ?: 0) == offset
     }
+
+    /** Not a count or one filtered part, which says nothing about the rows on screen. */
+    private fun wholeList(key: String) = key.substringAfter('?', "").split('&')
+        .none { it == "limit=1" || (it.isNotEmpty() && it.substringBefore('=') !in MOVING + setOf("member_id", "limit", "offset")) }
 
     private fun isOf(familyId: String, key: String) = key.startsWith("/families/$familyId/", ignoreCase = true)
 }

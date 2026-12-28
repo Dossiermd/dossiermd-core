@@ -114,6 +114,20 @@ class PrivateOmittedTest {
         PrivateOmitted.note("$events&start=2027-01-01", omitted = false)
         assertFalse(PrivateOmitted.has(listOf("events"), ana))
         assertTrue(PrivateOmitted.has(listOf("records"), ana))
+        // The next page reads its own lists.
+        PrivateOmitted.pageOpened()
+        assertFalse(PrivateOmitted.has(listOf("records"), ana))
+    }
+
+    @Test fun aReadSentBeforeTheKeyArrivedIsAskedForAgain() {
+        val sentAt = PrivateOmitted.arrivals
+        PrivateOmitted.keyArrived(fid)
+        val recovery = OfflineState.recoveryVersion
+        PrivateOmitted.note("$family/records?member_id=$ana", omitted = true, sentAt = sentAt)
+        assertTrue(PrivateOmitted.has(listOf("records"), ana))
+        assertEquals(recovery + 1, OfflineState.recoveryVersion)
+        PrivateOmitted.note("$family/records?member_id=$ana", omitted = false)
+        assertFalse(PrivateOmitted.has(listOf("records"), ana))
     }
 
     @Test fun rowsFromAnOfflineCopyKeepTheirNoteOnlineUntilTheListIsRead() {
@@ -122,8 +136,20 @@ class PrivateOmittedTest {
         OfflineState.markOffline(1L)
         OfflineState.markOnline()
         assertTrue(PrivateOmitted.has(listOf("supplements"), ana))
+        // Another person's list, one part of this one and the background copy of the whole family
+        // say nothing about these rows.
+        PrivateOmitted.note("$family/supplements?member_id=$ben", omitted = false)
+        PrivateOmitted.note("$family/supplements?member_id=$ana&kind=medication", omitted = false)
+        PrivateOmitted.note("$family/supplements?member_id=$ana&limit=1", omitted = false)
+        PrivateOmitted.note("$family/supplements", omitted = true)
+        assertTrue(PrivateOmitted.has(listOf("supplements"), ana))
         PrivateOmitted.note("$family/supplements?member_id=$ana", omitted = false)
         assertFalse(PrivateOmitted.has(listOf("supplements"), ana))
+        assertTrue(PrivateOmitted.has(listOf("events"), ana))
+        PrivateOmitted.pageOpened()
+        assertFalse("the next page reads its own lists", PrivateOmitted.has(listOf("events"), ana))
+        OfflineState.markOffline(1L)
+        OfflineState.markOnline()
         assertTrue(PrivateOmitted.has(listOf("events"), ana))
         PrivateOmitted.show("22222222-2222-3333-4444-555555555555", emptyMap())
         assertFalse(PrivateOmitted.has(listOf("events"), ana))

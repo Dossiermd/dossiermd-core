@@ -1650,6 +1650,7 @@ private fun MainShellContent(
         ShellOfflineBanner(offlineQueue, retrying = vm.recovering, onRetry = vm::reloadSession)
         FamilyKeyBanners(vm.repo, state.session, onSecurity = route == Dest.Security.route) { nav.navigate(Dest.Security.route) }
         LaunchedEffect(state.session.me.id, state.session.activeFamilyId) { vm.repo.showPrivateOmitted(state.session) }
+        LaunchedEffect(backStack?.id) { PrivateOmitted.pageOpened() }
         PagePrivateOmittedLine(
             route,
             memberId = if (route == Dest.Me.route) selfId else {

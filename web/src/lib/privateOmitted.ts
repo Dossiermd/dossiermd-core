@@ -45,13 +45,16 @@ export function omittedRead(path: string): OmittedRead | null {
   return { resource, memberId: (params.get("member_id") ?? inPath)?.toLowerCase() ?? null };
 }
 
+/** What a page changes while it asks the same question. */
+const MOVING = ["start", "end", "since", "until", "q"];
+
 /** The same question asked again, whatever its dates or search words are now: the same list, person,
- *  page and page size. */
+ *  filters and page. */
 export function omittedReadShape(key: string): string {
   const [address, hub = ""] = key.split("#");
   const [path, query = ""] = address.split("?");
   const names = [...new URLSearchParams(query)].map(([name, value]) =>
-    ["member_id", "limit", "offset"].includes(name) ? `${name}=${value}` : name);
+    MOVING.includes(name) ? name : `${name}=${value}`);
   return `${path}?${names.sort().join("&")}#${hub}`.toLowerCase();
 }
 
@@ -67,9 +70,15 @@ function publish(next: ReadonlyMap<string, OmittedRead>) {
   for (const l of listeners) l();
 }
 
+let arrivals = 0;
+/** How often a private key has arrived: taken when a read is sent, for [notePrivateOmitted]. */
+export const privateKeyArrivals = () => arrivals;
+
 /** Remember what the latest answer to this read said. A condition page's tiles are one address
- *  for every page of a person, so they are kept by page: resource `hub-data/<hub id>`. */
-export function notePrivateOmitted(path: string, omitted: boolean, hubId?: string): void {
+ *  for every page of a person, so they are kept by page: resource `hub-data/<hub id>`. `sentAt`:
+ *  [privateKeyArrivals] when it was sent. A read sent without the key that has arrived since is
+ *  short too, so it is asked for again. */
+export function notePrivateOmitted(path: string, omitted: boolean, hubId?: string, sentAt = arrivals): void {
   const key = hubId ? `${path}#${hubId}` : path;
   const read = omittedRead(path);
   if (!read) return;
@@ -78,10 +87,13 @@ export function notePrivateOmitted(path: string, omitted: boolean, hubId?: strin
     answers.set(count, (answers.get(count) ?? 0) + 1);
   }
   if (omitted) {
-    beforeKey.delete(key);
+    const late = sentAt !== arrivals;
+    if (late) beforeKey.add(key);
+    else beforeKey.delete(key);
     if (!reads.has(key)) {
       publish(new Map(reads).set(key, hubId ? { ...read, resource: `${read.resource}/${hubId}` } : read));
     }
+    if (late) for (const reread of rereads) reread();
     return;
   }
   // A page can ask again with other dates, and never repeat the address noted before the key.
@@ -136,10 +148,20 @@ export function onPrivateKeyArrived(reread: () => void): () => void {
 /** This device now holds a family's private key. Rows already read are still short, so each note
  *  stays until its list is read again, which is asked for here. */
 export function privateKeyArrived(familyId: string): void {
+  arrivals += 1;
   const short = [...reads.keys()].filter((key) => isOf(familyId, key));
   if (!short.length) return;
   for (const key of short) beforeKey.add(key);
   for (const reread of rereads) reread();
+}
+
+/** Every list still open has been read again since the key arrived: the notes from before it are
+ *  about rows no page shows. */
+export function forgetReadsBeforeKey(): void {
+  if (!beforeKey.size) return;
+  const next = new Map([...reads].filter(([key]) => !beforeKey.has(key)));
+  beforeKey.clear();
+  publish(next);
 }
 
 /** Whether a read of one of `resources` left private entries out. With a person, only reads of

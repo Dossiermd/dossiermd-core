@@ -101,6 +101,23 @@ import XCTest
         omitted.note("\(events)&start=2027-01-01", omitted: false)
         XCTAssertFalse(omitted.has(["events"], ana))
         XCTAssertTrue(omitted.has(["records"], ana))
+        // The next page reads its own lists.
+        omitted.pageOpened()
+        XCTAssertFalse(omitted.has(["records"], ana))
+    }
+
+    func testAReadSentBeforeTheKeyArrivedIsAskedForAgain() async throws {
+        let sentAt = omitted.arrivals
+        omitted.keyArrived(fid)
+        let recovery = OfflineState.shared.recoveryVersion
+        omitted.note("\(family)/records?member_id=\(ana)", omitted: true, sentAt: sentAt)
+        XCTAssertTrue(omitted.has(["records"], ana))
+        for _ in 0..<200 where OfflineState.shared.recoveryVersion == recovery {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(OfflineState.shared.recoveryVersion, recovery + 1)
+        omitted.note("\(family)/records?member_id=\(ana)", omitted: false)
+        XCTAssertFalse(omitted.has(["records"], ana))
     }
 
     func testRowsFromAnOfflineCopyKeepTheirNoteOnlineUntilTheListIsRead() {
@@ -109,8 +126,20 @@ import XCTest
         OfflineState.shared.markOffline(1)
         OfflineState.shared.markOnline()
         XCTAssertTrue(omitted.has(["supplements"], ana))
+        // Another person's list, one part of this one and the background copy of the whole family
+        // say nothing about these rows.
+        omitted.note("\(family)/supplements?member_id=\(ben)", omitted: false)
+        omitted.note("\(family)/supplements?member_id=\(ana)&kind=medication", omitted: false)
+        omitted.note("\(family)/supplements?member_id=\(ana)&limit=1", omitted: false)
+        omitted.note("\(family)/supplements", omitted: true)
+        XCTAssertTrue(omitted.has(["supplements"], ana))
         omitted.note("\(family)/supplements?member_id=\(ana)", omitted: false)
         XCTAssertFalse(omitted.has(["supplements"], ana))
+        XCTAssertTrue(omitted.has(["events"], ana))
+        omitted.pageOpened()
+        XCTAssertFalse(omitted.has(["events"], ana), "the next page reads its own lists")
+        OfflineState.shared.markOffline(1)
+        OfflineState.shared.markOnline()
         XCTAssertTrue(omitted.has(["events"], ana))
         omitted.show("22222222-2222-3333-4444-555555555555", [:])
         XCTAssertFalse(omitted.has(["events"], ana))

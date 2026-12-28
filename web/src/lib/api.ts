@@ -6,7 +6,7 @@ import { ASSESSMENT_DRAFT_PREFIX } from "./assessmentDraft";
 import { browserCredentials, BrowserSessionError, PASSWORD_NOT_CHANGED, type BrowserOwner, type SigninReservation } from "@dossiermd/shared/browserSession";
 import { authResponseRetry, CHANGE_NOT_SAVED, DEVICE_CLOCK_WRONG, epochOutsideDeviceClock, REFRESH_SUPERSEDED, SECURITY_STORE_UNAVAILABLE, type AuthRetry } from "@/lib/authMessages";
 import { markOffline, markOnline } from "@/lib/offlineState";
-import { clearPrivateOmitted, notePrivateOmitted, PRIVATE_OMITTED_HEADER } from "@/lib/privateOmitted";
+import { clearPrivateOmitted, notePrivateOmitted, privateKeyArrivals, PRIVATE_OMITTED_HEADER } from "@/lib/privateOmitted";
 import { clientSignalHeaders, isClientUpgradeRequired, isVaultKeyEpochMismatch, SERVER_NEEDS_NEWER_APP, tnoModeOf, VAULT_KEY_EPOCH_CODE, VAULT_KEYS_CHANGED } from "@/lib/clientSignal";
 import { markUpgradeRequired } from "@/lib/clientUpgrade";
 import { FORM_WRITE_TIMEOUT_MS, UNCONFIRMED_WRITE_MESSAGE } from "@/lib/writeOutcome";
@@ -1059,6 +1059,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const timeoutMs = opts.timeoutMs ?? (isForm || isBinary || raw ? LONG_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
   const signal = deadlineSignal(timeoutMs, opts.browserSignal ?? opts.signal);
   // The session this call carries: a 401 may only refresh or end the session it was sent for.
+  const keysAtSend = privateKeyArrivals();
   let sent: SessionOwner = null;
   if (auth) {
     const tokens = browserSession.snapshot();
@@ -1193,7 +1194,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     opts.responseHeaders?.(res.headers);
     const hubId = path.endsWith("/hub-data") ? (body as { hub_id?: string | null }).hub_id : undefined;
     if (method === "GET" || hubId) {
-      notePrivateOmitted(path, res.headers?.get?.(PRIVATE_OMITTED_HEADER) === "1", hubId ?? undefined);
+      notePrivateOmitted(path, res.headers?.get?.(PRIVATE_OMITTED_HEADER) === "1", hubId ?? undefined, keysAtSend);
     }
     return data;
   } catch (e) {

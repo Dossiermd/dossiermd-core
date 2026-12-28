@@ -525,6 +525,9 @@ struct MainShell: View {
         .onChange(of: visibleRoute, initial: true) { old, new in
             focusHost.routeChanged(new, arrival: old != new)
         }
+        // Not on the way back: the page underneath still shows the rows it had.
+        .onChange(of: path) { old, new in if new.count >= old.count { PrivateOmitted.shared.pageOpened() } }
+        .onChange(of: rootRoute) { _, _ in PrivateOmitted.shared.pageOpened() }
         // A new login or family: cancel every pending return and start a fresh host.
         .onChange(of: "\(session.me.id)|\(session.activeFamilyId)") { _, _ in replaceFocusHost() }
         .environment(\.focusHandoff, focusHost)
