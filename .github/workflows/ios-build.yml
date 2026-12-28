@@ -141,6 +141,7 @@ jobs:
             -destination-timeout 90 \
             -parallel-testing-enabled NO \
             -only-testing:DossierMDTests/FastClockReadingTests \
+            -only-testing:DossierMDTests/WidgetFreshnessTests \
             -only-testing:DossierMDTests/MeasurementWriteRetryTests \
             -only-testing:DossierMDTests/MeasurementBackEntryTests \
             -only-testing:DossierMDTests/CreateFormWriteRetryTests \
