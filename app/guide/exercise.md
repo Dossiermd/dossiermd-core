@@ -100,8 +100,8 @@ persistence, and an exploratory on-device activity classifier.
 
 **Phone workouts (Health Connect).** `POST .../workout-sessions` with `source: "health_app"` may carry
 `distance_m`, `calories` and `external_id` (Health Connect's record ID). A second copy of an ID answers
-409, so a workout changed in its source app after it was synced keeps the first values. A route's own
-distance wins over `distance_m`. An edit (`WorkoutSessionUpdate`) has none of the
+409, so a workout whose totals change or arrive in Health Connect after it was synced keeps the first
+values. A route's own distance wins over `distance_m`. An edit (`WorkoutSessionUpdate`) has none of the
 three, so it keeps what is stored.
 
 **GPS routes / maps (cardio: running/cycling/walking) — built.** A `WorkoutSession` optionally

@@ -161,8 +161,8 @@ struct SessionCard: View {
     var body: some View {
         let system = UnitSystemPrefs.system
         let vol = sessionVolume(s)
-        // Prefer the session's own summary (a GPS route, a connection or the phone's health store).
-        let dist = s.total_distance_m ?? sessionDistanceM(s)
+        // Prefer the route's Tier-0 summary (moving time / distance) for GPS sessions.
+        let dist = (s.has_route && s.total_distance_m != nil) ? s.total_distance_m! : sessionDistanceM(s)
         let secs = sessionDurationSeconds(s)
         let elapsedSeconds = sessionDurationSecondsK(s.started_at, s.ended_at, nil, 0)
         let knownMoving = (s.moving_seconds.map { $0 >= 0 } ?? false) || movingTimeLabel(s.source, s.duration_min) == "Moving"
@@ -259,7 +259,7 @@ struct RecentWorkoutsCard: View {
     @ViewBuilder
     private func feedRow(_ s: WorkoutSessionOut, prCount: Int) -> some View {
         let mins = sessionMinutes(s)
-        let dist = s.total_distance_m ?? sessionDistanceM(s)
+        let dist = (s.has_route && s.total_distance_m != nil) ? s.total_distance_m! : sessionDistanceM(s)
         let vol = sessionVolume(s)
         Button { onPick(s.performed_on) } label: {
             HStack(spacing: 10) {

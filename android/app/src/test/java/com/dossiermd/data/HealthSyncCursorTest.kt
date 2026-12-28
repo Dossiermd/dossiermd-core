@@ -581,17 +581,17 @@ class HealthSyncCursorTest {
 
     @Test fun oneWorkoutWrittenByTwoAppsOrTypedInByHandIsNotSentAgain() = runBlocking {
         val later = runStart.plusSeconds(7_200)
-        exerciseRecords = listOf(run(runStart, "watch"), run(runStart.plusSeconds(65), "strava"))
+        exerciseRecords = listOf(run(runStart, "watch"), run(runStart.plusSeconds(200), "strava"))
         repo.syncHealth(session)
         assertEquals(listOf("watch"), workoutBodies.map { it.external_id })
 
         workoutBodies.clear()
         repo.tokens.clearLastSync()
-        exerciseRecords = listOf(run(later, "watch"))
+        exerciseRecords = listOf(run(later, "watch"), run(later.plusSeconds(3_600), "second"))
         val day = workoutDay(later)
         listedWorkouts = listOf(WorkoutSessionOut("1", "mem-1", day, "running", duration_min = 30.0))
         repo.syncHealth(session)
-        assertTrue(workoutBodies.isEmpty())
+        assertEquals(listOf("second"), workoutBodies.map { it.external_id })
     }
 
     private fun workoutDay(at: Instant) = at.atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()

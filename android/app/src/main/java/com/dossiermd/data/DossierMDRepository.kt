@@ -3495,7 +3495,7 @@ class DossierMDRepository(
         }
         // Import wearable WORKOUTS as real workout-sessions (type/duration/route) — not just
         // the flat exercise-minutes metric. Re-syncs skip a session whose Health Connect ID is on
-        // the record, and one that is there without it ([StoredWorkout.isSame]). Route points ride the normal create path
+        // the record, and one that is there without it ([StoredWorkout]). Route points ride the normal create path
         // (server computes the Tier-0 summary + encrypts the track).
         val startDay = since.atZone(zone).toLocalDate().toString()
         var workoutsListed = false
@@ -3536,7 +3536,13 @@ class DossierMDRepository(
                 }
                 val day = w.start.atZone(zone).toLocalDate().toString()
                 val workout = StoredWorkout(w.id.ifEmpty { null }, w.activityType, day, w.start, minutes)
-                if (known.any { it.isSame(workout) }) return@forEach
+                if (known.any { it.id != null && it.id == workout.id || it.overlaps(workout) }) return@forEach
+                // One workout typed in by hand stands for one session, not for each like it that day.
+                val typedIn = known.indexOfFirst { it.isTypedIn(workout) }
+                if (typedIn >= 0) {
+                    known[typedIn] = workout
+                    return@forEach
+                }
                 // Keyed per synced workout, as each night above: a re-send of this request (an auth
                 // refresh) replays its receipt; a later sync skips it by the read above.
                 val idempotencyKey = java.util.UUID.randomUUID().toString()
@@ -3614,12 +3620,19 @@ class DossierMDRepository(
     private class StoredWorkout(
         val id: String?, val activity: String, val day: String, val start: Instant?, val minutes: Long,
     ) {
-        /** One Health Connect ID, or one type and length on one day with starts at most two minutes
-         *  apart: two apps can write one workout. A workout typed in by hand has no start. */
-        fun isSame(other: StoredWorkout): Boolean = (id != null && id == other.id) ||
-            (activity == other.activity && kotlin.math.abs(minutes - other.minutes) <= 1 &&
-                if (start == null || other.start == null) day == other.day
-                else java.time.Duration.between(start, other.start).abs() <= java.time.Duration.ofMinutes(2))
+        /** One workout recorded twice, by two apps or here and on a watch: one type, and at least
+         *  half of the longer one is in both. */
+        fun overlaps(other: StoredWorkout): Boolean {
+            if (activity != other.activity || start == null || other.start == null) return false
+            val end = start.plusSeconds(minutes * 60)
+            val otherEnd = other.start.plusSeconds(other.minutes * 60)
+            val shared = java.time.Duration.between(maxOf(start, other.start), minOf(end, otherEnd)).seconds
+            return shared > 0 && shared * 2 >= maxOf(minutes, other.minutes) * 60
+        }
+
+        /** This one was typed in without a start, and has the type, day and length of [other]. */
+        fun isTypedIn(other: StoredWorkout): Boolean = start == null && activity == other.activity &&
+            day == other.day && kotlin.math.abs(minutes - other.minutes) <= 1
     }
 
     /** How one Health Connect sleep session's or workout's POST ended. */

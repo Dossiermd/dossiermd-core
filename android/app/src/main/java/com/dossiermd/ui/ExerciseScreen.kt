@@ -1812,8 +1812,8 @@ private fun SessionCard(
     onDelete: (() -> Unit)?,
 ) {
     val vol = sessionVolume(s)
-    // Prefer the session's own summary (a GPS route, a connection or the phone's health store).
-    val dist = s.total_distance_m ?: sessionDistanceM(s)
+    // Prefer the route's Tier-0 summary (moving time / distance) for GPS sessions.
+    val dist = if (s.has_route && s.total_distance_m != null) s.total_distance_m else sessionDistanceM(s)
     val secs = sessionDurationSeconds(s)
     val elapsedSeconds = sessionDurationSecondsK(s.started_at, s.ended_at, null, 0)
     val knownMoving = (s.moving_seconds != null && s.moving_seconds >= 0) || movingTimeLabel(s.source ?: "manual", s.duration_min) == "Moving"
@@ -5011,7 +5011,7 @@ private fun RecentWorkoutsCard(
         feed.take(shown).forEach { s ->
             val prCount = prCounts[s.id] ?: 0
             val mins = sessionMinutes(s)
-            val dist = s.total_distance_m ?: sessionDistanceM(s)
+            val dist = if (s.has_route && s.total_distance_m != null) s.total_distance_m else sessionDistanceM(s)
             val vol = sessionVolume(s)
             val sets = countedSets(s)
             // Design row (twin of web RecentWorkoutsFeed): coloured activity tick + weekday
