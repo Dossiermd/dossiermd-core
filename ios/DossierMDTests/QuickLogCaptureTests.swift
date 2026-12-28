@@ -21,9 +21,12 @@ final class QuickLogCaptureTests: XCTestCase {
     private var vaultKey: SymmetricKey!
     private var keyAvailable = true
 
-    override func setUp() async throws {
+    override func setUp() async throws { try await openRepository() }
+
+    private func openRepository(deadlines: any DeadlineScheduler = SystemDeadlineScheduler.shared) async throws {
         RepoStubURLProtocol.reset()
-        tokens = TokenStore()
+        if let directory { try? FileManager.default.removeItem(at: directory) }
+        tokens = TokenStore(deadlineScheduler: deadlines)
         tokens.clear()
         try! tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer"))
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -488,6 +491,8 @@ final class QuickLogCaptureTests: XCTestCase {
     /// A widget tap waits for the verdict, because its tile is rebuilt from it.
     /// TWIN: Android `awaitSync` in QuickLogCaptureTest.
     func testAWaitingTapLearnsWhetherItsDoseArrived() async throws {
+        // No write deadline here: on a slow machine it would turn the first dose into a capture.
+        try await openRepository(deadlines: ManualDeadlineScheduler())
         func log() async throws -> QuickLogOutcome {
             try await repo.logSupplementIntake("family-1", "s", SupplementIntakeCreate(source: "manual"), headless: true, awaitSync: true)
         }
@@ -507,6 +512,7 @@ final class QuickLogCaptureTests: XCTestCase {
     }
 
     func testAWaitingTapSentByReplayIsSynced() async throws {
+        try await openRepository(deadlines: ManualDeadlineScheduler())
         let queue = repo.offlineQueue()!
         await queue.sender.acquire()
         let sending = Task { try await self.repo.logSupplementIntake("family-1", "s", SupplementIntakeCreate(source: "manual"), headless: true, awaitSync: true) }
@@ -521,6 +527,24 @@ final class QuickLogCaptureTests: XCTestCase {
         await queue.sender.release()
         let outcome = try await sending.value
         XCTAssertEqual(outcome, .SYNCED)
+    }
+
+    func testAWaitingTapGivesUpAtTheWriteDeadline() async throws {
+        let clock = ManualDeadlineScheduler()
+        try await openRepository(deadlines: clock)
+        let waiting = expectation(description: "the tap waits for its verdict")
+        clock.observe(OfflinePolicy.writeDeadline, waiting)
+        let queue = repo.offlineQueue()!
+        await queue.sender.acquire()
+        let sending = Task { try await self.repo.logSupplementIntake("family-1", "s", SupplementIntakeCreate(source: "manual"), headless: true, awaitSync: true) }
+        await fulfillment(of: [waiting], timeout: 30)
+        clock.advance(to: OfflinePolicy.writeDeadline)
+        let outcome = try? await sending.value
+        RepoStubURLProtocol.respond { _ in .init(status: 201, contentType: "application/json", body: #"{"id":"i-1"}"#) }
+        await queue.sender.release()
+        XCTAssertEqual(outcome, .CAPTURED)
+        // The dose is still sent.
+        try await awaitSender { await queue.projectionSnapshot().contains { $0.confirmedId == "i-1" } }
     }
 
     func testOfflineSleepStillReturnsItsDurableCapture() async throws {

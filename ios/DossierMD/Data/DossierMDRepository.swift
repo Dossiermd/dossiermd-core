@@ -2349,7 +2349,7 @@ final class DossierMDRepository: @unchecked Sendable {
         // A widget tap rebuilds its tile from the server, so it must know the write arrived, and a
         // refused dose must not be counted as taken. The refused entry itself stays, for review.
         if awaitSync && !offline {
-            let verdict = try? await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline) { await sending.value }
+            let verdict = try? await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline, { await sending.value }, scheduler: tokens.deadlineScheduler)
             guard current() else { throw CancellationError() }
             switch verdict {
             case .synced: return .SYNCED
@@ -2406,7 +2406,7 @@ final class DossierMDRepository: @unchecked Sendable {
         guard current() else { return .waiting }
         let id: String
         do {
-            guard let answer = try await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline, { try await attempt(captured) }) else { throw URLError(.timedOut) }
+            guard let answer = try await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline, { try await attempt(captured) }, scheduler: tokens.deadlineScheduler) else { throw URLError(.timedOut) }
             id = answer
         } catch {
             guard current() else { return .waiting }
