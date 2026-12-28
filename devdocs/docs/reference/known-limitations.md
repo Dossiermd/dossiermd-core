@@ -543,7 +543,8 @@ item says what does not work or is simplified and, where there is one, the worka
   out; if a day has several long sleeps, the longest wins.
 - A cloud night never replaces a night from the phone.
 - The words of a journal entry that was saved with version 0.2.0 or earlier can't be read by a
-  newer app, which shows the entry as locked. Its mood, tags and date still show.
+  newer app, which shows the entry as locked. Its mood, tags and date still show. Delete the entry
+  before you write on that day again.
 - The written text of a journal entry by a person with their own login is encrypted by their app
   under a key the server never holds, until the author shares the journal. The mood and other fields are stored under the family's
   private key, so anyone with the family recovery phrase can read them by restoring a backup.

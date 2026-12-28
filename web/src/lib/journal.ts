@@ -363,7 +363,7 @@ export const JOURNAL_SHARE_COPY = {
   noKey: "This device can't open your journal's words, so it can't share or lock them. Open the journal on a device that can.",
 } as const;
 
-/** Own entries whose words were sealed for another journal, or before a seal named its journal: they
+/** Own entries whose words were sealed for another journal: they
  *  are never shared as they are, because a compromised server could have put them in this list.
  *  `latest`: the newest one's day as shown. TWIN (copy byte-identical): Android `ui/JournalShare.kt` /
  *  iOS `UI/JournalShare.swift`. */

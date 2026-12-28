@@ -52,7 +52,7 @@ internal object JournalShareCopy {
     const val NO_KEY = "This device can't open your journal's words, so it can't share or lock them. Open the journal on a device that can."
 }
 
-/** Own entries whose words were sealed for another journal, or before a seal named its journal: they are
+/** Own entries whose words were sealed for another journal: they are
  *  never shared as they are, because a compromised server could have put them in this list. [notShared]:
  *  `latest` is the newest one's day as shown. Copy byte-identical with web `JOURNAL_ELSEWHERE_COPY` and
  *  iOS `JournalElsewhereCopy`. */

@@ -255,7 +255,7 @@ struct BackgroundExports: View {
                     try await downloadZip(fileId: fileId, format: .zip,tokens:repo.tokens,ownerValid:valid){
                         var file = try await repo.api.downloadExportJob(family,jobId,stepUpToken:token)
                         if job.kind == "archive" {
-                            note = try await finishArchive(&file, familyId: family, userId: userId, passphrase: nil)
+                            note = try await finishArchive(&file, userId: userId, passphrase: nil)
                         }
                         return file
                     }
