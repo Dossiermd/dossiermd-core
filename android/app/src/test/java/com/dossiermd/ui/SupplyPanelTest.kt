@@ -113,6 +113,7 @@ class SupplyPanelTest {
         compose.onNodeWithText(SUPPLY_COPY.refill_button).performClick()
         compose.awaitText(KEYED_WRITE_UNKNOWN)
         compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Leave form").performClick()
         // Reopened from the OTHER button, the unresolved attempt shows as it was sent.
         compose.onNodeWithText(SUPPLY_COPY.action_count).performClick()
         compose.awaitText(SUPPLY_COPY.refill_title)
@@ -148,6 +149,7 @@ class SupplyPanelTest {
         compose.onNodeWithText(SUPPLY_COPY.refill_button).performClick()
         compose.awaitText(KEYED_WRITE_UNKNOWN)
         compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Leave form").performClick()
         // The person leaves the item: the panel is disposed. Then comes back.
         compose.runOnIdle { shown.value = false }
         compose.onNodeWithText(SUPPLY_COPY.action_count).assertDoesNotExist()
