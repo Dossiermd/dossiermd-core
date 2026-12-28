@@ -1,6 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import com.dossiermd.data.offline.OfflinePolicy
@@ -53,5 +54,10 @@ class SearchReadDeadlineTest {
         compose.onNodeWithText("Retry", substring = false).performClick()
         compose.waitUntil(10_000) { compose.countOf("No matches.") > 0 }
         assertEquals(2, server.requested(searchPath))
+
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        compose.onNodeWithText("hba1c", substring = false).assertDoesNotExist()
+        compose.onNodeWithText("Search or jump to…", substring = false).assertExists()
+        compose.onNodeWithContentDescription("Clear search").assertDoesNotExist()
     }
 }

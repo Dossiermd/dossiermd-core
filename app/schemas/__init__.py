@@ -4517,6 +4517,12 @@ class MeasurementCreate(BaseModel):
         description="The document this reading was read from: one of the same person's. "
         "A document that no longer exists is not linked. Batch uploads ignore it.",
     )
+    total_day: datetime.date | None = Field(
+        default=None,
+        description="The calendar day a running total (such as steps) counts, in the sender's "
+        "time zone. With `overwrite`, it also replaces the total the same writer stored for that "
+        "day at another time. Only batch uploads use it.",
+    )
     # On re-import, replace any existing reading at the same (member, metric, time) instead
     # of adding a duplicate — used by the document-review flow.
     overwrite: bool = False
@@ -4540,6 +4546,16 @@ class MeasurementCreate(BaseModel):
         if candidate > now + datetime.timedelta(minutes=5):
             raise ValueError("measured_at cannot be in the future")
         return v
+
+    @model_validator(mode="after")
+    def _total_day_holds_the_reading(self) -> MeasurementCreate:
+        """No time zone puts a reading more than one calendar day from its UTC date."""
+        if self.total_day is not None:
+            at = self.measured_at or datetime.datetime.now(tz=datetime.UTC)
+            utc_day = (at.astimezone(datetime.UTC) if at.tzinfo else at).date()
+            if abs((utc_day - self.total_day).days) > 1:
+                raise ValueError("measured_at is not on total_day")
+        return self
 
     @model_validator(mode="after")
     def _canonicalise_and_bound(self, info: ValidationInfo) -> MeasurementCreate:

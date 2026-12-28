@@ -18433,6 +18433,11 @@ export interface components {
             source: components["schemas"]["ObservationSource"];
             /** Source App */
             source_app?: string | null;
+            /**
+             * Total Day
+             * @description The calendar day a running total (such as steps) counts, in the sender's time zone. With `overwrite`, it also replaces the total the same writer stored for that day at another time. Only batch uploads use it.
+             */
+            total_day?: string | null;
             /** Unit */
             unit?: string | null;
             /** Value */

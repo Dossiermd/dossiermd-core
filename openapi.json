@@ -24316,6 +24316,19 @@
             ],
             "title": "Source App"
           },
+          "total_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The calendar day a running total (such as steps) counts, in the sender's time zone. With `overwrite`, it also replaces the total the same writer stored for that day at another time. Only batch uploads use it.",
+            "title": "Total Day"
+          },
           "unit": {
             "anyOf": [
               {
@@ -101520,6 +101533,19 @@
                   }
                 ],
                 "title": "Source App"
+              },
+              "total_day": {
+                "anyOf": [
+                  {
+                    "format": "date",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The calendar day a running total (such as steps) counts, in the sender's time zone. With `overwrite`, it also replaces the total the same writer stored for that day at another time. Only batch uploads use it.",
+                "title": "Total Day"
               },
               "unit": {
                 "anyOf": [

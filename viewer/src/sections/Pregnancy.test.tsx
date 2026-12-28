@@ -34,6 +34,14 @@ describe("pregnancy", () => {
     expect(screen.getByText(/size of a/)).toBeTruthy();
   });
 
+  it("writes the size with the article its first letter takes", () => {
+    deliverFixtureArchive({}, ["pregnancies"]);
+    // LMP 2018-08-20 → 2019-02-04 is 24 weeks: an ear of corn.
+    ingest(["pregnancies", 0, { rows: [{ ...FIXTURES.pregnancies[0], ended_on: "2019-02-04" }] }]);
+    show();
+    expect(screen.getByText(/about the size of an ear of corn\./)).toBeTruthy();
+  });
+
   it("summarises the kick sessions the archive logged", () => {
     deliverFixtureArchive();
     show();

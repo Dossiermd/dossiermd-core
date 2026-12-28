@@ -91,7 +91,7 @@ class CaptureSearchIdentityTest {
         api.on("families/$FAMILY_ID/members", """[{"id":"mem-1","display_name":"Maya Wilson","is_self":true}]""")
         api.onMethod("families/$FAMILY_ID/voice-intent", "POST", """{"kind":"measurement","confidence":0.9,"transcript":"private reading","summary":"Weight reading","candidates":[],"member_id":"mem-1","member_name":"Maya Wilson","metric_type":"weight","value":71.2,"unit":"kg"}""")
         compose.renderScreen { VoiceAssistant(repo, session.value, {}, initialMemberId = "mem-1") }
-        compose.awaitText("Recording for Maya")
+        compose.awaitText("New entry for Maya")
         compose.onNodeWithText("Type instead").performClick()
         compose.onNodeWithText("Type what to log").performScrollTo().performTextInput("private reading")
         compose.onNodeWithText("Parse").performClick()

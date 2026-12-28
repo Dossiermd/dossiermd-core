@@ -141,7 +141,7 @@ class QuickAddShellTargetTest {
         awaitVoiceRoster()
         holdAdd()
         compose.awaitText("Listening for Maya")
-        compose.onNodeWithText("Recording for", substring = false).assertExists()
+        compose.onNodeWithText("Logging for", substring = false).assertExists()
         compose.onNodeWithContentDescription("Finish speaking").assertExists()
         compose.onNodeWithText("Add something").assertDoesNotExist()
         Assert.assertTrue(api.requestBodies.none { it.first == "POST" })
@@ -170,7 +170,7 @@ class QuickAddShellTargetTest {
         holdAdd()
         compose.awaitText("Add something")
         compose.onNodeWithText("Just say it").assertDoesNotExist()
-        compose.onNodeWithText("Recording for Maya").assertDoesNotExist()
+        compose.onNodeWithText("New entry for Maya").assertDoesNotExist()
     }
 
     @Test fun holdingAddWithVoiceOffOpensTheSheet() {
@@ -178,7 +178,7 @@ class QuickAddShellTargetTest {
         holdAdd()
         compose.awaitText("Add something")
         compose.onNodeWithText("Just say it").assertDoesNotExist()
-        compose.onNodeWithText("Recording for Maya").assertDoesNotExist()
+        compose.onNodeWithText("New entry for Maya").assertDoesNotExist()
     }
 
     @Test fun holdingAddWithoutATargetOpensTheSheet() {
@@ -193,7 +193,7 @@ class QuickAddShellTargetTest {
     @Test fun viewerHasNoAddActionOrVoice() {
         render(testSession(role = "viewer"))
         compose.onNodeWithContentDescription("Add something").assertDoesNotExist()
-        compose.onNodeWithText("Recording for Maya").assertDoesNotExist()
+        compose.onNodeWithText("New entry for Maya").assertDoesNotExist()
         Assert.assertTrue(api.requestBodies.none { it.first == "POST" })
     }
 
@@ -206,7 +206,7 @@ class QuickAddShellTargetTest {
         compose.onNodeWithText("Cancel", substring = false).performClick()
         openSheet()
         compose.onNodeWithText("Just say it").performClick()
-        compose.awaitText("Recording for Maya")
+        compose.awaitText("New entry for Maya")
         compose.onNodeWithContentDescription("Start speaking").assertExists()
         compose.onNodeWithContentDescription("Finish speaking").assertDoesNotExist()
     }
