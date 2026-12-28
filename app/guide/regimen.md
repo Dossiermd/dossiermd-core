@@ -129,10 +129,9 @@ else device) — so a family member in London correcting the dose on a Sydney us
 moves their 18:00 reminder. The editor's helper line names the zone the schedule will use ("Uses
 your time zone: X" when it is the viewer's own, otherwise "Times are in X"), and beside another
 zone a "Use London time" button (`setZone`) moves the times to the viewer's own, the only way a
-stored zone changes. That move files the last two days' doses again
-(`_refile_recent_doses`): each stays on its day or goes to the new zone's day it was taken on, whichever
-has the dose time closest to it, unless the person chose the date. So a dose just taken neither asks
-again nor hides the next one; legacy rule (2) keeps
+stored zone changes. That move takes the doses filed since
+yesterday with it (`_refile_recent_doses`): each goes to the new dose time closest to the moment of the
+one it answered, and names that reminder. So a dose just taken neither asks again nor hides the next one; legacy rule (2) keeps
 the current `tz` for the same reason. **An emptied optional field clears it:** in a PATCH an
 explicit `null` clears an optional payload field (`update_supplement`'s `cleared` list) while an
 omitted key is unchanged; web (`x.trim() || null`), Android (`toBody(clear =

@@ -66,6 +66,7 @@ from app.services.catalogue_budget import (
 )
 from app.services.dose_schedule import (
     AVAILABILITY_HORIZON_DAYS,
+    SLOT_LABELS,
     adherence_availability,
     derived_frequency,
     effective_schedule,
@@ -314,12 +315,6 @@ def _active_days(supp: Supplement, today: datetime.date, window: int = _ADHERENC
     return (eff_end - eff_start).days + 1
 
 
-def _in_a_period(spans: Sequence[SupplementSpan], day: datetime.date) -> bool:
-    return not spans or any(
-        s.started_on <= day and (s.ended_on is None or day <= s.ended_on) for s in spans
-    )
-
-
 def _in_force(supp: Supplement, spans: Sequence[SupplementSpan], day: datetime.date) -> bool:
     """Whether ``day`` is inside a recorded period (a pause between two periods expects nothing;
     an item without period rows has only its dates) and under the current schedule
@@ -327,7 +322,9 @@ def _in_force(supp: Supplement, spans: Sequence[SupplementSpan], day: datetime.d
     ui/RegimenPresentation.kt and iOS Screens/SupplementDialogs.swift ``inForce``."""
     if supp.schedule_from is not None and day < supp.schedule_from:
         return False
-    return _in_a_period(spans, day)
+    return not spans or any(
+        s.started_on <= day and (s.ended_on is None or day <= s.ended_on) for s in spans
+    )
 
 
 def scored_days(
@@ -1160,80 +1157,80 @@ async def open_span(
     return span
 
 
-def _nearest_dose(
-    schedule: DoseSchedule, at: datetime.datetime, days: list[datetime.date]
-) -> datetime.datetime | None:
-    """The dose time on one of ``days`` closest to ``at``, as the schedule's own wall clock, the
-    first on a tie; None when none is a dose day. A dose without a time counts as midday."""
-    clock = at.astimezone(ZoneInfo(schedule.tz or "UTC")).replace(tzinfo=None)
-    times = [datetime.time.fromisoformat(slot.time or "12:00") for slot in schedule.slots]
-    doses = [
-        datetime.datetime.combine(day, time)
-        for day in days
-        if expected_doses(schedule, day)
-        for time in times
-    ]
-    return min(doses, key=lambda dose: abs(dose - clock), default=None)
+def _slot_clock(slot: DoseSlot) -> datetime.time:
+    """When a dose time is meant: its time, else its label's usual one, else midday."""
+    label = SLOT_LABELS.get(slot.label or "")
+    return datetime.time.fromisoformat(slot.time or (label[1] if label else "12:00"))
 
 
 async def _refile_recent_doses(
     session: AsyncSession,
     supp: Supplement,
-    old_tz: str,
-    schedule: DoseSchedule,
+    old: DoseSchedule,
+    new: DoseSchedule,
     now: datetime.datetime,
-) -> None:
-    """After a move to another time zone, file the last two days' doses again. A dose stays on
-    its day or goes to the day it was taken on in the new zone, whichever has the dose time
-    closest to it. So Monday morning's dose in Auckland covers Sunday in Los Angeles, and one
-    taken at bedtime stays on its evening when midnight has passed in the new zone. A dose whose
-    date the person chose stays, and so do older days, which were scored in the old zone."""
-    if old_tz == schedule.tz:
-        return
-    # A dose marked taken from the calendar has no time of its own, only when it was recorded.
-    moment = func.coalesce(SupplementIntake.taken_at, SupplementIntake.created_at)
-    recent = await session.scalars(
-        select(SupplementIntake).where(
+) -> list[tuple[SupplementIntake, str | None]]:
+    """After a move to another time zone, move the doses filed since yesterday along with the
+    dose time each one answered: to the new schedule's dose time closest to that moment. So
+    08:00 on Monday in Auckland (Sunday 13:00 in Los Angeles) becomes Sunday's 08:00 there, and
+    22:00 in Zurich (midnight in Dubai) stays that evening's 22:00. Nothing just taken is asked
+    for again at once, and no reminder is skipped for a dose taken long before it.
+
+    The dose time comes from the reminder a dose names, else each dose uses up its day's earliest,
+    as in ``covered_dose_reminders``. A dose on a day without one stays, and so does one that would
+    land after the course's end. One may land before the item's start, or in a pause: that day
+    expects nothing, but the first day still asks for its own dose. Older days were scored in the
+    old zone and stay.
+
+    Returns each moved dose with the time of the reminder it now answers, for ``set_reminders``."""
+    if not old.tz or not new.tz or old.tz == new.tz:
+        return []
+    old_zone, new_zone = ZoneInfo(old.tz), ZoneInfo(new.tz)
+    one_day = datetime.timedelta(days=1)
+    since = local_today(old.tz, now) - one_day
+    by_day: dict[datetime.date, list[tuple[SupplementIntake, str | None]]] = {}
+    for intake, clock in await session.execute(
+        select(SupplementIntake, CalendarEvent.scheduled_time)
+        .outerjoin(CalendarEvent, SupplementIntake.reminder_event_id == CalendarEvent.id)
+        .where(
             SupplementIntake.supplement_id == supp.id,
             SupplementIntake.family_id == supp.family_id,
-            moment >= now - datetime.timedelta(days=2),
+            SupplementIntake.taken_on >= since,
         )
-    )
-    spans = await spans_for(session, supp)
-    moved: list[tuple[SupplementIntake, uuid.UUID | None, datetime.time | None]] = []
-    for intake in recent:
-        at = intake.taken_at or intake.created_at
-        at = at if at.tzinfo else at.replace(tzinfo=datetime.UTC)
-        if intake.taken_on != local_today(old_tz, at):
+        .order_by(func.coalesce(SupplementIntake.taken_at, SupplementIntake.created_at))
+    ):
+        by_day.setdefault(intake.taken_on, []).append((intake, clock))
+    refiled: list[tuple[SupplementIntake, str | None]] = []
+    for day, doses in by_day.items():
+        if not expected_doses(old, day):
             continue
-        day, clock = local_today(schedule.tz, at), None
-        if schedule.pattern != "as_needed":
-            days = [d for d in (intake.taken_on, day) if _in_a_period(spans, d)]
-            dose = _nearest_dose(schedule, at, days)
-            if dose is None:
+        free = sorted(old.slots, key=lambda s: (s.time is not None, s.time or ""))
+        # The doses that name a reminder take its time first; the rest share what is left.
+        for intake, clock in sorted(doses, key=lambda dose: dose[1] is None):
+            slot = next((s for s in free if s.time == clock), None) if clock else None
+            slot = slot or (free[0] if free else None)
+            if slot is None:
+                continue  # more doses than the day asks for
+            free.remove(slot)
+            meant = datetime.datetime.combine(day, _slot_clock(slot), old_zone)
+            there = meant.astimezone(new_zone).replace(tzinfo=None)
+            near = [there.date() + n * one_day for n in (0, -1, 1)]
+            times = [
+                (datetime.datetime.combine(on, _slot_clock(s)), s.time)
+                for on in near
+                if expected_doses(new, on)
+                for s in new.slots
+            ]
+            if not times:
                 continue
-            day, clock = dose.date(), dose.time()
-        if day != intake.taken_on:
-            moved.append((intake, intake.reminder_event_id, clock))
-            intake.taken_on = day
+            at, answers = min(times, key=lambda t: abs(t[0] - there))
+            if supp.ended_on is not None and at.date() > supp.ended_on:
+                continue
+            intake.taken_on = at.date()
             intake.reminder_event_id = intake.reminder_on = None
+            refiled.append((intake, answers))
     await session.flush()
-    # A moved dose keeps the reminder it answered if that is still the dose time closest to it
-    # and no other dose has that reminder on the day.
-    for intake, event_id, clock in moved:
-        event = await session.get(CalendarEvent, event_id) if event_id else None
-        if event is None or clock is None or event.scheduled_time != f"{clock:%H:%M}":
-            continue
-        taken = await session.scalar(
-            select(SupplementIntake.id).where(
-                SupplementIntake.family_id == supp.family_id,
-                SupplementIntake.reminder_event_id == event.id,
-                SupplementIntake.reminder_on == intake.taken_on,
-            )
-        )
-        if taken is None:
-            intake.reminder_event_id, intake.reminder_on = event.id, intake.taken_on
-            await session.flush()
+    return refiled
 
 
 async def clear_reminders(session: AsyncSession, supp: Supplement) -> None:
@@ -1266,13 +1263,15 @@ async def set_reminders(
     today: datetime.date,
     until: datetime.date | None = None,
     cipher: FamilyCipher | None = None,
+    refiled: Sequence[tuple[SupplementIntake, str | None]] = (),
 ) -> None:
     """Replace this supplement's reminders with the recurring events its schedule asks for
     (``dose_schedule.reminder_event_specs``: one per timed slot, a cycle one per on-day per
     slot), each carrying the schedule's timezone so its clock time means that zone's wall
     clock. ``today`` is the first day a reminder may land on (see ``_reminder_start``).
     ``until`` stops the recurrence on that date — a finite course doesn't nudge forever, and
-    a cycle phase whose first day falls after it is never armed at all."""
+    a cycle phase whose first day falls after it is never armed at all. ``refiled``
+    (``_refile_recent_doses``) are doses to name for the new reminder at the given time."""
     from app.security.locks import acquire_family_crypto_lock
 
     await acquire_family_crypto_lock(session, supp.family_id, blocking=True)
@@ -1340,6 +1339,14 @@ async def set_reminders(
         if same and (intake.reminder_on is None or (same[0].id, intake.reminder_on) not in moved):
             moved.add((same[0].id, intake.reminder_on))
             intake.reminder_event_id = same[0].id
+    for intake, answers_at in refiled:
+        same = [
+            ev for ev in created_events if ev.scheduled_time and ev.scheduled_time == answers_at
+        ]
+        same.sort(key=lambda ev: ev.scheduled_for != intake.taken_on)
+        if same and (same[0].id, intake.taken_on) not in moved:
+            moved.add((same[0].id, intake.taken_on))
+            intake.reminder_event_id, intake.reminder_on = same[0].id, intake.taken_on
     if supp.exclude_from_processing and created_events:
         async with family_cipher_scope(
             session,
@@ -1692,8 +1699,11 @@ async def update_supplement(
         and supp.ended_on < begins
     ):
         raise RegimenDatesReversed
-    if new_schedule is not None and current_schedule.tz and new_schedule.tz:
-        await _refile_recent_doses(session, supp, current_schedule.tz, new_schedule, now)
+    refiled = (
+        await _refile_recent_doses(session, supp, current_schedule, new_schedule, now)
+        if new_schedule is not None
+        else []
+    )
     # Reminders are rebuilt only when something they depend on changed: the schedule, a
     # reactivation, a start bound, or a course end date (`recurrence_until`).
     schedule = new_schedule or current_schedule
@@ -1853,6 +1863,7 @@ async def update_supplement(
             today=_reminder_start(schedule, supp.started_on, today),
             until=until,
             cipher=cipher,
+            refiled=refiled,
         )
     elif schedule_changed:
         # Reminders turned off, or the item is inactive: nothing left to nudge for.
