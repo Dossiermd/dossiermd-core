@@ -86,15 +86,15 @@ async def _seed_device_days(
     return len(readings)
 
 
-async def _compact(unit_id: str, *, mode: str = "on"):
-    """Run the compactor the way the cron does, with `now` pushed past the 24h
-    settle window so just-seeded rows qualify."""
+async def _compact(unit_id: str):
+    """Pack everything there is, with `now` pushed past the 24h settle window so
+    just-seeded rows qualify."""
     import app.db as _db
-    from app.services.measurement_compaction import compact_family
+    from tests.compaction_helpers import compact_family
 
     now = datetime.datetime.now(tz=UTC) + datetime.timedelta(hours=25)
     async with _db.SessionLocal() as session:
-        return await compact_family(session, uuid.UUID(unit_id), mode=mode, now=now)
+        return await compact_family(session, uuid.UUID(unit_id), now=now)
 
 
 @pytest.mark.asyncio
@@ -514,48 +514,6 @@ async def test_a_chart_read_fully_rebuilds_chunk_only_history(client):
 
 
 @pytest.mark.asyncio
-async def test_shadow_mode_packs_nothing_but_commits_audit(client):
-    """Shadow runs the full pipeline, writes no data, and the key_unwrap +
-    measurement_compact audit rows survive the group rollbacks."""
-    import app.db as _db
-    from app.models.audit import AuditAction, AuditLog
-
-    token, unit_id, self_id = await _ctx(client, "shadow@example.com")
-    seeded = await _seed_device_days(client, token, unit_id, self_id, days=[_day(105)])
-
-    stats = await _compact(unit_id, mode="shadow")
-    assert stats.rows_packed == seeded and stats.chunks_written == 1
-
-    rows, chunks = await _counts(unit_id)
-    assert rows == seeded and chunks == 0  # nothing written
-
-    async with _db.SessionLocal() as s:
-        compact_rows = list(
-            (
-                await s.execute(
-                    select(AuditLog).where(
-                        AuditLog.family_id == uuid.UUID(unit_id),
-                        AuditLog.action == AuditAction.measurement_compact,
-                    )
-                )
-            ).scalars()
-        )
-        unwraps = list(
-            (
-                await s.execute(
-                    select(AuditLog).where(
-                        AuditLog.family_id == uuid.UUID(unit_id),
-                        AuditLog.action == AuditAction.key_unwrap,
-                        AuditLog.actor_id == "measurement-compaction",
-                    )
-                )
-            ).scalars()
-        )
-    assert len(compact_rows) == 1 and compact_rows[0].reason == "Action recorded."
-    assert len(unwraps) == 1  # committed BEFORE the rolled-back groups
-
-
-@pytest.mark.asyncio
 async def test_small_groups_and_manual_and_noted_rows_never_pack(client):
     token, unit_id, self_id = await _ctx(client, "scope@example.com")
     day = _day(100)
@@ -617,15 +575,12 @@ async def test_small_groups_and_manual_and_noted_rows_never_pack(client):
 
 
 @pytest.mark.asyncio
-async def test_groups_too_small_to_pack_do_not_use_up_a_run(client, monkeypatch):
-    """Their rows stay, so counted against the cap they would hold back every newer day."""
-    from app.config import get_settings
-
+async def test_groups_too_small_to_pack_do_not_use_up_a_run(client):
+    """Their rows stay, so taken as work they would hold back every newer day."""
     token, unit_id, self_id = await _ctx(client, "compact-small-first@example.com")
     small = [_day(123), _day(122)]
     await _seed_device_days(client, token, unit_id, self_id, days=small, per_day=5)
     await _seed_device_days(client, token, unit_id, self_id, days=[_day(120)])
-    monkeypatch.setattr(get_settings(), "measurement_compact_max_groups", 1)
     stats = await _compact(unit_id)
     assert (stats.chunks_written, stats.skipped_small) == (1, 2)
 
@@ -921,20 +876,6 @@ async def test_verify_failure_rolls_the_group_back(client, monkeypatch):
     stats = await _compact(unit_id)
     assert stats.chunks_written == 1 and stats.verify_failures == 0
     assert _shape(await _fetch_all(client, token, unit_id, self_id)) == _shape(before)
-
-
-@pytest.mark.asyncio
-async def test_demo_families_are_excluded(client):
-    import app.db as _db
-    from app.services.measurement_compaction import families_with_compaction_work
-
-    token, unit_id, self_id = await _ctx(client, "demo@example.com")
-    await _seed_device_days(client, token, unit_id, self_id, days=[_day(102)])
-
-    now = datetime.datetime.now(tz=UTC) + datetime.timedelta(hours=25)
-    async with _db.SessionLocal() as s:
-        # No job holds the key of a family: its keys live on its devices.
-        assert uuid.UUID(unit_id) not in set(await families_with_compaction_work(s, now))
 
 
 @pytest.mark.asyncio

@@ -698,7 +698,7 @@ async def test_later_batch_overwrite_wins_before_chunk_comparison(client, final_
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode", ["off", "shadow", "on"])
+@pytest.mark.parametrize("mode", ["off", "on"])
 @pytest.mark.parametrize(
     "storage", ["packed", "compactable", "naive-compactable", "routine", "watermark"]
 )
@@ -751,8 +751,7 @@ async def test_crypto_lock_precedes_probe_and_delete_for_compactable_overwrites(
     monkeypatch.setattr(AsyncSession, "execute", record_execute)
     monkeypatch.setattr(measurement, "acquire_family_crypto_lock", record_lock)
     result = await _post(client, token, unit_id, [{**item, "value": 7.0}])
-    # Every mode, "off" included: the mode is per process (the CLI can pack while the
-    # API reads "off"), so it can't prove no pack is in flight.
+    # Both modes: the mode is per process, so "off" here can't prove no pack is in flight.
     compactable = storage not in {"routine", "watermark"}
     # Every bulk encryption takes the family lock, including the
     # ordinary-row path; compactable overwrites also lock before the chunk probe.

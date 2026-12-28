@@ -47,7 +47,7 @@ import { collapseNotifications } from "@/lib/notifications";
 import { eventTypeLabel, relativeDay } from "@/lib/schedule";
 import { supplyAlertTitle } from "@/lib/supply";
 import type { ReminderNotification } from "@/lib/types";
-import { cn, formatDateTime } from "@/lib/utils";
+import { cn, formatClock, formatDateTime } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -364,7 +364,7 @@ export function notificationMeta(n: ReminderNotification, held?: HeldNotice): No
         heading: n.title ?? "Reminder",
         subtitle: `${n.event_type ? eventTypeLabel(n.event_type) : "Reminder"} for ${n.member_name}${
           n.scheduled_for ? ` · ${relativeDay(n.scheduled_for)}` : ""
-        }`,
+        }${n.scheduled_time ? ` · ${formatClock(n.scheduled_time)}` : ""}`,
         // A "log a reading" reminder jumps straight to the pre-filled logging form; a
         // sleep reminder opens the Sleep page; a supplement reminder opens an in-place
         // log dialog (handled by the caller, target unused); other reminders open the
@@ -468,7 +468,7 @@ export function NotificationsBell() {
 
   // Collapse same-day dupes (same supplement/metric/event for the same person on the
   // same day) at the render layer so the bell doesn't show "Take Propranolol · Maya"
-  // twice. The unread badge counts collapsed rows so it matches what's shown.
+  // twice; each dose time keeps its own row. The unread badge counts collapsed rows so it matches what's shown.
   const items = collapseNotifications(notifications.data ?? []);
   const unread = items.filter((n) => !n.read).length;
   const markAllRead = () => {

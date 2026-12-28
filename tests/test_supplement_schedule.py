@@ -1970,9 +1970,19 @@ async def test_a_dose_on_a_cycle_covers_todays_reminder_not_another_on_days(clie
     import app.db as _db
     from app.models.supplement import SupplementIntake
 
+    intake_id = r.json()["id"]
     async with _db.SessionLocal() as session:
-        intake = await session.get(SupplementIntake, uuid.UUID(r.json()["id"]))
+        intake = await session.get(SupplementIntake, uuid.UUID(intake_id))
         assert str(intake.reminder_event_id) == events["20:00"]
+    # Another on-day's reminder moved to 06:00 is not one of today's.
+    r = await client.delete(f"{base}/supplement-intakes/{intake_id}", headers=h)
+    assert r.status_code == 204, r.text
+    other = next(e for e in await _events(sid) if e.scheduled_for != datetime.date.today())
+    r = await client.patch(f"{base}/events/{other.id}", json={"scheduled_time": "06:00"}, headers=h)
+    assert r.status_code == 200, r.text
+    r = await client.post(f"{base}/supplements/{sid}/log", json={"taken_on": day}, headers=h)
+    assert r.status_code == 201, r.text
+    assert await listed() == ["20:00"]
 
 
 @pytest.mark.asyncio
@@ -1986,9 +1996,40 @@ async def test_a_schedule_edit_keeps_which_reminder_a_dose_answered(client, monk
         headers=h,
     )
     assert r.status_code == 201, r.text
-    schedule = {"pattern": "daily", "slots": [*slots[:2], {"time": "21:00"}], "tz": "UTC"}
-    edited = await _patch(
-        client, base.rsplit("/", 1)[1], h, sid, {"schedule": {**schedule, "remind": True}}
+    # First another slot's time changes, then the answered one's own, past the other.
+    for clocks, answered in (
+        (["08:00", "14:00", "21:00"], "14:00"),
+        (["08:00", "21:00", "22:00"], "22:00"),
+    ):
+        schedule = {"pattern": "daily", "slots": [{"time": t} for t in clocks], "tz": "UTC"}
+        edited = await _patch(
+            client, base.rsplit("/", 1)[1], h, sid, {"schedule": {**schedule, "remind": True}}
+        )
+        assert edited["reminder_times"] == clocks
+        assert edited["answered_times"] == [answered]
+
+
+@pytest.mark.asyncio
+async def test_completing_a_reminder_moved_later_the_same_day_logs_a_new_dose(client, monkeypatch):
+    base, sid, h, events, listed = await _dose_day(
+        client, monkeypatch, "dose-moved@example.com", [{"time": "08:00"}, {"time": "20:00"}]
     )
-    assert edited["reminder_times"] == ["08:00", "14:00", "21:00"]
-    assert edited["answered_times"] == ["14:00"]
+    day = datetime.date.today().isoformat()
+    r = await client.post(
+        f"{base}/supplements/{sid}/log",
+        json={"taken_on": day, "reminder_time": "08:00", "reminder_on": day},
+        headers=h,
+    )
+    assert r.status_code == 201, r.text
+    url = f"{base}/events/{events['08:00']}"
+    r = await client.patch(url, json={"scheduled_time": "14:00"}, headers=h)
+    assert r.status_code == 200, r.text
+    r = await client.get(f"{base}/supplements", headers=h)
+    assert r.json()[0]["answered_times"] == ["14:00"]
+    assert await listed() == ["20:00"]
+    r = await client.post(
+        f"{url}/resolve", json={"status": "completed", "scheduled_for": day}, headers=h
+    )
+    assert r.status_code == 200, r.text
+    r = await client.get(f"{base}/supplement-intakes", params={"supplement_id": sid}, headers=h)
+    assert len(r.json()) == 2

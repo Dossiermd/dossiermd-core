@@ -1202,10 +1202,21 @@ async def set_reminders(
             .join(CalendarEvent, SupplementIntake.reminder_event_id == CalendarEvent.id)
             .where(
                 SupplementIntake.supplement_id == supp.id,
-                SupplementIntake.reminder_on >= today - datetime.timedelta(days=1),
+                SupplementIntake.taken_on >= today - datetime.timedelta(days=1),
                 CalendarEvent.supplement_id == supp.id,
                 CalendarEvent.status == EventStatus.scheduled,
             )
+        )
+    ).all()
+    old_times = (
+        await session.scalars(
+            select(CalendarEvent.scheduled_time)
+            .where(
+                CalendarEvent.supplement_id == supp.id,
+                CalendarEvent.status == EventStatus.scheduled,
+            )
+            .distinct()
+            .order_by(CalendarEvent.scheduled_time)
         )
     ).all()
     await clear_reminders(session, supp)
@@ -1234,12 +1245,18 @@ async def set_reminders(
         )
         ev.timezone = schedule.tz
         created_events.append(ev)
-    # They answer the new reminder at the same time, so an edit doesn't ask for them again.
+    # They answer the new reminder at the same time, or the one that time was changed to, so an edit
+    # doesn't ask for them again.
+    new_times = sorted({ev.scheduled_time for ev in created_events if ev.scheduled_time})
+    was = [t for t in old_times if t not in new_times]
+    now = [t for t in new_times if t not in old_times]
+    retimed = dict(zip(was, now, strict=True)) if len(was) == len(now) else {}
     moved: set[tuple[uuid.UUID, datetime.date | None]] = set()
-    for intake, clock in answers:
+    for intake, old_clock in answers:
+        clock = old_clock if old_clock in new_times else retimed.get(old_clock)
         same = [ev for ev in created_events if ev.scheduled_time == clock]
-        same.sort(key=lambda ev: ev.scheduled_for != intake.reminder_on)
-        if same and (same[0].id, intake.reminder_on) not in moved:
+        same.sort(key=lambda ev: ev.scheduled_for != intake.taken_on)
+        if same and (intake.reminder_on is None or (same[0].id, intake.reminder_on) not in moved):
             moved.add((same[0].id, intake.reminder_on))
             intake.reminder_event_id = same[0].id
     if supp.exclude_from_processing and created_events:
@@ -1958,7 +1975,7 @@ async def list_supplements(
     # (counting multiple doses per day, since twice/thrice-daily expects more than one).
     window = datetime.timedelta(days=_ADHERENCE_WINDOW - 1)
     daily_counts: dict[uuid.UUID, dict[datetime.date, int]] = {}
-    answered_of: dict[uuid.UUID, set[str]] = {}
+    answered_of: dict[uuid.UUID, list[str]] = {}
     for sid, taken_on, event_id, n in (
         await session.execute(
             select(
@@ -1982,7 +1999,7 @@ async def list_supplements(
         counts = daily_counts.setdefault(sid, {})
         counts[taken_on] = counts.get(taken_on, 0) + n
         if event_id in clock_of and taken_on == day_of[sid]:
-            answered_of.setdefault(sid, set()).add(clock_of[event_id])
+            answered_of.setdefault(sid, []).extend([clock_of[event_id]] * n)
     doses_today_of = {s.id: daily_counts.get(s.id, {}).get(day_of[s.id], 0) for s in supps}
     complete_of = {s.id: course_complete(s, day_of[s.id]) for s in supps}
 
@@ -2073,7 +2090,7 @@ async def list_supplements(
                     reminder_event_id=reminder_of.get(s.id),
                     supply=supply_of.get(s.id),
                     schedule_from=s.schedule_from,
-                    answered_times=sorted(answered_of.get(s.id, ())),
+                    answered_times=sorted(answered_of.get(s.id, [])),
                 )
             )
     await record_audit(
@@ -2256,13 +2273,11 @@ async def covered_dose_reminders(
     # Only a day that is part done needs the item's other reminders.
     part_done = {sid for (sid, _), (n, logged) in doses.items() if 0 < len(logged) < n}
     answered_ids = {i for _, logged in doses.values() for i in logged if i is not None}
-    times: dict[uuid.UUID, dict[uuid.UUID, str]] = {}
+    others: dict[uuid.UUID | None, list[CalendarEvent]] = {}
     if part_done:
-        for sid, event_id, clock in (
-            await session.execute(
-                select(
-                    CalendarEvent.supplement_id, CalendarEvent.id, CalendarEvent.scheduled_time
-                ).where(
+        for other in (
+            await session.scalars(
+                select(CalendarEvent).where(
                     CalendarEvent.supplement_id.in_(part_done),
                     or_(
                         CalendarEvent.status == EventStatus.scheduled,
@@ -2272,15 +2287,20 @@ async def covered_dose_reminders(
                 )
             )
         ).all():
-            if _is_clock_time(clock):
-                times.setdefault(sid, {})[event_id] = clock
+            if _is_clock_time(other.scheduled_time):
+                others.setdefault(other.supplement_id, []).append(other)
     covered: set[tuple[uuid.UUID, datetime.date]] = set()
     for event, sid, day in asked:
         target, logged = doses[(sid, day)]
         if len(logged) >= target or event.id in logged:
             covered.add((event.id, day))
             continue
-        time_of = times.get(sid, {})
+        # A cycle has one event per on-day: only this day's count.
+        time_of = {
+            e.id: e.scheduled_time or ""
+            for e in others.get(sid, [])
+            if e.id == event.id or e.id in logged or e.scheduled_for == day or recurs_from(e, day)
+        }
         answered = [time_of[i] for i in logged if i is not None and i in time_of]
         if event.scheduled_time in answered:
             covered.add((event.id, day))
