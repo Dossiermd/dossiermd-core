@@ -115,6 +115,22 @@ final class OfflineFallbackDeadlineTests: XCTestCase {
         XCTAssertTrue(OfflineState.shared.offline)
     }
 
+    // TWIN: Android OfflineVaultDomainReadTest.aConnectionLostBetweenPagesOfRecordsServesTheWholeCopy.
+    @MainActor func testAConnectionLostBetweenPagesOfRecordsServesTheWholeCopy() async throws {
+        defer { RepoStubURLProtocol.reset() }
+        vault.write("user-1", "family-1", VaultDatasets.RECORDS, #"{"complete":true,"rows":[{"id":"saved","member_id":"m1","record_type":"allergy","title":"Peanuts"}]}"#)
+        RepoStubURLProtocol.respond { request in
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            guard query.first(where: { $0.name == "offset" })?.value ?? "0" == "0" else { return .init(status: 502, contentType: "text/html", body: "") }
+            let rows = (0..<ALL_RECORDS_PAGE).map { #"{"id":"r\#($0)","member_id":"m1","record_type":"note","title":"Note"}"# }
+            return .init(status: 200, contentType: "application/json", body: "[\(rows.joined(separator: ","))]")
+        }
+        let api = OfflineFallbackApi(tokens: TokenStore(), session: RepoStubURLProtocol.session(), vault: vault)
+        let records = try await api.allRecords("family-1", memberId: "m1")
+        XCTAssertEqual(records.map(\.id), ["saved"])
+        XCTAssertTrue(OfflineState.shared.offline)
+    }
+
     // MARK: - An answer is automatic evidence, not an authoritative return online
 
     /// On a slow link one heavy read runs out its attempt and flips the app offline while a lighter

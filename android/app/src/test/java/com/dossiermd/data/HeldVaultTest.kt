@@ -826,7 +826,7 @@ class HeldVaultTest {
         refreshRefusedAs("refresh_expired")
 
         assertNull(runSessionIo { repo.loadSessionOffline() })
-        assertNull(runBlocking { repo.cachedMeasurements("user-1", FAMILY_ID) })
+        assertNull(runBlocking { repo.cachedMeasurements("user-1", FAMILY_ID, "m1") })
         assertNull(repo.offlineQueue())
         assertNull(repo.offlineScope())
     }

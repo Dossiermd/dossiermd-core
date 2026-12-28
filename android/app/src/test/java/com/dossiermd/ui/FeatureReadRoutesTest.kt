@@ -850,7 +850,7 @@ class FeatureReadRoutesTest {
             vault.setActiveScope(enabled.me.id, FAMILY_ID)
             vault.write(enabled.me.id, FAMILY_ID, com.dossiermd.data.offline.VaultDatasets.ME, gson.toJson(enabled.me))
             vault.write(enabled.me.id, FAMILY_ID, com.dossiermd.data.offline.VaultDatasets.MEMBERS, "[$member]")
-            vault.write(enabled.me.id, FAMILY_ID, com.dossiermd.data.offline.VaultDatasets.RECORDS, "[]")
+            vault.write(enabled.me.id, FAMILY_ID, com.dossiermd.data.offline.VaultDatasets.RECORDS, """{"rows":[],"complete":true}""")
             repo.tokens.save(com.dossiermd.data.TokenPair("access", "refresh"))
             requireNotNull(repo.loadSessionOffline())
         }

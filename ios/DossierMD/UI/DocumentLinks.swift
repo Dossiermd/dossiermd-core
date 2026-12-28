@@ -130,12 +130,13 @@ func validConditionSelection(_ selected: Set<String>, _ options: [ConditionOptio
     return selected.filter { offered.contains($0) }
 }
 
-/// The picked conditions that filter the documents. Only a landed records read may drop a pick:
-/// the same set limits what is shared with a doctor, so a failed read must never widen it.
+/// The picked conditions that filter the documents. Only a live records read may drop a pick: the
+/// same set limits what is shared with a doctor, so a failed read, a saved copy that may lack the
+/// condition or be older than it, or a read without its private entries, must never widen it. TWIN: Android `keptConditionSelection`.
 func keptConditionSelection(
-    _ picked: Set<String>, records: LoadState<[RecordOut]>, _ options: [ConditionOption]
+    _ picked: Set<String>, records: LoadState<RecordsRead>, _ options: [ConditionOption]
 ) -> Set<String> {
-    records.value == nil ? picked : validConditionSelection(picked, options)
+    records.value?.live == true ? validConditionSelection(picked, options) : picked
 }
 
 /// A record's direct documents minus the slices of a collection already listed as linked —

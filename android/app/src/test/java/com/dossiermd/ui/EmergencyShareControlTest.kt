@@ -176,4 +176,47 @@ class EmergencyShareControlTest {
 
         compose.onNodeWithText("Saved copy", substring = true).performScrollTo().assertIsDisplayed()
     }
+
+    @Test fun `without a connection the card shows the saved emergency contacts`() {
+        val (vault, vm) = savedVault()
+        vault.write("user-1", FAMILY_ID, VaultDatasets.RECORDS, """{"complete":true,"rows":$peanuts}""")
+        vault.write("user-1", FAMILY_ID, VaultDatasets.SUPPLEMENTS, salbutamol)
+        vault.write("user-1", FAMILY_ID, VaultDatasets.CARE_PROVIDERS, aunt)
+        for (path in listOf("members", "members/mem-1", "records", "supplements", "care-providers")) api.on("$base/$path", "{}", 503)
+        openProfile(model = vm, landmark = "Rosa Whitaker (Aunt)")
+
+        compose.onNodeWithContentDescription("Call Rosa Whitaker, 555-0123").assertExists()
+        compose.onNodeWithText("Dr Marsh", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Carries adrenaline auto-injector.", substring = true).assertExists()
+    }
+
+    // TWIN: iOS HubPresentationTests.testAPersonDossierMDRefusesIsReplacedByNotFound.
+    @Test fun `a person DossierMD says is gone is not shown from the saved copy`() {
+        val (_, vm) = savedVault()
+        api.on("$base/members/mem-1", """{"detail":"Member not found"}""", 404)
+        var people = 0
+        compose.renderScreen(heightDp = 892) { PersonScreen(vm, testSession(), "mem-1", {}, today = today, onBackToPeople = { people++ }) }
+
+        compose.awaitText("Person not found")
+        compose.onNodeWithText("They may have been removed, or belong to another family.").assertIsDisplayed()
+        compose.onNodeWithText("Leo Whitaker").assertDoesNotExist()
+        // The connection drops: DossierMD's answer still stands.
+        api.on("$base/members/mem-1", "{}", 503)
+        compose.runOnIdle { OfflineState.markOffline(1L) }
+        compose.settleFakeApi()
+        compose.onNodeWithText("Leo Whitaker").assertDoesNotExist()
+        compose.onNodeWithText("Back to people").performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals(1, people) }
+    }
+
+    /** The vault of a signed-in user, holding the roster. */
+    private fun savedVault(): Pair<OfflineVault, MainViewModel> {
+        val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32), "AES") }
+        val vm = testViewModel(api.repository(vault))
+        // A start with no sign-in clears the vault: let it finish before saving anything.
+        compose.waitForSessionCondition(20_000) { vm.auth is AuthState.LoggedOut }
+        vault.setActiveScope("user-1", FAMILY_ID)
+        vault.write("user-1", FAMILY_ID, VaultDatasets.MEMBERS, gson.toJson(listOf(member)))
+        return vault to vm
+    }
 }

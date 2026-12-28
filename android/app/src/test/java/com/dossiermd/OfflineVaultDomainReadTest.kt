@@ -8,6 +8,7 @@ import com.dossiermd.data.FoodEntryBatch
 import com.dossiermd.data.FoodEntryOut
 import com.dossiermd.data.NEXT_CURSOR_HEADER
 import com.dossiermd.data.MemberDto
+import com.dossiermd.data.RecordOut
 import com.dossiermd.data.offline.ALL_RECORDS_PAGE
 import com.dossiermd.data.offline.FoodHistoryRead
 import com.dossiermd.data.offline.FoodProjection
@@ -464,42 +465,43 @@ class OfflineVaultDomainReadTest {
         val api = OfflineFallbackApi(deadApi(), vault)
         vault.setActiveScope("u", "f")
         for (omitted in listOf(true, false)) {
-            com.dossiermd.data.offline.VaultSync.writeCopy(vault, "u", "f", VaultDatasets.RECORDS, "[]", omitted)
+            com.dossiermd.data.offline.VaultSync.writeCopy(vault, "u", "f", VaultDatasets.RECORDS, """{"rows":[],"complete":true}""", omitted)
             val read = com.dossiermd.ui.withReadObservation("records", "m1") { api.records("f", "m1") }
             assertEquals(omitted, read.observation.privateLeftOut)
         }
         com.dossiermd.ui.PrivateOmitted.clear()
     }
 
-    // TWIN: iOS ReadFailureTests.testSavedRecordsAtTheServersCapNeverAnswerAReadThatNeedsEveryRecord.
-    @Test fun aSavedCopyAtTheServersCapNeverAnswersAReadThatNeedsEveryRecord() = runBlocking {
-        fun rows(count: Int) = (0 until count).joinToString(",", "[", "]") {
-            """{"id":"r$it","member_id":"${if (it == 0) "m1" else "m2"}","record_type":"allergy","title":"Peanuts"}"""
+    // TWIN: iOS ReadFailureTests.testASavedCopyThatStopsAtItsLimitNeverAnswersAReadThatNeedsEveryRecord.
+    @Test fun aSavedCopyThatStopsAtItsLimitNeverAnswersAReadThatNeedsEveryRecord() = runBlocking {
+        fun rows(complete: Boolean) = (0 until 2 * ALL_RECORDS_PAGE).joinToString(",", """{"complete":$complete,"rows":[""", "]}") {
+            """{"id":"r$it","member_id":"${if (it % ALL_RECORDS_PAGE == 0) "m1" else "m2"}","record_type":"allergy","title":"Peanuts"}"""
         }
-        suspend fun refused(api: OfflineFallbackApi, offset: Int) =
-            runCatching { api.records("f", "m1", ALL_RECORDS_PAGE, offset) }.exceptionOrNull() is IncompleteSavedCopyException
         val api = OfflineFallbackApi(deadApi(), vault)
         vault.setActiveScope("u", "f")
         for (knownOffline in listOf(true, false)) {
             fun connection() { if (knownOffline) OfflineState.markOffline(1L) else OfflineState.markOnline() }
-            seed(VaultDatasets.RECORDS, rows(ALL_RECORDS_PAGE))
+            seed(VaultDatasets.RECORDS, rows(complete = false))
             connection()
-            assertTrue(refused(api, 0))
+            assertTrue(runCatching { api.allRecords("f", "m1") }.exceptionOrNull() is IncompleteSavedCopyException)
             // A read that does not claim every record still has the copy.
             connection()
-            assertEquals(listOf("r0"), api.records("f", "m1").map { it.id })
-            seed(VaultDatasets.RECORDS, rows(ALL_RECORDS_PAGE - 1))
+            assertEquals(listOf("r0", "r2000"), api.records("f", "m1").map { it.id })
+            seed(VaultDatasets.RECORDS, rows(complete = true))
             connection()
-            assertEquals(listOf("r0"), api.records("f", "m1", ALL_RECORDS_PAGE, 0).map { it.id })
+            assertEquals(listOf("r0", "r2000"), api.allRecords("f", "m1").map { it.id })
             connection()
-            assertTrue(refused(api, ALL_RECORDS_PAGE))
+            assertEquals(2 * ALL_RECORDS_PAGE, api.allRecords("f", null).size)
+            // A later page is never spliced in from the copy.
+            connection()
+            assertTrue(runCatching { api.records("f", "m1", ALL_RECORDS_PAGE, ALL_RECORDS_PAGE - 1) }.isFailure)
         }
     }
 
     // TWIN: iOS OfflineResponsivenessTests.testSingleRecordRemainsReadableWhileAssociationsAreUnavailable.
     @Test fun singleRecordUsesTheExistingScopedSnapshotWhileLinksRemainUnavailable() = runBlocking {
         vault.setActiveScope("u", "f")
-        seed(VaultDatasets.RECORDS, """[{"id":"record-a","member_id":"m1","record_type":"condition","title":"Saved asthma","body":"Saved record body"}]""")
+        seed(VaultDatasets.RECORDS, """{"complete":true,"rows":[{"id":"record-a","member_id":"m1","record_type":"condition","title":"Saved asthma","body":"Saved record body"}]}""")
         OfflineState.markOffline(123L)
         val api = OfflineFallbackApi(deadApi(), vault)
         val row = api.record("f", "record-a")
@@ -513,5 +515,87 @@ class OfflineVaultDomainReadTest {
         assertTrue(runCatching { api.record("f", "record-a") }.isFailure)
         vault.setActiveScope("other-user", "f")
         assertTrue(runCatching { api.record("f", "record-a") }.isFailure)
+    }
+
+    // TWIN: iOS OfflineResponsivenessTests.testSavedCareTeamIsOnePageAndEveryChangeIsReadAgain.
+    @Test fun theSavedCareTeamIsOnePageAndEveryChangeIsReadAgain() = runBlocking {
+        vault.setActiveScope("u", "f")
+        fun provider(id: String, member: String) = """{"id":"$id","member_id":"$member","name":"Rosa Whitaker","roles":["emergency_contact"],"record_ids":[]}"""
+        seed(VaultDatasets.CARE_PROVIDERS, "[${provider("a", "m1")},${provider("b", "m2")}]")
+        OfflineState.markOffline(1L)
+        val offline = OfflineFallbackApi(deadApi(), vault)
+        val page = offline.careProviders("f", "m1")
+        assertEquals(listOf("a"), page.body()!!.map { it.id })
+        assertEquals(null, page.headers()[NEXT_CURSOR_HEADER])
+        assertTrue(runCatching { offline.careProviders("f", "m1", cursor = "next") }.isFailure)
+
+        OfflineState.markOnline()
+        val changed = mutableListOf<String>()
+        fun saved() = Gson().fromJson(vault.read("u", "f", VaultDatasets.CARE_PROVIDERS)!!.first, Array<com.dossiermd.data.CareProviderOut>::class.java)
+            .map { it.id to it.member_id }
+        val row = Gson().fromJson(provider("a", "m3"), com.dossiermd.data.CareProviderOut::class.java)
+        val body = com.dossiermd.data.CareProviderCreate(member_id = "m1", name = "Rosa Whitaker")
+        val live = OfflineFallbackApi(liveApi(row), vault, changed = { changed += it })
+        live.createCareProvider("f", body)
+        live.updateCareProvider("f", "a", body)
+        assertEquals("the copy has the change before it is read again", listOf("b" to "m2", "a" to "m3"), saved())
+        OfflineFallbackApi(liveApi(Unit), vault, changed = { changed += it }).deleteCareProvider("f", "a")
+        assertEquals(listOf("b" to "m2"), saved())
+        assertEquals(List(3) { VaultDatasets.CARE_PROVIDERS }, changed)
+
+        // The answer to a delete was lost, and the second try says the contact is already gone.
+        val gone = object : ApiService by liveApi(Unit) {
+            override suspend fun deleteCareProvider(familyId: String, providerId: String): Unit =
+                throw retrofit2.HttpException(retrofit2.Response.error<Any>(404, "{}".toResponseBody("application/json".toMediaType())))
+        }
+        assertTrue(runCatching { OfflineFallbackApi(gone, vault).deleteCareProvider("f", "b") }.isFailure)
+        assertEquals(emptyList<Any>(), saved())
+
+        // A change that can't be stored leaves no old number behind.
+        seed(VaultDatasets.CARE_PROVIDERS, "[${provider("a", "m1")}]")
+        val blocked = java.io.File(tmp.root.walkTopDown().first { it.name == "${VaultDatasets.CARE_PROVIDERS}.bin" }.path + ".tmp").apply { mkdirs() }
+        live.updateCareProvider("f", "a", body)
+        assertFalse(vault.hasSnapshot("u", "f", VaultDatasets.CARE_PROVIDERS))
+        assertTrue(blocked.delete())
+    }
+
+    // TWIN: iOS OfflineFallbackDeadlineTests.testAConnectionLostBetweenPagesOfRecordsServesTheWholeCopy.
+    @Test fun aConnectionLostBetweenPagesOfRecordsServesTheWholeCopy() = runBlocking {
+        vault.setActiveScope("u", "f")
+        seed(VaultDatasets.RECORDS, """{"complete":true,"rows":[{"id":"saved","member_id":"m1","record_type":"allergy","title":"Peanuts"}]}""")
+        val lost = object : ApiService by deadApi() {
+            override suspend fun records(familyId: String, memberId: String?, limit: Int?, offset: Int?): List<RecordOut> {
+                if (offset != 0) throw IOException("Synthetic lost connection")
+                return (0 until limit!!).map { RecordOut(id = "r$it", member_id = "m1", record_type = "note", title = "Note") }
+            }
+        }
+        assertEquals(listOf("saved"), OfflineFallbackApi(lost, vault).allRecords("f", "m1").map { it.id })
+        assertTrue(OfflineState.offline)
+    }
+
+    @Test fun recordsThatKeepMovingAreAFailedReadAndNotALostConnection() = runBlocking {
+        vault.setActiveScope("u", "f")
+        seed(VaultDatasets.RECORDS, """{"complete":true,"rows":[{"id":"saved","member_id":"m1","record_type":"allergy","title":"Peanuts"}]}""")
+        var next = 0
+        val moving = object : ApiService by deadApi() {
+            override suspend fun records(familyId: String, memberId: String?, limit: Int?, offset: Int?): List<RecordOut> =
+                List(limit!!) { RecordOut(id = "r${next++}", member_id = "m1", record_type = "note", title = "Note") }
+        }
+        assertTrue(runCatching { OfflineFallbackApi(moving, vault).allRecords("f", null) }.exceptionOrNull() is com.dossiermd.ui.RecordsChangedException)
+        assertFalse(OfflineState.offline)
+    }
+
+    /** A saved copy can be older than a record, so a read of it is never [com.dossiermd.ui.RecordsRead.live]. */
+    @Test fun aWholeSavedCopyIsCompleteButNotLive() = runBlocking {
+        vault.setActiveScope("u", "f")
+        seed(VaultDatasets.RECORDS, """{"complete":true,"rows":[]}""")
+        val saved = com.dossiermd.ui.readRecordsOrSaved(OfflineFallbackApi(deadApi(), vault), "f", "m1")
+        assertTrue(saved.complete)
+        assertFalse(saved.live)
+        OfflineState.markOnline()
+        val live = object : ApiService by deadApi() {
+            override suspend fun records(familyId: String, memberId: String?, limit: Int?, offset: Int?) = emptyList<RecordOut>()
+        }
+        assertTrue(com.dossiermd.ui.readRecordsOrSaved(OfflineFallbackApi(live, vault), "f", "m1").live)
     }
 }

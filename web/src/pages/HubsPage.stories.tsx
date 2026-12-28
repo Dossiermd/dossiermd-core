@@ -12,7 +12,7 @@ const withHubs: Decorator = (Story, ctx) =>
   withApp((qc) => {
     qc.setQueryData(["feature-flags"], { ...demoFeatureFlags, hub_builder: true });
     qc.setQueryData(["members", "fam_demo"], demoMembers);
-    qc.setQueryData(["records", "fam_demo"], demoRecords);
+    qc.setQueryData(["records", "fam_demo", "complete", "all"], demoRecords);
     qc.setQueryData(["hubs", "fam_demo", "templates"], [
       { key: "diabetes", label: "Diabetes", title: "Type 2 diabetes", tiles: [] },
       { key: "migraine", label: "Migraine", title: "Migraine", tiles: [] },
