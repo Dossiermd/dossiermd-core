@@ -130,6 +130,68 @@ class CycleWriteRetryTest {
         Assert.assertEquals(listOf("r1", "r2"), asked.toList())
     }
 
+    private val damagedDay = """{"id":"c1","member_id":"mem-1","logged_on":"2026-08-30","symptoms":[],"exclude_from_processing":false,"updated_at":"r1","unreadable":"damaged"}"""
+
+    @Test fun aDamagedDaySaysSoAndIsReplacedOnlyAfterAQuestion() {
+        api.on("$base/cycle-logs", "[$damagedDay]")
+        api.onMethod("$base/cycle-logs", "POST", entry, 200)
+        open()
+        compose.awaitText(JournalUnreadableCopy.DAMAGED)
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Written again")
+        compose.capture("cycle-day-damaged")
+        compose.onNodeWithText(JournalUnreadableCopy.REPLACE_CONFIRM).performScrollTo().performClick()
+        compose.awaitText(JournalUnreadableCopy.REPLACE_TITLE)
+        Assert.assertEquals(0, writes("POST", "cycle-logs").size)
+        compose.onAllNodesWithText(JournalUnreadableCopy.REPLACE_CONFIRM).onLast().performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); writes("POST", "cycle-logs").size == 1 }
+        val json = JsonParser.parseString(writes("POST", "cycle-logs").single().third).asJsonObject
+        Assert.assertTrue(json["replace_unreadable"].asBoolean)
+        Assert.assertEquals("r1", json["expected_updated_at"].asString)
+        Assert.assertEquals("Written again", json["notes"].asString)
+    }
+
+    @Test fun aDamagedDayIsDeletedOnPurposeAndALockedOneIsOnlyListed() {
+        api.on("$base/cycle-logs", "[$damagedDay]")
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String?>()
+        api.onMethodResponse("$base/cycle-logs/c1", "DELETE") { request ->
+            asked += request.requestUrl!!.queryParameter("expected_updated_at")
+            api.on("$base/cycle-logs", "[${damagedDay.replace("\"damaged\"", "\"locked\"")}]")
+            okhttp3.mockwebserver.MockResponse().setResponseCode(204)
+        }
+        open()
+        compose.awaitText(JournalUnreadableCopy.DAMAGED)
+        compose.onNodeWithContentDescription("Delete entry").performScrollTo().performClick()
+        compose.awaitText(CYCLE_DAMAGED_DELETE)
+        compose.onNodeWithText("Delete day").performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); asked.size == 1 }
+        Assert.assertEquals(listOf<String?>("r1"), asked.toList())
+        compose.awaitText(JournalUnreadableCopy.LOCKED)
+        compose.onNodeWithContentDescription("Delete entry").assertDoesNotExist()
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("Update day").assertIsNotEnabled()
+        compose.onNodeWithText("Clear this day").assertDoesNotExist()
+    }
+
+    /** The phone's list was older than the damage: the refusal shows the day as it is now, although
+     *  its revision never moved, and the next save asks. */
+    @Test fun aDayFoundDamagedOnSaveIsShownAndAskedAboutNext() {
+        api.on("$base/cycle-logs", "[${entry.replace("\"r0\"", "\"r1\"")}]")
+        api.onMethodResponse("$base/cycle-logs", "POST") {
+            api.on("$base/cycle-logs", "[$damagedDay]")
+            okhttp3.mockwebserver.MockResponse().setResponseCode(409).setHeader("content-type", "application/json")
+                .setBody("""{"detail":{"code":"cycle_day_unreadable","message":"${JournalUnreadableCopy.REFUSED}"}}""")
+        }
+        open()
+        compose.awaitText("Private")
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Changed")
+        compose.onNodeWithText("Update day").performScrollTo().performClick()
+        compose.awaitText(JournalUnreadableCopy.REFUSED)
+        compose.awaitText(JournalUnreadableCopy.REPLACE_CONFIRM)
+        Assert.assertFalse(JsonParser.parseString(writes("POST", "cycle-logs").single().third).asJsonObject.has("replace_unreadable"))
+    }
+
     /** The form shows the person's own refused capture, so clearing must show the saved day first. */
     @Test fun clearingWhileReviewingARefusedCaptureShowsTheSavedDayFirst() {
         api.on("$base/cycle-logs", revised("Server note", "r2"))

@@ -11,9 +11,8 @@ from __future__ import annotations
 import datetime
 import json
 import uuid
-from typing import Literal, NamedTuple
+from typing import NamedTuple
 
-from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -23,17 +22,12 @@ from sqlalchemy.orm.attributes import flag_modified
 from app.models.family import FamilyMember, JournalVisibility
 from app.models.journal import JournalEntry
 from app.security.boundary import open_family_cipher
-from app.security.envelope import (
-    ENVELOPE_V2_1,
-    ENVELOPE_V3,
-    FamilyCipher,
-    LockedPrivateEpochError,
-    PrivateSlotUnavailableError,
-)
+from app.security.envelope import FamilyCipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.day_revision import same_revision, stamp_revision
 from app.services.members import get_member
+from app.services.unreadable_day import unreadable_reason
 
 DEFAULT_WINDOW_DAYS = 90
 # Journal listing is ALWAYS bounded. The page size matches the records convention of a
@@ -242,29 +236,6 @@ def decrypt_journal(cipher: FamilyCipher, entry: JournalEntry) -> dict:
     )
 
 
-def unreadable_reason(
-    cipher: FamilyCipher, entry: JournalEntry, exc: Exception
-) -> Literal["damaged", "locked"] | None:
-    """Why ``decrypt_journal`` could not open a stored entry, None when ``exc`` is about something
-    else and must propagate (a request that still has to unlock the family is an HTTP 428).
-
-    ``damaged`` only when no key opens it: it failed under the family's CURRENT key, or it opened
-    and is not an entry. An entry under another key epoch or an ungranted private key, or one the
-    cipher refused without trying a key, is ``locked``: a key for it may still exist, so it is
-    never offered for replacement."""
-    if isinstance(exc, LockedPrivateEpochError | PrivateSlotUnavailableError):
-        return "locked"
-    if isinstance(exc, InvalidTag):
-        blob = entry.payload_ciphertext
-        if blob[0] == ENVELOPE_V2_1:
-            tried = int.from_bytes(blob[2:4], "big") == cipher.key_epoch
-        else:
-            # A strict cipher tries its key only on versioned blobs; a batch key may not be loaded.
-            tried = blob[0] != ENVELOPE_V3 and (blob[0] in (1, 2) or not cipher.strict_versioned)
-        return "damaged" if tried else "locked"
-    return "damaged" if isinstance(exc, ValueError) else None
-
-
 async def list_journal_entries(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -320,7 +291,7 @@ async def list_journal_entries(
                 out.append((entry, decrypt_journal(cipher, entry)))
             except Exception as exc:
                 # The day is listed without its content, so nobody takes it for an empty one.
-                reason = unreadable_reason(cipher, entry, exc)
+                reason = unreadable_reason(cipher, entry.payload_ciphertext, exc)
                 if reason is None:
                     raise
                 out.append((entry, {"unreadable": reason}))
@@ -434,7 +405,7 @@ async def upsert_journal_entry(
                 decrypt_journal(cipher, entry)
                 reason = None
             except Exception as exc:
-                reason = unreadable_reason(cipher, entry, exc)
+                reason = unreadable_reason(cipher, entry.payload_ciphertext, exc)
                 if reason is None:
                     raise
             if reason is not None and not (replace_unreadable and reason == "damaged"):
@@ -500,7 +471,7 @@ async def swap_journal_words(
             try:
                 payload = decrypt_journal(cipher, entry)
             except Exception as exc:
-                if unreadable_reason(cipher, entry, exc) is None:
+                if unreadable_reason(cipher, entry.payload_ciphertext, exc) is None:
                     raise
                 kept.append(item.entry_id)
                 continue

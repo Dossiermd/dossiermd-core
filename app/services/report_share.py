@@ -91,6 +91,7 @@ from app.security.tno_metadata import (
 from app.services import assessment as assessment_service
 from app.services import questionnaire_catalog as qcatalog
 from app.services.condition_pack_catalog import CATALOG
+from app.services.cycle import bleeding_days
 from app.services.day_total_sources import counted_in_day_total
 from app.services.dose_schedule import describe_schedule, effective_schedule
 from app.services.erasure.guard import subject_erasure_pending
@@ -1884,6 +1885,7 @@ def _cycle_summary(cipher: FamilyCipher, logs: list[CycleLog]) -> ReportCycleSum
     if not logs:
         return None
     flow_by_day: dict[datetime.date, str | None] = {}
+    unreadable: set[datetime.date] = set()
     symptoms: list[str] = []
     for cl in logs:
         try:
@@ -1892,11 +1894,12 @@ def _cycle_summary(cipher: FamilyCipher, logs: list[CycleLog]) -> ReportCycleSum
                     cl.payload_ciphertext, context=cl.aad_context("payload_ciphertext")
                 )
             )
-        except Exception:  # noqa: BLE001, S112
+        except Exception:  # noqa: BLE001
+            unreadable.add(cl.logged_on)
             continue
         flow_by_day[cl.logged_on] = p.get("flow")
         symptoms.extend(p.get("symptoms") or [])
-    bleeding = {d for d, f in flow_by_day.items() if f}
+    bleeding = bleeding_days(flow_by_day, unreadable)
     # Spotting alone is not a period. Ovulation spotting, implantation spotting and
     # breakthrough bleeding each forge a false cycle start, which shortens the average and can
     # flip regularity to "irregular". A start must reach `light`, or open a run that does.

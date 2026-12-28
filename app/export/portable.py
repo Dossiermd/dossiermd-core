@@ -217,6 +217,7 @@ from app.services.supply import (
     unit_now,
 )
 from app.services.tree import edges_that_fit
+from app.services.unreadable_day import unreadable_reason
 from app.services.zip_build import AsyncZipWriter, ZipBuildSlot, build_entrance
 
 if TYPE_CHECKING:
@@ -362,6 +363,10 @@ class _PreparedArchiveFiles:
         self.spool.close()
 
 
+class UnreadableDayError(Exception):
+    """A journal or cycle day doesn't open, and this archive moves the person: it can't be left out."""
+
+
 async def _collect(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -374,14 +379,22 @@ async def _collect(
     *,
     now: datetime.datetime | None = None,
     export_actor: PolicyActor | None = None,
-) -> tuple[dict[str, Any], int, dict[str, Any], int, dict[str, str], dict[str, Any]]:
+) -> tuple[
+    dict[str, Any],
+    int,
+    dict[str, Any],
+    int,
+    dict[str, str],
+    dict[str, Any],
+    list[dict[str, Any]],
+]:
     """Build the structured (decrypted) data and stream the raw document bytes and
     profile photos straight into ``z`` — one row at a time, fetching each blob by id
     so the decrypted corpus is never held in RAM. Returns
     (structured_data, n_photos, viewer_previews, n_meal_photos, dataset_omissions,
-    measurement_metadata) — the last being the optional, versioned resolved
-    measurement policies (``app.export.measurement_policy``), merged into the manifest
-    outside ``_DATA_KEYS``.
+    measurement_metadata, unreadable_days) — ``measurement_metadata`` being the optional,
+    versioned resolved measurement policies (``app.export.measurement_policy``), merged into the
+    manifest outside ``_DATA_KEYS``.
 
     When ``member_ids`` is given, only those members and *their own* data are
     exported (a single person's slice — for a generational move-out). Every
@@ -1922,6 +1935,25 @@ async def _collect(
                 }
             )
 
+        # Journal and cycle days that don't open. The archive names each one it left out; a move
+        # to another family must not lose one.
+        unreadable_days: list[dict[str, Any]] = []
+
+        def leave_out(
+            dataset: str, member_id: uuid.UUID, day: datetime.date, reason: str, *, private: bool
+        ) -> None:
+            if export_actor is not None and export_actor.export_mode == "transport":
+                raise UnreadableDayError
+            unreadable_days.append(
+                {
+                    "dataset": dataset,
+                    "member_id": str(member_id),
+                    "date": day.isoformat(),
+                    "reason": reason,
+                    "private": private,
+                }
+            )
+
         for cl in cycle_logs:
             try:
                 payload = (
@@ -1937,6 +1969,18 @@ async def _collect(
                 if cipher._dk_private is None:
                     continue
                 raise
+            except Exception as exc:
+                reason = unreadable_reason(cipher, cl.payload_ciphertext, exc)
+                if reason is None:
+                    raise
+                leave_out(
+                    "cycle_logs",
+                    cl.member_id,
+                    cl.logged_on,
+                    reason,
+                    private=cl.exclude_from_processing,
+                )
+                continue
             cycle_logs_out.append(
                 {
                     "id": str(cl.id),
@@ -2086,6 +2130,12 @@ async def _collect(
                 if cipher._dk_private is None:
                     continue
                 raise
+            except Exception as exc:
+                reason = unreadable_reason(cipher, je.payload_ciphertext, exc)
+                if reason is None:
+                    raise
+                leave_out("journal_entries", je.member_id, je.entry_date, reason, private=True)
+                continue
             je_row: dict[str, Any] = {
                 # Sealed words are bound to it, so their author's device needs it to open them.
                 "id": str(je.id),
@@ -2478,7 +2528,15 @@ async def _collect(
             for wg in workout_goals
         ],
     }
-    return data, n_photos, previews, n_meal_photos, dataset_omissions, measurement_metadata
+    return (
+        data,
+        n_photos,
+        previews,
+        n_meal_photos,
+        dataset_omissions,
+        measurement_metadata,
+        unreadable_days,
+    )
 
 
 @dataclass(frozen=True)
@@ -2651,6 +2709,7 @@ async def build_portable_archive(
                     n_meal_photos,
                     dataset_omissions,
                     measurement_metadata,
+                    unreadable_days,
                 ) = await _collect(
                     reading,
                     family_id,
@@ -2675,6 +2734,7 @@ async def build_portable_archive(
                 n_meal_photos,
                 dataset_omissions=dataset_omissions,
                 measurement_metadata=measurement_metadata,
+                unreadable_days=unreadable_days,
             )
             # Operational bindings are never part of an offline archive.
             viewer_context = (
@@ -3027,7 +3087,9 @@ def _build_manifest(
     *,
     dataset_omissions: dict[str, str],
     measurement_metadata: dict[str, Any] | None = None,
+    unreadable_days: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    names = {m["id"]: m["display_name"] for m in data.get("members", [])}
     return (measurement_metadata or {}) | {
         "format": ARCHIVE_FORMAT,
         "schema_version": SCHEMA_VERSION,
@@ -3040,6 +3102,11 @@ def _build_manifest(
             "references": [dict(row) for row in NUTRIENT_UPPER_LIMITS],
         },
         "dataset_omissions": dataset_omissions,
+        # The journal and cycle days this archive could not include, because their stored entry
+        # doesn't open.
+        "unreadable_days": [
+            d | {"person": names.get(d["member_id"], "")} for d in unreadable_days or []
+        ],
         "event_source_privacy": _EVENT_SOURCE_PRIVACY_VERSION,
         "application": "dossiermd",
         "explanation_notices": {
@@ -5849,6 +5916,21 @@ def _markdown_code_span(value: str) -> str:
     return f"{fence}{pad}{line}{pad}{fence}"
 
 
+def _unreadable_days_note(manifest: dict[str, Any]) -> str:
+    days = manifest.get("unreadable_days") or []
+    if not days:
+        return ""
+    kinds = {"journal_entries": "journal", "cycle_logs": "cycle"}
+    lines = "".join(
+        f"- {d['date']}, {kinds[d['dataset']]}, {_markdown_code_span(d['person'])}\n" for d in days
+    )
+    return (
+        "## Days that are not included\n\n"
+        "The entries saved for these days could not be opened, so they are not in this "
+        f"archive:\n\n{lines}\n"
+    )
+
+
 def _render_readme(manifest: dict[str, Any]) -> str:
     c = manifest["counts"]
     return (
@@ -5872,6 +5954,7 @@ def _render_readme(manifest: dict[str, Any]) -> str:
             if "dataset_omissions" in manifest and not c.get("intake_submissions", 0)
             else ""
         )
+        + _unreadable_days_note(manifest)
         + f"## What's inside\n\n"
         f"- `index.html` — offline viewer (just open it).\n"
         f"- `viewer/` — the offline app that `index.html` runs, plus a copy of your "

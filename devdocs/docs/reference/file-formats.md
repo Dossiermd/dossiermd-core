@@ -144,6 +144,7 @@ File names under `documents/` and `photos/` are the file's UUID with a suffix ch
 | `family` | The family's `id` and `name` |
 | `counts` | Rows per dataset, plus `photos` and `meal_photos` |
 | `dataset_omissions` | Datasets left out for this requester, each with a fixed reason |
+| `unreadable_days` | The journal and cycle days that are not in the archive, because the stored entry no longer opens: `dataset`, `member_id`, `person`, `date`, `reason` and `private`. The README lists them, and the viewer shows each one as damaged |
 | `measurement_units` | The measurement unit registry the archive was written with |
 | `measurement_policy_version`, `resolved_measurement_ranges` | Each measurement series' resolved range policy at export time, without suggested ranges, so the viewer never resolves one itself |
 | `nutrient_reference` | The nutrient upper-limit reference table, with its version |

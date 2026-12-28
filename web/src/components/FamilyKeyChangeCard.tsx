@@ -18,6 +18,7 @@ import {
   KEY_CHANGE_FLAG,
   KEY_CHANGE_POLL_MS,
   keyChangeFailure,
+  keyChangeUnreadable,
   pendingKeyChange,
   requestKeyChange,
   subscribeKeyChange,
@@ -139,6 +140,7 @@ export function FamilyKeyChangeCard() {
   const failure = ended && ended.familyId === familyId
     ? ended.message
     : attempt?.status === "failed" ? keyChangeFailure(attempt.error) : null;
+  const unreadable = keyChangeUnreadable(attempt);
   const ready = !!password && factor.complete && (!needsSecretKey || !!secretKey.trim()) && !change.isPending;
 
   return (
@@ -146,6 +148,7 @@ export function FamilyKeyChangeCard() {
       {mine?.done ? (
         <div className="space-y-3">
           <p role="status" className="text-sm font-medium">{KEY_CHANGE_COPY.done}</p>
+          {unreadable && <p role="status" className="text-sm">{unreadable}</p>}
           <RecoveryReveal code={mine.recoveryPhrase} continueLabel="Done" onContinue={() => { forgetKeyChange(); void refreshUser(); }} />
         </div>
       ) : working ? (
@@ -166,6 +169,7 @@ export function FamilyKeyChangeCard() {
               {KEY_CHANGE_COPY.done} {KEY_CHANGE_COPY.done_elsewhere}
             </p>
           )}
+          {unreadable && <p>{unreadable}</p>}
           <FormError message={failure} />
           <Button type="button" variant="outline" disabled={!state.data} onClick={() => { change.reset(); setOpen(true); }}>
             {KEY_CHANGE_COPY.start}

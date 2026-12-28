@@ -252,6 +252,72 @@ it("sends the revision it read, and reviews a day another device changed", async
   } finally { save.mockRestore(); vi.useRealTimers(); }
 });
 
+describe("a day that can't be opened", () => {
+  const blank = { member_id: "m1", flow: null, notes: null, mood: null, symptoms: [], exclude_from_processing: false };
+  const damaged = { ...blank, id: "c1", logged_on: "2026-10-16", unreadable: "damaged", updated_at: "2026-10-16T08:00:00.000001Z" };
+  const locked = { ...blank, id: "c2", logged_on: "2026-10-15", unreadable: "locked", updated_at: "2026-10-15T08:00:00.000001Z" };
+  const NOTE = "The entry saved for this day is damaged and can't be opened.";
+  let client: QueryClient;
+  beforeEach(() => {
+    vi.mocked(api.unitUsage).mockResolvedValue({ default_private: false } as never);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-16T12:00:00Z"));
+    vi.mocked(api.listCycle).mockResolvedValue([damaged, locked] as never);
+    client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    for (const [key, value] of [["members", [{ id: "m1", is_self: true, sex: "female", display_name: "Maya" }]], ["cycle", [damaged, locked]], ["pregnancies", []], ["cycle-preference", {}], ["usage", {}], ["events", []]] as const) client.setQueryData(key === "members" || key === "usage" ? [key, "f1"] : [key, "f1", "m1"], value);
+    render(<QueryClientProvider client={client}><MemoryRouter><CyclePage /></MemoryRouter></QueryClientProvider>);
+  });
+  afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+
+  it("is listed, and a damaged one is replaced only after a question", async () => {
+    const save = vi.spyOn(api, "logCycle").mockResolvedValue({ ...damaged, unreadable: null, flow: "light" } as never);
+    expect(screen.getByText(NOTE)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Log today" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(NOTE);
+    fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "again" } });
+    fireEvent.click(screen.getByRole("button", { name: "Replace entry" }));
+    expect(save).not.toHaveBeenCalled();
+    const question = (await screen.findByText("Replace the damaged entry?")).closest("[role]") as HTMLElement;
+    fireEvent.click(within(question).getByRole("button", { name: "Replace entry" }));
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0][1]).toMatchObject({ notes: "again", replace_unreadable: true, expected_updated_at: damaged.updated_at });
+  });
+
+  it("never replaces a day that opens after all from a form that showed it as damaged", async () => {
+    const { ApiError } = await import("@/lib/api");
+    const save = vi.spyOn(api, "logCycle").mockRejectedValue(new ApiError(409, "x", { code: "cycle_day_conflict", message: "x" }, true));
+    fireEvent.click(screen.getByRole("button", { name: "Log today" }));
+    fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "again" } });
+    const opened = [{ ...damaged, unreadable: null, notes: "there all along" }];
+    vi.mocked(api.listCycle).mockResolvedValue(opened as never);
+    act(() => client.setQueryData(["cycle", "f1", "m1"], opened));
+    fireEvent.click(screen.getByRole("button", { name: "Replace entry" }));
+    const question = await screen.findByText("Replace the damaged entry?");
+    fireEvent.click(within(question.closest("[role]") as HTMLElement).getByRole("button", { name: "Replace entry" }));
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    // The server refuses the flag on a day that opens, and the form shows that day.
+    expect(save.mock.calls[0][1]).toMatchObject({ replace_unreadable: true });
+    await waitFor(() => expect((screen.getByLabelText("Notes") as HTMLTextAreaElement).value).toBe("there all along"));
+  });
+
+  it("asks before a damaged day is cleared, and offers neither for a locked one", async () => {
+    const del = vi.spyOn(api, "deleteCycle").mockResolvedValue(undefined as never);
+    expect(screen.getAllByRole("button", { name: "Delete entry" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Log today" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Clear this day" }));
+    expect(del).not.toHaveBeenCalled();
+    expect(await screen.findByText("What it says can't be shown. Deleting it removes it for good.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Delete day" }));
+    await waitFor(() => expect(del).toHaveBeenCalledWith("f1", { id: "c1", updated_at: damaged.updated_at }));
+  });
+
+  it("keeps the form for a locked day shut", async () => {
+    fireEvent.click(screen.getByText(/locked with a key that isn't available here/));
+    expect((await screen.findByLabelText("Notes")).matches(":disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Update entry" }).matches(":disabled")).toBe(true);
+  });
+});
+
 it("keeps what was typed when the day holds a private entry this device can't open", async () => {
   vi.mocked(api.unitUsage).mockResolvedValue({ default_private: false } as never);
   vi.useFakeTimers({ toFake: ["Date"] });

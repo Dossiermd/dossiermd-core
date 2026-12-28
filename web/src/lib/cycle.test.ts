@@ -3,6 +3,7 @@ import {
   cycleDayNeedsRead,
   addDaysIso,
   analyzeCycles,
+  bleedingDays,
   bbtSeries,
   classifyDay,
   daysBetween,
@@ -333,5 +334,25 @@ describe("classifyDay", () => {
 
   it("returns null for an unremarkable empty day", () => {
     expect(classifyDay("2026-01-08", new Map(), stats)).toBeNull();
+  });
+});
+
+// TWIN: server `bleeding_days` (tests/test_damaged_days.py), Android and iOS `bleedingDays`.
+describe("damaged days", () => {
+  const day = (logged_on: string, flow: string | null, unreadable: string | null = null) =>
+    ({ id: logged_on, member_id: "m", logged_on, flow, symptoms: [], exclude_from_processing: false, updated_at: null, unreadable }) as never;
+
+  it("does not split a period at a damaged day, and counts none at its edge", () => {
+    const logs = [day("2026-05-01", "heavy"), day("2026-05-02", null, "damaged"), day("2026-05-03", "light"), day("2026-05-04", null, "damaged"), day("2026-05-29", "heavy")];
+    expect([...bleedingDays(logs)].sort()).toEqual(["2026-05-01", "2026-05-02", "2026-05-03", "2026-05-29"]);
+    const s = analyzeCycles(logs, "2026-05-30");
+    expect(s.periodStarts).toEqual(["2026-05-01", "2026-05-29"]);
+    expect(s.avgCycleLength).toBe(28);
+  });
+
+  it("marks a damaged day as logged, never as a day without an entry", () => {
+    const log = day("2026-05-02", null, "damaged");
+    const s = analyzeCycles([log], "2026-05-30");
+    expect(classifyDay("2026-05-02", new Map([["2026-05-02", log]]), s)).toBe("logged");
   });
 });

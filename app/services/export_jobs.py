@@ -87,6 +87,9 @@ MAX_ARTIFACT_BYTES = 2**31 - 1
 #: The spare 1 MiB covers the seal's few bytes and the row's other columns.
 MAX_DB_ARTIFACT_BYTES = 2**29 - 2**20
 
+#: On an archive download that leaves out journal or cycle days which could not be opened.
+UNREADABLE_DAYS_HEADER = "X-Archive-Unreadable-Days"
+
 #: A running job touches its row this often, from whichever process runs it.
 _BEAT_SECONDS = 60
 #: A running job silent for this long has no process behind it (``end_stale_exports``).
@@ -416,7 +419,15 @@ def capture_archive_authorization(
         "intake_answers": "intake_submissions" not in manifest["dataset_omissions"],
         "requester_id": str(requested_by),
         "family_id": str(family_id),
+        "unreadable_days": len(manifest["unreadable_days"]),
     }
+
+
+def unreadable_days_header(job: ExportJob) -> dict[str, str]:
+    """How many damaged days the archive leaves out, for the app that saves it to say so."""
+    snapshot = (job.viewer_context or {}).get("_authorization") or {}
+    count = snapshot.get("unreadable_days")
+    return {UNREADABLE_DAYS_HEADER: str(count)} if count else {}
 
 
 async def require_archive_release(session: AsyncSession, job: ExportJob) -> None:

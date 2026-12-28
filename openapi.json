@@ -7469,6 +7469,11 @@
             ],
             "title": "Notes"
           },
+          "replace_unreadable": {
+            "default": false,
+            "title": "Replace Unreadable",
+            "type": "boolean"
+          },
           "sexual_activity": {
             "anyOf": [
               {
@@ -7630,6 +7635,21 @@
             },
             "title": "Symptoms",
             "type": "array"
+          },
+          "unreadable": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "locked"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unreadable"
           },
           "updated_at": {
             "anyOf": [
@@ -12160,6 +12180,12 @@
             "format": "date-time",
             "title": "Status At",
             "type": "string"
+          },
+          "unreadable_days": {
+            "default": 0,
+            "description": "How many journal and cycle days were damaged and could not be opened, once the change is `done`. They are kept, still listed as damaged.",
+            "title": "Unreadable Days",
+            "type": "integer"
           }
         },
         "required": [

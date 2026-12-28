@@ -307,7 +307,7 @@ over ([`put_entry`](gh:app/services/journal.py)). If the day changed on another 
 DossierMD stores nothing and the phone holds the entry until the person chooses which one to keep.
 Deleting a journal or cycle day names that version too
 ([`entry_to_delete`](gh:app/services/journal.py)): a day that changed since is shown again before
-anything is deleted. A saved journal entry that can no longer be opened is listed as damaged, and it
+anything is deleted. A saved journal or cycle day that can no longer be opened is listed as damaged, and it
 is replaced or deleted only after a confirmation. One whose key is only missing is listed as locked,
 and nothing offers to replace or delete it.
 

@@ -153,13 +153,13 @@ async def change_keys(reg: dict, args: dict) -> int:
     async with db.SessionLocal() as session:
         with with_vault_bundle(bundle_of(reg, 1)):
             try:
-                epoch = await rotate_tno_family_keys(session, reg["family_id"], **args)
+                changed = await rotate_tno_family_keys(session, reg["family_id"], **args)
                 await session.commit()
             except BaseException:
                 await session.rollback()
                 raise
         await purge_rotation_blobs(session)
-    return epoch
+    return changed.key_epoch
 
 
 class ChangedDevice(Device):

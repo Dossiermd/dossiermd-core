@@ -24,6 +24,7 @@ import {
   moodEmoji,
   moodInsights,
   moodLabel,
+  unreadableNote,
   type EntryFactors,
 } from "@/lib/journal";
 import { formatDate } from "@/lib/utils";
@@ -196,7 +197,9 @@ function Entry({
           </span>
         )}
       </div>
-      {entry.text ? (
+      {entry.unreadable ? (
+        <p className="mt-2 text-xs italic text-muted-foreground">{unreadableNote(entry)}</p>
+      ) : entry.text ? (
         <p className="mt-2 whitespace-pre-wrap text-sm">{entry.text}</p>
       ) : entry.encrypted_text ? (
         <p className="mt-2 text-xs italic text-muted-foreground">

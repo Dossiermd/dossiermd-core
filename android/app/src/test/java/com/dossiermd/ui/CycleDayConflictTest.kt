@@ -39,7 +39,20 @@ class CycleDayConflictTest {
         assertFalse(isCycleDayPrivate(http(409, conflict)))
     }
 
+    @Test fun a_damaged_day_is_its_own_refusal_and_never_looks_like_an_empty_save() {
+        val damaged = http(409, """{"detail":{"code":"cycle_day_unreadable","message":"x"}}""")
+        assertTrue(isCycleDayUnreadable(damaged))
+        assertFalse(isCycleDayConflict(damaged))
+        assertFalse(isCycleDayPrivate(damaged))
+        val day = com.dossiermd.data.CycleLogOut("c1", "m1", "2026-09-07", updated_at = "r1", unreadable = "damaged")
+        assertFalse(isSentCycleDay(day, com.dossiermd.data.CycleLogCreate("m1", "2026-09-07")))
+        assertFalse(showsSameCycleDay(day, null, emptySet(), null, "", "", null, null, null, false))
+        assertEquals("The entry saved for this day is damaged and can't be opened.", unreadableNote(day))
+        assertEquals(JournalUnreadableCopy.LOCKED, unreadableNote(day.copy(unreadable = "a later server's word")))
+    }
+
     @Test fun the_copy_is_byte_identical() {
+        assertEquals("What it says can't be shown. Deleting it removes it for good.", CYCLE_DAMAGED_DELETE)
         assertEquals("This day changed on another device. Review it before saving.", CYCLE_DAY_CONFLICT)
         assertEquals("This day changed on another device. Review it before deleting.", CYCLE_DAY_DELETE_CONFLICT)
         assertEquals("Your last save of this day hasn't sent yet.", CYCLE_DAY_SENDING)

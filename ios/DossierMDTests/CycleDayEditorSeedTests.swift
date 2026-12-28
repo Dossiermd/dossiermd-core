@@ -52,6 +52,35 @@ import CryptoKit
         XCTAssertEqual(saved["flow"] as? String, "light")
     }
 
+    /// A damaged day says so, and is replaced only after the question.
+    func testADamagedDayIsReplacedOnlyAfterAQuestion() async throws {
+        let day = #"[{"id":"c1","member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"exclude_from_processing":false,"updated_at":"r1","unreadable":"damaged"}]"#
+        let saved = #"{"id":"c1","member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"exclude_from_processing":false,"updated_at":"r2"}"#
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            let body = path.hasSuffix("/members") ? #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"#
+                : path.hasSuffix("/cycle-preference") ? #"{"member_id":"m1"}"#
+                : path.hasSuffix("/usage") ? #"{"default_private":false}"#
+                : path.hasSuffix("/cycle-logs") ? (request.httpMethod == "POST" ? saved : day) : "[]"
+            return .init(status: 200, contentType: "application/json", body: body)
+        }
+        let vm = MainViewModel(repo: repo, startBackgroundWork: false)
+        let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
+        defer { host.close() }
+        try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel?.contains(JournalUnreadableCopy.DAMAGED) == true } }
+        try await host.reveal(JournalUnreadableCopy.REPLACE_CONFIRM)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.activate(JournalUnreadableCopy.REPLACE_CONFIRM)
+        try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel?.contains(JournalUnreadableCopy.REPLACE_BODY) == true } }
+        XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").isEmpty)
+        try await host.activate(JournalUnreadableCopy.REPLACE_CONFIRM)
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
+        let request = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").last)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.body)) as? [String: Any])
+        XCTAssertEqual(sent["replace_unreadable"] as? Bool, true)
+        XCTAssertEqual(sent["expected_updated_at"] as? String, "r1")
+    }
+
     /// Clearing names the revision the form was filled from; a refusal shows the newer day instead.
     func testClearingADayThatChangedShowsTheNewerDayFirst() async throws {
         let answers = DayAnswers(cycleTodayIso())

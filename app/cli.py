@@ -24,6 +24,7 @@ import os
 import shutil
 import sys
 import uuid
+import zipfile
 from collections.abc import AsyncIterator, Callable, Coroutine
 from functools import partial, wraps
 from typing import IO, Any, NoReturn
@@ -1147,9 +1148,18 @@ async def _archive(args: argparse.Namespace) -> None:
             export_actor=PolicyActor(None, export_mode="operator"),
         )
         await session.commit()
+    with zipfile.ZipFile(spool) as z:
+        left_out = len(json.loads(z.read("manifest.json"))["unreadable_days"])
+    spool.seek(0)
     out = args.out or filename
     size = _write_spool(spool, out)
     print(f"wrote {out} ({size} bytes)", file=sys.stderr)
+    if left_out:
+        print(
+            f"warning: {left_out} damaged journal or cycle day(s) could not be opened and are not "
+            "in this archive; its README.md lists them",
+            file=sys.stderr,
+        )
 
 
 async def _import_archive(args: argparse.Namespace) -> None:

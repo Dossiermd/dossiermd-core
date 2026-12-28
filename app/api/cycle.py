@@ -45,6 +45,7 @@ from app.services.cycle import (
     UNCHECKED,
     CycleDayConflictError,
     CycleDayPrivateError,
+    CycleDayUnreadableError,
     list_cycle_logs,
     log_cycle_day,
     merge_cycle_day,
@@ -77,6 +78,7 @@ def _out(entry: CycleLog, payload: dict) -> CycleLogOut:
         sexual_activity=payload.get("sexual_activity"),
         exclude_from_processing=entry.exclude_from_processing,
         updated_at=entry.updated_at,
+        unreadable=payload.get("unreadable"),
     )
 
 
@@ -98,6 +100,16 @@ def _private() -> HTTPException:
             "code": "cycle_day_private",
             "message": "This day already has a private entry, and this device doesn't have the "
             "key for it.",
+        },
+    )
+
+
+def _unreadable() -> HTTPException:
+    return HTTPException(
+        status.HTTP_409_CONFLICT,
+        detail={
+            "code": "cycle_day_unreadable",
+            "message": "The saved entry for this day can't be opened. Nothing was replaced.",
         },
     )
 
@@ -166,11 +178,14 @@ async def log_cycle(
                 if "exclude_from_processing" in req.model_fields_set
                 else None
             ),
+            replace_unreadable=req.replace_unreadable,
         )
     except CycleDayConflictError:
         raise _conflict() from None
     except CycleDayPrivateError:
         raise _private() from None
+    except CycleDayUnreadableError:
+        raise _unreadable() from None
     if reservation is not None:
         reservation.resource_id = entry.id
     await session.commit()
@@ -222,6 +237,8 @@ async def patch_cycle(
         raise _conflict() from None
     except CycleDayPrivateError:
         raise _private() from None
+    except CycleDayUnreadableError:
+        raise _unreadable() from None
     await session.commit()
     await publish_change(redis, family_id, "cycle")
     if notifications_changed:
@@ -281,6 +298,8 @@ async def log_intimacy(
         )
     except CycleDayPrivateError:
         raise _private() from None
+    except CycleDayUnreadableError:
+        raise _unreadable() from None
     if reservation is not None:
         reservation.resource_id = entry.id
     await session.commit()

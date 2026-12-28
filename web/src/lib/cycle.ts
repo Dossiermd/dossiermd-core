@@ -34,6 +34,9 @@ function isCycleDayRefusal(err: unknown, code: string): boolean {
 }
 export const isCycleDayConflict = (err: unknown): boolean => isCycleDayRefusal(err, "cycle_day_conflict");
 export const isCycleDayPrivate = (err: unknown): boolean => isCycleDayRefusal(err, "cycle_day_private");
+/** 409 `cycle_day_unreadable`: the saved day can't be opened, and the save didn't say it means to
+ * replace it. Its words are the journal's (`JOURNAL_UNREADABLE_COPY.refused`). */
+export const isCycleDayUnreadable = (err: unknown): boolean => isCycleDayRefusal(err, "cycle_day_unreadable");
 
 /** Whether the day editor must read `day` itself. The list read holds the newest days only (two
  * years, 2,000 rows), so a day before its oldest row may be saved without being listed. An empty
@@ -46,6 +49,8 @@ export function cycleDayNeedsRead(day: string, listed: readonly { logged_on: str
 /** TWIN (copy byte-identical): Android `ui/CycleScreen.kt` / iOS `Screens/CycleScreen.swift`. */
 export const CYCLE_DAY_UNREAD = "Couldn't load this day, so it can't be saved yet.";
 export const LOAD_CYCLE_DAY_AGAIN = "Load this day again";
+/** The question before a damaged day is deleted: nobody can say what it holds. */
+export const CYCLE_DAMAGED_DELETE = "What it says can't be shown. Deleting it removes it for good.";
 
 export const FLOW_OPTIONS: Flow[] = ["spotting", "light", "medium", "heavy"];
 
@@ -264,6 +269,21 @@ function mean(xs: number[]): number {
   return xs.reduce((a, b) => a + b, 0) / xs.length;
 }
 
+/** The days with a flow, and the damaged days between two of them: what such a day said is unknown,
+ *  and read as "no bleeding" it would split one period in two.
+ *  TWIN: Android `ui/CycleScreen.kt` / iOS `Screens/CycleScreen.swift` `bleedingDays`, server
+ *  `app/services/cycle.py` `bleeding_days`. */
+export function bleedingDays(logs: Pick<CycleLog, "logged_on" | "flow" | "unreadable">[]): Set<string> {
+  const bleeding = new Set(logs.filter((l) => l.flow).map((l) => l.logged_on));
+  const unreadable = new Set(logs.filter((l) => l.unreadable).map((l) => l.logged_on));
+  for (const day of [...unreadable].sort()) {
+    let after = addDaysIso(day, 1);
+    while (unreadable.has(after)) after = addDaysIso(after, 1);
+    if (bleeding.has(addDaysIso(day, -1)) && bleeding.has(after)) bleeding.add(day);
+  }
+  return bleeding;
+}
+
 /** Period starts = a bleeding day whose previous calendar day had no bleeding — but spotting
  *  alone doesn't open a period. Ovulation spotting, implantation spotting and breakthrough
  *  bleeding on contraception each forge a false cycle start, which shortens the measured
@@ -271,7 +291,7 @@ function mean(xs: number[]): number {
  *  reach `light` (FLOW_RANK ≥ 2), or be the first day of a run that does.
  *  TWIN: app/services/report_share.py `_cycle_summary` + app/rag/structured.py `_cycle_text`. */
 export function detectPeriodStarts(logs: CycleLog[]): string[] {
-  const bleeding = new Set(logs.filter((l) => l.flow).map((l) => l.logged_on));
+  const bleeding = bleedingDays(logs);
   const strong = new Set(
     logs.filter((l) => l.flow && FLOW_RANK[l.flow] >= FLOW_RANK.light).map((l) => l.logged_on),
   );
@@ -326,7 +346,7 @@ export function analyzeCycles(
   today = todayIso(),
   opts: CycleOptions = {},
 ): CycleStats {
-  const bleeding = new Set(logs.filter((l) => l.flow).map((l) => l.logged_on));
+  const bleeding = bleedingDays(logs);
   const starts = detectPeriodStarts(logs);
 
   const cycleLengths: number[] = [];
@@ -565,7 +585,8 @@ export function classifyDay(iso: string, logByDay: Map<string, CycleLog>, s: Cyc
   // tracker's calendar must not read as "not logged".
   if (
     log &&
-    ((log.symptoms?.length ?? 0) > 0 ||
+    (log.unreadable ||
+      (log.symptoms?.length ?? 0) > 0 ||
       log.mood ||
       log.notes ||
       log.bbt != null ||

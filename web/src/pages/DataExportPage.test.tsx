@@ -342,7 +342,7 @@ it.each(["archive-secret", ""])("a download with passphrase %j holds the person'
   owner.id = journalArchive.family_id;
   const archive = Uint8Array.from(atob(journalArchive.zip), (c) => c.charCodeAt(0));
   vi.spyOn(api, "stepUp").mockResolvedValue({ step_up_token: "receipt", expires_at: "2099-01-01T00:00:00Z" });
-  const download = vi.spyOn(api, "downloadArchive").mockResolvedValue({ blob: new Blob([archive]), filename: "a.zip" });
+  const download = vi.spyOn(api, "downloadArchive").mockResolvedValue({ blob: new Blob([archive]), filename: "a.zip", unreadableDays: 1 });
   const publish = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:file");
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
@@ -355,7 +355,7 @@ it.each(["archive-secret", ""])("a download with passphrase %j holds the person'
   await userEvent.click(screen.getByRole("button", { name: /download my archive/i }));
   await userEvent.type(await screen.findByLabelText("Current password"), "secret");
   await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
-  const sealed = "The words of 1 journal entry could not be opened on this device, so they are not in this file.";
+  const sealed = "1 damaged journal or cycle day could not be opened, so it is not in this file. The README in the file says which day. The words of 1 journal entry could not be opened on this device, so they are not in this file.";
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Archive downloaded", {
     description: passphrase ? `${sealed} It needs the unlock page to open, so save that page too.` : sealed,
   }), { timeout: 10_000 });

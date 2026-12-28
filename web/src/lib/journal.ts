@@ -321,6 +321,7 @@ export const JOURNAL_CONFLICT_COPY = {
 /** A saved day that can't be opened (`JournalEntry.unreadable`). `damaged` never will be, so the
  *  person may replace or delete it, each after a confirmation. `locked` only lacks its key here, so
  *  nothing offers to replace or delete it. `refused` is also the server's message.
+ *  The cycle page says the same of a cycle day.
  *  TWIN (copy byte-identical): Android `ui/JournalDraft.kt` / iOS `UI/JournalDraft.swift`. */
 export const JOURNAL_UNREADABLE_COPY = {
   damaged: "The entry saved for this day is damaged and can't be opened.",

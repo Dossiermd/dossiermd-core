@@ -33,6 +33,7 @@ import {
   type Flow,
   type SexualActivity,
 } from "@/lib/cycle";
+import { unreadableNote } from "@/lib/journal";
 import type { CycleLog } from "@/lib/types";
 import { cn, formatDate, titleCase } from "@/lib/utils";
 import { Card } from "@dossiermd/shared/ui/card";
@@ -279,6 +280,10 @@ export function Cycle() {
                             <span className="ml-1.5 text-xs text-muted-foreground">(private)</span>
                           )}
                         </TD>
+                        {log.unreadable ? (
+                          <TD colSpan={8} className="italic text-muted-foreground">{unreadableNote(log)}</TD>
+                        ) : (
+                        <>
                         <TD>{log.flow ? (FLOW_LABEL[log.flow as Flow] ?? log.flow) : "—"}</TD>
                         <TD>{(log.symptoms ?? []).join(", ") || "—"}</TD>
                         <TD>{log.mood ? titleCase(log.mood) : "—"}</TD>
@@ -301,6 +306,8 @@ export function Cycle() {
                             : "—"}
                         </TD>
                         <TD>{log.notes || "—"}</TD>
+                        </>
+                        )}
                       </TR>
                     ))}
                 </TBody>

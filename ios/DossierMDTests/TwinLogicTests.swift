@@ -3613,6 +3613,20 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         (0..<20).map { cycleSignal(addDaysIso(start, $0), bbt: $0 >= shiftOn ? 36.72 : 36.31) }
     }
 
+    func testADamagedDayInsideAPeriodNeitherSplitsItNorReadsAsNotLogged() {
+        func damaged(_ on: String) -> CycleLogOut {
+            CycleLogOut(id: on, member_id: "m", logged_on: on, unreadable: "damaged")
+        }
+        let period = cyclePeriod("2026-01-01")
+        let holed = period.filter { !["2026-01-03", "2026-01-04"].contains($0.logged_on) } + [damaged("2026-01-03"), damaged("2026-01-04")]
+        XCTAssertEqual(["2026-01-01"], detectPeriodStarts(holed))
+        XCTAssertEqual(5, analyzeCycles(holed, "2026-01-12").avgPeriodLength)
+        // At the edge of a period, or alone, nobody can say there was a flow.
+        XCTAssertEqual(Set(period.map(\.logged_on)), bleedingDays(period + [damaged("2026-01-06"), damaged("2026-01-20")]))
+        let alone = damaged("2026-01-20")
+        XCTAssertEqual(.LOGGED, classifyDay(alone.logged_on, [alone.logged_on: alone], analyzeCycles(period, "2026-01-21")))
+    }
+
     func testSpottingIsNotAPeriodStart() {
         let logs = cyclePeriod("2026-01-01")
             + [cycleFlow("2026-01-15", "spotting")] // ovulation spotting

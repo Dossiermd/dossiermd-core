@@ -2960,6 +2960,8 @@ data class CycleLogOut(
     // The day's revision: sent back as CycleLogCreate.expected_updated_at to replace this day.
     // Null only in an offline copy saved before the server sent one.
     val updated_at: String? = null,
+    // "damaged" | "locked": the saved day can't be opened, so everything it says is missing here.
+    val unreadable: String? = null,
 )
 
 data class CyclePreferenceOut(
@@ -2999,6 +3001,9 @@ data class CycleLogCreate(
     // The revision of the saved day this whole-day write replaces (null: none was saved). A
     // stale one is refused with 409 `cycle_day_conflict`, so a late capture can't erase a newer day.
     val expected_updated_at: String? = null,
+    // True only after the person agreed to replace a damaged day; without it DossierMD answers 409
+    // `cycle_day_unreadable`.
+    val replace_unreadable: Boolean? = null,
 )
 
 /**
@@ -6391,6 +6396,8 @@ data class FamilyKeyChangeAttempt(
     val status: String,
     val status_at: String,
     val error: String? = null,
+    // Damaged journal and cycle days a finished change could not open ([KeyChangeCopy.unreadable]).
+    val unreadable_days: Int = 0,
 )
 
 data class FamilyKeyChangeOut(

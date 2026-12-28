@@ -37,6 +37,7 @@ import com.dossiermd.data.ExportRequest
 import com.dossiermd.data.addJournalWords
 import com.dossiermd.data.isMetered
 import com.dossiermd.data.journalWordsNote
+import com.dossiermd.data.leftOutDaysNote
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.shouldConfirmLargeTransfer
 import com.dossiermd.ui.design.OutlinedButton
@@ -207,13 +208,15 @@ fun BackgroundExports(
                 auth.run(RecentAuthAction.Job(familyId, job.id), trigger) { token, captured, valid ->
                     val action = captured as RecentAuthAction.Job
                     var note: String? = null
+                    var leftOut: String? = null
                     val finish = { download: java.io.File ->
                         if (job.kind == "archive") note = journalWordsNote(addJournalWords(download, action.familyId, userId))
                     }
                     val file = downloadZip(context, job.id, GeneratedFileFormat.ZIP, repo.tokens, valid, finish) {
                         repo.api.downloadExportJob(action.familyId, action.jobId, token)
+                            .also { leftOut = leftOutDaysNote(it.headers()[com.dossiermd.data.UNREADABLE_DAYS_HEADER]?.toIntOrNull()) }
                     }
-                    onReady(ReadyExport(file, GeneratedFileFormat.ZIP, listOfNotNull("Your ${job.kind} is ready — choose where to save or share it.", note).joinToString(" ")))
+                    onReady(ReadyExport(file, GeneratedFileFormat.ZIP, listOfNotNull("Your ${job.kind} is ready — choose where to save or share it.", leftOut, note).joinToString(" ")))
                 }
             } catch (e: RecentAuthCancelled) { writeError = null }
             catch (e: CancellationException) { throw e }

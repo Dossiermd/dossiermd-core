@@ -895,6 +895,7 @@ class _CorsOutermostApp(FastAPI):
                 "X-RateLimit-Reset",
                 "X-Vault-Epoch",
                 "X-Vault-Private-Omitted",
+                "X-Archive-Unreadable-Days",
             ],
         )
 

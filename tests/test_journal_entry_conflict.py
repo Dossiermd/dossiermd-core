@@ -23,7 +23,7 @@ from app.security.envelope import (
     PrivateSlotUnavailableError,
     encrypt_journal_prose,
 )
-from app.services.journal import unreadable_reason
+from app.services.unreadable_day import unreadable_reason
 from tests.test_journal import _auth, _ctx
 from tests.test_voice import _unit
 
@@ -283,8 +283,7 @@ async def test_a_locked_day_is_listed_and_never_replaced(client):
 )
 def test_only_an_entry_no_key_opens_counts_as_damaged(exc, blob, reason):
     cipher = SimpleNamespace(key_epoch=3, strict_versioned=True)
-    entry = SimpleNamespace(payload_ciphertext=blob)
-    assert unreadable_reason(cipher, entry, exc) == reason
+    assert unreadable_reason(cipher, blob, exc) == reason
 
 
 @pytest.mark.asyncio

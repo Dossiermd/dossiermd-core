@@ -97,6 +97,7 @@ from app.services.export_jobs import (
     list_export_jobs,
     load_artifact,
     require_archive_release,
+    unreadable_days_header,
 )
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.file_safety import FILE_SECURITY_HEADERS
@@ -448,6 +449,7 @@ async def download_archive(
     from app import db
 
     response = _stream_spooled_zip(spool, filename)
+    response.headers.update(unreadable_days_header(release))
 
     async def ready(authority: AsyncSession) -> Response:
         await require_archive_release(authority, release)
@@ -888,6 +890,7 @@ async def _ready_artifact_response(
             "content-disposition": content_disposition(filename),
             "content-length": str(len(data)),
             **FILE_SECURITY_HEADERS,
+            **unreadable_days_header(job),
         },
     )
 
