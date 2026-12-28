@@ -286,13 +286,14 @@ export function VoiceAssistantDialog({
       : null,
     // A dictated note for the signed-in person's own journal leaves sealed (api `sealVoiceJournalAction`).
     // Whose journal is the login's own comes from the people roster (ActiveMemberProvider's
-    // ["members", familyId] query), so a dictated note waits for it.
+    // ["members", familyId] query). A dictated note reads it again first, because a list from before this login
+    // was linked to its person would send the words unsealed.
     send: async (snapshot) => {
       const fid = snapshot.owner.familyId;
       let roster: typeof members | undefined;
       if (snapshot.body.actions.some((a) => a.kind === "journal" && a.journal_text?.trim())) {
         try {
-          roster = await qc.ensureQueryData({ queryKey: ["members", fid], queryFn: () => api.listMembers(fid) });
+          roster = await qc.fetchQuery({ queryKey: ["members", fid], queryFn: () => api.listMembers(fid), staleTime: 0, networkMode: "always" });
         } catch {
           throw new LocalWriteRefusal("Couldn't load the people in your family, so nothing was saved. Try again.");
         }

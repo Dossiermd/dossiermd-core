@@ -1101,16 +1101,26 @@ export function isOpaqueSession(userId: string | null | undefined): boolean {
 
 function clearOpaqueSession(): void {
   opaqueSessionUserId = null;
-  demoSession = false;
+  clearDemoSession();
   try {
     if (typeof localStorage !== "undefined") localStorage.removeItem(OPAQUE_SESSION_KEY);
-    if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(DEMO_SESSION_KEY);
   } catch {
     /* ignore */
   }
 }
 
 let demoSession = false;
+
+/** A real account is signed in here, so a demo mark left in this tab (a restored tab can keep one)
+ *  must not leave its journal unsealed. */
+export function clearDemoSession(): void {
+  demoSession = false;
+  try {
+    if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(DEMO_SESSION_KEY);
+  } catch {
+    /* ignore */
+  }
+}
 
 /**
  * Record that this tab signed in to the public demo. Only then are the unwrapped

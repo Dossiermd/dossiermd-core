@@ -89,7 +89,7 @@ function serve(parse: () => Promise<Response>) {
       parsed.push(JSON.parse(String(init?.body)));
       return parse();
     }
-    return json([]);
+    return json(url.pathname.endsWith("/members") ? demoMembers : []);
   });
   return parsed;
 }
@@ -434,6 +434,8 @@ describe("VoiceAssistantDialog", () => {
     vi.mocked(api.applyVoiceBatch).mockResolvedValue(APPLIED);
     const qc = mount();
     await reviewTyped();
+    // A list from before this login was linked to its person must not decide.
+    qc.setQueryData(["members", "fam_demo"], demoMembers.map((m) => ({ ...m, user_id: null })));
     fireEvent.click(confirmButton());
     await waitFor(() => expect(api.applyVoiceBatch).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.applyVoiceBatch).mock.calls[0][3]).toEqual({ sealAuthorUserId: demoMe.id, sealMemberId: "mem_self" });
