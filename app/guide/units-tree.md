@@ -297,7 +297,7 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   **Who a link is about:** a family that holds its own keys has names only its devices can
   open, so `app/services/link_names.py` seals the person's name once for the other family, on
   the link (`a_name_ciphertext`, read by family b; `b_name_ciphertext`, read by family a), when
-  the person is offered or confirmed (ADR-0087). It is a snapshot: a rename never changes it, and
+  the person is offered or confirmed (ADR-0089). It is a snapshot: a rename never changes it, and
   it goes when the link is removed, the families disconnect or the person is erased. Nobody
   sees the other family's people to choose from: the proposer offers its own person, and the
   other family's owner or admin says who that is. `MemberLinkOut` sends null for a name that can't be

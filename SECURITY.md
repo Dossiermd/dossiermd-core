@@ -103,7 +103,7 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
   it first sees and asks for confirmation when one changes (trust on first use). A first
   connection to a server that already presents an attacker's keys is not detected. Expired
   epochs are rejected.
-- **A linked person's name crosses families once, sealed (ADR-0087):** offering or confirming a
+- **A linked person's name crosses families once, sealed (ADR-0089):** offering or confirming a
   person link seals that one name to the other family's public vault key, with associated data
   that names the link and the column (`app/services/link_names.py`). The server can't open it
   afterwards without the reading family's keys. The other family's owners and admins see who is

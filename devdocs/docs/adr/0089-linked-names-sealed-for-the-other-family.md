@@ -1,13 +1,13 @@
 ---
-title: "ADR-0087: A linked person's name is sealed for the other family"
-sidebar_label: "0087: Names on person links"
+title: "ADR-0089: A linked person's name is sealed for the other family"
+sidebar_label: "0089: Names on person links"
 sidebar_position: 87
 sidebar_custom_props:
   area: "Encryption and privacy"
 description: How two families that hold their own keys see who a person link is about.
 ---
 
-# ADR-0087: A linked person's name is sealed for the other family
+# ADR-0089: A linked person's name is sealed for the other family
 
 - **Status:** Accepted
 - **Date:** 2026-12-27

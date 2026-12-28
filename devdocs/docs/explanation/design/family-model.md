@@ -198,7 +198,7 @@ of an accepted connection:
   "the Mum I track" is "the `is_self` person in my mother's family". It lets two family trees
   join into one logical tree without either side handing over a key. The offering family's person
   is named to the other family by a copy of that one name, sealed to its public key
-  ([ADR-0087](/adr/0087-linked-names-sealed-for-the-other-family)). The other family says which of
+  ([ADR-0089](/adr/0089-linked-names-sealed-for-the-other-family)). The other family says which of
   its own people that is.
 - A **shared record** ([`SharedRecord`](gh:app/models/share.py)) is encrypted under a fresh
   content key, and that content key is wrapped twice: once under the owner's family key and once
