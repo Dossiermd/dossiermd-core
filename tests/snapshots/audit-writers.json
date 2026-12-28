@@ -2085,7 +2085,8 @@
     "action": "AuditAction.break_glass_release",
     "arguments": {
       "resource": "str(grant.member_id)",
-      "reason": "f\"emergency copy released [{','.join(grant_sections(grant))}], \" f\"private={'yes' if grant.include_private else 'no'}, \" f\"copy={'yes' if link is not None else 'no'}\""
+      "reason": "f\"emergency copy released [{','.join(grant_sections(grant))}], \" f\"private={'yes' if grant.include_private else 'no'}, \" f\"copy={'yes' if link is not None else 'no'}\"",
+      "details": "AuditDetails(related_ids=(link.id,)) if link is not None else None"
     },
     "argument_class": "dynamic",
     "classification": "D"
@@ -2096,7 +2097,8 @@
     "action": "AuditAction.break_glass_release",
     "arguments": {
       "resource": "str(grant.member_id)",
-      "reason": "\"emergency link reissued; previous link revoked\""
+      "reason": "\"emergency link reissued; previous link revoked\"",
+      "details": "AuditDetails(related_ids=(link.id,))"
     },
     "argument_class": "dynamic",
     "classification": "F"

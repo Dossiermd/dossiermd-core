@@ -61,7 +61,7 @@ import {
 } from "./tnoCrypto";
 import type { VaultWorkerRequest, VaultWorkerResponse } from "../workers/vaultSharedWorker";
 import { commitPrivate, commitStandard } from "./keyCommitment";
-import { clearPrivateOmitted } from "./privateOmitted";
+import { privateKeyArrived } from "./privateOmitted";
 import { unwrapUnderFamilyKey, unwrapWithVaultSeed, wrapUnderFamilyKey } from "./outwardSeal";
 import { SERVER_KEY_PROMPT, type ServerKeyPromptReason } from "./outwardSharing";
 
@@ -1185,7 +1185,7 @@ export async function storeVaultBundles(
     if (prev) wipeBundle(prev);
     if (inWorker === null) fallbackBundles.set(k, cloneBundle(b));
     else fallbackBundles.delete(k);
-    if (b.dkPrivate) clearPrivateOmitted(k);
+    if (b.dkPrivate) privateKeyArrived(k);
   }
   if (opts.persistReload !== false) {
     await persistReloadShare(bundles, [], fallbackEpoch);

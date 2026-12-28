@@ -654,9 +654,9 @@ object VaultCustody {
                 val key = b.familyId.lowercase(Locale.ROOT)
                 bundles.remove(key)?.let { wipeBundle(it) }
                 bundles[key] = cloneBundle(b)
-                if (b.dkPrivate != null) com.dossiermd.ui.PrivateOmitted.clear(key)
             }
         }
+        for (b in incoming) if (b.dkPrivate != null) com.dossiermd.ui.PrivateOmitted.keyArrived(b.familyId)
         if (context != null) {
             if (appLockEnabled) {
                 deleteHardwareBackgroundWrap(context)
