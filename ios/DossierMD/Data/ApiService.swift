@@ -781,9 +781,9 @@ class ApiService: @unchecked Sendable {
     }
 
     private func request<T: Decodable>(
-        _ method: String, _ path: String, bodyJson: String, headers: [String: String] = [:]
+        _ method: String, _ path: String, query: [(String, String?)] = [], bodyJson: String, headers: [String: String] = [:]
     ) async throws -> T {
-        let (data, response) = try await execute(makeRequest(method, path, query: [], bodyData: Data(bodyJson.utf8), contentType: "application/json", headers: headers))
+        let (data, response) = try await execute(makeRequest(method, path, query: query, bodyData: Data(bodyJson.utf8), contentType: "application/json", headers: headers))
         guard response.value(forHTTPHeaderField: "Content-Type")?.lowercased().contains("application/json") == true else {
             throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Create response was not confirmed"))
         }
@@ -2265,22 +2265,23 @@ class ApiService: @unchecked Sendable {
     }
 
     // Grantee side (/connections/{cid}/…): see what you may request, invoke it, poll the released link.
+    // `family_id` is the family whose screen this is: one person can belong to both sides.
 
-    func availableBreakGlass(_ connectionId: String) async throws -> [BreakGlassGrantOut] {
-        try await request("GET", "connections/\(p(connectionId))/break-glass-grants")
+    func availableBreakGlass(_ connectionId: String, familyId: String) async throws -> [BreakGlassGrantOut] {
+        try await request("GET", "connections/\(p(connectionId))/break-glass-grants", query: [("family_id", familyId)])
     }
 
-    func breakGlassOutgoing(_ connectionId: String) async throws -> [BreakGlassRequestOut] {
-        try await request("GET", "connections/\(p(connectionId))/break-glass")
+    func breakGlassOutgoing(_ connectionId: String, familyId: String) async throws -> [BreakGlassRequestOut] {
+        try await request("GET", "connections/\(p(connectionId))/break-glass", query: [("family_id", familyId)])
     }
 
-    func requestBreakGlass(_ connectionId: String, _ body: BreakGlassRequestCreate) async throws -> BreakGlassRequestOut {
-        try await request("POST", "connections/\(p(connectionId))/break-glass", body: body)
+    func requestBreakGlass(_ connectionId: String, familyId: String, _ body: BreakGlassRequestCreate) async throws -> BreakGlassRequestOut {
+        try await request("POST", "connections/\(p(connectionId))/break-glass", query: [("family_id", familyId)], body: body)
     }
 
     /// Replace a lost one-time link: same scope and expiry, and the old link stops working.
-    func reissueBreakGlass(_ connectionId: String, _ requestId: String, stepUpToken: String? = nil) async throws -> BreakGlassRequestOut {
-        try await request("POST", "connections/\(p(connectionId))/break-glass/\(p(requestId))/reissue", headers: stepUpHeaders(stepUpToken))
+    func reissueBreakGlass(_ connectionId: String, familyId: String, _ requestId: String, stepUpToken: String? = nil) async throws -> BreakGlassRequestOut {
+        try await request("POST", "connections/\(p(connectionId))/break-glass/\(p(requestId))/reissue", query: [("family_id", familyId)], headers: stepUpHeaders(stepUpToken))
     }
 
     // Account / password.
@@ -3286,17 +3287,17 @@ class ApiService: @unchecked Sendable {
         try await requestVoid("DELETE", "families/\(p(familyId))/workout-routines/\(p(routineId))")
     }
 
-    func sharedRoutines(_ connectionId: String) async throws -> [RoutineOut] {
-        try await request("GET", "connections/\(p(connectionId))/shared-routines")
+    func sharedRoutines(_ connectionId: String, familyId: String) async throws -> [RoutineOut] {
+        try await request("GET", "connections/\(p(connectionId))/shared-routines", query: [("family_id", familyId)])
     }
 
-    func copyRoutine(_ connectionId: String, idempotencyKey: String? = nil, _ body: RoutineCopy) async throws -> RoutineOut {
-        try await request("POST", "connections/\(p(connectionId))/copy-routine", body: body, headers: idempotency(idempotencyKey))
+    func copyRoutine(_ connectionId: String, familyId: String, idempotencyKey: String? = nil, _ body: RoutineCopy) async throws -> RoutineOut {
+        try await request("POST", "connections/\(p(connectionId))/copy-routine", query: [("family_id", familyId)], body: body, headers: idempotency(idempotencyKey))
     }
 
     // TWIN: Android copyRoutine(RequestBody); preserve the encoded attempt.
-    func copyRoutine(_ connectionId: String, idempotencyKey: String? = nil, bodyJson: String) async throws -> RoutineOut {
-        try await request("POST", "connections/\(p(connectionId))/copy-routine", bodyJson: bodyJson, headers: idempotency(idempotencyKey))
+    func copyRoutine(_ connectionId: String, familyId: String, idempotencyKey: String? = nil, bodyJson: String) async throws -> RoutineOut {
+        try await request("POST", "connections/\(p(connectionId))/copy-routine", query: [("family_id", familyId)], bodyJson: bodyJson, headers: idempotency(idempotencyKey))
     }
 
     func workoutPlans(_ familyId: String) async throws -> [WorkoutPlanOut] {

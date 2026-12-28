@@ -16,6 +16,7 @@ import pytest
 from tests.account_acceptance import valid_acceptance
 from tests.capability_client import report_content
 from tests.capability_helpers import link_token
+from tests.connection_side import home_family
 from tests.invitation_helpers import complete_invite_signup
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
     enforced_mode,
@@ -98,9 +99,9 @@ async def _setup(client, tag: str):
 async def test_request_requires_a_grant(client):
     """No grant → the grantee cannot self-authorise emergency access. The refusal is the
     one emergency 404, never a reason."""
-    _, _, owner_self, grantee_tok, _, conn_id = await _setup(client, "nogrant")
+    _, _, owner_self, grantee_tok, grantee_fid, conn_id = await _setup(client, "nogrant")
     r = await client.post(
-        f"/connections/{conn_id}/break-glass",
+        f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
         json={"member_id": owner_self, "reason": "hospitalised"},
         headers=_auth(grantee_tok),
     )
@@ -110,7 +111,9 @@ async def test_request_requires_a_grant(client):
 
 @pytest.mark.asyncio
 async def test_veto_blocks_release(client):
-    owner_tok, owner_fid, owner_self, grantee_tok, _, conn_id = await _setup(client, "veto")
+    owner_tok, owner_fid, owner_self, grantee_tok, grantee_fid, conn_id = await _setup(
+        client, "veto"
+    )
     # Owner grants with a long window so the owner has time to veto.
     r = await client.post(
         f"/families/{owner_fid}/break-glass-grants",
@@ -126,7 +129,7 @@ async def test_veto_blocks_release(client):
 
     # Grantee requests.
     r = await client.post(
-        f"/connections/{conn_id}/break-glass",
+        f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
         json={"member_id": owner_self},
         headers=_auth(grantee_tok),
     )
@@ -146,7 +149,10 @@ async def test_veto_blocks_release(client):
 
     # Grantee polling never gets a link.
     outgoing = (
-        await client.get(f"/connections/{conn_id}/break-glass", headers=_auth(grantee_tok))
+        await client.get(
+            f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
+            headers=_auth(grantee_tok),
+        )
     ).json()
     assert outgoing[0]["status"] == "vetoed"
     assert outgoing[0]["url"] is None
@@ -154,7 +160,9 @@ async def test_veto_blocks_release(client):
 
 @pytest.mark.asyncio
 async def test_release_after_window_and_tier2_optin(client):
-    owner_tok, owner_fid, owner_self, grantee_tok, _, conn_id = await _setup(client, "release")
+    owner_tok, owner_fid, owner_self, grantee_tok, grantee_fid, conn_id = await _setup(
+        client, "release"
+    )
 
     # A normal record and a Tier-2 (private) record for the owner's self.
     await client.post(
@@ -188,14 +196,17 @@ async def test_release_after_window_and_tier2_optin(client):
     )
     assert r.status_code == 201
     await client.post(
-        f"/connections/{conn_id}/break-glass",
+        f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
         json={"member_id": owner_self},
         headers=_auth(grantee_tok),
     )
 
     # Grantee polls → released, with a report URL.
     outgoing = (
-        await client.get(f"/connections/{conn_id}/break-glass", headers=_auth(grantee_tok))
+        await client.get(
+            f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
+            headers=_auth(grantee_tok),
+        )
     ).json()
     assert outgoing[0]["status"] == "released"
     url = outgoing[0]["url"]
@@ -223,12 +234,15 @@ async def test_release_after_window_and_tier2_optin(client):
         headers=_auth(owner_tok),
     )
     await client.post(
-        f"/connections/{conn2}/break-glass",
+        f"/connections/{conn2}/break-glass?family_id={grantee2_fid}",
         json={"member_id": owner_self},
         headers=_auth(grantee2_tok),
     )
     outgoing2 = (
-        await client.get(f"/connections/{conn2}/break-glass", headers=_auth(grantee2_tok))
+        await client.get(
+            f"/connections/{conn2}/break-glass?family_id={grantee2_fid}",
+            headers=_auth(grantee2_tok),
+        )
     ).json()
     token2 = link_token(outgoing2[0]["url"])
     report2 = (await report_content(client, token2)).json()
@@ -238,7 +252,9 @@ async def test_release_after_window_and_tier2_optin(client):
 
 @pytest.mark.asyncio
 async def test_deactivating_grant_cancels_pending_request(client):
-    owner_tok, owner_fid, owner_self, grantee_tok, _, conn_id = await _setup(client, "cancel")
+    owner_tok, owner_fid, owner_self, grantee_tok, grantee_fid, conn_id = await _setup(
+        client, "cancel"
+    )
     r = await client.post(
         f"/families/{owner_fid}/break-glass-grants",
         json={"member_id": owner_self, "connection_id": conn_id, "delay_hours": 0},
@@ -246,7 +262,7 @@ async def test_deactivating_grant_cancels_pending_request(client):
     )
     grant_id = r.json()["id"]
     await client.post(
-        f"/connections/{conn_id}/break-glass",
+        f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
         json={"member_id": owner_self},
         headers=_auth(grantee_tok),
     )
@@ -259,7 +275,10 @@ async def test_deactivating_grant_cancels_pending_request(client):
     assert r.status_code == 200 and r.json()["active"] is False
 
     outgoing = (
-        await client.get(f"/connections/{conn_id}/break-glass", headers=_auth(grantee_tok))
+        await client.get(
+            f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
+            headers=_auth(grantee_tok),
+        )
     ).json()
     assert outgoing[0]["status"] == "cancelled"
     assert outgoing[0]["url"] is None
@@ -281,14 +300,14 @@ async def test_viewer_cannot_request_break_glass(client, *, mail):
         client, grantee_tok, grantee_fid, "bg-viewer@example.com", "viewer", mail=mail
     )
     r = await client.post(
-        f"/connections/{conn_id}/break-glass",
+        f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
         json={"member_id": owner_self},
         headers=_auth(viewer_tok),
     )
-    assert r.status_code == 403
+    assert r.status_code == 404
     # The grantee ADMIN can still request.
     r = await client.post(
-        f"/connections/{conn_id}/break-glass",
+        f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
         json={"member_id": owner_self},
         headers=_auth(grantee_tok),
     )
@@ -299,7 +318,9 @@ async def test_viewer_cannot_request_break_glass(client, *, mail):
 async def test_deleting_grant_revokes_the_released_link(client):
     """Cutting a grant must also kill an already-released (password-less, possibly Tier-2)
     emergency link — not merely block new requests."""
-    owner_tok, owner_fid, owner_self, grantee_tok, _, conn_id = await _setup(client, "revoke")
+    owner_tok, owner_fid, owner_self, grantee_tok, grantee_fid, conn_id = await _setup(
+        client, "revoke"
+    )
     r = await client.post(
         f"/families/{owner_fid}/break-glass-grants",
         json={"member_id": owner_self, "connection_id": conn_id, "delay_hours": 0},
@@ -307,12 +328,15 @@ async def test_deleting_grant_revokes_the_released_link(client):
     )
     grant_id = r.json()["id"]
     await client.post(
-        f"/connections/{conn_id}/break-glass",
+        f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
         json={"member_id": owner_self},
         headers=_auth(grantee_tok),
     )
     outgoing = (
-        await client.get(f"/connections/{conn_id}/break-glass", headers=_auth(grantee_tok))
+        await client.get(
+            f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
+            headers=_auth(grantee_tok),
+        )
     ).json()
     token = link_token(outgoing[0]["url"])
     # The link works before revocation.
@@ -356,7 +380,7 @@ async def test_normal_report_link_never_includes_tier2(client):
 
 async def _grant_for_request(client, tag: str):
     """An accepted connection plus an active 24 h grant on the owner's self member."""
-    owner_tok, owner_fid, owner_self, grantee_tok, _, conn_id = await _setup(client, tag)
+    owner_tok, owner_fid, owner_self, grantee_tok, grantee_fid, conn_id = await _setup(client, tag)
     r = await client.post(
         f"/families/{owner_fid}/break-glass-grants",
         json={
@@ -462,7 +486,8 @@ async def test_two_concurrent_requests_for_one_grant_create_one_pending(pg_clien
 
     tag = f"race-{uuid.uuid4().hex}"
     grant_id, owner_fid, owner_self, grantee_tok, conn_id = await _grant_for_request(pg_client, tag)
-    url = f"/connections/{conn_id}/break-glass"
+    grantee_fid = await home_family(pg_client, grantee_tok)
+    url = f"/connections/{conn_id}/break-glass?family_id={grantee_fid}"
     body = {"member_id": owner_self}
     first, second = await asyncio.wait_for(
         asyncio.gather(
@@ -510,17 +535,21 @@ async def _grant(client, tok, fid, member_id, conn_id, **extra):
 async def test_break_glass_switch_is_enforced_on_the_server(client):
     """Switching ``break_glass`` off closes create, request, the releasing poll and
     reissue on the server too — not just the client UI. Switching a grant off still works."""
-    owner_tok, owner_fid, owner_self, grantee_tok, _, conn_id = await _setup(client, "f01")
+    owner_tok, owner_fid, owner_self, grantee_tok, grantee_fid, conn_id = await _setup(
+        client, "f01"
+    )
     granted = await _grant(client, owner_tok, owner_fid, owner_self, conn_id)
     assert granted.status_code == 201, granted.text
     grant_id = granted.json()["id"]
     first = await client.post(
-        f"/connections/{conn_id}/break-glass",
+        f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
         json={"member_id": owner_self},
         headers=_auth(grantee_tok),
     )
     assert first.status_code == 201, first.text
-    polled = await client.get(f"/connections/{conn_id}/break-glass", headers=_auth(grantee_tok))
+    polled = await client.get(
+        f"/connections/{conn_id}/break-glass?family_id={grantee_fid}", headers=_auth(grantee_tok)
+    )
     assert polled.json()[0]["status"] == "released"
     released_id = polled.json()[0]["id"]
 
@@ -535,15 +564,18 @@ async def test_break_glass_switch_is_enforced_on_the_server(client):
     )
     assert (widened.status_code, widened.json()) == (404, off)
     requested = await client.post(
-        f"/connections/{conn_id}/break-glass",
+        f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
         json={"member_id": owner_self},
         headers=_auth(grantee_tok),
     )
     assert (requested.status_code, requested.json()) == (404, off)
-    poll = await client.get(f"/connections/{conn_id}/break-glass", headers=_auth(grantee_tok))
+    poll = await client.get(
+        f"/connections/{conn_id}/break-glass?family_id={grantee_fid}", headers=_auth(grantee_tok)
+    )
     assert (poll.status_code, poll.json()) == (404, off)
     reissued = await client.post(
-        f"/connections/{conn_id}/break-glass/{released_id}/reissue", headers=_auth(grantee_tok)
+        f"/connections/{conn_id}/break-glass/{released_id}/reissue?family_id={grantee_fid}",
+        headers=_auth(grantee_tok),
     )
     assert (reissued.status_code, reissued.json()) == (404, off)
     switched_off = await client.patch(
@@ -558,20 +590,24 @@ async def test_break_glass_switch_is_enforced_on_the_server(client):
 async def test_owner_side_switch_off_stops_the_release(client):
     """With the feature off only for the data holder's family, a due request is
     cancelled at the grantee's poll and a new one reads as the one emergency refusal."""
-    owner_tok, owner_fid, owner_self, grantee_tok, _, conn_id = await _setup(client, "f01own")
+    owner_tok, owner_fid, owner_self, grantee_tok, grantee_fid, conn_id = await _setup(
+        client, "f01own"
+    )
     assert (await _grant(client, owner_tok, owner_fid, owner_self, conn_id)).status_code == 201
     first = await client.post(
-        f"/connections/{conn_id}/break-glass",
+        f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
         json={"member_id": owner_self},
         headers=_auth(grantee_tok),
     )
     assert first.status_code == 201, first.text
     await _set_break_glass(True, deny_families=[owner_fid])
-    poll = await client.get(f"/connections/{conn_id}/break-glass", headers=_auth(grantee_tok))
+    poll = await client.get(
+        f"/connections/{conn_id}/break-glass?family_id={grantee_fid}", headers=_auth(grantee_tok)
+    )
     assert poll.status_code == 200, poll.text
     assert (poll.json()[0]["status"], poll.json()[0]["url"]) == ("cancelled", None)
     again = await client.post(
-        f"/connections/{conn_id}/break-glass",
+        f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
         json={"member_id": owner_self},
         headers=_auth(grantee_tok),
     )
@@ -636,7 +672,9 @@ async def test_admin_cannot_add_another_logins_private_records(client, *, mail):
 async def test_covered_login_sees_vetoes_and_revokes_grants_about_them(client, *, mail):
     """A member-role adult covered by a grant can list it, veto its request and revoke
     it; they see nothing about anyone else's grants."""
-    owner_tok, owner_fid, owner_self, grantee_tok, _, conn_id = await _setup(client, "b02veto")
+    owner_tok, owner_fid, owner_self, grantee_tok, grantee_fid, conn_id = await _setup(
+        client, "b02veto"
+    )
     adult_tok, adult = await _covered_adult(
         client, owner_tok, owner_fid, "b02-subject@example.com", mail=mail
     )
@@ -647,7 +685,7 @@ async def test_covered_login_sees_vetoes_and_revokes_grants_about_them(client, *
     assert listed.status_code == 200, listed.text
     assert [g["member_id"] for g in listed.json()] == [adult]
     request = await client.post(
-        f"/connections/{conn_id}/break-glass",
+        f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
         json={"member_id": adult},
         headers=_auth(grantee_tok),
     )

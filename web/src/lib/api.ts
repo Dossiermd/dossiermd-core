@@ -3549,10 +3549,11 @@ export const api = {
     }),
   deleteRoutine: (familyId: string, id: string) =>
     request<void>(`/families/${seg(familyId)}/workout-routines/${seg(id)}`, { method: "DELETE" }),
-  listSharedRoutines: (connectionId: string) =>
-    request<WorkoutRoutine[]>(`/connections/${seg(connectionId)}/shared-routines`),
-  copyRoutine: (connectionId: string, routineId: string, opts?: CreateOptions) =>
-    request<WorkoutRoutine>(`/connections/${seg(connectionId)}/copy-routine`, {
+  listSharedRoutines: (familyId: string, connectionId: string) =>
+    request<WorkoutRoutine[]>(`/connections/${seg(connectionId)}/shared-routines?family_id=${seg(familyId)}`),
+  /** Copies into `familyId`: a retry sends the family the copy was started for. */
+  copyRoutine: (familyId: string, connectionId: string, routineId: string, opts?: CreateOptions) =>
+    request<WorkoutRoutine>(`/connections/${seg(connectionId)}/copy-routine?family_id=${seg(familyId)}`, {
       method: "POST", headers: idempotencyHeader(opts),
       body: { routine_id: routineId },
     }),
@@ -4216,21 +4217,22 @@ export const api = {
       `/families/${seg(familyId)}/break-glass-requests/${seg(id)}/veto`,
       { method: "POST" },
     ),
-  // Grantee side: see what you may request, invoke it, and poll for the released link.
-  listAvailableBreakGlass: (connectionId: string) =>
-    request<Schemas["BreakGlassGrantOut"][]>(`/connections/${seg(connectionId)}/break-glass-grants`),
-  listBreakGlassOutgoing: (connectionId: string) =>
-    request<Schemas["BreakGlassRequestOut"][]>(`/connections/${seg(connectionId)}/break-glass`),
-  requestBreakGlass: (connectionId: string, body: { member_id: string; reason?: string }) =>
-    request<Schemas["BreakGlassRequestOut"]>(`/connections/${seg(connectionId)}/break-glass`, {
+  // Grantee side: see what you may request, invoke it, and poll for the released link. `familyId`
+  // is the family whose page this is: one person can belong to both sides.
+  listAvailableBreakGlass: (familyId: string, connectionId: string) =>
+    request<Schemas["BreakGlassGrantOut"][]>(`/connections/${seg(connectionId)}/break-glass-grants?family_id=${seg(familyId)}`),
+  listBreakGlassOutgoing: (familyId: string, connectionId: string) =>
+    request<Schemas["BreakGlassRequestOut"][]>(`/connections/${seg(connectionId)}/break-glass?family_id=${seg(familyId)}`),
+  requestBreakGlass: (familyId: string, connectionId: string, body: { member_id: string; reason?: string }) =>
+    request<Schemas["BreakGlassRequestOut"]>(`/connections/${seg(connectionId)}/break-glass?family_id=${seg(familyId)}`, {
       method: "POST",
       body,
     }),
   // Owner/admin of the requesting family: replace a lost emergency link (same scope and expiry;
   // the previous link stops working). The response carries the new one-time url.
-  reissueBreakGlass: (connectionId: string, requestId: string, opts?: CreateOptions) =>
+  reissueBreakGlass: (familyId: string, connectionId: string, requestId: string, opts?: CreateOptions) =>
     request<Schemas["BreakGlassRequestOut"]>(
-      `/connections/${seg(connectionId)}/break-glass/${seg(requestId)}/reissue`,
+      `/connections/${seg(connectionId)}/break-glass/${seg(requestId)}/reissue?family_id=${seg(familyId)}`,
       { method: "POST", headers: idempotencyHeader(opts) },
     ),
   connectionCodeStatus: (familyId: string) =>

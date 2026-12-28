@@ -3427,7 +3427,8 @@
         "app.api.links.list_shared_routines > app.db.get_session"
       ],
       "direct_calls": [
-        "app.api.links._connection_sides"
+        "app.api.links._accepted_connection",
+        "app.services.connection_authority.require_connection_side"
       ],
       "endpoint": "app.api.links.list_shared_routines",
       "middleware": 0,
@@ -3441,10 +3442,10 @@
         "app.api.links.copy_shared_routine > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.links._connection_sides",
-        "app.deps.user_can_write",
+        "app.api.links._accepted_connection",
         "app.realtime.publish_change",
         "app.services.connection_authority.lock_connection_sides",
+        "app.services.connection_authority.require_connection_side",
         "app.services.exercise.create_routine",
         "app.services.feature_flags.PolicyAction",
         "app.services.feature_flags.PolicyActor",
@@ -7363,8 +7364,8 @@
         "app.api.breakglass.list_available_grants > app.db.get_session"
       ],
       "direct_calls": [
-        "app.api.breakglass._caller_family_on_connection",
         "app.api.breakglass._grant_out",
+        "app.services.connection_authority.require_connection_side",
         "app.services.erasure.guard.pending_erasure_predicate"
       ],
       "endpoint": "app.api.breakglass.list_available_grants",
@@ -7379,15 +7380,14 @@
         "app.api.breakglass.request_break_glass > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.breakglass._caller_family_on_connection",
         "app.api.breakglass._request_out",
         "app.api.breakglass._require_break_glass",
-        "app.deps.user_is_admin",
         "app.realtime.publish_change",
         "app.services.breakglass.active_grant_for",
         "app.services.breakglass.break_glass_enabled",
         "app.services.breakglass.create_request",
         "app.services.breakglass.emergency_unavailable",
+        "app.services.connection_authority.require_connection_side",
         "app.services.members.require_member_present"
       ],
       "endpoint": "app.api.breakglass.request_break_glass",
@@ -7402,12 +7402,12 @@
         "app.api.breakglass.list_outgoing_requests > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.breakglass._caller_family_on_connection",
         "app.api.breakglass._request_out",
         "app.api.breakglass._require_break_glass",
         "app.deps.user_is_admin",
         "app.realtime.publish_change",
         "app.services.breakglass.resolve_request",
+        "app.services.connection_authority.require_connection_side",
         "app.services.email.capability_link"
       ],
       "endpoint": "app.api.breakglass.list_outgoing_requests",
@@ -7422,15 +7422,14 @@
         "app.api.breakglass.reissue_break_glass_link > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.breakglass._caller_family_on_connection",
         "app.api.breakglass._request_out",
         "app.api.breakglass._require_break_glass",
-        "app.deps.user_is_admin",
         "app.realtime.publish_change",
         "app.services.breakglass.break_glass_enabled",
         "app.services.breakglass.emergency_unavailable",
         "app.services.breakglass.reissue_release",
         "app.services.breakglass.reissue_sealed_release",
+        "app.services.connection_authority.require_connection_side",
         "app.services.email.capability_link",
         "app.services.ratelimit.rate_limit",
         "app.services.recent_auth.require_sharing_auth"

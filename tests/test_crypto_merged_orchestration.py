@@ -115,8 +115,9 @@ async def owner_case(client, operation):
             connection = await session.get(UnitConnection, cid)
             families = {connection.requester_family_id, connection.addressee_family_id}
         if operation == "breakglass-resolve":
+            [other] = families - {fid}
             response = await client.post(
-                f"/connections/{cid}/break-glass",
+                f"/connections/{cid}/break-glass?family_id={other}",
                 headers=_auth(token),
                 json={"member_id": mid},
             )
@@ -147,7 +148,9 @@ async def owner_case(client, operation):
                 )
             else:
                 request = await session.get(BreakGlassRequest, target_id)
-                result, raw = await breakglass.resolve_request(session, req=request)
+                result, raw = await breakglass.resolve_request(
+                    session, req=request, actor_user_id=uid
+                )
                 assert bool(raw) is (result.status == "released")
             await session.commit()
             return result.status

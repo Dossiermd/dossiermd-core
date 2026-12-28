@@ -27,6 +27,7 @@ from app.deps import get_redis
 from app.main import app
 from app.models.audit import AuditAction, AuditLog
 from app.models.breakglass import BreakGlassGrant
+from tests.connection_side import home_family
 from tests.recording_bus import RecordingBus
 from tests.test_breakglass import _setup
 from tests.test_connected_tree_scope import _three_households
@@ -59,7 +60,10 @@ def bus(client, monkeypatch):
 
 
 async def _available(client, token: str, conn_id: str) -> list[dict]:
-    r = await client.get(f"/connections/{conn_id}/break-glass-grants", headers=_auth(token))
+    family_id = await home_family(client, token)
+    r = await client.get(
+        f"/connections/{conn_id}/break-glass-grants?family_id={family_id}", headers=_auth(token)
+    )
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -78,7 +82,10 @@ async def _set_active(client, owner_tok: str, owner_fid: str, grant_id: str, act
 
 async def _history(client, token: str, conn_id: str) -> list[tuple]:
     """The grantee's own request history, as the fields that show the grant's terms."""
-    r = await client.get(f"/connections/{conn_id}/break-glass", headers=_auth(token))
+    family_id = await home_family(client, token)
+    r = await client.get(
+        f"/connections/{conn_id}/break-glass?family_id={family_id}", headers=_auth(token)
+    )
     assert r.status_code == 200, r.text
     return [(q["member_name"], q["sections"], q["include_private"], q["status"]) for q in r.json()]
 

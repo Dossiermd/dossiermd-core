@@ -109,11 +109,11 @@ describe("RealtimeBridge", () => {
   });
 
   it("a break-glass event reaches the emergency views (X-BGSSE)", async () => {
-    const qc = mount(["break-glass-requests", "f1"], ["break-glass-outgoing", "c1"]);
+    const qc = mount(["break-glass-requests", "f1"], ["break-glass-outgoing", "f1", "c1"]);
     await vi.waitFor(() => expect(streams).toHaveLength(1));
     send({ resource: "break-glass", family_id: "f1" });
     await vi.waitFor(() => expect(invalidated(qc, ["break-glass-requests", "f1"])).toBe(true));
-    expect(invalidated(qc, ["break-glass-outgoing", "c1"])).toBe(false);
+    expect(invalidated(qc, ["break-glass-outgoing", "f1", "c1"])).toBe(false);
   });
 
   it("a measurements event still invalidates its own key (guard)", async () => {

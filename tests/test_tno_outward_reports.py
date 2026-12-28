@@ -329,7 +329,9 @@ async def test_break_glass_never_rebuilds_the_vault_on_the_server(client, monkey
         async with db.SessionLocal() as session:
             row = await session.get(BreakGlassRequest, request_id)
             with with_vault_bundle(_bundle(grantee.reg)):
-                released, raw = await resolve_request(session, req=row)
+                released, raw = await resolve_request(
+                    session, req=row, actor_user_id=row.requested_by_user_id
+                )
             await session.commit()
         # The release completes, but there is no sealed copy to hand over and the server
         # builds none: no token, no link, and nothing opened the pre-ADR bundle.

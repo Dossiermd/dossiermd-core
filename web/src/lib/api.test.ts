@@ -1007,7 +1007,7 @@ describe("Idempotency-Key on creates", () => {
     ["createPlan", () => api.createPlan("fam", {} as never, opts)],
     ["createCustomSupplement", () => api.createCustomSupplement("fam", {} as never, opts)],
     ["createReportTemplate", () => api.createReportTemplate("fam", {} as never, opts)],
-    ["copyRoutine", () => api.copyRoutine("connection", "routine", opts)],
+    ["copyRoutine", () => api.copyRoutine("family", "connection", "routine", opts)],
     // form creates
     ["createMember", () => api.createMember("fam", { display_name: "Ann" }, opts)],
     ["createRecord", () => api.createRecord("fam", { member_id: "m1", record_type: "note", title: "t" }, opts)],
@@ -1035,6 +1035,23 @@ describe("Idempotency-Key on creates", () => {
     fetchMock.mockResolvedValueOnce(resp(201, { id: "x" }));
     await call();
     expect((lastCall()[1].headers as Record<string, string>)["idempotency-key"]).toBe(KEY);
+  });
+
+  it("names the acting family on every connection action", async () => {
+    // One login can belong to both sides of a connection; the server refuses a call that does not say which.
+    const calls: [() => Promise<unknown>, string][] = [
+      [() => api.listSharedRoutines("fam", "c"), "/shared-routines"],
+      [() => api.copyRoutine("fam", "c", "r"), "/copy-routine"],
+      [() => api.listAvailableBreakGlass("fam", "c"), "/break-glass-grants"],
+      [() => api.listBreakGlassOutgoing("fam", "c"), "/break-glass"],
+      [() => api.requestBreakGlass("fam", "c", { member_id: "m" }), "/break-glass"],
+      [() => api.reissueBreakGlass("fam", "c", "r"), "/break-glass/r/reissue"],
+    ];
+    for (const [call, path] of calls) {
+      fetchMock.mockResolvedValueOnce(resp(200, {}));
+      await call();
+      expect(String(lastCall()[0])).toMatch(new RegExp(`/connections/c${path}\\?family_id=fam$`));
+    }
   });
 
   it("sends a public intake key with its password and no session authorization", async () => {

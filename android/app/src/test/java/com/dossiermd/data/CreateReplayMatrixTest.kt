@@ -61,7 +61,7 @@ class CreateReplayMatrixTest {
         Adapter("/families/f/exercise-catalog", "POST", false) { api, key, body -> api.createExercise(familyId = "f", body = body, idempotencyKey = key) },
         Adapter("/families/f/workout-sessions", "POST", true) { api, key, body -> api.logWorkout(familyId = "f", idempotencyKey = key, body = body).also { it.verifiedId() } },
         Adapter("/families/f/workout-routines", "POST", false) { api, key, body -> api.createRoutine(familyId = "f", body = body, idempotencyKey = key) },
-        Adapter("/connections/p/copy-routine", "POST", false) { api, key, body -> api.copyRoutine(connectionId = "p", body = body, idempotencyKey = key) },
+        Adapter("/connections/p/copy-routine?family_id=f", "POST", false) { api, key, body -> api.copyRoutine(connectionId = "p", familyId = "f", body = body, idempotencyKey = key) },
         Adapter("/families/f/workout-plans", "POST", false) { api, key, body -> api.createWorkoutPlan(familyId = "f", body = body, idempotencyKey = key) },
         Adapter("/families/f/supplements", "POST", false) { api, key, body -> api.addSupplement(familyId = "f", body = body, idempotencyKey = key) },
         Adapter("/families/f/supplements/p/log", "POST", true) { api, key, body -> api.logSupplement(familyId = "f", supplementId = "p", idempotencyKey = key, body = body).also { it.verifiedId() } },
