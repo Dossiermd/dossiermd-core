@@ -191,6 +191,7 @@ from app.services.nutrition import decrypt_food
 from app.services.output_encoding import ZipNames
 from app.services.pregnancy import LOG_PAYLOAD_FIELDS as PREGNANCY_LOG_FIELDS
 from app.services.pregnancy import decrypt_log
+from app.services.questionnaire_catalog import SEVERITY_RANK
 from app.services.record_onset import onset_fields
 from app.services.scan_gate import is_servable
 from app.services.scan_state import initial_scan_status
@@ -3179,6 +3180,14 @@ def _archive_answers(value: Any) -> dict[str, int]:
         raise ValueError(_INVALID_ANSWERS) from exc
 
 
+def _archive_severity(value: Any) -> str | None:
+    if value is None:
+        return None
+    if str(value) not in SEVERITY_RANK:
+        raise ValueError(_INVALID_ANSWERS)
+    return str(value)
+
+
 def _archive_recorded_at(value: object) -> datetime.datetime:
     try:
         # An extreme offset can parse yet leave the UTC range ("0001-01-01T00:00+01:00").
@@ -4403,8 +4412,8 @@ async def apply_portable_import(
                 "max_score": asm.get("max_score"),
                 "interpretation": asm.get("interpretation"),
                 # `flags` stay out, so they are worked out again: never a file's own advice.
-                "severity": asm.get("severity"),
-                "band_severity": asm.get("band_severity"),
+                "severity": _archive_severity(asm.get("severity")),
+                "band_severity": _archive_severity(asm.get("band_severity")),
                 "notes": asm.get("notes"),
             }
             if cipher.strict_versioned:

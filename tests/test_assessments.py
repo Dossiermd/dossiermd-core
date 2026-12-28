@@ -1544,8 +1544,8 @@ async def test_an_archive_carries_the_warnings_of_a_take(client):
     }
 
 
-async def test_an_archive_with_an_answer_that_is_not_a_number_is_refused(client):
-    """Every later read works the warnings out from the answers, so it must never be stored."""
+async def test_an_archive_with_an_unreadable_result_is_refused(client):
+    """Every later read works from the answers and severities, so it must never be stored."""
     token, unit, me = await _ctx(client, "assess-archive-answers@example.com")
     r = await client.post(
         f"/families/{unit}/assessments",
@@ -1561,14 +1561,20 @@ async def test_an_archive_with_an_answer_that_is_not_a_number_is_refused(client)
     archive = await client.get(
         f"/families/{unit}/archive", headers=await proof_headers(client, _auth(token), unit)
     )
-    for answers in ({"q1": None}, {"q1": "often"}, ["q1"]):
+    for bad in (
+        {"answers": {"q1": None}},
+        {"answers": {"q1": "often"}},
+        {"answers": ["q1"]},
+        {"band_severity": 3},
+        {"severity": "calm"},
+    ):
         out = io.BytesIO()
         with zipfile.ZipFile(io.BytesIO(archive.content)) as z, zipfile.ZipFile(out, "w") as copy:
             for name in z.namelist():
                 body = z.read(name)
                 if name == "data/assessments.json":
                     (row,) = json.loads(body)
-                    body = json.dumps([row | {"answers": answers}]).encode()
+                    body = json.dumps([row | bad]).encode()
                 copy.writestr(name, body)
         r = await client.post(
             f"/families/{unit}/archive/import",
