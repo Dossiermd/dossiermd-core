@@ -340,7 +340,7 @@ async def test_dispatcher_inserts_durable_row_and_wakes(client):
         job = (await session.execute(AiJob.__table__.select().where(AiJob.id == job_id))).first()
         assert job is not None and job.status == ai_queue.STATUS_QUEUED
         version = (await session.get(Document, uuid.UUID(doc_id))).content_version
-        assert job.payload == {"document_id": doc_id, "content_version": version}
+        assert _work(job) == {"document_id": doc_id, "content_version": version}
         assert job.dedup_key == f"parse_document:{doc_id}:{version}"
 
 
@@ -378,6 +378,11 @@ async def test_failed_wake_never_parses_inline_and_the_sweep_recovers(client):
 
 
 # --- One version-bound durable preparation job ----------------------------
+
+
+def _work(job) -> dict:
+    """What to parse. The rest of the payload is the sealed ticket that opens the family's data."""
+    return {name: job.payload[name] for name in ("document_id", "content_version")}
 
 
 def _parse_key(doc_id: str, version: int) -> str:
@@ -478,7 +483,7 @@ async def test_reparse_queues_one_durable_job_per_version_and_never_parses_inlin
     (job,) = await _keyed(doc_id)
     assert job.status == ai_queue.STATUS_QUEUED
     assert job.dedup_key == _parse_key(doc_id, version)
-    assert job.payload == {"document_id": doc_id, "content_version": version}
+    assert _work(job) == {"document_id": doc_id, "content_version": version}
     if wake == "ok":
         assert pool.enqueued == ["ai_queue_wake"]  # only the newly queued transition wakes
     assert await ai_queue.process_next_ai_job(_db.SessionLocal) is True
@@ -618,7 +623,7 @@ async def test_legacy_parse_rows_are_adopted_and_duplicates_retired(client, monk
         jobs = {job_id: await session.get(AiJob, job_id) for job_id in ids}
     adopted = jobs.pop(adopted_id)
     assert adopted.dedup_key == _parse_key(doc_id, version)
-    assert adopted.payload == {"document_id": doc_id, "content_version": version}
+    assert _work(adopted) == {"document_id": doc_id, "content_version": version}
     assert adopted.status == (ai_queue.STATUS_RUNNING if running else ai_queue.STATUS_QUEUED)
     assert {(job.status, job.error, job.dedup_key) for job in jobs.values()} == {
         (ai_queue.STATUS_DONE, "superseded", None)

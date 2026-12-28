@@ -17,7 +17,7 @@ afterEach(() => { cleanup(); clearUserFormatPreferences(); vi.useRealTimers(); }
 /**
  * The AGP day overlay.
  *
- * TWIN: Android `ui/AgpChart.kt` (`agpProfile`/`agpRuns`, pinned in `TwinLogicTest.kt`) and the
+ * TWIN: Android `ui/AgpChart.kt` (`agpRuns`, pinned in `TwinLogicTest.kt`) and the
  * server's `_agp_profile` (`tests/test_measurement_summary.py`). The envelope maths lives on the
  * server; what these pin is the RENDERING contract — the two properties that make the chart
  * honest rather than merely pretty.

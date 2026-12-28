@@ -194,7 +194,7 @@ export const articles: HelpArticle[] = [
           Your doses card on Home also lists your items that are running low or have run out. An item
           you keep private gets no alert, but its own card still says when it's running low. Other
           items also get an alert in the notifications bell, and on Android a phone notification.
-          Alerts are checked once a day and never arrive overnight.
+          The app checks for these when you open it, and alerts never arrive overnight.
         </p>
         <ActionRow>
           <HelpAction to="/supplements" variant="outline">

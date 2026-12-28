@@ -244,12 +244,12 @@ async def test_document_share_link_public_view(client):
     meta = await document_meta(client, token)
     assert meta.status_code == 200 and meta.json()["requires_password"] is True
 
-    # Without the password → 401; with it → the decrypted bytes, served inline.
+    # Without the password → 401; with it → the sealed copy, which the reader's browser opens.
     assert (await document_content(client, token)).status_code == 401
     view = await document_content(client, token, password=password)
     assert view.status_code == 200, view.text
     assert view.content == doc_bytes
-    assert view.headers["content-disposition"].startswith("inline")
+    assert view.headers["content-disposition"].startswith("attachment")
 
 
 # --- 6. Report links + builder -------------------------------------------------------
@@ -287,6 +287,7 @@ async def test_report_builder_and_public_link(client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("patient_hsm")
 async def test_break_glass_grant_request_release(client):
     """breakglass.py: the owner pre-authorises a grant to a connected unit; the grantee requests
     emergency access; with a zero-hour window the grantee's poll releases a report link."""

@@ -2,21 +2,18 @@ package com.dossiermd.ui
 
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import com.dossiermd.data.MeasurementOut
-import com.google.gson.Gson
-import java.time.Instant
-import java.time.temporal.ChronoUnit
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import okhttp3.mockwebserver.MockResponse
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The person page's glucose card over a dense history, which reads each chosen window itself. */
+/** The person page's glucose card reads the server's summary of each window chosen on it. TWIN: iOS. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class PersonGlucoseAnalyticsTest {
@@ -25,25 +22,23 @@ class PersonGlucoseAnalyticsTest {
     private val wider = CountDownLatch(1)
     @After fun close() { wider.countDown(); api.stop(); OfflineState.markOnline() }
 
-    private fun rows(count: Int) = Gson().toJson((1..count).map {
-        canonicalReadingFixture(MeasurementOut("g$it", "m", "blood_glucose", "mmol/L",
-            Instant.now().minus(it.toLong(), ChronoUnit.HOURS).toString(), 6.0, source = "manual"))
-    })
-
     @Test fun anotherWindowsFiguresNeverStandUnderTheChosenOne() {
         var reads = 0
-        api.onMethodResponse("families/$FAMILY_ID/measurements", "GET") {
+        api.onSummaryRead(FAMILY_ID) {
             val first = synchronized(api) { reads++ == 0 }
             if (!first) wider.await(30, TimeUnit.SECONDS)
-            MockResponse().setHeader("Content-Type", "application/json").setBody(rows(if (first) 3 else 7))
+            contractSummary("complete").copy(n = if (first) 4032 else 25_920)
         }
         val repo = api.repository()
         compose.renderScreen { PersonGlucoseAnalytics(repo, FAMILY_ID, "m", "mmol/L", 0) }
-        compose.awaitText("3 included")
+        compose.awaitText("4032")
         compose.onNodeWithText("90D").performClick()
-        compose.waitUntil(10_000) { api.requestUrls.count { it.contains("metric_type=blood_glucose") } == 2 }
-        compose.onNodeWithText("3 included", substring = true).assertDoesNotExist()
+        compose.waitUntil(10_000) { api.requestUrls.count { it.contains("/measurements/summary") } == 2 }
+        compose.onNodeWithText("4032").assertDoesNotExist()
         wider.countDown()
-        compose.awaitText("7 included")
+        compose.awaitText("25920")
+        // Never the readings themselves, however many there are.
+        assertEquals(emptyList<String>(), api.requests.filter { it.endsWith("/measurements") })
+        assertTrue(api.requestUrls.all { it.contains("agp_slots=48") })
     }
 }

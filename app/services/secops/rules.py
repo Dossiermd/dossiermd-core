@@ -213,30 +213,25 @@ CORE_RULES: tuple[Rule, ...] = (
         ),
     ),
     Rule(
-        id="exfil.key_canary",
-        title="Canary unit's key unwrapped",
+        id="exfil.family_key_request",
+        title="A family's key was requested from the key service",
         category="exfil",
         severity="critical",
         mode="live",
         attack_id="T1555.006",
         entity_type="instance",
         shape="custom",
-        kinds=("kms.canary_unwrap",),
+        kinds=("kms.family_key_request",),
         window_seconds=300,
         threshold=1,
         metric="custom",
         unmutable=True,
-        description=(
-            "the key service unwrapped a canary unit's key; high when every unwrap in the "
-            "reading is the worker's"
-        ),
+        description="the key service was asked for a family's key, which the server never holds",
         runbook=(
-            "A canary unit has no members and no data, so nothing in the product asks for its "
-            "key. The only benign cause is rewrap-master, which runs from the worker and reads "
-            "every key, so find who ran it and the ticket that asked for it. A high alert means "
-            "only the worker's token asked. A critical alert means the api's token asked, or one "
-            "shared token did, and the app caller cannot tell the api from background work, so "
-            "split the tokens. With no ticket, treat the api as compromised: rotate the key "
+            "The key service refused the request, so no key left it. Nothing in the product asks "
+            "for a family's key: only the family's own devices have it. Whoever asked holds a key "
+            "service token, so treat the process it belongs to as compromised. The event names "
+            "the caller, and the key service log names the family and the address. Rotate the key "
             "service tokens and the database credentials, keep the key service log, and record a "
             "breach assessment."
         ),
@@ -428,17 +423,17 @@ CORE_RULES: tuple[Rule, ...] = (
         attack_id="T1565.001",
         entity_type="instance",
         shape="custom",
-        kinds=("cipher.auth_failed", "kms.integrity", "vault.key_commitment_mismatch"),
+        kinds=("cipher.auth_failed", "vault.key_commitment_mismatch"),
         window_seconds=300,
         threshold=1,
         metric="custom",
         unmutable=True,
         description=(
-            "any cipher.auth_failed, kms.integrity or vault.key_commitment_mismatch; "
+            "any cipher.auth_failed or vault.key_commitment_mismatch; "
             "critical at ≥ 3 rows or ≥ 2 families"
         ),
         runbook=(
-            "Stored ciphertext or a wrapped key failed authentication, so data was altered, "
+            "Stored ciphertext failed authentication, so data was altered, "
             "moved between records, or read with the wrong key, or a device sent keys that do not "
             "match the family's recorded key commitments. A botched restore or an "
             "interrupted key rotation can cause it, so check recent maintenance first. If "
@@ -528,7 +523,7 @@ PUBLIC_RULE_IDS: frozenset[str] = frozenset(
         "ato.second_factor_burst",
         "ato.recovery_used",
         "exfil.link_enumeration",
-        "exfil.key_canary",
+        "exfil.family_key_request",
         "insider.audit_tamper",
         "insider.cli_unwrap",
         "insider.unknown_worker",

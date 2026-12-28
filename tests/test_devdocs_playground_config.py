@@ -49,7 +49,7 @@ _MODEL_MESSAGES = {
     "Loopback cookies require development and loopback origins.": "DM_BROWSER_COOKIE_MODE",
 }
 _KMS_TOKENS = ("DM_KMS_SERVICE_TOKEN", "DM_KMS_WORKER_TOKEN", "DM_KMS_PROBE_TOKEN")
-_KMS_INTS = ("DM_KMS_SPREAD_WINDOW_SECONDS", "DM_KMS_API_SPREAD_ALERT", "DM_KMS_API_SPREAD_LIMIT")
+_KMS_INTS = ("DM_KMS_SPREAD_WINDOW_SECONDS", "DM_KMS_API_SPREAD_ALERT")
 
 
 # --- the environment each container sees --------------------------------------------------

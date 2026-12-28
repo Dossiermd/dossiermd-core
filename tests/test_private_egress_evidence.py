@@ -19,14 +19,14 @@ ROOT = Path(__file__).resolve().parents[1]
     "path,module,removed,target",
     [
         (
-            "/families/{family_id}/documents/{document_id}/share-links",
-            "app.services.share_link",
+            "/families/{family_id}/documents/{document_id}/share-links/prepare",
+            "app.api.outward",
             "require_public_sources",
             "app.services.private_egress.require_public_sources",
         ),
         (
-            "/families/{family_id}/members/{member_id}/report-links",
-            "app.services.report_share",
+            "/families/{family_id}/collections/{collection_id}/share-links/prepare",
+            "app.api.outward",
             "require_public_sources",
             "app.services.private_egress.require_public_sources",
         ),

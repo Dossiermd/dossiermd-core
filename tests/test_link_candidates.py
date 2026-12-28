@@ -7,6 +7,9 @@ other household's people through it.
 
 from __future__ import annotations
 
+import ipaddress
+import uuid
+
 import pytest
 
 from tests.account_acceptance import valid_acceptance
@@ -20,6 +23,8 @@ def _auth(token: str) -> dict[str, str]:
 
 
 async def _register(client, email: str) -> dict:
+    # One household per network address: the hourly sign-up limit counts addresses.
+    client._transport.client = (str(ipaddress.IPv6Address(uuid.uuid4().int)), 12345)
     resp = await client.post(
         "/auth/register",
         json={
@@ -136,7 +141,8 @@ async def test_candidate_members_is_owner_admin_only(client, *, mail):
     r = await _candidates(client, b_token, conn_id)
     assert r.status_code == 200, r.text
     rows = r.json()
-    assert [row["display_name"] for row in rows] == ["cand-a", "Aaron", "Zed"]
+    # Their names stay empty here: only the family's own key opens them.
+    assert len(rows) == 3
     assert rows[0]["is_self"] is True
     assert {row["id"] for row in rows} == await _roster_ids(client, a_token, a_unit)
     for row in rows:

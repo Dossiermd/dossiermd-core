@@ -103,7 +103,6 @@ async def test_selected_pat_regimen_kind_works_when_other_kind_is_off(client, mo
     assert logged.status_code == 201, logged.text
     assert logged.json()["supplement_id"] == rows[kind]
     assert effects.boundary_opens > 0
-    assert effects.kms_unwraps > 0
 
 
 @pytest.mark.security_foundation

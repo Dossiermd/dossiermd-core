@@ -31,7 +31,7 @@ import { formatDate } from "@/lib/utils";
 import { api, clearTokens, type PendingOpaqueSignup } from "@/lib/api";
 import { json } from "@/lib/browserSession.fixtures";
 import type { CapabilityHandle } from "@/bootstrap/capability";
-import { forgetAccountCredentialKind, startOpaqueInvitation } from "@/lib/opaqueAccount";
+import { forgetAccountNeedsSecretKey, startOpaqueInvitation } from "@/lib/opaqueAccount";
 import { createQueryClient } from "@/lib/queryClient";
 import type { Me } from "@/lib/types";
 import { RecentAuthBoundary, useRecentAuth } from "@/lib/useRecentAuth";
@@ -61,7 +61,7 @@ beforeEach(async () => {
   familyId = [...server.families.keys()][0];
   unit.active = { id: familyId, role: "owner" };
   me = { id: account.user_id, email: EMAIL, display_name: "Owner", units: [{ id: familyId, name: "Unit", role: "owner" }], reset_hold_release_at: null } as unknown as Me;
-  forgetAccountCredentialKind();
+  forgetAccountNeedsSecretKey();
   server.requests.length = 0;
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
@@ -69,7 +69,7 @@ beforeEach(async () => {
 afterEach(async () => {
   cleanup();
   setServerKeyConfirmHandler(null);
-  forgetAccountCredentialKind();
+  forgetAccountNeedsSecretKey();
   await clearVaultCustody();
   await clearTokens();
   localStorage.clear();
@@ -204,8 +204,7 @@ describe("password and email cards", () => {
     await user.type(screen.getByLabelText("Confirm new password"), "short");
     await user.click(screen.getByRole("button", { name: /change password/i }));
     expect(await screen.findByText("Use 12 to 256 characters.")).toBeTruthy();
-    expect(paths()).toEqual(["/auth/vault-keys"]);
-    expectNeverOnWire(server, PASSWORD);
+    expect(paths()).toEqual([]);
   });
 
   it("changes the sign-in email by rebuilding the login under the new address; the password is never on the wire", async () => {
@@ -239,60 +238,6 @@ describe("password and email cards", () => {
   });
 });
 
-// Downgrade: this browser signed in without sending the password and pinned the server (the
-// sign-up in beforeEach). The server then says it is not in the new mode AND that this login
-// holds no password-wrapped keys. Neither answer can make a form post the password.
-describe("a server that claims the password-era mode after this browser pinned it", () => {
-  beforeEach(() => {
-    server.mode = "compat";
-    server.current = null; // vault-keys now answers "a password-hash account"
-    forgetAccountCredentialKind();
-  });
-
-  it("the password card sends no password, to either route", async () => {
-    const user = userEvent.setup();
-    render(wrap(<PasswordCard />));
-    await user.type(screen.getByLabelText("Current password"), PASSWORD);
-    await user.type(screen.getByLabelText("New password"), NEW_PASSWORD);
-    await user.type(screen.getByLabelText("Confirm new password"), NEW_PASSWORD);
-    await user.click(screen.getByRole("button", { name: /change password/i }));
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(toast.success).not.toHaveBeenCalled();
-    expect(paths()).toEqual(["/auth/vault-keys"]);
-    expectNeverOnWire(server, PASSWORD, NEW_PASSWORD);
-  });
-
-  it("the shared re-auth form refuses with nothing sent", async () => {
-    const leavePath = `/families/${familyId}/leave`;
-    server.extra.set(leavePath, () => json({ erased: false, request_id: null }, 202));
-    function Leave() {
-      const form = useReauthForm(familyId, "test", true);
-      const [result, setResult] = useState("");
-      return (
-        <form onSubmit={(e) => {
-          e.preventDefault();
-          void form.body()
-            .then((body) => api.leaveFamily(familyId, { stays: "everything", take_copy: false, accept_no_owner: false, ...body }))
-            .then(() => setResult("left"), (err: unknown) => setResult(form.message(err) ?? "failed"));
-        }}>
-          <ReauthFields id="t" form={form} disabled={false} />
-          <button type="submit">Leave</button>
-          <output>{result}</output>
-        </form>
-      );
-    }
-    const user = userEvent.setup();
-    render(wrap(<Leave />));
-    await user.type(screen.getByLabelText("Your password"), PASSWORD);
-    await user.click(screen.getByRole("button", { name: "Leave" }));
-    const output = document.querySelector("output")!;
-    await waitFor(() => expect(output.textContent).not.toBe(""));
-    expect(output.textContent).not.toBe("left");
-    expect(paths()).not.toContain(leavePath);
-    expectNeverOnWire(server, PASSWORD);
-  });
-});
-
 describe("waiting for the family key, and the owner sharing it", () => {
   async function inviteSam() {
     server.invitation = { email: "sam@example.com", family_id: familyId, kind: "join", available: true };
@@ -322,7 +267,7 @@ describe("waiting for the family key, and the owner sharing it", () => {
     const sam = await inviteSam();
     // Back in the owner's browser.
     server.current = me.id;
-    forgetAccountCredentialKind();
+    forgetAccountNeedsSecretKey();
     server.extra.set(`/families/${familyId}/memberships`, () => json([
       { user_id: me.id, display_name: "Owner", email: EMAIL, email_status: "verified", is_self: true, role: "owner", pending_role: null, member_id: null },
       { user_id: sam.user_id, display_name: "Sam Carter", email: "sam@example.com", email_status: "verified", is_self: false, role: "member", pending_role: null, member_id: null },
@@ -363,7 +308,7 @@ describe("waiting for the family key, and the owner sharing it", () => {
   it("tells the owner that the waiting member reset their password, and when", async () => {
     const sam = await inviteSam();
     server.current = me.id;
-    forgetAccountCredentialKind();
+    forgetAccountNeedsSecretKey();
     server.extra.set(`/families/${familyId}/memberships`, () => json([
       { user_id: me.id, display_name: "Owner", email: EMAIL, email_status: "verified", is_self: true, role: "owner", pending_role: null, member_id: null },
       { user_id: sam.user_id, display_name: "Sam Carter", email: "sam@example.com", email_status: "verified", is_self: false, role: "member", pending_role: null, member_id: null },

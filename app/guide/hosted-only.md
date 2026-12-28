@@ -19,8 +19,8 @@ extension points:
   per-feature country gating stays `FeatureFlag.rules.allow/deny.countries` (validated on write
   through the strict `FlagTargetsIn`/`FeatureFlagRulesIn`; **keep the read shapes lenient**, since
   `app/api/admin.py` rebuilds stored rules through `FeatureFlagRules.model_validate`). Country is
-  REQUIRED on all three account-creation paths (`RegisterRequest`, `RegisterAndAcceptRequest`,
-  `RegisterAndGraduateRequest`) but the gate refuses only `POST /auth/register`. **The refusal is
+  REQUIRED on every account-creation path (`OpaqueRegisterStartIn`, `OpaqueInviteStartIn`) but the
+  gate refuses only `POST /auth/opaque/register/start`. **The refusal is
   451, deliberately not 403** (the mobile clients treat 401/403 as "the server ended this
   session"), and **the check runs BEFORE the duplicate-email lookup**, or a blocked country becomes
   an account-existence oracle. It is a signpost, not a fence: the country is self-declared and the

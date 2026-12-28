@@ -205,53 +205,11 @@ class AccountAcceptanceRequest(BaseModel):
         return value
 
 
-class PasswordPolicyDetail(BaseModel):
-    code: Literal["password_too_common", "password_contains_context", "password_length"]
-    field: Literal["password", "new_password"]
-    message: Literal[
-        "Choose a less predictable password. Avoid common passwords, your name, "
-        "your email address and DossierMD.",
-        "Use 12 to 256 characters.",
-    ]
-
-
-class AccountPolicyChangedDetail(BaseModel):
-    code: Literal["account_policy_changed"]
-    message: Literal["The account policy has changed. Review it and confirm again."]
-
-
 class ValidationIssue(BaseModel):
     loc: list[str | int]
     msg: str
     type: str
     ctx: dict[str, Any] | None = None
-
-
-class PasswordPolicyErrorOut(BaseModel):
-    detail: (
-        PasswordPolicyDetail
-        | AccountPolicyChangedDetail
-        | SessionErrorDetail
-        | str
-        | list[ValidationIssue]
-    )
-
-
-class RegisterRequest(BaseModel):
-    email: NormalizedEmail
-    password: str = Field(
-        description="12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
-        json_schema_extra={"minLength": 12, "maxLength": 256},
-    )
-    display_name: str = Field(max_length=200)  # users.display_name is String(200)
-    family_name: str = Field(
-        min_length=1, max_length=200, description="Name for the family created with this account."
-    )
-    country: CountryCode = Field(
-        description="ISO-3166 alpha-2, e.g. 'DE'. Self-declared; drives feature "
-        "targeting and the signup availability check."
-    )
-    acceptance: AccountAcceptanceRequest
 
 
 def canonical_owner_secret(value: str) -> str:
@@ -315,8 +273,8 @@ class PasskeyReauthRequest(OwnerProofRequest):
     """A passkey assertion that rides a re-auth body (``POST /auth/step-up/passkey/begin``,
     purpose ``reauth``). On an account whose only second factor is a passkey, the routes that
     reveal a recovery phrase or erase data require it with the password, as a TOTP code is
-    required on a TOTP account: a fresh phrase resets the password and deletes every passkey
-    through ``/auth/recover-account``. Both fields or neither; an empty handle is refused."""
+    required on a TOTP account: a fresh phrase resets the password and deletes every
+    passkey. Both fields or neither; an empty handle is refused."""
 
     passkey_handle: str | None = Field(default=None, min_length=1, max_length=128, repr=False)
     passkey_assertion: dict[str, Any] | None = Field(default=None, repr=False)
@@ -355,11 +313,6 @@ class SigninLinkExchangeRequest(BaseModel):
 class AttemptGrantOut(BaseModel):
     attempt_grant: OwnerSecret = Field(repr=False)
     expires_in: Literal[300] = 300
-
-
-class LoginRequest(OwnerProofRequest):
-    email: NormalizedEmail
-    password: str
 
 
 class TwoFASetupRequest(OwnerProofRequest):
@@ -527,12 +480,6 @@ class ChangeEmailStartOut(VerificationSentOut):
     pending_email: EmailStr
 
 
-class VerifySignupRequest(BaseModel):
-    email: NormalizedEmail
-    code: str = Field(min_length=1, max_length=32)
-    password: str | None = None
-
-
 class ResendSignupRequest(BaseModel):
     email: NormalizedEmail
 
@@ -543,16 +490,6 @@ class ConfirmEmailRequest(BaseModel):
 
 class RefreshRequest(BaseModel):
     refresh_token: str
-
-
-class ChangePasswordRequest(OwnerProofRequest):
-    totp_code: str | None = Field(default=None, min_length=4, max_length=64, repr=False)
-    current_password: str
-    new_password: str = Field(
-        description="12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
-        json_schema_extra={"minLength": 12, "maxLength": 256},
-    )
-    change_id: RequestId | None = Field(default=None, description=CHANGE_ID_SENT, repr=False)
 
 
 class OpaqueRebindRequest(BaseModel):
@@ -609,13 +546,6 @@ class RequestResetRequest(BaseModel):
         return self
 
 
-class PasswordResetHeldOut(BaseModel):
-    """202 from a reset on an account with a passkey and no TOTP: nothing changed yet."""
-
-    held: Literal[True] = True
-    release_at: datetime.datetime
-
-
 class AccountRescueRequest(BaseModel):
     token: str = Field(repr=False)
 
@@ -646,18 +576,6 @@ class AccountRescueOut(BaseModel):
     outcome: Literal["email_restored", "account_secured", "reset_cancelled"]
     # Absent for ``reset_cancelled``: that link only cancels a waiting reset.
     shares_ended: RescueSharesEndedOut | None = None
-
-
-class RecoverAccountRequest(BaseModel):
-    """Last-resort reset for a user locked out of BOTH password and email, using the
-    recovery phrase they saved at sign-up."""
-
-    email: NormalizedEmail
-    recovery_code: str = Field(min_length=1, max_length=400)
-    new_password: str = Field(
-        description="12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
-        json_schema_extra={"minLength": 12, "maxLength": 256},
-    )
 
 
 _ACCEPT_NO_OWNER = (
@@ -837,25 +755,11 @@ class RecoveryReissueOut(BaseModel):
     recovery_phrase: str
 
 
-class RecoveryVerifyRequest(BaseModel):
-    """Check a saved recovery phrase without changing anything — turns the phrase from a
-    write-once ceremony into something the user can periodically confirm still works."""
-
-    phrase: str
-
-
-class RecoveryVerifyResponse(BaseModel):
-    valid: bool
-    # Distinguishes a typo/mangled phrase (checksum fails) from a well-formed-but-wrong one.
-    well_formed: bool
-
-
 class RecoveryWrapOut(BaseModel):
-    """A zero-standing-key family's recovery wrap (base64url), for checking a phrase on the
-    device, with the family's published vault key (base64url) the opened bundle must match;
-    both null for a legacy family, whose phrase the server checks."""
+    """A family's recovery wrap (base64url), for checking a phrase on the device, with the
+    family's published vault key (base64url) the opened bundle must match."""
 
-    recovery_wrapped: str | None
+    recovery_wrapped: str
     pub_vault: str | None = None
 
 
@@ -1848,55 +1752,6 @@ class InvitationProofSentOut(VerificationSentOut):
     challenge_id: uuid.UUID
 
 
-class InvitationVerifyRequest(BaseModel):
-    """The X-Capability-Handle header names the offer. An offer handle needs the body's
-    challenge and emailed code; a proof handle supplies both, so only the password (and an
-    optional matching ``challenge_id`` hint) remains."""
-
-    challenge_id: uuid.UUID | None = None
-    password: str = Field(min_length=12, max_length=1024)
-    code: str | None = Field(default=None, min_length=1, max_length=32)
-
-    @model_validator(mode="after")
-    def proof_shape(self) -> InvitationVerifyRequest:
-        if self.code is not None and self.challenge_id is None:
-            raise ValueError("challenge_id is required")
-        return self
-
-
-class RegisterAndAcceptRequest(BaseModel):
-    """Create a brand-new login from an emailed invite link and join in one step. The
-    X-Capability-Handle header carries the opened offer."""
-
-    password: str = Field(
-        description="12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
-        json_schema_extra={"minLength": 12, "maxLength": 256},
-    )
-    # Optional: when the invite already names the person (it claims a managed member),
-    # the name is taken from that record and the invitee never sets one.
-    display_name: str | None = Field(default=None, max_length=120)
-    # Recorded like any other account, but NEVER refused: cross-border families are
-    # legitimate, so the availability gate applies only to fresh signup.
-    country: CountryCode = Field(description="ISO-3166 alpha-2, e.g. 'DE'.")
-    acceptance: AccountAcceptanceRequest
-
-
-class RegisterAndGraduateRequest(BaseModel):
-    """Create a brand-new login from a *graduation* invite link and move the named person
-    out into their own family in one step. The name always comes from the person record,
-    so there is nothing else to supply. The X-Capability-Handle header carries the opened
-    offer."""
-
-    password: str = Field(
-        description="12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
-        json_schema_extra={"minLength": 12, "maxLength": 256},
-    )
-    # Recorded, never refused — refusing a graduate would strand a person from records
-    # that are already theirs.
-    country: CountryCode = Field(description="ISO-3166 alpha-2, e.g. 'DE'.")
-    acceptance: AccountAcceptanceRequest
-
-
 class InvitationLookup(BaseModel):
     """Public (token-gated) preview of an invite, for the accept page."""
 
@@ -1995,24 +1850,6 @@ class CapabilitySealedDocumentRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     index: int = Field(default=0, ge=0, le=10_000)
-
-
-class CapabilityVerifyEmailRequest(BaseModel):
-    """A /verify-email link's confirmation; a signup link still needs its password."""
-
-    model_config = ConfigDict(extra="forbid")
-    password: str | None = Field(default=None, max_length=1024, repr=False)
-
-
-class CapabilityResetConfirmRequest(BaseModel):
-    """The new password; the handle names the reset authority."""
-
-    model_config = ConfigDict(extra="forbid")
-    new_password: str = Field(
-        repr=False,
-        description="12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
-        json_schema_extra={"minLength": 12, "maxLength": 256},
-    )
 
 
 class CapabilitySigninExchangeRequest(BaseModel):

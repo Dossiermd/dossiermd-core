@@ -6,7 +6,6 @@ import com.dossiermd.ui.DateFormatPrefs
 import com.dossiermd.ui.Grain
 import com.dossiermd.ui.SERIES_PROBE_LIMIT
 import com.dossiermd.ui.TimeRangeSel
-import com.dossiermd.ui.analyzeSeries
 import com.dossiermd.ui.appliesSparseDomain
 import com.dossiermd.ui.chartDescription
 import com.dossiermd.ui.chartReadingCount
@@ -25,7 +24,6 @@ import com.dossiermd.ui.readingCountPhrase
 import com.dossiermd.ui.deleteReadingPrompt
 import com.dossiermd.ui.recentReadingLine
 import com.dossiermd.ui.sampledReadingCount
-import com.dossiermd.ui.metricInsightTiles
 import com.dossiermd.ui.newestPredatesWindow
 import com.dossiermd.ui.notesUntilMs
 import com.dossiermd.ui.seriesProbeTotal
@@ -473,67 +471,6 @@ class SparseSeriesTest {
         assertNull(trendInsight(pts("temperature", "°F")))
         assertNull(trendInsight(pts("other", "°C"))) // the cycle page's waking temperature
         assertNotNull(trendInsight(pts("other", "ml")))
-    }
-
-    // --- the sparse panel's insight block ------------------------------------------
-
-    private fun readings(metric: String, vararg values: Double, value2: Double? = null) =
-        values.mapIndexed { i, v ->
-            MeasurementOut(
-                id = "$metric$i", member_id = "m", metric_type = metric,
-                measured_at = Instant.ofEpochMilli(now - (values.size - i) * day).toString(),
-                value = v, value2 = value2,
-            )
-        }
-
-    private fun insightLabels(
-        metric: String,
-        series: List<MeasurementOut>,
-        sparse: Boolean,
-        low: Double? = null,
-        high: Double? = null,
-    ): List<String> =
-        metricInsightTiles(metric, series, analyzeSeries(series, false)!!, null, low, high, sparse).map { it.first }
-
-    @Test
-    fun a_sparse_panel_withholds_percentage_of_readings_shares_from_its_insights() {
-        // The rendered FewReadings panel led with "100% · Within range" for three readings — the
-        // very claim the sparse tier removed the time-in-range bar to avoid.
-        // The BP category of a mean needs five readings of each value (bpMeanSufficient),
-        // so three readings show no Category tile; five of each bring it back.
-        val bp = readings("blood_pressure", 118.0, 124.0, 121.0, value2 = 76.0)
-        assertEquals(listOf("Average BP", "Below 130/80"), insightLabels("blood_pressure", bp, false))
-        assertEquals(listOf("Average BP"), insightLabels("blood_pressure", bp, true))
-        val bp5 = readings("blood_pressure", 118.0, 124.0, 121.0, 119.0, 122.0, value2 = 76.0)
-        assertEquals(listOf("Average BP", "Category", "Below 130/80"), insightLabels("blood_pressure", bp5, false))
-        val hr = readings("heart_rate", 58.0, 72.0, 110.0)
-        // User-owned ranges: no fixed-band share ("In 60–100 bpm") for any heart rate.
-        assertEquals(listOf("Resting (lowest)", "Peak"), insightLabels("heart_rate", hr, false))
-        assertEquals(listOf("Resting (lowest)", "Peak"), insightLabels("heart_rate", hr, true))
-        // Respiratory rate has no fixed "In 12–20 /min" tile; with no personal band it renders nothing.
-        val rr = readings("respiratory_rate", 14.0, 16.0, 22.0)
-        assertEquals(emptyList<String>(), insightLabels("respiratory_rate", rr, false))
-        assertEquals(emptyList<String>(), insightLabels("respiratory_rate", rr, true))
-        // ...and with the person's own band it is the generic share, dropped when sparse.
-        assertEquals(listOf("Within range"), insightLabels("respiratory_rate", rr, false, 12.0, 20.0))
-        assertEquals(emptyList<String>(), insightLabels("respiratory_rate", rr, true, 12.0, 20.0))
-        // TTR is a Rosendaal interpolation between readings — across two to four of them, noise.
-        val inr = readings("inr", 2.2, 2.8, 3.4)
-        assertEquals(
-            listOf("TTR (2–3)", "Interpolated over", "Latest INR"),
-            insightLabels("inr", inr, false, 2.0, 3.0),
-        )
-        assertEquals(listOf("Latest INR"), insightLabels("inr", inr, true, 2.0, 3.0))
-        val mood = readings("other", 3.0, 4.0, 4.0)
-        assertEquals(listOf("Within range"), insightLabels("other", mood, false, 1.0, 5.0))
-        assertEquals(emptyList<String>(), insightLabels("other", mood, true, 1.0, 5.0))
-        // Counts, extremes and ratios stay: they are as true of three readings as of three hundred.
-        val spo2 = readings("oxygen_saturation", 97.0, 93.0, 96.0)
-        assertEquals(listOf("Lowest SpO₂"), insightLabels("oxygen_saturation", spo2, true))
-        val temp = readings("temperature", 36.8, 38.4, 37.0)
-        assertEquals(listOf("Highest"), insightLabels("temperature", temp, false))
-        val weight = readings("weight", 80.0, 79.2, 78.9)
-        assertEquals(insightLabels("weight", weight, false), insightLabels("weight", weight, true))
     }
 
     // --- the single-reading sparkline tile ---------------------------------------

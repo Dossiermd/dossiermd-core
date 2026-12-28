@@ -2,27 +2,26 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  HEADER_LEN,
   NONCE_LEN,
+  SLOT_PRIVATE,
   TAG_LEN,
   VECTOR_INPUTS as V,
+  blobAad,
   buildVectors,
   decryptField,
   deriveSubkey,
   encryptField,
+  envelopeHeader,
   fieldAad,
   fieldParts,
   flipByte,
   fromHex,
-  hkdfInfo,
-  kmsUnwrap,
-  kmsWrap,
   partAt,
   BODY_COLUMN,
   recordContext,
   TITLE_COLUMN,
   toHex,
-  wrapAad,
-  wrapParts,
 } from "./envelope";
 
 const vectorsPath = fileURLToPath(new URL("./vectors.json", import.meta.url));
@@ -40,10 +39,10 @@ describe("vectors.json", () => {
 
 describe("context strings", () => {
   it("match the server's", () => {
-    expect(wrapAad("f")).toBe("family:f");
     expect(recordContext("r", "title_ciphertext")).toBe("record:r|title_ciphertext");
     expect(fieldAad("f", "record:r|title_ciphertext")).toBe("f|record:r|title_ciphertext");
-    expect(hkdfInfo("f|record:r|title_ciphertext")).toBe("dossiermd/envelope/v2|f|record:r|title_ciphertext");
+    expect(toHex(envelopeHeader(SLOT_PRIVATE, 0x0102))).toBe("21020102");
+    expect(new TextDecoder().decode(blobAad(envelopeHeader(1, 1), "f", "record:r|title_ciphertext").slice(HEADER_LEN))).toBe("|f|record:r|title_ciphertext");
   });
 });
 
@@ -59,89 +58,69 @@ describe("hkdf", () => {
     );
   });
 
-  it("derives a different subkey for each context", async () => {
-    const one = await deriveSubkey(V.dekA, fieldAad(V.familyA, ctx1));
-    const two = await deriveSubkey(V.dekA, fieldAad(V.familyA, recordContext(V.record2, TITLE_COLUMN)));
-    const three = await deriveSubkey(V.dekA, fieldAad(V.familyB, ctx1));
-    expect(one).toHaveLength(32);
-    expect(toHex(one)).not.toBe(toHex(two));
-    expect(toHex(one)).not.toBe(toHex(three));
-  });
-});
-
-describe("key wrap", () => {
-  it("is nonce || ciphertext || tag and round-trips", async () => {
-    const wrapped = await kmsWrap(V.masterKey, V.dekA, V.familyA, V.nonces.wrapA);
-    expect(wrapped).toHaveLength(NONCE_LEN + 32 + TAG_LEN);
-    expect(toHex(wrapped.subarray(0, NONCE_LEN))).toBe(toHex(V.nonces.wrapA));
-    expect(wrapParts(wrapped).map((p) => [p.name, p.bytes.length])).toEqual([
-      ["nonce", 12],
-      ["ciphertext", 32],
-      ["tag", 16],
-    ]);
-    expect(toHex((await kmsUnwrap(V.masterKey, wrapped, V.familyA))!)).toBe(toHex(V.dekA));
-  });
-
-  it("refuses another family's id and another master key", async () => {
-    const wrapped = await kmsWrap(V.masterKey, V.dekA, V.familyA);
-    expect(await kmsUnwrap(V.masterKey, wrapped, V.familyB)).toBeNull();
-    expect(await kmsUnwrap(V.newMasterKey, wrapped, V.familyA)).toBeNull();
+  it("derives a different subkey for each context and each label", async () => {
+    const standard = envelopeHeader(1, 1);
+    const subkeys = await Promise.all(
+      [
+        blobAad(standard, V.familyA, ctx1),
+        blobAad(standard, V.familyA, recordContext(V.record2, TITLE_COLUMN)),
+        blobAad(standard, V.familyB, ctx1),
+        blobAad(envelopeHeader(2, 1), V.familyA, ctx1),
+        blobAad(envelopeHeader(1, 2), V.familyA, ctx1),
+      ].map((aad) => deriveSubkey(V.keysA.standard, aad)),
+    );
+    expect(subkeys[0]).toHaveLength(32);
+    expect(new Set(subkeys.map(toHex)).size).toBe(subkeys.length);
   });
 });
 
 describe("field envelope", () => {
-  it("is 0x02 || nonce || ciphertext || tag", async () => {
-    const blob = await encryptField(V.dekA, "abc", V.familyA, ctx1, V.nonces.title);
-    expect(blob[0]).toBe(2);
-    expect(blob).toHaveLength(1 + NONCE_LEN + 3 + TAG_LEN);
+  it("is 0x21 || slot || epoch || nonce || ciphertext || tag", async () => {
+    const blob = await encryptField(V.keysA, "abc", V.familyA, ctx1, { nonce: V.nonces.title });
+    expect(toHex(blob.slice(0, HEADER_LEN))).toBe("21010001");
+    expect(blob).toHaveLength(HEADER_LEN + NONCE_LEN + 3 + TAG_LEN);
     expect(fieldParts(blob).map((p) => [p.name, p.start, p.bytes.length])).toEqual([
       ["version", 0, 1],
-      ["nonce", 1, 12],
-      ["ciphertext", 13, 3],
-      ["tag", 16, 16],
+      ["slot", 1, 1],
+      ["epoch", 2, 2],
+      ["nonce", 4, 12],
+      ["ciphertext", 16, 3],
+      ["tag", 19, 16],
     ]);
     expect(partAt(blob, 0)).toBe("version");
-    expect(partAt(blob, 13)).toBe("ciphertext");
+    expect(partAt(blob, 3)).toBe("epoch");
+    expect(partAt(blob, 16)).toBe("ciphertext");
     expect(partAt(blob, blob.length - 1)).toBe("tag");
     expect(partAt(blob, blob.length)).toBeNull();
   });
 
-  it("decrypts in place on the version 2 path", async () => {
-    const blob = await encryptField(V.dekA, V.title, V.familyA, ctx1);
-    const r = await decryptField(V.dekA, blob, V.familyA, ctx1);
-    expect(r).toEqual({ ok: true, plaintext: V.title, attempts: [{ framing: "v2", key: "subkey", ok: true }] });
+  it("decrypts in place with the key its label names", async () => {
+    const standard = await encryptField(V.keysA, V.title, V.familyA, ctx1);
+    expect(await decryptField(V.keysA, standard, V.familyA, ctx1)).toEqual({ ok: true, plaintext: V.title, step: "opened", slot: 1 });
+    const priv = await encryptField(V.keysA, V.title, V.familyA, ctx1, { slot: SLOT_PRIVATE });
+    expect(await decryptField(V.keysA, priv, V.familyA, ctx1)).toEqual({ ok: true, plaintext: V.title, step: "opened", slot: 2 });
   });
 
   it("fails in another family, another record, another column, or with any byte changed", async () => {
-    const blob = await encryptField(V.dekA, V.title, V.familyA, ctx1);
-    expect((await decryptField(V.dekA, blob, V.familyA, recordContext(V.record1, BODY_COLUMN))).ok).toBe(false);
-    expect((await decryptField(V.dekB, blob, V.familyB, ctx1)).ok).toBe(false);
-    expect((await decryptField(V.dekA, blob, V.familyA, recordContext(V.record2, TITLE_COLUMN))).ok).toBe(false);
+    const blob = await encryptField(V.keysA, V.title, V.familyA, ctx1);
+    expect((await decryptField(V.keysA, blob, V.familyA, recordContext(V.record1, BODY_COLUMN))).ok).toBe(false);
+    expect((await decryptField(V.keysB, blob, V.familyB, ctx1)).ok).toBe(false);
+    expect((await decryptField(V.keysA, blob, V.familyA, recordContext(V.record2, TITLE_COLUMN))).ok).toBe(false);
     for (let i = 0; i < blob.length; i++) {
-      expect((await decryptField(V.dekA, flipByte(blob, i, 0x80), V.familyA, ctx1)).ok, `byte ${i}`).toBe(false);
+      expect((await decryptField(V.keysA, flipByte(blob, i, 0x80), V.familyA, ctx1)).ok, `byte ${i}`).toBe(false);
     }
   });
 
-  it("tries the versioned framing, then the legacy one, as FamilyCipher.decrypt does", async () => {
-    const blob = await encryptField(V.dekA, V.title, V.familyA, ctx1);
-    const r = await decryptField(V.dekA, flipByte(blob, 20, 1), V.familyA, ctx1);
-    expect(r.attempts).toEqual([
-      { framing: "v2", key: "subkey", ok: false },
-      { framing: "legacy", key: "dek", ok: false },
-    ]);
-    // Version byte 2 -> 1: the v1 path uses the DEK directly, a different key, so no downgrade.
-    const v1 = await decryptField(V.dekA, flipByte(blob, 0, 3), V.familyA, ctx1);
-    expect(v1.attempts.map((a) => a.framing)).toEqual(["v1", "legacy"]);
-    expect(v1.ok).toBe(false);
-    // An unknown version byte goes straight to the legacy framing.
-    const unknown = await decryptField(V.dekA, flipByte(blob, 0, 1), V.familyA, ctx1);
-    expect(unknown.attempts.map((a) => a.framing)).toEqual(["legacy"]);
-  });
-
-  it("does not bind the column: two fields of one record share a context", async () => {
-    const body = await encryptField(V.dekA, V.body, V.familyA, ctx1);
-    const asTitle = await decryptField(V.dekA, body, V.familyA, ctx1);
-    expect(asTitle.ok && asTitle.plaintext).toBe(V.body);
+  it("ends a failed read the way FamilyCipher.decrypt does", async () => {
+    const blob = await encryptField(V.keysA, V.title, V.familyA, ctx1);
+    const step = async (b: typeof blob) => (await decryptField(V.keysA, b, V.familyA, ctx1)).step;
+    expect(await step(flipByte(blob, 20, 1))).toBe("tag-failed");
+    expect(await step(flipByte(blob, 1, 3))).toBe("tag-failed"); // slot 1 -> 2
+    expect(await step(flipByte(blob, 3, 3))).toBe("tag-failed"); // epoch 1 -> 2
+    expect(await step(flipByte(flipByte(blob, 1, 3), 3, 3))).toBe("epoch-locked");
+    expect(await step(flipByte(blob, 0, 0x23))).toBe("not-readable"); // version 0x21 -> 2
+    expect(await step(flipByte(blob, 1, 2))).toBe("not-readable"); // no such slot
+    expect(await step(blob.slice(0, 20))).toBe("not-readable");
   });
 
   it("reads hex back", () => {

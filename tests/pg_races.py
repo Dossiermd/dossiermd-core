@@ -152,7 +152,6 @@ SECOPS_PG_NODES = frozenset(
         "tests/test_secops_response_pg.py::test_planted_access_ends_on_postgres",
         "tests/test_secops_response_pg.py::"
         "test_planted_access_waits_on_the_family_lock_with_the_user_row_free",
-        "tests/test_canary_unit.py::test_a_canary_commits_on_postgres",
         "tests/test_secops_alerts_pg.py::test_a_reopen_beside_a_newer_fire_answers_409_on_postgres",
         "tests/test_secops_alerts_pg.py::test_racing_mute_ends_land_once",
         "tests/test_secops_api_pg.py::test_racing_lifts_land_once",

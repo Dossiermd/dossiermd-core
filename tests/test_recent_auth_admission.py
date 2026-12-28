@@ -32,7 +32,7 @@ async def test_proof_database_failure_is_not_a_credential_failure(
     from sqlalchemy.exc import OperationalError
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from app.api import auth
+    from app.api import auth, opaque_auth
     from app.models.passkey import WebauthnCredential
 
     payload = {"purpose": "bulk_egress", "family_id": egress_actor.family_id}
@@ -56,8 +56,8 @@ async def test_proof_database_failure_is_not_a_credential_failure(
 
         monkeypatch.setattr(AsyncSession, "scalar", unavailable)
     else:
-        payload["current_password"] = egress_actor.password
-        monkeypatch.setattr(auth, "verify_password_async", AsyncMock(side_effect=failure))
+        payload |= {"opaque_ceremony_id": "a" * 43, "opaque_ke3": "a" * 43}
+        monkeypatch.setattr(opaque_auth, "check_credential_proof", AsyncMock(side_effect=failure))
 
     finish = AsyncMock(wraps=auth.auth_finish)
     monkeypatch.setattr(auth, "auth_finish", finish)
@@ -214,19 +214,23 @@ async def test_passkey_step_up_work_slot_refuses_before_verifier(
 async def test_proof_admission_precedes_work(
     client, egress_actor, receipt_store, monkeypatch, endpoint
 ):
-    from app.api import auth
+    from app.api import auth, opaque_auth
 
     denied = AsyncMock(side_effect=ratelimit.security_store_unavailable())
     monkeypatch.setattr(auth, "admit_authenticated", denied)
     password = AsyncMock(side_effect=AssertionError("password work before admission"))
-    monkeypatch.setattr(auth, "verify_password_async", password)
+    monkeypatch.setattr(opaque_auth, "check_credential_proof", password)
     r = await client.post(
         endpoint,
         headers=egress_actor.headers,
         json={
             "purpose": "bulk_egress",
             "family_id": egress_actor.family_id,
-            **({"current_password": egress_actor.password} if endpoint.endswith("step-up") else {}),
+            **(
+                {"opaque_ceremony_id": "a" * 43, "opaque_ke3": "a" * 43}
+                if endpoint.endswith("step-up")
+                else {}
+            ),
         },
     )
     assert r.status_code == 503 and r.headers["Retry-After"] == "5"
@@ -268,13 +272,17 @@ async def test_receipt_store_failure_is_retryable(
     from fastapi import HTTPException
 
     from app import db
-    from app.services.recent_auth import require_recent_auth
+    from app.services.recent_auth import _RECEIPT, require_recent_auth
     from tests.recent_auth_cases import current_request
 
     h = await mint_receipt(client, egress_actor)
     monkeypatch.setattr(ratelimit, "_REDIS_TIMEOUT_S", 0.01)
 
-    async def broken(*args, **kwargs):
+    working = getattr(receipt_store, method)
+
+    async def broken(key, *args, **kwargs):
+        if not key.startswith(_RECEIPT):  # the password proof has its own keys and tests
+            return await working(key, *args, **kwargs)
         if failure == "stall":
             await asyncio.Event().wait()
         if failure == "malformed":
@@ -530,7 +538,7 @@ async def test_recent_auth_review_rows_have_executed_regressions(
     node = regression_node.set(request.node.nodeid)
     try:
         actor = await actor_for(pg_client)
-        # Password KDF and passkey verification have distinct work controls, so the proof
+        # The password and the passkey step have their own controls, so the proof
         # route is driven through both. The password proof comes first: once the passkey is
         # the account's only factor, a password step-up is refused.
         await mint_receipt(pg_client, actor)
@@ -581,8 +589,6 @@ async def test_recent_auth_review_rows_have_executed_regressions(
             "auth.bulk_step_up.user",
             "auth.work.process",
             "bulk.passkey.state",
-            "kdf.family",
-            "kdf.process",
         } <= set(proof_row["limiter_ids"])
         for limiter in proof_row["limiter_ids"]:
             assert (limiter, proof_operation) in observed

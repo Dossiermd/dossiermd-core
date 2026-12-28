@@ -26,12 +26,19 @@ def minimal_manifest(document_sizes=()):
     import base64
 
     return {
-        "format": "dossiermd.backup.v2",
+        "format": "dossiermd.backup.v3",
         "encrypted": True,
         "family": {"id": family, "name": "Synthetic runtime fixture"},
         "key": {
+            "custody_mode": "tno_v3",
+            "key_epoch": 1,
+            "strict_tno": True,
+            "pub_vault": base64.b64encode(b"p" * 1216).decode(),
+            "pub_vault_sig": base64.b64encode(b"g" * 64).decode(),
+            "pub_vault_private": base64.b64encode(b"q" * 1216).decode(),
+            "pub_vault_private_sig": base64.b64encode(b"h" * 64).decode(),
             "recovery_salt": base64.b64encode(b"s" * 16).decode(),
-            "recovery_wrapped_dek": base64.b64encode(b"\x01" + b"w" * 60).decode(),
+            "recovery_wrapped_dek": base64.b64encode(b"\x04" + b"w" * 172).decode(),
         },
         "tables": {
             "family_members": [{"id": member, "family_id": family, "display_name": "Synthetic"}],

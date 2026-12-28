@@ -163,13 +163,12 @@ internal val EVENT_KINDS = listOf(
     "link.probe",
     "probe.unmatched",
     "webhook.forged",
-    "kms.integrity",
     "cipher.auth_failed",
     "vault.key_commitment_mismatch",
     "sensor.collector_degraded",
     "sensor.identity_blind",
     "feed.tor_seen",
-    "kms.canary_unwrap",
+    "kms.family_key_request",
     "kms.key_sweep",
     "exec.unexpected",
     "runtime.unexpected",
@@ -218,7 +217,8 @@ internal val REFUSAL_COPY = mapOf(
 )
 
 internal const val REISSUED_PHRASE_NOTE =
-    "Securing does not end a reissued recovery phrase. Run python -m app.cli rotate-dek --family <id> to void it."
+    "Securing does not end a reissued recovery phrase. " +
+        "An owner of the family should change its keys in the app, under Security."
 
 internal fun severityTone(severity: String) = when (severity) {
     "critical" -> Tone.CLAY

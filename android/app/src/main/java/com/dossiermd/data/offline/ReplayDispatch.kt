@@ -73,8 +73,8 @@ internal fun replayIndependent(earlier: OfflineQueue.PendingWrite, later: Offlin
     earlier.pathSuffix != later.pathSuffix || (!replayIsPut(earlier.method) && !replayIsPut(later.method))
 
 /**
- * The 428 codes a keyed request gets when this device did not send the family keys it needs
- * (`custody_mode=tno_v3`). The auth interceptor already re-sends once with keys when it holds
+ * The 428 codes a keyed request gets when this device did not send the family keys it needs.
+ * The auth interceptor already re-sends once with keys when it holds
  * them, so one that reaches the drain means the keys are not on hand right now (app locked, vault
  * not yet unlocked, an epoch this device has not caught up with). That is never a verdict on the
  * entry: the drain stops with every entry live, as for the restore 503, and the next

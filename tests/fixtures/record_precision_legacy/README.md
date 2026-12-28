@@ -18,22 +18,14 @@ docker run --rm -u $(id -u):$(id -g) -v $PWD:/srv -w /srv -e HOME=/tmp -e PYTHON
 `capture.py` is skipped unless `DM_CAPTURE_RECORD_PRECISION_LEGACY=1`, and refuses to run once the
 precision columns exist, so these bytes can never be regenerated with new writers.
 
-**Re-encrypted once, 2026-12-14 (ADR-0067).** The field context gained the column name
-(`record:<id>|title_ciphertext`), so every `*_ciphertext` value in `backup-v2.zip` was decrypted
-under its old `record:<id>` context and encrypted again under the new one, with the same family key
-(opened with the recovery phrase). Nothing else in the file changed. `provenance.json` and `SHA256SUMS` carry
-the new digests.
-
 | File | Writer (pre-precision) |
 |---|---|
-| `backup-v2.zip` | `app.backup.archive.create_backup_archive` |
 | `export.json` | `app.export.exporter.export_family(fmt="json")` |
 | `portable.zip` | `app.export.portable.build_portable_archive` (operator export actor) |
 
 Records (one synthetic person): an exact January day (`2015-01-01`), an approximate day
 (`2020-04-03`), an undated note, a coded condition with details and an end date, and a private
-original (`exclude_from_processing`). `provenance.json` carries the recovery phrase, the source KMS
-key (the suite's zero key) and a different destination KMS key, the expected decoded records, the
+original (`exclude_from_processing`). `provenance.json` carries the expected decoded records, the
 pre-precision source-module SHA-256 digests and the payload digests. Verify with
 `sha256sum --check tests/fixtures/record_precision_legacy/SHA256SUMS` from the repo root.
 

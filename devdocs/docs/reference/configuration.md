@@ -27,7 +27,7 @@ Some checks run in every environment: [`validate_startup_secrets`](gh:app/config
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `DM_MASTER_KEY` | secret | empty | The 32-byte master key, as base64 or hex. It wraps the server's own secrets and each legacy family's data key, and the sign-in keys derive from it unless `DM_KHS_SEED` is set; it does not open a zero-standing-key family. Generate it with `python -m app.cli gen-key`. Required by the `local` key backend and by the `kms` container. **Startup check:** with `DM_KMS_BACKEND=local` it must decode to exactly 32 bytes; with `service` it must not be set on the API or worker. In every environment, the API, the worker and the key service refuse a key with fewer than 8 distinct byte values, such as all zeros. |
+| `DM_MASTER_KEY` | secret | empty | The 32-byte master key, as base64 or hex. It wraps the server's own secrets, and the sign-in keys derive from it unless `DM_KHS_SEED` is set; it does not open any family's data. Generate it with `python -m app.cli gen-key`. Required by the `local` key backend and by the `kms` container. **Startup check:** with `DM_KMS_BACKEND=local` it must decode to exactly 32 bytes; with `service` it must not be set on the API or worker. In every environment, the API, the worker and the key service refuse a key with fewer than 8 distinct byte values, such as all zeros. |
 | `DM_KHS_SEED` | secret | empty | Optional, 32 random bytes as base64 or hex: the seed the OPAQUE sign-in keys, the server's signing key and the public vault key check derive from. Empty means `DM_MASTER_KEY`. Read only where the master key is: the `kms` container, or the API and worker with `DM_KMS_BACKEND=local`. Pin it before [rotating the master key](../how-to/self-hosting/rotate-the-master-key.md). **Startup check:** with `service` it must not be set on the API or worker. |
 | `DM_JWT_SECRET` | secret | `dev-only-change-me` | Signs access tokens for both the patient and operator realms. **Startup check:** in every environment, development included, it must not be empty or the published default. In `staging` and `production` it must also carry at least 32 bytes of entropy, for example `python -c "import secrets; print(secrets.token_urlsafe(48))"`. |
 | `DM_KMS_SERVICE_TOKEN` | secret | empty | The API's credential for the key service. Required with `DM_KMS_BACKEND=service`. **Startup check:** at least 32 characters, not the published development default. |
@@ -112,7 +112,7 @@ Some checks run in every environment: [`validate_startup_secrets`](gh:app/config
 | `DM_WEBAUTHN_RP_ID` | string | `localhost` | The patient passkey relying party: your registrable domain, without scheme or port. Passkeys are bound to it, so changing it later invalidates them. **Startup check (production):** not `localhost`. |
 | `DM_WEBAUTHN_RP_NAME` | string | `DossierMD` | The name shown in passkey prompts. |
 | `DM_WEBAUTHN_ORIGINS` | comma-separated | `http://localhost:7401,http://localhost:7400` | Origins allowed in patient passkey ceremonies. Android app origins use the form `android:apk-key-hash:<hash>`. **Startup check (production):** public HTTPS origins only. |
-| `DM_PASSWORD_HIBP_ENABLED` | bool | `false` | Also checks new passwords against the Have I Been Pwned range API. The built-in list of common and breached passwords is always checked. |
+| `DM_PASSWORD_HIBP_ENABLED` | bool | `false` | Also checks new operator console passwords against the Have I Been Pwned range API. The built-in list of common and breached passwords is always checked. |
 | `DM_SUPERUSER_EMAILS` | comma-separated | empty | Legacy. A login with one of these emails gets the patient `is_superuser` flag once a code has verified its address, even with `DM_EMAIL_VERIFICATION=false`. The operator console does not use it. |
 
 ## Key management
@@ -121,7 +121,6 @@ Some checks run in every environment: [`validate_startup_secrets`](gh:app/config
 | --- | --- | --- | --- |
 | `DM_KMS_BACKEND` | `local` \| `service` | `local` | Where the master key lives. `local`: in the API and worker processes. `service`: in the separate key service; `docker-compose.yml` sets this on the API and worker, and a `local` installation overrides it in `docker-compose.override.yml`. `local` and `service` share one wrap format, so switching between them needs no re-wrap. **Startup check:** any other value is refused, and `local` is refused unless `DM_ALLOW_LOCAL_KMS_IN_PROD=true`. See [Keep the master key in the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md). |
 | `DM_ALLOW_LOCAL_KMS_IN_PROD` | bool | `false` | Accepts the `local` backend in production. Reasonable for a single-household installation where the operator is the data subject. |
-| `DM_TNO_MODE` | `compat` \| `enforce` | `compat` | The key custody mode. `enforce`: the key service refuses to wrap or unwrap a family's key, and the API refuses the older paths that relied on it, so a family's keys reach the server only on its own members' requests. `compat`: families created before this mode keep working through the key service. The code's default is `compat`; `.env.example` and `docker-compose.yml` set `enforce`. Set the same value on the API, the worker and the key service. **Startup check:** must be `enforce`, and `DM_KMS_BACKEND=local` is then refused unless `DM_ALLOW_LOCAL_KMS_IN_PROD=true`. See [ADR-0059](/adr/0059-tno-zero-standing-key). |
 | `DM_KMS_SERVICE_URL` | string | `http://kms:8002` | URL of the key service. **Startup check (with `service`):** set, and on a private network: a hostname with dots must end in `.internal`. |
 | `DM_KMS_SERVICE_TIMEOUT_SECONDS` | float | `5.0` | Timeout for one key-service call. |
 
@@ -140,14 +139,10 @@ Read by the `kms` container ([`kms/main.py`](gh:kms/main.py)). It refuses to sta
 | `DM_KMS_PROBE_TOKEN` | secret | none | The readiness-probe token, at least 32 ASCII characters, different from the other two. Required. |
 | `DM_ENVIRONMENT` | string | empty | In `production` or `staging`, the published development tokens are refused. |
 | `DM_KMS_RATE_LIMIT_PER_MIN` | int | `6000` | Global ceiling on calls per rolling minute, 601 to 6000. Of that, 540 are reserved for non-patient work (authenticator-app secrets, Email in addresses and the security sensors), 60 for the readiness probe, and one family may use at most 600. A refused call is a retryable `503 kms_busy`. |
-| `DM_KMS_API_SPREAD_ALERT` | int | `100` | Logs a `kms.alert` when the API unwraps keys for more than this many distinct families in one window. `0` turns it off. |
-| `DM_KMS_API_SPREAD_LIMIT` | int | `0` | Refuses unwraps for new families beyond this many in one window. `0` turns it off. Needs `DM_KMS_WORKER_TOKEN`, so the worker's nightly jobs are not throttled. It is one counter for all users; set it well above your busiest window. |
-| `DM_KMS_SPREAD_WINDOW_SECONDS` | int | `600` | The window for the two spread settings. |
-| `DM_KMS_CANARY_FAMILIES` | comma-separated | empty | Family ids created with `python -m app.cli create-canary`. Any unwrap of one logs `kms.alert canary`. Keep the list secret. |
+| `DM_KMS_API_SPREAD_ALERT` | int | `100` | Logs a `kms.alert` when the API unwraps more than this many distinct authenticator-app secrets, or Email in addresses, in one window. `0` turns it off. |
+| `DM_KMS_SPREAD_WINDOW_SECONDS` | int | `600` | The window for the spread alert. |
 
-| `DM_TNO_MODE` | `compat` \| `enforce` | `compat` | With `enforce`, a wrap or unwrap in the `family` namespace is refused with `403`. Authenticator-app secrets, Email in address tokens and connector credentials are not family keys and are still served. The worker's ticket keys are given to the worker's own token only, so `enforce` needs `DM_KMS_WORKER_TOKEN` for background work on these families. |
-
-Compose blanks the master key, the worker token and the spread, rate and canary settings on the API and worker, so those processes never hold them.
+Compose blanks the master key, the worker token and the spread and rate settings on the API and worker, so those processes never hold them.
 
 ### 72-hour recovery service
 
@@ -316,7 +311,7 @@ Beyond these bounds a family falls back to a slower, truncated per-query scan.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `DM_MEASUREMENT_COMPACTION` | `off` \| `shadow` \| `on` | `off` | Nightly packing of old device and health-app readings into encrypted day chunks. `on` packs them and deletes the packed rows. `shadow` runs the whole pipeline but commits only audit entries. For a zero-standing-key family `on` packs during chart reads instead of at night. `.env.example` sets `on`. |
+| `DM_MEASUREMENT_COMPACTION` | `off` \| `shadow` \| `on` | `off` | Nightly packing of old device and health-app readings into encrypted day chunks. `on` packs them and deletes the packed rows. `shadow` runs the whole pipeline but commits only audit entries. `on` packs during chart reads instead of at night. `.env.example` sets `on`. |
 | `DM_MEASUREMENT_COMPACT_AFTER_DAYS` | int | `30` | Only readings older than this many days are packed. At least 7. |
 | `DM_MEASUREMENT_COMPACT_MAX_GROUPS` | int | `500` | Most series-days packed per family per run. |
 | `DM_MEASUREMENT_EXPLODE_CAP` | int | `500000` | Most readings expanded from chunks for one request. |

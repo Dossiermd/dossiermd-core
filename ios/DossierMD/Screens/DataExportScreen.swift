@@ -455,7 +455,7 @@ private struct DataPortabilityCard: View {
         importMessage = "Importing…"
         do {
             // Off this phone without the words of sealed journals: the server must not see them.
-            try await archiveForImport(&archive, userId: userId, passphrase: importPassphrase)
+            try await archiveForImport(&archive, passphrase: importPassphrase)
             // Opening a large archive takes a while: it must not go out under the next person's sign-in.
             guard repo.tokens.loginGeneration() == login else { throw RecentAuthCancelled() }
             let part = MultipartPart(

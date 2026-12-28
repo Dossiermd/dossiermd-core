@@ -435,7 +435,7 @@ Pragma: no-cache
  "refresh_token": "dmr_…", "scope": "mcp:read mcp:write"}
 ```
 
-The access token lasts an hour, the refresh token 30 days. The server stores only their hashes. In a zero-standing-key family it also stores a copy of the family's standard key that only the token can unwrap, never the key of private items ([ADR-0060](/adr/0060-tno-metadata-and-connector-limits)).
+The access token lasts an hour, the refresh token 30 days. The server stores only their hashes. It also stores a copy of the family's standard key that only the token can unwrap, never the key of private items ([ADR-0060](/adr/0060-tno-metadata-and-connector-limits)).
 Each refresh returns a new pair and ends the old one; a refresh token used twice ends the whole
 connection. The code is [`oauth.py`](gh:app/services/mcp_connector/oauth.py).
 

@@ -143,7 +143,7 @@ struct JournalVisibilityCard: View {
         return journalWordsToChange(entries, authorUserId, value)
     }
     private var needsKey: Bool {
-        guard let authorUserId, !VaultCustody.hasJournalKey(authorUserId), VaultCustody.isZeroKnowledgeSession() else { return false }
+        guard let authorUserId, !VaultCustody.hasJournalKey(authorUserId) else { return false }
         return journalWordsNeedKey(entries, authorUserId, value)
     }
     private var leftKey: String { left.map { "\($0.id)@\($0.updated_at ?? "")" }.joined(separator: ",") }

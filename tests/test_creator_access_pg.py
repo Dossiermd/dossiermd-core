@@ -7,9 +7,7 @@ the family advisory lock. Production locks, mutations, and commits stay real.
 from __future__ import annotations
 
 import asyncio
-import base64
 import datetime
-import json
 import re
 import secrets
 import uuid
@@ -17,25 +15,21 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-import httpx
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 
 from app import db, deps
 from app.api import reports, units
-from app.config import get_settings
 from app.main import app
 from app.models.audit import AuditAction, AuditLog
 from app.models.email_challenge import EmailChallenge
 from app.models.family import FamilyMember, Invitation, InvitationStatus, Membership, Role
 from app.models.report import ProfileShareLink, ReportSchedule
 from app.models.user import User
-from app.security import boundary, kms
 from app.security.locks import acquire_family_crypto_lock
 from app.services import moveout, report_schedule
 from app.services.erasure import login
 from app.services.inbound_mail import retention
-from app.services.malware import NoopScanner
 from app.services.share_link import hash_token
 from app.services.units import ACCESS_PAUSED_STATUS
 from tests.account_acceptance import valid_acceptance
@@ -47,6 +41,7 @@ from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fix
     enforced_mode,
     reviewed_template,
 )
+from tests.schedule_helpers import ready_to_send
 from tests.test_viewer_permissions import _add_co_member, _auth, _ctx
 
 pytestmark = [pytest.mark.pg, pytest.mark.usefixtures("enforced_mode")]
@@ -334,17 +329,23 @@ async def _schedule(client, *, mail):
             "template_id": template.json()["id"],
             "recipient_email": recipient,
             "cadence": "weekly",
-            "shows_password": True,
         },
     )
     assert schedule.status_code == 201, schedule.text
     schedule_id = schedule.json()["id"]
     # Keep the additive PG database's unrelated schedules out of this sweep.
-    now = datetime.datetime(1900, 1, 1, tzinfo=datetime.UTC)
+    # A sealed copy lives on the real clock, so other tests' schedules are switched off instead.
+    now = datetime.datetime.now(datetime.UTC)
     async with db.SessionLocal() as session:
+        await session.execute(
+            update(ReportSchedule)
+            .where(ReportSchedule.id != uuid.UUID(schedule_id))
+            .values(active=False)
+        )
         row = await session.get(ReportSchedule, uuid.UUID(schedule_id))
-        row.next_run_at = now - datetime.timedelta(days=1)
+        row.next_run_at = now - datetime.timedelta(minutes=5)
         await session.commit()
+    await ready_to_send(client, _auth(creator), family, schedule_id)
     return owner, family, person_id, creator_id, schedule_id, recipient, now
 
 
@@ -1006,65 +1007,6 @@ async def test_archive_staging_does_not_block_family_access_changes(
             is None
         )
         assert not (await observer.get(ReportSchedule, uuid.UUID(schedule_id))).active
-
-
-@pytest.mark.asyncio
-async def test_moveout_kms_uses_current_key_under_family_lock(pg_client, monkeypatch, *, mail):
-    owner, family, person_id, creator_id, _, _, _ = await _schedule(pg_client, mail=mail)
-    subject = await _claim_schedule_subject(pg_client, mail, owner, family, person_id, creator_id)
-    uploaded = await pg_client.post(
-        f"/families/{family}/documents",
-        headers=_auth(owner),
-        data={"member_id": person_id, "document_type": "other"},
-        files={"file": ("letter.txt", b"test clinic letter", "text/plain")},
-    )
-    assert uploaded.status_code == 201, uploaded.text
-    # Source bytes are readable; the destination must start quarantined and scan
-    # after commit. Its scan and parser can each unwrap the new family's key.
-    monkeypatch.setattr(get_settings(), "clamav_host", "test-scanner")
-    monkeypatch.setattr(moveout, "get_scanner", lambda: NoopScanner())
-    local = kms.get_kms()
-    state = {"family_locks": []}
-
-    async def http_handler(request):
-        payload = json.loads(request.content)
-        aad = base64.b64decode(payload["aad"])
-        assert aad.startswith(b"family:")
-        family_key = "dm_family_crypto:" + aad.decode().removeprefix("family:")
-        async with db.SessionLocal() as observer:
-            state["family_locks"].append(
-                await observer.scalar(
-                    text(
-                        "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype = 'advisory' "
-                        "AND granted AND objid::bigint = (hashtext(:key)::bigint & 4294967295) "
-                        "AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))"
-                    ),
-                    {"key": family_key},
-                )
-            )
-        if request.url.path == "/unwrap":
-            dek = local.unwrap(base64.b64decode(payload["wrapped"]), aad=aad)
-            return httpx.Response(200, json={"dek": base64.b64encode(dek).decode()})
-        wrapped = local.wrap(base64.b64decode(payload["dek"]), aad=aad)
-        return httpx.Response(200, json={"wrapped": base64.b64encode(wrapped).decode()})
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(http_handler)) as http:
-        remote = kms.ServiceKMS(url="http://test-kms", token="test")
-        monkeypatch.setattr(remote, "_async_client", lambda: http)
-        monkeypatch.setattr(boundary, "get_kms", lambda: remote)
-        response = await pg_client.post(
-            f"/families/{family}/members/{person_id}/move-out",
-            headers=_auth(subject),
-            json={
-                "create_connection": False,
-                "retention": "full_copy",
-                "password": "correct horse battery staple",
-            },
-        )
-    assert response.status_code == 200, response.text
-    assert response.json()["imported_counts"]["documents"] == 1
-    assert len(state["family_locks"]) >= 4, "exercise staging and imported-document scans"
-    assert all(state["family_locks"]), "key selection must stay fenced against family rotation"
 
 
 @pytest.mark.asyncio

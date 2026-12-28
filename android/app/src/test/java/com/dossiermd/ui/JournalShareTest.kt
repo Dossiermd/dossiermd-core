@@ -148,7 +148,6 @@ class JournalShareTest {
         visibility = "family"
         rows = listOf(plain(6))
         VaultCustody.clearAll()
-        VaultCustody.markZeroKnowledgeAccount(context)
         render()
         tap("Make it private again")
         compose.awaitText(JournalShareCopy.NO_KEY)

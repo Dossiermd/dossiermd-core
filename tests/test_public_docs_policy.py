@@ -187,7 +187,7 @@ def test_cli_schema_generation_needs_no_http(tmp_path, monkeypatch):
     monkeypatch.setattr(export_openapi, "OUT", out)
     export_openapi.main()
     schema = json.loads(out.read_text())
-    assert "/auth/login" in schema["paths"]
+    assert "/auth/opaque/login/start" in schema["paths"]
     if hosted():  # openapi.json is the full edition's contract
         assert schema == json.loads((ROOT / "openapi.json").read_text())
 

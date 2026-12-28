@@ -186,7 +186,7 @@ internal fun JournalVisibilityCard(
                         onProgress = { done, total ->
                             state.progress = if (next == "family") JournalShareCopy.sharing(done, total) else JournalShareCopy.locking(done, total)
                         },
-                    ) else if (switched && VaultCustody.isZeroKnowledgeAccount(context)) state.error = JournalShareCopy.NO_KEY
+                    ) else if (switched) state.error = JournalShareCopy.NO_KEY
                 }
                 state.asking = false
                 onChanged()
@@ -208,7 +208,7 @@ internal fun JournalVisibilityCard(
 
     val hasKey = authorUserId != null && VaultCustody.hasJournalKey(authorUserId)
     val left = if (authorUserId != null && hasKey) journalWordsToChange(entries, authorUserId, value) else emptyList()
-    val needsKey = authorUserId != null && !hasKey && VaultCustody.isZeroKnowledgeAccount(context) && journalWordsNeedKey(entries, authorUserId, value)
+    val needsKey = authorUserId != null && !hasKey && journalWordsNeedKey(entries, authorUserId, value)
     val leftKey = left.joinToString { "${it.id}@${it.updated_at}" }
     val agreed = authorUserId != null && JournalShareAgreement.given(context, authorUserId, familyId, member.id)
     LaunchedEffect(value, leftKey, state.busy) {

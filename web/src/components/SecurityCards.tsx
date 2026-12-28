@@ -19,8 +19,8 @@ import { WriteGate } from "@/components/WriteGate";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { NewPasswordField } from "@/components/NewPasswordField";
-import { passwordPolicyError, PASSWORD_LENGTH_MESSAGE, reauthFactorMessage, RESET_HOLD_PROOF_REQUIRED } from "@/lib/authMessages";
-import { accountCredentialKind, ACCOUNT_KIND_UNREADABLE, changeOpaquePassword, checkRecoveryPhrase, newPasswordLengthError, opaqueEmailChangeFields, PasswordProofRefusal } from "@/lib/opaqueAccount";
+import { reauthFactorMessage, RESET_HOLD_PROOF_REQUIRED } from "@/lib/authMessages";
+import { ACCOUNT_KIND_UNREADABLE, changeOpaquePassword, checkRecoveryPhrase, newPasswordLengthError, opaqueEmailChangeFields, PasswordProofRefusal } from "@/lib/opaqueAccount";
 import { RecentAuthDialog } from "@/components/RecentAuthDialog";
 import { REAUTH_PASSKEY_NOTE, reauthErrorMessage, SecondFactorFields, useSecondFactor } from "@/components/ReauthFields";
 import { RECENT_AUTH_CANCELLED, RECENT_AUTH_PASSKEY_UNAVAILABLE } from "@/lib/recentAuth";
@@ -150,23 +150,16 @@ export function PasswordCard() {
   const mutation = useMutation({
     onMutate: () => retry.record,
     mutationFn: async () => {
-      setPasswordError(undefined);
-      // Learnt before anything is sent: an account whose password is never sent changes it with
-      // an exchange in this browser (the keys are wrapped again here); neither password leaves.
-      if ((await accountCredentialKind()).opaque) {
-        const short = newPasswordLengthError(next);
-        if (short) { setPasswordError(short); throw new PasswordProofRefusal(short); }
-        if (!email) throw new PasswordProofRefusal(ACCOUNT_KIND_UNREADABLE);
-        // The exchange proves the password; the enrolled factor rides the finish.
-        const code = owner.factorCode.trim();
-        owner.setFactorCode("");
-        return changeOpaquePassword({
-          email, currentPassword: current, newPassword: next,
-          secondFactor: async () => ({ ...(code ? { totp_code: code } : {}), ...await passkeyReauth.proof() }),
-        });
-      }
-      const proof = owner.takeReauth();
-      return proof ? api.changePassword(current, next, proof) : api.changePassword(current, next);
+      // The change is an exchange in this browser (the keys are wrapped again here); neither
+      // password leaves it.
+      if (!email) throw new PasswordProofRefusal(ACCOUNT_KIND_UNREADABLE);
+      // The exchange proves the password; the enrolled factor rides the finish.
+      const code = owner.factorCode.trim();
+      owner.setFactorCode("");
+      return changeOpaquePassword({
+        email, currentPassword: current, newPassword: next,
+        secondFactor: async () => ({ ...(code ? { totp_code: code } : {}), ...await passkeyReauth.proof() }),
+      });
     },
     onSuccess: () => {
       retry.clear("password");
@@ -180,9 +173,6 @@ export function PasswordCard() {
       passkeyReauth.learn(err);
       const ceremony = err instanceof ApiError ? reauthFactorMessage(err) : reauthErrorMessage(err);
       if (ceremony) { toast.error(ceremony); return; }
-      const issue = err instanceof ApiError ? passwordPolicyError(err.status, err.detail) : null;
-      if (issue) { setPasswordError(issue.message); return; }
-      if (err instanceof PasswordProofRefusal && err.message === PASSWORD_LENGTH_MESSAGE) return;
       toast.error(
         outcomeUnknown(err)
           ? "We couldn't confirm the change. If you get signed out, sign in with your new password; otherwise try again."
@@ -201,7 +191,9 @@ export function PasswordCard() {
         onSubmit={(e) => {
           e.preventDefault();
           if (mutation.isPending || (owner.busy || !owner.ready && !retry.canRetry("password")) || next !== confirm) return;
-          mutation.mutate();
+          const short = newPasswordLengthError(next);
+          setPasswordError(short ?? undefined);
+          if (!short) mutation.mutate();
         }}
       >
         <Field label="Current password" htmlFor="cur-pw">
@@ -287,17 +279,14 @@ export function EmailCard() {
   const mutation = useMutation({
     onMutate: () => retry.record,
     mutationFn: async () => {
-      // Learnt before anything is sent. An account whose password is never sent proves it and
-      // rebuilds its login record under the new address here; the password stays on this device.
+      // The password is proven and the login record rebuilt under the new address here; the
+      // password stays on this device.
       // In the form the server stores (NFC): a rebuilt login record is bound to these exact bytes.
       const newEmail = email.trim().normalize("NFC");
-      const opaque = (await accountCredentialKind()).opaque;
-      if (opaque && !user?.email) throw new PasswordProofRefusal(ACCOUNT_KIND_UNREADABLE);
+      if (!user?.email) throw new PasswordProofRefusal(ACCOUNT_KIND_UNREADABLE);
       const passkey = await passkeyReauth.proof();
-      const rebind = opaque && user?.email ? await opaqueEmailChangeFields({ email: user.email, newEmail, password }) : {};
-      const proof = { ...owner.takeReauth(), ...passkey, ...rebind };
-      const sent = opaque ? "" : password;
-      return Object.keys(proof).length ? api.changeEmail(newEmail, sent, proof) : api.changeEmail(newEmail, sent);
+      const rebind = await opaqueEmailChangeFields({ email: user.email, newEmail, password });
+      return api.changeEmail(newEmail, "", { ...owner.takeReauth(), ...passkey, ...rebind });
     },
     onSuccess: async (result) => {
       retry.clear("change");
@@ -1120,7 +1109,7 @@ export function EncryptionKeysCard() {
       if (!flow?.record(`check:${familyId}`, err)) toast.error("Couldn't check the phrase — try again.");
     },
   });
-  const result = check.data;
+  const valid = check.data;
 
   return (
     <SectionCard label="Encryption keys">
@@ -1164,16 +1153,14 @@ export function EncryptionKeysCard() {
             </div>
           </Field>
           <FormError message={retry.message(action)} />
-          {result && (
+          {valid !== undefined && (
             <p
-              className={`mt-2 text-sm ${result.valid ? "text-success" : "text-destructive"}`}
+              className={`mt-2 text-sm ${valid ? "text-success" : "text-destructive"}`}
               role="status"
             >
-              {result.valid
+              {valid
                 ? "✓ That's the correct phrase — it unlocks this family's key."
-                : result.well_formed
-                  ? "✗ That's a valid-looking phrase, but it doesn't match this family."
-                  : "✗ That doesn't look like a complete recovery phrase — check for a mistyped or missing word."}
+                : "✗ That phrase doesn't match this family. Check for a mistyped or missing word."}
             </p>
           )}
         </div>

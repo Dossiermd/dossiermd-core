@@ -78,7 +78,7 @@ from app.schemas.measurement_reference import (
 )
 from app.security.envelope import validate_journal_ciphertext
 from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_locks
-from app.security.tno_metadata import hydrate_member_display_names, is_tno_v3_family
+from app.security.tno_metadata import hydrate_member_display_names
 from app.services.ai_egress import _is_external_host, ai_service_client
 from app.services.day_revision import same_revision
 from app.services.dose_schedule import effective_schedule
@@ -834,8 +834,8 @@ async def _apply_one(
             raise journal_conflict()
         sealed_now = payload.get("encrypted_text")
         # Spoken prose cannot be appended to sealed prose (the server cannot read it), and a
-        # zero-knowledge family's claimed journal takes sealed prose only.
-        if spoken and (sealed_now or (is_claimed and await is_tno_v3_family(session, family_id))):
+        # claimed journal takes sealed prose only.
+        if spoken and (sealed_now or is_claimed):
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "journal entries must be client-encrypted (0x04) in client-key mode",

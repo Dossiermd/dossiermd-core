@@ -15,7 +15,7 @@ Postgres catalogs ---- DB sensors ---------------------------------+  single fli
                                                                    v
                              secops_alerts --> secops_notify (own job) --> mail + signed webhook
 tick --> off-host heartbeat        API _snapshot_loop --> dead-man if the tick stops
-kms GET /tripwires --> tick --> exfil.key_canary (an extension may add exfil.key_sweep)
+kms GET /tripwires --> tick --> exfil.family_key_request (an extension may add exfil.key_sweep)
 kms GET /tripwires --> worker kms_alarm --> webhook (no store, ignores the switch)
 audit_logs --> secops_audit_rules (own job, ignores the switch) --> owner mail, webhook, listed mailboxes
 ```

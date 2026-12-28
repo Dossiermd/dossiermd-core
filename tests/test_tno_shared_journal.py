@@ -1,4 +1,4 @@
-"""A shared journal in a family that holds its own keys: the author's device saves the words again
+"""A shared journal: the author's device saves the words again
 under the family's keys, and seals them again when the journal is made private."""
 
 from __future__ import annotations

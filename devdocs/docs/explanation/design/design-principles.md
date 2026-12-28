@@ -55,8 +55,7 @@ We do not make a user invent a master key to get started. The local key backend 
 (`DM_KMS_BACKEND=local`), and `python -m app.cli gen-key` prints a key for the operator. The
 advanced path, a separate [KMS sidecar](../architecture/sidecars.md) (`service`), sits behind the same key interface in
 [`app/security/kms.py`](gh:app/security/kms.py). The data path does not change with the
-backend. The shipped `.env.example` and Compose file also set `DM_TNO_MODE=enforce`, so on a
-default install a new family's keys are made and held by its members' apps, with nothing for the
+backend. A new family's keys are made and held by its members' apps, with nothing for the
 user to set up ([zero-standing-key families](../security/encryption-model.md#zero-standing-key-families)).
 
 The safety net is at start-up rather than in the user's way. In production the server refuses
@@ -87,8 +86,7 @@ The record of this decision is [ADR-0012](/adr/0012-progressive-disclosure-one-c
 Every read or write of medical content passes through `open_family_cipher` in
 [`app/security/boundary.py`](gh:app/security/boundary.py#open_family_cipher). It is the only sanctioned way
 to turn ciphertext into plaintext. It is audited, it is scoped to one family, and it lasts for
-one unit of work. Code never unwraps a family's data key directly. For a zero-standing-key
-family the boundary opens only with a key that a member's request, token or job ticket supplied.
+one unit of work. Code never unwraps a family's data key directly. The boundary opens only with a key that a member's request, token or job ticket supplied.
 
 This is why tenancy is a cryptographic fact and not only a policy check. Each ciphertext is
 bound to its context with associated data, such as `family:<id>` or `record:<id>|<column>`, so a blob

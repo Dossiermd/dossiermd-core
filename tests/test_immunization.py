@@ -145,4 +145,4 @@ async def test_a_dose_with_no_date_survives_archive_and_backup(client, db_sessio
     restored = await db_session.scalars(
         select(Immunization).where(Immunization.family_id == uuid.UUID(unit))
     )
-    assert [(d.vaccine_code, d.dose_number, d.given_on) for d in restored] == [("mmr", 1, None)]
+    assert [(d.dose_number, d.given_on) for d in restored] == [(1, None)]

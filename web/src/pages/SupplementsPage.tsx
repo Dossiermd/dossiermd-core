@@ -1024,12 +1024,13 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
     });
   };
 
-  // Per-day counts + the actual clock times (for the hover tooltip).
+  // Per-day counts + each dose's clock time and recorded amount (for the hover tooltip).
   const byDay = new Map<string, { count: number; times: string[] }>();
   for (const i of intakes.data?.rows ?? []) {
     const e = byDay.get(i.taken_on) ?? { count: 0, times: [] };
     e.count += 1;
-    if (i.taken_at) e.times.push(formatTime(i.taken_at));
+    if (i.taken_at) e.times.push(doseChipLabel(formatTime(i.taken_at), i.dose));
+    else if (i.dose?.trim()) e.times.push(doseChipLabel("time not recorded", i.dose));
     byDay.set(i.taken_on, e);
   }
   const asNeeded = supplement.frequency === "as_needed" || supplement.target_per_day == null;
@@ -1150,7 +1151,7 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
                         const e = byDay.get(d);
                         const n = e?.count ?? 0;
                         const status = `${n} taken · ${!inSpan(d) ? "outside active period" : asNeeded ? "as needed" : doseTargetLabel(supplement, schedule, d)}`;
-                        const unknownTime = (intakes.data?.rows ?? []).some(i => i.taken_on === d && !i.taken_at);
+                        const unknownTime = (intakes.data?.rows ?? []).some(i => i.taken_on === d && !i.taken_at && !i.dose?.trim());
                         const times = [...(e?.times ?? []), ...(unknownTime ? ["time not recorded"] : [])].join(", ");
                         const description = `${formatDate(d, { weekday: "long", month: "long", day: "numeric" })} — ${status} · ${personName} · ${supplement.name}${times ? ` · ${times}` : ""}`;
                         return <div role="gridcell" aria-rowindex={row + 1} aria-colindex={ci + 1} aria-selected={selectedDate === d} key={d}>
@@ -1205,7 +1206,7 @@ function LoggedElsewhere({ label, items, dosesBySupp }: {
       <ul className="flex flex-col gap-1.5">
         {items.map(s => {
           const dose = doseLabel(s.dose, s.dose_unit);
-          const times = (dosesBySupp[s.id] ?? []).map(doseTime).reverse().join(", ");
+          const times = (dosesBySupp[s.id] ?? []).map(d => doseChipLabel(doseTime(d), d.dose)).reverse().join(", ");
           return (
             <li key={s.id} className="flex items-center gap-2 text-[13.5px]">
               <Check aria-hidden="true" className="size-4 shrink-0 text-sage" strokeWidth={3} />

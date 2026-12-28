@@ -17,9 +17,9 @@ least one weight reading, and the recovery phrase you saved there. Use a test in
 steps print decrypted test data to your terminal, and two of them put the recovery phrase on a
 command line.
 
-That stack runs with `DM_TNO_MODE=enforce`, so your family is a
+Your family is a
 [zero-standing-key family](../explanation/security/encryption-model.md#zero-standing-key-families).
-The expected results below are for that custody mode.
+The server stores no key that opens it.
 
 :::note[Every command here runs with the operator's access]
 The commands below use shell access to the server, which is the operator's level of access. The
@@ -81,7 +81,7 @@ plain text ([what is encrypted, and what is not](../explanation/security/encrypt
      -c "SELECT display_name, birth_year, sex FROM family_members;"
    ```
 
-   The `display_name` column is empty. In a zero-standing-key family a person's name is stored
+   The `display_name` column is empty. A person's name is stored
    encrypted, in `display_name_ciphertext`. The birth year and sex are plain text.
 
 2. Show the two notes:
@@ -135,11 +135,10 @@ plain text ([what is encrypted, and what is not](../explanation/security/encrypt
 6. Show the family's key row:
 
    ```bash
-   docker compose exec db psql -U dossiermd -d dossiermd -c "SELECT custody_mode, length(wrapped_dek) AS master_wrap, length(pub_vault) AS public_key, recovery_wrapped_dek IS NOT NULL AS recovery_wrap FROM family_keys;"
+   docker compose exec db psql -U dossiermd -d dossiermd -c "SELECT key_epoch, length(pub_vault) AS public_key, length(recovery_wrapped_dek) AS recovery_wrap FROM family_keys;"
    ```
 
-   You see `tno_v3 | 0 | 1216 | t`. There is no copy of the family's keys wrapped by the master
-   key. The row holds the family's public key, which lets the server add data it cannot read
+   You see `1 | 1216 | 173`. The row holds the family's public key, which lets the server add data it cannot read
    back, and a copy of the keys wrapped by a key derived from the recovery phrase.
 
    ```bash
@@ -159,7 +158,7 @@ plain text ([what is encrypted, and what is not](../explanation/security/encrypt
 
    You see `api: []` and `worker: []`: the API and the worker have no master key. The `kms`
    container prints the length of its key, `44 characters` if you generated it as in the first
-   tutorial. With `DM_TNO_MODE=enforce` the `kms` container refuses to wrap or unwrap a family's
+   tutorial. The `kms` container refuses to wrap or unwrap a family's
    data key for anyone.
 
 ## Check that ciphertext opens only in its own row and family
@@ -261,7 +260,7 @@ while the family's own export still includes it, with its flag
 ([the rule every egress path follows](../explanation/security/data-tiers.md#the-rule-every-egress-path-follows)).
 
 On this stack you can check the second half. `python -m app.cli reindex` has no way to take a key,
-so it cannot open a zero-standing-key family, and the worker indexes such a family only with a
+so it cannot open a family, and the worker indexes one only with a
 ticket that a document-parsing job leaves for it. The
 [security claims index](../reference/security-claims.md) names the tests that pin the indexing rule.
 

@@ -1,11 +1,12 @@
-"""Recovery-key tests (pure crypto, no database).
+"""Recovery-phrase tests (pure crypto, no database).
 
-This mechanism underpins both account recovery and portable backup/restore, so
-its round-trip and failure modes are worth pinning down.
+The phrase underpins both account recovery and portable backup/restore, so its round-trip and
+failure modes are worth pinning down.
 """
 
 from __future__ import annotations
 
+import os
 import uuid
 
 import pytest
@@ -14,94 +15,58 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.security import recovery
-from app.security.envelope import generate_dek
+from app.security.opaque import unwrap_recovery_v4, wrap_recovery_v4
 
 
 def test_recovery_code_round_trip():
-    fam = uuid.uuid4()
-    dek = generate_dek()
-    code = recovery.generate_recovery_code()
-
-    salt, wrapped = recovery.wrap_dek(dek, code, fam)
-    assert recovery.unwrap_dek(wrapped, code, salt, fam) == dek
+    fam, keys, code = uuid.uuid4(), os.urandom(128), recovery.generate_recovery_code()
+    _salt, wrapped = wrap_recovery_v4(fam, code, keys)
+    assert unwrap_recovery_v4(fam, code, wrapped) == keys
 
 
 def test_wrong_recovery_code_fails():
     fam = uuid.uuid4()
-    salt, wrapped = recovery.wrap_dek(generate_dek(), recovery.generate_recovery_code(), fam)
+    _salt, wrapped = wrap_recovery_v4(fam, recovery.generate_recovery_code(), os.urandom(128))
     with pytest.raises(InvalidTag):
-        recovery.unwrap_dek(wrapped, recovery.generate_recovery_code(), salt, fam)
+        unwrap_recovery_v4(fam, recovery.generate_recovery_code(), wrapped)
 
 
 def test_recovery_code_is_case_and_whitespace_insensitive():
-    fam = uuid.uuid4()
-    dek = generate_dek()
-    code = recovery.generate_recovery_code()
-    salt, wrapped = recovery.wrap_dek(dek, code, fam)
-    # Upper-cased, padded, and double-spaced — should normalize to the same key.
+    fam, keys, code = uuid.uuid4(), os.urandom(128), recovery.generate_recovery_code()
+    _salt, wrapped = wrap_recovery_v4(fam, code, keys)
+    # Upper-cased, padded, and double-spaced: should normalize to the same key.
     messy = "  " + "   ".join(code.upper().split()) + "  "
-    assert recovery.unwrap_dek(wrapped, messy, salt, fam) == dek
+    assert unwrap_recovery_v4(fam, messy, wrapped) == keys
 
 
 def test_recovery_wrap_bound_to_family():
-    dek = generate_dek()
     code = recovery.generate_recovery_code()
-    salt, wrapped = recovery.wrap_dek(dek, code, uuid.uuid4())
+    _salt, wrapped = wrap_recovery_v4(uuid.uuid4(), code, os.urandom(128))
     with pytest.raises(InvalidTag):
-        recovery.unwrap_dek(wrapped, code, salt, uuid.uuid4())
+        unwrap_recovery_v4(uuid.uuid4(), code, wrapped)
 
 
-def test_recovery_key_is_argon2id_at_the_published_parameters():
+async def test_recovery_key_is_argon2id_at_the_published_parameters():
     """The published numbers, written out here, open a new wrap without the app's own KDF."""
-    fam, dek, code = uuid.uuid4(), generate_dek(), recovery.generate_recovery_code()
-    salt, wrapped = recovery.wrap_dek(dek, code, fam)
+    fam, keys = uuid.uuid4(), os.urandom(128)
+    with await recovery.prepare_recovery_wrap(fam) as prepared:
+        code = prepared.phrase
+        salt, wrapped = prepared.seal(keys)
     key = hash_secret_raw(
         code.encode(),
         salt,
-        time_cost=3,
-        memory_cost=64 * 1024,
-        parallelism=4,
+        time_cost=2,
+        memory_cost=19 * 1024,
+        parallelism=1,
         hash_len=32,
         type=Type.ID,
     )
-    assert (
-        AESGCM(key).decrypt(wrapped[1:13], wrapped[13:], f"recovery:family:{fam}".encode()) == dek
-    )
+    assert wrapped[:17] == b"\x04" + salt
+    aad = f"dm-recovery-v4:{fam}".encode()
+    assert AESGCM(key).decrypt(wrapped[17:29], wrapped[29:], aad) == keys
 
 
 def test_recovery_code_is_a_24_word_mnemonic():
-    code = recovery.generate_recovery_code()
-    words = code.split(" ")
-    assert len(words) == 24  # 256 bits of entropy — matches the DEK / capability-token bar
+    words = recovery.generate_recovery_code().split(" ")
+    assert len(words) == 24  # 256 bits of entropy, the same bar as a family key
     assert all(w.isalpha() and w.islower() for w in words)
-    assert recovery.is_valid_recovery_code(code)
-
-
-def test_invalid_phrase_is_rejected():
-    assert not recovery.is_valid_recovery_code("not actually a real recovery phrase at all")
-    assert not recovery.is_valid_recovery_code("")
-
-
-def test_new_wrap_is_versioned_and_legacy_wrap_still_unwraps():
-    """Crypto-agility: a new wrap carries a leading KDF-version byte; a LEGACY unversioned
-    wrap (nonce||ct, KDF v1) — as written before this change and as embedded in older
-    backups — must still unwrap via the dual-read fallback."""
-    fam = uuid.uuid4()
-    dek = generate_dek()
-    code = recovery.generate_recovery_code()
-
-    # New framing round-trips, and the leading byte is the current KDF version.
-    salt, wrapped = recovery.wrap_dek(dek, code, fam)
-    assert wrapped[0] == recovery._CURRENT_KDF_VERSION
-    assert recovery.unwrap_dek(wrapped, code, salt, fam) == dek
-
-    # Simulate a legacy unversioned wrap: nonce||ct with no version byte, KDF v1.
-    import os
-
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
-    legacy_salt = os.urandom(recovery._SALT_LEN)
-    key = recovery._derive_key(code, legacy_salt, 1)
-    nonce = os.urandom(recovery._NONCE_LEN)
-    legacy_wrapped = nonce + AESGCM(key).encrypt(nonce, dek, recovery._aad(fam))
-    assert recovery.unwrap_dek(legacy_wrapped, code, legacy_salt, fam) == dek

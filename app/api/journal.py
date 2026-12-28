@@ -42,7 +42,6 @@ from app.schemas import (
 )
 from app.security.envelope import validate_journal_ciphertext
 from app.security.locks import acquire_family_crypto_lock
-from app.security.tno_metadata import is_tno_v3_family
 from app.services.cost_admission import admit_journal_words
 from app.services.idempotency import queue_endpoint, reserve_idempotent
 from app.services.journal import (
@@ -214,7 +213,7 @@ async def put_entry(
     is_claimed = (member.journal_author_user_id or member.user_id) is not None
     text = req.text.strip()
     enc_text = (req.encrypted_text or "").strip() or None
-    if text and is_claimed and await is_tno_v3_family(session, family_id):
+    if text and is_claimed:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "journal entries must be client-encrypted (0x04) in client-key mode",
