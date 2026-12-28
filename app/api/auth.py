@@ -2362,8 +2362,8 @@ async def graduation_keys(invitation: Invitation, request: Request) -> AsyncIter
         if code == "vault_private_key_required":
             raise HTTPException(409, _GRADUATION_PRIVATE_ITEMS) from exc
         if code == "vault_pending_batches":
-            # The link leaves out the seed that opens these: it also opens what other families
-            # sealed to this one.
+            # A batch without a copy sealed to this link. The link leaves out the seed that opens
+            # every batch: it also opens what other families sealed to this one.
             raise HTTPException(409, _GRADUATION_ENTRIES_WAITING) from exc
         raise
 

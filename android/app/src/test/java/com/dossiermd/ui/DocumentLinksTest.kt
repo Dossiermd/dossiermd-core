@@ -17,6 +17,14 @@ class DocumentLinksTest {
     )
     private fun study(id: String) = CollectionOut(id = id, member_id = "alex", name = id, document_type = "imaging")
 
+    @Test fun onlyAWholeReadDropsAPickedCondition() {
+        val picked = setOf("condition-1")
+        assertEquals(picked, keptConditionSelection(picked, null, emptyList()))
+        assertEquals(picked, keptConditionSelection(picked, Result.failure(java.io.IOException()), emptyList()))
+        assertEquals(picked, keptConditionSelection(picked, Result.success(RecordsRead(emptyList(), complete = false)), emptyList()))
+        assertEquals(emptySet<String>(), keptConditionSelection(picked, Result.success(RecordsRead(emptyList(), complete = true)), emptyList()))
+    }
+
     @Test fun scopesIdsAndLabelsIdenticalConditionsWithoutTitlesAsIdentity() {
         val records = listOf(
             rec("11111111-0000", "alex", "Essential hypertension"),

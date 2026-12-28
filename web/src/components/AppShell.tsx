@@ -60,6 +60,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { hubPath } from "@/lib/hubEditor";
 import { hubKeys } from "@/lib/useHubs";
+import { allRecordsQuery } from "@/lib/allRecords";
 import { api } from "@/lib/api";
 import { inboxAttentionCount, waitingLabel } from "@/lib/inbox";
 import { FamilyKeyGate } from "@/components/FamilyKeyGate";
@@ -383,8 +384,7 @@ function FavoriteHubsGroup({ collapsed, onNavigate }: { collapsed: boolean; onNa
   const favs = user?.favorite_hubs ?? [];
   const enabled = !!activeUnit && favs.length > 0 && flag("condition_hubs");
   const records = useFeatureQuery([], {
-    queryKey: ["records", familyId],
-    queryFn: ({ signal }) => api.listRecords(familyId, undefined, signal),
+    ...allRecordsQuery(familyId),
     enabled,
   });
   const recordIds = new Set((records.data ?? []).map((r) => r.id));

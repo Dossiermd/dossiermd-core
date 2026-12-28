@@ -1380,19 +1380,23 @@ interface ApiService {
     ): BreakGlassRequestOut
 
     // Grantee side (/connections/{cid}/…): see what you may request, invoke it, poll the released link.
+    // `family_id` is the family whose screen this is: one person can belong to both sides.
     @GET("connections/{connectionId}/break-glass-grants")
     suspend fun availableBreakGlass(
         @Path("connectionId") connectionId: String,
+        @Query("family_id") familyId: String,
     ): List<BreakGlassGrantOut>
 
     @GET("connections/{connectionId}/break-glass")
     suspend fun breakGlassOutgoing(
         @Path("connectionId") connectionId: String,
+        @Query("family_id") familyId: String,
     ): List<BreakGlassRequestOut>
 
     @POST("connections/{connectionId}/break-glass")
     suspend fun requestBreakGlass(
         @Path("connectionId") connectionId: String,
+        @Query("family_id") familyId: String,
         @Body body: BreakGlassRequestCreate,
     ): BreakGlassRequestOut
 
@@ -1401,6 +1405,7 @@ interface ApiService {
     suspend fun reissueBreakGlass(
         @Path("connectionId") connectionId: String,
         @Path("requestId") requestId: String,
+        @Query("family_id") familyId: String,
         @Header("X-Step-Up-Token") stepUpToken: String? = null,
     ): BreakGlassRequestOut
 
@@ -1718,10 +1723,6 @@ interface ApiService {
     @GET("families/{familyId}/archive")
     suspend fun downloadArchive(
         @Path("familyId") familyId: String,
-        // Optional: wrap the archive in an Argon2id + AES-256-GCM container (self-custody).
-        // Header, not query — a secret must not be logged with the request line. Pass it through
-        // [archivePassphraseHeader], here and on the import.
-        @Header("X-Archive-Passphrase") passphrase: String? = null,
         @Header("X-Step-Up-Token") stepUpToken:String?=null,
         @Query("member_id") memberIds:List<String> = emptyList(),
     ): retrofit2.Response<ResponseBody>
@@ -1747,7 +1748,8 @@ interface ApiService {
         @Body body: RecoveryVerifyRequest,
     ): RecoveryVerifyResponse
 
-    // Import (merge) a previously exported archive into this unit. Returns counts of
+    // Import (merge) a previously exported archive into this unit: a plain ZIP without the words of
+    // sealed journals, from [archiveForImport]. Returns counts of
     // what landed (members/records/measurements/documents/…) plus which imported person (if
     // any) looks like the caller — see ArchiveImportResult. 409 archive_already_imported when
     // the exact same archive was already imported before; force=true overrides that guard.
@@ -1756,8 +1758,6 @@ interface ApiService {
     suspend fun importArchive(
         @Path("familyId") familyId: String,
         @Part file: MultipartBody.Part,
-        // The passphrase if the archive was exported protected (header-only on the backend).
-        @Header("X-Archive-Passphrase") passphrase: String? = null,
         @Query("force") force: Boolean = false,
     ): ArchiveImportResult
 
@@ -2689,11 +2689,15 @@ interface ApiService {
     )
 
     @GET("connections/{connectionId}/shared-routines")
-    suspend fun sharedRoutines(@Path("connectionId") connectionId: String): List<RoutineOut>
+    suspend fun sharedRoutines(
+        @Path("connectionId") connectionId: String,
+        @Query("family_id") familyId: String,
+    ): List<RoutineOut>
 
     @POST("connections/{connectionId}/copy-routine")
     suspend fun copyRoutine(
         @Path("connectionId") connectionId: String,
+        @Query("family_id") familyId: String,
         @Body body: RoutineCopy,
         @Header("Idempotency-Key") idempotencyKey: String? = null,
     ): RoutineOut
@@ -2702,6 +2706,7 @@ interface ApiService {
     @POST("connections/{connectionId}/copy-routine")
     suspend fun copyRoutine(
         @Path("connectionId") connectionId: String,
+        @Query("family_id") familyId: String,
         @Body body: RequestBody,
         @Header("Idempotency-Key") idempotencyKey: String? = null,
     ): RoutineOut

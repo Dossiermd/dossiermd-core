@@ -14,7 +14,7 @@ import { establishSession as saveTokens, browserReply } from "@/lib/browserSessi
 // 1. Signing out never emptied it. The client lives as long as the page, logout cleared only the
 //    tokens and the local drafts, and both Sign out buttons navigate in-app — so the next account
 //    signing in on the same tab inherited the whole cache. That includes
-//    ["break-glass-outgoing", connId], whose `url` is a LIVE one-time emergency report link that
+//    ["break-glass-outgoing", famId, connId], whose `url` is a LIVE one-time emergency report link that
 //    BreakGlassPanel renders for any role.
 // 2. TanStack's own back-online refetch ignored NEVER_AUTO_REFRESH: reconnecting re-ran
 //    ["break-glass-outgoing", …] (a GET that releases and mints that link) and ["extract", …] (re-runs
@@ -81,7 +81,7 @@ const tokens = (who: string) => ({
 });
 
 /** What an owner/admin's Connections page holds after a release (BreakGlassPanel). */
-const RELEASED_KEY = ["break-glass-outgoing", "conn-1"];
+const RELEASED_KEY = ["break-glass-outgoing", "f1", "conn-1"];
 const RELEASED = [
   { id: "req-1", status: "released", url: "https://app.example/report/one-time-capability" },
 ];
@@ -650,7 +650,7 @@ describe("coming back online", () => {
   const query = (queryKey: string[]) => ({ queryKey }) as unknown as Query;
 
   it("never re-runs a read whose GET has side effects", async () => {
-    expect(refetchOnReconnect(query(["break-glass-outgoing", "conn-1"]))).toBe(false);
+    expect(refetchOnReconnect(query(["break-glass-outgoing", "f1", "conn-1"]))).toBe(false);
     expect(refetchOnReconnect(query(["extract", "doc-1"]))).toBe(false);
     expect(refetchOnReconnect(query(["members", "fam-A"]))).toBe(true);
   });

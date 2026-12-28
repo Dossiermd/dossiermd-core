@@ -174,12 +174,13 @@ class World:
             },
         )
         await self.post(
-            f"/connections/{self.connection_id}/break-glass",
+            f"/connections/{self.connection_id}/break-glass?family_id={self.other.family_id}",
             headers=self.other.headers,
             json={"member_id": self.owner.self_id},
         )
         polled = await self.client.get(
-            f"/connections/{self.connection_id}/break-glass", headers=self.other.headers
+            f"/connections/{self.connection_id}/break-glass?family_id={self.other.family_id}",
+            headers=self.other.headers,
         )
         assert polled.json()[0]["status"] == "released", polled.text
         return polled.json()[0]["id"]
@@ -375,7 +376,7 @@ async def _report_template_widened(w: World) -> Call:
 
 
 async def _break_glass_reissue(w: World) -> Call:
-    path = f"/connections/{w.connection_id}/break-glass/{await w.released_request()}/reissue"
+    path = f"/connections/{w.connection_id}/break-glass/{await w.released_request()}/reissue?family_id={w.other.family_id}"
     return Call("POST", path, {}, w.other.headers, w.other.family_id, 200)
 
 

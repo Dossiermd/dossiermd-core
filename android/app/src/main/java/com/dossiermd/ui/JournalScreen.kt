@@ -288,14 +288,11 @@ internal const val JOURNAL_UNREADABLE_DAY =
     "Today's entry can't be opened right now, so saving would replace whatever is " +
         "already written. It'll be savable again when this list loads."
 
-/** A captured day's words, or null while its sealed text cannot be opened here. It was sealed for the
- *  entry it replaces ([QueuedWrite.sealedEntryId]), or for the person and day when none was saved. */
-internal fun capturedJournalDraft(q: QueuedWrite<JournalEntryUpsert>, userId: String, familyId: String, syncedId: String?): JournalDraft? {
+/** A captured day's words, or null while its sealed text cannot be opened here. */
+internal fun capturedJournalDraft(q: QueuedWrite<JournalEntryUpsert>, userId: String): JournalDraft? {
     val sealed = q.body.encrypted_text
     val words = if (q.body.text.isNotEmpty() || sealed.isNullOrBlank()) q.body.text else {
-        listOfNotNull(q.sealedEntryId, syncedId?.takeIf { it.isNotBlank() }).distinct().firstNotNullOfOrNull {
-            com.dossiermd.security.VaultCustody.decryptJournalText(userId, q.body.entry_date, sealed, familyId = familyId, entryId = it)
-        } ?: com.dossiermd.security.VaultCustody.decryptJournalText(userId, q.body.entry_date, sealed) ?: return null
+        com.dossiermd.security.VaultCustody.decryptJournalText(userId, q.body.entry_date, sealed) ?: return null
     }
     return JournalDraft(words, q.body.mood, q.body.tags, q.body.record_ids)
 }
@@ -383,8 +380,7 @@ fun JournalScreen(
                     id = q.id,
                     member_id = q.body.member_id,
                     entry_date = q.body.entry_date,
-                    text = capturedJournalDraft(q, session.me.id, fid,
-                        syncedEntries.firstOrNull { it.entry_date == q.body.entry_date }?.id)?.text.orEmpty(),
+                    text = capturedJournalDraft(q, session.me.id)?.text.orEmpty(),
                     encrypted_text = q.body.encrypted_text,
                     author_user_id = if (!q.body.encrypted_text.isNullOrBlank()) session.me.id else null,
                     mood = q.body.mood,
@@ -404,10 +400,10 @@ fun JournalScreen(
     // The person's records — linkable conditions + name resolution for linked ids.
     var recordsRetry by remember { mutableStateOf(0) }
     val recordsState by androidx.compose.runtime.key(fid, memberId, mayRead) { featureLoad(session, emptyList(), listOf(fid, memberId, refresh, recordsRetry, mayRead)) {
-        if (memberId == null || !mayRead) emptyList<RecordOut>() else repo.api.records(fid, memberId)
+        if (memberId == null || !mayRead) RecordsRead(emptyList(), complete = true) else readRecordsOrSaved(repo.api, fid, memberId)
     } }
     // Read-safe: the picker shows its own failure; saved links stay.
-    val records = (recordsState?.getOrNull()) ?: emptyList()
+    val records = recordsState?.getOrNull()?.rows ?: emptyList()
     fun recordName(id: String): String = records.firstOrNull { it.id == id }?.title ?: "Linked condition"
 
     val logged = entries.map { it.entry_date }.toSet()
@@ -470,7 +466,7 @@ fun JournalScreen(
     // What the day holds has landed or changed. An unresolved save pins the editor. Words that wait in
     // a refused capture are shown there, not twice.
     val waiting = remember(conflicts, day) {
-        conflicts.filter { it.second.body.entry_date == day }.mapNotNull { capturedJournalDraft(it.second, session.me.id, fid, null) }
+        conflicts.filter { it.second.body.entry_date == day }.mapNotNull { capturedJournalDraft(it.second, session.me.id) }
     }
     val ready = draftReady && dayKnown
     val settled = ready && journalWrite.snapshot == null
@@ -582,7 +578,7 @@ fun JournalScreen(
                 val savedEntry = syncedEntries.firstOrNull { it.entry_date == q.body.entry_date }
                 RefusedJournalCapture(
                     repo, fid, write, q.body,
-                    mine = remember(q, savedEntry?.id) { capturedJournalDraft(q, session.me.id, fid, savedEntry?.id) },
+                    mine = remember(q) { capturedJournalDraft(q, session.me.id) },
                     saved = savedEntry,
                     seen = write.idempotencyKey in answered && dayRead(q.body.entry_date) && !OfflineState.offline,
                     editable = editable && queued.none { it.body.entry_date == q.body.entry_date && it.willReplay },
@@ -736,7 +732,7 @@ fun JournalScreen(
                     ReadFactSection(recordsState.readFact(), "this person's conditions", onRetry = { recordsRetry++ }) {}
                 } else if (records.isEmpty()) {
                     Text(
-                        "No conditions recorded for this person yet.",
+                        if (recordsState?.getOrNull()?.complete == false) EMERGENCY_INCOMPLETE else "No conditions recorded for this person yet.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -817,14 +813,11 @@ fun JournalScreen(
                 val hasOtherContent = editor.mood != null || editor.tags.isNotEmpty() || editor.conditions.isNotEmpty()
                 fun save(replacesDamaged: Boolean) {
                     val rawText = editor.text.trim()
-                    val existingEntryId = syncedEntries.firstOrNull { it.entry_date == day }?.id
                     val sealedText = if (sealAuthor != null && rawText.isNotEmpty()) {
                         com.dossiermd.security.VaultCustody.encryptJournalText(
                             sealAuthor,
                             day,
                             rawText,
-                            familyId = fid,
-                            entryId = existingEntryId,
                         )
                     } else {
                         null
@@ -856,7 +849,7 @@ fun JournalScreen(
                     journalWrite.runKeyed(journalWrite.snapshotFor(repo, fid, memberId, "journal-entries", body),
                         write = { frozen ->
                             try {
-                                val outcome = repo.saveJournalEntry(frozen.owner.familyId, frozen.decoded<JournalEntryUpsert>(), idempotencyKey = frozen.key, sealAuthorUserId = sealAuthor, entryId = existingEntryId)
+                                val outcome = repo.saveJournalEntry(frozen.owner.familyId, frozen.decoded<JournalEntryUpsert>(), idempotencyKey = frozen.key, sealAuthorUserId = sealAuthor)
                                 withContext(NonCancellable + Dispatchers.IO) {
                                     replaced.forEach { key -> runCatching { repo.offlineQueue()?.remove(key) } }
                                 }

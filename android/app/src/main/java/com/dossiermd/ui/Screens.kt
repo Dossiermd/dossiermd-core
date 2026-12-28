@@ -57,6 +57,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -114,8 +115,13 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.ShareOverviewItem
 import com.dossiermd.data.TokenStore
 import com.dossiermd.data.UnitUpdate
-import com.dossiermd.data.archivePassphraseHeader
+import com.dossiermd.data.ARCHIVE_PASSPHRASE_REFUSED
+import com.dossiermd.data.addJournalWords
+import com.dossiermd.data.archivePassphraseAccepted
+import com.dossiermd.data.archiveForImport
 import com.dossiermd.data.archivePassphraseTooShort
+import com.dossiermd.data.journalWordsNote
+import com.dossiermd.data.protectArchive
 import com.dossiermd.data.isMetered
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.parseBackgroundLevel
@@ -142,7 +148,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
 
 /** ONE read, bounded by [deadlineMs] ([OfflinePolicy.READ_DEADLINE_MS] unless a caller needs
  * another) and settled into a [Result].
@@ -1350,6 +1356,7 @@ fun DataExportScreen(vm: MainViewModel, session: Session, onFamilyErased: () -> 
         DataPortabilityCard(
             vm.repo,
             session.activeFamilyId,
+            session.me.id,
             editable = canEdit(session),
             archiveImportEnabled = session.usage?.archive_import_enabled == true,
             onImported = {},
@@ -1361,7 +1368,7 @@ fun DataExportScreen(vm: MainViewModel, session: Session, onFamilyErased: () -> 
         )
         // Very large families: prepare the archive/backup on the worker, download when ready.
         SectionCard("Large families") {
-            BackgroundExports(vm.repo, session.activeFamilyId, canEdit(session), onClaimed = onClaimed, recentAuth = recentAuth)
+            BackgroundExports(vm.repo, session.activeFamilyId, session.me.id, canEdit(session), onClaimed = onClaimed, recentAuth = recentAuth)
         }
         SectionCard {
             ExpandSection(DataPortabilityCopy.advancedTitle, alignStart = true) {
@@ -1446,6 +1453,7 @@ internal fun importSummary(counts: Map<String, Int>): String {
 private fun DataPortabilityCard(
     repo: DossierMDRepository,
     familyId: String,
+    userId: String,
     editable: Boolean,
     archiveImportEnabled: Boolean,
     onImported: () -> Unit,
@@ -1480,10 +1488,19 @@ private fun DataPortabilityCard(
     var importPassphrase by rememberUntilLock { "" }
     val passTooShort = archivePassphraseTooShort(exportPassphrase)
     val canDownload = !busy && archiveReady?.saving != true && exportAck && (!protect || (exportPassphrase.isNotEmpty() && !passTooShort))
-    // The picked archive's bytes, kept so "Import anyway" can retry the SAME file with
-    // force=true once the duplicate-import prompt is confirmed.
-    var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
+    // A private copy of the picked archive, kept so "Import anyway" can retry the SAME file with
+    // force=true once the duplicate-import prompt is confirmed. It goes with the page.
+    var pendingImport by remember { mutableStateOf<java.io.File?>(null) }
     var duplicateImportOpen by remember { mutableStateOf(false) }
+    fun dropImport() {
+        duplicateImportOpen = false
+        pendingImport?.delete()
+        pendingImport = null
+    }
+    DisposableEffect(Unit) { onDispose { dropImport() } }
+    // A lock ends an open question about the file, but not an upload under way.
+    val locked = LocalAppLocked.current
+    LaunchedEffect(locked) { if (locked && !busy) dropImport() }
     // An imported person looks like the caller's own self — offers "Is this you?".
     var claimMemberId by remember { mutableStateOf<String?>(null) }
     // "Sync only on Wi-Fi" (Data & background settings). An archive/backup is built on the
@@ -1502,20 +1519,25 @@ private fun DataPortabilityCard(
         }
     }
 
-    suspend fun runImport(bytes: ByteArray, force: Boolean) {
+    suspend fun runImport(file: java.io.File, force: Boolean) {
         busy = true
         importMessage = "Importing…"
         val r = runCatching {
+            // Off this phone without the words of sealed journals: the server must not see them.
+            try {
+                withContext(kotlinx.coroutines.Dispatchers.IO) { archiveForImport(file, userId, repo.zeroKnowledgeAccount(), importPassphrase) }
+            } catch (_: java.io.IOException) {
+                throw IllegalStateException("The archive could not be prepared, so nothing was imported. Free up some space on this phone and try again.")
+            }
             val part = okhttp3.MultipartBody.Part.createFormData(
                 "file",
                 "archive.zip",
-                bytes.toRequestBody("application/zip".toMediaTypeOrNull()),
+                file.asRequestBody("application/zip".toMediaTypeOrNull()),
             )
-            repo.api.importArchive(familyId, part, importPassphrase.ifEmpty { null }?.let(::archivePassphraseHeader), force)
+            repo.api.importArchive(familyId, part, force)
         }
         busy = false
         r.onSuccess { c ->
-            pendingBytes = null
             onImported()
             importMessage = "Imported ${c.counts["members"] ?: 0} people, ${c.counts["records"] ?: 0} " +
                 "records, ${c.counts["measurements"] ?: 0} measurements, " +
@@ -1544,6 +1566,8 @@ private fun DataPortabilityCard(
                 }
             }
         }
+        // It can hold readable health data: only the "Already imported" question still needs it.
+        if (!duplicateImportOpen) file.delete()
     }
 
     // Pick a .zip to import. application/zip + a wildcard so file managers that report
@@ -1561,29 +1585,35 @@ private fun DataPortabilityCard(
             // screen where a user is most afraid of having damaged their record.
             // Matches RouteImportState's shape, cancellation arm
             // included: without it, navigating away mid-read renders a false error.
-            val bytes = try {
+            pendingImport?.delete()
+            val file = java.io.File(LocalPhi.cacheDir(context, "exports"), "${LocalPhi.IMPORT_PREFIX}${java.util.UUID.randomUUID()}.partial")
+            pendingImport = file
+            try {
                 withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    requireNotNull(context.contentResolver.openInputStream(uri)).use { it.readBytes() }
+                    requireNotNull(context.contentResolver.openInputStream(uri)).use { picked ->
+                        file.outputStream().use(picked::copyTo)
+                    }
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                file.delete()
                 throw cancelled
             } catch (_: Exception) {
+                file.delete()
                 busy = false
-                importMessage = "Couldn't read that file. It may have moved or the app may have lost " +
-                    "permission to open it. Nothing was imported — pick it again."
+                importMessage = "Couldn't read that file. It may have moved, the app may have lost permission " +
+                    "to open it, or this phone may be out of space. Nothing was imported — pick it again."
                 return@launch
             }
-            pendingBytes = bytes
-            val size = bytes.size.toLong()
+            val size = file.length()
             if (shouldConfirmLargeTransfer(size, wifiOnly, isMetered(context))) {
                 // Reading the file off the device cost nothing — the upload is what spends data.
                 busy = false
                 importMessage = null
                 mobileConfirm = PendingTransfer(size, "upload") {
-                    scope.launch { runImport(bytes, force = false) }
+                    scope.launch { runImport(file, force = false) }
                 }
             } else {
-                runImport(bytes, force = false)
+                runImport(file, force = false)
             }
         }
     })
@@ -1635,6 +1665,10 @@ private fun DataPortabilityCard(
             enabled = canDownload,
             onClick = {
                 val capturedPassphrase = if (protect) exportPassphrase else null
+                if (capturedPassphrase != null && !archivePassphraseAccepted(capturedPassphrase)) {
+                    archiveMessage = ARCHIVE_PASSPHRASE_REFUSED
+                    return@Button
+                }
                 val exportFileId = java.util.UUID.randomUUID().toString()
                 confirmOrRun(null, "download") {
                     busy = true
@@ -1644,10 +1678,17 @@ private fun DataPortabilityCard(
                             auth.run(RecentAuthAction.Archive(familyId, capturedPassphrase), archiveFocus) { token, captured, valid ->
                                 val action = captured as RecentAuthAction.Archive
                                 val format = if (action.passphrase != null) GeneratedFileFormat.ENC else GeneratedFileFormat.ZIP
-                                val file = downloadZip(context, exportFileId, format, repo.tokens, valid) {
-                                    repo.api.downloadArchive(action.familyId, action.passphrase?.let(::archivePassphraseHeader), token, action.memberIds)
+                                var note: String? = null
+                                // Both on this phone: the server never sees the words of a sealed journal, or the passphrase.
+                                val finish = { download: java.io.File ->
+                                    note = journalWordsNote(addJournalWords(download, action.familyId, userId, repo.zeroKnowledgeAccount()))
+                                    action.passphrase?.let { protectArchive(download, it) }
+                                    Unit
                                 }
-                                ReadyExport(file, format, DataPortabilityCopy.archiveReady(action.passphrase != null))
+                                val file = downloadZip(context, exportFileId, format, repo.tokens, valid, finish) {
+                                    repo.api.downloadArchive(action.familyId, token, action.memberIds)
+                                }
+                                ReadyExport(file, format, listOfNotNull(DataPortabilityCopy.archiveReady(action.passphrase != null), note).joinToString(" "))
                             }
                         }
                         busy = false
@@ -1767,10 +1808,10 @@ private fun DataPortabilityCard(
                 "again will create a second copy of everything it contains.",
             confirmLabel = "Import anyway",
             destructive = true,
-            onDismiss = { duplicateImportOpen = false },
+            onDismiss = { dropImport() },
             onConfirm = {
                 duplicateImportOpen = false
-                pendingBytes?.let { bytes -> scope.launch { runImport(bytes, force = true) } }
+                pendingImport?.let { file -> scope.launch { runImport(file, force = true) } }
             },
         )
     }
@@ -1783,7 +1824,10 @@ private fun DataPortabilityCard(
                 mobileConfirm = null
                 p.run()
             },
-            onDismiss = { mobileConfirm = null },
+            onDismiss = {
+                mobileConfirm = null
+                if (p.verb == "upload") dropImport()
+            },
         )
     }
 
@@ -1827,14 +1871,15 @@ private fun ExportConsent(protected: Boolean, checked: Boolean, onChange: (Boole
     }
 }
 
-/** Fetch a ZIP (portable archive or encrypted backup) into the cache. [ReadyExportActions] saves or
- *  shares the returned file. */
+/** Fetch a ZIP (portable archive or encrypted backup) into the cache. [finish] may change the file
+ *  before it can be used. [ReadyExportActions] saves or shares the returned file. */
 internal suspend fun downloadZip(
     context: android.content.Context,
     fileId: String,
     format: GeneratedFileFormat,
     tokens: com.dossiermd.data.TokenStore,
     ownerValid: () -> Boolean,
+    finish: (java.io.File) -> Unit = {},
     fetch: suspend () -> retrofit2.Response<okhttp3.ResponseBody>,
 ): java.io.File {
     val generation = LocalPhi.generation
@@ -1861,6 +1906,8 @@ internal suspend fun downloadZip(
                 val partial = java.io.File.createTempFile("download-", ".partial", dir)
                 temp = partial
                 body.byteStream().use { input -> partial.outputStream().use { output -> input.copyTo(output) } }
+                if (!ownerValid()) throw RecentAuthCancelled()
+                finish(partial)
                 partial to java.io.File(dir, safeFileName(fileId, generatedFileSafety(format)))
             }
         }

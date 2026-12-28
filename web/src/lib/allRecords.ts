@@ -10,7 +10,7 @@
  * page before is read once more, and a row on it that is new means the rows moved.
  */
 import { api } from "./api";
-import { notePrivateLeftOut, privateOmittedAnswers } from "./privateOmitted";
+import { notePrivateLeftOut, privateOmittedAnswers, type NotedRows } from "./privateOmitted";
 import type { MedicalRecord } from "./types";
 
 export const ALL_RECORDS_PAGE = 2_000;
@@ -79,3 +79,6 @@ export const personRecordsQuery = (familyId: string, memberId: string) => ({
   queryFn: ({ signal }: { signal: AbortSignal }) =>
     notePrivateLeftOut("records", memberId, () => readAllRecords(familyId, memberId, signal)),
 });
+
+/** `select` for `personRecordsQuery` on a page that says elsewhere that private entries are missing. */
+export const recordRows = (read: NotedRows<MedicalRecord>) => read.rows;

@@ -490,6 +490,8 @@ class OfflineVaultDomainReadTest {
             seed(VaultDatasets.RECORDS, rows(complete = true))
             connection()
             assertEquals(listOf("r0", "r2000"), api.allRecords("f", "m1").map { it.id })
+            connection()
+            assertEquals(2 * ALL_RECORDS_PAGE, api.allRecords("f", null).size)
             // A later page is never spliced in from the copy.
             connection()
             assertTrue(runCatching { api.records("f", "m1", ALL_RECORDS_PAGE, ALL_RECORDS_PAGE - 1) }.isFailure)

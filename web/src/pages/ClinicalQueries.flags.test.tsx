@@ -223,16 +223,15 @@ describe.each(cases)("$name", (entry) => {
           else if (entry.name.startsWith("hub")) expect(args[1]).toEqual({member_id: "member-a"});
           else if (entry.name === "documentListsAndYearsRespectReadiness") expect(args[1]).toMatchObject({member_id: "member-a", ungrouped: true});
         }
-        if (method === "listRecords" && /ICE|core redirect/.test(entry.name)) {
-          // These need the whole list, so they page it (lib/allRecords.ts).
-          expect(args[1]).toEqual({...(entry.name.includes("ICE") && {member_id: "member-a"}), limit: 2_000, offset: 0});
-        } else if (method === "listRecords") {
-          let selection: unknown = undefined;
+        if (method === "listRecords") {
+          // A screen that lists records or says there are none needs them all, so it pages
+          // (lib/allRecords.ts). Only the narrow reads named here ask once.
+          const wholeFamily = /core redirect|care team|allergies$/.test(entry.name);
+          let selection: unknown = {...(!wholeFamily && {member_id: "member-a"}), limit: 2_000, offset: 0};
           if (entry.name.includes("picker")) selection = {member_id: "member-a", limit: 200, offset: 0};
           else if (entry.name.endsWith("pedigree")) selection = {is_hereditary: true, limit: 2000};
           else if (entry.name.endsWith("caregiver")) selection = {member_id: "member-a", record_type: "incident"};
           else if (entry.name.endsWith("setup")) selection = {limit: 1};
-          else if (["journal", "report", "history", "card", "timeline"].some(suffix => entry.name.endsWith(suffix))) selection = {member_id: "member-a"};
           expect(args[1]).toEqual(selection);
         }
       }

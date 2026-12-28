@@ -1,6 +1,5 @@
 import { measurementRequestBounds } from "@/lib/timeRange";
 import { effectiveTimeZone, formatDateTime, setUserMeasurementPrefs } from "@/lib/utils";
-import { archivePassphraseHeader } from "@/lib/archivePassphrase";
 import { browserSession, BROWSER_BOUNDARY_EVENT } from "./browserSession";
 import { ASSESSMENT_DRAFT_PREFIX } from "./assessmentDraft";
 import { browserCredentials, BrowserSessionError, PASSWORD_NOT_CHANGED, type BrowserOwner, type SigninReservation } from "@dossiermd/shared/browserSession";
@@ -2816,7 +2815,7 @@ export const api = {
       /** The person agreed to replace a saved entry that can't be opened. */
       replace_unreadable?: boolean;
     },
-    opts?: CreateOptions & { sealAuthorUserId?: string | null; entryId?: string | null },
+    opts?: CreateOptions & { sealAuthorUserId?: string | null },
   ) => {
     let wireBody = body;
     if (opts?.sealAuthorUserId && body.text && !body.encrypted_text) {
@@ -2824,7 +2823,6 @@ export const api = {
         opts.sealAuthorUserId,
         body.entry_date,
         body.text,
-        { familyId, entryId: opts.entryId },
       );
       wireBody = { ...body, text: "", encrypted_text: sealed };
     }
@@ -3549,10 +3547,11 @@ export const api = {
     }),
   deleteRoutine: (familyId: string, id: string) =>
     request<void>(`/families/${seg(familyId)}/workout-routines/${seg(id)}`, { method: "DELETE" }),
-  listSharedRoutines: (connectionId: string) =>
-    request<WorkoutRoutine[]>(`/connections/${seg(connectionId)}/shared-routines`),
-  copyRoutine: (connectionId: string, routineId: string, opts?: CreateOptions) =>
-    request<WorkoutRoutine>(`/connections/${seg(connectionId)}/copy-routine`, {
+  listSharedRoutines: (familyId: string, connectionId: string) =>
+    request<WorkoutRoutine[]>(`/connections/${seg(connectionId)}/shared-routines?family_id=${seg(familyId)}`),
+  /** Copies into `familyId`: a retry sends the family the copy was started for. */
+  copyRoutine: (familyId: string, connectionId: string, routineId: string, opts?: CreateOptions) =>
+    request<WorkoutRoutine>(`/connections/${seg(connectionId)}/copy-routine?family_id=${seg(familyId)}`, {
       method: "POST", headers: idempotencyHeader(opts),
       body: { routine_id: routineId },
     }),
@@ -4049,14 +4048,11 @@ export const api = {
   // --- data portability ---
   downloadArchive: async (
     familyId: string,
-    passphrase?: string,
     options?: { stepUpToken?: string; memberIds?: readonly string[] },
   ): Promise<{ blob: Blob; filename: string }> => {
-    // Passphrase rides a header, never the URL query — a self-custody secret must not be
-    // co-logged with the request line by a reverse proxy / access log.
     const res = await request<Response>(`/families/${seg(familyId)}/archive${options?.memberIds?.length ? `?${new URLSearchParams(options.memberIds.map(id => ["member_id", id]))}` : ""}`, {
       raw: true,
-      headers: { ...(passphrase ? { "X-Archive-Passphrase": archivePassphraseHeader(passphrase) } : {}), ...(options?.stepUpToken ? { "X-Step-Up-Token": options.stepUpToken } : {}) },
+      headers: options?.stepUpToken ? { "X-Step-Up-Token": options.stepUpToken } : undefined,
     });
     const disp = res.headers.get("content-disposition") ?? "";
     const match = /filename="?([^"]+)"?/.exec(disp);
@@ -4120,30 +4116,18 @@ export const api = {
     ),
   recoveryPhraseWrap: (familyId: string) =>
     request<Schemas["RecoveryWrapOut"]>(`/units/${seg(familyId)}/recovery-phrase/wrap`),
-  importArchive: (familyId: string, file: File, passphrase?: string, force = false) => {
+  /** `file` comes from `archiveForImport`: a plain ZIP without the words of sealed journals. */
+  importArchive: (familyId: string, file: Blob, filename: string, force = false) => {
     const fd = new FormData();
-    fd.append("file", file);
+    fd.append("file", file, filename);
     return request<Schemas["ArchiveImportResult"]>(
       `/families/${seg(familyId)}/archive/import${force ? "?force=true" : ""}`,
-      {
-        method: "POST",
-        body: fd,
-        headers: passphrase ? { "X-Archive-Passphrase": archivePassphraseHeader(passphrase) } : undefined,
-      },
+      { method: "POST", body: fd },
     );
   },
   // --- Async export/backup/import (worker-offloaded — for large families) ---
   requestExport: (familyId: string, kind: "archive" | "backup", options?: { stepUpToken?: string }) =>
     request<ExportJob>(`/families/${seg(familyId)}/exports`, { method: "POST", retry: false, body: { kind }, headers: options?.stepUpToken ? {"X-Step-Up-Token": options.stepUpToken} : undefined }),
-  requestImport: (familyId: string, file: File, passphrase?: string) => {
-    const fd = new FormData();
-    fd.append("file", file);
-    return request<ExportJob>(`/families/${seg(familyId)}/exports/import`, {
-      method: "POST",
-      body: fd,
-      headers: passphrase ? { "X-Archive-Passphrase": archivePassphraseHeader(passphrase) } : undefined,
-    });
-  },
   listExports: (familyId: string) => request<ExportJob[]>(`/families/${seg(familyId)}/exports`),
   deleteExport: (familyId: string, jobId: string) =>
     request<void>(`/families/${seg(familyId)}/exports/${seg(jobId)}`, { method: "DELETE" }),
@@ -4216,21 +4200,22 @@ export const api = {
       `/families/${seg(familyId)}/break-glass-requests/${seg(id)}/veto`,
       { method: "POST" },
     ),
-  // Grantee side: see what you may request, invoke it, and poll for the released link.
-  listAvailableBreakGlass: (connectionId: string) =>
-    request<Schemas["BreakGlassGrantOut"][]>(`/connections/${seg(connectionId)}/break-glass-grants`),
-  listBreakGlassOutgoing: (connectionId: string) =>
-    request<Schemas["BreakGlassRequestOut"][]>(`/connections/${seg(connectionId)}/break-glass`),
-  requestBreakGlass: (connectionId: string, body: { member_id: string; reason?: string }) =>
-    request<Schemas["BreakGlassRequestOut"]>(`/connections/${seg(connectionId)}/break-glass`, {
+  // Grantee side: see what you may request, invoke it, and poll for the released link. `familyId`
+  // is the family whose page this is: one person can belong to both sides.
+  listAvailableBreakGlass: (familyId: string, connectionId: string) =>
+    request<Schemas["BreakGlassGrantOut"][]>(`/connections/${seg(connectionId)}/break-glass-grants?family_id=${seg(familyId)}`),
+  listBreakGlassOutgoing: (familyId: string, connectionId: string) =>
+    request<Schemas["BreakGlassRequestOut"][]>(`/connections/${seg(connectionId)}/break-glass?family_id=${seg(familyId)}`),
+  requestBreakGlass: (familyId: string, connectionId: string, body: { member_id: string; reason?: string }) =>
+    request<Schemas["BreakGlassRequestOut"]>(`/connections/${seg(connectionId)}/break-glass?family_id=${seg(familyId)}`, {
       method: "POST",
       body,
     }),
   // Owner/admin of the requesting family: replace a lost emergency link (same scope and expiry;
   // the previous link stops working). The response carries the new one-time url.
-  reissueBreakGlass: (connectionId: string, requestId: string, opts?: CreateOptions) =>
+  reissueBreakGlass: (familyId: string, connectionId: string, requestId: string, opts?: CreateOptions) =>
     request<Schemas["BreakGlassRequestOut"]>(
-      `/connections/${seg(connectionId)}/break-glass/${seg(requestId)}/reissue`,
+      `/connections/${seg(connectionId)}/break-glass/${seg(requestId)}/reissue?family_id=${seg(familyId)}`,
       { method: "POST", headers: idempotencyHeader(opts) },
     ),
   connectionCodeStatus: (familyId: string) =>
@@ -4504,7 +4489,7 @@ export interface VoiceJournalSeal {
 }
 
 /** A day a dictated note is added to: its text so far, and the saved entry it was built on. */
-type SealedDay = { text: string; entryId: string | null; revision: string | null };
+type SealedDay = { text: string; revision: string | null };
 
 /** The calendar day the server files a voice journal action under (`_apply_one`: the confirmed
  *  instant in the request's zone). The sealed prose is bound to that day. */
@@ -4558,15 +4543,12 @@ async function sealVoiceJournalAction(
       throw Object.assign(new Error(JOURNAL_UNREADABLE_COPY.refused), { nothingSent: true });
     // Sealed prose this browser could not open: appending would overwrite it.
     if (stored?.encrypted_text && !stored.text) throw journalKeyLockedError();
-    before = { text: (stored?.text ?? "").trim(), entryId: stored?.id ?? null, revision: stored?.updated_at ?? null };
+    before = { text: (stored?.text ?? "").trim(), revision: stored?.updated_at ?? null };
   }
   const whole = before.text ? `${before.text}\n\n${spoken}` : spoken;
   const tooLong = clinicalTextError(whole);
   if (tooLong) throw Object.assign(new Error(tooLong), { nothingSent: true });
-  const sealed = await requireClientJournalCiphertext(author, day, whole, {
-    familyId,
-    entryId: before.entryId,
-  });
+  const sealed = await requireClientJournalCiphertext(author, day, whole);
   sealedDays.set(dayKey, { ...before, text: whole });
   const wire: Schemas["VoiceApplyRequest"] = {
     ...action,

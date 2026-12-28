@@ -22,6 +22,7 @@ import { ShareLinkDialog } from "@/components/ShareLinkDialog";
 import { Button } from "@/components/ui/button";
 import { LoadingScreen, Spinner } from "@/components/ui/feedback";
 import { SectionCard, SectionLabel } from "@/components/ui/section";
+import { personRecordsQuery, recordRows } from "@/lib/allRecords";
 import { api, ApiError } from "@/lib/api";
 import { useFeatureFlags } from "@/lib/featureFlags";
 import { isFileServable, scanRefetchInterval } from "@/lib/fileScan";
@@ -64,8 +65,7 @@ export function CollectionPage() {
   // only ever offer same-person records.
   const ownerId = col.data?.member_id ?? null;
   const records = useFeatureQuery([], {
-    queryKey: ["records", familyId, { memberId: ownerId }],
-    queryFn: ({ signal }) => api.listRecords(familyId!, { member_id: ownerId! }, signal),
+    ...personRecordsQuery(familyId!, ownerId!), select: recordRows,
     enabled: !!familyId && !!ownerId,
   });
   // Scoped to this study: a route change never leaves an old record's dialog open.

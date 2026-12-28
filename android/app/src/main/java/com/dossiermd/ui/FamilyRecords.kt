@@ -56,18 +56,21 @@ internal suspend fun readFamilyRecords(repo: com.dossiermd.data.DossierMDReposit
         collectAllRecords(500, owner, { PrivateOmitted.answers("records", null) }) { limit, offset -> repo.rawApi.records(familyId, limit = limit, offset = offset) }
     }
 
-internal suspend fun allRecordPages(api: ApiService, familyId: String, memberId: String): List<RecordOut> =
+internal suspend fun allRecordPages(api: ApiService, familyId: String, memberId: String?): List<RecordOut> =
     collectAllRecords(ALL_RECORDS_PAGE, leftOutAnswers = { PrivateOmitted.answers("records", memberId) }) { limit, offset -> api.records(familyId, memberId, limit, offset) }
 
-/** Every record of one person; a saved copy answers only when it is sure to hold them all
- *  ([com.dossiermd.data.offline.IncompleteSavedCopyException]). */
-internal suspend fun readPersonRecords(api: ApiService, familyId: String, memberId: String): List<RecordOut> =
+/** Every record of one person, or of the whole family; a saved copy answers only when it is sure to hold
+ *  them all ([com.dossiermd.data.offline.IncompleteSavedCopyException]). */
+internal suspend fun readPersonRecords(api: ApiService, familyId: String, memberId: String?): List<RecordOut> =
     if (api is com.dossiermd.data.offline.OfflineFallbackApi) api.allRecords(familyId, memberId) else allRecordPages(api, familyId, memberId)
 
-/** The same, or the saved copy that may have lost its oldest rows, for a screen that claims no absence. */
-internal suspend fun readPersonRecordsOrSaved(api: ApiService, familyId: String, memberId: String): List<RecordOut> =
+/** Every record, or a saved copy that may have lost its oldest rows. [complete] is false only for that
+ *  copy: a screen may show it, and may not state an absence from it. TWIN: iOS `RecordsRead`. */
+internal data class RecordsRead(val rows: List<RecordOut>, val complete: Boolean)
+
+internal suspend fun readRecordsOrSaved(api: ApiService, familyId: String, memberId: String?): RecordsRead =
     try {
-        readPersonRecords(api, familyId, memberId)
+        RecordsRead(readPersonRecords(api, familyId, memberId), complete = true)
     } catch (_: com.dossiermd.data.offline.IncompleteSavedCopyException) {
-        api.records(familyId, memberId)
+        RecordsRead(api.records(familyId, memberId), complete = false)
     }

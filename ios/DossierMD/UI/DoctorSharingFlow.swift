@@ -203,6 +203,7 @@ private struct DoctorSharingFlowBody: View {
     @State private var hubState: LoadState<HubOut?> = .loading
     @State private var sharePreview: LoadState<HubSharePreviewOut?> = .loading
     @State private var previewRefresh = 0
+    @State private var recordsRetry = 0
     @State private var blocked = false
     // Share (held natively until row 3)
     @State private var delivery: DoctorDelivery = .link
@@ -370,9 +371,9 @@ private struct DoctorSharingFlowBody: View {
                 throw error
             }
         }
-        .loadTask(id: "\(fid)|\(memberId ?? "")|\(hubOnly)", into: $records) {
+        .loadTask(id: "\(fid)|\(memberId ?? "")|\(hubOnly)|\(recordsRetry)", into: $records) {
             guard let memberId, !hubOnly else { return [] }
-            return try await owned { try await repo.api.records(fid, memberId: memberId) }
+            return try await owned { try await repo.api.allRecords(fid, memberId: memberId) }
         }
         .loadTask(id: "\(fid)|\(memberId ?? "")|\(linksRefresh)|\(sharingRefresh.version)", into: $links) {
             guard let memberId else { return [] }
@@ -485,6 +486,10 @@ private struct DoctorSharingFlowBody: View {
                 }
             }
             if cycleIncluded { cycleAcknowledgment }
+            // Without the list there is no way to share less, so its absence is said.
+            if records.error != nil {
+                SectionReadError("this person's conditions") { retryRead { recordsRetry += 1 } }
+            }
             if !conditions.isEmpty {
                 MutedText("Limit to conditions (optional)")
                 MutedText(

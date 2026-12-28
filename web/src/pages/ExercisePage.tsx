@@ -358,7 +358,7 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
     owner: writeOwner("connections/copy-routine"),
     send: async (snapshot) => ({
       outcome: "confirmed",
-      result: await api.copyRoutine(snapshot.body.connectionId, snapshot.body.routineId, { idempotencyKey: snapshot.key }),
+      result: await api.copyRoutine(snapshot.owner.familyId, snapshot.body.connectionId, snapshot.body.routineId, { idempotencyKey: snapshot.key }),
     }),
     onAcknowledged: (_ack, snapshot) => {
       qc.invalidateQueries({ queryKey: ["routines", snapshot.owner.familyId] });
@@ -1163,6 +1163,7 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
               {(connections.data ?? []).some((c) => c.status === "accepted") && (
                 <WriteGate block>
                   <CopyFromFamilyCard
+                    familyId={activeUnit.id}
                     connections={(connections.data ?? []).filter((c) => c.status === "accepted")}
                     locked={copyLocked}
                     busy={copyRoutine.busy}
@@ -2153,11 +2154,13 @@ function CreatePlanDialog({
 }
 
 function CopyFromFamilyCard({
+  familyId,
   connections,
   locked,
   busy,
   onCopy,
 }: {
+  familyId: string;
   connections: Connection[];
   /** A copy is in flight or its outcome is unknown: Retry (the host's presenter) is the action. */
   locked: boolean;
@@ -2174,7 +2177,7 @@ function CopyFromFamilyCard({
         </p>
       ) : (
         connections.map((c) => (
-          <ConnectionSharedRoutines key={c.id} connection={c} locked={locked} busy={busy} onCopy={onCopy} />
+          <ConnectionSharedRoutines key={c.id} familyId={familyId} connection={c} locked={locked} busy={busy} onCopy={onCopy} />
         ))
       )}
     </SectionCard>
@@ -2182,19 +2185,21 @@ function CopyFromFamilyCard({
 }
 
 function ConnectionSharedRoutines({
+  familyId,
   connection,
   locked,
   busy,
   onCopy,
 }: {
+  familyId: string;
   connection: Connection;
   locked: boolean;
   busy: boolean;
   onCopy: (connectionId: string, routineId: string) => void;
 }) {
   const shared = useQuery({
-    queryKey: ["shared-routines", connection.id],
-    queryFn: () => api.listSharedRoutines(connection.id),
+    queryKey: ["shared-routines", familyId, connection.id],
+    queryFn: () => api.listSharedRoutines(familyId, connection.id),
   });
   const routines = shared.data ?? [];
   return (

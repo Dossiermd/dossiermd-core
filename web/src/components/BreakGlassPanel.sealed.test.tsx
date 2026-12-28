@@ -2,7 +2,7 @@
  *  from this device, and the contact opens a released copy on theirs. The URL is built in
  *  memory from the server's page URL; nothing about the key is fetched or stored. */
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { demoMe, demoMembers, demoUnit } from "../../.storybook/withApp";
@@ -48,7 +48,7 @@ vi.mock("@/lib/outwardFlows", async (importOriginal) => ({
 }));
 
 import { EmergencySettingsMismatch } from "@/lib/outwardFlows";
-import { BreakGlassPanel } from "./BreakGlassPanel";
+import { BREAK_GLASS_NEW_LINK, BreakGlassPanel } from "./BreakGlassPanel";
 
 let qc: QueryClient | null = null;
 afterEach(() => {
@@ -155,6 +155,18 @@ describe("the contact opens a released sealed copy", () => {
     expect(screen.queryByRole("link", { name: "Open report" })).toBeNull();
   });
 
+  it("still offers an earlier copy when the newer release has none", async () => {
+    vi.spyOn(api, "listBreakGlassGrants").mockResolvedValue([]);
+    vi.spyOn(api, "listAvailableBreakGlass").mockResolvedValue([grant]);
+    const empty = { ...released, id: "req-2", emergency: { ...emergency, snapshot: null } };
+    vi.spyOn(api, "listBreakGlassOutgoing").mockResolvedValue([empty, released]);
+    flows.emergencyReleaseUrl = async (p) =>
+      (p as { release: typeof emergency }).release.snapshot ? "https://app.example/report#token=t&k=KEY" : null;
+    mount(panel());
+    expect(await screen.findByText(emergencyNoneContact("Smith family"))).toBeTruthy();
+    expect((await screen.findByRole("link", { name: "Open report" })).getAttribute("href")).toBe("https://app.example/report#token=t&k=KEY");
+  });
+
   it("says this device couldn't open it, and offers no link", async () => {
     stubContact();
     flows.emergencyReleaseUrl = async () => {
@@ -163,6 +175,30 @@ describe("the contact opens a released sealed copy", () => {
     mount(panel());
     expect((await screen.findByRole("alert")).textContent).toBe(EMERGENCY_OPEN_FAILED);
     expect(screen.queryByRole("link", { name: "Open report" })).toBeNull();
+  });
+
+  it.each([
+    ["the new copy's link replaces the old one", "https://app.example/report#token=new&k=KEY"],
+    ["the old link goes when this device can't open the new copy", null],
+  ])("after a replacement %s", async (_, rebuilt) => {
+    stubContact();
+    flows.emergencyReleaseUrl = async () => "https://app.example/report#token=t&k=KEY";
+    const reissue = vi.spyOn(api, "reissueBreakGlass").mockResolvedValue(released);
+    mount(panel());
+    fireEvent.click(await screen.findByRole("button", { name: BREAK_GLASS_NEW_LINK }));
+    flows.emergencyReleaseUrl = async () => {
+      if (!rebuilt) throw new Error("unwrap failed");
+      return rebuilt;
+    };
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: BREAK_GLASS_NEW_LINK }));
+    await waitFor(() => expect(reissue).toHaveBeenCalled());
+    if (rebuilt) {
+      await waitFor(() => expect(screen.getByRole("link", { name: "Open report" }).getAttribute("href")).toBe(rebuilt));
+    } else {
+      expect((await screen.findByRole("alert")).textContent).toBe(EMERGENCY_OPEN_FAILED);
+      expect(screen.queryByRole("link", { name: "Open report" })).toBeNull();
+      expect(screen.getByRole("button", { name: BREAK_GLASS_NEW_LINK })).toBeTruthy();
+    }
   });
 });
 

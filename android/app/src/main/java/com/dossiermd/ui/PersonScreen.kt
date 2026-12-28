@@ -955,11 +955,13 @@ private fun PersonHealthSections(
     } else {
         null
     }
-    val records = if (docs || allRecords?.exceptionOrNull() is com.dossiermd.data.offline.IncompleteSavedCopyException) {
-        featureLoad(session, emptyList(), memberId to recRefresh) { repo.api.records(fid, memberId) }.value
+    val recordsRead = if (docs || allRecords?.exceptionOrNull() is com.dossiermd.data.offline.IncompleteSavedCopyException) {
+        featureLoad(session, emptyList(), memberId to recRefresh) { readRecordsOrSaved(repo.api, fid, memberId) }.value
     } else {
-        allRecords?.map { it.value }
+        allRecords?.map { RecordsRead(it.value, complete = true) }
     }
+    val records = recordsRead?.map { it.rows }
+    val recordsIncomplete = recordsRead?.getOrNull()?.complete == false
     val contacts = if (profile) {
         featureLoad(session, listOf("care_team"), memberId to contactRefresh) {
             withReadObservation { repo.api.careProviderHistory(fid, memberId) }
@@ -1081,11 +1083,12 @@ private fun PersonHealthSections(
             } else {
                 MutedText("General clinical history.")
             }
-            ListState(records, empty = "No records recorded.", onRetry = { recRefresh++ }) { list ->
+            ListState(records, empty = if (recordsIncomplete) EMERGENCY_INCOMPLETE else "No records recorded.", onRetry = { recRefresh++ }) { list ->
                 val general = list.filter { it.record_type !in dedicatedTypes || it.ended_on != null }
                 if (general.isEmpty()) {
-                    MutedText("No records yet.")
+                    MutedText(if (recordsIncomplete) EMERGENCY_INCOMPLETE else "No records yet.")
                 } else {
+                    if (recordsIncomplete) MutedText(EMERGENCY_INCOMPLETE)
                     general.sortedByDescending { recordSortKey(it) }.forEach { r ->
                         RecordRow(r, onClick = if (editable) ({ editRecord = r }) else null, onUnderstand = understand?.let { { it(com.dossiermd.data.SourceRef(r.id, com.dossiermd.data.SourceKind.record)) } })
                         // The hub the server linked to this condition (templates match server-side).
@@ -1127,13 +1130,14 @@ private fun PersonHealthSections(
             }
             // A failed read here used to say "None recorded." about ALLERGIES — the one empty state
             // in the app that can get someone hurt, and the one that must never be guessed.
-            val none = noAllergiesText(memberId)
+            val none = noAllergiesText(memberId, complete = !recordsIncomplete)
             ListState(records, empty = none, onRetry = { recRefresh++ }) { list ->
                 val allergies = list.filter { it.record_type in listOf("allergy", "intolerance") && it.ended_on == null }
                     .sortedByDescending { allergySeverityRank(it.details?.get("severity")) }
                 if (allergies.isEmpty()) {
                     MutedText(none)
                 } else {
+                    if (recordsIncomplete) MutedText(EMERGENCY_INCOMPLETE)
                     allergies.forEach { r ->
                         UnderstandRecordAction(understand?.let { { it(com.dossiermd.data.SourceRef(r.id, com.dossiermd.data.SourceKind.record)) } })
                         val sev = r.details?.get("severity")
@@ -1171,7 +1175,8 @@ private fun PersonHealthSections(
             repo = repo,
             fid = fid,
             memberId = memberId,
-            records = records,
+            // A copy that may lack an incident is an unread one here, never "None".
+            records = if (recordsIncomplete) Result.failure(com.dossiermd.data.offline.IncompleteSavedCopyException()) else records,
             medications = medications,
             onRetryRecords = { recRefresh++ },
             onRetryMedications = { medsRefresh++ },
@@ -1559,9 +1564,7 @@ private fun PersonHealthSections(
     val recordList = records?.getOrNull().orEmpty()
     // Twin: web PersonDocumentsCard — the library's own labels, this person only.
     val conditions = documentConditionOptions(recordList, mapOf(memberId to memberName), memberId)
-    // Only a landed read may drop a pick: this also limits what is shared with a doctor.
-    val effectiveConditions =
-        if (records?.isSuccess == true) validConditionSelection(docConditionIds, conditions) else docConditionIds
+    val effectiveConditions = keptConditionSelection(docConditionIds, recordsRead, conditions)
     if (docs) {
     SectionCard("Documents") {
         // Read-safe: the card says which half failed and claims none only from both.

@@ -304,15 +304,15 @@ class OfflineFallbackApi(
 
     private fun savedRecords(json: String): RecordsSnapshot = gson.fromJson(json, RecordsSnapshot::class.java)
 
-    /** Every record of one person: every page live, or a saved copy that holds them all. One attempt covers
+    /** Every record of one person, or of the whole family: every page live, or a saved copy that holds them all. One attempt covers
      *  every page: when a later one is late or lost, the whole copy answers inside the screen's own deadline. */
-    suspend fun allRecords(familyId: String, memberId: String): List<RecordOut> {
+    suspend fun allRecords(familyId: String, memberId: String?): List<RecordOut> {
         var complete = false
         return fallback(
             familyId, VaultDatasets.RECORDS, object : TypeToken<List<RecordOut>>() {},
             filter = { list ->
                 if (!complete) throw IncompleteSavedCopyException()
-                list.filter { it.member_id == memberId }
+                list.filter { memberId == null || it.member_id == memberId }
             },
             decode = { json -> savedRecords(json).also { complete = it.complete }.rows },
             memberId = memberId,

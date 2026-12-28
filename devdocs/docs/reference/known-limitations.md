@@ -185,8 +185,9 @@ item says what does not work or is simplified and, where there is one, the worka
 - Year-only and undated records are listed in their own groups after records with an exact day.
   Within one year, an exact day and a year-only record have no defined order. A procedure shows its
   free-text outcome as its status.
-- A records list returns at most 2,000 records. Lists built on it, such as condition filters on
-  documents, do not page beyond that.
+- The phones' saved copy holds the newest 10,000 records of a family, or 8 MB of them. Offline in a family with more,
+  Me and the allergies and medical history screens show the copy and say it may be incomplete, the Android
+  Records page gives no counts of conditions and allergies, and lists to pick a condition from can lack an older one.
 - A single older history entry larger than 8 MiB, or with more than 10,000 child rows, cannot be
   shown in the history pages. The full record is still in the export.
 - The person timeline shows records, events, lab panels, documents and episodes, but not
@@ -541,6 +542,9 @@ item says what does not work or is simplified and, where there is one, the worka
 - Cloud connections import main sleep only. Naps, rest periods and deleted sleep periods are left
   out; if a day has several long sleeps, the longest wins.
 - A cloud night never replaces a night from the phone.
+- In a family that holds its own keys, a journal entry that was edited with version 0.2.0 or
+  earlier can be read only in the family where it was edited. Open and save it once with a newer
+  version before you move it to another family or export it for an import.
 - In a legacy family, journal privacy is an access rule on top of the family key, not separate
   encryption. Anyone with the family recovery phrase can read a private journal by restoring a
   backup. The app says so. In a zero-standing-key family the written text of an entry by a
@@ -937,6 +941,11 @@ item says what does not work or is simplified and, where there is one, the worka
   downloaded without one is readable by anyone who has the file. A forgotten passphrase cannot be
   recovered. A passphrase-protected `.enc` archive must be turned back into its ZIP on a computer
   first, with the [unlock page](../how-to/self-hosting/open-a-protected-archive.md).
+- In a zero-standing-key family, the words of a sealed journal entry are in an archive only when
+  their author downloads it in a DossierMD app. The app cannot add them to an archive of 4 GB or
+  more, or of 65,535 files or more; it says so and saves the archive without them. Before an import
+  the app takes the words out again. It cannot do that for an archive that another tool packed again,
+  so it refuses that file: keep the archive as you downloaded it.
 - An archive holds one family's own data. Connections to other families, shared records, sharing
   policies and login details (devices, sessions) are left out. Import adds to a family, and never
   restores the "this is me" marker.

@@ -215,6 +215,8 @@ final class ReadFailureTests: XCTestCase {
         save(complete: true)
         let whole = try await api.allRecords("f", memberId: "m1")
         XCTAssertEqual(whole.count, count)
+        let family = try await api.allRecords("f")
+        XCTAssertEqual(family.count, count)
         do {
             _ = try await api.records("f", memberId: "m1", limit: 500, offset: 500)
             XCTFail("a later page was answered from the saved copy")

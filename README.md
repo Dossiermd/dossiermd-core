@@ -233,6 +233,9 @@ On **Your data**, choose **Download my archive** for a readable ZIP with origina
 files and an offline viewer, or **Download encrypted backup** for operator recovery.
 Backup and export are always available; **Plan & limits** shows your current allowances.
 
+In a family that holds its own keys, the app adds the words of your own journal to the
+archive on your device, because the server cannot read them.
+
 An optional archive passphrase is separate from your recovery phrase and cannot be
 recovered if forgotten. A protected download opens on a computer with the
 [unlock page](shared/dossiermd-unlock.html), which needs no internet and no DossierMD server:

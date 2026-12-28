@@ -296,6 +296,36 @@
       "change": "request-parameter-required POST /connections/{connection_id}/revoke query:family_id",
       "reason": "Without it the server had to guess which family a person who administers both was acting for, and could take back the wrong family's records. Refusing (422, nothing changed) is safer than guessing. The v0.2.0 phone apps cannot end a connection until they are updated; the web app ships with its server.",
       "added": "2026-12-27"
+    },
+    {
+      "change": "request-parameter-required GET /connections/{connection_id}/break-glass query:family_id",
+      "reason": "Without it the server had to guess which family a person who belongs to both was acting for, so emergency access could be asked for, or its link handed out, on the wrong side. Refusing (422, nothing changed) is safer than guessing. The v0.2.0 phone apps cannot use emergency access of a connected family until they are updated; the web app ships with its server.",
+      "added": "2026-12-27"
+    },
+    {
+      "change": "request-parameter-required GET /connections/{connection_id}/break-glass-grants query:family_id",
+      "reason": "Without it the server had to guess which family a person who belongs to both was acting for, so emergency access could be asked for, or its link handed out, on the wrong side. Refusing (422, nothing changed) is safer than guessing. The v0.2.0 phone apps cannot use emergency access of a connected family until they are updated; the web app ships with its server.",
+      "added": "2026-12-27"
+    },
+    {
+      "change": "request-parameter-required POST /connections/{connection_id}/break-glass query:family_id",
+      "reason": "Without it the server had to guess which family a person who belongs to both was acting for, so emergency access could be asked for, or its link handed out, on the wrong side. Refusing (422, nothing changed) is safer than guessing. The v0.2.0 phone apps cannot use emergency access of a connected family until they are updated; the web app ships with its server.",
+      "added": "2026-12-27"
+    },
+    {
+      "change": "request-parameter-required POST /connections/{connection_id}/break-glass/{request_id}/reissue query:family_id",
+      "reason": "Without it the server had to guess which family a person who belongs to both was acting for, so emergency access could be asked for, or its link handed out, on the wrong side. Refusing (422, nothing changed) is safer than guessing. The v0.2.0 phone apps cannot use emergency access of a connected family until they are updated; the web app ships with its server.",
+      "added": "2026-12-27"
+    },
+    {
+      "change": "request-parameter-required GET /connections/{connection_id}/shared-routines query:family_id",
+      "reason": "Without it the server had to guess which family a person who belongs to both was acting for, so a routine could be copied into the wrong family. Refusing (422, nothing changed) is safer than guessing. The v0.2.0 phone apps cannot copy a connected family's routines until they are updated; the web app ships with its server.",
+      "added": "2026-12-27"
+    },
+    {
+      "change": "request-parameter-required POST /connections/{connection_id}/copy-routine query:family_id",
+      "reason": "Without it the server had to guess which family a person who belongs to both was acting for, so a routine could be copied into the wrong family. Refusing (422, nothing changed) is safer than guessing. The v0.2.0 phone apps cannot copy a connected family's routines until they are updated; the web app ships with its server.",
+      "added": "2026-12-27"
     }
   ]
 }

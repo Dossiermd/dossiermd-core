@@ -1632,6 +1632,9 @@ enum TnoCrypto {
         return hkdfSha256(ikm: xwingSeed, salt: nil, info: Data("dm-vk-journal-v1|\(norm)".utf8), length: 32)
     }
 
+    /// What every save is sealed for: the author and the day, so the words still open after an import
+    /// or a move, which give the entry a new id in another family. `entryId` is only for opening an
+    /// entry that an earlier version edited. TWIN: web `tnoCrypto.ts` ↔ Android `TnoCrypto.kt`.
     private static func journalV4Aad(
         authorUserId: String,
         entryDateIso: String,
@@ -1653,12 +1656,10 @@ enum TnoCrypto {
         text: String,
         authorUserId: String,
         entryDateIso: String,
-        detNonce: Data? = nil,
-        familyId: String? = nil,
-        entryId: String? = nil
+        detNonce: Data? = nil
     ) throws -> String {
         guard vkJournal.count == 32 else { throw TnoCryptoError.invalidInput("vkJournal must be 32 bytes") }
-        let aad = journalV4Aad(authorUserId: authorUserId, entryDateIso: entryDateIso, familyId: familyId, entryId: entryId)
+        let aad = journalV4Aad(authorUserId: authorUserId, entryDateIso: entryDateIso)
         let subkey = hkdfSha256(ikm: vkJournal, salt: nil, info: Data("dossiermd/envelope/v4/journal|".utf8) + aad, length: 32)
         let nonce = detNonce ?? randomBytes(12)
         let ct = try aesGcmEncrypt(key: subkey, nonce: nonce, plaintext: Data(text.utf8), aad: aad)

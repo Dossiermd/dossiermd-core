@@ -252,7 +252,7 @@ private fun DoctorSharingFlowBody(
     var recordsRetry by remember { mutableStateOf(0) }
     val records by featureLoad(session, emptyList(), listOf(memberId, hubOnly, recordsRetry)) {
         if (memberId == null || hubOnly) emptyList()
-        else documentsOwnedRequest(onReadFailure) { repo.api.records(fid, memberId) }
+        else documentsOwnedRequest(onReadFailure) { readPersonRecords(repo.api, fid, memberId) }
     }
     // Read-safe: a failed read shows an error where the condition filter would be.
     val conditions = records?.getOrNull().orEmpty().filter { it.record_type == "condition" }

@@ -879,14 +879,14 @@ describe("claimSelf / archive import (duplicate + force)", () => {
     fetchMock.mockResolvedValueOnce(
       resp(409, { detail: "archive_already_imported: first imported 2026-07-01" }),
     );
-    await expect(api.importArchive("fam1", new File(["x"], "a.zip"))).rejects.toMatchObject({
+    await expect(api.importArchive("fam1", new Blob(["x"]), "a.zip")).rejects.toMatchObject({
       status: 409,
       message: expect.stringContaining("archive_already_imported"),
     });
     fetchMock.mockResolvedValueOnce(
       resp(200, { counts: { records: 1 }, created_member_ids: [], suggested_self_member_id: null }),
     );
-    await api.importArchive("fam1", new File(["x"], "a.zip"), undefined, true);
+    await api.importArchive("fam1", new Blob(["x"]), "a.zip", true);
     expect(lastCall()[0]).toContain("force=true");
   });
 });
@@ -1007,7 +1007,7 @@ describe("Idempotency-Key on creates", () => {
     ["createPlan", () => api.createPlan("fam", {} as never, opts)],
     ["createCustomSupplement", () => api.createCustomSupplement("fam", {} as never, opts)],
     ["createReportTemplate", () => api.createReportTemplate("fam", {} as never, opts)],
-    ["copyRoutine", () => api.copyRoutine("connection", "routine", opts)],
+    ["copyRoutine", () => api.copyRoutine("family", "connection", "routine", opts)],
     // form creates
     ["createMember", () => api.createMember("fam", { display_name: "Ann" }, opts)],
     ["createRecord", () => api.createRecord("fam", { member_id: "m1", record_type: "note", title: "t" }, opts)],
@@ -1035,6 +1035,23 @@ describe("Idempotency-Key on creates", () => {
     fetchMock.mockResolvedValueOnce(resp(201, { id: "x" }));
     await call();
     expect((lastCall()[1].headers as Record<string, string>)["idempotency-key"]).toBe(KEY);
+  });
+
+  it("names the acting family on every connection action", async () => {
+    // One login can belong to both sides of a connection; the server refuses a call that does not say which.
+    const calls: [() => Promise<unknown>, string][] = [
+      [() => api.listSharedRoutines("fam", "c"), "/shared-routines"],
+      [() => api.copyRoutine("fam", "c", "r"), "/copy-routine"],
+      [() => api.listAvailableBreakGlass("fam", "c"), "/break-glass-grants"],
+      [() => api.listBreakGlassOutgoing("fam", "c"), "/break-glass"],
+      [() => api.requestBreakGlass("fam", "c", { member_id: "m" }), "/break-glass"],
+      [() => api.reissueBreakGlass("fam", "c", "r"), "/break-glass/r/reissue"],
+    ];
+    for (const [call, path] of calls) {
+      fetchMock.mockResolvedValueOnce(resp(200, {}));
+      await call();
+      expect(String(lastCall()[0])).toMatch(new RegExp(`/connections/c${path}\\?family_id=fam$`));
+    }
   });
 
   it("sends a public intake key with its password and no session authorization", async () => {
@@ -1677,16 +1694,15 @@ describe("bulk proof header isolation", () => {
     expect(sessionIdentity()).toBe(before);
     expect(fetchMock.mock.calls[0][0]).toBe(`${BASE}/auth/step-up`);
   });
-  it("carries receipts only on protected headers, with independent passphrase and CSV filters", async () => {
+  it("carries receipts only on protected headers, with independent CSV filters", async () => {
     fetchMock.mockImplementation(async()=>({...resp(200,{}),blob:async()=>new Blob(["file"])}));
     const token="receipt-sentinel";
-    await api.downloadArchive("family","archive-pass",{stepUpToken:token});
+    await api.downloadArchive("family",{stepUpToken:token});
     await api.downloadBackup("family",{stepUpToken:token});
     await api.requestExport("family","archive",{stepUpToken:token});
     await api.downloadExportJob("family","job",{stepUpToken:token});
     await api.exportMeasurementsCsv("family",{metric_type:"other",custom_metric:"mood",source:"manual"},{stepUpToken:token});
     for(const [url,init] of fetchMock.mock.calls){expect(String(url)).not.toContain(token);expect(String(init.body)).not.toContain(token);expect(new Headers(init.headers).get("X-Step-Up-Token")).toBe(token);}
-    expect(new Headers(fetchMock.mock.calls[0][1].headers).get("X-Archive-Passphrase")).toBe("archive-pass");
     expect(String(fetchMock.mock.calls[4][0])).toContain("custom_metric=mood");
     fetchMock.mockClear();await api.listExports("family");expect(new Headers(fetchMock.mock.calls[0][1].headers).has("X-Step-Up-Token")).toBe(false);
   });
@@ -2678,7 +2694,7 @@ describe("TNO minimal X-Vault-Grant retry and voice journal sealing", () => {
     it("leaves as the day's WHOLE sealed prose, never as journal_text", async () => {
       await setupUnlockedFamily();
       await storeJournalKey(userId, new Uint8Array(32).fill(0x7a));
-      const before = await encryptClientJournalText(userId, day, "Written this morning.", { familyId, entryId: "entry-1" });
+      const before = await encryptClientJournalText(userId, day, "Written this morning.");
       fetchMock
         .mockResolvedValueOnce(resp(200, [{ id: "entry-1", member_id: memberId, entry_date: day, text: "", encrypted_text: before, author_user_id: userId, mood: 3, tags: [], record_ids: [] }]))
         .mockResolvedValueOnce(resp(200, { results: [], idempotent_replay: false }));
@@ -2694,7 +2710,7 @@ describe("TNO minimal X-Vault-Grant retry and voice journal sealing", () => {
       expect(JSON.stringify(sent)).not.toContain("Spoken private diary entry");
       expect(b64uDecode(sent.encrypted_text)[0]).toBe(0x04);
       // The server cannot append to sealed prose, so the whole day is sent, bound to its day.
-      expect(await decryptClientJournalText(userId, day, sent.encrypted_text, { familyId, entryId: "entry-1" }))
+      expect(await decryptClientJournalText(userId, day, sent.encrypted_text))
         .toBe("Written this morning.\n\nSpoken private diary entry");
       expect([sent.occurred_at, sent.tz, sent.mood, sent.journal_tags]).toEqual([occurredAt, "Europe/Berlin", 4, ["walk"]]);
     });
@@ -2702,7 +2718,7 @@ describe("TNO minimal X-Vault-Grant retry and voice journal sealing", () => {
     it("is refused, with nothing sent, when the day's sealed prose cannot be opened here", async () => {
       await setupUnlockedFamily();
       await storeJournalKey(userId, new Uint8Array(32).fill(0x7a));
-      const foreign = await encryptClientJournalText(userId, day, "Sealed elsewhere.", { familyId });
+      const foreign = await encryptClientJournalText(userId, day, "Sealed elsewhere.");
       await clearVaultCustody(); // the journal key is gone; the server pin still marks custody
       fetchMock.mockResolvedValueOnce(resp(200, [{ id: "entry-1", member_id: memberId, entry_date: day, text: "", encrypted_text: foreign, author_user_id: userId, mood: null, tags: [], record_ids: [] }]));
       await expect(api.applyVoiceBatch(familyId, { actions: [journalAction] }, "idem-voice-2", seal))

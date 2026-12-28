@@ -15,6 +15,7 @@ import { Input, Select, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { DividedList, SectionCard } from "@/components/ui/section";
 import { Switch } from "@/components/ui/switch";
+import { allRecordsQuery } from "@/lib/allRecords";
 import { api, type ApiError } from "@/lib/api";
 import { EMERGENCY_CONTACT_NEEDS, emergencyContactChange, isEmergencyContact } from "@/lib/emergencyCard";
 import { historyWindow } from "@/lib/historyPage";
@@ -52,8 +53,7 @@ export function CareTeamPage() {
   });
   // Decrypted records power the "conditions this provider treats" links.
   const records = useFeatureQuery([], {
-    queryKey: ["records", familyId],
-    queryFn: ({ signal }) => api.listRecords(familyId, undefined, signal),
+    ...allRecordsQuery(familyId),
     enabled: !!familyId,
   });
   const conditions = (records.data ?? []).filter((r) => r.record_type === "condition");

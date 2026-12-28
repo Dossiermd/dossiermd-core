@@ -226,7 +226,9 @@ async def test_emergency_access_names_the_person_to_their_own_family_only(client
     [listed] = (await amy.get(grants)).json()
     assert saved.json()["member_name"] == listed["member_name"] == "Robin Marsh"
 
-    [seen] = (await bob.get(f"/connections/{connection}/break-glass-grants")).json()
+    [seen] = (
+        await bob.get(f"/connections/{connection}/break-glass-grants?family_id={bob.fid}")
+    ).json()
     assert seen["member_name"] is None  # not "", which the apps would show as a blank
 
     # A device that is still locked must see the list, and a request waiting for a decision.

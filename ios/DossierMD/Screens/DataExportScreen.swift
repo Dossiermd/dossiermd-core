@@ -38,6 +38,7 @@ struct DataExportScreen: View {
             DataPortabilityCard(
                 repo: vm.repo,
                 familyId: session.activeFamilyId,
+                userId: session.me.id,
                 editable: canEdit(session),
                 archiveImportEnabled: session.usage?.archive_import_enabled == true,
                 onOpenSupport: session.flag("support") ? onOpenSupport : nil,
@@ -49,7 +50,7 @@ struct DataExportScreen: View {
             // Very large families: prepare the archive/backup on the worker, download when ready.
             SectionCard("Large families") {
                 BackgroundExports(
-                    repo: vm.repo, familyId: session.activeFamilyId, editable: canEdit(session),
+                    repo: vm.repo, familyId: session.activeFamilyId, userId: session.me.id, editable: canEdit(session),
                     onClaimed: onClaimed, recentAuth: recentAuth
                 )
             }
@@ -99,14 +100,14 @@ struct DataExportScreen: View {
 private enum PendingTransfer {
     case archiveDownload
     case backupDownload
-    case archiveImport(Data)
+    case archiveImport(Int64)
 
     /// nil = unknown, the honest case for an archive/backup built on the server (its size
     /// isn't known until it has been downloaded) — and `shouldConfirmLargeTransfer` asks.
     var sizeBytes: Int64? {
         switch self {
         case .archiveDownload, .backupDownload: return nil
-        case .archiveImport(let bytes): return Int64(bytes.count)
+        case .archiveImport(let size): return size
         }
     }
 
@@ -130,6 +131,7 @@ private enum PendingTransfer {
 private struct DataPortabilityCard: View {
     let repo: DossierMDRepository
     let familyId: String
+    let userId: String
     let editable: Bool
     let archiveImportEnabled: Bool
     let onOpenSupport: (() -> Void)?
@@ -262,9 +264,9 @@ private struct DataPortabilityCard: View {
                         // spends data, so stop looking busy while the prompt is up.
                         busy = false
                         importMessage = nil
-                        pendingTransfer = .archiveImport(bytes)
+                        pendingTransfer = .archiveImport(Int64(bytes.count))
                     } else {
-                        await runImport(bytes, force: false)
+                        await runImport(force: false)
                     }
                 } catch {
                     busy = false
@@ -274,11 +276,9 @@ private struct DataPortabilityCard: View {
         }
         .alert("Already imported", isPresented: $duplicateImportOpen) {
             Button("Import anyway", role: .destructive) {
-                if let bytes = pendingBytes {
-                    Task { await runImport(bytes, force: true) }
-                }
+                Task { await runImport(force: true) }
             }
-            Button("Cancel", role: .cancel) {}
+            Button("Cancel", role: .cancel) { pendingBytes = nil }
         } message: {
             Text(
                 "This archive has been imported into this family before. Importing it again " +
@@ -300,7 +300,7 @@ private struct DataPortabilityCard: View {
                 pendingTransfer = nil
                 run(transfer)
             }
-            Button("Cancel", role: .cancel) {}
+            Button("Cancel", role: .cancel) { pendingBytes = nil }
         } message: { transfer in
             Text(mobileDataConfirmMessage(sizeBytes: transfer.sizeBytes, verb: transfer.verb))
         }
@@ -389,27 +389,35 @@ private struct DataPortabilityCard: View {
         switch transfer {
         case .archiveDownload: startArchiveDownload()
         case .backupDownload: startBackupDownload()
-        case .archiveImport(let bytes): Task { await runImport(bytes, force: false) }
+        case .archiveImport: Task { await runImport(force: false) }
         }
     }
 
     @MainActor
     private func startArchiveDownload() {
-        busy = true
-        archiveMessage = "Building archive…"
         // Read once: the failure copy must describe the archive that was asked for, even if the
         // field is edited while it builds.
         let passphrase = protect ? exportPassphrase : nil
+        if let passphrase, !archivePassphraseAccepted(passphrase) {
+            archiveMessage = ARCHIVE_PASSPHRASE_REFUSED
+            return
+        }
+        busy = true
+        archiveMessage = "Building archive…"
         let exportFileId = UUID().uuidString
         Task {
             do {
-                try await recentAuth.run(.archive(familyId,passphrase,[]),repo:repo,returnFocus:{returnFocus="archive";keyboardReturnFocus="archive"}) { token,captured,valid in
+                let note = try await recentAuth.run(.archive(familyId,passphrase,[]),repo:repo,returnFocus:{returnFocus="archive";keyboardReturnFocus="archive"}) { token,captured,valid in
                     guard case .archive(let family,let passphrase,let members)=captured else{throw RecentAuthCancelled()}
+                    var note: String?
                     try await downloadZip(fileId: exportFileId, format: passphrase == nil ? .zip : .enc,tokens:repo.tokens,ownerValid:valid) {
-                        try await repo.api.downloadArchive(family,passphrase:passphrase,stepUpToken:token,memberIds:members)
+                        var archive = try await repo.api.downloadArchive(family,stepUpToken:token,memberIds:members)
+                        note = try await finishArchive(&archive, familyId: family, userId: userId, passphrase: passphrase)
+                        return archive
                     }
+                    return note
                 }
-                archiveMessage = DataPortabilityCopy.archiveReady(isProtected: passphrase != nil) + SHARE_SHEET_CLOSED_HINT
+                archiveMessage = DataPortabilityCopy.archiveReady(isProtected: passphrase != nil) + (note.map { " " + $0 } ?? "") + SHARE_SHEET_CLOSED_HINT
             } catch {
                 archiveMessage = syncBuildFailureMessage(error, "archive", canPrepare: editable, passphraseSet: passphrase != nil)
             }
@@ -438,22 +446,25 @@ private struct DataPortabilityCard: View {
     }
 
     @MainActor
-    private func runImport(_ bytes: Data, force: Bool) async {
+    private func runImport(force: Bool) async {
+        // Taken out of the state, so that this is the only copy and changes in place.
+        guard var archive = pendingBytes else { return }
+        pendingBytes = nil
+        let login = repo.tokens.loginGeneration()
         busy = true
         importMessage = "Importing…"
         do {
+            // Off this phone without the words of sealed journals: the server must not see them.
+            try await archiveForImport(&archive, userId: userId, passphrase: importPassphrase)
+            // Opening a large archive takes a while: it must not go out under the next person's sign-in.
+            guard repo.tokens.loginGeneration() == login else { throw RecentAuthCancelled() }
             let part = MultipartPart(
                 name: "file",
                 filename: "archive.zip",
                 contentType: "application/zip",
-                data: bytes
+                data: archive
             )
-            let c = try await repo.api.importArchive(
-                familyId, part,
-                passphrase: importPassphrase.isEmpty ? nil : importPassphrase,
-                force: force
-            )
-            pendingBytes = nil
+            let c = try await repo.api.importArchive(familyId, part, force: force)
             onImported()
             let imported = "Imported \(c.counts["members"] ?? 0) people, \(c.counts["records"] ?? 0) records, " +
                 "\(c.counts["measurements"] ?? 0) measurements, \(c.counts["documents"] ?? 0) documents."
@@ -466,6 +477,7 @@ private struct DataPortabilityCard: View {
         } catch let e as ApiError where e.status == 409 && (e.detail?.hasPrefix("archive_already_imported") ?? false) {
             // The exact archive was already imported before — offer to re-import anyway rather
             // than just failing (the raw prefix is machine-checked, per Global Constraints).
+            pendingBytes = archive
             duplicateImportOpen = true
         } catch {
             let m = friendlyError(error)
@@ -546,6 +558,15 @@ func mobileDataConfirmMessage(sizeBytes: Int64?, verb: String) -> String {
         return "This \(verb) may be large and you've set sync to Wi-Fi only."
     }
     return "This \(verb) is \(formatBytes(sizeBytes)) and you've set sync to Wi-Fi only."
+}
+
+/// Puts the person's own journal words in a downloaded archive, then protects it when there is a
+/// passphrase. Both on this phone: the server never sees either. Returns the note about words that
+/// are not in it. An async function of no actor, so the work stays off the main thread.
+func finishArchive(_ archive: inout Data, familyId: String, userId: String, passphrase: String?) async throws -> String? {
+    let unopened = try addJournalWords(&archive, familyId: familyId, userId: userId)
+    if let passphrase { try protectArchive(&archive, passphrase: passphrase) }
+    return journalWordsNote(unopened)
 }
 
 /// Fetch a ZIP (portable archive, encrypted backup, or a ready export job), write it to a

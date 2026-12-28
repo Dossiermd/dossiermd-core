@@ -991,13 +991,11 @@ object VaultCustody {
         authorUserId: String,
         entryDateIso: String,
         plaintext: String,
-        familyId: String? = null,
-        entryId: String? = null,
     ): String? {
         if (authorUserId.isBlank() || plaintext.isEmpty()) return null
         val vk = synchronized(lock) { journalKeys[authorUserId.lowercase(Locale.ROOT)]?.copyOf() } ?: return null
         return try {
-            TnoCrypto.encryptJournalProse(vk, plaintext, authorUserId, entryDateIso, familyId = familyId, entryId = entryId)
+            TnoCrypto.encryptJournalProse(vk, plaintext, authorUserId, entryDateIso)
         } catch (_: Exception) {
             null
         } finally {

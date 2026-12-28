@@ -50,7 +50,7 @@ const meta = {
     withActiveMember,
     withApp((qc) => {
       qc.setQueryData(["members", "fam_demo"], demoMembers);
-      qc.setQueryData(["records", "fam_demo", "mem_self"], demoRecords);
+      qc.setQueryData(["records", "fam_demo", "complete", "mem_self"], { rows: demoRecords, privateLeftOut: false });
       // PersonTimeline reads a lifetime window, so its events key carries the "timeline"
       // suffix — seeding the plain key silently rendered no appointments at all.
       qc.setQueryData(["events", "fam_demo", "mem_self", "timeline"], demoEvents);
