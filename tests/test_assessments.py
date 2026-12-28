@@ -845,6 +845,38 @@ async def test_assessment_list_has_a_default_limit(client):
         assessments_api.DEFAULT_LIST_LIMIT = original
 
 
+async def test_same_day_takes_list_the_last_recorded_first(client):
+    """A warning shows for the latest take, so the order within a day has to be defined."""
+    from app.models.assessment import Assessment
+
+    token, unit, me = await _ctx(client, "assess-same-day@example.com")
+    ids = []
+    for value in (0, 1):
+        r = await client.post(
+            f"/families/{unit}/assessments",
+            json={
+                "member_id": me,
+                "questionnaire_key": "phq9",
+                "taken_on": "2026-06-01",
+                "answers": {q.id: value for q in qcatalog.get("phq9").questions},
+            },
+            headers=_auth(token),
+        )
+        assert r.status_code == 201, r.text
+        ids.append(r.json()["id"])
+
+    noon = datetime.datetime(2026, 6, 1, 12, tzinfo=datetime.UTC)
+    # Both ways round, so neither insertion order nor id order can pass by luck.
+    for newest_first in (ids, ids[::-1]):
+        async with db.SessionLocal() as s:
+            for hours, assessment_id in enumerate(newest_first):
+                row = await s.get(Assessment, uuid.UUID(assessment_id))
+                row.created_at = noon - datetime.timedelta(hours=hours)
+            await s.commit()
+        listed = await client.get(f"/families/{unit}/assessments", headers=_auth(token))
+        assert [a["id"] for a in listed.json()] == newest_first
+
+
 def test_unavailable_definition_stays_readable_but_is_not_available_for_new():
     retired = qcatalog.get(UNAVAILABLE)
     assert retired is not None and retired.questions
