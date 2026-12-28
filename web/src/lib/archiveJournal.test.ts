@@ -4,7 +4,7 @@ import { unzipSync, zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ARCHIVE_WORDS_STAY, addJournalWords, archiveForImport, journalWordsNote } from "@/lib/archiveJournal";
 import { protectArchive } from "@/lib/archivePassphrase";
-import { storeJournalKey, clearVaultCustody } from "@/lib/vaultCustody";
+import { clearVaultCustody, markDemoSession, markOpaqueSession, storeJournalKey } from "@/lib/vaultCustody";
 
 const fixture = JSON.parse(readFileSync(join(process.cwd(), "../tests/fixtures/archive_journal_v1.json"), "utf8")) as {
   family_id: string;
@@ -52,7 +52,7 @@ describe("addJournalWords", () => {
   it.each(["", "correct horse"])("takes the words out again before an import, with passphrase %j", async (passphrase) => {
     const { blob: withWords } = await add(zip);
     const file = passphrase ? await protectArchive(withWords, passphrase) : withWords;
-    const sent = unzipSync(await bytes(await archiveForImport(file, fixture.user_id, passphrase)));
+    const sent = unzipSync(await bytes(await archiveForImport(file, passphrase)));
     const before = unzipSync(zip);
     expect(JSON.parse(text(sent[DATA]))).toEqual(JSON.parse(text(before[DATA])));
     expect(SHARDS.flatMap((name) => delivered(text(sent[name])))).toEqual(SHARDS.flatMap((name) => delivered(text(before[name]))));
@@ -60,14 +60,14 @@ describe("addJournalWords", () => {
 
   it("sends a file with no such words as it is", async () => {
     const file = blob(zip);
-    expect(await archiveForImport(file, fixture.user_id, "")).toBe(file);
+    expect(await archiveForImport(file, "")).toBe(file);
   });
 
-  it("refuses a ZIP another program packed again, unless this person's journal is not sealed", async () => {
+  it("refuses a ZIP another program packed again, also without the journal key here", async () => {
     const again = blob(zipSync(unzipSync(zip)));
-    await expect(archiveForImport(again, fixture.user_id, "")).rejects.toThrow(ARCHIVE_WORDS_STAY);
+    await expect(archiveForImport(again, "")).rejects.toThrow(ARCHIVE_WORDS_STAY);
     clearVaultCustody();
-    expect(await archiveForImport(again, fixture.user_id, "")).toBe(again);
+    await expect(archiveForImport(again, "")).rejects.toThrow(ARCHIVE_WORDS_STAY);
   });
 
   it("leaves the archive as it came without the journal key, and says how much stayed sealed", async () => {
@@ -106,9 +106,14 @@ describe("addJournalWords", () => {
   });
 });
 
-it("says nothing about a file it can't change to someone whose words the server can read", async () => {
+it("says nothing about a file it can't change in the demo, whose journal is not sealed", async () => {
+  markDemoSession();
   const source = blob(Buffer.from("file"));
   expect(await addJournalWords(source, fixture.family_id, fixture.user_id)).toEqual({ blob: source, unopened: 0 });
+  // Never for a login that signed in with its own keys, whatever mark the tab kept.
+  markOpaqueSession(fixture.user_id);
+  expect(await addJournalWords(source, fixture.family_id, fixture.user_id)).toEqual({ blob: source, unopened: null });
+  await clearVaultCustody();
 });
 
 it("says plainly which words are not in the file", () => {
