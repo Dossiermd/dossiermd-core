@@ -55,13 +55,12 @@ final class RefusedPeople: @unchecked Sendable {
             after[memberId] = status
             lock.withLock { states[[userId, familyId]] = after }
             // Saved explanations are found by record, not by person, and are only a cache.
-            vault.remove(userId, familyId, VaultDatasets.RECORD_EXPLANATIONS)
+            RecordExplanationCache(vault).forgetAll(userId, familyId)
             // What can't be remembered after a restart must have nothing left to show.
             if !save(userId, familyId, after) || before == nil { forgetCopies(userId, familyId) }
             return true
         }
         guard changed else { return }
-        vault.explanationAuthorizationChanged()
         NotificationCenter.default.post(name: .refusedPeopleChanged, object: vault)
     }
 
@@ -70,8 +69,13 @@ final class RefusedPeople: @unchecked Sendable {
         let changed = vault.exclusively { () -> Bool in
             guard let scope = vault.activeScope(), scope.user == userId, scope.family == familyId, epoch == asked else { return false }
             let before = try? of(userId, familyId)
-            // Start again: whoever was on the list can't be told apart, so no older copy may stay.
-            if before == nil { forgetCopies(userId, familyId) }
+            if before == nil {
+                // A locked phone can't open the list. That is not damage: it stands, and is read again later.
+                if vault.open(userId, familyId, VaultDatasets.REFUSED_PEOPLE) == .cannotOpen(damaged: false) { return false }
+                // Start again: whoever was on the list can't be told apart, so no older copy may stay.
+                RecordExplanationCache(vault).forgetAll(userId, familyId)
+                forgetCopies(userId, familyId)
+            }
             let after = (before ?? [:]).filter { !memberIds.contains($0.key) }
             if after == before { return false }
             lock.withLock { states[[userId, familyId]] = after }

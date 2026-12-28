@@ -309,27 +309,36 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         ) { try await super.careProviders(familyId, memberId: memberId, limit: limit, cursor: cursor) }
     }
 
-    // An old phone number is worse than none, so a change is read again at once.
     override func createCareProvider(_ familyId: String, idempotencyKey: String? = nil, _ body: CareProviderCreate) async throws -> CareProviderOut {
         let saved = try await super.createCareProvider(familyId, idempotencyKey: idempotencyKey, body)
-        changed(VaultDatasets.CARE_PROVIDERS)
+        careTeamChanged(familyId, saved.id, saved)
         return saved
     }
 
     override func createCareProvider(_ familyId: String, idempotencyKey: String? = nil, bodyJson: String) async throws -> CareProviderOut {
         let saved = try await super.createCareProvider(familyId, idempotencyKey: idempotencyKey, bodyJson: bodyJson)
-        changed(VaultDatasets.CARE_PROVIDERS)
+        careTeamChanged(familyId, saved.id, saved)
         return saved
     }
 
     override func updateCareProvider(_ familyId: String, _ providerId: String, _ body: CareProviderCreate) async throws -> CareProviderOut {
         let saved = try await super.updateCareProvider(familyId, providerId, body)
-        changed(VaultDatasets.CARE_PROVIDERS)
+        careTeamChanged(familyId, providerId, saved)
         return saved
     }
 
     override func deleteCareProvider(_ familyId: String, _ providerId: String) async throws {
         try await super.deleteCareProvider(familyId, providerId)
+        careTeamChanged(familyId, providerId, nil)
+    }
+
+    /// An old phone number is worse than none: the saved copy takes a confirmed change at once, then is
+    /// read again. The change stands whatever happens here.
+    private func careTeamChanged(_ familyId: String, _ id: String, _ row: CareProviderOut?) {
+        if let scope = vault.activeScope(), scope.family == familyId {
+            let write = { self.vault.editCareTeam(scope.user, familyId, id, row) }
+            if let publication = hubPublication() { publication.publish(write) } else { write() }
+        }
         changed(VaultDatasets.CARE_PROVIDERS)
     }
 
@@ -890,9 +899,6 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         } : nil
         let accessKey = VaultDatasets.hubAccess(memberId)
         let start = try vault.withScope(stamp) { try hubAccess(user, familyId, memberId) }
-        // Unlike a refused hub, a refused person is not remembered here (`RefusedPeople`).
-        // Read-safe: a list of refusals that doesn't open allows no saved copy.
-        let mayShow = (try? vault.refusedPeople.of(user, familyId)[memberId] == nil) == true
         let publication = hubPublication()
         var fresh = true
         let resource = "hub-data/\(body.hub_id ?? "")"
@@ -901,8 +907,15 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
             let result: HubDataOut
             if let dataset {
                 result = try await fallback(
-                    familyId, dataset, onCached: { _, _ in fresh = false },
-                    allowCached: mayShow && (start == nil || (start?.denied == nil && start?.authorized.contains(dataset) == true))
+                    familyId, dataset,
+                    // Asked when the copy is about to be shown. Unlike a refused hub, a refused person is not
+                    // remembered here (`RefusedPeople`), so there is no saved copy rather than a refusal.
+                    decode: { json in
+                        guard try self.vault.refusedPeople.of(user, familyId)[memberId] == nil else { return nil }
+                        return try self.offlineDecoder.decode(HubDataOut.self, from: Data(json.utf8))
+                    },
+                    onCached: { _, _ in fresh = false },
+                    allowCached: start == nil || (start?.denied == nil && start?.authorized.contains(dataset) == true)
                 ) { try await super.hubData(familyId, memberId, body) }
             } else {
                 result = try await super.hubData(familyId, memberId, body)

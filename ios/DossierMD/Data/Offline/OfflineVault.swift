@@ -55,7 +55,7 @@ enum VaultDatasets {
     /// TWIN: Android VaultDatasets.OF_PEOPLE.
     static let OF_PEOPLE: Set<String> = [
         MEMBERS, RECORDS, SUPPLEMENTS, SUPPLEMENT_INTAKES, MEASUREMENTS, EVENTS, DOSES, SLEEP_ENTRIES, NOTIFICATIONS,
-        FOOD_ENTRIES, CARE_PROVIDERS, RECORD_EXPLANATIONS,
+        FOOD_ENTRIES, CARE_PROVIDERS,
     ]
     static let OF_PEOPLE_PREFIXES = ["hub_list_", "hub_layout_", "hub_data_", SUMMARY_SNAPSHOT_PREFIX]
 
@@ -244,6 +244,25 @@ final class OfflineVault: @unchecked Sendable {
               let next = try? JSONEncoder().encode(stored.with(edit)) else { return }
         // Nothing was read again, so the copy keeps the time it was last synced.
         store(userId, familyId, VaultDatasets.FOOD_ENTRIES, String(decoding: next, as: UTF8.self), syncedAt: saved.syncedAt)
+    }
+
+    private var careEditCount: Int64 = 0
+
+    /// Moves with every care contact changed here. A list asked for before that may hold the old one,
+    /// so it is not stored. TWIN: Android OfflineVault.careEdits.
+    var careEdits: Int64 { lock.lock(); defer { lock.unlock() }; return careEditCount }
+
+    /// Puts a care contact DossierMD has confirmed in the stored list, or takes it out (`row` nil), so
+    /// the old number is gone even if the next refresh never lands. TWIN: Android OfflineVault.editCareTeam.
+    func editCareTeam(_ userId: String, _ familyId: String, _ id: String, _ row: CareProviderOut?) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let scope = activeScope(), scope.user == userId, scope.family == familyId else { return }
+        careEditCount += 1
+        guard let saved = read(userId, familyId, VaultDatasets.CARE_PROVIDERS),
+              let stored = try? JSONDecoder().decode([CareProviderOut].self, from: Data(saved.json.utf8)),
+              let next = try? JSONEncoder().encode(stored.filter { $0.id != id } + [row].compactMap { $0 }) else { return }
+        store(userId, familyId, VaultDatasets.CARE_PROVIDERS, String(decoding: next, as: UTF8.self), syncedAt: saved.syncedAt)
     }
 
     /// The datasets of one (user, family) whose name starts with [prefix], with their `synced_at`

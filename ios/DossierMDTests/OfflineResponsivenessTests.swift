@@ -160,10 +160,16 @@ final class OfflineResponsivenessTests: XCTestCase {
         let body = CareProviderCreate(name: "Rosa Whitaker")
         MockURLProtocol.enqueue(provider("a", "member-1"))
         _ = try await api.createCareProvider("family-1", body)
-        MockURLProtocol.enqueue(provider("a", "member-1"))
+        MockURLProtocol.enqueue(provider("a", "member-3"))
         _ = try await api.updateCareProvider("family-1", "a", body)
+        func saved() throws -> [String?] {
+            let json = try XCTUnwrap(vault.read("user-1", "family-1", VaultDatasets.CARE_PROVIDERS)?.json)
+            return try JSONDecoder().decode([CareProviderOut].self, from: Data(json.utf8)).map(\.member_id)
+        }
+        XCTAssertEqual(try saved(), ["member-2", "member-3"], "the copy has the change before it is read again")
         MockURLProtocol.enqueue("")
         try await api.deleteCareProvider("family-1", "a")
+        XCTAssertEqual(try saved(), ["member-2"])
         XCTAssertEqual(changed.all, Array(repeating: VaultDatasets.CARE_PROVIDERS, count: 3))
     }
 }

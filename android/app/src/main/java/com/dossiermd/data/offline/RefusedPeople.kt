@@ -8,6 +8,10 @@ import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.updateAndGet
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
+import retrofit2.HttpException
+import retrofit2.Response
 
 /**
  * People DossierMD itself has said are gone (404) or not allowed (403). No saved copy may show them,
@@ -46,8 +50,7 @@ class RefusedPeople internal constructor(private val vault: OfflineVault) {
         val after = before.orEmpty() + (memberId to status)
         states.value += (owner to after)
         // Saved explanations are found by record, not by person, and are only a cache.
-        runCatching { vault.remove(userId, familyId, VaultDatasets.RECORD_EXPLANATIONS) }
-        vault.explanationAuthorizationChanged()
+        RecordExplanationCache(vault).forgetAll(userId, familyId)
         val written = runCatching { vault.write(userId, familyId, VaultDatasets.REFUSED_PEOPLE, AppGson.toJson(after)) }.isSuccess
         // What can't be remembered after a restart must have nothing left to show.
         if (before == null || !written) forgetCopies(userId, familyId)
@@ -60,7 +63,10 @@ class RefusedPeople internal constructor(private val vault: OfflineVault) {
         val before = try {
             of(userId, familyId)
         } catch (_: SavedCopyUnreadableException) {
+            // A key store that fails for a moment is not damage: the list stands, and is read again later.
+            if (vault.open(userId, familyId, VaultDatasets.REFUSED_PEOPLE) == SavedFile.CannotOpen(damaged = false)) return
             // Start again: whoever was on the list can't be told apart, so no older copy may stay.
+            RecordExplanationCache(vault).forgetAll(userId, familyId)
             forgetCopies(userId, familyId)
             null
         }
@@ -85,6 +91,11 @@ class RefusedPeople internal constructor(private val vault: OfflineVault) {
         states.value = if (userId == null) emptyMap() else states.value.filterKeys { it.first != userId }
     }
 }
+
+/** What a read about a refused person answers, with the status DossierMD gave. */
+internal fun personRefusal(status: Int) = HttpException(Response.error<Any>(
+    status, "{\"detail\":\"This person isn't available.\"}".toResponseBody("application/json".toMediaType()),
+))
 
 /** A saved answer less every row about a [refused] person, or null when all of it is about one.
  *  A person's own row is known by its `id`, every other by its `member_id`. */

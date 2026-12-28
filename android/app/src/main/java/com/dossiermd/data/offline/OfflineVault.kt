@@ -2,6 +2,8 @@ package com.dossiermd.data.offline
 
 import com.dossiermd.DevLog
 import com.dossiermd.data.AppGson
+import com.dossiermd.data.CareProviderOut
+import com.google.gson.reflect.TypeToken
 import java.security.MessageDigest
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -69,7 +71,7 @@ object VaultDatasets {
     val OF_PEOPLE = setOf(
         MEMBERS, RECORDS, SUPPLEMENTS, SUPPLEMENT_INTAKES, MEASUREMENTS, EVENTS, DOSES, SLEEP_ENTRIES, NOTIFICATIONS,
         JOURNAL_ENTRIES, CYCLE_LOGS, NEWBORN_LOGS, EPISODES, PREGNANCIES, PREGNANCY_LOGS, DAILY_CHECKINS, STAND_TESTS,
-        FOOD_ENTRIES, CARE_PROVIDERS, RECORD_EXPLANATIONS,
+        FOOD_ENTRIES, CARE_PROVIDERS,
     )
     val OF_PEOPLE_PREFIXES = listOf("hub_list_", "hub_layout_", "hub_data_", SUMMARY_SNAPSHOT_PREFIX)
 
@@ -298,6 +300,22 @@ class OfflineVault(
         val edited = foodSnapshot(json)?.with(edit) ?: return
         // Nothing was read again, so the copy keeps the time it was last synced.
         store(userId, familyId, VaultDatasets.FOOD_ENTRIES, AppGson.toJson(edited), syncedAt)
+    }
+
+    /** Moves with every care contact changed here. A list asked for before that may hold the old one,
+     *  so it is not stored. TWIN: iOS OfflineVault.careEdits. */
+    @Volatile internal var careEdits = 0L
+        private set
+
+    /** Puts a care contact DossierMD has confirmed in the stored list, or takes it out ([row] null), so
+     *  the old number is gone even if the next refresh never lands. TWIN: iOS OfflineVault.editCareTeam. */
+    @Synchronized
+    internal fun editCareTeam(userId: String, familyId: String, id: String, row: CareProviderOut?) {
+        if (activeScope() != (userId to familyId)) return
+        careEdits++
+        val (json, syncedAt) = read(userId, familyId, VaultDatasets.CARE_PROVIDERS) ?: return
+        val rows = AppGson.fromJson(json, object : TypeToken<List<CareProviderOut>>() {}).filter { it.id != id } + listOfNotNull(row)
+        store(userId, familyId, VaultDatasets.CARE_PROVIDERS, AppGson.toJson(rows), syncedAt)
     }
 
     /**

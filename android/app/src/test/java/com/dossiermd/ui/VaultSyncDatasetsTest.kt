@@ -240,6 +240,30 @@ class VaultSyncDatasetsTest {
         assertEquals(setOf("gone"), vault.refusedPeople.of("user-1", FAMILY_ID).keys)
     }
 
+    // TWIN: iOS VaultSyncTests.testADamagedListOfRefusalsKeepsTheRosterJustRead.
+    @Test fun aDamagedListOfRefusalsKeepsTheRosterJustRead() = runBlocking {
+        vault.setActiveScope("user-1", FAMILY_ID)
+        vault.refusedPeople.refuse("user-1", FAMILY_ID, "gone", 404)
+        temp.root.walkTopDown().first { it.name == "${VaultDatasets.REFUSED_PEOPLE}.bin" }.writeBytes(ByteArray(40))
+        vault = OfflineVault(temp.root) { SecretKeySpec(ByteArray(32) { 3 }, "AES") }
+        VaultSync.refresh(api.service(), vault, testSession())
+        assertEquals(listOf("m1", "m2", "m3"), stored<com.dossiermd.data.MemberDto>(VaultDatasets.MEMBERS).map { it.id })
+        assertTrue(vault.refusedPeople.of("user-1", FAMILY_ID).isEmpty())
+    }
+
+    // TWIN: iOS VaultSyncTests.testAContactChangedDuringASweepKeepsItsNewNumber.
+    @Test fun aContactChangedDuringASweepKeepsItsNewNumber() = runBlocking {
+        fun contact(phone: String) = """{"id":"cp-1","member_id":"m1","name":"Rosa Whitaker","phone":"$phone","roles":["emergency_contact"],"record_ids":[]}"""
+        vault.setActiveScope("user-1", FAMILY_ID)
+        vault.write("user-1", FAMILY_ID, VaultDatasets.CARE_PROVIDERS, "[${contact("555-0123")}]")
+        api.onMethodResponse("$base/care-providers", "GET") {
+            vault.editCareTeam("user-1", FAMILY_ID, "cp-1", gson.fromJson(contact("555-0199"), com.dossiermd.data.CareProviderOut::class.java))
+            okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody("[${contact("555-0123")}]")
+        }
+        VaultSync.refresh(api.service(), vault, testSession(featureFlags = TEST_FEATURE_FLAGS + ("care_team" to true)))
+        assertEquals(listOf("555-0199"), stored<com.dossiermd.data.CareProviderOut>(VaultDatasets.CARE_PROVIDERS).map { it.phone })
+    }
+
     /** A family with [count] records; reading from [failFrom] on fails. */
     private fun recordsApi(count: Int, failFrom: Int = Int.MAX_VALUE): ApiService {
         val live = api.service()

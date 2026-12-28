@@ -4,8 +4,10 @@ import com.dossiermd.data.ApiService
 import com.dossiermd.data.AppGson
 import com.dossiermd.data.HubDataRequest
 import com.dossiermd.data.HubWindow
+import com.dossiermd.data.offline.ExplanationFenceMoved
 import com.dossiermd.data.offline.OfflineFallbackApi
 import com.dossiermd.data.offline.OfflineVault
+import com.dossiermd.data.offline.RecordExplanationCache
 import com.dossiermd.data.offline.SavedCopyUnreadableException
 import com.dossiermd.data.offline.VaultDatasets
 import com.dossiermd.data.offline.withoutPeople
@@ -50,6 +52,8 @@ class RefusedPeopleTest {
     @Volatile private var person: MockResponse? = null
     @Volatile private var roster: MockResponse? = null
     @Volatile private var hold: CountDownLatch? = null
+    @Volatile private var onHubData: () -> Unit = {}
+    private var keyFails = false
     private val asked = CountDownLatch(1)
 
     @Before fun setup() {
@@ -63,6 +67,7 @@ class RefusedPeopleTest {
                     answer
                 }
                 request.path!!.endsWith("/members") -> roster
+                request.path!!.contains("hub-data") -> { onHubData(); null }
                 else -> null
             } ?: json(502, "<html></html>", "text/html")
         }
@@ -84,7 +89,7 @@ class RefusedPeopleTest {
         MockResponse().setResponseCode(code).setHeader("Content-Type", type).setBody(body)
     private val gone get() = json(404, """{"detail":"Member not found"}""")
 
-    private fun saved() = vault ?: OfflineVault(tmp.root) { key }.also { vault = it }
+    private fun saved() = vault ?: OfflineVault(tmp.root) { if (keyFails) error("The key store is busy") else key }.also { vault = it }
     private fun restart() { vault = null }
 
     private fun api() = OfflineFallbackApi(
@@ -220,6 +225,36 @@ class RefusedPeopleTest {
         // Whoever was on the list is unknown, so the older copies are gone.
         assertFalse(saved().hasSnapshot("u", "f", VaultDatasets.RECORDS))
         assertTrue(read { members("f") }.isFailure)
+    }
+
+    @Test fun `a list that can't be opened for a moment is not damage`() = runBlocking {
+        refuse()
+        restart()
+        keyFails = true
+        roster = json(200, "[${member("m1")}]")
+        assertTrue(read { members("f") }.isSuccess)
+        roster = null
+        keyFails = false
+        assertEquals(404, seen())
+        assertTrue(saved().hasSnapshot("u", "f", VaultDatasets.RECORDS))
+    }
+
+    @Test fun `a hub asked for before the refusal is not shown from the copy after it`() = runBlocking {
+        saved().write("u", "f", VaultDatasets.hubData("h", "90d"),
+            """{"window":{"start":"2026-08-01T00:00:00Z","end":"2026-09-28T23:59:59Z","preset":"90d"},"tz":"UTC","generated_at":"2026-09-28T12:00:00Z","tiles":[]}""")
+        val body = HubDataRequest(hub_id = "h", window = HubWindow(preset = "90d"))
+        assertTrue(read { hubData("f", "m1", body) }.isSuccess)
+        onHubData = { saved().refusedPeople.refuse("u", "f", "m1", 403) }
+        assertTrue(read { hubData("f", "m1", body) }.isFailure)
+        assertFalse(saved().hasSnapshot("u", "f", VaultDatasets.hubAccess("m1")))
+    }
+
+    @Test fun `an explanation on the wire is not saved after the refusal`() = runBlocking {
+        val cache = RecordExplanationCache(saved())
+        val stamp = saved().scopeStamp()
+        val asked = cache.revision(stamp)
+        refuse()
+        assertTrue(runCatching { cache.withRevision(stamp, asked) {} }.exceptionOrNull() is ExplanationFenceMoved)
     }
 
     @Test fun `a refusal for another family or after sign-out writes nothing`() {

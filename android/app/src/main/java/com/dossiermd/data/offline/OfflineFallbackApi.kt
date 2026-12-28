@@ -130,7 +130,7 @@ class OfflineFallbackApi(
             // disk/crypto nor JSON decoding may run on the caller's UI dispatcher.
             if (vault.activeScope() != scope) return@withContext null
             val refused = vault.refusedPeople.of(scope.first, scope.second)
-            memberId?.let(refused::get)?.let { throw refusal(it) }
+            memberId?.let(refused::get)?.let { throw personRefusal(it) }
             val observation = currentCoroutineContext()[ReadObservation]
             // The copy and its note are read as one: a sweep replaces them together (VaultSync.writeCopy).
             val (saved, lacksPrivate) = synchronized(vault) {
@@ -329,18 +329,31 @@ class OfflineFallbackApi(
         memberId = memberId,
     ) { delegate.careProviders(familyId, memberId, limit, cursor) }
 
-    // An old phone number is worse than none, so a change is read again at once.
     override suspend fun createCareProvider(familyId: String, body: CareProviderCreate, idempotencyKey: String?): CareProviderOut =
-        delegate.createCareProvider(familyId, body, idempotencyKey).also { changed(VaultDatasets.CARE_PROVIDERS) }
+        delegate.createCareProvider(familyId, body, idempotencyKey).also { careTeamChanged(familyId, it.id, it) }
 
     override suspend fun createCareProvider(familyId: String, body: RequestBody, idempotencyKey: String?): CareProviderOut =
-        delegate.createCareProvider(familyId, body, idempotencyKey).also { changed(VaultDatasets.CARE_PROVIDERS) }
+        delegate.createCareProvider(familyId, body, idempotencyKey).also { careTeamChanged(familyId, it.id, it) }
 
     override suspend fun updateCareProvider(familyId: String, providerId: String, body: CareProviderCreate): CareProviderOut =
-        delegate.updateCareProvider(familyId, providerId, body).also { changed(VaultDatasets.CARE_PROVIDERS) }
+        delegate.updateCareProvider(familyId, providerId, body).also { careTeamChanged(familyId, providerId, it) }
 
     override suspend fun deleteCareProvider(familyId: String, providerId: String) =
-        delegate.deleteCareProvider(familyId, providerId).also { changed(VaultDatasets.CARE_PROVIDERS) }
+        delegate.deleteCareProvider(familyId, providerId).also { careTeamChanged(familyId, providerId, null) }
+
+    /** An old phone number is worse than none: the saved copy takes a confirmed change at once, then is
+     *  read again. The change stands whatever happens here. */
+    private suspend fun careTeamChanged(familyId: String, id: String, row: CareProviderOut?) {
+        withContext(NonCancellable + Dispatchers.IO) {
+            runCatching {
+                val userId = vault.activeScope()?.takeIf { it.second == familyId }?.first ?: return@runCatching
+                val epoch = publication()
+                val write = { vault.editCareTeam(userId, familyId, id, row) }
+                if (epoch == null) write() else epoch.publish(write)
+            }
+        }
+        changed(VaultDatasets.CARE_PROVIDERS)
+    }
 
     override suspend fun supplements(
         familyId: String,
@@ -566,10 +579,6 @@ class OfflineFallbackApi(
     }
 
     /** What DossierMD said about a person, said again while it can't be reached. */
-    private fun refusal(status: Int) = HttpException(retrofit2.Response.error<Any>(
-        status, "{\"detail\":\"This person isn't available.\"}".toResponseBody("application/json".toMediaType()),
-    ))
-
     private fun hubDenial(status: Int) = HttpException(retrofit2.Response.error<Any>(
         status, "{\"detail\":\"You don't have access to this.\"}".toResponseBody("application/json".toMediaType()),
     ))
@@ -613,7 +622,7 @@ class OfflineFallbackApi(
         val epoch = vault.summaryEpoch(owner.first, familyId)
         suspend fun saved(failure: Exception): List<com.dossiermd.data.SeriesSummaryOut> {
             val hit = withContext(Dispatchers.IO) {
-                vault.refusedPeople.of(owner.first, familyId)[scope.memberId]?.let { throw refusal(it) }
+                vault.refusedPeople.of(owner.first, familyId)[scope.memberId]?.let { throw personRefusal(it) }
                 if (vault.scopeStamp() != stamp) null else MeasurementSummaryVault.read(vault, owner.first, familyId, scope)
             } ?: throw IOException(com.dossiermd.ui.SUMMARY_UNAVAILABLE_OFFLINE, failure)
             OfflineState.markOffline(hit.second)
@@ -669,9 +678,6 @@ class OfflineFallbackApi(
             vault.requireScope(stamp)
             hubAccess(owner, memberId)
         } }
-        // Unlike a refused hub, a refused person is not remembered here ([RefusedPeople]).
-        // Read-safe: a list of refusals that doesn't open allows no saved copy.
-        val mayShow = withContext(Dispatchers.IO) { runCatching { memberId !in vault.refusedPeople.of(owner.first, familyId) }.getOrDefault(false) }
         val publication = publication()
         var fresh = false
         val answers = com.dossiermd.ui.PrivateOmitted.answers("hub-data/$hubId")
@@ -681,7 +687,12 @@ class OfflineFallbackApi(
             }
             val result = if (dataset == null) call() else fallback(
                 familyId, dataset, object : TypeToken<HubDataOut>() {},
-                allowCached = mayShow && (start == null || (start.denied == null && dataset in start.authorized)),
+                allowCached = start == null || (start.denied == null && dataset in start.authorized),
+                // Asked when the copy is about to be shown. Unlike a refused hub, a refused person is not
+                // remembered here ([RefusedPeople]), so there is no saved copy rather than a refusal.
+                decode = { json ->
+                    if (memberId in vault.refusedPeople.of(owner.first, familyId)) null else gson.fromJson(json, HubDataOut::class.java)
+                },
                 call = call,
             )
             // Publish snapshot and its authorization together, off the UI thread. No delayed

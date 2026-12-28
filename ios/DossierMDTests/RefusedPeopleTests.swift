@@ -10,6 +10,7 @@ final class RefusedPeopleTests: XCTestCase {
     private var vault: OfflineVault!
     private var tokens: TokenStore!
     private let key = SymmetricKey(size: .bits256)
+    private var phoneLocked = false
 
     override func setUp() async throws {
         RepoStubURLProtocol.reset()
@@ -33,7 +34,7 @@ final class RefusedPeopleTests: XCTestCase {
 
     private func member(_ id: String) -> String { #"{"id":"\#(id)","display_name":"Person \#(id)","is_self":false,"journal_visibility":"private"}"# }
     private func record(_ id: String) -> String { #"{"id":"r-\#(id)","member_id":"\#(id)","record_type":"allergy","title":"Peanuts"}"# }
-    private func restart() { vault = OfflineVault(baseDir: directory) { [key] in key } }
+    private func restart() { vault = OfflineVault(baseDir: directory) { [weak self, key] in self?.phoneLocked == true ? nil : key } }
 
     /// The server's answers for one person and for the roster; nil is a proxy that can't reach it.
     private func serve(person: (Int, String)? = nil, roster: String? = nil, type: String = "application/json") {
@@ -45,14 +46,14 @@ final class RefusedPeopleTests: XCTestCase {
         }
     }
 
-    private func read<T>(_ call: (OfflineFallbackApi) async throws -> T) async -> Result<T, Error> {
+    private func read<T>(_ call: (ApiService) async throws -> T) async -> Result<T, Error> {
         await MainActor.run { OfflineState.shared.markOnline() }
         let api = OfflineFallbackApi(tokens: tokens, session: RepoStubURLProtocol.session(), vault: vault)
         do { return .success(try await call(api)) } catch { return .failure(error) }
     }
 
     /// The status of DossierMD's own answer, or nil for anything else.
-    private func status<T>(_ call: (OfflineFallbackApi) async throws -> T) async -> Int? {
+    private func status<T>(_ call: (ApiService) async throws -> T) async -> Int? {
         guard case .failure(let error) = await read(call), OfflinePolicy.isApiRejection(error, statusCodes: [403, 404]) else { return nil }
         return (error as? ApiError)?.status
     }
@@ -85,7 +86,7 @@ final class RefusedPeopleTests: XCTestCase {
 
     func testEverySavedReadAboutARefusedPersonIsRefusedNeverEmpty() async {
         await refuse()
-        func check<T>(_ name: String, _ call: (OfflineFallbackApi, String) async throws -> T) async {
+        func check<T>(_ name: String, _ call: (ApiService, String) async throws -> T) async {
             let refused = await status { try await call($0, "m1") }
             XCTAssertEqual(refused, 404, name)
             let other = await status { try await call($0, "m2") }
@@ -95,14 +96,14 @@ final class RefusedPeopleTests: XCTestCase {
         await check("all records") { try await $0.allRecords("f", memberId: $1) }
         await check("care team") { try await $0.careProviders("f", memberId: $1, limit: 500, cursor: nil) }
         await check("supplements") { try await $0.supplements("f", memberId: $1) }
-        await check("doses taken") { try await $0.supplementIntakesCovered("f", memberId: $1) }
+        await check("doses taken") { try await $0.supplementIntakes("f", memberId: $1) }
         await check("measurements") { try await $0.measurements("f", memberId: $1) }
         await check("measurement index") { try await $0.measurementIndex("f", memberId: $1) }
         await check("events") { try await $0.events("f", memberId: $1) }
         await check("injections") { try await $0.doses("f", memberId: $1) }
         await check("sleep") { try await $0.sleepEntries("f", memberId: $1) }
         await check("food") { try await $0.foodEntries("f", memberId: $1, start: nil, end: nil, limit: 500, cursor: nil) }
-        await check("food history") { try await $0.foodHistory("f", memberId: $1, start: "2026-01-01", end: "2026-01-02") }
+        await check("food history") { try await ($0 as! OfflineFallbackApi).foodHistory("f", memberId: $1, start: "2026-01-01", end: "2026-01-02") }
         await check("hubs") { try await $0.memberHubs("f", $1) }
     }
 
@@ -173,6 +174,40 @@ final class RefusedPeopleTests: XCTestCase {
         _ = await read { try await $0.members("f") }
         // Whoever was on the list is unknown, so the older copies are gone.
         XCTAssertFalse(vault.hasSnapshot("u", "f", VaultDatasets.RECORDS))
+    }
+
+    func testAListThatCannotBeOpenedWhileThePhoneIsLockedIsNotDamage() async {
+        await refuse()
+        restart()
+        phoneLocked = true
+        serve(roster: "[\(member("m1"))]")
+        _ = await read { try await $0.members("f") }
+        serve()
+        phoneLocked = false
+        let status = await seen()
+        XCTAssertEqual(status, 404)
+        XCTAssertTrue(vault.hasSnapshot("u", "f", VaultDatasets.RECORDS))
+    }
+
+    func testAHubAskedForBeforeTheRefusalIsNotShownFromTheCopyAfterIt() async {
+        vault.write("u", "f", VaultDatasets.hubData("h", "90d"), #"{"window":{"start":"2026-08-01T00:00:00Z","end":"2026-09-28T23:59:59Z","preset":"90d"},"tz":"UTC","generated_at":"2026-09-28T12:00:00Z","tiles":[]}"#)
+        let body = HubDataRequest(hub_id: "h", window: HubWindow(preset: "90d"))
+        serve()
+        guard case .success = await read({ try await $0.hubData("f", "m1", body) }) else { return XCTFail("the saved hub was not shown") }
+        RepoStubURLProtocol.respond { [vault] _ in
+            vault!.refusedPeople.refuse("u", "f", "m1", 403)
+            return .init(status: 502, contentType: "text/html", body: "")
+        }
+        guard case .failure = await read({ try await $0.hubData("f", "m1", body) }) else { return XCTFail("a refused person's hub was shown") }
+        XCTAssertFalse(vault.hasSnapshot("u", "f", VaultDatasets.hubAccess("m1")))
+    }
+
+    func testAnExplanationOnTheWireIsNotSavedAfterTheRefusal() async throws {
+        let cache = RecordExplanationCache(vault)
+        let stamp = vault.scopeStamp()
+        let asked = try cache.revision(stamp)
+        await refuse()
+        XCTAssertThrowsError(try cache.withRevision(stamp, asked) {}) { XCTAssertTrue($0 is ExplanationFenceMoved) }
     }
 
     func testARefusalForAnotherFamilyOrAfterSignOutWritesNothing() {

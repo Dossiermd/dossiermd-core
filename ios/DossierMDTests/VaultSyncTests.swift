@@ -94,6 +94,46 @@ final class VaultSyncTests: XCTestCase {
         XCTAssertEqual(try v.refusedPeople.of("user-1", "family-1"), ["gone": 404])
     }
 
+    // TWIN: Android VaultSyncDatasetsTest.aDamagedListOfRefusalsKeepsTheRosterJustRead.
+    func testADamagedListOfRefusalsKeepsTheRosterJustRead() async throws {
+        defer { RepoStubURLProtocol.reset() }
+        let before = OfflineVault(baseDir: tmp) { [key] in key }
+        before.setActiveScope("user-1", "family-1")
+        before.refusedPeople.refuse("user-1", "family-1", "gone", 404)
+        let list = tmp.appendingPathComponent("user-1").appendingPathComponent("family-1").appendingPathComponent("\(VaultDatasets.REFUSED_PEOPLE).bin")
+        try Data(repeating: 0, count: 40).write(to: list)
+        let v = OfflineVault(baseDir: tmp) { [key] in key }
+        serve()
+        try await sweep(v)
+        XCTAssertTrue(v.hasSnapshot("user-1", "family-1", VaultDatasets.MEMBERS))
+        XCTAssertEqual(try v.refusedPeople.of("user-1", "family-1"), [:])
+    }
+
+    // TWIN: Android VaultSyncDatasetsTest.aContactChangedDuringASweepKeepsItsNewNumber.
+    func testAContactChangedDuringASweepKeepsItsNewNumber() async throws {
+        defer { RepoStubURLProtocol.reset() }
+        func contact(_ phone: String) -> String {
+            #"{"id":"cp-1","member_id":"m1","name":"Rosa Whitaker","phone":"\#(phone)","roles":["emergency_contact"],"record_ids":[]}"#
+        }
+        let v = OfflineVault(baseDir: tmp) { [key] in key }
+        v.setActiveScope("user-1", "family-1")
+        v.write("user-1", "family-1", VaultDatasets.CARE_PROVIDERS, "[\(contact("555-0123"))]")
+        let changed = try JSONDecoder().decode(CareProviderOut.self, from: Data(contact("555-0199").utf8))
+        let old = "[\(contact("555-0123"))]"
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            var body = path.hasSuffix("/me") ? StallRecordsURLProtocol.me : path.hasSuffix("/feature-flags") ? "{}" : "[]"
+            if path.hasSuffix("/care-providers") {
+                v.editCareTeam("user-1", "family-1", "cp-1", changed)
+                body = old
+            }
+            return .init(status: 200, contentType: "application/json", body: body)
+        }
+        try await sweep(v)
+        let saved = try XCTUnwrap(v.read("user-1", "family-1", VaultDatasets.CARE_PROVIDERS)?.json)
+        XCTAssertEqual(try JSONDecoder().decode([CareProviderOut].self, from: Data(saved.utf8)).map(\.phone), ["555-0199"])
+    }
+
     // TWIN: Android VaultSyncDatasetsTest.everyPageOfTheRecordsIsSavedOrTheCopySaysItStops.
     func testEveryPageOfTheRecordsIsSavedOrTheCopySaysItStops() async throws {
         defer { RepoStubURLProtocol.reset() }

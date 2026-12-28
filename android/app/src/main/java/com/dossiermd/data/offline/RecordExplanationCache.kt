@@ -96,6 +96,15 @@ class RecordExplanationCache(private val vault: OfflineVault) {
         save(stamp, envelope)
         vault.explanationAuthorizationChanged()
     }
+    /** Everything goes, and an answer on the wire can't come back: the revision outlives the entries.
+     *  An envelope that can't be written is deleted instead. TWIN: iOS RecordExplanationCache.forgetAll. */
+    fun forgetAll(userId: String, familyId: String) = synchronized(vault) {
+        val stamp = vault.scopeStamp()
+        if (stamp.scope != (userId to familyId)) return@synchronized
+        runCatching { save(stamp, Envelope(revision = load(stamp).revision + 1)) }
+            .onFailure { runCatching { vault.remove(userId, familyId, VaultDatasets.RECORD_EXPLANATIONS) } }
+        vault.explanationAuthorizationChanged()
+    }
     fun reconcile(stamp: OfflineVault.ScopeStamp, requested: List<String>, statuses: List<CacheStatusOut>) {
         val usable = statuses.filter { it.status == CacheStatusOutStatus.usable }.map { it.id }.toSet()
         removeIds(stamp, requested.filter { it !in usable })

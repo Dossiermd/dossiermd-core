@@ -528,12 +528,16 @@ class OfflineVaultDomainReadTest {
 
         OfflineState.markOnline()
         val changed = mutableListOf<String>()
-        val row = Gson().fromJson(provider("a", "m1"), com.dossiermd.data.CareProviderOut::class.java)
+        fun saved() = Gson().fromJson(vault.read("u", "f", VaultDatasets.CARE_PROVIDERS)!!.first, Array<com.dossiermd.data.CareProviderOut>::class.java)
+            .map { it.id to it.member_id }
+        val row = Gson().fromJson(provider("a", "m3"), com.dossiermd.data.CareProviderOut::class.java)
         val body = com.dossiermd.data.CareProviderCreate(member_id = "m1", name = "Rosa Whitaker")
         val live = OfflineFallbackApi(liveApi(row), vault, changed = { changed += it })
         live.createCareProvider("f", body)
         live.updateCareProvider("f", "a", body)
+        assertEquals("the copy has the change before it is read again", listOf("b" to "m2", "a" to "m3"), saved())
         OfflineFallbackApi(liveApi(Unit), vault, changed = { changed += it }).deleteCareProvider("f", "a")
+        assertEquals(listOf("b" to "m2"), saved())
         assertEquals(List(3) { VaultDatasets.CARE_PROVIDERS }, changed)
     }
 }
