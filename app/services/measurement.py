@@ -481,6 +481,9 @@ async def respell_reminders(
     if not newest:
         return
     await session.flush()
+    stores: list[tuple[Any, Any]] = [(Measurement, Measurement.measured_at)]
+    if await chunks_available(session):
+        stores.append((MeasurementChunk, MeasurementChunk.end_at))
     for event, content, name in await open_series_reminders(
         session, cipher, written[0].family_id, {member_id for member_id, _ in newest}
     ):
@@ -490,14 +493,17 @@ async def respell_reminders(
         spelling, at = newest.get((event.member_id, _custom_key(name)), (name, None))
         if at is None or spelling == name:
             continue
-        own = await session.scalar(
-            select(func.max(Measurement.measured_at)).where(
-                Measurement.family_id == event.family_id,
-                Measurement.member_id == event.member_id,
-                Measurement.custom_metric == token,
+        own = [
+            await session.scalar(
+                select(func.max(last)).where(
+                    model.family_id == event.family_id,
+                    model.member_id == event.member_id,
+                    model.custom_metric == token,
+                )
             )
-        )
-        if own is None or _utc_us(own) < _utc_us(at):
+            for model, last in stores
+        ]
+        if all(last is None or _utc_us(last) < _utc_us(at) for last in own):
             await respell_reminder(session, cipher, event, content, spelling)
             token = blind_if_strict(cipher, "custom_metric", spelling)
             set_committed_value(event, "custom_metric", token)

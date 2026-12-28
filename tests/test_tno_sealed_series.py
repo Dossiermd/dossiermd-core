@@ -442,6 +442,21 @@ async def test_a_reminder_follows_the_newest_reading_of_its_series(fam):
 
 
 @pytest.mark.asyncio
+async def test_old_history_does_not_outrank_packed_readings(fam):
+    await fam.remind("Ketones")
+    hours = [f"2026-06-01T{hour:02}:00:00Z" for hour in range(24)]
+    await fam.batch(*(fam.reading("Ketones", 1.0, at) for at in hours), source="device")
+    settled = datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(days=2)
+    async with _db.SessionLocal() as s:
+        with with_vault_bundle(fam.bundle):
+            await compact_family(s, fam.fid, now=settled)
+        assert list(await s.scalars(select(Measurement))) == []
+    await fam.batch(fam.reading("KETONES", 1.0, "2024-01-01T10:00:00Z"), source="device")
+    [shown] = await fam.send("GET", "events")
+    assert shown["custom_metric"] == "Ketones"
+
+
+@pytest.mark.asyncio
 async def test_a_respelled_reminder_keeps_an_edit_saved_meanwhile(fam):
     """A read loads its events, waits for the family's lock, and only then opens the readings
     that were stored without keys."""
