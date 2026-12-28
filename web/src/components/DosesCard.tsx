@@ -117,10 +117,10 @@ export function DosesCard({ familyId, member }: { familyId: string; member: Memb
                     <Button
                       variant="ghost"
                       size="icon"
-                      aria-label="Delete dose"
+                      aria-label={`Delete ${doseLine(d)} dose from ${formatDateTime(d.taken_at)}`}
                       onClick={() => del.mutate(d.id)}
                     >
-                      <Trash2 />
+                      <Trash2 aria-hidden="true" />
                     </Button>
                   </WriteGate>
                 </div>
@@ -145,10 +145,10 @@ export function DosesCard({ familyId, member }: { familyId: string; member: Memb
                         <Button
                           variant="ghost"
                           size="icon"
-                          aria-label="Delete dose"
+                          aria-label={`Delete ${doseLine(d)} dose from ${formatDateTime(d.taken_at)}`}
                           onClick={() => del.mutate(d.id)}
                         >
-                          <Trash2 />
+                          <Trash2 aria-hidden="true" />
                         </Button>
                       </WriteGate>
                     </div>

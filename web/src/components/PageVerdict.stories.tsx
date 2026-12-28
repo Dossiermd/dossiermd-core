@@ -227,6 +227,6 @@ export const WithInstrument: Story = {
     const canvas = within(canvasElement);
     // The gauge brings its own text alternative (role="img" + aria-label) — a chart in the band
     // still has to be describable.
-    await expect(canvas.getByRole("img", { name: /acute to chronic training load/i })).toBeVisible();
+    await expect(canvas.getByRole("img", { name: /training load is/i })).toBeVisible();
   },
 };

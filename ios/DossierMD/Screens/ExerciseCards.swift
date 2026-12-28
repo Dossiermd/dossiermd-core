@@ -645,7 +645,7 @@ struct TrainingLoadCard: View {
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 4)
                                 .background(Capsule().fill(toneColor(ratioTone).opacity(0.15)))
-                                .accessibilityLabel("Acute to chronic load ratio \(trimW(ratio))")
+                                .accessibilityLabel("This week's load is \(trimW(ratio)) times your 4-week average")
                         }
                     }
                     Text(a.label).font(.subheadline)

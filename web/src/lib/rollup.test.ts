@@ -15,6 +15,7 @@ import {
   grainForRange,
   grainForSpan,
   grainLabel,
+  isolatedPoints,
   grainNoun,
   HOUR_MAX_DAYS,
   RAW_MAX_DAYS,
@@ -544,4 +545,11 @@ describe("edge buckets", () => {
       [edgeBucket(summary, edge, "day")]);
     expect(days.map((d) => [d.day, d.count])).toEqual([["2025-10-16", 4], ["2026-01-10", 9]]);
   });
+});
+
+it("marks only the readings a line that breaks at gaps can't reach", () => {
+  expect(isolatedPoints([], 10)).toEqual([]);
+  expect(isolatedPoints([5], 10)).toEqual([0]);
+  expect(isolatedPoints([0, 20, 30, 50], 10)).toEqual([0, 3]);
+  expect(isolatedPoints([0, 10, 20], 10)).toEqual([]);
 });
