@@ -3503,7 +3503,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     private func session(flags: [String: Bool] = [:], hidden: [String] = []) throws -> Session {
         let hiddenJSON = hidden.map { "\"\($0)\"" }.joined(separator: ",")
         let json = """
-        {"id":"u1","email":"a@example.com","display_name":"A","hidden_features":[\(hiddenJSON)]}
+        {"id":"u1","email":"a@example.com","display_name":"A","units":[],"hidden_features":[\(hiddenJSON)]}
         """
         let me = try JSONDecoder().decode(Me.self, from: Data(json.utf8))
         return Session(me: me, activeFamilyId: "f1", selfMemberId: nil, featureFlags: flags, flagResolution: .resolved)
@@ -5637,16 +5637,16 @@ WORKOUT_SECONDS_VECTORS_V1_END */
 
     func testEmailStatusDecodesOlderSessionsAndPendingChanges() throws {
         let decoder = JSONDecoder()
-        let old = try decoder.decode(Me.self, from: Data(#"{"id":"u","email":"a@b.c","display_name":"A"}"#.utf8))
+        let old = try decoder.decode(Me.self, from: Data(#"{"id":"u","email":"a@b.c","display_name":"A","units":[]}"#.utf8))
         XCTAssertEqual("unchecked", old.email_status)
         XCTAssertNil(old.pending_email)
         let null = try decoder.decode(Me.self, from: Data(
-            #"{"id":"u","email":"a@b.c","display_name":"A","email_status":null,"pending_email":null}"#.utf8
+            #"{"id":"u","email":"a@b.c","display_name":"A","units":[],"email_status":null,"pending_email":null}"#.utf8
         ))
         XCTAssertEqual("unchecked", null.email_status)
         XCTAssertNil(null.pending_email)
         let pending = try decoder.decode(Me.self, from: Data(
-            #"{"id":"u","email":"a@b.c","display_name":"A","email_status":"unverified","pending_email":"new@b.c"}"#.utf8
+            #"{"id":"u","email":"a@b.c","display_name":"A","units":[],"email_status":"unverified","pending_email":"new@b.c"}"#.utf8
         ))
         XCTAssertEqual("unverified", pending.email_status)
         XCTAssertEqual("new@b.c", pending.pending_email)
@@ -7121,7 +7121,7 @@ extension TwinLogicTests {
             "duplicate_reminders_off",
             "record_document_links_dropped",
             "meal_photos_dropped_malware",
-            "record_explanations_skipped_no_file",
+            "workout_values_dropped",
         ]
         let text = importSummary(Dictionary(uniqueKeysWithValues: leftOut.map { ($0, 1) }))
         XCTAssertTrue(text.hasPrefix("Imported 0 items. Left out 1 impossible date and "), text)

@@ -8873,7 +8873,7 @@ class FileScanTwinTest {
             "duplicate_reminders_off",
             "record_document_links_dropped",
             "meal_photos_dropped_malware",
-            "record_explanations_skipped_no_file",
+            "workout_values_dropped",
         )
         assertTrue(
             text(*leftOut.map { it to 1 }.toTypedArray())

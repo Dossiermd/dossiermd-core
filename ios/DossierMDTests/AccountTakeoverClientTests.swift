@@ -203,7 +203,7 @@ final class AccountTakeoverClientTests: XCTestCase {
     }
 
     func testTheMfaCardShowsHidesAndSkips() throws {
-        var me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"a@b.test","display_name":"A"}"#.utf8))
+        var me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"a@b.test","display_name":"A","units":[]}"#.utf8))
         XCTAssertFalse(showsMfaPrompt(me), "an older server says nothing")
         me.mfa_enrolled = false
         XCTAssertTrue(showsMfaPrompt(me))
