@@ -9,18 +9,22 @@ The in-app "Check your recovery phrase" opens the family's wrap on the device.
 from __future__ import annotations
 
 import argparse
+import json
 import secrets
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 import app.db as _appdb
 from app import cli
 from app.models.family_key import FamilyKey
+from app.models.record import MedicalRecord
+from app.models.user import User
 from app.security.opaque import b64u_decode, b64u_encode, unwrap_recovery_v4, wrap_recovery_v4
 from tests.session_cases import issue_access
 from tests.test_tno_backup_key_commitments import _register
+from tests.test_tno_outward_reports import TITLE, _member
 
 pytestmark = pytest.mark.asyncio
 
@@ -41,6 +45,10 @@ def _v3_phrase() -> str:
 
 async def _family_with_v3_phrase(client: Any, email: str) -> tuple[dict[str, Any], str]:
     reg = await _register(client, email)
+    return reg, await _set_phrase(reg)
+
+
+async def _set_phrase(reg: dict[str, Any]) -> str:
     phrase = _v3_phrase()
     raw = reg["dk_std"] + reg["pv_seed"] + reg["dk_priv"] + reg["pvp_seed"]
     salt, wrapped = wrap_recovery_v4(reg["family_id"], phrase, raw)
@@ -49,7 +57,7 @@ async def _family_with_v3_phrase(client: Any, email: str) -> tuple[dict[str, Any
         assert row is not None
         row.recovery_wrapped_dek, row.recovery_salt = wrapped, salt
         await session.commit()
-    return reg, phrase
+    return phrase
 
 
 async def test_the_in_app_check_runs_on_the_device(client):
@@ -104,22 +112,56 @@ async def test_cli_restore_does_not_refuse_a_v3_phrase_as_bip39(tmp_path, capsys
     assert "BIP39" not in err and "recovery phrase" not in err
 
 
-async def test_cli_import_archive_says_a_family_cannot_be_written(
+@pytest.mark.parametrize(
+    ("command", "to"),
+    [("import-archive", "import an archive"), ("reindex", "rebuild the search index")],
+)
+async def test_cli_says_when_a_command_needs_the_recovery_phrase(
+    client, tmp_path, capsys, monkeypatch, command, to
+):
+    """The server keeps no family's key. `import-archive` once died deep in the import with
+    "503: key service temporarily unavailable"; it asks for the phrase before reading the file."""
+    monkeypatch.setattr(cli, "SessionLocal", _appdb.SessionLocal)
+    reg = await _register(client, f"v3-{command}@example.com")
+    line = [command, "--family", str(reg["family_id"])]
+    if command == "import-archive":
+        line += ["--in", str(tmp_path / "never-read.zip")]
+    run = {"import-archive": cli._import_archive, "reindex": cli._reindex}[command]
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exc:
+        await run(cli.build_parser().parse_args(line))
+    assert exc.value.code == 2
+    assert capsys.readouterr().err == (
+        f"error: --recovery-code is required to {to}: the server does not keep the family's key.\n"
+    )
+
+
+async def test_cli_archive_import_and_reindex_run_with_the_recovery_phrase(
     client, tmp_path, capsys, monkeypatch
 ):
-    """The server holds no key for a tno_v3 family. `import-archive` died deep in the import
-    with a traceback ending "503: key service temporarily unavailable", which sends an
-    operator to debug the wrong thing; it now says what to do, before reading the file."""
     monkeypatch.setattr(cli, "SessionLocal", _appdb.SessionLocal)
-    reg = await _register(client, "v3-import-archive@example.com")
-    with pytest.raises(SystemExit) as exc:
-        await cli._import_archive(
-            argparse.Namespace(
-                family=str(reg["family_id"]),
-                actor_email=None,
-                **{"in": str(tmp_path / "never-read.zip")},
+    keyed, _ = await _member(client, "v3-phrase-import")
+    phrase = await _set_phrase(keyed.reg)
+    async with _appdb.SessionLocal() as session:
+        email = await session.scalar(select(User.email).where(User.id == keyed.reg["user_id"]))
+    path = str(tmp_path / "archive.zip")
+
+    async def run(command, *line):
+        capsys.readouterr()
+        await command(
+            cli.build_parser().parse_args(
+                [line[0], "--family", str(keyed.fid), "--recovery-code", phrase, *line[1:]]
             )
         )
-    assert exc.value.code == 2
-    err = capsys.readouterr().err
-    assert "does not keep this family's key" in err and "Your data" in err
+        return capsys.readouterr().out
+
+    await run(cli._archive, "archive", "--out", path)
+    async with _appdb.SessionLocal() as session:
+        await session.execute(delete(MedicalRecord).where(MedicalRecord.family_id == keyed.fid))
+        await session.commit()
+    imported = json.loads(
+        await run(cli._import_archive, "import-archive", "--in", path, "--actor-email", email)
+    )
+    assert imported["records"] == 1
+    assert TITLE in await run(cli._export, "export", "--format", "json")
+    assert json.loads(await run(cli._reindex, "reindex", "--full"))["chunks"] >= 1

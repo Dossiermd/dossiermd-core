@@ -5,7 +5,7 @@ can't read, so decryption is kept **narrow, per-family, and audited** rather
 than making the host blind.
 
 - **`app/worker/main.py`** — ARQ worker: queued jobs (`reindex_family_job`,
-  `propagate_record_job`, `parse_document_job`) and cron (`nightly_reindex`).
+  `propagate_record_job`, `ai_queue_wake`) and cron (`purge_search_index`).
   This is where new background/agentic jobs go.
 - **`app/tasks.py`** — the dispatch seam between request handlers and background
   work. Both dispatchers stage follow-up intents in the producer's transaction;

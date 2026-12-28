@@ -176,14 +176,13 @@ async def _chunk_cells(session, seed, *, samples=None):
 
 
 async def prepare_chunk(session, seed):
-    from app.services.measurement_compaction import compact_family
+    from tests.compaction_helpers import compact_family
 
     await _write_raw(session, seed)
     await session.commit()
     stats = await compact_family(
         session,
         seed.family_id,
-        mode="on",
         now=datetime.datetime(2026, 5, 15, 12, tzinfo=datetime.UTC),
     )
     assert stats.rows_packed == 24
@@ -347,7 +346,7 @@ async def _owned(session, seed, target_models, call):
 
 
 async def write_compaction(session, seed):
-    from app.services.measurement_compaction import compact_family
+    from tests.compaction_helpers import compact_family
 
     okay, stats = await _owned(
         session,
@@ -356,7 +355,6 @@ async def write_compaction(session, seed):
         lambda: compact_family(
             session,
             seed.family_id,
-            mode="on",
             now=datetime.datetime(2026, 5, 15, 12, tzinfo=datetime.UTC),
         ),
     )
@@ -367,7 +365,7 @@ async def write_compaction(session, seed):
 
 
 async def write_coalesce(session, seed):
-    from app.services.measurement_compaction import compact_family
+    from tests.compaction_helpers import compact_family
 
     okay, stats = await _owned(
         session,
@@ -376,7 +374,6 @@ async def write_coalesce(session, seed):
         lambda: compact_family(
             session,
             seed.family_id,
-            mode="on",
             now=datetime.datetime(2026, 5, 15, 12, tzinfo=datetime.UTC),
         ),
     )
@@ -806,7 +803,7 @@ def measurement_write_cases(WriteCase):
         WriteCase(
             "compaction",
             (
-                "app.services.measurement_compaction.compact_family",
+                "app.services.measurement_compaction.pack_on_read",
                 "app.services.measurement_compaction._compact_group",
             ),
             write_compaction,
@@ -825,7 +822,7 @@ def measurement_write_cases(WriteCase):
         WriteCase(
             "compaction-coalesce",
             (
-                "app.services.measurement_compaction.compact_family",
+                "app.services.measurement_compaction.pack_on_read",
                 "app.services.measurement_compaction._compact_group",
                 "app.services.measurement_compaction._sibling_chunks",
             ),

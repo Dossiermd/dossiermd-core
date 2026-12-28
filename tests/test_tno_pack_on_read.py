@@ -74,10 +74,6 @@ async def test_a_chart_read_packs_the_old_days_and_changes_no_reading(fam, chang
     await _seed(fam)
     readings = await fam.stored()
     changes.clear()
-    now = datetime.datetime.now(tz=datetime.UTC)
-    async with _db.SessionLocal() as s:
-        assert fam.fid not in await compaction.families_with_compaction_work(s, now)
-
     chart = await fam.daily("Ketones")
     assert await _stored() == (0, [1, 2, 3])
     assert chart["coverage"]["complete"] is True
@@ -95,11 +91,10 @@ async def test_a_chart_read_packs_the_old_days_and_changes_no_reading(fam, chang
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode", ["off", "shadow"])
-async def test_nothing_is_packed_unless_packing_is_on(fam, changes, monkeypatch, mode):  # noqa: F811
+async def test_nothing_is_packed_unless_packing_is_on(fam, changes, monkeypatch):  # noqa: F811
     await _seed(fam)
     changes.clear()
-    monkeypatch.setattr(get_settings(), "measurement_compaction", mode)
+    monkeypatch.setattr(get_settings(), "measurement_compaction", "off")
     await fam.daily()
     assert (await _stored(), changes) == ((72, []), [])
 
