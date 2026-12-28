@@ -266,14 +266,15 @@ async def _changed_since(
 
 
 def _received_release(user_id: UUID) -> ColumnElement[bool]:
-    """Whether this login received an emergency link for the grant's person."""
+    """Whether this login received the request's emergency link: the release's audit row names who
+    received it and holds the link's id."""
     return exists().where(
         AuditLog.action == AuditAction.break_glass_release,
         AuditLog.actor_id == str(user_id),
-        AuditLog.family_id == BreakGlassGrant.family_id,
         # SQLite keeps a UUID without its hyphens.
-        func.replace(AuditLog.resource, "-", "")
-        == func.replace(cast(BreakGlassGrant.member_id, String), "-", ""),
+        func.replace(cast(AuditLog.evidence_ids, String), "-", "").contains(
+            func.replace(cast(BreakGlassRequest.released_link_id, String), "-", "")
+        ),
     )
 
 
@@ -301,9 +302,7 @@ def _planted_all(user_id: UUID, now: datetime) -> tuple[_Planted, ...]:
                     # creator, but handed to the admin who received it: the release's own audit
                     # row names them, and the person asking may be someone else.
                     ProfileShareLink.id.in_(
-                        select(BreakGlassRequest.released_link_id)
-                        .join(BreakGlassGrant, BreakGlassGrant.id == BreakGlassRequest.grant_id)
-                        .where(
+                        select(BreakGlassRequest.released_link_id).where(
                             BreakGlassRequest.released_link_id.is_not(None),
                             or_(
                                 BreakGlassRequest.requested_by_user_id == user_id,

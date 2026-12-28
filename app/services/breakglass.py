@@ -20,7 +20,7 @@ from fastapi import HTTPException
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.audit.log import record_audit
+from app.audit.log import AuditDetails, record_audit
 from app.models.audit import ActorType, AuditAction
 from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
 from app.models.connection import ConnectionStatus, UnitConnection
@@ -578,6 +578,7 @@ async def resolve_request(
             f"emergency report released [{','.join(sections) or 'all'}], "
             f"private={'yes' if grant.include_private else 'no'}"
         ),
+        details=AuditDetails(related_ids=(link.id,)),
     )
 
     # Notify the grantee family that the link is ready (bell; the API publishes after commit).
@@ -928,6 +929,7 @@ async def reissue_release(
         family_id=grant.family_id,
         resource=str(grant.member_id),
         reason="emergency link reissued; previous link revoked",
+        details=AuditDetails(related_ids=(link.id,)),
     )
     return raw_token
 
@@ -1254,6 +1256,7 @@ async def _release_sealed(
                 f"private={'yes' if grant.include_private else 'no'}, "
                 f"copy={'yes' if link is not None else 'no'}"
             ),
+            details=AuditDetails(related_ids=(link.id,)) if link is not None else None,
         )
     grantee_member = await _self_member(session, caller_family_id)
     if grantee_member is not None:
@@ -1363,6 +1366,7 @@ async def reissue_sealed_release(
         family_id=grant.family_id,
         resource=str(grant.member_id),
         reason="emergency link reissued; previous link revoked",
+        details=AuditDetails(related_ids=(link.id,)),
     )
     return EmergencyReleaseOut(
         request_id=req.id,

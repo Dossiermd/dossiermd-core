@@ -370,6 +370,13 @@ async def test_the_owner_sees_who_asked_and_who_received_the_report(client, *, m
     assert (await _reissue(client, grantee_tok, conn_id, polled[0]["id"])).status_code == 200
     replaced = ("break_glass_release", "grantee-receiver")
     assert await _activity(client, owner_tok, owner_fid) == [replaced, received, asked]
+    # Each entry holds the link it handed over, which securing the receiver's account ends.
+    async with db.SessionLocal() as session:
+        links = {str(link) for link in await session.scalars(select(ProfileShareLink.id))}
+        entries = await session.scalars(
+            select(AuditLog.evidence_ids).where(AuditLog.action == AuditAction.break_glass_release)
+        )
+        assert sorted(next(id for id in entry if id in links) for entry in entries) == sorted(links)
 
 
 @pytest.mark.asyncio

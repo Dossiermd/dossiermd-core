@@ -16,7 +16,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select, update
 
 from app import db
-from app.audit.log import AUDIT_FIXED_REASON, record_audit
+from app.audit.log import AUDIT_FIXED_REASON, AuditDetails, record_audit
 from app.config import get_settings
 from app.deps import get_redis
 from app.main import app
@@ -852,19 +852,30 @@ async def test_securing_ends_an_emergency_link_released_to_the_account(client, m
             expires_at=datetime.now(UTC) + timedelta(days=7),
             created_by_user_id=grant.created_by_user_id,
         )
-        session.add(released)
-        await session.flush()
-        session.add(
-            BreakGlassRequest(
-                grant_id=grant.id,
-                family_id=case.other_family,
-                requested_by_user_id=case.user_id if role == "asked" else None,
-                veto_deadline=datetime.now(UTC) - timedelta(hours=1),
-                status="released",
-                released_at=datetime.now(UTC) - timedelta(minutes=5),
-                released_link_id=released.id,
-            )
+        # The same person's report, released to somebody else.
+        theirs = ProfileShareLink(
+            family_id=case.other_family,
+            member_id=case.other_member,
+            token=hash_token(_raw()),
+            expires_at=datetime.now(UTC) + timedelta(days=7),
+            created_by_user_id=grant.created_by_user_id,
         )
+        session.add_all([released, theirs])
+        await session.flush()
+        for link in (released, theirs):
+            session.add(
+                BreakGlassRequest(
+                    grant_id=grant.id,
+                    family_id=case.other_family,
+                    requested_by_user_id=(
+                        case.user_id if role == "asked" and link is released else None
+                    ),
+                    veto_deadline=datetime.now(UTC) - timedelta(hours=1),
+                    status="released",
+                    released_at=datetime.now(UTC) - timedelta(minutes=5),
+                    released_link_id=link.id,
+                )
+            )
         if role == "received":
             await record_audit(
                 session,
@@ -873,6 +884,7 @@ async def test_securing_ends_an_emergency_link_released_to_the_account(client, m
                 action=AuditAction.break_glass_release,
                 family_id=grant.family_id,
                 resource=str(grant.member_id),
+                details=AuditDetails(related_ids=(released.id,)),
             )
         await session.commit()
 
@@ -882,6 +894,7 @@ async def test_securing_ends_an_emergency_link_released_to_the_account(client, m
     assert not ended.failed
     async with db.SessionLocal() as session:
         assert (await session.get(ProfileShareLink, released.id)).revoked_at is not None
+        assert (await session.get(ProfileShareLink, theirs.id)).revoked_at is None
     # The grant is the other family's, and the bystander's own report link stays live.
     assert not await _ended("emergency_grant", case.kept["emergency_grant"])
     assert not await _ended("report_link", case.kept["report_link"])

@@ -909,6 +909,13 @@ async def test_the_log_names_the_admin_who_received_the_sealed_copy(client, hsm)
     release = await _request_and_release(owner, contact, hsm, receiver=receiver)
     assert release["emergency"]["snapshot"] is not None
     assert await _receivers(owner) == [f"user:{receiver_id}"]
+    async with db.SessionLocal() as session:
+        request = await session.get(BreakGlassRequest, uuid.UUID(release["id"]))
+        [entry] = await session.scalars(
+            select(AuditLog).where(AuditLog.action == AuditAction.break_glass_release)
+        )
+        # Securing the receiver's account finds the link by this id.
+        assert str(request.released_link_id) in entry.evidence_ids
 
 
 async def test_a_grant_without_keys_releases_an_explicit_empty_copy(client, hsm):
