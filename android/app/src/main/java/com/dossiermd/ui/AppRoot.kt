@@ -1326,9 +1326,11 @@ private fun MainShellContent(
     // The roster, for the top-bar person switcher. The globally-selected person
     // ([ActivePerson]) defaults to the signed-in user and resets when the family changes.
     // Retain refreshes within one family only; another family's roster is never a valid scope.
-    val shellMembers by androidx.compose.runtime.key(state.session.activeFamilyId) {
+    val shellRoster by androidx.compose.runtime.key(state.session.activeFamilyId) {
         load(MembersRefresh.version) { vm.repo.api.members(state.session.activeFamilyId) }
     }
+    // Still loading while the login's own person isn't known: the first person must not stand in.
+    val shellMembers = shellRoster.takeUnless { state.session.selfUnknown }
     // Read-safe: names for the shell; no list or count is drawn from it.
     val shellMemberList = shellMembers?.getOrNull().orEmpty()
     val targetPerson = quickAddPerson(shellMemberList, ActivePerson.memberId, selfId)

@@ -29,6 +29,8 @@ struct Session {
     /// The server can't name the family's people without its key, so `selfMemberId` is only what the
     /// saved copy says. The shell reads the session again once the key is here.
     var selfLocked = false
+    /// Which person this login is isn't known yet: nobody may be picked in their place.
+    var selfUnknown: Bool { selfLocked && selfMemberId == nil }
 
     /// A feature shows iff the operator flag resolves on AND the user hasn't
     /// personally hidden it (Settings → Menu features). Twin: web useFeatureFlags composition.

@@ -594,7 +594,7 @@ final class FamilyKeyChangeTests: XCTestCase {
         RecoveryURLProtocol.route("/me", .init(body: RecoveryURLProtocol.me("Robert").replacingOccurrences(of: "family-1", with: second)))
         RecoveryURLProtocol.route("/families/\(second)/members", .init(status: 428, body: refusal("vault_locked")))
         let session = try await fixture.repository.loadSession(refreshVault: false, applyPreferences: false)
-        XCTAssertTrue(session.selfLocked)
+        XCTAssertTrue(session.selfUnknown)
         XCTAssertNil(session.selfMemberId)
         XCTAssertEqual(session.role, "owner")
         // The saved copy still says which person this login is.
@@ -603,6 +603,7 @@ final class FamilyKeyChangeTests: XCTestCase {
         RecoveryURLProtocol.route("/families/family-1/members", .init(status: 428, body: refusal("vault_locked")))
         let saved = try await fixture.repository.loadSession(refreshVault: false, applyPreferences: false)
         XCTAssertTrue(saved.selfLocked)
+        XCTAssertFalse(saved.selfUnknown)
         XCTAssertEqual(saved.selfMemberId, "member-1")
         RecoveryURLProtocol.route("/me", .init(body: RecoveryURLProtocol.me("Robert").replacingOccurrences(of: "family-1", with: second)))
         // A background check has no page to say why: it stops, as before.

@@ -683,6 +683,7 @@ class FamilyKeyChangeTest {
         val session = runBlocking { repo.loadSession(refreshVault = false) }
         assertTrue(session.selfLocked)
         assertNull(session.selfMemberId)
+        assertTrue(session.selfUnknown)
         assertEquals("owner", session.role)
         // The saved copy still says which person this login is.
         val vaultKey = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
@@ -692,6 +693,7 @@ class FamilyKeyChangeTest {
         val withCopy = DossierMDRepository(clients.service, tokens, HealthConnectManager(app), vault = vault, refreshClients = clients)
         val saved = runBlocking { withCopy.loadSession(refreshVault = false) }
         assertTrue(saved.selfLocked)
+        assertFalse(saved.selfUnknown)
         assertEquals("mem-1", saved.selfMemberId)
         // A background check has no page to say why: it stops, as before.
         assertTrue(runBlocking { runCatching { repo.loadSession(refreshVault = false, background = true) } }.isFailure)
@@ -725,9 +727,19 @@ class FamilyKeyChangeTest {
             assertEquals(1, VaultCustody.unlockFromVaultKeys(vaultKeys(2), account.muk.copyOf(), app))
             compose.waitUntilShowing(20_000) { fake.requests.count { it.contains("families/$family/members") } > before }
             assertTrue(live().selfLocked)
-            fake.on("families/$family/members", """[{"id":"mem-1","display_name":"Robert","is_self":true}]""")
+            // The people can be read before the session is: nobody stands in for the login's own person.
+            fake.on("me", "{}", statusCode = 503)
+                .on("families/$family/members", """[{"id":"mem-0","display_name":"Ana"},{"id":"mem-1","display_name":"Robert","is_self":true}]""")
+            compose.runOnIdle { MembersRefresh.bump() }
+            val people = fake.requests.count { it.contains("families/$family/members") }
+            compose.waitUntilShowing(20_000) { fake.requests.count { it.contains("families/$family/members") } > people }
+            compose.waitForIdle()
+            assertTrue(live().selfUnknown)
+            assertNull(ActivePerson.memberId)
+            fake.on("me", meIn(family))
             compose.waitUntilShowing(20_000) { !live().selfLocked }
             assertEquals("mem-1", live().selfMemberId)
+            compose.waitUntilShowing(20_000) { ActivePerson.memberId == "mem-1" }
 
             // Changed again while the app is open: the person it already knows stays.
             fake.on("families/$family/members", refusal("vault_locked"), statusCode = 428)

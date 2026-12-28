@@ -65,6 +65,9 @@ data class Session(
      *  saved copy says. The shell reads the session again once the key is here. */
     val selfLocked: Boolean = false,
 ) {
+    /** Which person this login is isn't known yet: nobody may be picked in their place. */
+    val selfUnknown: Boolean get() = selfLocked && selfMemberId == null
+
     // A feature shows iff the operator flag resolves on AND the user hasn't
     // personally hidden it (Settings → Menu features). Twin: web useFeatureFlags composition.
     fun operatorFlag(key: String): Boolean = flagResolution == FlagResolution.RESOLVED && operatorFlagValue(featureFlags, key)

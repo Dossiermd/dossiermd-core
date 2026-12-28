@@ -100,6 +100,9 @@ struct MainShell: View {
     /// Nothing can be added to a family whose key this login doesn't hold.
     private var canAdd: Bool { editable && familyKeyBlock(session.activeFamilyId) == nil }
     private var selfId: String? { session.selfMemberId }
+    /// The people to choose from. Still loading while the login's own person isn't known: the first
+    /// person must not stand in.
+    private var selectableMembers: [MemberDto]? { session.selfUnknown ? nil : shellMembers.value }
     // Solo declutter (UI/Capabilities.swift): a 1-seat unit holding just one person gets
     // "My profile" instead of a People list/tree — the menu relabels the entry and the
     // People route redirects straight to that person. Twin: web AppShell + PeoplePage.
@@ -461,7 +464,7 @@ struct MainShell: View {
         .loadTask(id: "\(session.activeFamilyId)-\(membersRefresh.version)", into: $shellMembers) {
             try await vm.repo.api.members(session.activeFamilyId)
         }
-        .onChange(of: shellMembers.value?.map(\.id), initial: true) { _, ids in
+        .onChange(of: selectableMembers?.map(\.id), initial: true) { _, ids in
             activePerson.memberId = resolvedActivePerson(
                 routeMemberId: explicitMemberId(in: visibleRoute),
                 currentMemberId: activePerson.memberId,
@@ -706,7 +709,7 @@ struct MainShell: View {
             PersonSwitcher(
                 repo: vm.repo,
                 familyId: session.activeFamilyId,
-                members: shellMembers.value ?? [],
+                members: selectableMembers ?? [],
                 selectedId: activePerson.memberId,
                 onSelect: { activePerson.memberId = $0 }
             )
