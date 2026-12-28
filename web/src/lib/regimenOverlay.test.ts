@@ -45,6 +45,13 @@ describe("dayCell", () => {
 });
 
 describe("buildRegimenLanes", () => {
+  it("draws a medication started today before noon", () => {
+    const now = dayCell("2026-07-20") - 3 * 3_600_000;
+    const started = { ...LISINOPRIL, started_on: "2026-07-20", spans: [{ started_on: "2026-07-20", ended_on: null }] };
+    const lanes = buildRegimenLanes(input({ supplements: [started] }), { startMs: dayCell("2026-06-20"), endMs: now }, { nowMs: now });
+    expect(lanes[0].days?.map((d) => d.day)).toEqual([dayCell("2026-07-20")]);
+  });
+
   it("builds one lane per supplement, labelled with its dose", () => {
     const lanes = buildRegimenLanes(input({ supplements: [LISINOPRIL] }), WIN, { nowMs: NOW });
     expect(lanes).toHaveLength(1);

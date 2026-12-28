@@ -180,9 +180,12 @@ function spansOf(
 }
 
 function overlaps(spans: LaneSpan[], win: RegimenWindow, nowMs: number): boolean {
+  // By whole days: a span stands at noon, which a window ending now has not reached every morning.
+  const first = isoDay(win.startMs);
+  const last = isoDay(win.endMs);
   return spans.some((sp) => {
     const end = sp.end ?? Math.max(nowMs, win.startMs);
-    return end >= win.startMs && sp.start <= win.endMs;
+    return isoDay(end) >= first && isoDay(sp.start) <= last;
   });
 }
 

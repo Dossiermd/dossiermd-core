@@ -1145,12 +1145,16 @@ final class ReminderPollTests: XCTestCase {
 
     /// These two zones never share a date, so the device's own zone can match at most one of them.
     func testATapThatStartsTheAppUsesTheStoredAccountZone() async throws {
-        addTeardownBlock { WidgetSnapshotStore.clear() }
-        for name in ["Pacific/Kiritimati", "Pacific/Pago_Pago"] {
+        let before = DateFormatPrefs.timeZone
+        addTeardownBlock { WidgetSnapshotStore.clear(); DateFormatPrefs.timeZone = before }
+        // The last one was just chosen in Settings: the snapshot still names the zone before it.
+        for (stored, chosen): (String, String?) in [("Pacific/Kiritimati", nil), ("Pacific/Pago_Pago", nil), ("Pacific/Pago_Pago", "Pacific/Kiritimati")] {
+            let name = chosen ?? stored
+            DateFormatPrefs.timeZone = chosen
             RepoStubURLProtocol.reset()
             RepoStubURLProtocol.respond { _ in .init(status: 201, contentType: "application/json", body: Self.intakeJson) }
             var snapshot = WidgetSnapshotStore.read()
-            snapshot.zone = name
+            snapshot.zone = stored
             WidgetSnapshotStore.write(snapshot)
             let today = isoDate(in: try XCTUnwrap(TimeZone(identifier: name)))
             for (day, timed) in [(minusDays(today, 1), false), (today, true)] {

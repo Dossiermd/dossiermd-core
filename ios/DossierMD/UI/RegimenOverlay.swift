@@ -184,9 +184,12 @@ private func spansOf(
 }
 
 private func overlaps(_ spans: [LaneSpan], _ win: RegimenWindow, _ nowMs: Int64) -> Bool {
-    spans.contains { sp in
+    // By whole days: a span stands at noon, which a window ending now has not reached every morning.
+    let first = isoDay(win.startMs)
+    let last = isoDay(win.endMs)
+    return spans.contains { sp in
         let end = sp.end ?? max(nowMs, win.startMs)
-        return end >= win.startMs && sp.start <= win.endMs
+        return isoDay(end) >= first && isoDay(sp.start) <= last
     }
 }
 

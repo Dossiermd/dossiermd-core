@@ -4211,6 +4211,16 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertTrue(lanes.allSatisfy { $0.days == nil })
     }
 
+    func testOverlayDrawsAMedicationStartedTodayBeforeNoon() throws {
+        let now = dayCell("2026-07-20") - 3 * 3_600_000
+        let lanes = buildRegimenLanes(
+            RegimenInput(supplements: [lisinopril(startedOn: "2026-07-20", spans: [SupplementSpanOut(started_on: "2026-07-20", ended_on: nil)])]),
+            RegimenWindow(startMs: dayCell("2026-06-20"), endMs: now),
+            BuildOptions(nowMs: now)
+        )
+        XCTAssertEqual(try XCTUnwrap(lanes.first?.days).map(\.day), [dayCell("2026-07-20")])
+    }
+
     func testDayCellRoundTripsAcrossADstBoundary() {
         for d in ["2026-03-28", "2026-03-29", "2026-03-30", "2026-10-25"] {
             XCTAssertEqual(d, isoDay(dayCell(d)))

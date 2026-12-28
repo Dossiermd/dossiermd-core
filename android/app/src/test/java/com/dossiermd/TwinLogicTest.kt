@@ -5535,6 +5535,17 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     }
 
     @Test
+    fun overlay_draws_a_medication_started_today_before_noon() {
+        val now = dayCell("2026-07-20") - 3 * 3_600_000
+        val lanes = buildRegimenLanes(
+            RegimenInput(supplements = listOf(lisinopril(startedOn = "2026-07-20", spans = listOf(SupplementSpanOut("2026-07-20", null))))),
+            RegimenWindow(dayCell("2026-06-20"), now),
+            BuildOptions(nowMs = now),
+        )
+        assertEquals(listOf(dayCell("2026-07-20")), lanes.single().days!!.map { it.day })
+    }
+
+    @Test
     fun dayCell_round_trips_across_a_dst_boundary() {
         for (d in listOf("2026-03-28", "2026-03-29", "2026-03-30", "2026-10-25")) {
             assertEquals(d, isoDay(dayCell(d)))

@@ -162,11 +162,15 @@ private fun spansOf(s: SupplementOut, firstIntake: String?, lastIntake: String?)
     return SpanResult(spans, approximate)
 }
 
-private fun overlaps(spans: List<LaneSpan>, win: RegimenWindow, nowMs: Long): Boolean =
-    spans.any { sp ->
+private fun overlaps(spans: List<LaneSpan>, win: RegimenWindow, nowMs: Long): Boolean {
+    // By whole days: a span stands at noon, which a window ending now has not reached every morning.
+    val first = isoDay(win.startMs)
+    val last = isoDay(win.endMs)
+    return spans.any { sp ->
         val end = sp.end ?: maxOf(nowMs, win.startMs)
-        end >= win.startMs && sp.start <= win.endMs
+        isoDay(end) >= first && isoDay(sp.start) <= last
     }
+}
 
 fun buildRegimenLanes(
     input: RegimenInput,
