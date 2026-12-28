@@ -25632,6 +25632,10 @@ export interface components {
         SupplementIntakeCreate: {
             /** Dose */
             dose?: string | null;
+            /** Reminder On */
+            reminder_on?: string | null;
+            /** Reminder Time */
+            reminder_time?: string | null;
             /**
              * Source
              * @default manual
@@ -25681,6 +25685,8 @@ export interface components {
             /** Adherence 30D */
             adherence_30d?: number | null;
             adherence_availability?: components["schemas"]["AdherenceAvailabilityOut"] | null;
+            /** Answered Times */
+            answered_times?: string[];
             /** Brand */
             brand?: string | null;
             /** Code System */
