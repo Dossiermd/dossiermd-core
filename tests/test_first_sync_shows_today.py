@@ -179,8 +179,9 @@ async def test_a_note_written_before_the_move_survives_it(client, monkeypatch):
     assert after["measured_at"].startswith("2026-11-18T10:00:00")
 
 
-async def test_the_copy_in_another_family_moves_with_it(client, monkeypatch):
-    token, unit, _, integration_id = await _connected(client, "today-copied@example.com")
+async def _copied(client, monkeypatch, email: str) -> tuple[str, str, uuid.UUID]:
+    """A morning figure and its copy in the person's other family."""
+    token, unit, _, integration_id = await _connected(client, email)
     other = await legacy_create_unit(
         client,
         "/units",
@@ -197,11 +198,36 @@ async def test_the_copy_in_another_family_moves_with_it(client, monkeypatch):
         before = (await session.scalars(select(Measurement))).all()
         assert [_at(m) for m in before] == [AUCKLAND] * 2
 
+    return unit, other_id, integration_id
+
+
+async def test_the_copy_in_another_family_moves_too(client, monkeypatch):
+    await _copied(client, monkeypatch, "today-copied@example.com")
+    async with _appdb.SessionLocal() as session:
+        before = (await session.scalars(select(Measurement))).all()
     _clock(monkeypatch, AT)
     assert await _settle() == 2
     async with _appdb.SessionLocal() as session:
         after = (await session.scalars(select(Measurement))).all()
         assert {m.id for m in after} == {m.id for m in before}
+        assert [(_at(m), m.total_day) for m in after] == [(AT, None)] * 2
+
+
+@pytest.mark.parametrize("settled", ["original", "copy"])
+async def test_a_correction_applies_when_only_one_of_the_two_has_moved(
+    client, monkeypatch, settled
+):
+    unit, other, integration_id = await _copied(client, monkeypatch, f"today-{settled}@example.com")
+    _clock(monkeypatch, AT)
+    async with _appdb.SessionLocal() as session:
+        moved = uuid.UUID(unit if settled == "original" else other)
+        assert await connector_ingest.settle_day_figures(session, moved) == 1
+        await session.commit()
+    with holding_keys(unit):
+        assert (await put(integration_id, [_hrv(44)])).updated == 1
+    await _settle()
+    async with _appdb.SessionLocal() as session:
+        after = (await session.scalars(select(Measurement))).all()
         assert [(_at(m), m.total_day) for m in after] == [(AT, None)] * 2
 
 
@@ -227,6 +253,13 @@ async def test_an_imported_figure_moves_and_a_phones_day_total_stays(client, mon
     phone = [
         {"metric_type": "steps", "unit": "steps", "source": "health_app"},
         {"metric_type": "screen_time", "unit": "min", "source": "device"},
+        # A script's total under a cloud wearable's name.
+        {
+            "metric_type": "active_calories",
+            "unit": "kcal",
+            "source": "device",
+            "source_app": "Fitbit",
+        },
     ]
     sent = await client.post(
         f"/families/{unit}/measurements/batch",
@@ -257,5 +290,5 @@ async def test_an_imported_figure_moves_and_a_phones_day_total_stays(client, mon
     assert await _settle() == 2  # the figure and its imported copy
     after = {m.metric_type: m for m in await _rows(uuid.UUID(target))}
     assert (_at(after[MetricType.hrv]), after[MetricType.hrv].total_day) == (AT, None)
-    for metric in (MetricType.steps, MetricType.screen_time):
+    for metric in (MetricType.steps, MetricType.screen_time, MetricType.active_calories):
         assert (_at(after[metric]), after[metric].total_day) == (PHONE_AT, PHONE_AT.date())

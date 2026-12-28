@@ -398,7 +398,8 @@ async def _replaceable_mirror_keys(
             or mirror.source != primary.source
             or mirror.source_id is not None
             or mirror.source_app != primary.source_app
-            or _utc(mirror.measured_at) != _utc(primary.measured_at)
+            # Not ``measured_at``: each family's figure moves to its stamp on its own.
+            or _pulled_at(mirror) != _pulled_at(primary)
             or mirror.notes_ciphertext is not None
         ):
             conflicts.add(primary.id)
@@ -940,7 +941,13 @@ async def settle_day_figures(session: AsyncSession, family_id: uuid.UUID) -> int
         .where(Measurement.family_id == family_id, *_waiting_day_figures())
         .execution_options(populate_existing=True)
     )
-    due = [row for row in waiting if _pulled_at(row) <= now]
+    due = [
+        row
+        for row in waiting
+        # A running total is never stored early (``_day_still_running``): one here was uploaded
+        # under a cloud label, and its ``total_day`` keeps the day to one row.
+        if _pulled_at(row) <= now and not is_cumulative_metric(row.metric_type, row.custom_metric)
+    ]
     if not due:
         return 0
     since = min(_utc(row.measured_at).date() for row in due)
