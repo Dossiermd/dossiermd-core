@@ -46,7 +46,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** One timed dose. Saved in the app's private preferences, so it carries an opaque item id and no
  *  name, dose or person. [day] is the dose's date in the schedule's own zone [tz], and [dosesLeft]
- *  how many doses that day still needed when the server was last read; 0 marks a dose's second look,
+ *  how many more doses logged that day cover this one ([doseCover]); 0 marks a dose's second look,
  *  which reads the feed again but never posts the offline notice. */
 data class DoseSlot(val atMs: Long, val supplementId: String, val day: String, val tz: String, val dosesLeft: Int)
 
@@ -58,10 +58,23 @@ private const val SECOND_LOOK_MS = 6 * 60 * 1000L
  *  hour late. TWIN: server `DOSE_LATE_GRACE` (app/services/schedule.py). */
 private const val DOSE_LATE_MS = 2 * 60 * 60 * 1000L
 
+/** How many more doses logged on [day] would make the reminder at [time] unnecessary, with [logged]
+ *  recorded already; 0 or less when it is covered. Doses use up the day's earliest reminders, after
+ *  any slots that have none.
+ *  TWIN: server `covered_dose_reminders` (app/services/supplement.py), iOS Notify/DoseNotices.swift. */
+internal fun doseCover(item: SupplementOut, day: String, time: String?, logged: Int): Int {
+    val schedule = scheduleOf(item, day)
+    val target = if (isDoseDay(schedule, day)) maxOf(1, schedule.slots.size) else 1
+    val times = item.reminder_times.distinct().sorted()
+    val index = times.indexOf(time)
+    if (logged >= target || index < 0) return target - logged
+    return index + 1 + maxOf(0, target - times.size) - logged
+}
+
 /** Every timed dose in the 24 hours after [now], earliest first, by the server's own rules: an
  *  active item with reminders on and a zoned schedule, for a living person, inside its course, on a
- *  dose day whose target is not met yet. The times are the item's live reminders, not its schedule's
- *  slots: one moved or deleted in the calendar changes only the reminder. */
+ *  dose day, and not covered by a logged dose. The times are the item's live reminders, not its
+ *  schedule's slots: one moved or deleted in the calendar changes only the reminder. */
 fun upcomingDoseSlots(supplements: List<SupplementOut>, livingMemberIds: Set<String>, now: Instant): List<DoseSlot> =
     supplements.flatMap { item ->
         val zone = item.schedule?.takeIf { it.remind }?.tz?.takeIf { it.isNotBlank() }
@@ -74,16 +87,16 @@ fun upcomingDoseSlots(supplements: List<SupplementOut>, livingMemberIds: Set<Str
             val schedule = scheduleOf(item, day)
             if (item.started_on?.let { day < it } == true || item.ended_on?.let { day > it } == true ||
                 !isDoseDay(schedule, day)) return@day emptyList()
-            val left = schedule.slots.size - if (date == today) item.doses_today else 0
-            if (left <= 0) return@day emptyList()
             item.reminder_times.flatMap { time ->
+                val left = doseCover(item, day, time, if (date == today) item.doses_today else 0)
+                if (left <= 0) return@flatMap emptyList()
                 val at = doseDueAt(day, time, zone).toEpochMilli()
                 listOf(DoseSlot(at, item.id, day, zone, left), DoseSlot(at + SECOND_LOOK_MS, item.id, day, zone, 0))
             }.filter { it.atMs > now.toEpochMilli() && it.atMs <= now.toEpochMilli() + WAKE_MAX_AHEAD_MS }
         }
     }.sortedBy { it.atMs }
 
-/** Whether doses logged on this device and still waiting to be sent already cover [slot]'s day. Each
+/** Whether doses logged on this device and still waiting to be sent already cover [slot]. Each
  *  counts for the day the server will file it on, as in `regimenQueuedCounts`. */
 fun coveredByQueue(slot: DoseSlot, queued: List<OfflineQueue.PendingWrite>): Boolean =
     queued.count {

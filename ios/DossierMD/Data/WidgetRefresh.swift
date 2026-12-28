@@ -676,8 +676,12 @@ enum WidgetRefresh {
     /// because a refusal is the same answer every time. Every other failure keeps the tap for the
     /// next drain. A re-send is safe: the tap carries one key from the moment it was made.
     ///
+    /// A captured tap waits for its verdict, as Android's widget write does (`awaitSync`). Refused, its
+    /// entry stays in the offline queue for review, which `quickLog` says; the tap leaves the tile
+    /// (`withholdFigures`).
+    ///
     /// Returns false — do not rebuild — while the widgets are locked or their session has changed,
-    /// and when a tap was just handed to the offline queue: the server does not have it yet, and its
+    /// and when a tap was left with the offline queue: the server does not have it yet, and its
     /// figures would replace the tap's bump. TWIN: Android refreshAfterWrite. A tap that stays here
     /// does not stop the rebuild; it is counted in instead (`withHeldTaps`).
     private static func sendPendingActions(repo: DossierMDRepository, session: Session) async -> Bool {
@@ -688,6 +692,8 @@ enum WidgetRefresh {
         let familyId = session.activeFamilyId
         let zone = displayZone(resolveFormatContext(accountFormatPreferences(session.me), deviceDisplayRuntime()))
         var mayRefresh = true
+        // One tap that got no verdict in time is enough: the ones behind it don't each wait as well.
+        var awaitSync = true
         for action in WidgetActionQueue.pending() {
             guard widgetGenerationIsCurrent(action.sessionGeneration, WidgetSnapshotStore.read().sessionGeneration ?? "") else { return false }
             guard WidgetSnapshotStore.read().appCanWrite(lockArmed: repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled(),
@@ -715,7 +721,8 @@ enum WidgetRefresh {
                             // launches with no recovery loop to clear a known-offline latch. The tap's
                             // own key, so a re-drain replays this glass rather than adding one.
                             headless: true,
-                            idempotencyKey: action.idempotencyKey
+                            idempotencyKey: action.idempotencyKey,
+                            awaitSync: awaitSync
                         )
                     case .dose:
                         return try await repo.logSupplementIntake(
@@ -725,16 +732,23 @@ enum WidgetRefresh {
                             // time, and a dose ticked at 08:00 was recorded at whenever the app next ran.
                             SupplementIntakeCreate(source: "manual", taken_at: isoInstant(action.at)),
                             headless: true,
-                            idempotencyKey: action.idempotencyKey
+                            idempotencyKey: action.idempotencyKey,
+                            awaitSync: awaitSync
                         )
                     }
                 }
-                if outcome != .SYNCED { mayRefresh = false }
+                if outcome != .SYNCED { mayRefresh = false; awaitSync = false }
                 noteSaved(action)
                 WidgetActionQueue.remove(action)
+            } catch is RefusedForReviewError {
+                WidgetActionQueue.remove(action)
+                withholdFigures(of: [action])
             } catch {
                 if isRefused(error) {
                     WidgetActionQueue.remove(action)
+                    withholdFigures(of: [action])
+                    // Its reminder was taken down for the tap.
+                    if action.kind == .dose { await Reminders.pollNow() }
                     let message = action.kind == .water ? WATER_NOT_LOGGED : DOSE_NOT_LOGGED
                     Task { @MainActor in OfflineState.shared.toast = message }
                 } else if isUndelivered(error) {
@@ -747,6 +761,19 @@ enum WidgetRefresh {
         }
         await StuckWidgetTaps.shared.reload()
         return mayRefresh
+    }
+
+    /// Taps leave the queue without being counted by DossierMD, but the tiles still count them, and the
+    /// next rebuild may not get through. The figures they are in are withheld, not corrected, until the
+    /// next read.
+    static func withholdFigures(of taps: [PendingWidgetAction]) {
+        WidgetSnapshotStore.write(WidgetSnapshotStore.read(), merging: { _, current, _ in
+            var out = current
+            if taps.contains(where: { $0.kind == .dose }) { out.syncedAt = nil }
+            if taps.contains(where: { $0.kind == .water }) { out.readingsSyncedAt = nil }
+            return out
+        })
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     /// The send was answered without a verdict on the tap — a sign-in page's 2xx, a proxy's page, a

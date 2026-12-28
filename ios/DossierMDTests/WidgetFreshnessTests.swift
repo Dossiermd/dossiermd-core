@@ -924,6 +924,66 @@ final class WidgetRefreshTests: XCTestCase {
         XCTAssertEqual(queued.map(\.kind), ["measurement"], "one owner at a time: the offline queue")
     }
 
+    /// Sent through the offline queue and accepted: the drain waits for that, so the tile is rebuilt now.
+    func testATapTheServerTookThroughTheOfflineQueueRebuildsAtOnce() async {
+        let answer = Self.server()
+        RepoStubURLProtocol.respond { request in
+            var reply = answer(request)
+            if request.httpMethod == "POST" { reply.delay = 0.4 }
+            return reply
+        }
+        let repo = makeRepo(capture: true)
+        WidgetActionQueue.enqueue(PendingWidgetAction(kind: .dose, supplementId: "s-1"))
+
+        let published = await WidgetRefresh.refresh(repo: repo, session: session())
+
+        XCTAssertTrue(published)
+        XCTAssertTrue(WidgetActionQueue.pending().isEmpty)
+        let waiting = await repo.offlineQueue()?.snapshot() ?? []
+        XCTAssertTrue(waiting.isEmpty)
+        XCTAssertEqual(WidgetSnapshotStore.read().eventsTotal, 1)
+    }
+
+    /// DossierMD refused the dose: the offline queue keeps it for review, and no tile shows it as taken.
+    func testARefusedTapInTheOfflineQueueLeavesTheTile() async throws {
+        for fast in [false, true] {
+            await MainActor.run { OfflineState.shared.toast = nil }
+            RepoStubURLProtocol.respond(Self.server(write: .init(status: 422, contentType: Self.json, body: #"{"detail":"Refused"}"#)))
+            let repo = makeRepo(capture: true)
+            var cached = cachedSnapshot()
+            cached.meds = [MedSnap(id: "s-1", time: "08:00", name: "Metformin", taken: false, dosesToday: 0, perDay: 1)]
+            WidgetSnapshotStore.write(cached.withDoseLogged("s-1"))
+            WidgetActionQueue.enqueue(PendingWidgetAction(kind: .dose, supplementId: "s-1"))
+
+            if fast { await WidgetRefresh.refreshMeasurements(repo: repo, session: session()) }
+            else { await WidgetRefresh.refresh(repo: repo, session: session()) }
+
+            XCTAssertTrue(WidgetActionQueue.pending().isEmpty)
+            let kept = await repo.offlineQueue()?.snapshot() ?? []
+            XCTAssertEqual(kept.map(\.failureStatus), [422], "kept for review")
+            let snap = WidgetSnapshotStore.read()
+            XCTAssertEqual(snap.meds.first?.taken, false, "fast: \(fast)")
+            XCTAssertEqual(snap.doses, DosesSnap(taken: 0, target: 1))
+            XCTAssertTrue(widgetFreshness(snap, nowMs: widgetEpochMs(Date()), zone: displayZone()).day)
+            let toast = try await toastSoon()
+            XCTAssertEqual(toast, "Entry couldn't sync (422). It is saved on this device and needs review.", "the one message")
+        }
+    }
+
+    /// Refused, and then the day can't be read: the tick can't be taken back, so it isn't shown.
+    func testARefusedTapIsNotShownWhenTheRebuildFails() async {
+        for capture in [true, false] {
+            RepoStubURLProtocol.respond(Self.server(events: 502, write: .init(status: 422, contentType: Self.json, body: #"{"detail":"Refused"}"#)))
+            WidgetSnapshotStore.write(cachedSnapshot().withDoseLogged("s-1"))
+            WidgetActionQueue.enqueue(PendingWidgetAction(kind: .dose, supplementId: "s-1"))
+
+            await WidgetRefresh.refresh(repo: makeRepo(capture: capture), session: session())
+
+            XCTAssertTrue(WidgetActionQueue.pending().isEmpty)
+            XCTAssertFalse(widgetFreshness(WidgetSnapshotStore.read(), nowMs: widgetEpochMs(Date()), zone: displayZone()).day)
+        }
+    }
+
     func testAFastWidgetRefreshDoesNotFetchAfterAnOfflineCapture() async {
         RepoStubURLProtocol.respond(Self.server(write: .init(status: 503, contentType: "text/html", body: "down")))
         let repo = makeRepo(capture: true)

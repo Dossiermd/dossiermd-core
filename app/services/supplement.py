@@ -5,7 +5,7 @@ boundary); the schedule (the dose-schedule JSON — ``app/services/dose_schedule
 active/dates) is Tier-0 so "due today" and adherence are computable without a key.
 Reminders reuse the calendar: optional recurring ``CalendarEvent``s (event_type=supplement)
 are created alongside. Logging a dose never completes or advances one — a reminder's doneness
-for a day is computed from the doses logged on it (``satisfied_supplement_days``), as a
+for a day is computed from the doses logged on it (``covered_dose_reminders``), as a
 measurement reminder's is from the readings.
 """
 
@@ -18,7 +18,7 @@ import json
 import math
 import unicodedata
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Literal
 
 from cryptography.exceptions import InvalidTag
@@ -2056,7 +2056,7 @@ async def log_intake(
     """Record one logged dose. **Decoupled from reminders**: logging never resolves,
     completes, or advances a calendar reminder — it only writes the intake. A
     reminder's per-day "doneness" is computed from intakes instead (see
-    ``satisfied_supplement_days`` + ``schedule.advance_due_reminders``), which is
+    ``covered_dose_reminders`` + ``schedule.advance_due_reminders``), which is
     what stops a single dose from ticking off a differently-dated occurrence.
 
     ``reminder_event_id``: the reminder whose ``taken_on`` occurrence this dose resolves."""
@@ -2099,16 +2099,14 @@ async def log_intake(
     return intake
 
 
-async def satisfied_supplement_days(
+async def _doses_by_day(
     session: AsyncSession, pairs: set[tuple[uuid.UUID, datetime.date]]
-) -> set[tuple[uuid.UUID, datetime.date]]:
-    """Of the given ``(supplement_id, date)`` pairs, the subset where the supplement
-    already met its per-day target that date — i.e. its reminder is "done" for the
-    day (decoupled model: doneness comes from intakes, not from completing an event).
-    The target is the schedule's dose count that day (every slot); as-needed, or a day the
-    schedule expects nothing, is satisfied by any one dose."""
+) -> dict[tuple[uuid.UUID, datetime.date], tuple[int, list[uuid.UUID | None]]]:
+    """Each ``(supplement_id, date)`` pair's dose target and, per dose logged for that date, the
+    reminder it answered (None when it was logged elsewhere). The target is the schedule's dose
+    count that day (every slot); as-needed, or a day the schedule expects nothing, asks for one."""
     if not pairs:
-        return set()
+        return {}
     sup_ids = {sid for sid, _ in pairs}
     days = {d for _, d in pairs}
     schedules = {
@@ -2125,25 +2123,86 @@ async def satisfied_supplement_days(
             )
         ).all()
     }
-    counts: dict[tuple[uuid.UUID, datetime.date], int] = {}
-    for sid, day, n in (
+    logged: dict[tuple[uuid.UUID, datetime.date], list[uuid.UUID | None]] = {}
+    for sid, day, event_id in (
         await session.execute(
-            select(SupplementIntake.supplement_id, SupplementIntake.taken_on, func.count())
-            .where(
+            select(
+                SupplementIntake.supplement_id,
+                SupplementIntake.taken_on,
+                SupplementIntake.reminder_event_id,
+            ).where(
                 SupplementIntake.supplement_id.in_(sup_ids),
                 SupplementIntake.taken_on.in_(days),
             )
-            .group_by(SupplementIntake.supplement_id, SupplementIntake.taken_on)
         )
     ).all():
-        counts[(sid, day)] = n
-    satisfied: set[tuple[uuid.UUID, datetime.date]] = set()
+        logged.setdefault((sid, day), []).append(event_id)
+    out: dict[tuple[uuid.UUID, datetime.date], tuple[int, list[uuid.UUID | None]]] = {}
     for sid, day in pairs:
         schedule = schedules.get(sid)
         target = max(1, (expected_doses(schedule, day) if schedule else None) or 1)
-        if counts.get((sid, day), 0) >= target:
-            satisfied.add((sid, day))
-    return satisfied
+        out[(sid, day)] = (target, logged.get((sid, day), []))
+    return out
+
+
+async def satisfied_supplement_days(
+    session: AsyncSession, pairs: set[tuple[uuid.UUID, datetime.date]]
+) -> set[tuple[uuid.UUID, datetime.date]]:
+    """Of the given ``(supplement_id, date)`` pairs, the subset where the supplement
+    already met its per-day target that date (decoupled model: doneness comes from intakes,
+    not from completing an event)."""
+    return {
+        pair
+        for pair, (target, logged) in (await _doses_by_day(session, pairs)).items()
+        if len(logged) >= target
+    }
+
+
+async def covered_dose_reminders(
+    session: AsyncSession, reminders: Iterable[tuple[CalendarEvent, datetime.date]]
+) -> set[tuple[uuid.UUID, datetime.date]]:
+    """Of the given dose reminders, each with the day it is for, the ``(event_id, day)`` pairs that
+    a logged dose already covers. A day whose target is met covers them all. Before that, a dose
+    logged from a reminder covers that reminder, and every other dose, which names no slot, uses
+    up the day's earliest one, after any slots that have no reminder.
+
+    TWIN: ``doseCover`` (Android notify/DoseAlarms.kt, iOS Notify/DoseNotices.swift)."""
+    asked = [(ev, ev.supplement_id, day) for ev, day in reminders if ev.supplement_id is not None]
+    doses = await _doses_by_day(session, {(sid, day) for _, sid, day in asked})
+    # Only a day that is part done needs the item's other reminders.
+    part_done = {sid for (sid, _), (n, logged) in doses.items() if 0 < len(logged) < n}
+    answered_ids = {i for _, logged in doses.values() for i in logged if i is not None}
+    times: dict[uuid.UUID, dict[uuid.UUID, str]] = {}
+    if part_done:
+        for sid, event_id, clock in (
+            await session.execute(
+                select(
+                    CalendarEvent.supplement_id, CalendarEvent.id, CalendarEvent.scheduled_time
+                ).where(
+                    CalendarEvent.supplement_id.in_(part_done),
+                    or_(
+                        CalendarEvent.status == EventStatus.scheduled,
+                        # A course's last reminder is completed by the dose it logged.
+                        CalendarEvent.id.in_(answered_ids),
+                    ),
+                )
+            )
+        ).all():
+            if _is_clock_time(clock):
+                times.setdefault(sid, {})[event_id] = clock
+    covered: set[tuple[uuid.UUID, datetime.date]] = set()
+    for event, sid, day in asked:
+        target, logged = doses[(sid, day)]
+        if len(logged) >= target or event.id in logged:
+            covered.add((event.id, day))
+            continue
+        time_of = times.get(sid, {})
+        answered = [time_of[i] for i in logged if i is not None and i in time_of]
+        left = sorted(set(time_of.values()) - set(answered))
+        untimed = max(0, target - len(set(time_of.values())))
+        if event.scheduled_time in left[: max(0, len(logged) - len(answered) - untimed)]:
+            covered.add((event.id, day))
+    return covered
 
 
 async def search_catalog(

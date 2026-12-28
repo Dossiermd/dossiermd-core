@@ -77,11 +77,22 @@ func doseReminderTitle(_ item: SupplementOut, named: Bool = true) -> String {
     return item.kind == "supplement" ? "Supplement reminder" : "Medication reminder"
 }
 
+/// How many more doses logged on `day` would make the reminder at `time` unnecessary, with `logged`
+/// recorded already; 0 or less when it is covered. Doses use up the day's earliest reminders, after
+/// any slots that have none. A reminder moved to a day without doses still asks for one.
+/// TWIN: server `covered_dose_reminders` (app/services/supplement.py), Android notify/DoseAlarms.kt.
+func doseCover(_ item: SupplementOut, day: String, time: String, logged: Int) -> Int {
+    let schedule = scheduleOf(item, day)
+    let target = isDoseDay(schedule, day) ? max(1, schedule.slots.count) : 1
+    let times = Set(item.reminder_times).sorted()
+    guard logged < target, let index = times.firstIndex(of: time) else { return target - logged }
+    return index + 1 + max(0, target - times.count) - logged
+}
+
 /// Every timed dose from `from` on, soonest first, by the server's own rules: an active item with
 /// reminders on and a zoned schedule, for a living person, inside its course, on a day whose target
 /// is not met yet. The days and times are the item's reminders in the calendar, not its schedule's
-/// slots: one moved, cancelled or deleted there changes only the reminder. Doses logged today use up
-/// the day's earliest reminders, after any slots that have none.
+/// slots: one moved, cancelled or deleted there changes only the reminder.
 func upcomingDoseSlots(_ regimen: DoseRegimen, now: Date, from: Date) -> [DoseSlot] {
     var out: [DoseSlot] = []
     for item in regimen.supplements {
@@ -97,14 +108,8 @@ func upcomingDoseSlots(_ regimen: DoseRegimen, now: Date, from: Date) -> [DoseSl
             if let start = item.started_on, day < start { continue }
             if let end = item.ended_on, day > end { continue }
             let due = Set(reminders.filter { !occurrencesInRange($0, date, date).isEmpty }.compactMap(\.scheduled_time))
-            // The server's target: a reminder moved to a day without doses still asks for one.
-            let schedule = scheduleOf(item, day)
-            let target = isDoseDay(schedule, day) ? max(1, schedule.slots.count) : 1
-            let logged = offset == 0 ? item.doses_today : 0
-            guard logged < target else { continue }
-            let untimed = max(0, target - times.count)
-            for (index, time) in times.enumerated() where due.contains(time) {
-                let cover = index + 1 + untimed - logged
+            for time in times where due.contains(time) {
+                let cover = doseCover(item, day: day, time: time, logged: offset == 0 ? item.doses_today : 0)
                 let at = doseDueAt(day, time, zone)
                 guard cover > 0, at >= from else { continue }
                 out.append(DoseSlot(supplementId: item.id, memberId: item.member_id, memberName: memberName,

@@ -2,8 +2,8 @@ import Foundation
 
 /// One queued quick-log, waiting for the app to perform it.
 ///
-/// Lives in `DossierMDWidgetsShared`, compiled into BOTH targets, because both use it: the
-/// extension's App Intents enqueue (`DossierMDWidgets/WidgetIntents.swift`) and the app drains
+/// Lives in `DossierMDWidgetsShared`, compiled into BOTH targets, because both use it: the widgets'
+/// App Intents enqueue (`DossierMDWidgets/WidgetIntents.swift`, `LogDoseIntent.swift`) and the app drains
 /// (`Data/WidgetRefresh.swift`). It sat in the extension-only intents file, where the app target
 /// could not see it.
 public struct PendingWidgetAction: Codable, Equatable {
@@ -83,7 +83,8 @@ public enum WidgetActionQueue {
 
     /// Take ONE tap off the queue, once its write is settled: performed (`.SYNCED`), handed to the
     /// repository's offline queue (`.CAPTURED` / `.SAVED_OFFLINE` — its replay owns it from there),
-    /// refused by DossierMD (said to the user), or discarded by the user.
+    /// refused by DossierMD (said to the user; a captured one stays in that queue, for review), or
+    /// discarded by the user.
     /// Everything else leaves it here for the next drain.
     ///
     /// This used to be `drain()`: the whole queue was emptied BEFORE any write was tried, on the

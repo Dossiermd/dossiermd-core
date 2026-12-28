@@ -617,8 +617,8 @@ private suspend fun readAndPost(
     return if (publication.isCurrent(lease)) FeedRun.Published(lease) else FeedRun.Superseded
 }
 
-/** The dose reminders among [notes] whose day is already covered once the doses waiting in the offline
- *  queue are sent. Coming back online starts this read and the queue's drain together, and a named
+/** The dose reminders among [notes] that the doses waiting in the offline queue will cover once they
+ *  are sent. Coming back online starts this read and the queue's drain together, and a named
  *  reminder with "✓ Taken" for a dose just logged invites a second one. Held back, not marked shown:
  *  the drain ends in a poll, which posts whatever is still due. [queued] is the queue as it stood
  *  before the feed was read, so a dose sent meanwhile is counted, at worst twice. Asks the server only
@@ -655,10 +655,11 @@ private suspend fun coveredDoseReminders(
             } catch (_: Exception) {
                 null
             } ?: return@filter false
-            val left = com.dossiermd.ui.scheduleOf(item, dueOn).slots.size - sent.size
+            val left = maxOf(1, doseCover(item, dueOn, note.scheduled_time, sent.size))
             return@filter coveredByQueue(DoseSlot(0, item.id, dueOn, item.schedule?.tz ?: "UTC", left), queued)
         }
-        dueOn == day && item.doses_today + (counts[item.id] ?: 0) >= com.dossiermd.ui.scheduleOf(item, day).slots.size
+        // The feed lists it, so the doses the server has don't cover it: at least one more must.
+        dueOn == day && (counts[item.id] ?: 0) >= maxOf(1, doseCover(item, day, note.scheduled_time, item.doses_today))
     }.toSet()
 }
 

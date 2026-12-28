@@ -40,7 +40,9 @@ into both targets (and the test target). Two structural differences from Android
 draw, so charts are real vector `Canvas` paths rather than bitmaps; and WidgetKit's **accessory
 families** (`.accessoryCircular`/`.accessoryRectangular`/`.accessoryInline`) cover the lock screen
 *and* Apple Watch complications, so there is no separate watchOS target. Interactive taps are
-`AppIntent`s that run in the EXTENSION, which cannot reach the repository — so they queue into
+`AppIntent`s. The water tap runs in the EXTENSION, which cannot reach the repository; the dose tick
+(`LogDoseIntent`, a `LiveActivityIntent`) runs in the app's process, so that it can take the dose's
+waiting reminder down at once (`Reminders.widgetDoseTapped`). Both queue into
 `WidgetActionQueue` and the app sends them through the same wrappers on its next run (a tap is
 optimistic; the widget shows the bump immediately). `WidgetRefresh.clear()` fires on logout and
 duress, the twin of Android's `clearWidgets`.
@@ -80,10 +82,12 @@ Degraded-network rules (twin: Android `widget/WidgetRefresh.kt`, same rules):
   and the offline queue. It leaves the App Group (`WidgetActionQueue.remove`) only on `.SYNCED` /
   `.CAPTURED` / `.SAVED_OFFLINE`, on DossierMD's own JSON 4xx (`isRefused`: not 401/408/429, not an
   appliance's non-JSON page; toasts `WATER_NOT_LOGGED` / `DOSE_NOT_LOGGED`), or when the user discards
-  it. Anything else, an undecodable 2xx included, stays queued for the next run. A tap whose send
+  it. The drain waits for a captured tap's verdict (`awaitSync`, twin: Android), so an accepted one is
+  rebuilt from the server at once; a refused one (`RefusedForReviewError`) stays in the offline queue
+  for review and its figures are withheld (`withholdFigures`) until the rebuild. Anything else, an undecodable 2xx included, stays queued for the next run. A tap whose send
   was answered without a verdict (a sign-in page, a proxy's page, a 5xx), or that could not be saved on
   the device, `STUCK_AFTER` (3) times is shown in the shell (`StuckWidgetTapsNotice`).
-- **Drain and rebuild.** Overlapping refreshes share one drain. Only a tap just handed to the offline
+- **Drain and rebuild.** Overlapping refreshes share one drain. Only a tap left waiting in the offline
   queue, a lock or a session change skips the rebuild; a tap still held is counted into the rebuilt
   figures (`withHeldTaps`), in the same transaction as the write. A refresh never publishes over a
   later one's figures (`isNewer`), and a tap saved during its reads keeps the larger of the two counts
@@ -96,7 +100,7 @@ Degraded-network rules (twin: Android `widget/WidgetRefresh.kt`, same rules):
 - **Where things live.** `PendingWidgetAction`/`WidgetActionQueue` live in
   `DossierMDWidgetsShared/WidgetActionQueue.swift` and `withDoseLogged` in
   `DossierMDWidgetsShared/WidgetSnapshot.swift` (both compiled into the app, the extension and the
-  tests); `DossierMDWidgets/WidgetIntents.swift` is extension-only. The next-item clock is the
+  tests), as is `LogDoseIntent.swift`; `DossierMDWidgets/WidgetIntents.swift` is extension-only. The next-item clock is the
   account zone's wall clock (`WidgetRefresh.clock`).
 
 ## App lock and session end

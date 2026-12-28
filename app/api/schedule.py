@@ -83,6 +83,7 @@ from app.services.sleep import satisfied_sleep_days
 from app.services.supplement import (
     account_day,
     course_complete,
+    covered_dose_reminders,
     decrypt_payload,
     log_intake,
     satisfied_supplement_days,
@@ -1470,16 +1471,16 @@ async def _surfacing_reminders(
         ).scalars()
     }
     # Decoupled self-logging reminders are "done" for a day once the logged data
-    # covers it — suppress those, and never nag for a past day. A supplement day is
-    # done once its target is met; a measurement day once any reading of that metric
+    # covers it — suppress those, and never nag for a past day. Each logged dose covers
+    # one of the day's reminders; a measurement day once any reading of that metric
     # exists. Plain Tier-0 counts, no decryption.
-    supp_pairs = {
-        (ev.supplement_id, n.due_on)
+    dose_reminders = [
+        (ev, n.due_on)
         for n in reminders
         if (ev := events.get(n.event_id)) is not None
         and ev.event_type == EventType.supplement
         and ev.supplement_id is not None
-    }
+    ]
     # A reading's day is judged in the reminder's own zone, so keep the zones apart.
     meas_by_zone: dict[
         str | None, set[tuple[uuid.UUID, MetricType, str | None, datetime.date]]
@@ -1517,7 +1518,7 @@ async def _surfacing_reminders(
         and ev.event_type == EventType.assessment
         and ev.questionnaire_key is not None
     }
-    satisfied_supp = await satisfied_supplement_days(session, supp_pairs)
+    covered_doses = await covered_dose_reminders(session, dose_reminders)
     satisfied_meas = {
         zone: await satisfied_measurement_days(session, quads, family_id=family_id, tz=zone)
         for zone, quads in meas_by_zone.items()
@@ -1529,7 +1530,7 @@ async def _surfacing_reminders(
     satisfied_checkin = await satisfied_checkin_days(session, checkin_pairs)
     # A supplement reminder for a deactivated/deleted supplement must not nudge
     # (its event may linger from before reminders were cleared on deactivation).
-    supp_ids = {sid for (sid, _) in supp_pairs}
+    supp_ids = {ev.supplement_id for ev, _ in dose_reminders}
     active_supp_ids: set[uuid.UUID] = set()
     if supp_ids:
         active_supp_ids = set(
@@ -1551,7 +1552,7 @@ async def _surfacing_reminders(
             if event.supplement_id not in active_supp_ids:
                 continue  # deactivated/deleted supplement — no reminder
             over = past and not is_late_dose(n, now)
-            if over or (event.supplement_id, n.due_on) in satisfied_supp:
+            if over or (event.id, n.due_on) in covered_doses:
                 continue
         if event.event_type == EventType.measurement and event.metric_type is not None:
             meas_key = (event.member_id, event.metric_type, event.custom_metric, n.due_on)

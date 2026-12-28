@@ -1343,8 +1343,8 @@ private let supplements: [HelpArticle] = [
             ),
             .Heading("Reminders and logging are decoupled"),
             .Para(
-                "A reminder is just a prompt — it doesn't record anything by itself. Once you've logged the day's " +
-                    "doses, that day's reminders are considered handled and clear automatically. You can also mark " +
+                "A reminder is just a prompt — it doesn't record anything by itself. Each dose you log clears " +
+                    "that day's earliest reminder, so a dose you've already taken isn't reminded again. You can also mark " +
                     "a supplement reminder done straight from the calendar, which logs a dose for that day."
             ),
             .Callout(

@@ -5,12 +5,15 @@ import WidgetKit
 // The widgets' write actions — log a glass of water, tick a dose off. Twin of android
 // `app/…/widget/WidgetActions.kt`; the two must offer the same taps.
 //
-// iOS 17's interactive widgets run an `AppIntent` in the **extension's** process, not the app's.
+// iOS 17's interactive widgets run a plain `AppIntent` in the **extension's** process, not the app's.
 // That is a real difference from Android, where `ActionCallback` lands back in the app process
 // with the whole repository available. Here the extension has no repository, no Keychain access to
 // the session token and no way to prompt for Face ID — so an intent CANNOT write directly.
 //
-// Instead it queues the write into the shared App Group and asks the app to drain the queue. The
+// `LogDoseIntent` is the exception: it runs in the app's process, because only the app can take down
+// the dose's waiting reminder (`DossierMDWidgetsShared/LogDoseIntent.swift`). It queues all the same.
+//
+// An intent queues the write into the shared App Group and asks the app to drain the queue. The
 // app performs it through the same offline-capable repository wrappers the UI uses
 // (`logMeasurement` / `logSupplementIntake`), which is what keeps ONE definition of a quick-log
 // and preserves the offline replay guarantee.
@@ -47,32 +50,6 @@ public struct LogWaterIntent: AppIntent {
             snap.water = water
             WidgetSnapshotStore.write(snap)
         }
-        WidgetCenter.shared.reloadAllTimelines()
-        return .result()
-    }
-}
-
-/// Log one intake of a specific medication or supplement — the checklist's tap-to-tick.
-public struct LogDoseIntent: AppIntent {
-    public static var title: LocalizedStringResource = "Mark dose taken"
-    public static var description = IntentDescription("Logs one dose of a medication or supplement.")
-
-    @Parameter(title: "Supplement")
-    public var supplementId: String
-
-    public init() { supplementId = "" }
-    public init(supplementId: String) { self.supplementId = supplementId }
-
-    public func perform() async throws -> some IntentResult {
-        let snap = WidgetSnapshotStore.read()
-        guard !supplementId.isEmpty, snap.canWrite(at: widgetEpochMs(Date())) else { return .result() }
-        // The second half of a double-tap queues nothing and bumps nothing (see the guard).
-        guard WidgetActionQueue.enqueueDoseIfNotRepeat(supplementId, nowMs: widgetEpochMs(Date()), generation: snap.sessionGeneration) else {
-            return .result()
-        }
-        // Counted in as the rebuild counts it — a twice-daily dose is not ticked off after one tap,
-        // and a regimen with no daily target does not move the tally.
-        WidgetSnapshotStore.write(snap.withDoseLogged(supplementId))
         WidgetCenter.shared.reloadAllTimelines()
         return .result()
     }

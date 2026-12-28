@@ -1784,3 +1784,112 @@ async def test_a_back_dated_new_item_ignores_a_course_that_has_ended(client):
             today=today,
         )
         assert supp.started_on == spoken
+
+
+async def _dose_day(client, monkeypatch, email: str, slots: list[dict]):
+    """An item with ``slots`` today, all of whose reminders have fallen due. Returns the item's
+    path, the headers, its reminder events by clock time and a reader of the times still listed."""
+    import app.db as _db
+    from app.models.schedule import Notification
+
+    token, unit, me = await _ctx(client, email)
+    h = _auth(token)
+    day = datetime.date.today()
+    now = datetime.datetime.combine(day, datetime.time(21), tzinfo=datetime.UTC)
+    monkeypatch.setattr("app.api.schedule._today", lambda: day)
+    monkeypatch.setattr("app.api.schedule._now", lambda: now)
+    schedule = {"pattern": "daily", "slots": slots, "remind": True, "tz": "UTC"}
+    body = await _create(
+        client, unit, h, {"member_id": me, "name": "Metformin", "schedule": schedule}
+    )
+    events = {e.scheduled_time: str(e.id) for e in await _events(body["id"])}
+    async with _db.SessionLocal() as session:
+        for clock, event_id in events.items():
+            due = datetime.datetime.combine(day, datetime.time.fromisoformat(clock), datetime.UTC)
+            session.add(
+                Notification(
+                    family_id=uuid.UUID(unit),
+                    member_id=uuid.UUID(me),
+                    event_id=uuid.UUID(event_id),
+                    due_on=day,
+                    due_at=due,
+                )
+            )
+        await session.commit()
+
+    async def listed() -> list[str]:
+        r = await client.get(f"/families/{unit}/notifications", headers=h)
+        assert r.status_code == 200, r.text
+        return sorted(n["scheduled_time"] for n in r.json() if n["kind"] == "reminder")
+
+    return f"/families/{unit}", body["id"], h, events, listed
+
+
+@pytest.mark.asyncio
+async def test_each_logged_dose_takes_the_days_earliest_reminder_off_the_feed(client, monkeypatch):
+    base, sid, h, _, listed = await _dose_day(
+        client, monkeypatch, "dose-feed@example.com", [{"time": "08:00"}, {"time": "20:00"}]
+    )
+    assert await listed() == ["08:00", "20:00"]
+    r = await client.post(f"{base}/supplements/{sid}/log", json={}, headers=h)
+    assert r.status_code == 201, r.text
+    assert await listed() == ["20:00"]
+    r = await client.delete(f"{base}/supplement-intakes/{r.json()['id']}", headers=h)
+    assert r.status_code == 204, r.text
+    assert await listed() == ["08:00", "20:00"]  # logged by mistake: it reminds again
+    for _ in range(2):
+        r = await client.post(f"{base}/supplements/{sid}/log", json={}, headers=h)
+        assert r.status_code == 201, r.text
+    assert await listed() == []
+
+
+@pytest.mark.asyncio
+async def test_a_dose_logged_from_a_reminder_covers_that_reminder(client, monkeypatch):
+    base, sid, h, events, listed = await _dose_day(
+        client,
+        monkeypatch,
+        "dose-feed-tied@example.com",
+        [{"time": "08:00"}, {"time": "14:00"}, {"time": "20:00"}],
+    )
+    day = datetime.date.today().isoformat()
+    r = await client.post(
+        f"{base}/events/{events['14:00']}/resolve",
+        json={"status": "completed", "scheduled_for": day},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    assert await listed() == ["08:00", "20:00"]
+    r = await client.post(f"{base}/supplements/{sid}/log", json={}, headers=h)
+    assert r.status_code == 201, r.text
+    assert await listed() == ["20:00"]
+
+
+@pytest.mark.asyncio
+async def test_a_dose_may_be_the_slot_that_has_no_reminder(client, monkeypatch):
+    base, sid, h, _, listed = await _dose_day(
+        client, monkeypatch, "dose-feed-untimed@example.com", [{"time": "08:00"}, {}]
+    )
+    r = await client.post(f"{base}/supplements/{sid}/log", json={}, headers=h)
+    assert r.status_code == 201, r.text
+    assert await listed() == ["08:00"]
+
+
+@pytest.mark.asyncio
+async def test_a_reminder_not_listed_yet_still_counts_as_the_earlier_one(client, monkeypatch):
+    """The morning reminder's row is gone (its tick was missed): the morning dose must not be
+    taken for the evening one."""
+    import app.db as _db
+    from app.models.schedule import Notification
+
+    base, sid, h, events, listed = await _dose_day(
+        client, monkeypatch, "dose-feed-gap@example.com", [{"time": "08:00"}, {"time": "20:00"}]
+    )
+    async with _db.SessionLocal() as session:
+        row = await session.scalar(
+            select(Notification).where(Notification.event_id == uuid.UUID(events["08:00"]))
+        )
+        await session.delete(row)
+        await session.commit()
+    r = await client.post(f"{base}/supplements/{sid}/log", json={}, headers=h)
+    assert r.status_code == 201, r.text
+    assert await listed() == ["20:00"]

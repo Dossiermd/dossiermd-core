@@ -485,6 +485,44 @@ final class QuickLogCaptureTests: XCTestCase {
         XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/families/family-1/sleep-entries").isEmpty)
     }
 
+    /// A widget tap waits for the verdict, because its tile is rebuilt from it.
+    /// TWIN: Android `awaitSync` in QuickLogCaptureTest.
+    func testAWaitingTapLearnsWhetherItsDoseArrived() async throws {
+        func log() async throws -> QuickLogOutcome {
+            try await repo.logSupplementIntake("family-1", "s", SupplementIntakeCreate(source: "manual"), headless: true, awaitSync: true)
+        }
+        RepoStubURLProtocol.respond { _ in .init(status: 201, contentType: "application/json", body: #"{"id":"i-1"}"#, delay: 0.3) }
+        let sent = try await log()
+        XCTAssertEqual(sent, .SYNCED)
+
+        RepoStubURLProtocol.respond { _ in .init(status: 503, contentType: "text/html", body: "down") }
+        let unanswered = try await log()
+        XCTAssertEqual(unanswered, .CAPTURED)
+
+        RepoStubURLProtocol.respond { _ in .init(status: 422, contentType: "application/json", body: #"{"detail":"Refused"}"#) }
+        do { _ = try await log(); XCTFail("a refused dose must not count as taken") }
+        catch let refused as RefusedForReviewError { XCTAssertEqual((refused.cause as? ApiError)?.status, 422) }
+        let rows = await queued()
+        XCTAssertEqual(rows.compactMap(\.failureStatus), [422], "kept for review")
+    }
+
+    func testAWaitingTapSentByReplayIsSynced() async throws {
+        let queue = repo.offlineQueue()!
+        await queue.sender.acquire()
+        let sending = Task { try await self.repo.logSupplementIntake("family-1", "s", SupplementIntakeCreate(source: "manual"), headless: true, awaitSync: true) }
+        do {
+            try await awaitSender { await self.queued().count == 1 }
+            let rows = await queued()
+            try await queue.acknowledge(try XCTUnwrap(rows.first).idempotencyKey, "i-1")
+        } catch {
+            await queue.sender.release()
+            throw error
+        }
+        await queue.sender.release()
+        let outcome = try await sending.value
+        XCTAssertEqual(outcome, .SYNCED)
+    }
+
     func testOfflineSleepStillReturnsItsDurableCapture() async throws {
         await MainActor.run { OfflineState.shared.markOffline(nil) }
         let result = try await repo.logSleep("family-1", SleepEntryCreate(member_id: "m", night_of: "2026-07-02"))
