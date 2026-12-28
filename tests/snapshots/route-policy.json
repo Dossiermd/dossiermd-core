@@ -4123,10 +4123,8 @@
         "app.api.schedule.update_calendar_event > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.schedule._effective_private",
         "app.api.schedule._get_event",
         "app.api.schedule._out",
-        "app.api.schedule._reencrypt_event_slot",
         "app.api.schedule._today",
         "app.audit.log.record_audit",
         "app.models.schedule.CalendarEvent",
@@ -4140,6 +4138,7 @@
         "app.services.schedule._encrypt_into",
         "app.services.schedule.canonical_event_content",
         "app.services.schedule.decrypt_event",
+        "app.services.schedule.effective_private",
         "app.services.schedule.lock_event",
         "app.services.schedule.reminder_series_name",
         "app.services.schedule.update_reminder_timing",
@@ -4154,7 +4153,7 @@
       "cost_evidence": [
         "decrypt: app.api.schedule.resolve_calendar_event > app.api.schedule._resolve > app.api.schedule._read_event > app.security.boundary.open_family_cipher",
         "decrypt: app.api.schedule.resolve_calendar_event > app.api.schedule._resolve > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.schedule.resolve_calendar_event > app.api.schedule._resolve > app.services.schedule.resolve_event > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.schedule.resolve_calendar_event > app.api.schedule._resolve > app.services.schedule.resolve_event > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.schedule.resolve_calendar_event > app.api.schedule._resolve > app.services.supplement.log_intake > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
@@ -10974,6 +10973,7 @@
         "decrypt: app.api.inbox_filing.file_inbox_item > app.services.inbound_mail.filing.file_item > app.security.boundary.open_family_cipher",
         "decrypt: app.api.inbox_filing.file_inbox_item > app.services.inbound_mail.filing.file_item > app.services.documents.store_documents > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.inbox_filing.file_inbox_item > app.services.inbound_mail.filing.file_item > app.services.inbound_mail.filing._apply_appointments > app.services.schedule.create_event > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.inbox_filing.file_inbox_item > app.services.inbound_mail.filing.file_item > app.services.inbound_mail.filing._apply_appointments > app.services.schedule.resolve_event > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.inbox_filing.file_inbox_item > app.services.inbound_mail.filing.file_item > app.services.inbound_mail.process.load_summary > app.security.boundary.open_family_cipher",
         "decrypt: app.api.inbox_filing.file_inbox_item > app.services.inbound_mail.filing.file_item > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.inbox_filing.file_inbox_item > app.services.inbound_mail.filing.file_item > app.services.insurance.create_claim_from > app.services.insurance.create_claim > app.security.boundary.family_cipher_scope",
