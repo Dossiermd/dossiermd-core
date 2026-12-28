@@ -36,7 +36,7 @@ offloads document/photo/route ciphertext to files to keep tens of GB out of Post
 Cap via `DM_MAX_UPLOAD_MB`. Documents, photos, and routes all ride the cold-egress paths
 (backup/portable/share) backend-aware, and deletes clean up fs files. `RecordDocumentLink` ties
 conditions↔documents into a traceable web (`/documents/{id}/links`,
-`/records/{id}/documents`). `parse_status` + `parse_document_job` (dispatcher
+`/records/{id}/documents`). `parse_status` + the durable AI queue (`ai_queue_wake`, dispatcher
 seam) drive async parsing: `parse_document` (`app/services/documents.py`) decrypts via
 the boundary, runs the local text extractor (`app/services/extract.py` — pdfminer / text /
 .eml + **local OCR** for scans, no network — RapidOCR (PP-OCR on ONNX Runtime, weights

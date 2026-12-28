@@ -120,7 +120,7 @@ async def test_backup_snapshot_has_exactly_one_copy_across_compaction(
             pg_race.participant("compaction-lock-waiter") as waiter,
         ):
             watermark, settle = _cutoffs(now)
-            groups = await _candidate_groups(holder.session, seed.family_id, watermark, settle, 10)
+            groups = await _candidate_groups(holder.session, seed.family_id, watermark, settle)
             assert len(groups) == 1
             stats = CompactionStats()
             assert await _compact_group(

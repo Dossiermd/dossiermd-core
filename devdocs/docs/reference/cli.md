@@ -47,7 +47,7 @@ The `api` and `worker` containers have a read-only root filesystem. Write output
 | [Operator accounts](#operator-accounts) | `create-admin`, `issue-admin-enrollment`, `reset-admin-factor`, `invalidate-operator-auth`, `grant-admin` |
 | [Security operations](#security-operations) | `secops status`, `secops test-alert`, `secops block`, `secops unblock`, `secops secure-account`, `secops revoke-token`, `secops subject-report`, `secops after-restore` |
 | [Catalogues](#catalogues) | `import-off`, `import-usda`, `import-icd10`, `import-snomed`, `import-loinc`, `import-dsld` |
-| [Data maintenance](#data-maintenance) | `migrate`, `reindex`, `compact`, `backfill-rollups`, `backfill-shared-parents`, `rescan` |
+| [Data maintenance](#data-maintenance) | `migrate`, `reindex`, `backfill-shared-parents`, `rescan` |
 | [Email in](#email-in) | `ingest-mail` |
 | [Upgrade maintenance](#upgrade-maintenance) | `expire-invite-proofs` |
 
@@ -301,16 +301,17 @@ The archive is plaintext health data and original documents. Store it as careful
 ### `import-archive`
 
 ```bash
-python -m app.cli import-archive --family <family id> --in <archive.zip> [--actor-email <email>]
+python -m app.cli import-archive --family <family id> --in <archive.zip> --recovery-code '<24 words>' [--actor-email <email>]
 ```
 
 | Flag | Required | Meaning |
 | --- | --- | --- |
 | `--family` | yes | The family to import into |
 | `--in` | yes | A portable archive ZIP (not passphrase-wrapped) |
+| `--recovery-code` | no | The recovery phrase of the family to import into. Use `-` to read it from standard input. Every family but the public demo needs it: without it the command exits `2` before reading the archive |
 | `--actor-email` | when the archive creates people | An active login. People the archive creates count against that login's daily new-person allowance |
 
-Imports an archive into an existing family. The command has no way to take a key, so it cannot write into a family whose keys its members hold; import from **Your data** in the web app instead (`DM_ARCHIVE_IMPORT_ENABLED`). The import adds to the family: everything gets new ids and is encrypted under the family's key, and nothing existing is overwritten. Prints the created counts as JSON. It works whether or not `DM_ARCHIVE_IMPORT_ENABLED` is set, and it does not check whether the archive was imported before.
+Imports an archive into an existing family. The recovery phrase opens the family's keys for this command only. The import adds to the family: everything gets new ids and is encrypted under the family's key, and nothing existing is overwritten. Prints the created counts as JSON when the import is saved. With malware scanning on, it then scans the imported files itself and says how many it did not scan. Then it exits with `1`, but the import is saved: do not run it again. It works whether or not `DM_ARCHIVE_IMPORT_ENABLED` is set, and it does not check whether the archive was imported before.
 
 ## Erasure
 
@@ -498,38 +499,10 @@ Brings the database schema to the newest version: it runs `alembic upgrade head`
 ### `reindex`
 
 ```bash
-python -m app.cli reindex --family <family id> [--full]
+python -m app.cli reindex --family <family id> --recovery-code '<24 words>' [--full]
 ```
 
-Rebuilds one family's assistant retrieval index. The command has no way to take a key, so it cannot open a family whose keys its members hold. `--full` embeds every eligible record and document again, which is needed after a change of embedding model; without it, only changed items are processed. Private (Tier 2) content is never indexed. Prints `{"family", "full", "chunks"}`.
-
-### `compact`
-
-```bash
-python -m app.cli compact [--family <family id>] [--mode shadow|on]
-```
-
-| Flag | Required | Meaning |
-| --- | --- | --- |
-| `--family` | no | One family. Default: every family with readings to pack |
-| `--mode` | no | Override `DM_MEASUREMENT_COMPACTION` for this run |
-
-Packs device and health-app readings older than `DM_MEASUREMENT_COMPACT_AFTER_DAYS` into encrypted day chunks now, instead of waiting for the nightly job. `shadow` runs the whole pipeline and commits only audit entries. Each run packs up to `DM_MEASUREMENT_COMPACT_MAX_GROUPS` groups per family; run it again to continue. Prints the mode and per-family `groups`, `rows_packed` and `chunks_written`. If the mode is `off` and no `--mode` is given, it prints a notice and does nothing. The command has no way to take a key, so it cannot pack a family's readings; the family's own chart reads do that.
-
-### `backfill-rollups`
-
-```bash
-python -m app.cli backfill-rollups [--family <family id>] [--since YYYY-MM-DD] [--pace-ms <ms>] [--max-families <n>]
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `--family` | One family, retried even if an earlier rebuild stopped on data it could not read. Default: families whose rollup cache is missing or out of date |
-| `--since` | Resume from this date |
-| `--pace-ms` | Pause between windows. Default: `DM_ROLLUP_BACKFILL_PACE_MS` |
-| `--max-families` | Cap on families per run. Default: `DM_ROLLUP_BACKFILL_MAX_FAMILIES` |
-
-Rebuilds the hourly and daily measurement rollups that wide charts read. Needed after a backup restore, an archive import or a bulk seed; until it runs, charts fall back to raw readings. Resumable and safe to rerun. Prints the number of days rebuilt per family and whether its rollups are now `complete`. Exits `1` when any family's are not, because a reading could not be read, the family was busy or `--since` skipped older days.
+Rebuilds one family's assistant retrieval index. The recovery phrase opens the family's keys for this command only; `-` reads it from standard input. `--full` embeds every eligible record and document again, which is needed after a change of embedding model; without it, only changed items are processed. Private (Tier 2) content is never indexed. Prints `{"family", "full", "chunks"}`.
 
 ### `backfill-shared-parents`
 

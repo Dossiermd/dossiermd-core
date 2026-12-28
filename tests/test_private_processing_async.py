@@ -482,7 +482,7 @@ async def test_pat_processing_adapter_rechecks_private_source_directly(client, m
     effects.assert_zero()
 
 
-@pytest.mark.parametrize("entry", ["queued", "inline", "worker_parse", "worker_index"])
+@pytest.mark.parametrize("entry", ["queued", "inline", "worker_index"])
 async def test_delayed_processing_restarts_with_current_private_sources(client, monkeypatch, entry):
     from app.audit.log import AUDIT_FIXED_REASON
     from app.models.audit import AuditLog
@@ -516,8 +516,6 @@ async def test_delayed_processing_restarts_with_current_private_sources(client, 
                 await process_next_ai_job(db.SessionLocal, job_id=job.id, immediate=True)
             elif entry == "inline":
                 await run_committed_followups(producer, db.SessionLocal)
-            elif entry == "worker_parse":
-                assert await worker.parse_document_job({}, str(case.document_id)) == "skipped"
             else:
                 assert await worker.reindex_family_job({}, str(case.family_id)) == 0
         effects.assert_zero()

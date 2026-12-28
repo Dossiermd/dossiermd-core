@@ -8,20 +8,28 @@ never enter the vector store.
 
 Reindexing is **incremental**: an item whose existing chunks were built from the
 same ``content_version`` *and* after the item's last update is skipped outright —
-no delete, no decrypt, no re-embed — so the nightly cron does work proportional
-to what changed, not to the family's whole history. ``full=True`` forces the old
+no delete, no decrypt, no re-embed — so a run does work proportional to what
+changed, not to the family's whole history. ``full=True`` forces the old
 rebuild-everything behaviour.
+
+A family's keys reach the server only with a request or a job's ticket, so the assistant also
+calls :func:`refresh_records` inside each question: a record added or edited since the last
+index is indexed before the question is answered.
 """
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import json
+import logging
 import uuid
+from collections.abc import Sequence
 from itertools import batched
-from typing import cast
+from typing import Any, cast
 
-from sqlalchemy import case, delete, func, select
+from cryptography.exceptions import InvalidTag
+from sqlalchemy import CursorResult, case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -30,10 +38,10 @@ from app.models.audit import ActorType, AuditAction
 from app.models.document import Document
 from app.models.embedding import DocumentChunk, RecordChunk, vector_context
 from app.models.record import MedicalRecord
-from app.rag.embeddings import get_embedder
+from app.rag.embeddings import EmbeddingUnavailable, get_embedder
 from app.rag.vecmath import pack_vector
 from app.security.boundary import open_family_cipher
-from app.security.envelope import FamilyCipher
+from app.security.envelope import PRIVATE_UNREADABLE, FamilyCipher
 from app.security.field_aad import field_aad
 from app.security.principal import Principal
 from app.services.private_egress import (
@@ -43,7 +51,17 @@ from app.services.private_egress import (
     source_predicate,
 )
 
+logger = logging.getLogger(__name__)
+
 WORKER_NAME = "rag-indexer"
+
+#: What one question indexes itself (:func:`refresh_records`): this many records within this many
+#: seconds. The Android app gives up on a question that has not started to answer in 10 s, web in
+#: 30 s. Each step is saved on its own and the newest record is the first, so a slow embedding
+#: service still gets that one in.
+REFRESH_LIMIT = 64
+REFRESH_STEP = 8
+REFRESH_SECONDS = 4.0
 
 
 def _chunk(text: str, size: int = 800) -> list[str]:
@@ -115,16 +133,43 @@ def _is_current(
     return True
 
 
-async def families_with_index_work(session: AsyncSession) -> list[uuid.UUID]:
-    """Tier-0 pre-filter (the ``families_with_reminder_work`` pattern): the nightly sweep
-    should only visit families that actually hold indexable content, so the many empty
-    personal units don't each cost a key-unwrap, two purge DELETEs, and an audit row every
-    night. A family with *any* record or document is included — even if all are currently
-    Tier-2/excluded — so the excluded-parent chunk purge still runs; only genuinely empty
-    units (nothing to index and nothing to purge) are skipped."""
-    rec = set((await session.execute(select(MedicalRecord.family_id).distinct())).scalars())
-    doc = set((await session.execute(select(Document.family_id).distinct())).scalars())
-    return sorted(rec | doc)
+async def _purge_excluded_chunks(session: AsyncSession, family_id: uuid.UUID) -> int:
+    """Drop a family's chunks whose record or document may not be processed (any more).
+
+    They can linger from before the item was made private (a flag flip doesn't reindex), and
+    Tier-2 must never remain in the index. Retrieval also filters these out, and chunks of a
+    deleted item go with it (FK ON DELETE CASCADE). Needs no key."""
+    dropped = 0
+    for chunk, parent_id, parent in (
+        (RecordChunk, RecordChunk.record_id, MedicalRecord),
+        (DocumentChunk, DocumentChunk.document_id, Document),
+    ):
+        result = await session.execute(
+            delete(chunk).where(
+                chunk.family_id == family_id,
+                parent_id.not_in(
+                    select(parent.id).where(
+                        parent.family_id == family_id,
+                        source_predicate(parent.__tablename__, family_id=family_id),
+                    )
+                ),
+            )
+        )
+        dropped += int(cast(CursorResult[Any], result).rowcount or 0)
+    return dropped
+
+
+async def families_with_chunks(session: AsyncSession) -> list[uuid.UUID]:
+    families: set[uuid.UUID] = set()
+    for chunk in (RecordChunk, DocumentChunk):
+        families.update(await session.scalars(select(chunk.family_id).distinct()))
+    return sorted(families)
+
+
+async def purge_excluded_chunks(session: AsyncSession, family_id: uuid.UUID) -> int:
+    """The nightly backstop of the purge above, for one family. The caller commits."""
+    await lock_source_egress_families(session, family_id=family_id, sources=())
+    return await _purge_excluded_chunks(session, family_id)
 
 
 def _record_text(cipher: FamilyCipher, record: MedicalRecord) -> str:
@@ -155,22 +200,81 @@ def _record_text(cipher: FamilyCipher, record: MedicalRecord) -> str:
     )
 
 
-async def reindex_family(session: AsyncSession, family_id: uuid.UUID, *, full: bool = False) -> int:
+def _readable_record_text(cipher: FamilyCipher, record: MedicalRecord) -> str | None:
+    """The text to index, or None for a record these keys can't open: it is left out, and the
+    family's other records are still indexed."""
+    try:
+        return _record_text(cipher, record)
+    except (*PRIVATE_UNREADABLE, InvalidTag) as exc:
+        logger.warning("record not indexed record=%s error=%s", record.id, type(exc).__name__)
+        return None
+
+
+async def refresh_records(session: AsyncSession, family_id: uuid.UUID) -> bool:
+    """Index the newest records added or edited since the family was last indexed. True when
+    there was more than one question can index, for the caller to queue as a job.
+
+    Runs inside the assistant's request, which carries the family's keys, so it is bounded: a
+    whole family (after an import or a key change) would outlast the request. Every content
+    edit bumps ``content_version``. Commits; the caller holds no lock and has nothing pending.
+    A step the embedding service refuses is left out, as retrieval does when that service is
+    down, and the next question tries it again."""
+    current = select(RecordChunk.id).where(
+        RecordChunk.record_id == MedicalRecord.id,
+        RecordChunk.content_version == MedicalRecord.content_version,
+        RecordChunk.embedder_id == get_embedder().identifier,
+    )
+    stale = list(
+        await session.scalars(
+            select(MedicalRecord.id)
+            .where(source_predicate("medical_records", family_id=family_id), ~current.exists())
+            .order_by(MedicalRecord.updated_at.desc())
+            .limit(REFRESH_LIMIT + 1)
+        )
+    )
+    await session.commit()
+    embed_by = asyncio.get_running_loop().time() + REFRESH_SECONDS
+    steps = [stale[:1], *batched(stale[1:REFRESH_LIMIT], REFRESH_STEP)] if stale else []
+    for step in steps:
+        if asyncio.get_running_loop().time() >= embed_by:
+            return True
+        try:
+            await reindex_family(session, family_id, record_ids=step, embed_by=embed_by)
+            await session.commit()
+        except TimeoutError:
+            await session.rollback()
+            return True
+        except EmbeddingUnavailable:
+            logger.warning("records not refreshed for a question: embedding failed")
+            await session.rollback()
+    return len(stale) > REFRESH_LIMIT
+
+
+async def reindex_family(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    *,
+    full: bool = False,
+    record_ids: Sequence[uuid.UUID] | None = None,
+    embed_by: float | None = None,
+) -> int:
     """(Re)build chunks for all processable records in a family. Returns count of
-    chunks written. Incremental unless ``full=True`` (unchanged items are skipped)."""
+    chunks written. Incremental unless ``full=True`` (unchanged items are skipped).
+    ``record_ids`` narrows the run to those records and leaves documents alone. Embedding past
+    ``embed_by`` (event loop time) raises ``TimeoutError``."""
     principal = Principal.worker(WORKER_NAME)
     embedder = get_embedder()
+    trigger = "scheduled" if record_ids is None else "assistant question:"
 
     await lock_source_egress_families(session, family_id=family_id, sources=())
     sources: list[SourceRef] = []
-    for model in (MedicalRecord, Document):
-        rows = (
-            await session.execute(
-                select(model.id, model.member_id).where(
-                    source_predicate(model.__tablename__, family_id=family_id)
-                )
-            )
-        ).all()
+    for model in (MedicalRecord, Document) if record_ids is None else (MedicalRecord,):
+        roots = select(model.id, model.member_id).where(
+            source_predicate(model.__tablename__, family_id=family_id)
+        )
+        if record_ids is not None:
+            roots = roots.where(model.id.in_(record_ids))
+        rows = (await session.execute(roots)).all()
         sources.extend(
             await eligible_processing_sources(
                 session,
@@ -245,12 +349,14 @@ async def reindex_family(session: AsyncSession, family_id: uuid.UUID, *, full: b
     record_count, changed_count, doc_count = len(records), len(changed_records), len(doc_rows)
     if changed_records or doc_rows:
         async with open_family_cipher(
-            session, family_id, principal, reason="scheduled RAG source snapshot", for_write=False
+            session, family_id, principal, reason=f"{trigger} RAG source snapshot", for_write=False
         ) as cipher:
             for record in changed_records:
-                prepared_sources.append(
-                    ("record", record.id, record.content_version, _record_text(cipher, record))
-                )
+                record_text = _readable_record_text(cipher, record)
+                if record_text is not None:
+                    prepared_sources.append(
+                        ("record", record.id, record.content_version, record_text)
+                    )
             for doc_id, version, text_ct in doc_rows:
                 if text_ct is not None:
                     prepared_sources.append(
@@ -284,9 +390,10 @@ async def reindex_family(session: AsyncSession, family_id: uuid.UUID, *, full: b
             continue
         pieces_by_source = [_chunk(item[3]) for item in admitted]
         pieces_flat = [piece for pieces in pieces_by_source for piece in pieces]
-        vectors = await embedder.aembed_many(pieces_flat)
+        async with asyncio.timeout_at(embed_by):
+            vectors = await embedder.aembed_many(pieces_flat)
         if len(vectors) != len(pieces_flat):
-            raise ValueError("embedding batch size mismatch")
+            raise EmbeddingUnavailable("embedding batch size mismatch")
         offset = 0
         for (kind, source_id, version, text), pieces in zip(
             admitted, pieces_by_source, strict=True
@@ -297,32 +404,7 @@ async def reindex_family(session: AsyncSession, family_id: uuid.UUID, *, full: b
             offset += len(pieces)
 
     await lock_source_egress_families(session, family_id=family_id, sources=())
-    # Purge chunks whose parent is now Tier-2 (excluded) — they can linger from before the
-    # record/document was walled off (a flag flip doesn't reindex), and Tier-2 must never
-    # remain in the vector store. (Retrieval also filters these out as belt-and-suspenders.)
-    # Chunks whose parent row was *deleted* are removed by the FK ON DELETE CASCADE.
-    await session.execute(
-        delete(RecordChunk).where(
-            RecordChunk.family_id == family_id,
-            RecordChunk.record_id.not_in(
-                select(MedicalRecord.id).where(
-                    MedicalRecord.family_id == family_id,
-                    source_predicate("medical_records", family_id=family_id),
-                )
-            ),
-        )
-    )
-    await session.execute(
-        delete(DocumentChunk).where(
-            DocumentChunk.family_id == family_id,
-            DocumentChunk.document_id.not_in(
-                select(Document.id).where(
-                    Document.family_id == family_id,
-                    source_predicate("documents", family_id=family_id),
-                )
-            ),
-        )
-    )
+    await _purge_excluded_chunks(session, family_id)
 
     chunks_written = 0
     refs = tuple(source_refs[kind, sid] for kind, sid, *_ in prepared)
@@ -364,7 +446,7 @@ async def reindex_family(session: AsyncSession, family_id: uuid.UUID, *, full: b
     )
     if current_prepared and get_embedder().identifier == active_embedder_id:
         async with open_family_cipher(
-            session, family_id, principal, reason="scheduled RAG reindex"
+            session, family_id, principal, reason=f"{trigger} RAG reindex"
         ) as cipher:
             for kind, source_id, version, text, pieces, vectors in current_prepared:
                 source = current_sources.get((kind, source_id))
@@ -375,7 +457,7 @@ async def reindex_family(session: AsyncSession, family_id: uuid.UUID, *, full: b
                 ):
                     continue
                 if isinstance(source, MedicalRecord):
-                    current_text = _record_text(cipher, source)
+                    current_text = _readable_record_text(cipher, source)
                 else:
                     text_ct = document_texts.get(source_id)
                     if text_ct is None:
