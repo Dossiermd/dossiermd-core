@@ -26,7 +26,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.state import get_v1_redis
-from app.audit.log import AuditDetails, record_audit
+from app.audit.log import AuditDetails, activate_key_unwrap_aggregation, record_audit
 from app.config import get_settings
 from app.db import get_session
 from app.mcp.http import (
@@ -41,6 +41,7 @@ from app.mcp.registry import Registry, ResolvedCredential, ToolContext
 from app.mcp_patient import reads, search, writes
 from app.mcp_patient.prompts import PATIENT_INSTRUCTIONS, PROMPTS
 from app.models.audit import ActorType, AuditAction
+from app.security.grant_context import note_token_owner
 from app.services.cost_admission import (
     admit_mcp_patient,
     admit_mcp_patient_family,
@@ -121,6 +122,10 @@ async def resolve_patient(request: Request, session: AsyncSession) -> ResolvedCr
     )
     # The grant's last_used_at; also ends the row lock that write took before any tool runs.
     await session.commit()
+    # As for an API token (app/deps.py): one key-use log entry per call, kept when the tool
+    # refuses, under the owner's name.
+    activate_key_unwrap_aggregation(session)
+    note_token_owner(resolved.user.id)
     return credential
 
 

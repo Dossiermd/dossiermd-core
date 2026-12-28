@@ -32,21 +32,29 @@ function ClaimSelfForm({ familyId, memberId, open, onOpenChange }: Props) {
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const member = useQuery({ queryKey: ["member", familyId, memberId], queryFn: () => api.getMember(familyId, memberId), retry: false, staleTime: 0 });
-  const stale = member.data?.user_id != null;
+  // Only the first check hides the form: a later live refresh must not take away a typed code.
+  const checking = member.isFetching && !member.isFetchedAfterMount;
+  // Neither may a later check that failed, unless it says the person is gone.
+  const [openedAt] = useState(() => Date.now());
+  const unchecked = !member.data || (member.isError
+    && (member.dataUpdatedAt < openedAt || (member.error instanceof ApiError && member.error.status === 404)));
+  // While our own claim is running, a refresh may already show our login on this person.
+  const stale = !busy && member.data?.user_id != null;
   async function claim() {
-    if (working.current || retryAt > 0 || member.isError || member.isFetching || !member.data || stale || !code.trim()) return;
+    if (working.current || retryAt > 0 || unchecked || checking || stale || !code.trim()) return;
     working.current = true;
     setBusy(true);
     try {
       const target = await api.claimSelf(familyId, memberId, code.trim());
       if (!alive.current) return;
-      for (const key of ["members", "member", "tree", "connected-tree", "connections"]) void qc.invalidateQueries({ queryKey: [key, familyId] });
+      for (const key of ["members", "member", "tree", "connected-tree", "hereditary-risk", "connections"]) void qc.invalidateQueries({ queryKey: [key, familyId] });
       void refreshUser();
       setCode("");
       onOpenChange(false);
       toast.success(`Your login is now linked to ${target.display_name}.`);
     } catch (err) {
       if (!alive.current) return;
+      if (!(err instanceof ApiError)) void refreshUser(); // the claim may have worked
       if (err instanceof ApiError && err.retryAfterSeconds) setRetryAt(Date.now() + err.retryAfterSeconds * 1000);
       toast.error(err instanceof ApiError
         ? claimPermissionError(err.status, (err.detail as { code?: string } | undefined)?.code, err.message)
@@ -61,11 +69,11 @@ function ClaimSelfForm({ familyId, memberId, open, onOpenChange }: Props) {
         <DialogTitle>Link your login</DialogTitle>
         <DialogDescription>An archive suggestion is not permission to claim a person. Ask another family owner or admin for a claim code for your login. Linking removes your empty starter profile.</DialogDescription>
       </DialogHeader>
-      {member.isFetching ? <Spinner /> : member.isError || !member.data ? <p>{member.error instanceof ApiError && member.error.status === 404 ? "This person is no longer available." : "Couldn't check this person. Try again before linking your login."}</p>
-        : stale ? <p>That person is already linked to another login.</p> : <Field label="Claim code" htmlFor="claim-code"><Input id="claim-code" autoComplete="off" maxLength={128} value={code} onChange={e => setCode(e.target.value)} disabled={busy} /><p>Enter the claim code a family owner or admin gave you.</p></Field>}
+      {checking ? <Spinner /> : unchecked ? <p>{member.error instanceof ApiError && member.error.status === 404 ? "This person is no longer available." : "Couldn't check this person. Try again before linking your login."}</p>
+        : stale ? <p>{member.data?.is_self ? "Your login is already linked to this person." : "That person is already linked to another login."}</p> : <Field label="Claim code" htmlFor="claim-code"><Input id="claim-code" autoComplete="off" maxLength={128} value={code} onChange={e => setCode(e.target.value)} disabled={busy} /><p>Enter the claim code a family owner or admin gave you.</p></Field>}
       <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Close</Button>
-        {!stale && member.data && !member.isFetching && <Button onClick={() => void claim()} disabled={busy || retryAt > 0 || member.isError || member.isFetching || !member.data || !code.trim()}>{busy ? "Linking…" : "Link my login"}</Button>}
+        {!stale && !unchecked && !checking && <Button onClick={() => void claim()} disabled={busy || retryAt > 0 || !code.trim()}>{busy ? "Linking…" : "Link my login"}</Button>}
       </div>
     </DialogContent>
   </Dialog>;
