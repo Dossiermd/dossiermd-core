@@ -12,7 +12,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -21,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.ui.theme.ControlShape
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
+import kotlinx.coroutines.delay
 
 /**
  * The one way a rejected write is shown — and **spoken**.
@@ -44,14 +49,20 @@ import com.dossiermd.ui.theme.toneTint
 fun WriteError(message: String?, modifier: Modifier = Modifier) {
     // A wait that has run out leaves an empty message behind (AuthRetryState.errorMessage).
     val text = message?.takeUnless { it.isBlank() } ?: return
-    // A wait counts down in this text every second (AuthRetryState.message). Only the first wording
-    // is announced: a message that differs from it by its numbers alone is on screen, not spoken.
-    val announced = remember(text.filterNot(Char::isDigit)) { text }
+    val failure = remember { AnnouncedFailure() }.apply { show(text) }
+    // A wait can tick right after it is first drawn, so TalkBack gets a second to read the banner
+    // before a countdown goes quiet.
+    var readOut by remember { mutableIntStateOf(0) }
+    LaunchedEffect(failure.revision) {
+        delay(1_000)
+        readOut = failure.revision
+    }
+    val spoken = text == failure.firstWording || readOut != failure.revision
     val scheme = MaterialTheme.colorScheme
     Row(
         // The outer edge keeps the banner off the sentence above it in a dialog without row spacing.
         modifier.fillMaxWidth().padding(vertical = 4.dp)
-            .semantics(mergeDescendants = true) { if (text == announced) liveRegion = LiveRegionMode.Polite }
+            .semantics(mergeDescendants = true) { if (spoken) liveRegion = LiveRegionMode.Polite }
             .background(
                 // The sign-in cover is dark in both themes, so the light tint would hide its text.
                 if (LocalOnCover.current) scheme.error.copy(alpha = 0.16f) else toneTint(Tone.CLAY),
@@ -62,5 +73,35 @@ fun WriteError(message: String?, modifier: Modifier = Modifier) {
     ) {
         Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = scheme.error, modifier = Modifier.size(18.dp))
         Text(text, style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
+    }
+}
+
+/**
+ * Tells a new failure from the countdown of one already announced. A wait (`retryWaitText`) rewrites
+ * its sentence every second, and spoken each time it would talk over the whole form.
+ */
+private class AnnouncedFailure {
+    var revision = 0
+        private set
+    var firstWording = ""
+        private set
+    private var sentence: String? = null
+    private var seconds = 0L
+
+    fun show(text: String) {
+        val wait = WAIT.find(text)
+        val left = wait?.let { (it.groupValues[1].toLongOrNull() ?: 0) * if (it.groupValues[2] == "minute") 60 else 1 } ?: 0
+        val around = if (wait == null) text else text.removeRange(wait.range)
+        // The same sentence with more time left is a new refusal.
+        if (around != sentence || left > seconds) {
+            revision++
+            firstWording = text
+        }
+        sentence = around
+        seconds = left
+    }
+
+    private companion object {
+        val WAIT = Regex("""(\d+) (minute|second)s?""")
     }
 }
