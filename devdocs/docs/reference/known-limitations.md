@@ -767,12 +767,19 @@ item says what does not work or is simplified and, where there is one, the worka
 - When you delete a reading, its copies go from every unit you can edit. A unit you may only read,
   or have left, keeps its copy. A reading you change is not changed there either, and replacing
   another person's reading changes it only in the unit you are in. If you can edit that unit again
-  later, its old copies stay as they are until the same reading is sent again. A day's total or a
-  typed reading that you deleted and entered again is then listed there beside the old copy, so that
-  day's sum is too high, and an old copy that a newer one hid is listed again if you delete the
-  newer one. Delete the old copy in that unit. If you move out of such a unit with a copy of its
-  records, or restore its backup, the old copies count as your own readings there and can be copied
-  to your other units.
+  later, a day's total or a typed reading that you deleted and entered again is listed there beside
+  the old copy, so that day's sum is too high, and an old copy that a newer one hid is listed again
+  if you delete the newer one. Delete the old copy in that unit. If you move out of such a unit with
+  a copy of its records, or restore its backup, the old copies count as your own readings there and
+  can be copied to your other units.
+- When you can edit a unit again after a time when you could only read it, only the last few days of
+  phone readings are brought up to date, at the phone's next sync. Other readings you added in your
+  other unit in that time stay missing there, and other readings that changed in that time keep
+  their old value. To fix a typed reading, delete it in the unit where you entered it and enter it
+  again. To fix phone readings, open the unit your phone syncs to and use "Re-import" on the phone's
+  Health screen. This first deletes everything that Health Connect or Apple Health sent to that
+  unit, and its copies in every unit you can edit. It then sends the last 365 days again, so older
+  readings do not come back.
 - A night or workout from a cloud connection stays deleted once you delete it, including after you
   reconnect. DossierMD keeps the night's date or the provider's workout ID, and nothing else from
   the entry, so it can skip that item. The encrypted backup carries this list; the portable archive
