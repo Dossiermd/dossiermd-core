@@ -70,9 +70,17 @@ final class HubShortcutsTests: XCTestCase {
         let ids = ["r:private:0", "r:record:0"]
         let snapshot = try await resolveHubFavorites(api, "f", ids, [current])
         XCTAssertEqual(["r:record:0": "uuid"], snapshot.aliases)
+        XCTAssertEqual(["r:private:0"], snapshot.needKey)
         XCTAssertEqual([current], pinnedHubs(ids, snapshot.hubs, aliases: snapshot.aliases))
         // Its star stays in the list that the next star writes.
         XCTAssertEqual(["r:private:0"], toggledFavoriteHubs(ids, "uuid", aliases: ["r:record:0"]))
+    }
+
+    func testAStarThatNeedsTheKeyMayStandOnlyForAHubOfItsCondition() {
+        XCTAssertTrue(mayStandForHubOf(["r:record:1"], "record"))
+        XCTAssertTrue(mayStandForHubOf(["record"], "record"))
+        XCTAssertFalse(mayStandForHubOf(["r:record-2:0", "uuid"], "record"))
+        XCTAssertFalse(mayStandForHubOf(["r:record:0"], nil))
     }
 
     func testAnyOtherRefusalOfAPinStillFailsTheWholeResolution() async throws {

@@ -200,7 +200,7 @@ private struct MeScreenContent: View {
             let list = try await readFamilyHubs(repo, fid)
             let resolved = try await resolveHubFavorites(repo.api, fid, hubFavorites.favorites(session), list)
             try Task.checkCancellation()
-            await MainActor.run { hubFavorites.rememberAliases(resolved.aliases, session, epoch: epoch) }
+            await MainActor.run { hubFavorites.rememberAliases(resolved.aliases, session, epoch: epoch, needKey: resolved.needKey) }
             return resolved.hubs
         }
         .loadTask(id: "\(meId)|evt|\(readRefresh)", into: $events) {

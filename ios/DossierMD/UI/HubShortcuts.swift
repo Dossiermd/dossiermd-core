@@ -27,12 +27,25 @@ func launcherHubs(_ ids: [String], _ hubs: [HubSummaryOut], _ records: [RecordOu
 struct HubFavoriteSnapshot {
     let hubs: [HubSummaryOut]
     let aliases: [String: String]
+    /// Stars whose hub this device can't tell, because it has no private key.
+    var needKey: Set<String> = []
+}
+
+/// TWIN: web lib/useHubs.ts and Android ui/HubShortcuts.kt HUB_STAR_NEEDS_KEY.
+let HUB_STAR_NEEDS_KEY =
+    "This shortcut can't be changed here, because this device doesn't have the key for private entries."
+
+/// Whether a star that needs the private key may stand for a hub of this condition.
+func mayStandForHubOf(_ needKey: Set<String>, _ recordId: String?) -> Bool {
+    guard let recordId else { return false }
+    return needKey.contains { $0 == recordId || $0.hasPrefix("r:\(recordId):") }
 }
 
 /// A5 redirects a customised virtual id to its new UUID. Resolve only unmatched virtual pins;
 /// ordinary stale ids stay omitted. Legacy record aliases and redirects share the same toggle.
 func resolveHubFavorites(_ api: ApiService, _ familyId: String, _ ids: [String], _ hubs: [HubSummaryOut]) async throws -> HubFavoriteSnapshot {
     var aliases: [String: String] = [:]
+    var needKey: Set<String> = []
     for id in Set(ids) {
         try Task.checkCancellation()
         if let match = hubs.first(where: { $0.id == id || $0.record_id == id }) {
@@ -40,16 +53,17 @@ func resolveHubFavorites(_ api: ApiService, _ familyId: String, _ ids: [String],
             aliases[id] = match.id
         } else if id.hasPrefix("r:"), isAllowedPendingRoute(hubRoute(id)) {
             do {
-                let resolved = try await api.hub(familyId, id)
-                if resolved.id != id { aliases[id] = resolved.id }
-            } catch let error as ApiError where error.status == 404
-                || (error.status == 428 && errorDetailCode(error) == "vault_private_key_required") {
-                // The condition or hub was removed, or the hub is private and this device has no
-                // private key (one that holds it has already sent it): the star stays saved as it is.
+                aliases[id] = try await api.hub(familyId, id).id
+            } catch let error as ApiError where error.status == 404 {
+                // The condition or hub was removed.
+            } catch let error as ApiError where error.status == 428 && errorDetailCode(error) == "vault_private_key_required" {
+                // The hub is private and this device has no private key (one that holds it has
+                // already sent it): the star stays saved as it is.
+                needKey.insert(id)
             }
         }
     }
-    return HubFavoriteSnapshot(hubs: hubs, aliases: aliases)
+    return HubFavoriteSnapshot(hubs: hubs, aliases: aliases, needKey: needKey)
 }
 
 func readFamilyHubs(_ repo: DossierMDRepository, _ familyId: String) async throws -> [HubSummaryOut] {
@@ -104,6 +118,7 @@ func readFamilyHubs(_ repo: DossierMDRepository, _ familyId: String) async throw
     @Published private(set) var busy = false
     @Published private(set) var error: String?
     @Published private var resolvedAliases: [String: String] = [:]
+    @Published private var pinsNeedingKey: Set<String> = []
     private var aliasesFamilyId: String?
     private var userId: String?
     private var generation = 0
@@ -115,6 +130,7 @@ func readFamilyHubs(_ repo: DossierMDRepository, _ familyId: String) async throw
         if userId != session.me.id { clear(); userId = session.me.id }
         if aliasesFamilyId != session.activeFamilyId {
             resolvedAliases = [:]
+            pinsNeedingKey = []
             aliasesFamilyId = session.activeFamilyId
         }
         // An in-flight recovery may have read /me before our PATCH. Keep its receipt until a
@@ -133,16 +149,23 @@ func readFamilyHubs(_ repo: DossierMDRepository, _ familyId: String) async throw
         userId == session.me.id && aliasesFamilyId == session.activeFamilyId ? resolvedAliases : [:]
     }
 
-    func rememberAliases(_ aliases: [String: String], _ session: Session, epoch: Int) {
+    /// Saved stars whose hub this device can't tell without the private key.
+    func needKey(_ session: Session) -> Set<String> {
+        userId == session.me.id && aliasesFamilyId == session.activeFamilyId ? pinsNeedingKey.intersection(ids) : []
+    }
+
+    func rememberAliases(_ aliases: [String: String], _ session: Session, epoch: Int, needKey: Set<String> = []) {
         guard userId == session.me.id, aliasesFamilyId == session.activeFamilyId,
               epoch == HubLauncherShortcuts.sessionEpoch() else { return }
-        resolvedAliases.merge(aliases, uniquingKeysWith: { _, new in new })
+        resolvedAliases = resolvedAliases.filter { !needKey.contains($0.key) }
+            .merging(aliases, uniquingKeysWith: { _, new in new })
+        pinsNeedingKey = pinsNeedingKey.subtracting(aliases.keys).union(needKey)
     }
 
     func clear() {
         generation += 1; readRevision += 1; hasReceipt = false
         userId = nil; ids = []; busy = false; error = nil
-        resolvedAliases = [:]; aliasesFamilyId = nil
+        resolvedAliases = [:]; pinsNeedingKey = []; aliasesFamilyId = nil
     }
 
     func begin(_ session: Session) -> Int? {
@@ -200,6 +223,9 @@ struct FavoriteHubButton: View {
     @ObservedObject private var connection = OfflineState.shared
     @State private var aliasRead: LoadState<Bool> = .loading
     @State private var retry = 0
+    @State private var toldNeedsKey = false
+
+    private var needsKey: Bool { mayStandForHubOf(shortcuts.needKey(session), legacyRecordId) }
 
     private var aliases: [String] {
         shortcuts.aliases(session).filter { $0.value == recordId }.map(\.key)
@@ -213,6 +239,11 @@ struct FavoriteHubButton: View {
         let favorite = !Set(shortcuts.favorites(session)).isDisjoint(with: Set([recordId] + aliases))
         VStack {
             Button {
+                if needsKey {
+                    toldNeedsKey = true
+                    HubShortcutsRefresh.shared.bump() // The key may have arrived since the stars were read.
+                    return
+                }
                 Task { await shortcuts.toggle(repo, session, recordId, aliases: aliases, onProfileUpdated: { vm.reloadSession() }) }
             } label: {
                 Image(systemName: favorite ? "star.fill" : "star")
@@ -220,7 +251,11 @@ struct FavoriteHubButton: View {
             }
             .buttonStyle(.plain)
             .disabled(shortcuts.busy || connection.offline || unresolvedLegacyPin)
-            .accessibilityLabel(favorite ? "Remove from shortcuts" : "Add to shortcuts")
+            .accessibilityLabel(needsKey ? HUB_STAR_NEEDS_KEY : favorite ? "Remove from shortcuts" : "Add to shortcuts")
+            // An alert: in a hub's row there is no room beside the title.
+            .alert(HUB_STAR_NEEDS_KEY, isPresented: Binding(get: { needsKey && toldNeedsKey }, set: { toldNeedsKey = $0 })) {
+                Button("Close", role: .cancel) {}
+            }
             .accessibilityAddTraits(favorite ? .isSelected : [])
             if let error = shortcuts.error { MutedText(error) }
             if aliasRead.error != nil && unresolvedLegacyPin {
@@ -234,7 +269,7 @@ struct FavoriteHubButton: View {
             let list = try await repo.api.memberHubs(session.activeFamilyId, memberId)
             let resolved = try await resolveHubFavorites(repo.api, session.activeFamilyId, [legacyRecordId], list)
             try Task.checkCancellation()
-            await MainActor.run { shortcuts.rememberAliases(resolved.aliases, session, epoch: epoch) }
+            await MainActor.run { shortcuts.rememberAliases(resolved.aliases, session, epoch: epoch, needKey: resolved.needKey) }
             return true
         }
     }
@@ -286,7 +321,7 @@ enum HubLauncherShortcuts {
             let records = try await readHubShortcutRecords(repo, session.activeFamilyId)
             return (resolved, records)
         }), !Task.isCancelled else { return }
-        HubShortcutFavorites.shared.rememberAliases(snapshot.0.aliases, session, epoch: epoch)
+        HubShortcutFavorites.shared.rememberAliases(snapshot.0.aliases, session, epoch: epoch, needKey: snapshot.0.needKey)
         let items = launcherHubs(ids, snapshot.0.hubs, snapshot.1, 4, aliases: snapshot.0.aliases).map { hub in
             UIApplicationShortcutItem(type: "hub", localizedTitle: hub.title,
                 localizedSubtitle: nil, icon: UIApplicationShortcutIcon(type: .favorite),

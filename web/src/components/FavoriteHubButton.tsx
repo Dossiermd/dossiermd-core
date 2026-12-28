@@ -3,7 +3,7 @@ import { Star } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { isHubFavorite, toggleHubFavorite } from "@/lib/hubEditor";
-import { useHubFavoriteAliases } from "@/lib/useHubs";
+import { HUB_STAR_NEEDS_KEY, useHubFavoriteAliases } from "@/lib/useHubs";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
@@ -21,7 +21,7 @@ export function FavoriteHubButton({ hubId, className }: { hubId: string; classNa
   const canonicalId = resolved.aliases.get(hubId) ?? hubId;
   const aliases = [...resolved.aliases].filter(([, id]) => id === canonicalId).map(([id]) => id);
   const favorite = isHubFavorite(favs, canonicalId, aliases);
-  const label = resolved.failed ? "Try again to load shortcuts" : favorite ? "Remove from shortcuts" : "Add to shortcuts";
+  const label = resolved.failed ? "Try again to load shortcuts" : resolved.needsKey ? HUB_STAR_NEEDS_KEY : favorite ? "Remove from shortcuts" : "Add to shortcuts";
   const toggle = useMutation({
     mutationFn: () => api.updateProfile({ favorite_hubs: toggleHubFavorite(favs, canonicalId, aliases) }),
     onSuccess: () => refreshUser(),
@@ -38,6 +38,7 @@ export function FavoriteHubButton({ hubId, className }: { hubId: string; classNa
         e.preventDefault();
         e.stopPropagation();
         if (resolved.failed) resolved.retry();
+        else if (resolved.needsKey) toast.info(HUB_STAR_NEEDS_KEY);
         else toggle.mutate();
       }}
       className={cn(

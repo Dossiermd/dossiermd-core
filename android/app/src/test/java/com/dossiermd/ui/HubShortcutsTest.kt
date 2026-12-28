@@ -75,6 +75,13 @@ class HubShortcutsTest {
         }
     }
 
+    @Test fun aStarThatNeedsTheKeyMayStandOnlyForAHubOfItsCondition() {
+        assertTrue(mayStandForHubOf(setOf("r:record:1"), "record"))
+        assertTrue(mayStandForHubOf(setOf("record"), "record"))
+        assertFalse(mayStandForHubOf(setOf("r:record-2:0", "uuid"), "record"))
+        assertFalse(mayStandForHubOf(setOf("r:record:0"), null))
+    }
+
     @Test fun toggleAddsAtTheEndAndDeduplicates() {
         assertEquals(listOf("d", "a"), toggledFavoriteHubs(listOf("d", "d"), "a"))
     }

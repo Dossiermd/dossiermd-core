@@ -104,6 +104,7 @@ class HubLauncherShortcutsTest {
         HubLauncherShortcuts.rebuild(context, api.repository(), currentSession)
         Assert.assertEquals(listOf("hub-uuid"), manager.dynamicShortcuts.map { it.id })
         Assert.assertEquals(mapOf("r:a:0" to "uuid"), HubShortcutFavorites.aliases(currentSession))
+        Assert.assertEquals(setOf("r:p:0"), HubShortcutFavorites.needKey(currentSession))
         // Its star stays in the list that the next star writes.
         Assert.assertEquals(listOf("r:p:0"), toggledFavoriteHubs(currentSession.me.favorite_hubs, "uuid", listOf("r:a:0")))
         api.assertNoUnmatchedRequests()

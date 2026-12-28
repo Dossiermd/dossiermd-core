@@ -56,10 +56,14 @@ function needsPrivateKey(error: unknown): boolean {
     (error.detail as { code?: unknown } | null | undefined)?.code === "vault_private_key_required";
 }
 
+/** Twin: Android/iOS HubShortcuts HUB_STAR_NEEDS_KEY. */
+export const HUB_STAR_NEEDS_KEY =
+  "This shortcut can't be changed here, because this device doesn't have the key for private entries.";
+
 /** the server resolves legacy records and shadowed virtual IDs to the current hub UUID.
  * Resolve every saved alias before a whole-list write; a refused read must not lose pins.
- * A star that needs the private key stays saved as it is and stops only a hub of its own condition,
- * which may be the one it stands for, or a hub that can't be read either.
+ * A star that needs the private key stays saved as it is and holds back (`needsKey`) only a hub of
+ * its own condition, which may be the one it stands for, or a hub that can't be read either.
  * Twin: Android/iOS HubShortcuts resolveHubFavorites. Family-scoped query keys discard redirects
  * when the active unit changes, and realtime invalidation refreshes them after Revert. */
 export function useHubFavoriteAliases(familyId: string, favs: readonly string[], hubId: string) {
@@ -76,14 +80,13 @@ export function useHubFavoriteAliases(familyId: string, favs: readonly string[],
   const aliases = new Map<string, string>();
   reads.forEach((read, i) => { if (read.data) aliases.set(distinct[i], read.data.id); });
   const hub = reads[distinct.indexOf(hubId)].data;
-  const blocks = (error: unknown, id: string) => {
-    if (needsPrivateKey(error)) return !hub || (!!hub.record_id && (id === hub.record_id || id.startsWith(`r:${hub.record_id}:`)));
-    return !(error instanceof ApiError && error.status === 404);
-  };
+  const maySame = (id: string) => !hub || (!!hub.record_id && (id === hub.record_id || id.startsWith(`r:${hub.record_id}:`)));
   return {
     aliases,
     loading: !familyId || reads.some((read) => read.isPending),
-    failed: reads.some((read, i) => read.isError && blocks(read.error, distinct[i])),
+    failed: reads.some((read) => read.isError && !needsPrivateKey(read.error) &&
+      !(read.error instanceof ApiError && read.error.status === 404)),
+    needsKey: reads.some((read, i) => read.isError && needsPrivateKey(read.error) && maySame(distinct[i])),
     retry: () => reads.forEach((read) => { if (read.isError) void read.refetch(); }),
   };
 }
