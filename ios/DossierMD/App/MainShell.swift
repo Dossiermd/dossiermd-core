@@ -132,6 +132,10 @@ struct MainShell: View {
         }
         return quickAddPerson(members, activeId: activePerson.memberId, selfId: session.defaultPersonId)?.id
     }
+    /// Nil while the people aren't loaded, so `sharedIds` keeps what the last list said.
+    private var loadedSharedIds: Set<String>? {
+        shellMembers.value.map { Set($0.filter { $0.linked_unit_name != nil }.map(\.id)) }
+    }
     private var voiceAvailable: Bool {
         canAdd && !session.me.is_demo && session.flag("voice") && quickAddSubject != nil
     }
@@ -474,8 +478,10 @@ struct MainShell: View {
         .loadTask(id: "\(session.activeFamilyId)-\(membersRefresh.version)", into: $shellMembers) {
             try await vm.repo.api.members(session.activeFamilyId)
         }
+        .onChange(of: loadedSharedIds, initial: true) { _, ids in
+            if let ids { sharedIds = ids }
+        }
         .onChange(of: PersonRoster(ids: shellMembers.value?.map(\.id), selfUnknown: session.selfUnknown), initial: true) { _, roster in
-            if let list = shellMembers.value { sharedIds = Set(list.filter { $0.linked_unit_name != nil }.map(\.id)) }
             if let ids = roster.ids, let chosen = activePerson.standInId, !ids.contains(chosen) { activePerson.standInId = nil }
             activePerson.memberId = resolvedActivePerson(
                 routeMemberId: explicitMemberId(in: visibleRoute),
