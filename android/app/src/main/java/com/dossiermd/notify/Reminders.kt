@@ -638,8 +638,6 @@ private suspend fun coveredDoseReminders(
         null
     }.orEmpty()
     val today = com.dossiermd.ui.feedDay(now.toString())
-    val counts = com.dossiermd.ui.regimenQueuedCounts(
-        queued, familyId, java.time.LocalDate.parse(today), items, now)
     return asked.filter { note ->
         val item = items.find { it.id == note.supplement_id } ?: return@filter false
         val day = com.dossiermd.ui.scheduleDayOf(item, today, now)
@@ -656,10 +654,12 @@ private suspend fun coveredDoseReminders(
                 null
             } ?: return@filter false
             val left = maxOf(1, doseCover(item, dueOn, note.scheduled_time, sent.size))
-            return@filter coveredByQueue(DoseSlot(0, item.id, dueOn, item.schedule?.tz ?: "UTC", left), queued)
+            return@filter coveredByQueue(DoseSlot(0, item.id, dueOn, item.schedule?.tz ?: "UTC", left), queued, note.scheduled_time)
         }
         // The feed lists it, so the doses the server has don't cover it: at least one more must.
-        dueOn == day && (counts[item.id] ?: 0) >= maxOf(1, doseCover(item, day, note.scheduled_time, item.doses_today))
+        val left = maxOf(1, doseCover(item, day, note.scheduled_time, item.doses_today))
+        val tz = item.schedule?.tz?.takeIf { it.isNotBlank() } ?: com.dossiermd.ui.displayZone().id
+        dueOn == day && coveredByQueue(DoseSlot(0, item.id, day, tz, left), queued, note.scheduled_time)
     }.toSet()
 }
 
@@ -912,6 +912,7 @@ internal fun buildReminderNotification(
             putExtra(SupplementActionReceiver.EXTRA_FAMILY_ID, familyId)
             putExtra(SupplementActionReceiver.EXTRA_SUPPLEMENT_ID, n.supplement_id)
             putExtra(SupplementActionReceiver.EXTRA_DUE_ON, n.due_on)
+            putExtra(SupplementActionReceiver.EXTRA_REMINDER_TIME, n.scheduled_time)
             putExtra(SupplementActionReceiver.EXTRA_NOTIF_ID, n.id.hashCode())
         }
         val takePending = PendingIntent.getBroadcast(

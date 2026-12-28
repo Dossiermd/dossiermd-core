@@ -44723,6 +44723,18 @@
             ],
             "title": "Dose"
           },
+          "reminder_time": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminder Time"
+          },
           "source": {
             "default": "manual",
             "maxLength": 4096,
@@ -100283,6 +100295,18 @@
                   }
                 ],
                 "title": "Dose"
+              },
+              "reminder_time": {
+                "anyOf": [
+                  {
+                    "maxLength": 4096,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reminder Time"
               },
               "source": {
                 "default": "manual",

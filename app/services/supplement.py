@@ -24,7 +24,7 @@ from typing import Any, Literal
 from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
@@ -2052,6 +2052,7 @@ async def log_intake(
     taken_at: datetime.datetime | None = None,
     dose: str | None = None,
     reminder_event_id: uuid.UUID | None = None,
+    reminder_time: str | None = None,
 ) -> SupplementIntake:
     """Record one logged dose. **Decoupled from reminders**: logging never resolves,
     completes, or advances a calendar reminder — it only writes the intake. A
@@ -2059,13 +2060,17 @@ async def log_intake(
     ``covered_dose_reminders`` + ``schedule.advance_due_reminders``), which is
     what stops a single dose from ticking off a differently-dated occurrence.
 
-    ``reminder_event_id``: the reminder whose ``taken_on`` occurrence this dose resolves."""
+    ``reminder_event_id``: the reminder whose ``taken_on`` occurrence this dose resolves.
+    ``reminder_time`` names it by its clock time instead; a dose whose reminder is gone, or
+    already has its dose that day, is logged without one."""
     from app.security.locks import acquire_family_crypto_lock
 
     await acquire_family_crypto_lock(session, supp.family_id, blocking=True)
     # Voice can create the regimen and log its first intake in one transaction.
     await session.flush([supp])
     await session.refresh(supp)
+    if reminder_event_id is None and reminder_time is not None:
+        reminder_event_id = await _unanswered_reminder(session, supp, reminder_time, taken_on)
     intake = SupplementIntake(
         family_id=supp.family_id,
         supplement_id=supp.id,
@@ -2097,6 +2102,30 @@ async def log_intake(
         resource=str(supp.id),
     )
     return intake
+
+
+async def _unanswered_reminder(
+    session: AsyncSession, supp: Supplement, clock: str, day: datetime.date
+) -> uuid.UUID | None:
+    """The item's live reminder at ``clock``, unless a dose already answers its ``day``. Under the
+    family lock, so two doses can't both take it."""
+    answered = exists().where(
+        SupplementIntake.family_id == supp.family_id,
+        SupplementIntake.reminder_event_id == CalendarEvent.id,
+        SupplementIntake.reminder_on == day,
+    )
+    return await session.scalar(
+        select(CalendarEvent.id)
+        .where(
+            CalendarEvent.family_id == supp.family_id,
+            CalendarEvent.supplement_id == supp.id,
+            CalendarEvent.scheduled_time == clock,
+            CalendarEvent.status == EventStatus.scheduled,
+            ~answered,
+        )
+        .order_by(CalendarEvent.id)
+        .limit(1)
+    )
 
 
 async def _doses_by_day(

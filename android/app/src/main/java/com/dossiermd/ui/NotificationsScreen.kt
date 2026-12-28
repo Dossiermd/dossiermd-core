@@ -266,6 +266,7 @@ fun NotificationsScreen(
             memberId = n.member_id,
             notificationId = n.id,
             dueOn = n.due_on,
+            reminderTime = n.scheduled_time,
             memberName = n.member_name,
             onDismiss = { supplementTake = null },
             onLogged = { captured ->
@@ -411,6 +412,12 @@ internal fun lateDoseDay(item: SupplementOut?, dueOn: String?, now: java.time.In
     return dueOn?.takeIf { it < todayIn(zone, now) }
 }
 
+/** The clock time of the reminder a dose logged now answers; null for a notice shown ahead of its
+ *  day, whose dose is filed today. TWIN: web SupplementReminderDialog.tsx `answers`, iOS
+ *  NotificationsScreen.swift `answeredReminder`. */
+internal fun answeredReminder(item: SupplementOut?, dueOn: String?, time: String?, now: java.time.Instant): String? =
+    time?.takeIf { item != null && dueOn != null && dueOn <= scheduleDayOf(item, feedDay(now.toString()), now) }
+
 /** The instant a typed "HH:MM" names: today, or [lateDay] when today's is over an hour
  *  away (a time minutes ahead is just now). */
 internal fun takenAt(time: String, lateDay: String?, now: java.time.Instant): String {
@@ -434,6 +441,7 @@ private fun SupplementTakeDialog(
     memberId: String?,
     notificationId: String,
     dueOn: String?,
+    reminderTime: String?,
     // Whose regimen this is — shown so a shared supplement (two people both take
     // Vitamin D) is unambiguous about who you're logging the dose for.
     memberName: String? = null,
@@ -490,6 +498,7 @@ private fun SupplementTakeDialog(
                                 taken_on = lateDay,
                                 dose = dose.trim().ifBlank { null },
                                 taken_at = takenAt(time, lateDay, now),
+                                reminder_time = answeredReminder(supplement, dueOn, reminderTime, now),
                             ),
                         )
                     },
@@ -502,7 +511,8 @@ private fun SupplementTakeDialog(
                     onClick = {
                         val now = java.time.Instant.now()
                         val lateDay = lateDoseDay(supplement, dueOn, now)
-                        logTaken(SupplementIntakeCreate(taken_on = lateDay, taken_at = if (lateDay == null) now.toString() else null))
+                        logTaken(SupplementIntakeCreate(taken_on = lateDay, taken_at = if (lateDay == null) now.toString() else null,
+                            reminder_time = answeredReminder(supplement, dueOn, reminderTime, now)))
                     },
                 ) { Text(if (write.busy) "Saving…" else "Taken as prescribed") }
             }

@@ -630,6 +630,7 @@ async def log_supplement(
         principal=current.principal,
         taken_at=req.taken_at,
         dose=req.dose,
+        reminder_time=req.reminder_time,
     )
     if reservation is not None:
         reservation.resource_id = intake.id

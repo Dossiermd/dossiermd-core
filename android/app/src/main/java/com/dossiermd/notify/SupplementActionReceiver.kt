@@ -47,6 +47,8 @@ class SupplementActionReceiver : BroadcastReceiver() {
         val today = now.atZone(ZoneId.systemDefault()).toLocalDate().toString()
         val dueOn = intent.getStringExtra(EXTRA_DUE_ON)?.takeIf { it <= today }
         val takenAt = if (dueOn != null && dueOn < today) null else now.toString()
+        // Filed on another day than the notice's, it answers none of that day's reminders.
+        val reminderTime = intent.getStringExtra(EXTRA_REMINDER_TIME)?.takeIf { dueOn != null }
         val app = context.applicationContext as? DossierMDApp ?: return
         val repo = app.repository
         // TWIN: iOS NotificationDelegate captures bound/cold-start/rejected ownership BEFORE Task
@@ -87,7 +89,7 @@ class SupplementActionReceiver : BroadcastReceiver() {
                     repo.logSupplementIntake(
                         familyId,
                         supplementId,
-                        SupplementIntakeCreate(taken_on = dueOn, taken_at = takenAt, source = "manual"),
+                        SupplementIntakeCreate(taken_on = dueOn, taken_at = takenAt, source = "manual", reminder_time = reminderTime),
                         confirmOffline = true,
                         headless = true,
                         idempotencyKey = idempotencyKey,
@@ -112,6 +114,7 @@ class SupplementActionReceiver : BroadcastReceiver() {
         const val EXTRA_FAMILY_ID = "family_id"
         const val EXTRA_SUPPLEMENT_ID = "supplement_id"
         const val EXTRA_DUE_ON = "due_on"
+        const val EXTRA_REMINDER_TIME = "reminder_time"
         const val EXTRA_OWNER = "mm_reminder_owner"
         const val EXTRA_NOTIF_ID = "notif_id"
     }

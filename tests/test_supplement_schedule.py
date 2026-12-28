@@ -1893,3 +1893,35 @@ async def test_a_reminder_not_listed_yet_still_counts_as_the_earlier_one(client,
     r = await client.post(f"{base}/supplements/{sid}/log", json={}, headers=h)
     assert r.status_code == 201, r.text
     assert await listed() == ["20:00"]
+
+
+@pytest.mark.asyncio
+async def test_a_dose_that_names_its_reminder_covers_that_one_once(client, monkeypatch):
+    base, sid, h, events, listed = await _dose_day(
+        client, monkeypatch, "dose-feed-named@example.com", [{"time": "08:00"}, {"time": "20:00"}]
+    )
+    day = datetime.date.today().isoformat()
+
+    async def log(**body) -> str:
+        r = await client.post(
+            f"{base}/supplements/{sid}/log", json={"taken_on": day, **body}, headers=h
+        )
+        assert r.status_code == 201, r.text
+        return r.json()["id"]
+
+    # The evening one is answered and the missed morning one stays.
+    evening = await log(reminder_time="20:00")
+    assert await listed() == ["08:00"]
+    # Marking it done in the calendar as well is the same dose.
+    r = await client.post(
+        f"{base}/events/{events['20:00']}/resolve",
+        json={"status": "completed", "scheduled_for": day},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    r = await client.get(f"{base}/supplement-intakes", params={"supplement_id": sid}, headers=h)
+    assert [i["id"] for i in r.json()] == [evening]
+    # A second dose for the same reminder, or for one that is gone, is still logged.
+    await log(reminder_time="20:00")
+    assert await listed() == []
+    await log(reminder_time="11:11")

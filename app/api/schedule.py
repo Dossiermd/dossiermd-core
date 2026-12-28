@@ -819,9 +819,10 @@ async def _resolve(
     is_supplement = event.event_type == EventType.supplement and event.supplement_id is not None
     if is_living:
         if is_supplement and new_status == EventStatus.completed:
-            if is_open and earlier_dose is not None:
+            if is_open and earlier_dose is not None and earlier_dose.source == "reminder":
                 # An edit put the reminder back on (or reopened) a date it already logged, so
-                # this is a new dose. The earlier one stays, no longer tied to the reminder.
+                # this is a new dose. The earlier one stays, no longer tied to the reminder. One
+                # logged from the notice leaves the reminder open: it is the dose this completes.
                 earlier_dose.reminder_event_id = None
                 earlier_dose.reminder_on = None
                 await session.flush()

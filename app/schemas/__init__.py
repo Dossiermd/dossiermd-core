@@ -6494,6 +6494,9 @@ class SupplementIntakeCreate(BaseModel):
     # Optional overrides for "taken with different parameters" (e.g. from a reminder).
     taken_at: DoseTime | None = None  # actual time taken
     dose: str | None = Field(default=None, max_length=120)  # actual dose if it differed
+    # The clock time ("HH:MM") of the reminder this dose answers, on the day it is filed on. That
+    # reminder then stops, instead of the day's earliest. A time with no reminder is ignored.
+    reminder_time: str | None = Field(default=None, max_length=PROTOCOL_TEXT_MAX)
 
 
 class SupplementCatalogItemOut(BaseModel):

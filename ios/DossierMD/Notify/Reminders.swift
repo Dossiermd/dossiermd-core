@@ -223,8 +223,9 @@ enum Reminders {
                   let dose = publication.scheduledDoses(lease: lease)?[slot], day < todayIn(dose.zone, now: now()),
                   let item = regimen?.supplements.first(where: { $0.id == row.supplement_id }),
                   let logged = try? await io.dosesOn(lease.scope.familyId, item.id, day) else { continue }
-            let cover = doseCover(item, day: day, time: time, logged: logged)
-            if cover > 0 { earlier[slot] = ScheduledDose(atMs: dose.atMs, neutral: dose.neutral, cover: cover, zone: dose.zone) }
+            // The feed lists it, so the doses the server has don't cover it: at least one more must.
+            let cover = max(1, doseCover(item, day: day, time: time, logged: logged))
+            earlier[slot] = ScheduledDose(atMs: dose.atMs, neutral: dose.neutral, cover: cover, zone: dose.zone)
         }
         // Read after the regimen: a dose sent in between must not count twice.
         let queued = await loggedHere(repo, familyId: lease.scope.familyId)
@@ -354,7 +355,7 @@ enum Reminders {
                             ownerStamp: String) -> UNNotificationRequest {
         let row = NotificationOut(id: slot.id, member_id: slot.memberId, member_name: slot.memberName,
                                   due_on: slot.day, event_type: "supplement", supplement_id: slot.supplementId,
-                                  title: slot.title, scheduled_for: slot.day)
+                                  title: slot.title, scheduled_for: slot.day, scheduled_time: slot.time)
         let notice = notificationRequest(row, familyId: familyId, lockArmed: lockArmed, ownerStamp: ownerStamp)
         let content = UNMutableNotificationContent()
         content.title = notice.content.title
@@ -531,13 +532,14 @@ enum Reminders {
     /// write, never on a stalled connection.
     static func logTakenAction(
         _ repo: DossierMDRepository, familyId: String, supplementId: String, dueOn: String? = nil,
+        reminderTime: String? = nil,
         idempotencyKey: String = UUID().uuidString
     ) async -> Bool {
         guard WidgetSnapshotStore.read().appCanWrite(lockArmed: repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled(),
                                                      hasSession: repo.hasSession()) else { return false }
         do {
             _ = try await repo.logSupplementIntake(
-                familyId, supplementId, takenIntake(dueOn: dueOn, now: Date()), headless: true,
+                familyId, supplementId, takenIntake(dueOn: dueOn, reminderTime: reminderTime, now: Date()), headless: true,
                 idempotencyKey: idempotencyKey
             )
             return true
@@ -569,7 +571,8 @@ enum Reminders {
         // TWIN: Android SupplementActionReceiver.
         let idempotencyKey = UUID().uuidString
         let recorded = await logTakenAction(repository, familyId: familyId, supplementId: supplementId,
-                                             dueOn: reminder.content.userInfo["due_on"] as? String, idempotencyKey: idempotencyKey)
+                                             dueOn: reminder.content.userInfo["due_on"] as? String,
+                                             reminderTime: reminder.content.userInfo["reminder_time"] as? String, idempotencyKey: idempotencyKey)
         if !recorded, publication.isCurrent(owner), case .bound(let lease) = owner {
             let quiet = reminder.content.mutableCopy() as? UNMutableNotificationContent
             quiet?.sound = nil

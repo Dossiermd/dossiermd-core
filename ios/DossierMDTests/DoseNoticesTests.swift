@@ -100,6 +100,10 @@ final class DoseNoticesTests: XCTestCase {
         let cancelled = slots([two], reminders: [Self.event("s", "2026-12-22", "08:00"), Self.event("s", "2026-12-23", "20:00")])
         XCTAssertEqual(cancelled.prefix(3).map(\.id),
                        ["dose:s:2026-12-22:08:00", "dose:s:2026-12-23:08:00", "dose:s:2026-12-23:20:00"])
+        // Today's 20:00 was marked taken early: its dose is its own, so the morning still reminds.
+        let early = slots([item(times: ["08:00", "20:00"], today: 1)],
+                          reminders: [Self.event("s", "2026-12-22", "08:00"), Self.event("s", "2026-12-23", "20:00")])
+        XCTAssertEqual(early.first?.id, "dose:s:2026-12-22:08:00")
         // A Thursday dose moved to Wednesday reminds on Wednesday, then on Thursdays.
         let weekly = item(schedule: ["pattern": "weekdays", "weekdays": [3]])
         let moved = slots([weekly], reminders: [Self.event("s", "2026-12-23", "08:00", unit: "week", weekdays: "3")])
@@ -119,6 +123,8 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertEqual(covered([queuedDose("{}", supplement: "other"), queuedDose("{}", family: "family-2")]), [false, false, false])
         // 23:30 UTC is already the next day in the schedule's zone.
         XCTAssertEqual(covered([queuedDose(#"{"taken_at":"2026-12-22T23:30:00Z"}"#)]), [false, false, true])
+        // A dose logged from the evening reminder covers that one, not the missed morning one.
+        XCTAssertEqual(covered([queuedDose(#"{"taken_on":"2026-12-22","reminder_time":"20:00"}"#)]), [false, true, false])
         // One dose is on the server already, so one more covers the evening.
         let evening = slots([item(times: ["08:00", "20:00"], today: 1)])[0]
         XCTAssertTrue(doseCovered(evening.id, evening.scheduled(neutral: false), by: [now], familyId: "family-1"))
@@ -174,14 +180,16 @@ final class DoseNoticesTests: XCTestCase {
 
     func testTakenIsFiledOnTheNoticesDay() {
         let zone = TimeZone(identifier: "Europe/Zurich")!
-        let past = takenIntake(dueOn: "2026-12-21", now: morning, zone: zone)
+        let past = takenIntake(dueOn: "2026-12-21", reminderTime: "20:00", now: morning, zone: zone)
+        XCTAssertEqual(past.reminder_time, "20:00")
         XCTAssertEqual(past.taken_on, "2026-12-21")
         XCTAssertNil(past.taken_at, "when it was taken is not known")
         let today = takenIntake(dueOn: "2026-12-22", now: morning, zone: zone)
         XCTAssertEqual(today.taken_on, "2026-12-22")
         XCTAssertNotNil(today.taken_at)
         for dueOn in ["2026-12-23", nil] {
-            let now = takenIntake(dueOn: dueOn, now: morning, zone: zone)
+            let now = takenIntake(dueOn: dueOn, reminderTime: "20:00", now: morning, zone: zone)
+            XCTAssertNil(now.reminder_time, "filed on another day than the notice's")
             XCTAssertNil(now.taken_on)
             XCTAssertNotNil(now.taken_at)
         }
@@ -238,6 +246,7 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertEqual(request.content.categoryIdentifier, Reminders.supplementCategoryId)
         XCTAssertEqual(request.content.userInfo as NSDictionary, feed.content.userInfo as NSDictionary)
         XCTAssertEqual(request.content.userInfo["due_on"] as? String, "2026-12-22")
+        XCTAssertEqual(request.content.userInfo["reminder_time"] as? String, "08:00")
         let trigger = try XCTUnwrap(request.trigger as? UNCalendarNotificationTrigger)
         XCTAssertFalse(trigger.repeats)
         XCTAssertEqual(trigger.dateComponents.date, Self.at("2026-12-22T07:00:00Z"))
