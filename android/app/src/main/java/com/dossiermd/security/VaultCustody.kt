@@ -654,9 +654,9 @@ object VaultCustody {
                 val key = b.familyId.lowercase(Locale.ROOT)
                 bundles.remove(key)?.let { wipeBundle(it) }
                 bundles[key] = cloneBundle(b)
-                if (b.dkPrivate != null) com.dossiermd.ui.PrivateOmitted.clear(key)
             }
         }
+        for (b in incoming) if (b.dkPrivate != null) com.dossiermd.ui.PrivateOmitted.keyArrived(b.familyId)
         if (context != null) {
             if (appLockEnabled) {
                 deleteHardwareBackgroundWrap(context)
@@ -984,15 +984,37 @@ object VaultCustody {
         journalKeys.containsKey(userId.lowercase(Locale.ROOT))
     }
 
+    /** Seals the words for the journal of [memberId] in [familyId], the one on screen. */
     fun encryptJournalText(
         authorUserId: String,
         entryDateIso: String,
         plaintext: String,
+        familyId: String,
+        memberId: String,
     ): String? {
         if (authorUserId.isBlank() || plaintext.isEmpty()) return null
         val vk = synchronized(lock) { journalKeys[authorUserId.lowercase(Locale.ROOT)]?.copyOf() } ?: return null
         return try {
-            TnoCrypto.encryptJournalProse(vk, plaintext, authorUserId, entryDateIso)
+            TnoCrypto.encryptJournalProse(vk, plaintext, authorUserId, entryDateIso, familyId, memberId)
+        } catch (_: Exception) {
+            null
+        } finally {
+            TnoCrypto.zeroize(vk)
+        }
+    }
+
+    /** The words and the place inside the seal, or null when this device can't open them. */
+    fun openJournalText(
+        authorUserId: String,
+        entryDateIso: String,
+        encryptedTextB64: String,
+        familyId: String? = null,
+        entryId: String? = null,
+    ): TnoCrypto.OpenedJournal? {
+        if (authorUserId.isBlank() || encryptedTextB64.isBlank()) return null
+        val vk = synchronized(lock) { journalKeys[authorUserId.lowercase(Locale.ROOT)]?.copyOf() } ?: return null
+        return try {
+            TnoCrypto.decryptJournalProse(vk, encryptedTextB64, authorUserId, entryDateIso, familyId = familyId, entryId = entryId)
         } catch (_: Exception) {
             null
         } finally {
@@ -1006,31 +1028,16 @@ object VaultCustody {
         encryptedTextB64: String,
         familyId: String? = null,
         entryId: String? = null,
-    ): String? {
-        if (authorUserId.isBlank() || encryptedTextB64.isBlank()) return null
-        val vk = synchronized(lock) { journalKeys[authorUserId.lowercase(Locale.ROOT)]?.copyOf() } ?: return null
-        return try {
-            TnoCrypto.decryptJournalProse(vk, encryptedTextB64, authorUserId, entryDateIso, familyId = familyId, entryId = entryId)
-        } catch (_: Exception) {
-            null
-        } finally {
-            TnoCrypto.zeroize(vk)
-        }
-    }
+    ): String? = openJournalText(authorUserId, entryDateIso, encryptedTextB64, familyId, entryId)?.text
 
-    fun decryptJournalEntry(entry: JournalEntryOut, familyId: String? = null): JournalEntryOut {
+    /** [entry] with its words, and whether they were sealed for the journal of [memberId] in
+     *  [familyId], the one it was asked for. */
+    fun decryptJournalEntry(entry: JournalEntryOut, familyId: String, memberId: String): JournalEntryOut {
         if (entry.text.isNotEmpty() || entry.encrypted_text.isNullOrBlank() || entry.author_user_id.isNullOrBlank()) {
             return entry
         }
-        val plain = (
-            if (!familyId.isNullOrBlank() && entry.id.isNotBlank()) {
-                decryptJournalText(entry.author_user_id, entry.entry_date, entry.encrypted_text, familyId = familyId, entryId = entry.id)
-            } else {
-                null
-            }
-            ) ?: decryptJournalText(entry.author_user_id, entry.entry_date, entry.encrypted_text)
-            ?: return entry
-        return entry.copy(text = plain)
+        val opened = openJournalText(entry.author_user_id, entry.entry_date, entry.encrypted_text, familyId, entry.id) ?: return entry
+        return entry.copy(text = opened.text, words_from_here = opened.writtenIn(familyId, memberId))
     }
 
     /** Zeroize RAM keys when Biometric App Lock engages (leaves no standing keys in heap). */

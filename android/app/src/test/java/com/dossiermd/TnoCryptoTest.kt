@@ -267,11 +267,13 @@ class TnoCryptoTest {
             text = jv4.get("plaintext").asString,
             authorUserId = jv4.get("user_id").asString,
             entryDateIso = jv4.get("entry_date").asString,
+            familyId = jv4.get("family_id").asString.uppercase(),
+            memberId = jv4.get("member_id").asString,
             detNonce = TnoCrypto.hexToBytes(jv4.get("entry_nonce").asString),
         )
         assertEquals(jv4.get("encrypted_text").asString, encJ)
         assertEquals(
-            jv4.get("plaintext").asString,
+            TnoCrypto.OpenedJournal(jv4.get("plaintext").asString, jv4.get("family_id").asString, jv4.get("member_id").asString),
             TnoCrypto.decryptJournalProse(vkJ, encJ, jv4.get("user_id").asString, jv4.get("entry_date").asString),
         )
 
@@ -547,7 +549,7 @@ class TnoCryptoTest {
         assertTrue(VaultCustody.hasJournalKey(uid))
 
         assertEquals(1, VaultCustody.unlockFromVaultKeys(goodVkOut, muk.copyOf()))
-        val encDiary = requireNotNull(VaultCustody.encryptJournalText(uid, "2026-11-30", "Mode B custody test"))
+        val encDiary = requireNotNull(VaultCustody.encryptJournalText(uid, "2026-11-30", "Mode B custody test", "f1", "p1"))
         val exported = requireNotNull(VaultCustody.exportForAppLock())
         VaultCustody.lockInMemory()
         assertFalse(VaultCustody.hasBundle(fid))

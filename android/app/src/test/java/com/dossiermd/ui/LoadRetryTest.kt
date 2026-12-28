@@ -21,6 +21,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -408,5 +410,25 @@ class LoadRetryTest {
         }
         val error = settled?.exceptionOrNull()
         assertTrue("Documents must give up at the deadline, got $settled", error is java.io.InterruptedIOException)
+    }
+
+    @Test fun aSweepKeepsTheLibraryThroughAFailureButNotARefusal() {
+        var answer: () -> String = { "Library" }
+        compose.renderScreen {
+            val slice = documentSlice(identity = "library", refresh = 0) { answer() }
+            Text(slice.settled?.fold({ it }, { "Refused" }) ?: "Waiting")
+        }
+        compose.awaitText("Library")
+        var reads = 0
+        answer = { reads++; throw java.io.IOException("reset") }
+        compose.runOnIdle { OfflineState.refreshReads() }
+        compose.waitForIdle()
+        assertEquals(1, reads)
+        compose.onNodeWithText("Library").assertExists()
+        answer = {
+            throw retrofit2.HttpException(retrofit2.Response.error<Any>(403, "{}".toResponseBody("application/json".toMediaType())))
+        }
+        compose.runOnIdle { OfflineState.refreshReads() }
+        compose.awaitText("Refused")
     }
 }

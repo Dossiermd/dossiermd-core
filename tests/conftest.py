@@ -329,6 +329,11 @@ def _is_supply_stock(request) -> bool:
     return "/supplements/" in path and (path.endswith("/stock") or "/stock/" in path)
 
 
+def _is_journal_words(request) -> bool:
+    """A batch of journal words charges the closed per-family budget of its own."""
+    return request.url.path.endswith("/journal-words")
+
+
 def _is_report_work(request) -> bool:
     """A review preview, a reviewed mint and a template review charge the closed
     per-family report-work budget."""
@@ -529,6 +534,7 @@ def _functional_invitation_store(request: Request):
         or _is_closed_family_read(request)
         or _is_report_work(request)
         or _is_supply_stock(request)
+        or _is_journal_words(request)
         or _is_graduation_invite(request)
         or _is_outward_admission(request)
     ):
@@ -704,6 +710,7 @@ async def pg_client(configured_parser_client, memory_auth_policy):
             or _is_closed_family_read(request)
             or _is_report_work(request)
             or _is_supply_stock(request)
+            or _is_journal_words(request)
             or _is_graduation_invite(request)
             or _is_outward_admission(request)
             or request.url.path.endswith(("/claim-grants", "/claim-self"))

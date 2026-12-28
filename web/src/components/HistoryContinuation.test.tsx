@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api";
 import type { CompleteHistory, HistoryPageRequest } from "@/lib/historyPage";
+import { clearPrivateOmitted, notePrivateOmitted, privateKeyArrived } from "@/lib/privateOmitted";
 import { HistoryContinuation, HistoryTotalsUnavailable } from "./HistoryContinuation";
 
 type Row = { id: string };
@@ -34,6 +35,20 @@ describe("HistoryContinuation", () => {
     await waitFor(() => expect(qc.getQueryData<CompleteHistory<Row>>(KEY)?.complete).toBe(true));
     expect(read).toHaveBeenCalledWith({ cursor: "c1" });
     expect(qc.getQueryData<CompleteHistory<Row>>(KEY)?.items.map((r) => r.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("drops a page asked for before a private key arrived", async () => {
+    let land!: (page: { items: Row[]; nextCursor: null }) => void;
+    const read = vi.fn(() => new Promise<{ items: Row[]; nextCursor: null }>((done) => { land = done; }));
+    const history = { items: [{ id: "a" }], complete: false, nextCursor: "c1" };
+    const { qc } = setup(history, read);
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    notePrivateOmitted("/families/fam/episodes", true);
+    privateKeyArrived("fam");
+    await act(async () => land({ items: [{ id: "b" }], nextCursor: null }));
+    expect(qc.getQueryData(KEY)).toBe(history);
+    expect(await screen.findByRole("button", { name: "Load more" })).toBeTruthy();
+    clearPrivateOmitted();
   });
 
   it("says Loading… while it walks, and keeps what is shown on failure", async () => {

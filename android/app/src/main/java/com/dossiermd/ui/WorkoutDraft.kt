@@ -173,6 +173,8 @@ object LocalPhi {
         runCatching { com.dossiermd.data.PendingUploads.clear() }
         // The emergency-approval seqs this login has seen: not secret, but per user.
         runCatching { com.dossiermd.data.EmergencyApprovalSeqs.clear(context) }
+        // "I agreed on this phone that the family may read my journal's words", per user.
+        runCatching { JournalShareAgreement.clear(context) }
         // A minted AI-assistant token shown once on its screen (ui/AiAssistantsScreen.kt). The screen
         // also drops it on the session boundary; this is the backstop. TWIN: iOS onSessionEnding.
         runCatching { McpTokenState.clearAll() }

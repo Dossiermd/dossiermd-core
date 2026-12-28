@@ -16,7 +16,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select, update
 
 from app import db
-from app.audit.log import AUDIT_FIXED_REASON
+from app.audit.log import AUDIT_FIXED_REASON, AuditDetails, record_audit
 from app.config import get_settings
 from app.deps import get_redis
 from app.main import app
@@ -838,9 +838,11 @@ async def test_securing_ends_what_the_account_planted(client, memory_redis):
     assert len(await _audits(AuditAction.secops_account_secured)) == 1
 
 
-async def test_securing_ends_an_emergency_link_released_to_the_account(client, memory_redis):
+@pytest.mark.parametrize("role", ["asked", "received"])
+async def test_securing_ends_an_emergency_link_released_to_the_account(client, memory_redis, role):
     """A released link is minted in the granting family under its grant's
-    creator, so matching report links by creator alone left the requester's URL working."""
+    creator, so matching report links by creator alone left the requester's URL working, and so
+    did matching by requester when another admin's poll received it."""
     case = await _two_accounts(client, "released")
     async with db.SessionLocal() as session:
         grant = await session.get(BreakGlassGrant, case.kept["emergency_grant"])
@@ -851,19 +853,40 @@ async def test_securing_ends_an_emergency_link_released_to_the_account(client, m
             expires_at=datetime.now(UTC) + timedelta(days=7),
             created_by_user_id=grant.created_by_user_id,
         )
-        session.add(released)
-        await session.flush()
-        session.add(
-            BreakGlassRequest(
-                grant_id=grant.id,
-                family_id=case.other_family,
-                requested_by_user_id=case.user_id,
-                veto_deadline=datetime.now(UTC) - timedelta(hours=1),
-                status="released",
-                released_at=datetime.now(UTC) - timedelta(minutes=5),
-                released_link_id=released.id,
-            )
+        # The same person's report, released to somebody else.
+        theirs = ProfileShareLink(
+            family_id=case.other_family,
+            member_id=case.other_member,
+            token=hash_token(_raw()),
+            expires_at=datetime.now(UTC) + timedelta(days=7),
+            created_by_user_id=grant.created_by_user_id,
         )
+        session.add_all([released, theirs])
+        await session.flush()
+        for link in (released, theirs):
+            session.add(
+                BreakGlassRequest(
+                    grant_id=grant.id,
+                    family_id=case.other_family,
+                    requested_by_user_id=(
+                        case.user_id if role == "asked" and link is released else None
+                    ),
+                    veto_deadline=datetime.now(UTC) - timedelta(hours=1),
+                    status="released",
+                    released_at=datetime.now(UTC) - timedelta(minutes=5),
+                    released_link_id=link.id,
+                )
+            )
+        if role == "received":
+            await record_audit(
+                session,
+                actor_type=ActorType.user,
+                actor_id=str(case.user_id),
+                action=AuditAction.break_glass_release,
+                family_id=grant.family_id,
+                resource=str(grant.member_id),
+                details=AuditDetails(related_ids=(released.id,)),
+            )
         await session.commit()
 
     ended = await after_secure(memory_redis, await _secure(case.user_id))
@@ -872,6 +895,7 @@ async def test_securing_ends_an_emergency_link_released_to_the_account(client, m
     assert not ended.failed
     async with db.SessionLocal() as session:
         assert (await session.get(ProfileShareLink, released.id)).revoked_at is not None
+        assert (await session.get(ProfileShareLink, theirs.id)).revoked_at is None
     # The grant is the other family's, and the bystander's own report link stays live.
     assert not await _ended("emergency_grant", case.kept["emergency_grant"])
     assert not await _ended("report_link", case.kept["report_link"])

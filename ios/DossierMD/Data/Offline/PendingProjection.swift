@@ -197,7 +197,7 @@ func projectJournal(_ saved: [JournalEntryOut], _ writes: [OfflineQueue.PendingW
             if !(row.encrypted_text ?? "").isEmpty && row.author_user_id == nil {
                 row.author_user_id = authorUserId
             }
-            return VaultCustody.decryptJournalEntry(row)
+            return VaultCustody.decryptJournalEntry(row, familyId: familyId, memberId: memberId)
         }
     return Array(Dictionary(projected.map { ($0.entry_date, $0) }, uniquingKeysWith: { _, latest in latest }).values)
 }

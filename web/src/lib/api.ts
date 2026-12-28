@@ -5,7 +5,7 @@ import { ASSESSMENT_DRAFT_PREFIX } from "./assessmentDraft";
 import { browserCredentials, BrowserSessionError, PASSWORD_NOT_CHANGED, type BrowserOwner, type SigninReservation } from "@dossiermd/shared/browserSession";
 import { authResponseRetry, CHANGE_NOT_SAVED, DEVICE_CLOCK_WRONG, epochOutsideDeviceClock, REFRESH_SUPERSEDED, SECURITY_STORE_UNAVAILABLE, type AuthRetry } from "@/lib/authMessages";
 import { markOffline, markOnline } from "@/lib/offlineState";
-import { clearPrivateOmitted, notePrivateOmitted, PRIVATE_OMITTED_HEADER } from "@/lib/privateOmitted";
+import { clearPrivateOmitted, notePrivateOmitted, privateKeyArrivals, PRIVATE_OMITTED_HEADER } from "@/lib/privateOmitted";
 import { clientSignalHeaders, isClientUpgradeRequired, isVaultKeyEpochMismatch, SERVER_NEEDS_NEWER_APP, tnoModeOf, VAULT_KEY_EPOCH_CODE, VAULT_KEYS_CHANGED } from "@/lib/clientSignal";
 import { markUpgradeRequired } from "@/lib/clientUpgrade";
 import { FORM_WRITE_TIMEOUT_MS, UNCONFIRMED_WRITE_MESSAGE } from "@/lib/writeOutcome";
@@ -32,7 +32,7 @@ import {
   cacheVaultEpoch,
   cacheVaultEpochFromHeader,
   canSealVaultGrantSync,
-  decryptClientJournalText,
+  journalWrittenHere,
   ensureServerKeysPinned,
   familyIdFromApiPath,
   finishOpaqueLoginClient,
@@ -45,6 +45,7 @@ import {
   parseSignedEpoch,
   prepareOpaqueRegistration,
   prepareVaultRequestHeaders,
+  openClientJournalText,
   requireClientJournalCiphertext,
   resealStaleRecoveryCopies,
   restoreVaultCustodyFromReloadShare,
@@ -89,7 +90,7 @@ import type {
   HubUpdate,
 } from "@/lib/hubTypes";
 
-import { JOURNAL_UNREADABLE_COPY, type JournalVisibility } from "@/lib/journal";
+import { JOURNAL_ELSEWHERE_COPY, JOURNAL_SHARE_PREFIX, JOURNAL_UNREADABLE_COPY, type JournalVisibility } from "@/lib/journal";
 import type { DoseSchedule } from "@/lib/doseSchedule";
 import type {
   AssistantCitation,
@@ -283,7 +284,9 @@ const LOCAL_PHI_KEYS: string[] = [WORKOUT_DRAFT_KEY, "mm_share_recipients", VAUL
 // `dm:outward:approval-seq:` (lib/outwardFlows.ts APPROVAL_SEQ_PREFIX) keys carry a user id and an
 // emergency grant id; `dm:outward:key-epoch:` (KEY_EPOCH_PREFIX) the same pair.
 // `mm-active-member:` (providers/ActiveMemberProvider.tsx) keys pair a family id with a person id.
+// `dm-journal-share:` (lib/journalWords.ts) keys name a login, a family and a person.
 const LOCAL_PHI_PREFIXES = [
+  JOURNAL_SHARE_PREFIX,
   "journal-draft:",
   `${ASSESSMENT_DRAFT_PREFIX}:`,
   "mm-regimen-overlay:",
@@ -1055,6 +1058,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const timeoutMs = opts.timeoutMs ?? (isForm || isBinary || raw ? LONG_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
   const signal = deadlineSignal(timeoutMs, opts.browserSignal ?? opts.signal);
   // The session this call carries: a 401 may only refresh or end the session it was sent for.
+  const keysAtSend = privateKeyArrivals();
   let sent: SessionOwner = null;
   if (auth) {
     const tokens = browserSession.snapshot();
@@ -1189,7 +1193,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     opts.responseHeaders?.(res.headers);
     const hubId = path.endsWith("/hub-data") ? (body as { hub_id?: string | null }).hub_id : undefined;
     if (method === "GET" || hubId) {
-      notePrivateOmitted(path, res.headers?.get?.(PRIVATE_OMITTED_HEADER) === "1", hubId ?? undefined);
+      notePrivateOmitted(path, res.headers?.get?.(PRIVATE_OMITTED_HEADER) === "1", hubId ?? undefined, keysAtSend);
     }
     return data;
   } catch (e) {
@@ -2709,16 +2713,19 @@ export const api = {
     );
     return Promise.all(
       rows.map(async (row) => {
+        // Only an open seal says where the words were written, never the server's answer.
+        const sealed_elsewhere = Boolean(row.encrypted_text);
         if (!row.text && row.encrypted_text && row.author_user_id) {
-          const decrypted = await decryptClientJournalText(
+          const opened = await openClientJournalText(
             row.author_user_id,
             row.entry_date,
             row.encrypted_text,
             { familyId, entryId: row.id },
           );
-          if (decrypted !== null) return { ...row, text: decrypted };
+          if (opened)
+            return { ...row, text: opened.text, sealed_elsewhere: !journalWrittenHere(opened, { familyId, memberId }) };
         }
-        return row;
+        return { ...row, sealed_elsewhere };
       }),
     );
   },
@@ -2744,6 +2751,7 @@ export const api = {
         opts.sealAuthorUserId,
         body.entry_date,
         body.text,
+        { familyId, memberId: body.member_id },
       );
       wireBody = { ...body, text: "", encrypted_text: sealed };
     }
@@ -2768,6 +2776,12 @@ export const api = {
     request<{ member_id: string; journal_visibility: JournalVisibility }>(
       `/families/${seg(familyId)}/members/${seg(memberId)}/journal-visibility`,
       { method: "PATCH", body: { journal_visibility: visibility } },
+    ),
+  /** The words of the signed-in person's own entries in their other form (lib/journalWords.ts). */
+  saveJournalWords: (familyId: string, memberId: string, entries: Schemas["JournalWordsItem"][]) =>
+    request<Schemas["JournalWordsOut"]>(
+      `/families/${seg(familyId)}/members/${seg(memberId)}/journal-words`,
+      { method: "POST", body: { entries } },
     ),
   // --- lifestyle: social history + weight goal (one row per person each) ---
   getSocialHistory: (familyId: string, memberId: string) =>
@@ -4457,12 +4471,15 @@ async function sealVoiceJournalAction(
       throw Object.assign(new Error(JOURNAL_UNREADABLE_COPY.refused), { nothingSent: true });
     // Sealed prose this browser could not open: appending would overwrite it.
     if (stored?.encrypted_text && !stored.text) throw journalKeyLockedError();
+    // The whole day would be sealed again as written here, with words from somewhere else in it.
+    if (stored?.sealed_elsewhere)
+      throw Object.assign(new Error(JOURNAL_ELSEWHERE_COPY.dictated), { nothingSent: true });
     before = { text: (stored?.text ?? "").trim(), revision: stored?.updated_at ?? null };
   }
   const whole = before.text ? `${before.text}\n\n${spoken}` : spoken;
   const tooLong = clinicalTextError(whole);
   if (tooLong) throw Object.assign(new Error(tooLong), { nothingSent: true });
-  const sealed = await requireClientJournalCiphertext(author, day, whole);
+  const sealed = await requireClientJournalCiphertext(author, day, whole, { familyId, memberId });
   sealedDays.set(dayKey, { ...before, text: whole });
   const wire: Schemas["VoiceApplyRequest"] = {
     ...action,
