@@ -39,7 +39,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +79,7 @@ import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.design.isTwoPane
+import com.dossiermd.ui.design.OutlinedTextField
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch

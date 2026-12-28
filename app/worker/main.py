@@ -1084,6 +1084,15 @@ async def integrations_sync(ctx: dict[str, Any]) -> int:
     return dispatched
 
 
+async def end_finished_emergency_holds(ctx: dict[str, Any]) -> int:
+    """Daily: the recovery service drops the key shares of emergency access that has ended."""
+    from app.db import SessionLocal  # late-bind: the test harness rebinds this
+    from app.services.breakglass import end_finished_holds
+
+    async with SessionLocal() as session:
+        return await end_finished_holds(session)
+
+
 async def retire_switched_off_integrations(ctx: dict[str, Any]) -> int:
     """Daily: discard tokens for connectors switched off in code, including restored rows."""
     providers = [d.key for d in INTEGRATIONS if is_switched_off(d.key)]
@@ -2049,6 +2058,7 @@ class WorkerSettings:
         # minute; the graph holds ~12h). New providers ride the same cron.
         cron(instrument(integrations_sync), minute={0, 15, 30, 45}),
         cron(instrument(retire_switched_off_integrations), hour=3, minute=15),  # type: ignore[arg-type]
+        cron(instrument(end_finished_emergency_holds), hour=3, minute=25),  # type: ignore[arg-type]
         # Self-host Email in: no-op unless configured; owns its poll lease and backoff.
         cron(instrument(inbound_imap_poll), minute=set(range(60))),
         # Open Food Facts daily delta auto-update (no-op unless DM_OFF_SYNC_ENABLED).

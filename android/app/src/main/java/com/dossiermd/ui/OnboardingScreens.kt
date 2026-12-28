@@ -48,11 +48,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -63,6 +61,7 @@ import com.dossiermd.data.ProfileUpdate
 import com.dossiermd.data.Session
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.CardShape
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
@@ -173,8 +172,7 @@ private fun SetupPage(
             }
             Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 error?.let {
-                    Text(it, Modifier.fillMaxWidth().padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    WriteError(it, Modifier.padding(bottom = 8.dp))
                 }
                 actions()
             }

@@ -8,6 +8,7 @@ import { FormError } from "@/components/ui/form-error";
 import { Spinner } from "@/components/ui/feedback";
 import { api, ApiError, clearTokens, NetworkError } from "@/lib/api";
 import { useAuthRetry } from "@/lib/useAuthRetry";
+import { RECOVERY_TOO_LATE } from "@/lib/recoveryEscrow";
 import type { Schemas } from "@/lib/schema";
 
 type Outcome = Schemas["AccountRescueOut"]["outcome"];
@@ -19,6 +20,12 @@ const OUTCOME_COPY: Record<Outcome, string> = {
   email_restored: "Your email is back and everyone has been signed out. Check it for a link to set a new password.",
   account_secured: "Everyone has been signed out. Check your email for a link to set a new password.",
   reset_cancelled: "The password reset was cancelled. Your password hasn't changed.",
+  keys_released: RECOVERY_TOO_LATE.body,
+};
+
+const OUTCOME_TITLE: Partial<Record<Outcome, string>> = {
+  reset_cancelled: "Reset cancelled",
+  keys_released: RECOVERY_TOO_LATE.title,
 };
 
 // What the rescue ended that this login had shared since the alert. Web only, like the
@@ -88,7 +95,7 @@ export function SecureAccountPage() {
       const result = await api.rescueAccount(token);
       clearRescueToken();
       // Only cancelling a reset leaves sessions alive; the others just ended this one too.
-      if (result.outcome !== "reset_cancelled") clearTokens();
+      if (!OUTCOME_TITLE[result.outcome]) clearTokens();
       setSharesEnded(result.shares_ended ?? null);
       setOutcome(result.outcome);
     } catch (err) {
@@ -107,7 +114,7 @@ export function SecureAccountPage() {
 
   if (outcome) {
     return (
-      <AuthLayout title={outcome === "reset_cancelled" ? "Reset cancelled" : "Your account is secure"} subtitle="">
+      <AuthLayout title={OUTCOME_TITLE[outcome] ?? "Your account is secure"} subtitle={outcome === "keys_released" ? RECOVERY_TOO_LATE.subtitle : ""}>
         <Card>
           <CardContent className="space-y-4 pt-5 text-sm">
             <p role="status">{OUTCOME_COPY[outcome]}</p>

@@ -60,7 +60,8 @@
   `reset_hold` rescue link after the commit. The minute `release_password_reset_holds` cron takes account then hold (`SKIP
   LOCKED`), one commit per hold, and rechecks `_still_bound`. `cancel_hold` audits one of the six
   fixed reasons in `_FIXED_REASON_TEMPLATES`. A password change, an email change and a
-  phrase-only reset (immediate, not an inbox proof) cancel it. `/me` carries `reset_hold_release_at`; `DELETE /auth/reset-hold` is the signed-in
+  phrase-only reset (immediate, not an inbox proof) cancel it. `/me` carries `reset_hold_release_at`; a 72-hour recovery that released keys
+  sets `family_keys.recovery_released_at`, which only a key change clears, and `/me` `keys_released` lists it to the owners until then; `DELETE /auth/reset-hold` is the signed-in
   cancel. A release that cannot apply (sign-in settings changed, or a family's key did) goes through
   `_refuse_release`: cancelled, and the owner is mailed. A reset that leaves a member waiting for a family's key records its day in
   `rekeyed_family_wraps`; `GET /units/{id}/member-keys/public` gives it to an owner or admin as
@@ -173,6 +174,10 @@
   At sign-in the grant goes with `/auth/opaque/login/start`, which claims it; the stored
   ceremony carries the admission to `/finish` (`owner_ceremony` / `resume_owner`), so
   neither step waits. The attempt is charged like any other.
+  On a password-confirmed form the grant goes with the start of the password proof
+  (`/auth/opaque/reauth/start`, `/auth/opaque/change-password/start`), the step that waits; the
+  form that carries the proof needs no admission. All three apps move it there. Only a form
+  confirmed by a passkey still carries the grant itself.
   Primary factor continuation is in the signed challenge; clients do not resend a consumed
   grant or send an unpaired nonce on factor verification. Reauth proof stays scoped to the
   current session. Web `authLinkMemory.ts` strips the new `/signin-link` fragment before

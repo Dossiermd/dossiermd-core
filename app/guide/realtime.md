@@ -62,8 +62,9 @@ Two complementary mechanisms, each the right tool for its case:
   or family is going, `going_from` reads everyone who must hear it: `members` and `links` go with
   the tree hints, `connections` and `break-glass` to connected families, `shares` to families that
   share a record with it in either direction. When the worker has finished (or stopped), it sends
-  `members`, `links`, `tree` and `shares` again (`publish_swept`): the person's place may be shown
-  again without their name, or the links are gone. Closing an account also sends `shares` for every
+  `members`, `links`, `tree` and `shares` again, and `break-glass` and `notifications` to connected
+  families (`publish_swept`): the person's place may be shown again without their name, or the
+  links and emergency requests are gone. Closing an account also sends `shares` for every
   record it takes back.
   A change that touches two families publishes to BOTH: disconnect
   (`connections`, `links`, `notifications`, `shares`, `break-glass` and `members` — the

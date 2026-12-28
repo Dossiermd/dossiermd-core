@@ -315,7 +315,14 @@ final class MainViewModel: ObservableObject {
     }
 
     @discardableResult
-    private func adoptReminderSession(_ session: Session, onReadFailure: ((String) -> Void)? = nil) async -> Bool {
+    private func adoptReminderSession(_ loaded: Session, onReadFailure: ((String) -> Void)? = nil) async -> Bool {
+        var session = loaded
+        // A read without the family's key doesn't say which person this login is; the open session does.
+        if loaded.selfLocked, case .LoggedIn(let previous) = auth,
+           previous.me.id == loaded.me.id, previous.activeFamilyId == loaded.activeFamilyId {
+            session.selfMemberId = previous.selfMemberId ?? loaded.selfMemberId
+            session.selfUnknown = loaded.selfUnknown && previous.selfUnknown
+        }
         if repo.tokens.requiresRefreshSignIn() { showRefreshSignIn(); return false }
         let publication = repo.tokens.reminderPublication
         guard let identity = repo.tokens.reminderAdoptionIdentity() else { return false }
@@ -798,7 +805,8 @@ final class MainViewModel: ObservableObject {
                 featureFlags: flags ?? (retain ? session.featureFlags : [:]), role: role, usage: session.usage,
                 featureFlagsLive: flags != nil || (retain && session.featureFlagsLive),
                 flagResolution: flags != nil || retain ? .resolved : policyFailure != nil ? .error : .pending,
-                featureFlagsError: flags == nil && retain && (policyFailure != nil || session.featureFlagsError), sessionEpoch: session.sessionEpoch))
+                featureFlagsError: flags == nil && retain && (policyFailure != nil || session.featureFlagsError), sessionEpoch: session.sessionEpoch,
+                selfLocked: session.selfLocked, selfUnknown: session.selfUnknown))
         }
         if accepted, flags == nil { requestRecovery() }
         if let policyFailure { throw policyFailure }
@@ -977,24 +985,38 @@ final class MainViewModel: ObservableObject {
     /// family just changed underneath it. This unconditionally installs the fresh read instead.
     /// Twin: Android `MainViewModel.adoptErasedFamilySession`.
     func adoptErasedFamilySession() async throws {
-        if leaveSessionFamilyId != nil {
-            // A pending leave's refresh also adopts a changed family, and retries. Start it afresh, so
-            // it reads after the erase; two reads at once would end each other. The caller waits one
-            // read's time at most, and the refresh goes on behind it.
-            pauseLeaveRecovery()
-            refreshAfterLeave()
-            if let refresh = leaveSessionJob {
-                _ = try await OfflinePolicy.withDeadline(deadlines.leaveRead) { await refresh.value }
-            }
-            return
-        }
-        stopRecovery()
         let identity = repo.tokens.reminderAdoptionIdentity()
         let epoch = reminderLifecycleEpoch
-        let fresh = try await repo.loadSession()
-        guard !Task.isCancelled, !sessionEnding, epoch == reminderLifecycleEpoch,
-              identity == repo.tokens.reminderAdoptionIdentity() else { return }
-        await adoptReminderSession(fresh)
+        func current() -> Bool {
+            !Task.isCancelled && !sessionEnding && epoch == reminderLifecycleEpoch
+                && identity == repo.tokens.reminderAdoptionIdentity()
+        }
+        var attempt = 1
+        while true {
+            if leaveSessionFamilyId != nil {
+                // A pending leave's refresh also adopts a changed family, and retries. Start it afresh, so
+                // it reads after the erase; two reads at once would end each other. The caller waits one
+                // read's time at most, and the refresh goes on behind it.
+                pauseLeaveRecovery()
+                refreshAfterLeave()
+                if let refresh = leaveSessionJob {
+                    _ = try await OfflinePolicy.withDeadline(deadlines.leaveRead) { await refresh.value }
+                }
+                return
+            }
+            stopRecovery()
+            do {
+                let fresh = try await repo.loadSession()
+                guard current() else { return }
+                await adoptReminderSession(fresh)
+                return
+            } catch let ended as CancellationError {
+                // A profile answer or another session read ended this one. Recovery never adopts a
+                // changed family, so read again, or the app stays on the deleted one.
+                guard current(), attempt < 3 else { throw ended }
+                attempt += 1
+            }
+        }
     }
 
     /// The offline banner's Retry: the user asked, so lift the exit dwell and the known-offline
@@ -1594,6 +1616,8 @@ final class MainViewModel: ObservableObject {
                     guard current() else { return }
                     guard OfflineState.shared.markReachable() else { continue }
                     if self.startBackgroundWork { OfflineReplay.schedule() }
+                    // Without the family's key every read of the saved copy would be refused.
+                    if fresh.selfLocked { return }
                     let publication = VaultRefreshGuard()
                     self.recoveryPublication = publication
                     self.recoverySnapshotOwner = owner

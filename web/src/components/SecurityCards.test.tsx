@@ -1403,7 +1403,7 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
         },
         message: "Could not seal the recovery copy.",
       },
-    ])("sends nothing when $name", async ({ pub, arrange, message }) => {
+    ])("sends nothing when $name", async ({ name, pub, arrange, message }) => {
       vi.spyOn(api, "vaultKeys").mockResolvedValue(vaultKeysStrict as never);
       // With no recovery key the card's own read failed; the one before the seal then answers.
       const epoch = vi.spyOn(api, "vaultEpoch");
@@ -1411,10 +1411,16 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
       epoch.mockResolvedValue({ epoch: null, pub_recovery: pub, tno_mode: "enforce" } as never);
       const setStrictSpy = vi.spyOn(api, "setStrictTno").mockResolvedValue(challenge as never);
       arrange();
+      const locked: unknown[] = [];
+      const onLocked = (event: Event) => locked.push((event as CustomEvent).detail);
+      window.addEventListener("dm-vault-locked", onLocked);
 
       const user = renderCard();
       const dialog = await reEnable(user);
       expect(await within(dialog).findByText(message)).toBeTruthy();
+      window.removeEventListener("dm-vault-locked", onLocked);
+      // The person asked, so the password is asked for even when this family's copy didn't open before.
+      expect(locked).toEqual(name === "the vault is locked" ? [{ code: "vault_locked", family_id: "fam-1", asked: true }] : []);
       // No challenge was asked for, so no login attempt was charged.
       expect(setStrictSpy).not.toHaveBeenCalled();
     });

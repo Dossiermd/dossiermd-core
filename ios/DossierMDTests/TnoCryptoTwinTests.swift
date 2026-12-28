@@ -483,9 +483,11 @@ final class TnoCryptoTwinTests: XCTestCase {
         defer {
             VaultCustody.clearAll()
             VaultCustody.resetPinsForTest()
+            VaultUnlockPrompt.shared.clear()
         }
         VaultCustody.clearAll()
         VaultCustody.resetPinsForTest()
+        VaultUnlockPrompt.shared.clear()
 
         let fid = "11111111-2222-3333-4444-555555555555"
         let uid = "00000000-0000-0000-0000-000000000001"
@@ -537,12 +539,20 @@ final class TnoCryptoTwinTests: XCTestCase {
             vault_epoch: epochJSONValue(vkEpoch)
         )
 
+        /// The family's copy is refused, nothing of it is held, and the family is named.
+        func assertRefused(_ keys: VaultKeysOut, _ what: String) throws {
+            XCTAssertEqual(try VaultCustody.unlockFromVaultKeys(keys, muk: muk), 0, what)
+            XCTAssertFalse(VaultCustody.hasBundle(fid), what)
+            XCTAssertEqual(VaultUnlockPrompt.shared.blockOf(fid), .unreadable, what)
+            VaultUnlockPrompt.shared.clear()
+        }
+
         // Missing signature rejected
         var missingSigFk = baseFk
         missingSigFk.signature = nil
         var missingSigVk = baseVk
         missingSigVk.family_keys = [missingSigFk]
-        XCTAssertThrowsError(try VaultCustody.unlockFromVaultKeys(missingSigVk, muk: muk))
+        try assertRefused(missingSigVk, "missing signature")
 
         // Spoofed self-signed signer_pub_user_sign rejected (strictly pinned to ownEdPub)
         let rogueSeed = Data((0..<32).map { UInt8($0 + 99) })
@@ -553,7 +563,7 @@ final class TnoCryptoTwinTests: XCTestCase {
         spoofedFk.signature = TnoCrypto.b64uEncode(rogueSig)
         var spoofedVk = baseVk
         spoofedVk.family_keys = [spoofedFk]
-        XCTAssertThrowsError(try VaultCustody.unlockFromVaultKeys(spoofedVk, muk: muk))
+        try assertRefused(spoofedVk, "spoofed signer")
 
         // Mismatched fk.pub_vault rejected
         let wrongPvPub = try TnoCrypto.xwingKeygenDerand(Data(repeating: 0x5a, count: 32)).publicKey
@@ -561,7 +571,7 @@ final class TnoCryptoTwinTests: XCTestCase {
         badPvFk.pub_vault = TnoCrypto.b64uEncode(wrongPvPub)
         var badPvVk = baseVk
         badPvVk.family_keys = [badPvFk]
-        XCTAssertThrowsError(try VaultCustody.unlockFromVaultKeys(badPvVk, muk: muk))
+        try assertRefused(badPvVk, "mismatched pub_vault")
 
         // Empty family_keys with MUK still unlocks VK_Journal
         var emptyFamVk = baseVk
@@ -1491,10 +1501,18 @@ final class TnoCryptoTwinTests: XCTestCase {
         await assertWrongPassword("2FA setup") { _ = try await api.twofaSetup(TwoFASetupRequest(current_password: secret)) }
         await assertWrongPassword("2FA disable") { _ = try await api.twofaDisable(TwoFACodeRequest(code: "123456", current_password: secret)) }
         await assertWrongPassword("password step-up") { _ = try await api.stepUp(StepUpRequest(family_id: fid, current_password: secret)) }
-        await assertWrongPassword("reset-hold cancel") { try await api.cancelResetHold(ResetHoldCancelRequest(current_password: secret)) }
+        await assertWrongPassword("reset-hold cancel") { _ = try await api.cancelResetHold(ResetHoldCancelRequest(current_password: secret)) }
         await assertWrongPassword("recovery phrase reissue") { _ = try await api.reissueRecoveryPhrase(fid, RecoveryReissueRequest(password: secret)) }
         await assertWrongPassword("erase family") { _ = try await api.eraseFamily(fid, FamilyEraseRequest(password: secret, totp_code: nil, confirm: "DELETE")) }
         await assertWrongPassword("delete person") { _ = try await api.deleteMember(fid, "member-1", MemberDeleteRequest(password: secret)) }
+
+        // A mailed sign-in code's grant goes with the step that waits. TWIN: Android OpaquePasswordProofTest.kt.
+        await assertWrongPassword("erase family with a mailed code") {
+            _ = try await api.eraseFamily(fid, FamilyEraseRequest(password: secret, totp_code: nil, confirm: "DELETE", preauth_nonce: "nonce-1", attempt_grant: "grant-1"))
+        }
+        let start = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(XCTUnwrap(TnoStubURLProtocol.captured.last).bodyText.utf8)) as? [String: Any])
+        XCTAssertEqual(start["preauth_nonce"] as? String, "nonce-1")
+        XCTAssertEqual(start["attempt_grant"] as? String, "grant-1")
 
         func assertRefused(_ name: String, _ copy: String, secretKey: Bool = false, _ send: () async throws -> Void) async {
             server(secretKey: secretKey)
@@ -1527,12 +1545,14 @@ final class TnoCryptoTwinTests: XCTestCase {
     /// empty one (step-up, cancelling a held reset). TWIN: Android OpaquePasswordProofTest.kt.
     func testTheProofReplacesThePasswordField() throws {
         let proof = OpaqueAccount.Proof(ceremonyId: "reauth-1", ke3: "a2Uz")
-        let leave = try OpaqueAccount.provenBody(Data(#"{"password":"secret","retention":"keep"}"#.utf8), proof: proof, omit: false)
+        let leave = try OpaqueAccount.provenBody(Data(#"{"password":"secret","retention":"keep","preauth_nonce":"n","attempt_grant":"g"}"#.utf8), proof: proof, omit: false)
         let left = try XCTUnwrap(try JSONSerialization.jsonObject(with: leave) as? [String: Any])
         XCTAssertEqual(left["password"] as? String, "")
         XCTAssertEqual(left["retention"] as? String, "keep")
         XCTAssertEqual(left["opaque_ceremony_id"] as? String, "reauth-1")
         XCTAssertEqual(left["opaque_ke3"] as? String, "a2Uz")
+        XCTAssertNil(left["preauth_nonce"])  // the start of the proof spent the mailed code
+        XCTAssertNil(left["attempt_grant"])
         let stepUp = try OpaqueAccount.provenBody(Data(#"{"current_password":"secret","family_id":"f"}"#.utf8), proof: proof, omit: true)
         let up = try XCTUnwrap(try JSONSerialization.jsonObject(with: stepUp) as? [String: Any])
         XCTAssertNil(up["current_password"])
@@ -2227,6 +2247,33 @@ final class TnoCryptoTwinTests: XCTestCase {
                 ).flags
             }
             XCTAssertEqual(flags, [0x00, 0x02], sentPath)
+        }
+
+        // 5. A streamed answer (the assistant) is asked again the same way, once per code.
+        let streamPath = "/families/\(fid)/assistant/chat/stream"
+        for answers in [true, false] {
+            TnoStubURLProtocol.reset()
+            var sent = 0
+            TnoStubURLProtocol.handler = { _ in
+                sent += 1
+                return sent == 2 && answers
+                    ? (200, "text/event-stream", Data("data: {}\n\n".utf8))
+                    : (428, "application/json", refusal("vault_private_key_required"))
+            }
+            do {
+                _ = try await api.assistantChatStream(fid, AssistantChatRequest(question: "Fixture"))
+                XCTAssertTrue(answers, "expected the 428 to stand after one retry")
+            } catch let err as ApiError {
+                XCTAssertFalse(answers)
+                XCTAssertEqual(err.status, 428)
+            }
+            let flags = try TnoStubURLProtocol.captured.map {
+                try openVaultGrantForTest(
+                    try XCTUnwrap($0.headers["X-Vault-Grant"]),
+                    epochKp: epochKp, bearerToken: bearer, method: "POST", path: streamPath
+                ).flags
+            }
+            XCTAssertEqual(flags, [0x00, 0x01], streamPath)
         }
     }
 

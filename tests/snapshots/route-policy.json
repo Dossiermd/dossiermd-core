@@ -708,8 +708,10 @@
         "app.api.auth.recheck_owner_session",
         "app.api.auth.recheck_reauth",
         "app.realtime.publish_user_change",
+        "app.schemas.ResetHoldCancelOut",
         "app.services.api_key.lock_credential_user",
         "app.services.password_reset_hold.cancel_hold",
+        "app.services.password_reset_hold.recovery_released",
         "app.services.recovery_hold_cancels.send_hold_ends",
         "app.services.recovery_hsm_client.get_recovery_hsm_client"
       ],
@@ -1187,8 +1189,11 @@
         "app.api.opaque_auth._escrow_family_ids",
         "app.api.opaque_auth._grant_digest",
         "app.api.opaque_auth._replayable_grant",
+        "app.audit.log.record_audit",
+        "app.security.locks.acquire_family_crypto_locks",
         "app.security.opaque.b64u_encode",
         "app.services.api_key.lock_credential_user",
+        "app.services.key_change.tell_owners",
         "app.services.password_reset_hold.cancel_escrow_hold",
         "app.services.password_reset_hold.email_fingerprint",
         "app.services.password_reset_hold.password_fingerprint",
@@ -6789,6 +6794,7 @@
         "app.api.breakglass._grant_out",
         "app.api.breakglass._own_member_ids",
         "app.deps.user_is_admin",
+        "app.services.connection_authority.connection_of",
         "app.services.members.family_names"
       ],
       "endpoint": "app.api.breakglass.list_grants",
@@ -6805,6 +6811,7 @@
         "app.api.breakglass.get_emergency_contact_key > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.breakglass._connection",
         "app.api.breakglass._require_break_glass",
         "app.schemas.EmergencyContactKeyOut",
         "app.security.boundary.verify_pub_vault_mac",
@@ -6825,6 +6832,7 @@
         "app.api.breakglass.create_grant > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.breakglass._connection",
         "app.api.breakglass._grant_out",
         "app.api.breakglass._private_needs_subject",
         "app.api.breakglass._require_break_glass",
@@ -6836,8 +6844,10 @@
         "app.services.breakglass.end_links_beyond_terms",
         "app.services.breakglass.lock_grant",
         "app.services.breakglass.retire_grant_snapshot",
+        "app.services.connection_authority.require_bridge_admin",
         "app.services.members.family_names",
         "app.services.members.get_member",
+        "app.services.private_egress.lock_source_egress_families",
         "app.services.recent_auth.require_sharing_auth"
       ],
       "endpoint": "app.api.breakglass.create_grant",
@@ -6855,6 +6865,7 @@
       ],
       "direct_calls": [
         "app.api.breakglass._changes_more_than_switch_off",
+        "app.api.breakglass._connection",
         "app.api.breakglass._grant_out",
         "app.api.breakglass._private_needs_subject",
         "app.api.breakglass._require_break_glass",
@@ -6869,7 +6880,9 @@
         "app.services.breakglass.retire_grant_requests",
         "app.services.breakglass.retire_grant_snapshot",
         "app.services.breakglass.revoke_grant_links",
+        "app.services.connection_authority.require_bridge_admin",
         "app.services.members.family_names",
+        "app.services.members.get_member",
         "app.services.recent_auth.recent_auth_required",
         "app.services.recent_auth.require_sharing_auth"
       ],
@@ -6910,6 +6923,7 @@
         "app.api.breakglass._own_member_ids",
         "app.api.breakglass._request_out",
         "app.deps.user_is_admin",
+        "app.services.connection_authority.connection_of",
         "app.services.members.family_names"
       ],
       "endpoint": "app.api.breakglass.list_incoming_requests",

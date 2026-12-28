@@ -68,6 +68,15 @@ enum RECOVERY_ESCROW_COPY {
     static let banner_cancel_recovery = "Cancel recovery"
     static let cancelled_reset = "Password reset cancelled"
     static let cancelled_recovery = "Recovery cancelled"
+    static let cancelled_keys_released = "Recovery stopped, but the keys were already released"
+    static let released_notice = "On {date}, a 72-hour recovery gave a device a copy of {family}'s keys."
+    static let released_change =
+        "If that wasn't you, change this family's keys now, on this page. If it was you, changing them is still the safest choice."
+    static let released_switch = "Switch to {family} first."
+    static let released_cannot_change =
+        "This login can't change them, because it doesn't have all of the family's keys. Another owner can, or you can after you reset your password with the recovery phrase."
+    static let released_change_off =
+        "Changing keys is switched off on this server. Ask the person who runs it."
     static let error_disabled = "72-hour recovery isn't available on this server."
     static let error_refused =
         "A 72-hour recovery can't be started with this link. The link may already be used or expired, or recovery isn't switched on for your family. Request a new reset link to try again."
@@ -104,7 +113,9 @@ enum RECOVERY_ESCROW_COPY {
         "banner_reset": banner_reset, "banner_recovery": banner_recovery,
         "banner_recovery_ready": banner_recovery_ready, "banner_cancel_reset": banner_cancel_reset,
         "banner_cancel_recovery": banner_cancel_recovery, "cancelled_reset": cancelled_reset,
-        "cancelled_recovery": cancelled_recovery, "error_disabled": error_disabled,
+        "cancelled_recovery": cancelled_recovery, "cancelled_keys_released": cancelled_keys_released,
+        "released_notice": released_notice, "released_change": released_change, "released_switch": released_switch, "released_cannot_change": released_cannot_change, "released_change_off": released_change_off,
+        "error_disabled": error_disabled,
         "error_refused": error_refused, "error_unavailable": error_unavailable,
         "error_pending": error_pending, "error_key_required": error_key_required,
         "error_stale": error_stale, "error_key_mismatch": error_key_mismatch,
@@ -117,6 +128,18 @@ enum RECOVERY_ESCROW_COPY {
 func withRelease(_ template: String, _ release: String) -> String {
     guard let range = template.range(of: "{release}") else { return template }
     return template.replacingCharacters(in: range, with: release)
+}
+
+/// One family whose keys a recovery gave out (`/me` `keys_released`), told until they change.
+/// `active`: it is the family the page's key change acts on.
+func keysReleasedNotice(date: String, family: String, active: Bool, canChange: Bool, changeOff: Bool) -> String {
+    var sentences = [
+        RECOVERY_ESCROW_COPY.released_notice.replacingOccurrences(of: "{date}", with: date),
+        changeOff ? RECOVERY_ESCROW_COPY.released_change_off
+            : canChange ? RECOVERY_ESCROW_COPY.released_change : RECOVERY_ESCROW_COPY.released_cannot_change,
+    ]
+    if !active && canChange && !changeOff { sentences.append(RECOVERY_ESCROW_COPY.released_switch) }
+    return sentences.map { $0.replacingOccurrences(of: "{family}", with: family) }.joined(separator: " ")
 }
 
 /// What the screens do with a refusal:

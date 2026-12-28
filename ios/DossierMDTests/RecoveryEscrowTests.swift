@@ -35,6 +35,7 @@ final class RecoveryEscrowTests: XCTestCase {
         try testRefusals()
         try testPendingReleaseAt()
         try testStartOffered()
+        try testReleasedNotice()
         try testBanner()
         try testGrantUnseal()
         try testBundleUnseal()
@@ -111,6 +112,17 @@ final class RecoveryEscrowTests: XCTestCase {
             let got = holdBanner(optional(row["kind"]) as? String, optional(row["release"]) as? String)
             XCTAssertEqual(got?.text, optional(row["text"]) as? String, "\(row)")
             XCTAssertEqual(got?.button, optional(row["button"]) as? String, "\(row)")
+        }
+    }
+
+    func testReleasedNotice() throws {
+        for row in try table("released_notice") {
+            XCTAssertEqual(
+                keysReleasedNotice(
+                    date: try XCTUnwrap(row["date"] as? String), family: try XCTUnwrap(row["family"] as? String),
+                    active: try XCTUnwrap(row["active"] as? Bool), canChange: try XCTUnwrap(row["can_change"] as? Bool),
+                    changeOff: try XCTUnwrap(row["change_off"] as? Bool)),
+                row["text"] as? String)
         }
     }
 

@@ -291,8 +291,10 @@ Collections model is in `app/CLAUDE.md` → "Architecture: documents"):
   `eventTypeLabel`, `initials`). Consolidate duplication when you find it.
 - **An add-or-edit dialog for one kind of record is `components/RecordDialog.tsx`**
   (`useRecordDialog` + `RecordDialog`): it owns opening, the keyed create, the edit, closing and
-  clearing. The dialog keeps only its fields and builds the body. Every form that asks before it
-  closes over an unconfirmed save uses `components/LeaveFormDialog.tsx`.
+  clearing. The dialog keeps only its fields and builds the body. Every create form asks before it
+  closes over an unconfirmed save, through `components/LeaveFormDialog.tsx`; its `GuardedDialog` is
+  the ready-made frame. `CreateFormWriteRetry.test.tsx` checks each one and names the
+  exceptions.
 - **The logo is `@dossiermd/shared/brand/BrandMark`** — never a hand-built letter tile or a pasted
   SVG. Every header passes `boxed` (the D in its rounded box, at the old letter box's size); default
   `variant="auto"` follows `.dark`/`.high-contrast` via `--dm-mark-box*`; never below 24 px (it
@@ -454,7 +456,8 @@ Twin: iOS `Security/VaultCustody.swift` / `App/MainViewModel.swift`, Android
     a password.
   - **Waiting for a family key is a state, not an error.** `pending_family_keys` from
     vault-keys is kept in `vaultCustody` (`isAwaitingFamilyKey`), `components/FamilyKeyGate.tsx`
-    replaces the shell's pages with the notice, and the unlock prompt is not raised for it. An
+    replaces the shell's pages with the notice, and the unlock prompt is not raised for it. The
+    same gate names a family whose sealed copy didn't open; every other family still unlocks. An
     owner/admin shares the key from the Logins inventory (`ShareFamilyKeyDialog`): named person,
     explicit click, never automatic.
   - **Email change** rebuilds the OPAQUE record under the new address in the same proof

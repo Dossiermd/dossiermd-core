@@ -413,6 +413,11 @@
       "added": "2026-12-27"
     },
     {
+      "change": "response-status-removed DELETE /auth/reset-hold 204",
+      "reason": "The answer is now a 200 that says whether a recovery's keys had already gone out. Every released app ignored the empty 204 and accepts any 2xx.",
+      "added": "2026-12-28"
+    },
+    {
       "change": "operation-removed POST /capabilities/document/content",
       "reason": "It served only a link whose copy the server made, and no server can make one any more. The recipient's page ships with its server and reads the sealed copy.",
       "added": "2026-12-28"

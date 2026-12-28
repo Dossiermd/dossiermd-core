@@ -14,7 +14,7 @@ enum FlagResolution: Equatable { case pending, error, resolved }
 struct Session {
     let me: Me
     let activeFamilyId: String
-    let selfMemberId: String?
+    var selfMemberId: String?
     var featureFlags: [String: Bool] = [:]
     var role: String = "member"
     // Unit seat usage for the solo declutter (UI/Capabilities.swift). Nullable + defaulted:
@@ -26,6 +26,12 @@ struct Session {
     // data; new writes wait for success. The epoch is the accepted login generation.
     var featureFlagsError = false
     var sessionEpoch = 0
+    /// The server can't name the family's people without its key, so `selfMemberId` is only what the
+    /// saved copy says. The shell reads the session again once the key is here.
+    var selfLocked = false
+    /// Which person this login is was never read: nobody may be picked in their place. A login that
+    /// has no person of its own is not this: that was read.
+    var selfUnknown = false
 
     /// A feature shows iff the operator flag resolves on AND the user hasn't
     /// personally hidden it (Settings → Menu features). Twin: web useFeatureFlags composition.
@@ -122,6 +128,16 @@ struct HealthSyncResult {
 /// goes up keyless. TWIN: Android `needsVaultKeysToReplace`.
 func needsVaultKeysToReplace(_ row: MeasurementCreate) -> Bool {
     row.overwrite && ["other", "steps"].contains(row.metric_type)
+}
+
+/// How many of [rows] go in the next upload of at most [max]: never a part of the readings of one moment.
+/// The server merges two values of one reading, the later one winning, only when they come together.
+/// TWIN: Android `healthUploadCut`.
+func healthUploadCut(_ rows: [MeasurementCreate], max: Int) -> Int {
+    guard rows.count > max else { return rows.count }
+    var cut = max
+    while cut > 0, rows[cut - 1].measured_at == rows[cut].measured_at { cut -= 1 }
+    return cut > 0 ? cut : max
 }
 
 /// Outcome of a cycle import from the health store: [found] days read, [imported] of them saved. A
@@ -270,8 +286,9 @@ protocol HealthSyncing {
     func hasAllPermissions() async -> Bool
     /// Whether the reproductive-health read types are authorized (Android hasCyclePermissions).
     func hasCyclePermissions() async -> Bool
-    /// `complete` is false when a part of the window could not be read.
-    func readSamples(since: Date, until: Date) async throws -> (samples: [HcSample], complete: Bool)
+    /// Hands the readings to [emit] in parts. A failure of [emit] ends the read. False when a part of the
+    /// window could not be read.
+    func readSamples(since: Date, until: Date, emit: ([HcSample]) async throws -> Void) async throws -> Bool
     func readSleepSessions(since: Date, until: Date) async throws -> [HcSleepSession]
     func readCycleDays(since: Date, until: Date) async throws -> [HcCycleDay]
 }
@@ -281,7 +298,7 @@ struct NoopHealthSync: HealthSyncing {
     init() {}
     func hasAllPermissions() async -> Bool { false }
     func hasCyclePermissions() async -> Bool { false }
-    func readSamples(since: Date, until: Date) async throws -> (samples: [HcSample], complete: Bool) { ([], true) }
+    func readSamples(since: Date, until: Date, emit: ([HcSample]) async throws -> Void) async throws -> Bool { true }
     func readSleepSessions(since: Date, until: Date) async throws -> [HcSleepSession] { [] }
     func readCycleDays(since: Date, until: Date) async throws -> [HcCycleDay] { [] }
 }
@@ -453,6 +470,9 @@ final class DossierMDRepository: @unchecked Sendable {
     private static let VAULT_REFRESH_MIN_INTERVAL_MS: Int64 = 5 * 60_000
     // TWIN: Android VAULT_TOP_UP_RETRY_MS.
     private static let VAULT_TOP_UP_RETRY_SECONDS: [UInt64] = [2, 8, 30]
+    // Readings per upload; the server takes at most 2,000. TWIN: Android HEALTH_BATCH.
+    private static let HEALTH_BATCH = 2000
+
     private static let isoInstant: ISO8601DateFormatter = {
         let fmt = ISO8601DateFormatter()
         fmt.formatOptions = [.withInternetDateTime]
@@ -813,6 +833,21 @@ final class DossierMDRepository: @unchecked Sendable {
         return held >= copy.key_epoch
     }
 
+    /// Whether this login can open `familyId`'s records here, asked of the server: one it still has to
+    /// be given is noted for the page (`VaultUnlockPrompt.blockOf`), and a sealed copy newer than what
+    /// is held asks for the password. `asked` = the person pressed the button, so it asks again even
+    /// for a copy that did not open before. TWIN: Android `checkFamilyKeys`.
+    func checkFamilyKeys(_ familyId: String, asked: Bool = false) async throws {
+        let generation = tokens.displayGeneration()
+        let keys = try await rawApi.vaultKeys()
+        try tokens.withSessionGeneration(generation) {
+            VaultUnlockPrompt.shared.note(keys)
+            guard let copy = keys.family_keys?.first(where: { $0.family_id.lowercased() == familyId.lowercased() }),
+                  (VaultCustody.heldKeyEpoch(familyId) ?? 0) < copy.key_epoch else { return }
+            VaultUnlockPrompt.shared.raise(familyId, neededEpoch: copy.key_epoch, asked: asked, quietly: !asked)
+        }
+    }
+
     /// New family keys are in memory: put them behind the app lock too, and let what waited go on.
     /// A failed seal costs one more password prompt after the next app unlock, nothing else.
     private func keepNewVaultKeys() async {
@@ -846,7 +881,7 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         if (VaultCustody.heldKeyEpoch(familyId) ?? 0) < family.key_epoch {
             try tokens.withSessionGeneration(generation) {
-                VaultUnlockPrompt.shared.raise(familyId, neededEpoch: family.key_epoch)
+                VaultUnlockPrompt.shared.raise(familyId, neededEpoch: family.key_epoch, asked: true, quietly: true)
             }
             throw FamilyKeyChange.OldKeysError()
         }
@@ -1126,8 +1161,23 @@ final class DossierMDRepository: @unchecked Sendable {
             ?? me.units.first(where: { $0.is_personal }) ?? me.units.first else {
             throw RepositoryError("account has no family")
         }
-        let selfMember = try await bounded { [rawApi] in try await rawApi.members(unit.id) }
-            .first(where: { $0.is_self })
+        // A family whose key this phone doesn't hold opens too: its pages say why (`VaultUnlockPrompt`),
+        // and Settings, Help and Support stay in reach. TWIN: Android `loadSession`.
+        let members: [MemberDto]?
+        do {
+            members = try await bounded { [rawApi] in try await rawApi.members(unit.id) }
+        } catch {
+            guard !background, lacksFamilyKey(error) else { throw error }
+            members = nil
+        }
+        // Until the key is here the saved copy says which person this login is, so going offline
+        // doesn't show someone else's records first.
+        let own: SelfPerson?
+        if let members {
+            own = SelfPerson(id: members.first(where: { $0.is_self })?.id)
+        } else {
+            own = vault.flatMap { savedSelf($0, me.id, unit.id) }
+        }
         try requireCurrent()
         let flags = try await bounded { [rawApi] in try await rawApi.featureFlags(unit.id) }
         try requireCurrent()
@@ -1157,11 +1207,12 @@ final class DossierMDRepository: @unchecked Sendable {
         let session = Session(
             me: me,
             activeFamilyId: unit.id,
-            selfMemberId: selfMember?.id,
+            selfMemberId: own?.id,
             featureFlags: flags,
             role: unit.role ?? "member",
             usage: usage,
-            flagResolution: .resolved, sessionEpoch: tokens.formEpoch()
+            flagResolution: .resolved, sessionEpoch: tokens.formEpoch(), selfLocked: members == nil,
+            selfUnknown: members == nil && own?.id == nil
         )
         // The claimed entries go out now. Idempotency keys are user-scoped server-side, so an entry
         // that did land before the session expired is answered with its original receipt.
@@ -1242,10 +1293,7 @@ final class DossierMDRepository: @unchecked Sendable {
               let me = try? offlineDecoder.decode(Me.self, from: Data(stored.json.utf8)),
               let unit = me.units.first(where: { $0.id == scope.family })
         else { return nil }
-        let saved: [MemberDto] = readVault(v, scope.user, scope.family, VaultDatasets.MEMBERS) ?? []
-        // Read-safe: when the list of refusals doesn't open, nobody saved may be shown.
-        let refused = try? v.refusedPeople.of(scope.user, scope.family)
-        let members = saved.filter { refused != nil && refused?[$0.id] == nil }
+        let own = savedSelf(v, scope.user, scope.family)
         let flags: [String: Bool]?
         // A present but corrupt v2 snapshot cannot recover availability from legacy defaults.
         if v.hasActiveSnapshot(VaultDatasets.FEATURE_FLAGS) {
@@ -1264,13 +1312,27 @@ final class DossierMDRepository: @unchecked Sendable {
         return Session(
             me: me,
             activeFamilyId: unit.id,
-            selfMemberId: members.first(where: { $0.is_self })?.id,
+            selfMemberId: own?.id,
             featureFlags: flags ?? [:],
             role: unit.role ?? "member",
             usage: nil,
             featureFlagsLive: false,
-            flagResolution: flags == nil ? .error : .resolved, sessionEpoch: tokens.formEpoch()
+            flagResolution: flags == nil ? .error : .resolved, sessionEpoch: tokens.formEpoch(),
+            selfUnknown: own == nil
         )
+    }
+
+    /// The login's own person, or that it has none.
+    private struct SelfPerson { let id: String? }
+
+    /// What the saved copy says about the login's own person; one the server has refused since is
+    /// none. Nil when no people can be read there. The copy may be from before the login got its
+    /// person, so a start online without the family's key waits for the server on "none" too.
+    private func savedSelf(_ v: OfflineVault, _ userId: String, _ familyId: String) -> SelfPerson? {
+        guard let saved: [MemberDto] = readVault(v, userId, familyId, VaultDatasets.MEMBERS) else { return nil }
+        // Read-safe: when the list of refusals doesn't open, nobody saved may be shown.
+        guard let refused = try? v.refusedPeople.of(userId, familyId) else { return nil }
+        return SelfPerson(id: saved.first(where: { $0.is_self && refused[$0.id] == nil })?.id)
     }
 
     private func readVault<T: Decodable>(
@@ -1490,7 +1552,8 @@ final class DossierMDRepository: @unchecked Sendable {
             return try await OpaqueAccount.emailChange(
                 email: email, newEmail: newEmail, password: body.current_password, secretKey: nil, vaultKeys: vaultKeys
             ) { ke1, blinded in
-                try await api.opaqueReauthStart(OpaqueProofStartIn(ke1: ke1, blinded_element: blinded))
+                try await api.opaqueReauthStart(OpaqueProofStartIn(
+                    ke1: ke1, blinded_element: blinded, preauth_nonce: body.preauth_nonce, attempt_grant: body.attempt_grant))
             }
         }
         var sent = body
@@ -1499,6 +1562,9 @@ final class DossierMDRepository: @unchecked Sendable {
         sent.opaque_ceremony_id = proof.ceremonyId
         sent.opaque_ke3 = proof.ke3
         sent.opaque_rebind = rebind
+        // Spent on the start of the proof.
+        sent.preauth_nonce = nil
+        sent.attempt_grant = nil
         return try await api.changeEmail(sent)
     }
 
@@ -3118,13 +3184,39 @@ final class DossierMDRepository: @unchecked Sendable {
     /// is true when we'd synced before, so a zero count means "no NEW data" rather
     /// than "the health store is empty".
     func syncHealth(_ session: Session, login: Int? = nil, reimport: Bool = false) async throws -> HealthSyncResult {
+        let login = login ?? tokens.loginGeneration()
+        // Asks again instead of queueing, so that a sign-out or the end of a background run ends the wait.
+        // A background run waits too: its time lets a sync that was suspended with the app go on.
+        while await !healthSyncLease.tryAcquire() {
+            try await Task.sleep(nanoseconds: 200_000_000)
+        }
+        do {
+            let result = try await syncHealthNow(session, login: login, reimport: reimport)
+            await healthSyncLease.release()
+            return result
+        } catch {
+            await healthSyncLease.release()
+            throw error
+        }
+    }
+
+    /// One sync at a time: the app and its background run, both on a first sync, would send the same year
+    /// twice. TWIN: Android `healthSyncLock`.
+    private let healthSyncLease = CaptureSender()
+
+    /// An upload can outlast a sign-out. Everything this sync sends or stores on the phone belongs to the
+    /// [login] it began under: the next one must not inherit a cursor for history it never sent.
+    private func syncHealthNow(_ session: Session, login: Int, reimport: Bool) async throws -> HealthSyncResult {
         guard let memberId = session.selfMemberId else {
             throw RepositoryError("no personal record to sync into")
         }
         let familyId = session.activeFamilyId
-        // An upload can outlast a sign-out. Everything this sync sends or stores on the phone belongs
-        // to the login it began under: the next one must not inherit a cursor for history it never sent.
-        let login = login ?? tokens.loginGeneration()
+        try tokens.withLogin(login)
+        // A full year needs the family's keys, which no background write carries: reading it would only
+        // keep the app's own sync waiting.
+        if ApiService.backgroundWrite, tokens.lastSync() == nil {
+            return HealthSyncResult(count: 0, incremental: false, complete: false)
+        }
         let sourceId = try await ensureSource(familyId, memberId, login)
         let until = Date()
         // First sync (or after a reset): look back a full year so existing history is
@@ -3148,29 +3240,12 @@ final class DossierMDRepository: @unchecked Sendable {
         } else {
             since = until.addingTimeInterval(-365 * 86_400)
         }
-        let (samples, readComplete) = try await health.readSamples(since: since, until: until)
-        let measurements = Self.buildHealthDrafts(
-            samples: samples, memberId: memberId, overwrite: !keepStored
-        )
+        var found = 0
         var accepted = 0
         var skippedCloud = 0
         var skippedStored = 0
         var heldForKeys = 0
-        // Keyless first: a replacement goes after the reading it replaces. The keyed rows carry the
-        // family's keys when this device holds them; in a background run no write does
-        // (ApiService.backgroundWrite). A 428 means there are none right now: those rows stay on the
-        // phone and hold the cursor. TWIN: Android syncHealth sendKeyless / sendKeyed.
-        // A full year goes up with the keys: without them the server does not find a reading
-        // that came from an archive or another app, and would store it twice.
-        let keyedRow = { (row: MeasurementCreate) in !incremental || needsVaultKeysToReplace(row) }
-        let uploads = measurements.filter { !keyedRow($0) }.chunked(2000).map { ($0, false) }
-            + measurements.filter(keyedRow).chunked(2000).map { ($0, true) }
-        for (chunk, keyed) in uploads {
-            // Once refused, the rest would be too: a full year has many.
-            if keyed, heldForKeys > 0 {
-                heldForKeys += chunk.count
-                continue
-            }
+        func upload(_ chunk: [MeasurementCreate], keyed: Bool) async throws {
             try tokens.withLogin(login)
             do {
                 let receipt = try await api.batchDevice(
@@ -3183,7 +3258,7 @@ final class DossierMDRepository: @unchecked Sendable {
             } catch {
                 if keyed, (error as? ApiError)?.status == 428 || error is VaultKeysChangedError {
                     heldForKeys += chunk.count
-                    continue
+                    return
                 }
                 // Defence in depth: the server no longer 404s a batch over a deleted source
                 // (app/api/measurement.py batch_log_measurements treats an unknown-but-not-
@@ -3193,6 +3268,51 @@ final class DossierMDRepository: @unchecked Sendable {
                 throw error
             }
         }
+        // The keyed rows carry the family's keys when this device holds them; in a background run no
+        // write does (ApiService.backgroundWrite). A 428 means there are none right now: those rows stay
+        // on the phone and hold the cursor. TWIN: Android syncHealth sendKeyless / sendKeyed.
+        var keylessRows: [MeasurementCreate] = []
+        var keyedRows: [MeasurementCreate] = []
+        func sendKeyless(over limit: Int) async throws {
+            while keylessRows.count > limit {
+                let cut = healthUploadCut(keylessRows, max: Self.HEALTH_BATCH)
+                try await upload(Array(keylessRows.prefix(cut)), keyed: false)
+                keylessRows.removeFirst(cut)
+            }
+        }
+        func sendKeyed(over limit: Int) async throws {
+            // A replacement goes after the reading it replaces, which may still wait above.
+            if keyedRows.count > limit { try await sendKeyless(over: 0) }
+            while keyedRows.count > limit {
+                // Once refused, the rest would be too: a full year has many.
+                if heldForKeys > 0 {
+                    heldForKeys += keyedRows.count
+                    keyedRows.removeAll()
+                    return
+                }
+                let cut = healthUploadCut(keyedRows, max: Self.HEALTH_BATCH)
+                try await upload(Array(keyedRows.prefix(cut)), keyed: true)
+                keyedRows.removeFirst(cut)
+            }
+        }
+        // Each part is sent as it is read: a year of heart rate does not fit in memory.
+        let readComplete = try await health.readSamples(since: since, until: until) { part in
+            let rows = Self.buildHealthDrafts(samples: part, memberId: memberId, overwrite: !keepStored)
+            found += rows.count
+            for row in rows {
+                // A full year goes up with the keys: without them the server does not find a reading
+                // that came from an archive or another app, and would store it twice.
+                if !incremental || needsVaultKeysToReplace(row) {
+                    keyedRows.append(row)
+                } else {
+                    keylessRows.append(row)
+                }
+            }
+            try await sendKeyless(over: Self.HEALTH_BATCH)
+            try await sendKeyed(over: Self.HEALTH_BATCH)
+        }
+        try await sendKeyless(over: 0)
+        try await sendKeyed(over: 0)
         // Sleep sessions go up one POST per night, and each can fail on its own. Every failure used
         // to vanish into `try?`, and the cursor then advanced on the readings alone — with only
         // BACKFILL_LOOKBACK_DAYS behind it, a night that failed a week ago was never re-read. So the
@@ -3282,10 +3402,10 @@ final class DossierMDRepository: @unchecked Sendable {
         // An empty sync must NOT pin the window to "now", or backfilled history (older timestamps) is
         // never seen on later syncs. Nor past a part that could not be read, a night that never reached
         // DossierMD or readings held for the family's keys: the cursor would put them out of reach for good. Nights count: a phone that shares only sleep has no readings.
-        if (!measurements.isEmpty || !sessions.isEmpty) && readComplete && unsent == 0 && heldForKeys == 0 {
+        if (found > 0 || !sessions.isEmpty) && readComplete && unsent == 0 && heldForKeys == 0 {
             // Nights alone post no readings, and only the batch records the sync on the source. The
             // nights are stored already, so a failure here only leaves "last synced" behind.
-            if measurements.isEmpty {
+            if found == 0 {
                 try tokens.withLogin(login)
                 do {
                     _ = try await api.batchDevice(familyId, MeasurementBatch(source_id: sourceId, measurements: []))

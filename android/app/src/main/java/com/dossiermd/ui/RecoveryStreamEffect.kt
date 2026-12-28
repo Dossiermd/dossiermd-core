@@ -7,6 +7,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.dossiermd.data.Session
 
 /** Stream-only lifecycle seam: reconnect after recovery without remounting the shell or
  * repeating detached foreground snapshot/health work. Callbacks allow lifecycle regression tests. */
@@ -25,5 +26,21 @@ internal fun RecoveryStreamEffect(onStart: () -> Unit, onStop: () -> Unit) {
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer); stop() }
+    }
+}
+
+/** Automatic health sync on every return to the app, and as soon as the login's own person becomes
+ *  known: a session opened without the family's key can't say whose readings they are. */
+@Composable
+internal fun AutoSyncHealthEffect(session: Session, sync: (Session) -> Unit) {
+    val owner = LocalLifecycleOwner.current
+    val live by rememberUpdatedState(session)
+    val start by rememberUpdatedState(sync)
+    DisposableEffect(owner, session.selfMemberId != null) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START && live.selfMemberId != null) start(live)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
     }
 }
