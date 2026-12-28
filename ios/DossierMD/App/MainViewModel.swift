@@ -2983,10 +2983,10 @@ final class MainViewModel: ObservableObject {
                 if Task.isCancelled { return }
                 if healthSyncHasFigure(r) {
                     syncMessage = "Synced \(healthSyncFigure(r)) from Apple Health." + healthMoreNote(r) + healthRefusedNote(r)
-                } else if let nothingNew = healthSyncNothingNew(r) {
-                    syncMessage = nothingNew + healthMoreNote(r)
                 } else if let failure = r.failure {
                     syncMessage = friendlyWriteError(failure, "Sync failed.")
+                } else if let nothingNew = healthSyncNothingNew(r) {
+                    syncMessage = nothingNew + healthMoreNote(r)
                 } else {
                     syncMessage = "Apple Health has no data yet for the selected types. " +
                         "In the Health app, check that your devices and apps are writing data, " +
