@@ -878,9 +878,13 @@ struct ChangeEmailRequest: Codable, Hashable {
 
 // A password-never-sent account proves its current password without sending it
 // (`Security/OpaqueAccount.swift`). TWIN: Android data/ApiModels.kt, web api.gen.ts.
+/// `preauth_nonce` + `attempt_grant`: a mailed sign-in code's admission. It goes with this step, the
+/// one that waits, never with the form that carries the proof.
 struct OpaqueProofStartIn: Codable, Hashable {
     var ke1: String
     var blinded_element: String? = nil
+    var preauth_nonce: String? = nil
+    var attempt_grant: String? = nil
 }
 
 struct OpaqueProofStartOut: Codable, Hashable {
@@ -1381,6 +1385,13 @@ struct DemoVaultBundleOut: Codable, Hashable {
     var priv_vault_private_seed: String? = nil
 }
 
+/// A family this login belongs to whose key no owner has shared with it yet.
+struct PendingFamilyKeyOut: Codable, Hashable {
+    var family_id: String
+    var key_epoch: Int
+    var code: String
+}
+
 struct VaultKeysOut: Codable, Hashable {
     var user_id: String
     var has_secret_key: Bool
@@ -1389,6 +1400,7 @@ struct VaultKeysOut: Codable, Hashable {
     var wrapped_user_keys: String? = nil
     var wrapped_vk_journal: String? = nil
     var family_keys: [FamilyMemberKeyOut]? = nil
+    var pending_family_keys: [PendingFamilyKeyOut]? = nil
     var demo_bundles: [DemoVaultBundleOut]? = nil
     var vault_epoch: [String: JSONValue]
 }

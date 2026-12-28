@@ -56,6 +56,26 @@ class RecoveryVisibleReadTest {
         compose.runOnIdle { assertEquals(3, starts) }
     }
 
+    @Test fun healthSyncsOnReturnAndOnceTheOwnPersonIsKnown() {
+        val owner = object : LifecycleOwner {
+            val registry = LifecycleRegistry(this)
+            override val lifecycle: Lifecycle get() = registry
+        }
+        val synced = mutableListOf<String?>()
+        var session by mutableStateOf(testSession().copy(selfMemberId = null, selfLocked = true))
+        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.STARTED }
+        compose.renderScreen {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                AutoSyncHealthEffect(session) { synced += it.selfMemberId }
+            }
+        }
+        compose.runOnIdle { assertEquals(emptyList<String?>(), synced); session = session.copy(selfMemberId = "mem-1", selfLocked = false) }
+        compose.runOnIdle { assertEquals(listOf<String?>("mem-1"), synced) }
+        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.CREATED; session = session.copy(selfMemberId = "mem-2") }
+        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.STARTED }
+        compose.runOnIdle { assertEquals(listOf<String?>("mem-1", "mem-2"), synced) }
+    }
+
     @Test fun returnOnlineRefreshesMountedReadWithoutRemountingItsDraft() {
         OfflineState.markOffline(1_234)
         var reads = 0
