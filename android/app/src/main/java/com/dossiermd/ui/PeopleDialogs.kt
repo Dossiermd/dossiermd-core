@@ -89,7 +89,7 @@ internal fun AddMemberDialog(
     var leaving by remember { mutableStateOf(false) }
     val requestDismiss = {
         if (!saving) {
-            if (write?.snapshot != null) leaving = true else onDismiss()
+            if (write?.unconfirmed == true) leaving = true else onDismiss()
         }
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = {
@@ -337,7 +337,7 @@ internal fun AddRelationshipDialog(
     var leaving by remember { mutableStateOf(false) }
     val requestDismiss = {
         if (!saving) {
-            if (write?.snapshot != null) leaving = true else onDismiss()
+            if (write?.unconfirmed == true) leaving = true else onDismiss()
         }
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = {

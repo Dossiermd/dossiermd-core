@@ -513,7 +513,7 @@ struct AddSupplementDialog: View {
             error: submit.error,
             blockedReason: draftMode ? nil : networkFormBlockReason(offline: offline.offline),
             editsLocked: submit.editsLocked,
-            unresolved: submit.snapshot != nil,
+            unresolved: submit.unconfirmed,
             // A typed timing refusal is answered by a choice in the editor, never a resend of the
             // refused bytes: no Retry while it is pending.
             onRetry: submit.canRetry && !submitState.lastFailureWasRefusal ? { if let snapshot = submit.snapshot { send(snapshot) } } : nil,

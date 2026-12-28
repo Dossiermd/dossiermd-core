@@ -94,8 +94,15 @@ struct MainShell: View {
     @ObservedObject private var supportRefresh = SupportRefresh.shared
     @ObservedObject private var offlineState = OfflineState.shared
 
+    @ObservedObject private var keyPrompt = VaultUnlockPrompt.shared
+
     private var editable: Bool { canEdit(session) }
+    /// Nothing can be added to a family whose key this login doesn't hold.
+    private var canAdd: Bool { editable && familyKeyBlock(session.activeFamilyId) == nil }
     private var selfId: String? { session.selfMemberId }
+    /// The people to choose from. Still loading while the login's own person isn't known: the first
+    /// person must not stand in.
+    private var selectableMembers: [MemberDto]? { session.selfUnknown ? nil : shellMembers.value }
     // Solo declutter (UI/Capabilities.swift): a 1-seat unit holding just one person gets
     // "My profile" instead of a People list/tree — the menu relabels the entry and the
     // People route redirects straight to that person. Twin: web AppShell + PeoplePage.
@@ -116,7 +123,7 @@ struct MainShell: View {
         return selfId
     }
     private var voiceAvailable: Bool {
-        editable && !session.me.is_demo && session.flag("voice") && quickAddSubject != nil
+        canAdd && !session.me.is_demo && session.flag("voice") && quickAddSubject != nil
     }
 
     /// `launcher`: Add when held; nil from the toolbar mic, whose final close lands on the route heading.
@@ -315,6 +322,22 @@ struct MainShell: View {
             }
         }
         .task(id: "\(session.me.id)|\(session.activeFamilyId)") { await vm.repo.showPrivateOmitted(session) }
+        .task(id: "\(session.me.id)|\(session.activeFamilyId)|\(offlineState.offline)|\(vm.locked)|\(keyPrompt.needed(session.activeFamilyId) ?? 0)") {
+            if !offlineState.offline, !vm.locked { await checkMissingFamilyKeys(vm.repo, session.activeFamilyId) }
+        }
+        .task(id: "\(session.selfLocked)|\(session.activeFamilyId)|\(keyPrompt.knows(session.activeFamilyId, epoch: 1))|\(VaultCustody.heldKeyEpoch(session.activeFamilyId) ?? 0)|\(offlineState.offline)|\(vm.locked)") {
+            // Until a reload answers, the app goes on without knowing the login's own person.
+            // Six tries: a refusal the held key can't answer (a wrong device clock) would never end.
+            var wait = OfflinePolicy.recoveryRetryInitial
+            guard session.selfLocked, !offlineState.offline, !vm.locked, !keyPrompt.knows(session.activeFamilyId, epoch: 1),
+                  VaultCustody.heldKeyEpoch(session.activeFamilyId) != nil else { return }
+            for _ in 0..<6 where !Task.isCancelled {
+                vm.reloadSession()
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                wait = min(wait * 2, OfflinePolicy.recoveryRetryMax)
+            }
+        }
+        .onChange(of: canAdd) { _, can in if !can { quickAddOpen = false } }
         .observeCaptures(vm.repo, shellCaptures, "\(session.me.id)|\(session.activeFamilyId)")
         // "Saved offline — will sync" confirmation from the repository's quick-log path
         // (the Android application-context Toast equivalent).
@@ -442,7 +465,7 @@ struct MainShell: View {
         .loadTask(id: "\(session.activeFamilyId)-\(membersRefresh.version)", into: $shellMembers) {
             try await vm.repo.api.members(session.activeFamilyId)
         }
-        .onChange(of: shellMembers.value?.map(\.id), initial: true) { _, ids in
+        .onChange(of: selectableMembers?.map(\.id), initial: true) { _, ids in
             activePerson.memberId = resolvedActivePerson(
                 routeMemberId: explicitMemberId(in: visibleRoute),
                 currentMemberId: activePerson.memberId,
@@ -493,7 +516,6 @@ struct MainShell: View {
             if inFront {
                 notifRefresh += 1
                 Reminders.pollNow()
-                vm.autoSyncHealth(session: session)
                 // Offline vault: replay any queued quick-logs + refresh the snapshot
                 // (both no-op quickly when online/idle),
                 // and re-mint the access token an offline unlock couldn't get.
@@ -502,6 +524,11 @@ struct MainShell: View {
                 vm.refreshAccessIfMissing()
                 prepareOutwardShares()
             }
+        }
+        // Also as soon as the login's own person becomes known: a session opened without the family's
+        // key can't say whose readings they are.
+        .onChange(of: scenePhase == .active && !vm.locked && session.selfMemberId != nil, initial: true) { _, ready in
+            if ready { vm.autoSyncHealth(session: session) }
         }
         // Only the stream restarts after recovery. The view-model already owns guarded
         // snapshot publication/replay; do not rerun detached foreground snapshot work.
@@ -577,7 +604,7 @@ struct MainShell: View {
                         onHome: { goTop(Dest.Me.route) },
                         onFamily: { goTop(Dest.People.route) },
                         // Viewers get no quick-add — the centre "＋" is hidden entirely.
-                        onAdd: editable ? { openQuickAdd() } : nil,
+                        onAdd: canAdd ? { openQuickAdd() } : nil,
                         onSchedule: { goTop(Dest.Calendar.route) },
                         onMe: {
                             if let selfId { navigate("person/\(selfId)") } else { goTop(Dest.People.route) }
@@ -687,7 +714,7 @@ struct MainShell: View {
             PersonSwitcher(
                 repo: vm.repo,
                 familyId: session.activeFamilyId,
-                members: shellMembers.value ?? [],
+                members: selectableMembers ?? [],
                 selectedId: activePerson.memberId,
                 onSelect: { activePerson.memberId = $0 }
             )

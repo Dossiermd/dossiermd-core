@@ -304,7 +304,7 @@ function BottleDialog({
   memberName?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  write: Pick<FormWriteHandle<unknown, unknown>, "phase" | "snapshot" | "error" | "busy" | "canRetry" | "failureRevision" | "editsLocked" | "retry" | "startNewAfterReview">;
+  write: Pick<FormWriteHandle<unknown, unknown>, "phase" | "snapshot" | "error" | "busy" | "unconfirmed" | "canRetry" | "failureRevision" | "editsLocked" | "retry" | "startNewAfterReview">;
   onLog: (volumeMl: number, kind: "bottle" | "pump", at: string) => void;
 }) {
   const errorId = useId();

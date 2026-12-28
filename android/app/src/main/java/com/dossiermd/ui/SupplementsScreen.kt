@@ -2909,7 +2909,7 @@ internal fun AddSupplementDialog(
     }
     val requestDismiss = {
         if (!addWrite.busy) {
-            if (addWrite.snapshot != null) confirmLeave = true
+            if (addWrite.unconfirmed) confirmLeave = true
             else if (dirty) confirmDiscard = true else onDismiss()
         }
     }

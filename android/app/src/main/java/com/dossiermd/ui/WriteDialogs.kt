@@ -318,7 +318,7 @@ internal fun AddEventDialog(
     var leaving by remember { mutableStateOf(false) }
     val dismiss = {
         if (!saving) {
-            if (write?.snapshot != null) leaving = true else onDismiss()
+            if (write?.unconfirmed == true) leaving = true else onDismiss()
         }
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = {
@@ -668,7 +668,7 @@ internal fun AddRecordDialog(
     var leaving by remember { mutableStateOf(false) }
     val dismiss = {
         if (!saving) {
-            if (write?.snapshot != null) leaving = true else onDismiss()
+            if (write?.unconfirmed == true) leaving = true else onDismiss()
         }
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = {
@@ -1121,5 +1121,5 @@ internal fun FormLeaveConfirmation(open: Boolean, onKeep: () -> Unit, onLeave: (
 internal fun leaveGuard(write: FormWriteState?, busy: Boolean, onDismiss: () -> Unit): () -> Unit {
     var confirmLeave by remember { mutableStateOf(false) }
     FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
-    return { if (!busy) { if (write?.snapshot != null) confirmLeave = true else onDismiss() } }
+    return { if (!busy) { if (write?.unconfirmed == true) confirmLeave = true else onDismiss() } }
 }

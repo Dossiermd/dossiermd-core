@@ -1809,7 +1809,7 @@ struct LogDoseDialog: View {
     @State private var leaving = false
     private func close() {
         guard write?.saving != true else { return }
-        if write?.snapshot != nil { leaving = true } else { onDismiss() }
+        if write?.unconfirmed == true { leaving = true } else { onDismiss() }
     }
 
     @State private var kind = "insulin"
@@ -1900,7 +1900,7 @@ struct LogDoseDialog: View {
             }
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(write?.editsLocked == true)
+        .interactiveDismissDisabled(write?.unconfirmed == true)
         .formPresentation(isPresented)
         .onChange(of: write?.key) { _, _ in
             if write?.phase == .CONFIRMED || write?.phase == .QUEUED {

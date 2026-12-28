@@ -105,7 +105,7 @@ struct VoiceAssistant: View {
                     Spacer(minLength: 0)
                     if saved == nil {
                         Button("Cancel") {
-                            if submit.snapshot != nil { leaving = true } else { close() }
+                            if submit.unconfirmed { leaving = true } else { close() }
                         }
                         .disabled(parsing || applying)
                     }
@@ -131,7 +131,7 @@ struct VoiceAssistant: View {
             .padding(16)
         }
         .presentationDetents([.medium, .large])
-        .interactiveDismissDisabled(applying || undoing || submit.snapshot != nil)
+        .interactiveDismissDisabled(applying || undoing || submit.unconfirmed)
         .toast(message: $toast)
         .task(id: fid) {
             members = (try? await repo.api.members(fid)) ?? []

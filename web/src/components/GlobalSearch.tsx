@@ -22,13 +22,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { PollReadError } from "@/components/PollReadError";
 import { PrivateOmittedLine } from "@/components/PrivateOmittedLine";
-import { useQuickActionLoading, useQuickActions, type QuickAction } from "@/components/QuickActions";
+import { useCanAdd, useQuickActionLoading, useQuickActions, type QuickAction } from "@/components/QuickActions";
 import { api, sessionEpoch, SESSION_ENDED_EVENT } from "@/lib/api";
 import { calendarEventPath } from "@/lib/calendarRoutes";
 import { useFeatureFlags, useOperatorFlag } from "@/lib/featureFlags";
 import { NAV_GROUPS, navAliasMatches, primaryNavGroups } from "@/lib/nav";
 import { useUnitCapabilities } from "@/lib/capabilities";
-import { useUnitRole } from "@/lib/roles";
 import type { SearchHit, SearchResults } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
@@ -118,7 +117,7 @@ function SearchPalette() {
   const operatorFlag = useOperatorFlag();
   const latestOperatorFlag = useRef(operatorFlag);
   latestOperatorFlag.current = operatorFlag;
-  const { canEdit } = useUnitRole();
+  const canAdd = useCanAdd();
   const openAction = useQuickActions();
   const actionLoading = useQuickActionLoading()("dose");
 
@@ -289,7 +288,7 @@ function SearchPalette() {
   );
 
   // "Quick actions" — create flows reuse the shared quick-add dialogs; the rest navigate.
-  // Create flows (`write`) are hidden from read-only viewers.
+  // Create flows (`write`) are hidden when nothing can be added.
   const quickCmds: Cmd[] = useMemo(() => {
     const waiting = actionLoading ? { disabled: true, sublabel: "Loading people…" } : {};
     const all: (Cmd & { flag?: string; write?: boolean })[] = [
@@ -300,11 +299,11 @@ function SearchPalette() {
       { id: "qa:datatable", label: "Measurement data table", icon: Table, run: () => goNav("/measurements/table") },
     ];
     return all
-      .filter((a) => !a.write || canEdit)
+      .filter((a) => !a.write || canAdd)
       .filter((a) => !a.flag || flag(a.flag))
       .filter((a) => !ql || a.label.toLowerCase().includes(ql));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ql, flag, canEdit, openAction, actionLoading]);
+  }, [ql, flag, canAdd, openAction, actionLoading]);
 
   const hitCmds: Cmd[] = hits.map((h) => ({
     id: `${h.kind}:${h.id}`,

@@ -232,3 +232,10 @@ func replayAwaitsVaultKeys(_ status: Int, _ body: String?) -> Bool {
           let code = detail["code"] as? String else { return false }
     return VAULT_KEY_REFUSAL_CODES.contains(code)
 }
+
+/// True when a read was refused because this phone holds no key for the family, or an old one.
+func lacksFamilyKey(_ error: Error) -> Bool {
+    if error is VaultKeysChangedError { return true }
+    guard let refused = error as? ApiError, refused.status == 428 else { return false }
+    return ["vault_locked", "vault_key_epoch_mismatch"].contains(errorDetailCode(refused))
+}

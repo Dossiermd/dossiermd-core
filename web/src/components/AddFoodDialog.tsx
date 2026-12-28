@@ -997,9 +997,11 @@ function SavedMealsTab({
   // presetLogSubmit (store row = day).
   type PresetLog = { payload: Parameters<typeof api.logMealPreset>[2]; target: string };
   const [presetTarget, setPresetTarget] = useState<string | null>(null);
+  const tappedMeals = useRef(new Set<string>());
   const [queuedPresetLog, setQueuedPresetLog] = useState<PresetLog | null>(null);
+  const logEndpoint = (id: string | null) => `meal-presets/${id ?? ""}/log/${loggedOn}`;
   const logPreset = useFormWrite<PresetLog, Awaited<ReturnType<typeof api.logMealPreset>>>({
- owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId, subjectId: memberId, endpoint: `meal-presets/${presetTarget ?? ""}/log/${loggedOn}` },
+ owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId, subjectId: memberId, endpoint: logEndpoint(presetTarget) },
  send: async ({owner, body, key}) => ({outcome:"confirmed",result:await api.logMealPreset(owner.familyId, body.target, body.payload, {idempotencyKey:key})}),
  onAcknowledged: () => {
       invalidate();
@@ -1020,7 +1022,7 @@ function SavedMealsTab({
   function submitLogPreset(id: string) {
  const captured: PresetLog = {payload:{ member_id: memberId, logged_on: loggedOn, meal }, target:id};
  // Another meal first becomes the hook's owner (parking this meal's attempt), then sends.
- if (id === presetTarget) sendPresetLog(captured); else { setPresetTarget(id); setQueuedPresetLog(captured); }
+ if (id === presetTarget) sendPresetLog(captured); else { if (presetTarget) tappedMeals.current.add(presetTarget); setPresetTarget(id); setQueuedPresetLog(captured); }
  }
   useEffect(() => {
     if (!queuedPresetLog || queuedPresetLog.target !== presetTarget) return;
@@ -1031,7 +1033,10 @@ function SavedMealsTab({
     sendPresetLog(queuedPresetLog);
   });
 
-  
+  // Another meal's log that still waits for its answer counts too when the form closes.
+  const logWrites: GuardedWrite[] = [logPreset, ...[...tappedMeals.current]
+    .filter((id) => id !== presetTarget && logPreset.waitsUnconfirmed({ endpoint: logEndpoint(id) }))
+    .map((id) => ({ busy: false, unconfirmed: true, reveal: () => { setCreating(false); setPresetTarget(id); } }))];
 
   return <SaveMealForm
         defaultMeal={meal}
@@ -1103,7 +1108,7 @@ function SavedMealsTab({
         )}
       </div>
     </div>
-  ), creating ? [logPreset, ...saveWrites] : [logPreset])} />;
+  ), creating ? [...logWrites, ...saveWrites] : logWrites)} />;
 }
 
 /** Mini-form to save a new meal preset: name, optional "what's in it", a meal selector
