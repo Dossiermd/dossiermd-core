@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 from pathlib import PurePath
 from typing import Any
 
+import anyio
 from sqlalchemy import Connection, event
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
@@ -211,19 +212,23 @@ async def request_session() -> AsyncIterator[AsyncSession]:
     orphan an open, lock-holding transaction. We roll back explicitly before re-raising;
     the ``idle_in_transaction_session_timeout`` GUC is the last-resort backstop.
 
-    The log of the family keys the request opened outlives a rollback, unless it was cancelled.
+    One ``key_unwrap`` entry counts the family keys the request opened, and it outlives a rollback.
     """
+    from app.audit.log import activate_key_unwrap_aggregation
+
     async with SessionLocal() as session:
         ordinary_session(session)
+        activate_key_unwrap_aggregation(session)
         try:
             yield session
             from app.tasks import assert_followups_owned
 
             assert_followups_owned(session)
             await session.commit()
-        except BaseException as exc:
-            await session.rollback()
-            if isinstance(exc, Exception):
+        except BaseException:
+            # Shielded: the middleware's cancelled task group would interrupt every await here.
+            with anyio.CancelScope(shield=True):
+                await session.rollback()
                 await _save_key_use_log(session)
             raise
         await _save_key_use_log(session)

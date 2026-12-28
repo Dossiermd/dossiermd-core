@@ -1151,7 +1151,7 @@ async def test_a_refused_request_keeps_its_key_use_log(db_session, monkeypatch, 
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
     import app.db as appdb
-    from app.audit.log import activate_key_unwrap_aggregation, record_audit
+    from app.audit.log import record_audit
     from app.models.audit import ActorType, AuditAction, AuditLog
 
     monkeypatch.setattr(appdb, "SessionLocal", async_sessionmaker(db_session.bind))
@@ -1161,7 +1161,6 @@ async def test_a_refused_request_keeps_its_key_use_log(db_session, monkeypatch, 
 
     with pytest.raises(HTTPException) as refused:
         async with appdb.request_session() as session:
-            activate_key_unwrap_aggregation(session)
             await write(session, AuditAction.key_unwrap)
             await write(session, AuditAction.key_unwrap)
             await write(session, AuditAction.document_create)
@@ -1175,6 +1174,89 @@ async def test_a_refused_request_keeps_its_key_use_log(db_session, monkeypatch, 
     assert [(row.action, row.reason) for row in rows] == [
         (AuditAction.key_unwrap, f"{3 if handler_rolls_back else 2} key unwraps")
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancelled_by", ["task", "middleware"])
+async def test_a_cancelled_request_keeps_its_key_use_log(db_session, monkeypatch, cancelled_by):
+    import asyncio
+
+    import anyio
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    import app.db as appdb
+    from app.audit.log import record_audit
+    from app.models.audit import ActorType, AuditAction, AuditLog
+
+    monkeypatch.setattr(appdb, "SessionLocal", async_sessionmaker(db_session.bind))
+    opened = asyncio.Event()
+
+    async def request():
+        async with appdb.request_session() as session:
+            await record_audit(
+                session,
+                actor_type=ActorType.user,
+                actor_id="someone",
+                action=AuditAction.key_unwrap,
+            )
+            await session.flush()
+            opened.set()
+            await asyncio.Event().wait()
+
+    if cancelled_by == "task":
+        task = asyncio.create_task(request())
+        await opened.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    else:
+        async with anyio.create_task_group() as group:
+            group.start_soon(request)
+            await opened.wait()
+            group.cancel_scope.cancel()
+    assert (await db_session.execute(select(AuditLog))).scalar_one().reason == "1 key unwrap"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["commit", "rollback"])
+async def test_a_savepoint_rollback_keeps_the_count_of_an_earlier_entry(db_session, outcome):
+    from sqlalchemy import select
+
+    from app.audit.log import (
+        activate_key_unwrap_aggregation,
+        record_audit,
+        save_lost_key_unwraps,
+    )
+    from app.models.audit import ActorType, AuditAction, AuditLog
+
+    activate_key_unwrap_aggregation(db_session)
+    person = str(uuid.uuid4())
+
+    async def unwrap(resource=None):
+        await record_audit(
+            db_session,
+            actor_type=ActorType.user,
+            actor_id="someone",
+            action=AuditAction.key_unwrap,
+            resource=resource,
+        )
+        await db_session.flush()
+
+    await unwrap()
+    outer = await db_session.begin_nested()
+    await unwrap()
+    inner = await db_session.begin_nested()
+    await unwrap(person)
+    await inner.rollback()
+    await outer.rollback()
+    await getattr(db_session, outcome)()
+    await save_lost_key_unwraps(db_session)
+    row = (await db_session.execute(select(AuditLog))).scalar_one()
+    await db_session.refresh(row)
+    assert row.reason == "3 key unwraps"
+    if outcome == "commit":
+        assert row.evidence_ids == [person]
 
 
 @pytest.mark.asyncio
