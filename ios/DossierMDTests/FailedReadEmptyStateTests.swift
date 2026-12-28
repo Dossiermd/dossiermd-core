@@ -340,8 +340,10 @@ import XCTest
         let picked: Set<String> = ["condition-1"]
         XCTAssertEqual(keptConditionSelection(picked, records: .failed("no"), []), picked)
         XCTAssertEqual(keptConditionSelection(picked, records: .loading, []), picked)
-        // A landed read that no longer offers the condition drops it.
-        XCTAssertEqual(keptConditionSelection(picked, records: .loaded([]), []), [])
+        // A saved copy may lack the condition; a whole read that no longer offers it drops it.
+        func read(_ complete: Bool) -> LoadState<RecordsRead> { .loaded(RecordsRead(rows: [], complete: complete, observation: ReadObservation())) }
+        XCTAssertEqual(keptConditionSelection(picked, records: read(false), []), picked)
+        XCTAssertEqual(keptConditionSelection(picked, records: read(true), []), [])
     }
 
     /// The targets editor saves the whole record, so it never opens on defaults over an unread goal.

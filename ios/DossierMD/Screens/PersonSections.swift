@@ -245,7 +245,7 @@ struct PersonHealthSections: View {
                     repo: repo,
                     fid: fid,
                     memberId: memberId,
-                    records: recordsIncomplete ? .failed(EMERGENCY_INCOMPLETE) : records, // a copy that may lack an incident never says "None"
+                    records: recordsIncomplete ? .failed(EMERGENCY_INCOMPLETE) : records,
                     medications: medications,
                     onRetryRecords: { recRefresh += 1 },
                     onRetryMedications: { suppRefresh.bump() }
@@ -907,8 +907,7 @@ struct PersonHealthSections: View {
     }
 
     private var effectiveDocConditions: Set<String> {
-        // A saved copy that may lack a picked condition drops no pick either.
-        keptConditionSelection(docConditionIds, records: recordsIncomplete ? .loading : records, docConditionOptions)
+        keptConditionSelection(docConditionIds, records: personRecords, docConditionOptions)
     }
 
     private func matchesCondition(_ linked: [String]) -> Bool {

@@ -86,7 +86,7 @@ struct DocumentsScreen: View {
     @State private var tagFilter = "" // "" = all folders/tags
 
     @State private var members: LoadState<[MemberDto]> = .loading
-    @State private var records: LoadState<[RecordOut]> = .loading
+    @State private var records: LoadState<RecordsRead> = .loading
     @State private var collections: LoadState<[CollectionOut]> = .loading
     @State private var docs: LoadState<[DocumentOut]> = .loading
     @State private var inboxCounts: LoadState<InboxCountsOut> = .loading
@@ -123,7 +123,7 @@ struct DocumentsScreen: View {
         let names = Dictionary(
             uniqueKeysWithValues: (members.value ?? []).map { ($0.id, $0.display_name) }
         )
-        let recordList = records.value ?? []
+        let recordList = records.value?.rows ?? []
 
         // Years available across loaded docs (for the year filter), newest first.
         let years = Array(
@@ -224,12 +224,12 @@ struct DocumentsScreen: View {
                 // paperwork before sharing). Mirrors the web Documents condition chips.
                 // Twin: web DocumentsPage — person-scoped options, ID identity, intersected selection.
                 let conditions = conditionOptions(recordList, names: names)
-                let effective = validConditionSelection(conditionIds, conditions)
+                let effective = keptConditionSelection(conditionIds, records: records, conditions)
                 if records.error != nil {
                     MutedText("Could not load condition filters. Try again.")
                     Button("Try again") { OfflineState.shared.retry(); recordsRetry += 1 }
                 }
-                if !conditions.isEmpty {
+                if !conditions.isEmpty || !effective.isEmpty {
                     MutedText("Conditions")
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -334,7 +334,7 @@ struct DocumentsScreen: View {
         }
         // Scoped to the addressed person, so chips never offer another person's conditions.
         .loadTask(id: "\(fid)|\(memberId)|\(upload.message ?? "")|\(recordsRetry)", session: session, flags: [], into: $records) {
-            try await readRecordsOrSaved(vm.repo.api, fid, memberId: memberId.isEmpty ? nil : memberId).rows
+            try await readRecordsOrSaved(vm.repo.api, fid, memberId: memberId.isEmpty ? nil : memberId)
         }
         // Re-load after an upload finishes (its message changes) or a filter changes.
         .loadTask(id: "\(documentsKey)|\(upload.message ?? "")|\(memberId)", session: session, flags: ["documents"], into: $collections) {
@@ -380,7 +380,7 @@ struct DocumentsScreen: View {
     /// The stored selection only filters while the current person's options still offer it.
     private func matchesCondition(_ linked: [String]) -> Bool {
         let names = Dictionary((members.value ?? []).map { ($0.id, $0.display_name) }, uniquingKeysWith: { first, _ in first })
-        let effective = validConditionSelection(conditionIds, conditionOptions(records.value ?? [], names: names))
+        let effective = keptConditionSelection(conditionIds, records: records, conditionOptions(records.value?.rows ?? [], names: names))
         return effective.isEmpty || linked.contains { effective.contains($0) }
     }
 

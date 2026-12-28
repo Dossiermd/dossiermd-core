@@ -1547,9 +1547,7 @@ private fun PersonHealthSections(
     val recordList = records?.getOrNull().orEmpty()
     // Twin: web PersonDocumentsCard — the library's own labels, this person only.
     val conditions = documentConditionOptions(recordList, mapOf(memberId to memberName), memberId)
-    // Only a landed, whole read may drop a pick: this also limits what is shared with a doctor.
-    val effectiveConditions =
-        if (records?.isSuccess == true && !recordsIncomplete) validConditionSelection(docConditionIds, conditions) else docConditionIds
+    val effectiveConditions = keptConditionSelection(docConditionIds, recordsRead, conditions)
     if (docs) {
     SectionCard("Documents") {
         // Read-safe: the card says which half failed and claims none only from both.

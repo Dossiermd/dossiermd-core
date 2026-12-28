@@ -604,7 +604,7 @@ private fun DocumentsContent(
     // Scoped to the addressed person, so chips never offer another person's conditions.
     var recordsRetry by remember(fid) { mutableStateOf(0) }
     val records by key(fid, memberId) { featureLoad(session, emptyList(), listOf(fid, memberId, uploadState.message, recordsRetry)) {
-        documentsOwnedRequest({ onAuthorizationError(it) }) { readRecordsOrSaved(repo.api, fid, memberId.ifBlank { null }).rows }
+        documentsOwnedRequest({ onAuthorizationError(it) }) { readRecordsOrSaved(repo.api, fid, memberId.ifBlank { null }) }
     } }
     // A filter changes the query identity and clears old-person/query data synchronously.
     // Upload/delete/link receipts and explicit retries retain the last settled slice while reading.
@@ -643,7 +643,7 @@ private fun DocumentsContent(
     ScanPolling(listedDocs?.any { it.scan_status == "pending" && it.file_available } == true) { refresh++ }
     val names = members?.getOrNull()?.associate { it.id to it.display_name } ?: emptyMap()
     // Read-safe: options for the condition filter, which shows its own failure.
-    val recordList = records?.getOrNull().orEmpty()
+    val recordList = records?.getOrNull()?.rows.orEmpty()
     val inboxEnabled = editable && session.flag("email_in")
     var inboxRetry by remember { mutableStateOf(0) }
     val inboxCounts by featureLoad(session, listOf("email_in"), listOf(repo, session.me.id, fid, inboxEnabled, inboxRetry, InboxRefresh.version)) {
@@ -660,7 +660,7 @@ private fun DocumentsContent(
 
     // Twin: web DocumentsPage — the stored selection only filters while still offered.
     val conditionOptions = documentConditionOptions(recordList, names, memberId.ifBlank { null })
-    val effectiveConditions = validConditionSelection(conditionIds, conditionOptions)
+    val effectiveConditions = keptConditionSelection(conditionIds, records, conditionOptions)
     fun matchesCondition(linked: List<String>): Boolean =
         effectiveConditions.isEmpty() || linked.any { it in effectiveConditions }
 
@@ -859,7 +859,7 @@ private fun DocumentsContent(
                     MutedText("Could not load condition filters. Try again.")
                     TextButton(onClick = { OfflineState.retry(); recordsRetry++ }) { Text("Try again") }
                 }
-                if (conditionOptions.isNotEmpty()) {
+                if (conditionOptions.isNotEmpty() || effectiveConditions.isNotEmpty()) {
                     MutedText("Conditions")
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
