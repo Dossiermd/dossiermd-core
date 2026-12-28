@@ -396,10 +396,19 @@ async def test_an_open_hub_beside_a_private_one_can_be_deleted_not_reverted(clie
     assert [(h["id"], h["template_restorable"]) for h in listed.json()] == [(own, False)]
     opened = await client.get(f"{base}/hubs/{own}", headers=headers)
     assert opened.json()["template_restorable"] is False
+    # A star saved under the template hub's id still finds the hub that took its place.
+    for alias in (f"r:{asthma}:0", asthma):
+        starred = await client.get(f"{base}/hubs/{alias}", headers=headers)
+        assert starred.status_code == 200, starred.text
+        assert starred.json()["id"] == own
+        assert starred.json()["template_restorable"] is False
     refused = await client.delete(f"{base}/hubs/{own}?revert=true", headers=headers)
     assert refused.status_code == 409, refused.text
     gone = await client.delete(f"{base}/hubs/{own}", headers=headers)
     assert gone.status_code == 204, gone.text
+    # Now the private hub may be the one that took it.
+    unknown = await client.get(f"{base}/hubs/r:{asthma}:0", headers=headers)
+    assert unknown.status_code == 428, unknown.text
 
 
 async def test_an_export_is_never_silently_incomplete(client, keys):

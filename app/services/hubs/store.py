@@ -9,6 +9,7 @@ virtual hub back.
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import re
 import uuid
@@ -408,7 +409,19 @@ async def _virtual(
     if n >= len(matches):
         raise _not_found()
     t = matches[n]
-    for view in await _record_views(session, cipher, family_id, rec):
+    try:
+        saved = await _record_views(session, cipher, family_id, rec)
+    except PRIVATE_UNREADABLE:
+        # Another hub of the condition doesn't open. Only when none that opens is the one asked
+        # for may it be that one.
+        for row in await _rows(session, family_id, rec.member_id):
+            if row.record_id == rec.id:
+                with contextlib.suppress(*PRIVATE_UNREADABLE):
+                    view = row_view(cipher, row)
+                    if view.payload.template_key == t.key:
+                        return view
+        raise
+    for view in saved:
         if view.payload.template_key == t.key:
             return view  # customised/hidden: the row shadows the virtual hub
     if rec.ended_on is not None:
