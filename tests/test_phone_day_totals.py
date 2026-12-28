@@ -252,29 +252,15 @@ async def test_a_reading_deleted_and_sent_again_lists_once_beside_the_copy_left(
     assert await _listed(client, token, b, b_self) == [60]
 
 
-@pytest.mark.parametrize("second", [Role.owner, Role.viewer])
-async def test_a_copy_left_goes_when_the_reading_is_sent_again(client, second):
-    """The new copy takes its place, so deleting the reading again never brings back the old one."""
-    token, a, a_self, b = await _two_units(client, f"left-twice-{second.value}@example.com")
-    for value, role in ((60, Role.viewer), (62, second)):
+async def test_a_reading_left_twice_is_listed_once(client):
+    token, a, a_self, b = await _two_units(client, "left-twice@example.com")
+    b_self = await _self_in(client, token, b)
+    for value in (60, 62):
         [mine] = await _send(client, token, a, reading(a_self, value=value, overwrite=True))
-        await _role_in(b, role)
+        await _role_in(b, Role.viewer)
         await _delete_reading(client, token, a, a_self, mine["id"])
-        assert await _values(client, token, b) == ([value] if role == Role.viewer else [])
         await _role_in(b, Role.owner)
-
-
-async def test_a_day_total_left_goes_when_the_day_is_sent_again(client):
-    """The phone sends the day's total at another time of the day, on another UTC day even."""
-    token, a, a_self, b = await _two_units(client, "left-day@example.com")
-    [mine] = await _send(client, token, a, total(a_self, 800, MORNING))
-    await _role_in(b, Role.viewer)
-    await _delete_reading(client, token, a, a_self, mine["id"])
-    assert await _values(client, token, b) == [800]
-    await _role_in(b, Role.owner)
-    await _send(client, token, a, total(a_self, 9000, NOON))
-    assert await _values(client, token, b) == [9000]
-    assert await _stored(b) == 1
+        assert await _listed(client, token, b, b_self) == [value]
 
 
 @pytest.mark.parametrize("deleted", [0, 1])

@@ -9,7 +9,6 @@ import datetime
 import io
 import json
 import time
-import uuid
 import zipfile
 from collections import Counter
 
@@ -286,26 +285,6 @@ async def test_a_typed_name_folds_onto_a_reading_that_was_stored_without_keys(fa
 
 
 @pytest.mark.asyncio
-async def test_a_copy_stored_without_keys_replaces_the_one_left_behind_once_named(fam):
-    [other] = await fam.batch(fam.reading("Stairs", 9), source="health_app")
-    [old] = await fam.batch(fam.reading("Distance", 1), source="health_app")
-    await fam.batch(fam.reading("Distance", 2), keyed=False, source="health_app")
-    async with _db.SessionLocal() as session:
-        for m in await session.scalars(select(Measurement).where(Measurement.family_id == fam.fid)):
-            if m.id == uuid.UUID(old["id"]):
-                m.left_behind = True
-            elif m.id != uuid.UUID(other["id"]):
-                assert m.custom_metric == "h1:v3blind"
-                m.origin_id = uuid.UUID(other["id"])
-        await session.commit()
-    await fam.send("GET", "measurements")
-    async with _db.SessionLocal() as session:
-        ids = set(
-            await session.scalars(select(Measurement.id).where(Measurement.family_id == fam.fid))
-        )
-    assert len(ids) == 2 and uuid.UUID(old["id"]) not in ids
-
-
 async def test_a_typed_name_asks_for_the_seed_while_a_reading_has_no_name(fam):
     """An ordinary request leaves the seed out, so the app is asked for it and sends it again."""
     await fam.batch(fam.reading("Ketones", 1.0), keyed=False, source="device")

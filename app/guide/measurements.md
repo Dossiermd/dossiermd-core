@@ -640,7 +640,7 @@ sync (`unwritable_copies`, `create_measurements_bulk` `in_place`). A single `POS
 Deleting a reading (one, or a source's in bulk) leaves its copy in a unit the caller may not edit to that unit
 (`undeletable_copies`, `leave_copies`), unless the unit has another reading of the same moment. The mark `left_behind`
 keeps it from ever being mirrored out, which would bring the deleted reading back, and `listed_once()` lists any other
-reading of that moment instead of it. A new copy of the same moment, or of the same day's total, replaces it (`drop_replaced_left_behind`), and
+reading of that moment instead of it. It stays stored, because an upload without keys may only add.
 `Measurement.copied` covers both kinds of copy. The unit that logged
 the original keeps its own value and lists only that one: **each unit keeps its own reading**, and no write
 deletes another unit's original. The extra copy stays stored but is left out by `listed_once()`, which every

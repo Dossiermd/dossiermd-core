@@ -1680,7 +1680,6 @@ async def _fold_vault_batches_with_cipher(
         rollup_key,
         write_measurement_value,
     )
-    from app.services.profile_sync import drop_replaced_left_behind
 
     batches = list(
         (
@@ -1921,9 +1920,6 @@ async def _fold_vault_batches_with_cipher(
 
     if affected_keys:
         await mark_rollups_stale(session, family_id, since=min(day for *_, day in affected_keys))
-        # A copy written without its series name can be matched only now.
-        await session.flush()
-        await drop_replaced_left_behind(session, family_id)
 
     for b in batches:
         if b.id in still_referenced_batch_ids:

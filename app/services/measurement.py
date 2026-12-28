@@ -2081,7 +2081,8 @@ def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
     listed again when the reading that hid it goes. A packed reading can't be seen here:
     readers compare ``writer_key``, and counts from plain columns include both.
 
-    A copy whose original was deleted (``left_behind``) gives way to every other one.
+    A copy whose original was deleted (``left_behind``) gives way to every other one, and to a
+    later one of its kind.
 
     ``own_only`` leaves out only the copies that the unit's own reading hides."""
     other = aliased(Measurement)
@@ -2108,7 +2109,14 @@ def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
             if own_only
             else or_(
                 ~other.copied,
-                and_(Measurement.left_behind, other.origin_id.is_not(None)),
+                and_(
+                    Measurement.left_behind,
+                    or_(
+                        other.origin_id.is_not(None),
+                        tuple_(other.created_at, other.id)
+                        > tuple_(Measurement.created_at, Measurement.id),
+                    ),
+                ),
                 other_original.family_id
                 < select(original.family_id)
                 .where(original.id == Measurement.origin_id)
