@@ -13,7 +13,7 @@ import XCTest
         RecoveryURLProtocol.route("/events", .init(body: "[\(CreateRetryFixtures.event)]"))
         RecoveryURLProtocol.route("/members", .init(body: #"[{"id":"m","display_name":"Maya","is_self":true,"journal_visibility":"private"}]"#))
         RecoveryURLProtocol.route("/usage", .init(body: #"{"hide_past_reminders":true}"#, gate: gate))
-        let session = Session(me: Me(id: "user-1", email: "fixture@example.com", display_name: "Maya"),
+        let session = Session(me: Me(id: "user-1", email: "fixture@example.com", display_name: "Maya", units: []),
                               activeFamilyId: "family-1", selfMemberId: "m", role: "owner")
         let host = DecimalFormHost(CalendarScreen(repo: fixture.repository, session: session, preselectMemberId: "m",
                                                   initialEventId: "event-1", onOpenReminders: {}))

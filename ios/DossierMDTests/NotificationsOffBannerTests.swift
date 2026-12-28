@@ -8,7 +8,7 @@ import XCTest
 final class NotificationsOffBannerTests: XCTestCase {
     private final class System { var denied = true }
     private let tokens = TokenStore()
-    private let session = Session(me: Me(id: "user-1", email: "fixture@example.com", display_name: "Maya"),
+    private let session = Session(me: Me(id: "user-1", email: "fixture@example.com", display_name: "Maya", units: []),
                                   activeFamilyId: "family-1", selfMemberId: "mem-1", role: "owner")
 
     override func setUp() async throws {

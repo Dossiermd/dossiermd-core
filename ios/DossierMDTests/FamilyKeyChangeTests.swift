@@ -720,7 +720,7 @@ final class FamilyKeyChangeTests: XCTestCase {
 
     func testOnlyAnOwnerWithTheFlagIsOfferedTheChange() {
         func offered(_ role: String, _ flag: Bool) -> Bool {
-            offersKeyChange(Session(me: Me(id: "user-1", email: "fixture@example.com", display_name: "Robert"),
+            offersKeyChange(Session(me: Me(id: "user-1", email: "fixture@example.com", display_name: "Robert", units: []),
                                     activeFamilyId: family, selfMemberId: nil,
                                     featureFlags: [FamilyKeyChange.FLAG: flag], role: role, flagResolution: .resolved))
         }
