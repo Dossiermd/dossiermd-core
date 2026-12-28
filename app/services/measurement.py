@@ -1478,6 +1478,8 @@ async def find_held_copies(
     caller that may only write test guesses of the stored value. It is stamped with the login
     that sent the reading, so that login's later keyless re-import finds it
     (``find_keyless_duplicate``)."""
+    # A copy left behind has no original, so it is never the held one.
+    items = [([m for m in matches if not m.left_behind], d) for matches, d in items]
     claims = Counter(m.id for matches, _ in items for m in matches)
     comparable = [
         len(matches) == 1

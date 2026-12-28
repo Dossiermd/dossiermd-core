@@ -1068,6 +1068,7 @@ async def batch_log_measurements(
     ]
     new = [i for i, m in enumerate(held) if m is None]
     held_ids = {m.id for m in held if m is not None}
+    held_drafts = {id(d) for m, d in zip(held, drafts, strict=True) if m is not None}
     in_place: dict[int, Measurement] = {}  # by position in `new`
     edited: set[uuid.UUID] = set()
     for n, i in enumerate(new):
@@ -1079,9 +1080,9 @@ async def batch_log_measurements(
     # Every validated overwrite's match goes, including a superseded in-batch draft's.
     replaced = {
         m.id: m
-        for rows in matches.values()
+        for draft_id, rows in matches.items()
         for m in rows
-        if m.id not in held_ids and m.id not in edited
+        if draft_id not in held_drafts and m.id not in held_ids and m.id not in edited
     }
     if unwritable:
         await leave_copies(

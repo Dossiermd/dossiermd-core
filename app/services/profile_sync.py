@@ -29,7 +29,7 @@ from collections.abc import Iterable
 from typing import Literal
 
 from fastapi import HTTPException
-from sqlalchemy import delete, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -300,8 +300,8 @@ async def undeletable_copies(
 
 async def leave_copies(session: AsyncSession, copy_ids: Iterable[uuid.UUID]) -> None:
     """The originals of these copies are about to be deleted, by someone who may not edit the
-    units the copies are in. Each becomes a reading of its own unit first, so it stays, unless
-    that unit has another reading of the same moment (``listed_once``)."""
+    units the copies are in. Each becomes a reading of its own unit first, so it stays. Where the
+    unit has another reading of the same moment, that one is listed (``listed_once``)."""
     ids = list(copy_ids)
     if not ids:
         return
@@ -320,24 +320,21 @@ async def leave_copies(session: AsyncSession, copy_ids: Iterable[uuid.UUID]) -> 
         copy.written_by_user_id = copy.written_by_user_id or writer
         copy.origin_id, copy.left_behind = None, True
     await session.flush()
-    gone = (
+    replaced = (
         await session.execute(
             select(
-                Measurement.id,
                 Measurement.family_id,
                 Measurement.member_id,
                 Measurement.metric_type,
                 Measurement.measured_at,
-            ).where(Measurement.id.in_(ids), ~listed_once())
+            ).where(Measurement.id.in_(listed), ~listed_once())
         )
     ).all()
-    for row in gone:
-        if row.id in listed:  # the unit lists its other reading from now on
-            await retire_sealed_series(
-                session, row.family_id, [(row.member_id, row.metric_type, row.measured_at)]
-            )
-            await mark_rollups_stale(session, row.family_id, since=row.measured_at.date())
-    await session.execute(delete(Measurement).where(Measurement.id.in_([row.id for row in gone])))
+    for row in replaced:  # the unit lists its other reading from now on
+        await retire_sealed_series(
+            session, row.family_id, [(row.member_id, row.metric_type, row.measured_at)]
+        )
+        await mark_rollups_stale(session, row.family_id, since=row.measured_at.date())
 
 
 async def sibling_self_members(session: AsyncSession, member: FamilyMember) -> list[FamilyMember]:

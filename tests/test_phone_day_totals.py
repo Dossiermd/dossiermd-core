@@ -263,6 +263,28 @@ async def test_a_reading_left_twice_is_listed_once(client):
         assert await _listed(client, token, b, b_self) == [value]
 
 
+@pytest.mark.parametrize("batch", [False, True])
+async def test_a_reading_sent_to_both_units_is_not_copied_back_beside_a_copy_left(client, batch):
+    token, a, a_self, b = await _two_units(client, f"left-held-{batch}@example.com")
+    b_self = await _self_in(client, token, b)
+    typed = {"metric_type": "weight", "unit": "kg", "source": "manual", "overwrite": True}
+    row = reading(a_self, value=70, measured_at=NOON.isoformat(), **typed)
+    [mine] = await _send(client, token, a, row)
+    await _role_in(b, Role.viewer)
+    await _delete_reading(client, token, a, a_self, mine["id"])
+    await _role_in(b, Role.owner)
+    await _send(client, token, a, row)
+    if batch:
+        await _send(client, token, b, row | {"member_id": b_self})
+    else:
+        r = await client.post(
+            f"/families/{b}/measurements", headers=_auth(token), json=row | {"member_id": b_self}
+        )
+        assert r.status_code == 201, r.text
+    assert await _listed(client, token, a, a_self) == [70]
+    assert await _listed(client, token, b, b_self) == [70, 70]  # the copy left, and the new one
+
+
 @pytest.mark.parametrize("deleted", [0, 1])
 async def test_a_read_only_unit_lists_the_reading_that_is_left(client, deleted):
     """``b`` has a copy from each of two units. The one whose original is deleted gives way."""
@@ -275,8 +297,7 @@ async def test_a_read_only_unit_lists_the_reading_that_is_left(client, deleted):
     unit, member, row = ((a, a_self, from_a), (c, c_self, from_c))[deleted]
     await _delete_reading(client, token, unit, member, row["id"])
     assert await _values(client, token, b) == [(64, 60)[deleted]]
-    await _role_in(b, Role.owner)
-    assert await _stored(b) == 1
+    assert await _stored(b) == 2  # someone who may not edit ``b`` deletes nothing there
 
 
 async def test_a_copy_left_gives_way_to_the_units_own_reading(client):
@@ -347,7 +368,7 @@ async def test_an_overwrite_deletes_the_other_copy_where_the_caller_may_edit(cli
 
 
 async def test_deleting_leaves_a_read_only_units_own_reading_as_listed(client):
-    """``b`` holds its own reading of that moment, which hides the copy: only its own stays."""
+    """``b`` holds its own reading of that moment, which hides the copy."""
     token, a, a_self, b = await _two_units(client, "left-hidden@example.com")
     b_self = await _self_in(client, token, b)
     await _send(client, token, b, reading(b_self, value=64, overwrite=True))
@@ -356,7 +377,7 @@ async def test_deleting_leaves_a_read_only_units_own_reading_as_listed(client):
     await _role_in(b, Role.viewer)
     await _delete_reading(client, token, a, a_self, mine["id"])
     assert await _values(client, token, b) == [64]
-    assert await _stored(b) == 1
+    assert await _stored(b) == 2
 
 
 async def test_a_single_overwrite_edits_the_reading_where_it_is(client):
