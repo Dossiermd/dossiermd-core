@@ -20,17 +20,15 @@ struct DashboardScreen: View {
     @State private var members: LoadState<[MemberDto]> = .loading
     @State private var notifications: LoadState<[NotificationOut]> = .loading
     @State private var activity: LoadState<[AuditEntryOut]> = .loading
-    @State private var measurements: LoadState<[MeasurementOut]> = .loading
-    @State private var bpDaily: LoadState<MeasurementDailyResponse> = .loading
+    @State private var bpSummary: LoadState<ScopedSummaryState> = .loading
     @State private var events: LoadState<[EventOut]> = .loading
 
     var body: some View {
         let repo = vm.repo
         let fid = session.activeFamilyId
         let selfId = session.selfMemberId
-        let measurementWindow = measurementFetchBounds(TimeRangeSel(preset: "90d"))
-        let bucketBounds = measurementBucketBounds(measurementWindow)
-        let measurementKey = "\(fid)|\(selfId ?? "")|\(measurementWindow.start)|\(measurementWindow.end)|\(measurementWindow.tz)"
+        let bpScope = selfId.map { summaryScope($0, "blood_pressure", nil, nil, measurementFetchBounds(TimeRangeSel(preset: "90d"))) }
+        let bpKey = summaryScopeKey(fid, bpScope)
 
         // --- Highlights (mirror the web dashboard) ---
         let todayStr = today()
@@ -40,25 +38,14 @@ struct DashboardScreen: View {
         let upcomingAppointments = upcoming7.filter { $0.event_type == "appointment" }.count
         let overdueEvents = scheduled.filter { $0.scheduled_for < todayStr }.count
         let connectedCount = (members.value ?? []).filter { !($0.linked_unit_name ?? "").isEmpty }.count
-        // The BP tile reads the DAY rollup: a bucket's `last` carries ITS OWN `value2_last` (the
-        // systolic and diastolic of the same reading), so the tile can never pair a systolic with
-        // an unrelated diastolic — and it costs no raw-row decrypt. A unit whose rollups are
-        // missing or rebuilding falls back to the raw readings already fetched here.
-        let bpDays = (bpDaily.value?.days ?? []).sorted { $0.day < $1.day }
-        let useBpRollup = bucketBounds != nil && canRenderBuckets(bpDaily.value?.coverage) && !bpDays.isEmpty
-        let selfBp = (measurements.value ?? [])
-            .filter { $0.member_id == selfId && $0.metric_type == "blood_pressure" && measurementContains($0.measured_at, measurementWindow) }
-            .sorted { $0.measured_at < $1.measured_at }
-        let latestBp = latestMeasurementForComputation(selfBp)
+        // The BP tile reads the server's complete summary of the window: `latest` is one reading, so a
+        // systolic is never paired with another reading's diastolic, and the trend is the server's own.
+        let bp: SeriesSummaryOut? = { if case .ready(let s)? = scopedSummary(bpSummary, bpKey) { return s }; return nil }()
         let bpValue: String = {
-            if useBpRollup, let d = bpDays.last {
-                guard let sys=d.last, let dia=d.value2_last, measurementBucketLatestAvailable(d) else { return "—" }
-                return "\(Int(sys.rounded()))/\(Int(dia.rounded()))"
-            }
-            guard let latestBp, let dia=latestBp.value2 else { return "—" }
-            return "\(Int(latestBp.value.rounded()))/\(Int(dia.rounded()))"
+            guard let bp, !bp.latest_observation_excluded, let latest = bp.latest, let dia = latest.value2 else { return "—" }
+            return "\(Int(latest.value.rounded()))/\(Int(dia.rounded()))"
         }()
-        let bpTrend = bpTrendText(useBpRollup ? bpDays.compactMap { $0.mean } : selfBp.compactMap { measurementForComputation($0)?.value })
+        let bpTrend = bp?.trend.map { bpTrendText($0.delta) }
 
         ScreenColumn("Hi, \(session.me.display_name)", eyebrow: "Family dashboard") {
             UrgentReadings(repo: repo, familyId: fid, country: session.me.country).id(fid)
@@ -160,21 +147,10 @@ struct DashboardScreen: View {
         .loadTask(id: "\(fid)|\(refresh)", into: $activity) {
             try await repo.api.auditLog(fid, limit: 8, view: "recent_changes").items
         }
-        // Scope the dashboard's measurements to the signed-in person (the BP tile is "you") and
-        // let the server's default 90-day window bound it — was a family-wide, all-time scan.
-        .loadTask(id: measurementKey, into: $measurements) {
-            guard let selfId else { return [] }
-            return try await repo.api.measurements(fid, memberId: selfId, start: measurementWindow.start,
-                end: measurementWindow.end, maxPoints: 1000, tz: measurementWindow.tz)
-        }
-        // One Tier-0 aggregate series (90 day buckets) for the BP tile — a DAY call site: it
-        // folds to one value per day before doing anything, so the bucket IS its input.
-        .loadTask(id: measurementKey + "|bp", into: $bpDaily) {
-            guard let selfId, let bucketBounds else { return MeasurementDailyResponse(coverage: RollupCoverage()) }
-            return try await repo.api.measurementsDaily(
-                fid, memberId: selfId, metricType: "blood_pressure", grain: "day",
-                start: bucketBounds.start, end: bucketBounds.end
-            )
+        // The BP tile is "you", so only the signed-in person's blood pressure is read.
+        .loadTask(id: bpKey, into: $bpSummary) {
+            guard let bpScope else { return ScopedSummaryState(key: bpKey, state: .unavailable(SUMMARY_UNAVAILABLE)) }
+            return ScopedSummaryState(key: bpKey, state: await repo.measurementSummaryState(fid, bpScope))
         }
         // Events rely on the server's default window (all future + last 366d), which is exactly
         // the dashboard's need (upcoming 7d + recent overdue) — no all-time scan.
@@ -184,17 +160,10 @@ struct DashboardScreen: View {
     }
 }
 
-/// Newer-vs-older systolic mean over the self BP series — "→ steady"/"↓ improving"/"↑ rising",
-/// or nil below 4 points (the Android `bpTrend` run block). Takes the systolic values so it
-/// works over raw readings or over day-bucket means alike.
-private func bpTrendText(_ sys: [Double]) -> String? {
-    if sys.count < 4 { return nil }
-    let mid = sys.count / 2
-    let older = sys.prefix(mid).reduce(0, +) / Double(mid)
-    let newer = sys.dropFirst(mid).reduce(0, +) / Double(sys.count - mid)
-    let diff = newer - older
-    if abs(diff) < 2 { return "→ steady" }
-    return diff < 0 ? "↓ improving" : "↑ rising"
+/// The server's systolic trend in words: under 2 mmHg either way is steady.
+func bpTrendText(_ delta: Double) -> String {
+    if abs(delta) < 2 { return "→ steady" }
+    return delta < 0 ? "↓ improving" : "↑ rising"
 }
 
 /// "record_create" → "Record create" (audit actions). Internal (not fileprivate) because the

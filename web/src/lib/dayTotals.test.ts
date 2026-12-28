@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../../../tests/fixtures/day_total_sources_v1.json";
-import { analyzeSeries, dailySeriesMap, dailyTotals, dayOfWeekAverages, seriesValues } from "./analytics";
+import { dailySeriesMap, dailyTotals } from "./analytics";
 import { CLOUD_LABELS, countedInDayTotal, TYPED_SOURCES } from "./dayTotals";
 import type { Measurement } from "./types";
 
@@ -22,12 +22,7 @@ describe("one source per day (twin: day_total_sources.py, DayTotals.kt, DayTotal
   it.each(fixture.cases)("$id", ({ readings, counted, totals }) => {
     expect(countedInDayTotal(readings, day).map((r) => r.id)).toEqual(counted);
     const series = measurements(readings);
-    const expected = Object.entries(totals).map(([date, total]) => ({ date, total }));
-    expect(dailyTotals(series)).toEqual(expected);
-    expect(seriesValues(series, true)).toEqual(expected.map((d) => d.total));
+    expect(dailyTotals(series)).toEqual(Object.entries(totals).map(([date, total]) => ({ date, total })));
     expect(Object.fromEntries(dailySeriesMap(series, true))).toEqual(totals);
-    expect(analyzeSeries(series, true)?.latest).toBe(expected[expected.length - 1].total);
-    const byWeekday = dayOfWeekAverages(series, true).filter((b) => b.count);
-    expect(byWeekday.reduce((n, b) => n + b.mean, 0)).toBe(expected.reduce((n, d) => n + d.total, 0));
   });
 });

@@ -183,8 +183,6 @@ func lineDays(_ rows: [MeasurementOut], _ days: [MeasurementDailyOut]?) -> [Meas
 
 /// What a card says where a series' line could not be read. TWIN: Android ui/TileSeries.kt.
 let LINE_UNAVAILABLE = "The trend isn't available right now. Open Measurements to see it."
-/// Time in range needs every reading, and the saved copy is thinned. TWIN: Android ui/TileSeries.kt.
-let GLUCOSE_NEEDS_CONNECTION = "Individual glucose analytics need a connection."
 /// A bucketed cumulative tile whose latest day has no delivered total. TWIN: web MeasurementSparklines.
 let DAY_TOTAL_UNAVAILABLE = "Latest total unavailable in this window"
 

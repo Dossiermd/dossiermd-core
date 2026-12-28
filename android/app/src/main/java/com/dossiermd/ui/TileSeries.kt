@@ -153,8 +153,6 @@ private fun throwRefusal(error: Throwable) {
 
 /** What a card says where a series' line could not be read. TWIN: iOS UI/TileSeries.swift. */
 internal const val LINE_UNAVAILABLE = "The trend isn't available right now. Open Measurements to see it."
-/** Time in range needs every reading, and the saved copy is thinned. TWIN: iOS UI/TileSeries.swift. */
-internal const val GLUCOSE_NEEDS_CONNECTION = "Individual glucose analytics need a connection."
 /** A bucketed cumulative tile whose latest day has no delivered total. TWIN: web MeasurementSparklines. */
 internal const val DAY_TOTAL_UNAVAILABLE = "Latest total unavailable in this window"
 
