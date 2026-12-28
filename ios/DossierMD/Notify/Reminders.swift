@@ -222,9 +222,11 @@ enum Reminders {
             guard let slot = doseNoticeId(row), heldBefore.contains(slot), let day = row.due_on, let time = row.scheduled_time,
                   let dose = publication.scheduledDoses(lease: lease)?[slot], day < todayIn(dose.zone, now: now()),
                   let item = regimen?.supplements.first(where: { $0.id == row.supplement_id }),
-                  let logged = try? await io.dosesOn(lease.scope.familyId, item.id, day) else { continue }
-            let cover = doseCover(item, day: day, time: time, logged: logged)
-            if cover > 0 { earlier[slot] = ScheduledDose(atMs: dose.atMs, neutral: dose.neutral, cover: cover, zone: dose.zone) }
+                  let logged = try? await io.dosesOn(lease.scope.familyId, item.id, day),
+                  logged < doseTarget(item, day: day) else { continue }
+            // The feed lists it, so the doses so far were for other reminders: at least one more must cover it.
+            let cover = max(1, doseCover(item, day: day, time: time, logged: logged))
+            earlier[slot] = ScheduledDose(atMs: dose.atMs, neutral: dose.neutral, cover: cover, zone: dose.zone)
         }
         // Read after the regimen: a dose sent in between must not count twice.
         let queued = await loggedHere(repo, familyId: lease.scope.familyId)
