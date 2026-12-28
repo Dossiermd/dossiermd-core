@@ -1,7 +1,7 @@
 """who received an emergency link, and the family an activity entry's person acted for
 
 Revision ID: 0033_emergency_receiver
-Revises: 0031_drop_plain_share_links
+Revises: 0032_recovery_released_at
 Create Date: 2026-12-28
 """
 
@@ -10,7 +10,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0033_emergency_receiver"
-down_revision = "0031_drop_plain_share_links"
+down_revision = "0032_recovery_released_at"
 branch_labels = None
 depends_on = None
 
