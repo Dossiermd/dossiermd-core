@@ -1,6 +1,6 @@
 import Foundation
 
-// TWIN: Android data/offline/ReadingClock.kt ↔ web/src/components/AddMeasurementDialog.tsx.
+// TWIN: Android data/offline/ReadingClock.kt ↔ web/src/lib/readingClock.ts and components/AddMeasurementDialog.tsx.
 
 /// The refusal of a time that is still in the future once it can't be put right.
 let READING_CLOCK_AHEAD = "This time is in the future. Check the date and time set on this device."
@@ -32,4 +32,12 @@ func readingTimePutRight(_ entry: OfflineQueue.PendingWrite, elapsedMs: Int64?, 
     let formOpenMs = entry.capturedAtEpochMs - Int64((measured.timeIntervalSince1970 * 1000).rounded())
     guard formOpenMs >= 0 else { return nil }
     return isoInstantW(serverMs - elapsedMs - formOpenMs)
+}
+
+/// The time a log that belongs to a day (water, a self-rated scale: `hydrationMeasuredAt`) takes once
+/// refused as future: DossierMD's own, while that is still on the log's day. nil for any other entry,
+/// and when the day has not begun yet by DossierMD's clock. TWIN: web `dayLogSender`.
+func dayTimePutRight(_ entry: OfflineQueue.PendingWrite, serverMs: Int64) -> String? {
+    guard entry.timePutRight == nil, let dayStartMs = entry.dayStartMs, serverMs >= dayStartMs else { return nil }
+    return isoInstantW(serverMs)
 }

@@ -130,6 +130,8 @@ class OfflineQueue(
         val timePutRight: String? = null,
         // The monotonic clock at the capture of a [takenNow] reading, so its age never rests on the wall clock.
         val capturedMonoMs: Long? = null,
+        // Set on a log that belongs to a day rather than a moment: when that day began ([dayTimePutRight]).
+        val dayStartMs: Long? = null,
     ) {
         /** What is sent: [bodyJson], with the time put right once it was. Every send uses this one. */
         val sentBodyJson: String get() = if (timePutRight == null) bodyJson
@@ -393,7 +395,7 @@ class OfflineQueue(
         }
         val existing = entries.firstOrNull { it.idempotencyKey == entry.idempotencyKey } ?: receipts[entry.idempotencyKey]
         if (existing != null) {
-            require(existing.copy(retryBlockedReason = null, lastObservedAtEpochMs = null, failureStatus = null, failureBody = null, serverFailures = 0, confirmedId = null, acknowledgedAtEpochMs = null, capturedAtEpochMs = entry.capturedAtEpochMs, takenNow = entry.takenNow, timePutRight = null, capturedMonoMs = entry.capturedMonoMs) == entry.copy(retryBlockedReason = null, lastObservedAtEpochMs = null, failureStatus = null, failureBody = null, serverFailures = 0, confirmedId = null, acknowledgedAtEpochMs = null)) { "Retry key belongs to a different captured write" }
+            require(existing.copy(retryBlockedReason = null, lastObservedAtEpochMs = null, failureStatus = null, failureBody = null, serverFailures = 0, confirmedId = null, acknowledgedAtEpochMs = null, capturedAtEpochMs = entry.capturedAtEpochMs, takenNow = entry.takenNow, timePutRight = null, capturedMonoMs = entry.capturedMonoMs, dayStartMs = entry.dayStartMs) == entry.copy(retryBlockedReason = null, lastObservedAtEpochMs = null, failureStatus = null, failureBody = null, serverFailures = 0, confirmedId = null, acknowledgedAtEpochMs = null)) { "Retry key belongs to a different captured write" }
             // Re-enqueueing a key that is already here is the "save it again" path: the workout
             // editor keeps ONE submissionKey for the life of a capture, so a REFUSED entry comes
             // back through here. Clearing `failureStatus` is what makes the receipt the caller is
@@ -516,13 +518,13 @@ class OfflineQueue(
     }
 
     /** DossierMD refused this reading's time as future: keep the time put right, so that every later
-     *  send carries the same one. Null, and nothing changes, when it can't be ([readingTimePutRight]).
+     *  send carries the same one. Null, and nothing changes, when it can't be ([readingTimePutRight], [dayTimePutRight]).
      *  TWIN: iOS putTimeRight. */
     internal suspend fun putTimeRight(idempotencyKey: String, serverMs: Long): PendingWrite? = synchronized(lock) {
         if (!valid) throw IOException("This offline queue is no longer active")
         ensureLoaded()
         val entry = entries.firstOrNull { it.idempotencyKey == idempotencyKey && it.willReplay } ?: return@synchronized null
-        val next = entry.copy(timePutRight = readingTimePutRight(entry, provenAge(entry), serverMs) ?: return@synchronized null)
+        val next = entry.copy(timePutRight = dayTimePutRight(entry, serverMs) ?: readingTimePutRight(entry, provenAge(entry), serverMs) ?: return@synchronized null)
         publish(entries.map { if (it.idempotencyKey == idempotencyKey) next else it })
         next
     }

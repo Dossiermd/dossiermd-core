@@ -278,6 +278,7 @@ class WidgetActionDeadlineTest {
 
         assertEquals(1, posts("families/$FAMILY_ID/measurements"))
         assertEquals(250, WidgetSnapshot.parse(runBlocking { repo.tokens.widgetSnapshot() }).water?.loggedMl)
+        assertNotNull("a glass belongs to its day", runBlocking { repo.offlineQueue()!!.projectionSnapshot() }.single().dayStartMs)
     }
 
     /** A glass the replay drain sent before the tap's own sender got the lease is on the server too. */

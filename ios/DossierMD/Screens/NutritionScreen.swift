@@ -158,7 +158,7 @@ private struct NutritionBody: View {
         Task { @MainActor in
             let result = await runFormWrite(snapshot: frozen) { snapshot in
                 try await repo.logMeasurement(snapshot.owner.familyId, try snapshot.decoded(MeasurementCreate.self),
-                    frozenBodyJson: snapshot.bodyJson, idempotencyKey: snapshot.key)
+                    frozenBodyJson: snapshot.bodyJson, idempotencyKey: snapshot.key, dayLogZone: displayZone())
             }
             // A log hidden by a person switch became UNKNOWN: only its Retry's answer settles it.
             guard formWriteCurrent(frozen, repo: repo), submitStore.settle(frozen, row: row, attempt: attempt, result) else { return }

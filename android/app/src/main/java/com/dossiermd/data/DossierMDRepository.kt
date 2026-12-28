@@ -2565,6 +2565,7 @@ class DossierMDRepository(
         awaitSync: Boolean = false,
         replaces: String? = null,
         takenNow: Boolean = false,
+        dayStartMs: Long? = null,
         attempt: suspend (captured: OfflineQueue.PendingWrite) -> Any,
     ): QuickLogOutcome {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -2588,7 +2589,7 @@ class DossierMDRepository(
             throw kotlinx.coroutines.CancellationException("Capture scope changed")
         val entry = OfflineQueue.PendingWrite(idempotencyKey, kind, familyId, pathSuffix,
             identity?.frozenBodyJson ?: frozenBodyJson ?: gson.toJson(body), identity?.capturedAtEpochMs ?: queue?.retryClock?.wallMs() ?: System.currentTimeMillis(), method = method,
-            notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId, takenNow = takenNow)
+            notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId, takenNow = takenNow, dayStartMs = dayStartMs)
         fun current() = tokens.formEpoch.value == generation && offlineScope() == owner && offlineQueue() === queue && publication.active
         if (!current() || (owner != null && owner.second != familyId)) throw kotlinx.coroutines.CancellationException("Capture owner changed")
         if (queue == null) {
@@ -2751,7 +2752,8 @@ class DossierMDRepository(
      *  [awaitSync] waits, up to the write deadline, answers SYNCED once the server has it, and throws
      *  [RefusedForReviewException] when the server refuses it.
      *  [takenNow]: `measured_at` is this phone's clock, not a time someone typed, so it may be put
-     *  right when that clock runs fast ([OfflineQueue.putTimeRight]). */
+     *  right when that clock runs fast ([OfflineQueue.putTimeRight]). [dayLogZone]: the reading belongs
+     *  to its day in this zone rather than to a moment (`hydrationMeasuredAt`), so it may be put right too. */
     suspend fun logMeasurement(
         familyId: String,
         body: MeasurementCreate,
@@ -2761,12 +2763,16 @@ class DossierMDRepository(
         idempotencyKey: String? = null,
         awaitSync: Boolean = false,
         takenNow: Boolean = false,
+        dayLogZone: java.time.ZoneId? = null,
     ): QuickLogOutcome {
         val stamped = if (body.measured_at == null) body.copy(measured_at = nowIso()) else body
+        val dayStartMs = dayLogZone?.let { zone ->
+            java.time.OffsetDateTime.parse(stamped.measured_at).atZoneSameInstant(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+        }
         return quickLog(
             familyId, "measurement", "measurements", stamped,
             confirmOffline = confirmOffline, headless = headless, frozenBodyJson = frozenBodyJson,
-            explicitKey = idempotencyKey, awaitSync = awaitSync, takenNow = takenNow,
+            explicitKey = idempotencyKey, awaitSync = awaitSync, takenNow = takenNow, dayStartMs = dayStartMs,
         ) { captured ->
             api.createMeasurement(familyId, captured.idempotencyKey,
                 captured.sentBodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() }

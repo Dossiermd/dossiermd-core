@@ -121,6 +121,55 @@ final class FastClockReadingTests: XCTestCase {
         XCTAssertEqual(row.confirmedId, "row-1")
     }
 
+    // --- a log that belongs to a day (water, a self-rated scale) ---
+
+    /// `zone`: the account's. The phone says 13:00Z, DossierMD 12:00Z.
+    private func saveDayLog(_ zone: String) async throws {
+        await MainActor.run { OfflineState.shared.markOnline() }
+        _ = try await repo.logMeasurement("family-1", body(clock.wall), confirmOffline: false, dayLogZone: XCTUnwrap(TimeZone(identifier: zone)))
+        for _ in 0..<1500 {
+            if try await !stored().willReplay { return }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTFail("The log got no answer")
+    }
+
+    func testADayLogIsSentOnceMoreAtDossierMDsTime() async throws {
+        try await saveDayLog("Europe/London")
+
+        XCTAssertEqual(try sentTimes(), [real + 3_600_000, real])
+        XCTAssertEqual(Set(sent.map { $0.request.value(forHTTPHeaderField: "Idempotency-Key") }).count, 1)
+        let row = try await stored()
+        XCTAssertEqual(row.confirmedId, "row-1")
+    }
+
+    func testADayThatHasNotBegunYetIsRefused() async throws {
+        try await saveDayLog("Asia/Magadan") // 23:00 on the 16th by DossierMD, 00:00 on the 17th by the phone
+
+        XCTAssertEqual(sent.count, 1)
+        let row = try await stored()
+        XCTAssertEqual(row.failureStatus, 422)
+    }
+
+    func testADayLogKeepsItsCorrectedTimeThroughALostAnswerAndARestart() async throws {
+        server.failAfterRefusal = true
+        var log = try waiting()
+        log.takenNow = false
+        log.dayStartMs = real - 13 * 3_600_000 // 2026-10-15T23:00:00Z, midnight in London
+        try await repo.offlineQueue()!.enqueue(log)
+        repo = repository()
+        await ReplayWorker.drain(repo)
+
+        server.now = real
+        pass(30 * 60_000)
+        repo = repository()
+        await ReplayWorker.drain(repo)
+
+        XCTAssertEqual(Set(try sentTimes().dropFirst()), [real])
+        let row = try await stored()
+        XCTAssertEqual(row.confirmedId, "row-1")
+    }
+
     func testATypedTimeIsNeverChanged() async throws {
         try await save(takenNow: false)
 

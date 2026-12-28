@@ -133,6 +133,8 @@ final class OfflineQueue {
         var timePutRight: String? = nil
         // The monotonic clock at the capture of a [takenNow] reading, so its age never rests on the wall clock.
         var capturedMonoMs: Int64? = nil
+        // Set on a log that belongs to a day rather than a moment: when that day began (`dayTimePutRight`).
+        var dayStartMs: Int64? = nil
 
         /// What is sent: [bodyJson], with the time put right once it was. Every send uses this one.
         var sentBodyJson: String {
@@ -518,14 +520,15 @@ final class OfflineQueue {
     }
 
     /// DossierMD refused this reading's time as future: keep the time put right, so that every later
-    /// send carries the same one. nil, and nothing changes, when it can't be (`readingTimePutRight`).
+    /// send carries the same one. nil, and nothing changes, when it can't be (`readingTimePutRight`,
+    /// `dayTimePutRight`).
     /// TWIN: Android putTimeRight.
     func putTimeRight(_ id: String, serverMs: Int64) async throws -> PendingWrite? {
         try locked {
             guard valid else { throw CocoaError(.fileWriteNoPermission) }
             ensureLoaded()
             guard let entry = entries.first(where: { $0.idempotencyKey == id && $0.willReplay }) else { return nil }
-            guard let corrected = readingTimePutRight(entry, elapsedMs: provenAge(entry), serverMs: serverMs) else { return nil }
+            guard let corrected = dayTimePutRight(entry, serverMs: serverMs) ?? readingTimePutRight(entry, elapsedMs: provenAge(entry), serverMs: serverMs) else { return nil }
             var next = entry
             next.timePutRight = corrected
             try publish(entries.map { $0.idempotencyKey == id ? next : $0 })
@@ -767,5 +770,6 @@ extension OfflineQueue.PendingWrite {
         takenNow = try container.decodeIfPresent(Bool.self, forKey: .takenNow) ?? false
         timePutRight = try container.decodeIfPresent(String.self, forKey: .timePutRight)
         capturedMonoMs = try container.decodeIfPresent(Int64.self, forKey: .capturedMonoMs)
+        dayStartMs = try container.decodeIfPresent(Int64.self, forKey: .dayStartMs)
     }
 }

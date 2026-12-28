@@ -117,6 +117,45 @@ class FastClockReadingTest {
         assertEquals("row-1", stored().confirmedId)
     }
 
+    // --- a log that belongs to a day (water, a self-rated scale) ---
+
+    /** [zone]: the account's. The phone says 13:00Z, DossierMD 12:00Z. */
+    private suspend fun saveDayLog(zone: String) {
+        repo.logMeasurement(FAMILY, body(Instant.ofEpochMilli(clock.wall)), confirmOffline = false, dayLogZone = java.time.ZoneId.of(zone))
+        withTimeout(30_000) { while (stored().willReplay) delay(10) }
+    }
+
+    @Test fun aDayLogIsSentOnceMoreAtDossierMDsTime() = runBlocking {
+        saveDayLog("Europe/London")
+
+        assertEquals(listOf(real.plusSeconds(3_600).toString(), real.toString()), sent.map { it.second })
+        assertEquals(1, sent.map { it.first }.distinct().size)
+        assertEquals("row-1", stored().confirmedId)
+    }
+
+    @Test fun aDayThatHasNotBegunYetIsRefused() = runBlocking {
+        saveDayLog("Asia/Magadan") // 23:00 on the 16th by DossierMD, 00:00 on the 17th by the phone
+
+        assertEquals(1, sent.size)
+        assertEquals(422, stored().failureStatus)
+    }
+
+    @Test fun aDayLogKeepsItsCorrectedTimeThroughALostAnswerAndARestart() = runBlocking {
+        failAfterRefusal = true
+        val dayStart = Instant.parse("2026-10-15T23:00:00Z").toEpochMilli()
+        repo.offlineQueue()!!.enqueue(waiting(takenNow = false).copy(dayStartMs = dayStart))
+        repo = repository()
+        drainOfflineQueue(repo) { error("Unexpected refusal") }
+
+        serverNow = real
+        pass(30 * 60_000)
+        repo = repository()
+        drainOfflineQueue(repo) { error("Unexpected refusal") }
+
+        assertEquals(setOf(real.toString()), sent.drop(1).map { it.second }.toSet())
+        assertEquals("row-1", stored().confirmedId)
+    }
+
     @Test fun aTypedTimeIsNeverChanged() = runBlocking {
         save(takenNow = false)
 

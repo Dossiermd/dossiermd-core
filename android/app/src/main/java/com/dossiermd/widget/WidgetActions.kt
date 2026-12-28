@@ -118,6 +118,7 @@ class LogWaterAction : ActionCallback {
                 headless = true,
                 idempotencyKey = idempotencyKey,
                 awaitSync = true,
+                dayLogZone = com.dossiermd.ui.displayZone(formatContext),
             )
         }
         refreshAfterWrite(context, login, outcome)
