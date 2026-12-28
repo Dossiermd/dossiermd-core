@@ -87,8 +87,24 @@ import XCTest
         XCTAssertFalse(session.featureFlagsLive)
     }
 
+    func testScratchRoundTripUnderLoad() async throws {
+        let busy = (0..<6).map { _ in Task.detached(priority: .high) { while !Task.isCancelled { _ = (0..<20_000).reduce(0, &+); await Task.yield() } } }
+        defer { busy.forEach { $0.cancel() } }
+        try await testHeldFeaturePolicyAndQueuedIntentRetireAcrossFamilyRoundTrip()
+    }
+
+    private func scratchStep(_ name: String, _ h: SettingsShellHarness, _ work: () async throws -> Void) async throws {
+        do { try await work() } catch {
+            let sent = h.requests.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")" }.joined(separator: ",")
+            print("SCRATCH stuck step=\(name) type=\(type(of: error)) error=\(String(reflecting: error)) cancelled=\(Task.isCancelled) offline=\(OfflineState.shared.offline) sent=\(sent)")
+            throw error
+        }
+    }
+
     func testHeldFeaturePolicyAndQueuedIntentRetireAcrossFamilyRoundTrip() async throws {
-        let h = try await SettingsShellHarness.open(usageCase: "family", hidden: ["cycle", "journal"])
+        let h: SettingsShellHarness
+        do { h = try await SettingsShellHarness.open(usageCase: "family", hidden: ["cycle", "journal"]) }
+        catch { print("SCRATCH stuck step=open type=\(type(of: error)) error=\(String(reflecting: error))"); throw error }
         defer { h.close() }
         h.vm.onAppBackgrounded()
         let gate = RecoveryResponseGate()
@@ -102,9 +118,9 @@ import XCTest
         try await waitUntil { queued }
         RecoveryURLProtocol.route("/feature-flags", .init(body: #"{"cycle":false,"journal":false}"#))
         RecoveryURLProtocol.route("/me", .init(body: try profile(["cycle", "journal"], family: "family-B")))
-        try await h.vm.adoptErasedFamilySession()
+        try await scratchStep("adopt1", h) { try await h.vm.adoptErasedFamilySession() }
         RecoveryURLProtocol.route("/me", .init(body: try profile(["cycle", "journal"])))
-        try await h.vm.adoptErasedFamilySession()
+        try await scratchStep("adopt2", h) { try await h.vm.adoptErasedFamilySession() }
         gate.release()
         do { _ = try await first.value; XCTFail("Retired policy request accepted") } catch {}
         do { _ = try await second.value; XCTFail("Retired queued intent accepted") } catch {}
