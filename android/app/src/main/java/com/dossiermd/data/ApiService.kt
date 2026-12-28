@@ -2850,21 +2850,6 @@ interface ApiService {
         // `X-Catalogue-Scope` says suggestions|full (read via `catalogueAnswer()`).
     ): retrofit2.Response<List<SupplementCatalogItemOut>>
 
-    @POST("families/{familyId}/supplement-catalog")
-    suspend fun createSupplementCatalog(
-        @Path("familyId") familyId: String,
-        @Body body: SupplementCatalogCreate,
-        @Header("Idempotency-Key") idempotencyKey: String? = null,
-    ): SupplementCatalogItemOut
-
-    // TWIN: iOS createSupplementCatalog(bodyJson:); dispatch the frozen attempt.
-    @POST("families/{familyId}/supplement-catalog")
-    suspend fun createSupplementCatalog(
-        @Path("familyId") familyId: String,
-        @Body body: RequestBody,
-        @Header("Idempotency-Key") idempotencyKey: String? = null,
-    ): SupplementCatalogItemOut
-
     // --- integrations (server-pulled sources) ---
 
     @GET("families/{familyId}/integrations")

@@ -155,6 +155,18 @@ async function addClaim(user: ReturnType<typeof userEvent.setup>) {
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 }
 
+/** "Add to your records" → New medication "Amoxicillin", collected by the canonical editor. */
+async function addAmoxicillin(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Add to your records" }));
+  await user.click(await screen.findByRole("menuitem", { name: "New medication" }));
+  const dialog = await screen.findByRole("dialog", { name: "Add medication" });
+  await user.click(within(dialog).getByRole("tab", { name: "Custom" }));
+  await user.type(within(dialog).getByLabelText("Name"), "Amoxicillin");
+  await user.click(within(dialog).getByRole("checkbox", { name: "Dose not known" }));
+  await user.click(within(dialog).getByRole("button", { name: "Add medication" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+}
+
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
   toast.success.mockReset();
@@ -946,14 +958,7 @@ describe("Inbox — Add to your records", () => {
     renderInbox("/inbox/item-1");
     const picker = await screen.findByLabelText("File to");
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Add to your records" }));
-    await user.click(await screen.findByRole("menuitem", { name: "New medication" }));
-    const dialog = await screen.findByRole("dialog", { name: "Add medication" });
-    await user.click(within(dialog).getByRole("tab", { name: "Custom" }));
-    await user.type(within(dialog).getByLabelText("Name"), "Amoxicillin");
-    await user.click(within(dialog).getByRole("checkbox", { name: "Dose not known" }));
-    await user.click(within(dialog).getByRole("button", { name: "Add medication" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await addAmoxicillin(user);
 
     fireEvent.change(picker, { target: { value: "mem_partner" } });
     fireEvent.click(screen.getByRole("button", { name: "File" }));
@@ -967,6 +972,44 @@ describe("Inbox — Add to your records", () => {
     expect(medication.create).not.toHaveProperty("reminder_days_before");
     expect(api.addSupplement).not.toHaveBeenCalled();
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Filed to John Doe"));
+  });
+
+  it("reviews a possible duplicate, then files the same email with the confirmation", async () => {
+    const current = item({ can_add: ALL_RECORDS });
+    api.listInbox.mockResolvedValue([current]);
+    api.getInboxItem.mockResolvedValue(current);
+    const refusal = (dose: number, review_version: string) => new ApiError(409, "Review the current regimen entries before continuing.", {
+      code: "regimen_duplicate_review_required", member_id: demoMembers[0].id, kind: "medication", medication: 0, review_version,
+      candidates: [{ id: "s1", member_id: demoMembers[0].id, kind: "medication", name: "Amoxicillin", dose, dose_unit: "mg",
+        is_course: false, started_on: "2026-01-02", ended_on: null }],
+    }, true);
+    api.fileInboxItem.mockRejectedValueOnce(refusal(250, "v1")).mockRejectedValueOnce(refusal(250, "v2"))
+      .mockResolvedValue({ collection_id: null, document_ids: ["d1"], event_ids: [] });
+    renderInbox("/inbox/item-1");
+    const picker = await screen.findByLabelText("File to");
+    const user = userEvent.setup();
+    await addAmoxicillin(user);
+    fireEvent.change(picker, { target: { value: demoMembers[0].id } });
+    const file = () => fireEvent.click(screen.getByRole("button", { name: "File" }));
+    const review = () => screen.findByRole("dialog", { name: "You already have Amoxicillin 250 mg. Add another?" });
+
+    file();
+    // Following a link would lose the filing form.
+    expect(within(await review()).queryByRole("link")).toBeNull();
+    await user.click(within(await review()).getByRole("button", { name: "Go back" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.fileInboxItem).toHaveBeenCalledTimes(1);
+
+    file();
+    const dialog = await review();
+    await within(dialog).findByText(`For ${demoMembers[0].display_name}`);
+    await user.click(within(dialog).getByRole("button", { name: "Add another" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(`Filed to ${demoMembers[0].display_name}`));
+    const [first, second, confirmed] = api.fileInboxItem.mock.calls.map((c) => c[2]);
+    expect(second).toEqual(first);
+    expect(confirmed).toEqual({ ...first, medications: [{ ...first.medications[0],
+      create: { ...first.medications[0].create, confirm_duplicate: true, review_version: "v2" } }] });
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   describe("an update for someone else", () => {

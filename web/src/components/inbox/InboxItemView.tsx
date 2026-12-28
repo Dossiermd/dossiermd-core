@@ -2,12 +2,13 @@ import { useFeatureQuery } from "@/lib/useFeatureQuery";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { MemberSelect } from "@/components/MemberSelect";
 import { InboxPartList } from "@/components/inbox/InboxPartList";
 import { ProposalCard } from "@/components/inbox/ProposalCard";
 import { RecordDrafts } from "@/components/inbox/RecordDrafts";
+import { RegimenDuplicateReview, useAskedReview } from "@/components/RegimenDuplicateReview";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { LoadError, PageSkeleton, Spinner } from "@/components/ui/feedback";
@@ -29,11 +30,14 @@ import {
   initialPartChoices,
   proposalChoices,
   nothingToFile,
+  reviewedMedication,
+  sendFiling,
   trustNote,
   type InboxItemDetail,
   type ProposalChoice,
   type RecordDraft,
 } from "@/lib/inbox";
+import type { DuplicateReview } from "@/lib/regimenCreation";
 import { useKeepPrivateDefault } from "@/lib/useKeepPrivateDefault";
 import { outcomeUnknown, UNCONFIRMED_WRITE_MESSAGE } from "@/lib/writeOutcome";
 import type { Member } from "@/lib/types";
@@ -78,6 +82,13 @@ function ToggleRow({
     </div>
   );
 }
+
+type Filing = {
+  request: ReturnType<typeof buildFileRequest>;
+  member: Pick<Member, "id" | "display_name">;
+  /** The duplicate reviews answered so far, by the medication's position. */
+  reviews: Record<number, DuplicateReview>;
+};
 
 function FilingForm({
   familyId,
@@ -143,11 +154,11 @@ function FilingForm({
     records.some((d) => !draftFits(d, memberId) || draftChangesNothing(d, keepEmail, includedIds));
   const memberName = members.find((m) => m.id === memberId)?.display_name ?? "";
 
+  // The medication a refused filing asks about, with the filing as it was sent.
+  const [asked, setAsked] = useAskedReview<{ position: number; review: DuplicateReview; filing: Filing }>();
   const file = useMutation({
-    mutationFn: ({ request: submittedRequest }: {
-      request: ReturnType<typeof buildFileRequest>;
-      member: Pick<Member, "id" | "display_name">;
-    }) => api.fileInboxItem(familyId, item.id, submittedRequest),
+    mutationFn: ({ request: submittedRequest, reviews }: Filing) =>
+      sendFiling(submittedRequest, reviews, (body) => api.fileInboxItem(familyId, item.id, body)),
     onSuccess: (_result, submitted) => {
       toast.success(`Filed to ${submitted.member.display_name}`);
       for (const key of [
@@ -163,7 +174,12 @@ function FilingForm({
       }
       onFiled();
     },
-    onError: (e) => {
+    onError: (e, filing) => {
+      const refused = reviewedMedication(e, filing.member.id);
+      if (refused) {
+        setAsked({ ...refused, filing });
+        return;
+      }
       // The setting may have been turned on meanwhile: show it, so the next try can go through.
       void qc.prefetchQuery({ queryKey: ["usage", familyId], queryFn: () => api.unitUsage(familyId), staleTime: 0 });
       if (e instanceof ApiError && e.status === 422 && e.message === "password_incorrect") {
@@ -173,6 +189,7 @@ function FilingForm({
       }
     },
   });
+  const fileButton = useRef<HTMLButtonElement>(null);
   const privacyReady = item.is_private || familyDefault.privacyReady;
 
   return (
@@ -189,6 +206,7 @@ function FilingForm({
             // An "off" nobody chose is left out: the server applies the setting as it is when filed.
             request: { ...request, private: effectivePrivate || (priv ?? undefined) },
             member: { id: memberId, display_name: memberName },
+            reviews: {},
           });
         }
       }}
@@ -271,7 +289,7 @@ function FilingForm({
         {passwordError && <p role="alert" className="text-sm text-destructive">{passwordError}</p>}
         <div className="flex flex-wrap gap-2">
           <WriteGate>
-            <Button type="submit" disabled={readOnly || empty || !memberId || !privacyReady || wouldRefuse || file.isPending}>
+            <Button ref={fileButton} type="submit" disabled={readOnly || empty || !memberId || !privacyReady || wouldRefuse || file.isPending}>
               {file.isPending && <Spinner className="size-4 text-primary-foreground" />}
               File
             </Button>
@@ -281,6 +299,19 @@ function FilingForm({
           </WriteGate>
         </div>
       </fieldset>
+      {/* No link to the existing entry: following it would lose what was typed here. */}
+      <RegimenDuplicateReview
+        familyId={familyId}
+        review={asked?.review ?? null}
+        restart={!!asked?.filing.request.medications?.[asked.position]?.supplement_id}
+        returnFocus={fileButton}
+        onConfirm={(review) => {
+          const { filing, position } = asked!;
+          setAsked(null);
+          file.mutate({ ...filing, reviews: { ...filing.reviews, [position]: review } });
+        }}
+        onBack={() => setAsked(null)}
+      />
     </form>
   );
 }

@@ -18,7 +18,7 @@ import json
 import math
 import unicodedata
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Literal
 
 from cryptography.exceptions import InvalidTag
@@ -591,6 +591,7 @@ async def duplicate_candidates(
     principal: Principal,
     disclosure: Literal["direct", "automated"],
     cipher: FamilyCipher | None = None,
+    beside: Collection[uuid.UUID] = (),
 ) -> list[RegimenDuplicateCandidate]:
     stmt = select(Supplement).where(
         Supplement.family_id == family_id,
@@ -600,6 +601,8 @@ async def duplicate_candidates(
     )
     if exclude_id is not None:
         stmt = stmt.where(Supplement.id != exclude_id)
+    if beside:
+        stmt = stmt.where(Supplement.id.not_in(beside))
     if disclosure == "automated":
         # A hidden possible collision refuses creation without reading its payload.
         private_stmt = stmt.where(Supplement.exclude_from_processing.is_(True)).options(
@@ -708,9 +711,12 @@ async def check_duplicate_review(
     today: datetime.date,
     disclosure: Literal["direct", "automated"],
     cipher: FamilyCipher | None = None,
+    beside: Collection[uuid.UUID] = (),
 ) -> None:
     """``cipher``: the family's open cipher when the caller holds one (Inbox filing's single
-    unwrap); else one opens."""
+    unwrap); else one opens. ``beside``: the items the same filing already added or changed.
+    The person sees those next to this one, and a refusal rolls them back, so a review that
+    named one could never be confirmed."""
     candidates = await duplicate_candidates(
         session,
         family_id=family_id,
@@ -723,6 +729,7 @@ async def check_duplicate_review(
         principal=principal,
         disclosure=disclosure,
         cipher=cipher,
+        beside=beside,
     )
     if not candidates and not confirm_duplicate:
         return
@@ -869,11 +876,13 @@ async def create_supplement(
     account_tz: str | None = None,
     disclosure: Literal["direct", "automated"] = "automated",
     cipher: FamilyCipher | None = None,
+    beside: Collection[uuid.UUID] = (),
 ) -> Supplement:
     """``today`` is the caller's account day at ``now``; a back-dated start is ``started_on``.
     ``account_tz``: the zone reminder times sent without one are in.
     ``cipher``: the family's open cipher when the caller holds one (Inbox filing), for the
-    payload and the reminders alike; else each opens its own."""
+    payload and the reminders alike; else each opens its own.
+    ``beside``: as for ``check_duplicate_review``."""
     from app.security.locks import acquire_family_crypto_lock
     from app.services.private_egress import creation_private
 
@@ -921,6 +930,7 @@ async def create_supplement(
         today=today,
         disclosure=disclosure,
         cipher=cipher,
+        beside=beside,
     )
     # The schedule is the source of truth; a legacy client's frequency + reminder times are
     # translated once, here. Always anchored: is_dose_day reads a
@@ -954,6 +964,20 @@ async def create_supplement(
     # Record the first period. A course carries its planned end from the start.
     if supp.started_on is not None:
         await open_span(session, supp, supp.started_on, supp.ended_on)
+    if req.save_to_catalog:
+        # In the item's own transaction: neither is stored without the other.
+        session.add(
+            SupplementCatalogItem(
+                family_id=family_id,
+                kind=req.kind,
+                name=req.name,
+                default_dose=dose,
+                default_unit=unit,
+                form=req.form,
+                category=_effective_class(req.kind, req.supplement_class, req.name),
+                source="custom",  # a family's own entry (never a seed/import)
+            )
+        )
     async with family_cipher_scope(
         session, family_id, principal, reason="create supplement", cipher=cipher
     ) as scoped:
@@ -1339,8 +1363,9 @@ async def update_supplement(
     account_tz: str | None = None,
     disclosure: Literal["direct", "automated"] = "automated",
     cipher: FamilyCipher | None = None,
+    beside: Collection[uuid.UUID] = (),
 ) -> Supplement:
-    """``cipher`` and ``account_tz``: as for ``create_supplement``."""
+    """``cipher``, ``account_tz`` and ``beside``: as for ``create_supplement``."""
     from app.schemas.record_explanations import SourceRef
     from app.security.locks import acquire_family_crypto_lock
     from app.services.record_explanations.lifecycle import invalidate_source
@@ -1436,6 +1461,7 @@ async def update_supplement(
             today=today,
             disclosure=disclosure,
             cipher=cipher,
+            beside=beside,
         )
     started_before, ended_before = supp.started_on, supp.ended_on
     current_span = None
@@ -2181,15 +2207,6 @@ async def search_catalog(
     async with catalogue_statement_budget(session):
         rows = list((await session.execute(stmt)).scalars())
     return [(item, item.family_id is not None) for item in rows]
-
-
-async def create_catalog_item(
-    session: AsyncSession, family_id: uuid.UUID, fields: dict
-) -> SupplementCatalogItem:
-    item = SupplementCatalogItem(family_id=family_id, **fields)
-    session.add(item)
-    await session.flush()
-    return item
 
 
 def regimen_fields(s: Supplement, p: dict[str, Any]) -> dict[str, Any]:

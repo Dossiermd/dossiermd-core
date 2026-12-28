@@ -1380,7 +1380,6 @@ CONTRACT_CASES = [
     ("post", F + "/workout-routines", "201", "RoutineOut", "F"),
     ("post", "/connections/{connection_id}/copy-routine", "201", "RoutineOut", "F"),
     ("post", F + "/workout-plans", "201", "WorkoutPlanOut", "F"),
-    ("post", F + "/supplement-catalog", "201", "SupplementCatalogItemOut", "F"),
     ("post", F + "/report-templates", "201", "ReportTemplateOut", "F"),
     ("post", F + "/collections", "201", "CollectionDetailOut", "F"),
     ("post", F + "/meal-photos", "201", "MealPhotoOut", "F"),

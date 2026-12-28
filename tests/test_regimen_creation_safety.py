@@ -291,6 +291,46 @@ async def test_same_key_changed_amount_is_not_id_only_success(creation_case):
     assert (await case.counts())[0] == 1
 
 
+async def _own_catalogue(case) -> list[dict]:
+    rows = await case.client.get(
+        f"/families/{case.family_id}/supplement-catalog", headers=case.auth()
+    )
+    assert rows.status_code == 200, rows.text
+    return [
+        {k: row[k] for k in ("kind", "name", "default_dose", "default_unit", "form", "category")}
+        for row in rows.json()
+        if row["is_custom"]
+    ]
+
+
+async def test_the_catalogue_item_is_stored_with_the_entry_it_came_from(creation_case):
+    case = creation_case
+    await case.create()
+    assert await _own_catalogue(case) == []
+    # The first try stops at the duplicate review: nothing is stored, the catalogue included.
+    refused = await case.client.post(
+        case.url, json=case.body(save_to_catalog=True), headers=case.auth("catalogue-key")
+    )
+    assert refused.status_code == 409
+    assert await _own_catalogue(case) == []
+    corrected = case.body(
+        name="Lisinopril", dose=10, dose_unit=" mg ", form="tablet", save_to_catalog=True
+    )
+    for _ in range(2):  # the second is a retry after a lost answer
+        added = await case.client.post(case.url, json=corrected, headers=case.auth("catalogue-key"))
+        assert added.status_code == 201, added.text
+    assert await _own_catalogue(case) == [
+        {
+            "kind": "medication",
+            "name": "Lisinopril",
+            "default_dose": 10,
+            "default_unit": "mg",
+            "form": "tablet",
+            "category": "ace_inhibitor",
+        }
+    ]
+
+
 @pytest.mark.parametrize("restart", [False, True])
 @pytest.mark.parametrize(("zone", "instant", "end", "included"), ZONE_CASES)
 async def test_candidate_course_expiry_uses_each_schedule_day(

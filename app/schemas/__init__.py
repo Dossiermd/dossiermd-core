@@ -6271,6 +6271,8 @@ class SupplementCreate(BaseModel):
     reminder_days_before: int = Field(default=0, ge=0, le=30)
     # Supply tracking (Tier-1 settings plus a first count); omitted = not tracked.
     supply: SupplyIn | None = None
+    # Also keep the name, dose, form and class in the family's own catalogue, for next time.
+    save_to_catalog: bool = False
 
     @model_validator(mode="after")
     def _custom_needs_schedule(self) -> SupplementCreate:
@@ -6462,16 +6464,6 @@ class SupplementCatalogItemOut(BaseModel):
     unii: str | None = None  # FDA UNII substance code (seeded / DSLD-imported), if known
     source: str = "seed"  # seed | custom | dsld — provenance of this catalog row
     is_custom: bool = False
-
-
-class SupplementCatalogCreate(BaseModel):
-    kind: str = Field(default="supplement", max_length=20)
-    name: str = Field(min_length=1, max_length=160)
-    default_dose: float | None = Field(default=None, ge=0)
-    default_unit: str | None = Field(default=None, max_length=20)
-    form: str | None = Field(default=None, max_length=30)
-    category: str | None = Field(default=None, max_length=30)
-    unii: str | None = Field(default=None, max_length=20)
 
 
 class IntegrationOut(BaseModel):

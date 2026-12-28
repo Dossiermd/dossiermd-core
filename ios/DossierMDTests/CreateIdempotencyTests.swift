@@ -88,10 +88,6 @@ final class CreateIdempotencyTests: XCTestCase {
             let body = try JSONDecoder().decode(WorkoutPlanCreate.self, from: Data(#"{"name":"W2B plan","days":[]}"#.utf8))
             _ = try await api.createWorkoutPlan("f", idempotencyKey: key, body)
         },
-        Create(path: "/families/f/supplement-catalog") { api, key in
-            let body = try JSONDecoder().decode(SupplementCatalogCreate.self, from: Data(#"{"name":"W2B supplement","kind":"supplement"}"#.utf8))
-            _ = try await api.createSupplementCatalog("f", idempotencyKey: key, body)
-        },
         Create(path: "/families/f/report-templates") { api, key in
             let body = try JSONDecoder().decode(ReportTemplateCreate.self, from: Data(#"{"member_id":"m","name":"W2B report","sections":[]}"#.utf8))
             _ = try await api.createReportTemplate("f", idempotencyKey: key, body)

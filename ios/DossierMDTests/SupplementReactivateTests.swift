@@ -14,11 +14,11 @@ final class SupplementReactivateTests: XCTestCase {
         let end = try XCTUnwrap(source.range(of: "var body:", range: start.upperBound..<source.endIndex))
         let write = String(source[start.lowerBound..<end.lowerBound])
         XCTAssertTrue(write.contains("runFormWrite(key: createKey, failure: \"Could not reactivate.\")"))
-        XCTAssertTrue(write.contains("let restart = SupplementUpdate(active: true)"))
+        XCTAssertTrue(write.contains("let restart = SupplementUpdate(active: true, ended_on: endedOn)"))
         XCTAssertTrue(write.contains("try await repo.api.updateSupplement(fid, id, body)"))
         XCTAssertFalse(write.contains("try?"))
         XCTAssertTrue(write.contains("submit.end(asked.review == nil ? failure : nil)"))
-        XCTAssertTrue(write.contains("if failure == nil { onSaved() }"))
+        XCTAssertTrue(write.contains("if failure == nil { restartCourse = nil; onSaved() }"))
         XCTAssertTrue(source.contains("FormActionMessage(error: submit.error)"))
         XCTAssertTrue(source.contains(".disabled(submit.saving)"))
     }

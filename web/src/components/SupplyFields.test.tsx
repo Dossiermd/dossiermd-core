@@ -17,7 +17,6 @@ const state = vi.hoisted(() => ({
   addSupplement: vi.fn(),
   updateSupplement: vi.fn(),
   searchSupplementCatalog: vi.fn(),
-  createCustomSupplement: vi.fn(),
   unitUsage: vi.fn(),
 }));
 
@@ -31,7 +30,6 @@ vi.mock("@/lib/api", () => ({
     addSupplement: state.addSupplement,
     updateSupplement: state.updateSupplement,
     searchSupplementCatalog: state.searchSupplementCatalog,
-    createCustomSupplement: state.createCustomSupplement,
     unitUsage: state.unitUsage,
   },
 }));
@@ -75,7 +73,6 @@ beforeEach(() => {
   state.addSupplement.mockReset().mockResolvedValue({});
   state.updateSupplement.mockReset().mockResolvedValue({});
   state.searchSupplementCatalog.mockReset().mockResolvedValue({ items: [], scope: "full" as const });
-  state.createCustomSupplement.mockReset().mockResolvedValue({});
   state.unitUsage.mockReset().mockResolvedValue({ default_private: false });
 });
 afterEach(cleanup);

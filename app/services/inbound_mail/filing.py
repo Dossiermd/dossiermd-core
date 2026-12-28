@@ -668,7 +668,7 @@ async def file_item(
         supplement_ids: list[uuid.UUID] = []
         med_now = datetime.datetime.now(datetime.UTC)
         today = account_day(current.user.timezone, med_now)
-        for med in req.medications:
+        for position, med in enumerate(req.medications):
             try:
                 if med.create is not None:
                     supp = await create_supplement(
@@ -679,7 +679,9 @@ async def file_item(
                         today=today,
                         now=med_now,
                         account_tz=current.user.timezone,
+                        disclosure="direct",
                         cipher=cipher,
+                        beside=supplement_ids,
                     )
                 else:
                     supp = medication_targets[cast(uuid.UUID, med.supplement_id)]
@@ -691,10 +693,14 @@ async def file_item(
                         today=today,
                         now=med_now,
                         account_tz=current.user.timezone,
+                        disclosure="direct",
                         cipher=cipher,
+                        beside=supplement_ids,
                     )
             except RegimenDuplicateReviewRequired as exc:
-                raise HTTPException(status.HTTP_409_CONFLICT, exc.detail) from None
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT, {**exc.detail, "medication": position}
+                ) from None
             except CurrentPeriodConflict as exc:
                 raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
             except RegimenClassInvalid:

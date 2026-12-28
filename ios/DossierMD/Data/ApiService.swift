@@ -3391,15 +3391,6 @@ class ApiService: @unchecked Sendable {
                                    query: [("q", query), ("kind", kind)])
     }
 
-    func createSupplementCatalog(_ familyId: String, idempotencyKey: String? = nil, _ body: SupplementCatalogCreate) async throws -> SupplementCatalogItemOut {
-        try await request("POST", "families/\(p(familyId))/supplement-catalog", body: body, headers: idempotency(idempotencyKey))
-    }
-
-    // TWIN: Android createSupplementCatalog(RequestBody); preserve the encoded attempt.
-    func createSupplementCatalog(_ familyId: String, idempotencyKey: String? = nil, bodyJson: String) async throws -> SupplementCatalogItemOut {
-        try await request("POST", "families/\(p(familyId))/supplement-catalog", bodyJson: bodyJson, headers: idempotency(idempotencyKey))
-    }
-
     // --- integrations (server-pulled CGM, etc.) ---
 
     func integrations(_ familyId: String) async throws -> [IntegrationOut] {

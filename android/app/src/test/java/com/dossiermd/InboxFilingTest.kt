@@ -80,6 +80,13 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import com.dossiermd.ui.isEmail
 
+// TWIN: web lib/inbox.test.ts "a filing's duplicate reviews" ↔ iOS RegimenDuplicateReviewTests, the same filing.
+private fun duplicateRefusal(
+    medication: String, version: String, candidates: String = """[{"id":"s1","member_id":"m1","kind":"medication","name":"Amoxicillin","dose":250.0,"dose_unit":"mg"}]""",
+    code: String = "regimen_duplicate_review_required", member: String = "m1",
+) = """{"detail":{"code":"$code","message":"Review","member_id":"$member","kind":"medication","candidates":$candidates,"review_version":"$version"$medication}}"""
+private fun conflict(body: String) = retrofit2.HttpException(retrofit2.Response.error<Any>(409, body.toResponseBody("application/json".toMediaType())))
+
 /** The Inbox item screen's Android-local filing rules (plan Contract → "Filing semantics"). The twin
  *  helpers they build on (proposalActions, inboxAttentionCount, …) are pinned in TwinLogicTest. */
 class InboxFilingTest {
@@ -615,6 +622,39 @@ class InboxFilingTest {
             assertFalse(create.toString(), draftChangesNothing(create, null))
             assertTrue(create.toString(), draftCanBeFiled(create, "m2", null))
         }
+    }
+
+    @Test fun `a refused filing names the medication to review and nothing for another refusal`() {
+        val refused = com.dossiermd.ui.reviewedMedication(conflict(duplicateRefusal(""","medication":1""", "v1")), "m1")!!
+        assertEquals(1 to "v1", refused.position to refused.review.review_version)
+        assertNull(com.dossiermd.ui.reviewedMedication(conflict(duplicateRefusal("", "v1")), "m1"))
+        assertNull(com.dossiermd.ui.reviewedMedication(conflict(duplicateRefusal(""","medication":1""", "v1")), "m2"))
+        assertNull(com.dossiermd.ui.reviewedMedication(conflict("""{"detail":"That medication no longer exists"}"""), "m1"))
+    }
+
+    @Test fun `each reviewed medication alone is confirmed and a confirmation with no entry left is dropped`() = kotlinx.coroutines.runBlocking {
+        val req = request(listOf(
+            RecordDraft.NewMedication("a", medication.copy(name = "Ibuprofen")),
+            RecordDraft.NewMedication("b", medication.copy(name = "Amoxicillin")),
+            RecordDraft.MedicationChange("c", medicationOut, changes("""{"ended_on":"2027-01-03","notes":null}""")),
+        ), memberId = "m1")
+        fun review(position: Int, version: String) =
+            position to com.dossiermd.ui.reviewedMedication(conflict(duplicateRefusal(""","medication":$position""", version)), "m1")!!.review
+        val reviews = mapOf(review(1, "v1"), review(2, "v3"))
+        val bodies = mutableListOf<InboxFileRequest>()
+        val gone = conflict(duplicateRefusal(""","medication":1""", "v2", "[]", "regimen_duplicate_review_changed"))
+        assertEquals("filed", com.dossiermd.ui.sendFiling(req, reviews) { bodies += it; if (bodies.size == 1) throw gone; "filed" })
+        val changed = JsonParser.parseString("""{"ended_on":"2027-01-03","notes":null,"confirm_duplicate":true,"review_version":"v3"}""")
+        assertEquals(2, bodies.size)
+        for (body in bodies) {
+            assertNull(body.medications[0].create!!.confirm_duplicate)
+            assertEquals(changed, body.medications[2].update)
+        }
+        assertEquals(true to "v1", bodies[0].medications[1].create!!.let { it.confirm_duplicate to it.review_version })
+        assertEquals(req.medications[1], bodies[1].medications[1])
+
+        val other = conflict(duplicateRefusal(""","medication":1""", "v2", code = "regimen_duplicate_review_changed"))
+        org.junit.Assert.assertSame(other, runCatching { com.dossiermd.ui.sendFiling(req, reviews) { throw other } }.exceptionOrNull())
     }
 
     @Test fun `the medication picker lists the person's medications that are not private`() {
@@ -1655,6 +1695,45 @@ class InboxScreenTest {
         assertFalse(create.has("member_id"))
         assertFalse(create.has("document_id"))
         api.assertNoUnmatchedRequests()
+    }
+
+    @Test fun `a possible duplicate is reviewed and then the same email is filed with the confirmation`() {
+        setupDetail(detail(canAdd = allRecords))
+        var n = 0
+        api.on("$base/supplement-catalog", "[]").onMethodResponse("$path/file", "POST") {
+            val body = if (n++ < 2) duplicateRefusal(""","medication":0""", "v$n", member = "mem-1") else filedOk
+            okhttp3.mockwebserver.MockResponse().setResponseCode(if (n <= 2) 409 else 200).setHeader("Content-Type", "application/json").setBody(body)
+        }
+        var done = false
+        renderWith(done = { done = true })
+        compose.awaitText(RECORDS_HEADING)
+        addRecord("New medication")
+        compose.awaitText("Custom")
+        compose.onNodeWithText("Custom", substring = false).performClick()
+        compose.onNode(hasSetTextAction() and hasText("Name", substring = false)).performTextInput("Amoxicillin")
+        compose.onNodeWithContentDescription(com.dossiermd.ui.DOSE_NOT_KNOWN).performScrollTo().performClick()
+        compose.onNode(hasText("Add medication", substring = false) and hasClickAction()).performClick()
+        compose.awaitText("Amoxicillin")
+        val title = "You already have Amoxicillin 250 mg. Add another?"
+        fun file() = compose.onNodeWithText("File", substring = false).performScrollTo().performClick()
+        file()
+        compose.awaitText(title)
+        // Following a link would lose the filing form.
+        compose.onNodeWithText("View existing").assertDoesNotExist()
+        compose.onNodeWithText("Go back").performClick()
+        compose.onNodeWithText(title).assertDoesNotExist()
+        file()
+        compose.awaitText("For Fixture person")
+        assertFalse(done)
+        compose.onNodeWithText("Add another").performClick()
+        compose.waitUntil(5_000) { done }
+        val sent = api.requestBodies.filter { it.second == "$path/file" }.map { JsonParser.parseString(it.third).asJsonObject }
+        assertEquals(3, sent.size)
+        assertEquals(sent[0], sent[1])
+        val create = sent[2]["medications"].asJsonArray.single().asJsonObject["create"].asJsonObject
+        assertTrue(create.remove("confirm_duplicate").asBoolean)
+        assertEquals("v2", create.remove("review_version").asString)
+        assertEquals(sent[0], sent[2])
     }
 
     @Test fun `a new expense is dated on the email's day and can link the email instead`() {

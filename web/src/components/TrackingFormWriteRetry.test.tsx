@@ -5,7 +5,6 @@ import { establishSession } from "@/lib/browserSession.apiTestSupport";
 import { createRetryCases } from "@/test/createRetryCases";
 import { click, createRenderedCase, familyPath, input } from "@/test/createRetrySupport";
 import { AddFoodDialog } from "./AddFoodDialog";
-import { AddSupplementDialog } from "./AddSupplementDialog";
 vi.mock("@/providers/AuthProvider", async original => ({
   ...await original<typeof import("@/providers/AuthProvider")>(),
   useAuth: () => ({ user: { id: "u1", country: "GB", onboarding: {} } }),
@@ -20,7 +19,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.use
 for (const [suffix, activeTab] of [
   ["AddFoodDialog:logFood:1", "Search"], ["AddFoodDialog:logFoodBatch:1", "Estimate"],
   ["CustomTab:createCustomFood:1", "Custom"], ["SaveMealForm:createMealPreset:1", "Saved"],
-  ["SearchTab:addSupplement:1", "Search"], ["CustomTab:createCustomSupplement:1", "Custom"],
+  ["SearchTab:addSupplement:1", "Search"], ["CustomTab:addSupplement:1", "Custom"],
 ] as const) it(`${suffix} retains its attempt across tab and sheet presentation`, async () => {
   const site = createRetryCases.find((c) => c.id.endsWith(suffix))!;
   await site.mount(); await site.fill(); const values = () => JSON.stringify(site.submittedDraft()).replace(/"id":"_r_[^"]+"/g, '"id":"generated"'); const draft = values();
@@ -36,30 +35,27 @@ for (const [suffix, activeTab] of [
   expect(site.wire()[1]).toEqual(site.wire()[0]); expect(site.savedCount()).toBe(1);
 });
 
-for (const kind of ["food", "supplement"] as const) it(`${kind}: confirmed catalogue parent is not recreated after the child response is lost`, async () => {
-  const food = kind === "food";
-  const catalogRoute = `POST ${familyPath}/${food ? "food-catalog" : "supplement-catalog"}`;
+it("food: confirmed catalogue parent is not recreated after the child response is lost", async () => {
+  const catalogRoute = `POST ${familyPath}/food-catalog`;
   const site = createRenderedCase({
-    id: `composed-${kind}`, group: "tracking", path: `${familyPath}/${food ? "food-entries" : "supplements"}`,
-    reads: { [`${familyPath}/food-catalog`]: [], [`${familyPath}/supplement-catalog`]: [], [`${familyPath}/meal-presets`]: [],
+    id: "composed-food", group: "tracking", path: `${familyPath}/food-entries`,
+    reads: { [`${familyPath}/food-catalog`]: [], [`${familyPath}/meal-presets`]: [],
       [`${familyPath}/food-estimate/status`]: { photo: false }, [`${familyPath}/food-entries`]: [] },
     responses: { [catalogRoute]: { id: "confirmed-parent" } }, expectedAuxiliaryWrites: { [catalogRoute]: 1 },
-    view: () => food ? <AddFoodDialog familyId="f1" memberId="m1" loggedOn="2026-10-16" />
-      : <AddSupplementDialog familyId="f1" memberId="m1" open hideTrigger />,
+    view: () => <AddFoodDialog familyId="f1" memberId="m1" loggedOn="2026-10-16" />,
     async fill() {
-      if (food) await click("Add food");
+      await click("Add food");
       fireEvent.mouseDown(screen.getByRole("tab", { name: "Custom" }), { button: 0, ctrlKey: false });
       fireEvent.click(screen.getByRole("tab", { name: "Custom" }));
-      input(food ? "Food name" : "Name", "Fictional custom entry");
-      if (food) input("Calories (kcal)", "210"); else { input("Dose", "1.5"); input("Dose unit", "mg"); }
-      fireEvent.click(screen.getByRole("checkbox", { name: food ? "Save to my foods for next time" : "Save to my supplements for next time" }));
+      input("Food name", "Fictional custom entry");
+      input("Calories (kcal)", "210");
+      fireEvent.click(screen.getByRole("checkbox", { name: "Save to my foods for next time" }));
     },
-    submit: () => click(food ? "Add to diary" : "Add supplement"),
+    submit: () => click("Add to diary"),
   });
   await site.mount(); await site.fill(); site.lossAfterCommit(); await site.submit();
   await screen.findByRole("alert");
-  const field = screen.getByLabelText(food ? "Food name" : "Name");
-  expect(field.matches(":disabled")).toBe(true);
+  expect(screen.getByLabelText("Food name").matches(":disabled")).toBe(true);
   vi.setSystemTime(new Date("2026-10-17T12:00:00Z"));
   await site.retry(); expect(site.wire()[1]).toEqual(site.wire()[0]); expect(site.savedCount()).toBe(1);
 });

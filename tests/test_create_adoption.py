@@ -149,13 +149,6 @@ CREATE_CASES = [
         "name",
     ),
     CreateCase(
-        "supp_catalog",
-        "supplement-catalog",
-        "supplement_catalog_items",
-        {"name": "W2B supplement", "kind": "supplement"},
-        "name",
-    ),
-    CreateCase(
         "report_template",
         "report-templates",
         "report_templates",

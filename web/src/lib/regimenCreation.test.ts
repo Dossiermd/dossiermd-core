@@ -4,10 +4,12 @@ import {
   candidateCourse,
   candidateTitle,
   confirmingDuplicate,
+  courseLength,
   duplicateReview,
   isDuplicateRefusal,
   parseCourseDays,
   regimenDose,
+  restartedCourseEnd,
   savedRegimenEntry,
   sendRegimen,
 } from "./regimenCreation";
@@ -37,6 +39,22 @@ describe("parseCourseDays", () => {
     ["10000", null], ["٧", null], ["seven", null],
   ] as const)("%j", (raw, expected) => {
     expect(parseCourseDays(raw)).toBe(expected);
+  });
+});
+
+describe("a course started again", () => {
+  it.each([
+    ["2026-06-01", "2026-06-07", "7"], ["2026-06-01", "2026-06-01", "1"], ["2026-02-27", "2026-03-01", "3"],
+    ["2026-06-01", "2026-05-31", ""], [null, "2026-06-07", ""], ["2026-06-01", null, ""],
+  ] as const)("lasted from %j to %j: %j days", (started, ended, days) => {
+    expect(courseLength(started, ended)).toBe(days);
+  });
+
+  it.each([
+    ["2026-06-01", "2026-12-28", 7, "2027-01-03"], [null, "2026-12-28", 1, "2026-12-28"],
+    ["2027-01-10", "2026-12-28", 7, "2027-01-16"], // its planned start is still ahead
+  ] as const)("first started %j, on %j, for %j days", (startedOn, today, days, end) => {
+    expect(restartedCourseEnd(startedOn, today, days)).toBe(end);
   });
 });
 

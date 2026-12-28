@@ -1003,7 +1003,6 @@ describe("Idempotency-Key on creates", () => {
     ["createCustomExercise", () => api.createCustomExercise("fam", {} as never, opts)],
     ["createRoutine", () => api.createRoutine("fam", {} as never, opts)],
     ["createPlan", () => api.createPlan("fam", {} as never, opts)],
-    ["createCustomSupplement", () => api.createCustomSupplement("fam", {} as never, opts)],
     ["createReportTemplate", () => api.createReportTemplate("fam", {} as never, opts)],
     ["copyRoutine", () => api.copyRoutine("family", "connection", "routine", opts)],
     // form creates

@@ -554,6 +554,8 @@ struct SupplementCreate: Codable, Hashable {
     // Supply tracking from the start (UI/SupplyFields.swift): present only while the switch is on,
     // and then with `on_hand`. Never in a draft. ↔ Android SupplementCreate.supply.
     var supply: SupplyIn?
+    // Also keep it as an own catalogue item, stored in the same step. Nil unless ticked.
+    var save_to_catalog: Bool?
 }
 
 struct SupplementUpdate: Codable, Hashable {
@@ -700,16 +702,6 @@ struct SupplementCatalogItemOut: Codable, Hashable, Identifiable {
     var unii: String? // FDA UNII substance code (seeded / DSLD-imported), if known
     @DefaultEmptyString var source: String = "seed" // seed | custom | dsld
     @DefaultFalse var is_custom: Bool = false
-}
-
-struct SupplementCatalogCreate: Codable, Hashable {
-    @DefaultEmptyString var kind: String = "supplement"
-    var name: String
-    var default_dose: Double?
-    var default_unit: String?
-    var form: String?
-    var category: String?
-    var unii: String?
 }
 
 // TWIN: Android data/ApiModels.kt; retain dose/class, string and validation-list alternatives.

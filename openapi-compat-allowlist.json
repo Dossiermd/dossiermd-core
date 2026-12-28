@@ -571,6 +571,11 @@
       "change": "response-field-removed POST /families/{family_id}/report-schedules 201 sealed",
       "reason": "A constant: every schedule is sealed on the device (ADR-0061).",
       "added": "2026-12-28"
+    },
+    {
+      "change": "operation-removed POST /families/{family_id}/supplement-catalog",
+      "reason": "Saving to the own catalogue is `save_to_catalog` on the medication or supplement itself, stored in the same step.",
+      "added": "2026-12-28"
     }
   ]
 }

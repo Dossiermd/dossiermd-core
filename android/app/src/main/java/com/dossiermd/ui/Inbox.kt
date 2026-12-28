@@ -16,6 +16,7 @@ import com.dossiermd.data.InsuranceClaimCreate
 import com.dossiermd.data.InsuranceClaimOut
 import com.dossiermd.data.MedicalExpenseCreate
 import com.dossiermd.data.MedicalExpenseOut
+import com.dossiermd.data.RegimenDuplicateReviewDetail
 import com.dossiermd.data.SupplementCreate
 import com.dossiermd.data.SupplementOut
 import com.google.gson.JsonArray
@@ -23,6 +24,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
+import com.google.gson.JsonParser
 
 // Email in — the Inbox's copy and small pure logic.
 // Twins (change all three together): web/src/lib/inbox.ts ↔ this file ↔ ios/DossierMD/UI/Inbox.swift.
@@ -535,6 +537,39 @@ fun buildFileRequest(
             }
         },
     )
+}
+
+/** Which medication of a refused filing needs its duplicate review: its position in the request. */
+data class ReviewedMedication(val position: Int, val review: RegimenDuplicateReviewDetail)
+
+/** [req] with the reviews the person answered "Add another" to, by the medication's position.
+ *  TWIN: web lib/inbox.ts ↔ iOS Screens/InboxScreen.swift `confirmingMedications`. */
+fun confirmingMedications(req: InboxFileRequest, reviews: Map<Int, RegimenDuplicateReviewDetail>): InboxFileRequest =
+    req.copy(medications = req.medications.mapIndexed { i, m ->
+        val review = reviews[i] ?: return@mapIndexed m
+        m.copy(
+            create = m.create?.copy(confirm_duplicate = true, review_version = review.review_version),
+            update = m.update?.let { JsonParser.parseString(confirmingDuplicate(it.toString(), review)).asJsonObject },
+        )
+    })
+
+/** Null for any other refusal. */
+fun reviewedMedication(error: Throwable?, memberId: String): ReviewedMedication? {
+    val review = duplicateReview(error, memberId, "medication") ?: return null
+    val position = conflictDetail(error)?.get("medication")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber } ?: return null
+    return ReviewedMedication(position.asInt, review)
+}
+
+/** Files with those reviews. When the entries one was confirmed against are gone there is nothing left
+ *  to review, so it goes again without that confirmation ([sendRegimen]'s rule). */
+suspend fun <R> sendFiling(
+    req: InboxFileRequest, reviews: Map<Int, RegimenDuplicateReviewDetail>, send: suspend (InboxFileRequest) -> R,
+): R = try {
+    send(confirmingMedications(req, reviews))
+} catch (error: retrofit2.HttpException) {
+    val refused = reviewedMedication(error, req.member_id)
+    if (refused == null || refused.review.candidates.isNotEmpty() || refused.position !in reviews) throw error
+    sendFiling(req, reviews - refused.position, send)
 }
 
 /** The server answers 422 "Nothing to file" otherwise — so File is disabled instead. A record on

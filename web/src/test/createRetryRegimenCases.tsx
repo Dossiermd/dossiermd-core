@@ -22,13 +22,11 @@ export const createRetryRegimenCases = [
     view: () => <AddSupplementDialog familyId="f1" memberId="m1" open hideTrigger />,
     fill: async () => { fireEvent.change(screen.getByPlaceholderText(/Search \(e.g./), { target: { value: "Fictional" } }); await click(/Fictional supplement/); }, submit: () => click("Add supplement"), result: () => supplement,
   }),
-  ...["createCustomSupplement", "addSupplement"].map((adapter) => createRenderedCase({
-    id: cid("AddSupplementDialog", "CustomTab", adapter), group: "clinical", path: `${familyPath}/${adapter === "createCustomSupplement" ? "supplement-catalog" : "supplements"}`, reads,
-    responses: { [`POST ${familyPath}/supplements`]: supplement },
-    expectedAuxiliaryWrites: adapter === "createCustomSupplement" ? { [`POST ${familyPath}/supplements`]: 1 } : undefined,
+  createRenderedCase({
+    id: cid("AddSupplementDialog", "CustomTab", "addSupplement"), group: "clinical", path: `${familyPath}/supplements`, reads,
     view: () => <AddSupplementDialog familyId="f1" memberId="m1" open hideTrigger />,
-    fill: async () => { fireEvent.mouseDown(screen.getByRole("tab", { name: "Custom" })); input("Name", "Fictional supplement"); input("Dose", "1.5"); input("Dose unit", "mg"); if (adapter === "createCustomSupplement") fireEvent.click(screen.getByRole("checkbox", { name: /Save to my supplements/ })); }, submit: () => click("Add supplement"), result: () => adapter === "createCustomSupplement" ? catalogItem : supplement,
-  })),
+    fill: async () => { fireEvent.mouseDown(screen.getByRole("tab", { name: "Custom" })); input("Name", "Fictional supplement"); input("Dose", "1.5"); input("Dose unit", "mg"); fireEvent.click(screen.getByRole("checkbox", { name: /Save to my supplements/ })); }, submit: () => click("Add supplement"), result: () => supplement,
+  }),
   createRenderedCase({ id: cid("QuickDoseDialog", "QuickDoseDialog", "logSupplement"), group: "tracking", path: `${familyPath}/supplements/s1/log`, fullReplay: false, reads,
     view: () => <QuickDoseDialog familyId="f1" members={[person]} defaultMemberId="m1" open onOpenChange={() => {}} />,
     fill: async () => { fireEvent.click(await screen.findByRole("radio", { name: /Fictional supplement/ })); }, submit: () => click("Log dose"),

@@ -146,9 +146,6 @@ final class CreateReplayMatrixTests: XCTestCase {
         Adapter(path: "/families/f/supplements/p/log", method: "POST", queue: true) { api, key, body in
             _ = try await api.logSupplement("f", "p", idempotencyKey: key, bodyJson: body).verifiedId()
         },
-        Adapter(path: "/families/f/supplement-catalog", method: "POST", queue: false) { api, key, body in
-            _ = try await api.createSupplementCatalog("f", idempotencyKey: key, bodyJson: body)
-        },
         Adapter(path: "/units/f/invitations", method: "POST", queue: false) { api, key, body in
             _ = try await api.inviteMember("f", idempotencyKey: key, bodyJson: body)
         },
