@@ -38,6 +38,7 @@ import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import {
   VAULT_LOCKED_EVENT,
+  clearDemoSession,
   clearVaultCustody,
   familyKeyState,
   isAwaitingFamilyKey,
@@ -305,6 +306,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!sameSession() || mine <= appliedSuccess.current) return;
         appliedSuccess.current = mine;
         applied = true;
+        if (!me.is_demo) clearDemoSession();
         setUserFormatPreferences(me);
         setUser(me);
         setSessionUnverified(false);

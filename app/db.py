@@ -236,6 +236,25 @@ async def request_session() -> AsyncIterator[AsyncSession]:
         await _finish_request(session, rollback=False)
 
 
+@asynccontextmanager
+async def side_session(session: AsyncSession) -> AsyncIterator[AsyncSession]:
+    """A session of its own on ``session``'s database, for work that must not join its transaction.
+
+    The caller commits. As in :func:`request_session`, the log of the family keys it opened
+    outlives a failure or a cancelled request.
+    """
+    from app.audit.log import activate_key_unwrap_aggregation
+
+    async with AsyncSession(
+        bind=session.bind, expire_on_commit=False, sync_session_class=RestoreGuardedSession
+    ) as side:
+        activate_key_unwrap_aggregation(side)
+        try:
+            yield side
+        finally:
+            await _finish_request(side, rollback=True)
+
+
 async def _finish_request(session: AsyncSession, *, rollback: bool) -> None:
     # Shielded: the middleware's cancelled task group would interrupt every await here.
     with anyio.move_on_after(_CLEANUP_SECONDS, shield=True) as cleanup:
