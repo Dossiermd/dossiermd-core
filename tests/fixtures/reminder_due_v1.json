@@ -197,6 +197,7 @@
   },
   "adopt_zone": {
     "zone": "America/Los_Angeles",
-    "label": "Use Los Angeles time"
+    "label": "Use Los Angeles time",
+    "hint": "Everyone's reminders for this will come at these times in Los Angeles."
   }
 }

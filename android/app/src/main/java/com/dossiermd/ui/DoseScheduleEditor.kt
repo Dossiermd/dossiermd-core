@@ -121,6 +121,7 @@ fun DoseScheduleEditor(
                     // The zone the times are in: an edited schedule keeps its own.
                     Text(
                         scheduleZoneLine(value, own),
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -132,6 +133,8 @@ fun DoseScheduleEditor(
                     onClick = { onChange(setZone(value, own)) }) {
                     Text(adoptZoneLabel(own))
                 }
+                Text(adoptZoneHint(own), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 

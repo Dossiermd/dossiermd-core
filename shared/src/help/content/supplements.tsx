@@ -237,7 +237,9 @@ export const articles: HelpArticle[] = [
           Dose times are clock times in <strong>the schedule's time zone</strong>. A new schedule
           takes yours — the one set in Settings → Profile, or your device's if you haven't set one —
           and keeps it: editing the item later, on any device or by anyone in your family, doesn't
-          move its reminders. The schedule editor shows which zone the times are in. An 08:00
+          move its reminders. The schedule editor shows which zone the times are in. If you
+          have moved, tap <strong>Use … time</strong> there and save: the times stay the same, on
+          your clock, for everyone who gets the reminders. An 08:00
           reminder appears around 08:00 there — never earlier in the day.
         </p>
         <Callout kind="note">

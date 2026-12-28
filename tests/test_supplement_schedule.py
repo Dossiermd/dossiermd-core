@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models.schedule import CalendarEvent, EventStatus, EventType
-from app.models.supplement import Supplement
+from app.models.supplement import Supplement, SupplementIntake
 from app.services import dose_schedule as ds
 from app.services.supplement import compute_adherence, satisfied_supplement_days
 from tests.account_acceptance import valid_acceptance
@@ -566,6 +566,143 @@ async def test_moving_a_schedule_to_another_zone_moves_its_reminders(client):
     assert out["schedule"] == {**row["schedule"], "tz": "Europe/London"}
     events = await _events(row["id"])
     assert [(ev.scheduled_time, ev.timezone) for ev in events] == [("18:00", "Europe/London")]
+
+
+AKL, LAX = "Pacific/Auckland", "America/Los_Angeles"
+# 09-07 (a Monday) 09:30 in Auckland is 09-06 14:30 in Los Angeles.
+MONDAY_AKL = datetime.datetime(2026, 9, 6, 21, 30, tzinfo=datetime.UTC)
+HOUR = datetime.timedelta(hours=1)
+
+
+async def _dose_then_move(client, monkeypatch, email, old, new, *, at, logs, **schedule):
+    """Log a dose per entry of ``logs`` at ``at``, move the schedule from ``old`` to ``new`` an
+    hour later, and return (the item as listed, its doses' days)."""
+    import app.db as _db
+
+    _freeze_at(monkeypatch, at)
+    token, unit, me = await _ctx(client, email)
+    h = _auth(token)
+    schedule = {"pattern": "daily", "slots": [{"time": "08:00"}], "remind": True} | schedule
+    row = await _create(
+        client,
+        unit,
+        h,
+        {
+            "member_id": me,
+            "name": "Statin",
+            "started_on": "2026-09-01",
+            "schedule": {**schedule, "tz": old},
+        },
+    )
+    for body in logs:
+        body = {"taken_at": at.isoformat(), **body}
+        r = await client.post(f"/families/{unit}/supplements/{row['id']}/log", json=body, headers=h)
+        assert r.status_code == 201, r.text
+    _freeze_at(monkeypatch, at + HOUR)
+    await _patch(client, unit, h, row["id"], {"schedule": {**row["schedule"], "tz": new}})
+    listed = (await client.get(f"/families/{unit}/supplements", headers=h)).json()
+    async with _db.SessionLocal() as session:
+        doses = await session.scalars(
+            select(SupplementIntake).where(SupplementIntake.supplement_id == uuid.UUID(row["id"]))
+        )
+        days = sorted(str(d.taken_on) for d in doses)
+    return next(s for s in listed if s["id"] == row["id"]), days
+
+
+@pytest.mark.asyncio
+async def test_a_dose_taken_before_a_move_west_counts_for_today_and_not_tomorrow(
+    client, monkeypatch
+):
+    out, days = await _dose_then_move(
+        client, monkeypatch, "move-west@example.com", AKL, LAX, at=MONDAY_AKL, logs=[{}]
+    )
+    assert days == ["2026-09-06"]
+    assert out["taken_today"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_dose_taken_before_a_move_east_counts_for_today(client, monkeypatch):
+    out, days = await _dose_then_move(
+        client, monkeypatch, "move-east@example.com", LAX, AKL, at=MONDAY_AKL, logs=[{}]
+    )
+    assert days == ["2026-09-07"]
+    assert out["taken_today"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_weekly_dose_keeps_its_day_when_the_new_one_is_no_dose_day(client, monkeypatch):
+    """Monday's dose, now taken on a Sunday, still covers Monday: nobody is asked twice."""
+    _, days = await _dose_then_move(
+        client,
+        monkeypatch,
+        "move-weekly@example.com",
+        AKL,
+        LAX,
+        at=MONDAY_AKL,
+        logs=[{}],
+        pattern="weekdays",
+        weekdays=[0],
+    )
+    assert days == ["2026-09-07"]
+
+
+@pytest.mark.asyncio
+async def test_a_dose_with_a_chosen_date_keeps_it_after_a_move(client, monkeypatch):
+    _, days = await _dose_then_move(
+        client,
+        monkeypatch,
+        "move-chosen@example.com",
+        AKL,
+        LAX,
+        at=MONDAY_AKL,
+        logs=[{"taken_on": "2026-09-05"}],
+    )
+    assert days == ["2026-09-05"]
+
+
+@pytest.mark.asyncio
+async def test_doses_of_two_days_can_land_on_one_day_after_a_move(client, monkeypatch):
+    """Both doses named the same reminder, which can have only one dose a day."""
+    import app.db as _db
+
+    _freeze_at(monkeypatch, MONDAY_AKL)
+    token, unit, me = await _ctx(client, "move-merge@example.com")
+    h = _auth(token)
+    row = await _create(
+        client,
+        unit,
+        h,
+        {
+            "member_id": me,
+            "name": "Statin",
+            "started_on": "2026-09-01",
+            "schedule": {
+                "pattern": "daily",
+                "slots": [{"time": "20:00"}],
+                "remind": True,
+                "tz": AKL,
+            },
+        },
+    )
+    (event,) = await _events(row["id"])
+    late = MONDAY_AKL - 11 * HOUR  # 22:30 on the 6th in Auckland, 03:30 on the 6th in LA
+    async with _db.SessionLocal() as session:
+        for at, day in ((late, 6), (MONDAY_AKL, 7)):
+            session.add(
+                SupplementIntake(
+                    family_id=uuid.UUID(unit),
+                    supplement_id=uuid.UUID(row["id"]),
+                    member_id=uuid.UUID(me),
+                    taken_on=datetime.date(2026, 9, day),
+                    taken_at=at,
+                    reminder_event_id=event.id,
+                    reminder_on=datetime.date(2026, 9, day),
+                )
+            )
+        await session.commit()
+    await _patch(client, unit, h, row["id"], {"schedule": {**row["schedule"], "tz": LAX}})
+    listed = (await client.get(f"/families/{unit}/supplements", headers=h)).json()
+    assert next(s for s in listed if s["id"] == row["id"])["doses_today"] == 2
 
 
 @pytest.mark.asyncio

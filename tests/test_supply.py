@@ -221,6 +221,15 @@ def test_offline_replay_after_count_subtracts():
     assert on_hand([ev("count", 30, T)], [intake(T + 3 * HOUR, TODAY)]) == 29
 
 
+def test_a_dose_taken_after_the_count_counts_whatever_its_day():
+    # Counted and taken on the 12th in Los Angeles; after a move the count reads as the 13th.
+    moved = Intake(T + HOUR, TODAY - DAY, None, taken_at=T + HOUR)
+    assert on_hand([ev("count", 30, T)], [moved]) == 29
+    # One taken before the count and sent after it with an earlier day was already counted.
+    late = Intake(T + HOUR, TODAY - DAY, None, taken_at=T - HOUR)
+    assert on_hand([ev("count", 30, T)], [late]) == 30
+
+
 def test_refills_after_count_add_and_before_do_not():
     events = [ev("refill", 90, T - DAY), ev("count", 30, T), ev("refill", 60, T + DAY)]
     assert on_hand(events, []) == 90

@@ -50,7 +50,7 @@ import {
   type SlotLabel,
 } from "@/lib/doseSchedule";
 import { formatClock, today } from "@/lib/utils";
-import { adoptZoneLabel } from "@/lib/zoneNote";
+import { adoptZoneHint, adoptZoneLabel } from "@/lib/zoneNote";
 
 const WEEKDAYS = [
   { short: "M", name: "Monday" },
@@ -165,9 +165,12 @@ export function DoseScheduleEditor({
             />
           </div>
           {zone !== own && (
-            <Button type="button" size="sm" variant="outline" onClick={() => onChange(setZone(value, own))}>
-              {adoptZoneLabel(own)}
-            </Button>
+            <div className="space-y-1">
+              <Button type="button" size="sm" variant="outline" onClick={() => onChange(setZone(value, own))}>
+                {adoptZoneLabel(own)}
+              </Button>
+              <p className="text-xs text-muted-foreground">{adoptZoneHint(own)}</p>
+            </div>
           )}
         </>
       )}

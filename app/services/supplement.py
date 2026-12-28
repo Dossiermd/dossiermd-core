@@ -1155,6 +1155,45 @@ async def open_span(
     return span
 
 
+async def _refile_recent_doses(
+    session: AsyncSession,
+    supp: Supplement,
+    old_tz: str,
+    schedule: DoseSchedule,
+    now: datetime.datetime,
+) -> None:
+    """After a move to another time zone, file the last two days' doses on the new zone's day
+    they were taken on, so that one just taken covers today's reminder and not tomorrow's. A dose
+    stays where it is when the person chose its date, or when the new day is no dose day: a
+    Monday dose taken on what is now Sunday still covers Monday. Older days were scored in the
+    old zone and stay."""
+    if old_tz == schedule.tz:
+        return
+    recent = await session.scalars(
+        select(SupplementIntake).where(
+            SupplementIntake.supplement_id == supp.id,
+            SupplementIntake.family_id == supp.family_id,
+            SupplementIntake.taken_at >= now - datetime.timedelta(days=2),
+        )
+    )
+    for intake in recent:
+        assert intake.taken_at is not None  # noqa: S101
+        at = intake.taken_at
+        at = at if at.tzinfo else at.replace(tzinfo=datetime.UTC)
+        day = local_today(schedule.tz, at)
+        if (
+            day == intake.taken_on
+            or intake.taken_on != local_today(old_tz, at)
+            or not expected_doses(schedule, day)
+            or (supp.started_on is not None and day < supp.started_on)
+        ):
+            continue
+        intake.taken_on = day
+        # Two doses of one reminder can now share a day, and a reminder has one dose a day.
+        intake.reminder_event_id = intake.reminder_on = None
+    await session.flush()
+
+
 async def clear_reminders(session: AsyncSession, supp: Supplement) -> None:
     """Delete this supplement's scheduled reminder events (cascades their notifications).
     Used when replacing reminders and when a supplement is deactivated/deleted so it stops
@@ -1611,6 +1650,8 @@ async def update_supplement(
         and supp.ended_on < begins
     ):
         raise RegimenDatesReversed
+    if new_schedule is not None and current_schedule.tz and new_schedule.tz:
+        await _refile_recent_doses(session, supp, current_schedule.tz, new_schedule, now)
     # Reminders are rebuilt only when something they depend on changed: the schedule, a
     # reactivation, a start bound, or a course end date (`recurrence_until`).
     schedule = new_schedule or current_schedule

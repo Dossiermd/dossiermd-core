@@ -66,6 +66,7 @@ struct DoseScheduleEditor: View {
                     }
                     .buttonStyle(.bordered)
                     .frame(minHeight: 44)
+                    MutedText(adoptZoneHint(own))
                 }
             }
 

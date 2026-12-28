@@ -117,12 +117,13 @@ class Event:
 
 @dataclass(frozen=True)
 class Intake:
-    """One logged dose: the server's ``created_at``, the day it is dated to, and the decrypted
-    recorded dose (None = as prescribed)."""
+    """One logged dose: the server's ``created_at``, the day it is dated to, the decrypted
+    recorded dose (None = as prescribed) and when it was taken, if known."""
 
     created_at: datetime.datetime
     taken_on: datetime.date
     dose_text: str | None
+    taken_at: datetime.datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -232,10 +233,15 @@ def after_count(
     taken_on: datetime.date,
     counted_at: datetime.datetime,
     count_day: datetime.date,
+    taken_at: datetime.datetime | None,
 ) -> bool:
     """Whether a logged dose is in ``D`` (the doses counted against the latest count): the
-    server recorded it after the count, and it is not dated before the count's day."""
-    return created_at > counted_at and taken_on >= count_day
+    server recorded it after the count, and it is not dated before the count's day. One taken
+    after the count is in ``D`` whatever its date: after a move to another time zone the count's
+    day is read in the new zone, and the dose keeps its old one."""
+    return created_at > counted_at and (
+        taken_on >= count_day or (taken_at is not None and taken_at >= counted_at)
+    )
 
 
 def _dose_sizes(events: Sequence[Event]) -> list[Event]:
@@ -271,9 +277,9 @@ def on_hand(
     """The latest count, plus the refills after it, less the doses after it, floored at 0
     and rounded to 3 decimals; None when there is no count. A dose is subtracted only if the
     server recorded it after the count (server clocks only) AND it is not dated before
-    ``count_day``, the count's day on the item's day basis. So a dose the count already saw is
-    never subtracted, while a late arrival dated on the count's own day is: that errs towards
-    less on hand, so an alert comes early, never late.
+    ``count_day``, the count's day on the item's day basis, or was taken after the count. So a
+    dose the count already saw is never subtracted, while a late arrival dated on the count's
+    own day is: that errs towards less on hand, so an alert comes early, never late.
 
     ``usual_doses`` are doses the caller already knows are in ``D`` and carry no recorded dose,
     counted rather than listed (``supply_by_supplement`` counts them in SQL): ``(size, n)`` is
@@ -294,7 +300,7 @@ def on_hand(
             dose_unit,
         )
         for i in intakes
-        if after_count(i.created_at, i.taken_on, since, count_day)
+        if after_count(i.created_at, i.taken_on, since, count_day, i.taken_at)
     ]
     # Exact rational arithmetic, rounded to a float once: the same correctly rounded sum
     # ``math.fsum`` gives over the listed terms, with a counted bracket's n uses as one term.
@@ -640,7 +646,10 @@ async def supply_by_supplement(
                 and_(
                     SupplementIntake.supplement_id == sid,
                     SupplementIntake.created_at > counted_at,
-                    SupplementIntake.taken_on >= count_day,
+                    or_(
+                        SupplementIntake.taken_on >= count_day,
+                        SupplementIntake.taken_at >= counted_at,
+                    ),
                 )
                 for sid, (counted_at, count_day) in windows.items()
             )
@@ -673,6 +682,7 @@ async def supply_by_supplement(
                     SupplementIntake.supplement_id,
                     SupplementIntake.created_at,
                     SupplementIntake.taken_on,
+                    SupplementIntake.taken_at,
                     SupplementIntake.dose_ciphertext,
                 )
             )
@@ -712,7 +722,12 @@ async def supply_by_supplement(
             for i in dosed_of.get(sid, []):
                 try:
                     intakes_list.append(
-                        Intake(_utc(i.created_at), i.taken_on, _dose_text(cipher, i))
+                        Intake(
+                            _utc(i.created_at),
+                            i.taken_on,
+                            _dose_text(cipher, i),
+                            _utc(i.taken_at) if i.taken_at else None,
+                        )
                     )
                 except PrivateSlotUnavailableError:
                     if cipher._dk_private is None:
