@@ -119,7 +119,7 @@ stops each part at its first failing round, as the server does:
   environment). `DM_KMS_PROBE_TOKEN` with the key service, and `DM_MASTER_KEY` with the `local`
   backend.
 - **The key service** ([`kms/main.py`](gh:kms/main.py#_master_key), every environment). The master
-  key, the three tokens, the alert settings, the canary list and the rate limit.
+  key, the three tokens, the alert settings and the rate limit.
 - **Operator sign-in.** The API starts with a mismatched console address, but the console cannot
   sign anyone in. The checker applies the same rules as
   [`operator_console`](gh:app/config.py#operator_console).

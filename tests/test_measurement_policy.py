@@ -388,8 +388,6 @@ def test_unsupported_general_units_and_secondary_conversion():
     ],
 )
 def test_inverted_personal_range_is_never_interpreted(metric, unit, edges, component):
-    from app.services.hubs.metrics import effective_band
-
     override = MetricRange(metric_type=metric, unit=unit, **edges)
     policy = resolve_measurement_policy(metric, unit, override, PolicyContext(), custom_metric=None)
     r = policy.resolved_range
@@ -401,7 +399,6 @@ def test_inverted_personal_range_is_never_interpreted(metric, unit, edges, compo
         assert getattr(r.sources, field) == "personal"
     assert classify_component(100, r, field=component) is None
     assert classify_range(180, 70, r) is None
-    assert effective_band(metric, unit, override) is None
     assert {x.feature for x in policy.suppressed if x.component == component} == {
         "range_shares",
         "distributions",

@@ -5,8 +5,8 @@ region, encrypted so that only the owner's offline custody key can read it back.
 paused: one ``REPEATABLE READ READ ONLY`` connection exports its snapshot, ``pg_dump --snapshot``
 dumps from it, and the same connection lists the file references (``BLOB_COLUMNS``, the erasure
 sweep's reviewed registry) as of that snapshot. The ``(7400, 5)`` session lock, held for the whole
-run, keeps two captures apart and keeps ``rotate-dek`` (which replaces file refs and deletes the
-old files) from running underneath one.
+run, keeps two captures apart and keeps a change of a family's keys (which replaces file refs and
+deletes the old files) from running underneath one.
 
 Bucket layout (``FORMAT`` 1)::
 
@@ -885,7 +885,9 @@ async def run_regional_backup(
     now = now or datetime.datetime.now(datetime.UTC)
     async with source.lock() as held:
         if not held:
-            logger.warning("regional backup skipped: a capture or rotate-dek holds the lock")
+            logger.warning(
+                "regional backup skipped: a capture or a family key change holds the lock"
+            )
             return None
         failure: BaseException | None = None
         summary: dict[str, Any] | None = None

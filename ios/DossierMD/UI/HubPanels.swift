@@ -844,14 +844,12 @@ private func nowInstant() -> String {
 
 // MARK: - tile bodies
 
-/// Glucose tile: time in range, GMI, CV and the AGP from RAW readings over at most `rawTirDays`
-/// (time in range integrates between readings — never from buckets).
+/// Glucose tile: the server's complete summary of the hub's own days. TWIN: web HubRichTile, Android HubGlucosePanel.
 struct HubGlucosePanel: View {
     let ctx: HubTileContext
 
     @ObservedObject private var refresh = HubsRefresh.shared
-    @ObservedObject private var offlineState = OfflineState.shared
-    @State private var points: LoadState<[MeasurementOut]> = .loading
+    @State private var summary: LoadState<ScopedSummaryState> = .loading
     @State private var retry = 0
 
     var body: some View {
@@ -860,47 +858,13 @@ struct HubGlucosePanel: View {
         let zone = ctx.tz.flatMap { TimeZone(identifier: $0) } ?? displayZone()
         let dates = ctx.resolvedWindow.map { hubWindowDates($0, zone.identifier) }
         let selected = dates.map { TimeRangeSel(preset: "custom", start: $0.start, end: $0.end) } ?? ctx.window
-        let window = clampMeasurementWindow(measurementFetchBounds(selected, zone: zone), maxDays: rawTirDays)
-        let start = window.startDate
-        let bounds = (end: window.endDate, tz: window.tz)
-        // Nil when the hub answer's instants can't be read: the load below then fails its read
-        // instead of trapping (twin: Android OffsetDateTime.parse throws inside its load).
-        let requestStart: String? = {
-            guard let resolved = ctx.resolvedWindow else { return window.start }
-            guard let at = measurementInstant(resolved.start) else { return nil }
-            return at >= window.startInstant ? resolved.start : window.start
-        }()
-        let requestEnd: String? = ctx.resolvedWindow.map { measurementExclusiveEnd($0.end) } ?? window.end
-        Group {
-        if offlineState.offline {
-            MutedText(GLUCOSE_NEEDS_CONNECTION)
-        } else {
-        ListState(
-            state: points,
-            empty: "",
-            onRetry: { retry += 1 },
-            emptyContent: { SectionCard(tileKindLabel("glucose")) { MutedText("No glucose readings in this window yet.") } }
-        ) { list in
-            GlucoseAnalyticsCard(
-                points: list.sorted { $0.measured_at < $1.measured_at },
-                unit: accountGlucoseUnit(ctx.session.me),
-                controlledWindow: TimeRangeSel(preset: "custom", start: start, end: bounds.end),
-                windowNote: "Individual readings since \(fmtDate(start)) — time in range needs every " +
-                    "reading, so it looks back at most \(rawTirDays) days."
-            )
-        }
-        }
-        }
-        .loadTask(id: ("\(ctx.familyId)|\(ctx.memberId)|\(requestStart ?? "")|\(requestEnd ?? "")|\(window.tz)|\(refresh.data)|\(offlineState.offline)|\(retry)|hub-glucose") + "|\(displayZone().identifier)", into: $points) {
-            let offline = await MainActor.run { OfflineState.shared.offline }
-            guard !offline else { throw URLError(.notConnectedToInternet) }
-            guard let requestStart, let requestEnd else { throw MeasurementWindowError() }
-            let rows = try await ctx.repo.rawApi.measurements(
-                ctx.familyId, memberId: ctx.memberId, metricType: "blood_glucose",
-                start: requestStart, end: requestEnd, tz: window.tz
-            )
-            return rows.filter { inMeasurementWindow($0.measured_at, requestStart, requestEnd) }
-        }
+        let scope = glucoseScope(ctx.memberId, measurementFetchBounds(selected, zone: zone))
+        let key = summaryScopeKey(ctx.familyId, scope)
+        GlucoseAnalyticsCard(summaryState: scopedSummary(summary, key), unit: accountGlucoseUnit(ctx.session.me),
+                             onRetry: { retry += 1 })
+            .loadTask(id: "\(key)|\(refresh.data)|\(retry)", into: $summary) {
+                ScopedSummaryState(key: key, state: await ctx.repo.measurementSummaryState(ctx.familyId, scope))
+            }
     }
 }
 

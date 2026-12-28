@@ -573,25 +573,20 @@ internal fun VoiceApplyRequest.needsJournalSeal(sealAuthorUserId: String?): Bool
  *
  * The server cannot append to sealed prose: a sealed request REPLACES the day's prose. So the
  * request carries the day's WHOLE text, [dayText] (what the day already holds) with the note
- * added, bound to [entryId] once the day has an entry. [sealDictatedNotes] supplies both.
+ * added. [sealDictatedNotes] supplies it.
  * Mood and tags carry no prose and are untouched. [seal] is `VaultCustody.encryptJournalText`.
  * TWIN: iOS UI/VoiceCard.swift `sealedJournal` ↔ web lib/api.ts `sealVoiceJournalAction`.
  */
 internal fun VoiceApplyRequest.sealedJournal(
-    familyId: String,
     sealAuthorUserId: String?,
     entryDayIso: String,
     occurredAtIso: String,
     dayText: String = "",
-    entryId: String? = null,
-    seal: (authorUserId: String, entryDayIso: String, text: String, familyId: String, entryId: String?) -> String? =
-        { author, day, text, family, entry ->
-            com.dossiermd.security.VaultCustody.encryptJournalText(author, day, text, familyId = family, entryId = entry)
-        },
+    seal: (authorUserId: String, entryDayIso: String, text: String) -> String? = com.dossiermd.security.VaultCustody::encryptJournalText,
 ): VoiceApplyRequest {
     if (sealAuthorUserId == null || !needsJournalSeal(sealAuthorUserId)) return this
     val whole = joinedJournalText(dayText, journal_text.orEmpty())
-    val sealed = seal(sealAuthorUserId, entryDayIso, whole, familyId, entryId) ?: throw JournalKeyLockedException()
+    val sealed = seal(sealAuthorUserId, entryDayIso, whole) ?: throw JournalKeyLockedException()
     return copy(journal_text = null, encrypted_text = sealed, occurred_at = occurred_at ?: occurredAtIso)
 }
 
@@ -623,14 +618,14 @@ internal suspend fun sealDictatedNotes(
     hasKey: (String) -> Boolean = { com.dossiermd.security.VaultCustody.hasJournalKey(it) },
     dayEntry: suspend (memberId: String, dayIso: String) -> com.dossiermd.data.JournalEntryOut?,
 ): List<VoiceApplyRequest> {
-    // (person, day) -> the prose that day holds so far, its entry id and that entry's revision.
-    val held = HashMap<Pair<String, String>, Triple<String, String?, String?>>()
+    // (person, day) -> the prose that day holds so far and its entry's revision.
+    val held = HashMap<Pair<String, String>, Pair<String, String?>>()
     return requests.mapIndexed { index, request ->
         val author = sealAuthors[index]?.takeIf { request.needsJournalSeal(it) } ?: return@mapIndexed request
         if (!hasKey(author)) throw JournalKeyLockedException()
         val day = entryDays[index]
         val slot = request.member_id to day
-        val (dayText, entryId, revision) = held[slot] ?: run {
+        val (dayText, revision) = held[slot] ?: run {
             val read = try {
                 dayEntry(request.member_id, day)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -643,10 +638,10 @@ internal suspend fun sealDictatedNotes(
             if (entry?.unreadable != null) throw LocalWriteRefusal(JournalUnreadableCopy.REFUSED)
             // Still sealed after opening: this device cannot read it, so it must not replace it.
             if (entry != null && entry.text.isEmpty() && !entry.encrypted_text.isNullOrBlank()) throw JournalDayUnreadException()
-            Triple(entry?.text.orEmpty(), entry?.id, entry?.updated_at)
+            entry?.text.orEmpty() to entry?.updated_at
         }
-        held[slot] = Triple(joinedJournalText(dayText, request.journal_text.orEmpty()), entryId, revision)
-        request.sealedJournal(familyId, author, day, occurredAtIso, dayText = dayText, entryId = entryId)
+        held[slot] = joinedJournalText(dayText, request.journal_text.orEmpty()) to revision
+        request.sealedJournal(author, day, occurredAtIso, dayText = dayText)
             .copy(journal_expected_updated_at = revision)
     }
 }

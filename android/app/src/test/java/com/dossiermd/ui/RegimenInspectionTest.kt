@@ -237,6 +237,30 @@ class RegimenInspectionTest {
         assertTrue(description.contains("2.5 mg · entry 1 of 2"))
         assertTrue(description.contains("Sam Rivera")); assertTrue(description.contains("Example medicine"))
     }
+    // TWIN: iOS RegimenInspectionTests / web SupplementsPage.test.tsx "C dated inspection".
+    @Test fun historyLinesKeepTheRecordedAmount() {
+        fun dose(at: String?, amount: String?) = com.dossiermd.data.SupplementIntakeOut(id = "i", supplement_id = "regimen",
+            member_id = "mem-1", taken_on = "2026-09-06", taken_at = at, dose = amount)
+        val morning = dose("2026-09-06T07:02:00Z", "2.5 mg")
+        val evening = dose("2026-09-06T19:00:00Z", null)
+        Assert.assertEquals("08:02 · 2.5 mg, 20:00", intakeHistoryDetail(listOf(evening, morning)))
+        Assert.assertEquals("time not recorded, 08:02 · 2.5 mg", intakeHistoryDetail(listOf(morning, dose(null, null))))
+        Assert.assertEquals("time not recorded · 1000 IU (half dose)", intakeHistoryDetail(listOf(dose(null, "1000 IU (half dose)"))))
+        Assert.assertEquals("2 doses", intakeHistoryDetail(listOf(dose(null, null), dose(null, " "))))
+        Assert.assertEquals("1 dose", intakeHistoryDetail(listOf(dose(null, null))))
+    }
+    @Test fun historyDialogShowsTheRecordedAmountWithoutOpeningTheDay() {
+        val repo = api.repository()
+        compose.renderScreen {
+            SupplementHistoryDialog(repo, FAMILY_ID, false,
+                com.dossiermd.data.SupplementOut(id = "regimen", member_id = "mem-1",
+                    name = "Example medicine", frequency = "daily", started_on = "2026-09-01"),
+                "Sam Rivera", day, onAuthorizationError = { false }, onDismiss = {}, onChanged = {})
+        }
+        compose.awaitText("${fmtDate("2026-09-06")} · time not recorded, 08:02 · 2.5 mg")
+        compose.onNodeWithContentDescription("Example medicine · 08:02 · 2.5 mg, time not recorded", substring = true).assertExists()
+        noWrites()
+    }
     @Test fun historySheetLight() { open(); compose.captureTagged("regimen-day-sheet", "regimen-history-inspection-light"); noWrites() }
     @Test fun historySheetDarkLarge() {
         open(large = true)

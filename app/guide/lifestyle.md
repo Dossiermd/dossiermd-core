@@ -3,7 +3,7 @@
 `app/models/lifestyle.py`, `app/api/lifestyle.py`. **SocialHistory**
 is ONE lazily-created row per person: smoking status/quit date/amount, alcohol
 units/week, and substance-use notes — tiering mirrors `Assessment` (Tier-0 identity,
-whole payload Tier-1, AAD-bound; in DEK-rotation + backup v2 registries).
+whole payload Tier-1, AAD-bound; in the key-change and backup registries).
 **Privacy invariant: the drug-use fields and free-text notes NEVER leave via any
 report/share egress** — the report's `lifestyle` section carries smoking + alcohol
 STATUS only (regression-tested in `tests/test_lifestyle.py`). Web:

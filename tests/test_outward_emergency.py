@@ -360,7 +360,7 @@ async def test_the_server_never_joins_the_shares(client, hsm):
     # The grant stores only wrapped values; nothing the server holds opens Share A.
     async with db.SessionLocal() as session:
         grant = await session.get(BreakGlassGrant, uuid.UUID(gid))
-        assert grant is not None and grant.wrapped_vault_bundle is None
+        assert grant is not None
         assert len(grant.wrapped_share_a or b"") == 1180
     k = _join(contact, owner, gid, again)
     assert k == owner.k[1]
@@ -555,28 +555,6 @@ async def test_the_approval_never_rides_a_backup(client, hsm):
     text = manifest.decode()
     for encoded in (seal.b64u(approval), approval.hex(), base64.b64encode(approval).decode()):
         assert encoded not in text
-
-
-async def test_server_custody_family_takes_no_emergency_keys(client, hsm):
-    from tests.test_breakglass import _setup
-
-    owner_tok, owner_fid, owner_self, _, _, conn_id = await _setup(client, "em-legacy")
-    made = await client.post(
-        f"/families/{owner_fid}/break-glass-grants",
-        json={
-            "member_id": owner_self,
-            "connection_id": conn_id,
-            "emergency_keys": {
-                "epoch": 1,
-                "wrapped_share_a": seal.b64u(b"a" * 1180),
-                "wrapped_share_b": seal.b64u(b"b" * 1258),
-                "wrapped_emergency_key": seal.b64u(b"\x01" + b"k" * 60),
-                "approval": seal.b64u(b"\x01" + b"p" * 60),
-            },
-        },
-        headers={"Authorization": f"Bearer {owner_tok}"},
-    )
-    assert made.status_code == 409 and made.json()["detail"]["code"] == "sealing_not_available"
 
 
 async def test_snapshot_prepare_refuses_the_private_slot_for_a_standard_grant(client, hsm):

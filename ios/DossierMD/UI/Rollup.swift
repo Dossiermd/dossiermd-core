@@ -44,14 +44,6 @@ let hourMaxDays = 90
 /// an "All" window must be clamped to it before fetching buckets.
 let bucketMaxDays = 3660
 
-/// Reading-level analytics (distribution, median/IQR, time-of-day) run over a bounded RAW window
-/// — never the whole span — so a decade-wide selection stays one cheap request.
-let rawAnalyticsDays = 30
-
-/// Time-in-range integrates between consecutive readings, so it is RAW at every window; this is
-/// the widest raw trace it will pull (matches the 90-day AGP report window).
-let rawTirDays = 90
-
 /// Below this many readings in the visible window a series is SPARSE: the chart spans the
 /// caller's whole window instead of shrinking to the data (one reading used to render as a dot in
 /// a ±12-hour void), the moving-average toggle hides, and the analytics panel shows key figures
@@ -153,9 +145,8 @@ func rawRefusedNote(_ grain: Grain) -> String {
 }
 
 /// Clamp a fetch window to at most `maxDays`, keeping its END. Used for the server-bounded
-/// bucket fetch and for the bounded RAW windows that reading-level analytics run over. Twin:
-/// Android `clampWindowStart` / web `clampWindow` (which returns the whole window; only the
-/// start can move). Civil dates ride as ISO "YYYY-MM-DD" strings here (the LocalDate
+/// bucket fetch. Twin: Android `clampWindowStart` / web `clampWindow` (which returns the whole
+/// window; only the start can move). Civil dates ride as ISO "YYYY-MM-DD" strings here (the LocalDate
 /// substitution — see UI/TimeRange.swift), where lexicographic comparison IS chronological.
 func clampWindowStart(_ start: String?, _ end: String, _ maxDays: Int) -> String {
     guard let endDate = LocalDate.parse(end) else { return start ?? end }
@@ -300,19 +291,6 @@ func windowBuckets(_ days: [MeasurementDailyOut], _ win: MeasurementWindow, _ ed
 private extension MeasurementDailyOut {
     /// Sort key: the bucket's own start instant.
     var dayStartKey: Int64 { bucketSpan(self).start }
-}
-
-/// The window's exact mean OF READINGS across a bucketed series: Σ(bucket totals) / Σ(bucket
-/// counts). Averaging the bucket MEANS instead weights a day holding 2 readings the same as a day
-/// holding 288 — a different statistic reported under the same name. Nil when the buckets hold no
-/// readings at all, so the caller falls back to what it does have.
-/// Twin: web `bucketWeightedMean` / android `bucketWeightedMean`.
-func bucketWeightedMean(_ days: [MeasurementDailyOut]) -> Double? {
-    let included = days.filter { $0.count > 0 }
-    guard !included.contains(where: { $0.total?.isFinite != true || $0.unavailable_reason != nil || $0.mixed_units }) else { return nil }
-    let count = included.reduce(0) { $0 + $1.count }
-    guard count > 0 else { return nil }
-    return included.compactMap { $0.total }.reduce(0, +) / Double(count)
 }
 
 /// How many readings a bucketed window holds (Σ each bucket's own `count`).

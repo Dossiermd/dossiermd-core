@@ -10,11 +10,10 @@ import uuid
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app import db
-from app.models.audit import AuditAction, AuditLog
 from app.models.measurement import Measurement
 from app.security.kms import KMSBusy
 from app.services import measurement as svc
@@ -141,7 +140,7 @@ async def test_an_overwrite_clears_the_day_a_moved_original_left_its_copy_on(rcl
 
 
 async def test_an_ordinary_overwrite_recomputes_no_extra_day(rclient, monkeypatch):
-    """Phones overwrite on every sync: the new copy already refreshed the day it shares."""
+    """Phones overwrite on every sync. The other unit's days wait for someone who holds its keys."""
     token, fid, mid, dst = await _two_units(rclient, "mirror-same@example.com")
     await _log(rclient, token, fid, _reading(mid, 8, 61))
 
@@ -154,7 +153,7 @@ async def test_an_ordinary_overwrite_recomputes_no_extra_day(rclient, monkeypatc
 
     monkeypatch.setattr(svc, "_refresh_rollups", record)
     await _log(rclient, token, fid, _reading(mid, 8, 70, overwrite=True))
-    assert sorted(refreshed) == sorted([fid, dst])
+    assert refreshed == [fid]
 
 
 @pytest.mark.parametrize("bulk", [False, True])
@@ -186,16 +185,9 @@ async def test_a_damaged_reading_in_the_mirror_unit_does_not_stop_the_delete(rcl
         blob[-1] ^= 1
         copy.value_ciphertext = bytes(blob)
         await session.commit()
-        unwraps = (
-            select(func.count())
-            .select_from(AuditLog)
-            .where(AuditLog.family_id == uuid.UUID(dst), AuditLog.action == AuditAction.key_unwrap)
-        )
-        before = await session.scalar(unwraps)
     await _delete(rclient, token, fid, mid, gone, bulk)
     assert await _days(rclient, token, fid) == {DAY: (1, 90)}
     async with db.SessionLocal() as session:
-        assert await session.scalar(unwraps) == before + 1  # opening the unit stays audited
         assert await session.get(Measurement, uuid.UUID(gone)) is None
         assert (await svc.rollup_coverage(session, uuid.UUID(dst)))["complete"] is False
 
@@ -237,7 +229,9 @@ async def test_mirror_keys_use_the_stored_name(rclient):
         mirror = await session.scalar(
             select(Measurement).where(Measurement.origin_id == uuid.UUID(rid))
         )
+        stored = mirror.custom_metric
         set_committed_value(mirror, "custom_metric", "shown")
         keys = await svc.mirror_rollup_keys(session, [uuid.UUID(rid)])
     [(member, metric, name, day)] = keys[uuid.UUID(dst)]
-    assert (member, metric, name, str(day)) == (mirror.member_id, mirror.metric_type, "Mood", DAY)
+    assert (member, metric, name, str(day)) == (mirror.member_id, mirror.metric_type, stored, DAY)
+    assert stored != "Mood"

@@ -247,28 +247,10 @@
   },
   {
     "path": "app/api/auth.py",
-    "function": "_enforced_password_replacement",
-    "action": "AuditAction.password_change",
-    "arguments": {},
-    "argument_class": "identity",
-    "classification": "I"
-  },
-  {
-    "path": "app/api/auth.py",
     "function": "change_email",
     "action": "AuditAction.email_change",
     "arguments": {
       "reason": "\"email changed\""
-    },
-    "argument_class": "fixed",
-    "classification": "F"
-  },
-  {
-    "path": "app/api/auth.py",
-    "function": "recover_account",
-    "action": "AuditAction.password_change",
-    "arguments": {
-      "reason": "\"recovery-phrase reset\""
     },
     "argument_class": "fixed",
     "classification": "F"
@@ -1362,17 +1344,6 @@
   {
     "path": "app/api/reports.py",
     "function": "create_report_schedule",
-    "action": "AuditAction.report_schedule_update",
-    "arguments": {
-      "resource": "str(schedule.id)",
-      "reason": "\"schedule password re-issued on create retry\""
-    },
-    "argument_class": "dynamic",
-    "classification": "F"
-  },
-  {
-    "path": "app/api/reports.py",
-    "function": "create_report_schedule",
     "action": "AuditAction.report_schedule_create",
     "arguments": {
       "resource": "str(schedule.id)",
@@ -1380,17 +1351,6 @@
     },
     "argument_class": "dynamic",
     "classification": "D"
-  },
-  {
-    "path": "app/api/reports.py",
-    "function": "replace_report_schedule_password",
-    "action": "AuditAction.report_schedule_update",
-    "arguments": {
-      "resource": "str(schedule.id)",
-      "reason": "\"schedule password replaced\""
-    },
-    "argument_class": "dynamic",
-    "classification": "F"
   },
   {
     "path": "app/api/reports.py",
@@ -1724,17 +1684,6 @@
     "classification": "I"
   },
   {
-    "path": "app/api/users.py",
-    "function": "update_me",
-    "action": "AuditAction.member_update",
-    "arguments": {
-      "resource": "str(m.id)",
-      "reason": "\"renamed via profile settings\""
-    },
-    "argument_class": "dynamic",
-    "classification": "F"
-  },
-  {
     "path": "app/api/voice.py",
     "function": "_apply_one",
     "action": "AuditAction.journal_update",
@@ -1750,7 +1699,7 @@
     "function": "_emit_backup",
     "action": "AuditAction.backup_create",
     "arguments": {
-      "reason": "f\"backup v2: {sum(plan.counts.values())} rows across {len(plan.counts)} tables\""
+      "reason": "f\"backup: {sum(plan.counts.values())} rows across {len(plan.counts)} tables\""
     },
     "argument_class": "dynamic",
     "classification": "D"
@@ -1902,16 +1851,6 @@
   },
   {
     "path": "app/security/boundary.py",
-    "function": "rewrap_from_recovery",
-    "action": "AuditAction.key_rewrap_recovery",
-    "arguments": {
-      "reason": "\"DEK reconstructed from recovery phrase\""
-    },
-    "argument_class": "fixed",
-    "classification": "F"
-  },
-  {
-    "path": "app/security/boundary.py",
     "function": "reissue_recovery_phrase",
     "action": "AuditAction.key_rewrap_recovery",
     "arguments": {
@@ -1929,16 +1868,6 @@
     },
     "argument_class": "forwarded",
     "classification": "U"
-  },
-  {
-    "path": "app/security/rotation.py",
-    "function": "rotate_family_dek",
-    "action": "AuditAction.key_rewrap_recovery",
-    "arguments": {
-      "reason": "f\"family DEK rotated: {fields_reencrypted} fields re-encrypted, \" f\"{chunks_dropped} RAG chunks dropped, \" f\"key_version {old_version}->{new_version}, \" \"recovery phrase reissued\""
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
   },
   {
     "path": "app/security/rotation.py",
@@ -2119,18 +2048,6 @@
   },
   {
     "path": "app/services/breakglass.py",
-    "function": "resolve_request",
-    "action": "AuditAction.break_glass_release",
-    "arguments": {
-      "resource": "str(grant.member_id)",
-      "reason": "f\"emergency report released [{','.join(sections) or 'all'}], \" f\"private={'yes' if grant.include_private else 'no'}\"",
-      "details": "AuditDetails(related_ids=(link.id,))"
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
-    "path": "app/services/breakglass.py",
     "function": "end_links_beyond_terms",
     "action": "AuditAction.report_link_revoke",
     "arguments": {
@@ -2150,18 +2067,6 @@
     },
     "argument_class": "dynamic",
     "classification": "D"
-  },
-  {
-    "path": "app/services/breakglass.py",
-    "function": "reissue_release",
-    "action": "AuditAction.break_glass_release",
-    "arguments": {
-      "resource": "str(grant.member_id)",
-      "reason": "\"emergency link reissued; previous link revoked\"",
-      "details": "AuditDetails(related_ids=(link.id,))"
-    },
-    "argument_class": "dynamic",
-    "classification": "F"
   },
   {
     "path": "app/services/breakglass.py",
@@ -3076,7 +2981,7 @@
     "action": "AuditAction.report_schedule_send",
     "arguments": {
       "resource": "str(member_id)",
-      "reason": "f\"schedule {schedule_id} → link {link_id} ({sched.last_status})\""
+      "reason": "f\"schedule {schedule_id} \u2192 link {link_id} ({sched.last_status})\""
     },
     "argument_class": "dynamic",
     "classification": "D"
@@ -3087,7 +2992,7 @@
     "action": "AuditAction.report_schedule_send",
     "arguments": {
       "resource": "str(member_id)",
-      "reason": "f\"schedule {schedule_id} → link {link_id} ({outcome})\""
+      "reason": "f\"schedule {schedule_id} \u2192 link {link_id} ({outcome})\""
     },
     "argument_class": "dynamic",
     "classification": "D"
@@ -3679,16 +3584,6 @@
     },
     "argument_class": "forwarded",
     "classification": "D"
-  },
-  {
-    "path": "app/services/password_reset_hold.py",
-    "function": "apply_reset_locked",
-    "action": "AuditAction.password_change",
-    "arguments": {
-      "reason": "\"reset\""
-    },
-    "argument_class": "fixed",
-    "classification": "F"
   },
   {
     "path": "app/services/password_reset_hold.py",

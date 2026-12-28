@@ -86,6 +86,33 @@ def new_credential(
     }
 
 
+async def device_credential(
+    password: str, *, email: str, user_id: uuid.UUID | str
+) -> dict[str, Any]:
+    """The login a device registers for ``user_id``, without its sign-up requests."""
+    from app.security.khs_client import get_khs_client
+
+    blind_scalar, blinded = oprf_blind(password)
+    evaluation = await get_khs_client().evaluate_oprf(
+        user_ref=str(user_id), cred_version=1, blinded_element=blinded, is_dummy=False
+    )
+    return new_credential(
+        password,
+        email=email,
+        user_id=user_id,
+        blind_scalar=blind_scalar,
+        evaluated_element=b64u_encode(evaluation.evaluated_element),
+        server_public_key=b64u_encode(evaluation.server_public_key),
+    )
+
+
+async def seed_opaque_login(user: Any, password: str) -> None:
+    """Give a row the test inserted itself the login its device would have registered."""
+    credential = await device_credential(password, email=user.email, user_id=user.id)
+    user.opaque_record = b64u_decode(credential["body"]["opaque_record"])
+    user.opaque_cred_version = 1
+
+
 def wrap_family_key(
     credential: dict[str, Any],
     *,
@@ -236,7 +263,7 @@ def ceremony_secret() -> str:
 
 def vault_grant(account: dict[str, Any], method: str, path: str) -> dict[str, str]:
     """The ``X-Vault-Grant`` a signed-in device sends with a request that needs the family's
-    keys (required under enforce custody; harmless under compat), sealed from the key bundle
+    keys, sealed from the key bundle
     the account registered with."""
     import time
 
@@ -263,11 +290,3 @@ def vault_grant(account: dict[str, Any], method: str, path: str) -> dict[str, st
             timestamp=int(time.time()),
         )
     }
-
-
-def password_era_custody(monkeypatch: Any) -> None:
-    """Pin compat custody for a test whose subject is a password-era account or family:
-    under enforce custody (``DM_TEST_TNO_MODE=enforce``) none can be created."""
-    from app.config import get_settings
-
-    monkeypatch.setattr(get_settings(), "tno_mode", "compat")

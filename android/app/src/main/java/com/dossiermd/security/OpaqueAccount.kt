@@ -40,8 +40,7 @@ object OpaqueAccount {
      *  left out there (web `passwordProofFields(..., { omit: true })`). */
     private val OMIT_PASSWORD_PATHS = listOf("/auth/step-up", "/auth/reset-hold")
 
-    /** The account-password fields a re-auth body carries at its top level. `new_password` is only
-     *  the legacy change, which such an account never sends ([changePassword] replaces it). */
+    /** The account-password fields a re-auth body carries at its top level. */
     val PROVEN_PASSWORD_FIELDS = listOf("password", "current_password")
 
     /** The current password was wrong: found here, before the protected request was sent. */

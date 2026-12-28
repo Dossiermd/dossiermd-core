@@ -125,8 +125,8 @@ TABLE = [
         ("link.probe",),
     ),
     (
-        "exfil.key_canary",
-        "Canary unit's key unwrapped",
+        "exfil.family_key_request",
+        "A family's key was requested from the key service",
         "critical",
         "live",
         MUTE_RULE,
@@ -137,7 +137,7 @@ TABLE = [
         1,
         "custom",
         (),
-        ("kms.canary_unwrap",),
+        ("kms.family_key_request",),
     ),
     (
         "insider.audit_tamper",
@@ -261,7 +261,7 @@ TABLE = [
         1,
         "custom",
         (),
-        ("cipher.auth_failed", "kms.integrity", "vault.key_commitment_mismatch"),
+        ("cipher.auth_failed", "vault.key_commitment_mismatch"),
     ),
     (
         "platform.sensor_blind",
@@ -329,7 +329,7 @@ DESCRIPTIONS = {
     "ato.second_factor_burst": "≥ 5 2FA failures on an account in 15 min",
     "ato.recovery_used": "a recovery phrase reset the account",
     "exfil.link_enumeration": "a network gets ≥ 30 link refusals in 10 min",
-    "exfil.key_canary": "the key service unwrapped a canary unit's key; high when every unwrap in the reading is the worker's",
+    "exfil.family_key_request": "the key service was asked for a family's key, which the server never holds",
     "insider.audit_tamper": "unexplained audit deletes, retention lowered, or an operator-initiated prune. The nightly job is excluded",
     "insider.cli_unwrap": "any unwrap by worker:cli; critical at ≥ 3 families in 60 min. This is the real operator path to plaintext",
     "insider.unknown_worker": "an unwrap by a worker name outside the registry constant, which a drift test pins to the code",
@@ -337,7 +337,7 @@ DESCRIPTIONS = {
     "insider.operator_session_reuse": "an operator refresh token replayed",
     "insider.privileged_change": "an operator created, deleted, deactivated, role changed, or factor reset",
     "insider.detection_muted": "a high or critical rule was muted",
-    "platform.key_integrity": "any cipher.auth_failed, kms.integrity or vault.key_commitment_mismatch; critical at ≥ 3 rows or ≥ 2 families",
+    "platform.key_integrity": "any cipher.auth_failed or vault.key_commitment_mismatch; critical at ≥ 3 rows or ≥ 2 families",
     "platform.sensor_blind": "a sensor moved from live to blind, degraded, stale or unsupported",
     "platform.malware_upload": "any malware block",
 }
@@ -440,7 +440,7 @@ def test_attack_url(attack_id, url):
 
 
 def test_unmutable_families():
-    fixed = {"exfil.key_canary", "platform.key_integrity", "platform.sensor_blind"}
+    fixed = {"exfil.family_key_request", "platform.key_integrity", "platform.sensor_blind"}
     for rule in CORE_RULES:
         family = rule.id.split(".")[0]
         assert rule.unmutable is (family in ("insider", "db") or rule.id in fixed)
@@ -449,10 +449,10 @@ def test_unmutable_families():
 
 @pytest.mark.parametrize(
     "phrase",
-    ["rewrap-master", "who ran it", "ticket", "cannot tell the api from background work"],
+    ["no key left it", "only the family's own devices", "Rotate the key service tokens"],
 )
-def test_the_canary_runbook_names_its_one_benign_cause(phrase):
-    assert phrase in RULE_BY_ID["exfil.key_canary"].runbook
+def test_the_family_key_runbook_says_what_happened_and_what_to_do(phrase):
+    assert phrase in RULE_BY_ID["exfil.family_key_request"].runbook
 
 
 def test_every_rule_has_text():

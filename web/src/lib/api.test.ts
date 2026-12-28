@@ -143,7 +143,7 @@ describe("auth retry transport and owner cooldown", () => {
     const response = retryResponse();
     response.json = () => new Promise((resolve) => { release = resolve; });
     fetchMock.mockResolvedValue(response);
-    const pending = api.login({ email: "person@example.com", password: "secret" }).catch((e: unknown) => e);
+    const pending = api.opaqueLoginFinish({ ceremony_id: "ceremony", ke3: "proof" }).catch((e: unknown) => e);
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(10_000);
     release({ detail: { code: "rate_limited", message: "Wait", retry_after_seconds: 2 } });
@@ -152,7 +152,7 @@ describe("auth retry transport and owner cooldown", () => {
 
   it("never displays an unrecognized validation object containing submitted secrets", async () => {
     fetchMock.mockResolvedValue(resp(422, { detail: { input: { password: "secret-password" } } }));
-    await expect(api.login({ email: "person@example.com", password: "secret-password" })).rejects.toMatchObject({ message: "STATUS_TEXT" });
+    await expect(api.opaqueLoginFinish({ ceremony_id: "ceremony", ke3: "proof" })).rejects.toMatchObject({ message: "STATUS_TEXT" });
   });
 
   it("keeps refresh cooldown available on self-hosted origins without WebCrypto", async () => {
@@ -221,7 +221,7 @@ describe("auth retry transport and owner cooldown", () => {
     const response = retryResponse();
     response.json = () => new Promise((resolve) => { release = resolve; });
     fetchMock.mockResolvedValue(response);
-    const pending = api.login({ email: "person@example.com", password: "secret" }).catch((e: unknown) => e);
+    const pending = api.opaqueLoginFinish({ ceremony_id: "ceremony", ke3: "proof" }).catch((e: unknown) => e);
     await vi.waitFor(() => expect(release).toBeTypeOf("function"));
     // The named mutation lock drains the first response before another sign-in can publish.
     clearTokens();
@@ -250,7 +250,7 @@ describe("auth retry transport and owner cooldown", () => {
   ])("retains authoritative header %s, structured fields and receipt deadline", async (header, body, seconds) => {
     vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-01T06:00:00Z"));
     fetchMock.mockResolvedValue(retryResponse(429, header as string | null, body as number));
-    await expect(api.login({ email: "person@example.com", password: "secret" })).rejects.toMatchObject({
+    await expect(api.opaqueLoginFinish({ ceremony_id: "ceremony", ke3: "proof" })).rejects.toMatchObject({
       status: 429, retryAfterSeconds: seconds, retryDeadlineEpochSeconds: Date.now() / 1000 + Number(seconds),
       detail: { next_action: "security_check", email_link_available: false },
     });
@@ -879,14 +879,14 @@ describe("claimSelf / archive import (duplicate + force)", () => {
     fetchMock.mockResolvedValueOnce(
       resp(409, { detail: "archive_already_imported: first imported 2026-07-01" }),
     );
-    await expect(api.importArchive("fam1", new File(["x"], "a.zip"))).rejects.toMatchObject({
+    await expect(api.importArchive("fam1", new Blob(["x"]), "a.zip")).rejects.toMatchObject({
       status: 409,
       message: expect.stringContaining("archive_already_imported"),
     });
     fetchMock.mockResolvedValueOnce(
       resp(200, { counts: { records: 1 }, created_member_ids: [], suggested_self_member_id: null }),
     );
-    await api.importArchive("fam1", new File(["x"], "a.zip"), undefined, true);
+    await api.importArchive("fam1", new Blob(["x"]), "a.zip", true);
     expect(lastCall()[0]).toContain("force=true");
   });
 });
@@ -1255,7 +1255,7 @@ describe("a request that hits the deadline", () => {
   // A timed-out sign-in stored no tokens and a POST read wrote nothing, so there is nothing to
   // check: the sign-in form must keep saying "Can't reach", as Android `signInTimedOut` does.
   it.each([
-    ["login", () => api.login({ email: "a@b.c", password: "pw" })],
+    ["opaqueLoginFinish", () => api.opaqueLoginFinish({ ceremony_id: "ceremony", ke3: "proof" })],
     ["twofaVerify", () => api.twofaVerify("ch", "123456")],
     ["passkeyLoginBegin", () => api.passkeyLoginBegin("a@b.c")],
     ["passkeyLoginComplete", () => api.passkeyLoginComplete({ handle: "h", credential: {} })],
@@ -1694,16 +1694,15 @@ describe("bulk proof header isolation", () => {
     expect(sessionIdentity()).toBe(before);
     expect(fetchMock.mock.calls[0][0]).toBe(`${BASE}/auth/step-up`);
   });
-  it("carries receipts only on protected headers, with independent passphrase and CSV filters", async () => {
+  it("carries receipts only on protected headers, with independent CSV filters", async () => {
     fetchMock.mockImplementation(async()=>({...resp(200,{}),blob:async()=>new Blob(["file"])}));
     const token="receipt-sentinel";
-    await api.downloadArchive("family","archive-pass",{stepUpToken:token});
+    await api.downloadArchive("family",{stepUpToken:token});
     await api.downloadBackup("family",{stepUpToken:token});
     await api.requestExport("family","archive",{stepUpToken:token});
     await api.downloadExportJob("family","job",{stepUpToken:token});
     await api.exportMeasurementsCsv("family",{metric_type:"other",custom_metric:"mood",source:"manual"},{stepUpToken:token});
     for(const [url,init] of fetchMock.mock.calls){expect(String(url)).not.toContain(token);expect(String(init.body)).not.toContain(token);expect(new Headers(init.headers).get("X-Step-Up-Token")).toBe(token);}
-    expect(new Headers(fetchMock.mock.calls[0][1].headers).get("X-Archive-Passphrase")).toBe("archive-pass");
     expect(String(fetchMock.mock.calls[4][0])).toContain("custom_metric=mood");
     fetchMock.mockClear();await api.listExports("family");expect(new Headers(fetchMock.mock.calls[0][1].headers).has("X-Step-Up-Token")).toBe(false);
   });
@@ -1873,7 +1872,6 @@ describe("Assistant domain refusals preserve the session", () => {
     expect({ ...localStorage }).toEqual(before);
   });
 });
-
 
 describe("target-family availability", () => {
   it("sends only the selected family and preserves account-only discovery", async () => {
@@ -2242,7 +2240,7 @@ describe("TNO hardening (always-OPAQUE & 428 addressed family only)", () => {
   it("refuses a sign-in before it sends anything when the server's keys cannot be verified", async () => {
     const credentials = { email: "ada@example.com", password: "pw" };
     // 1. The check cannot be completed (no usable epoch): the fixed sentence, shared with iOS.
-    fetchMock.mockImplementation(async () => resp(200, { epoch: null, pub_recovery: null }));
+    fetchMock.mockImplementation(async () => resp(200, { epoch: null, pub_recovery: null, tno_mode: "enforce" }));
     const unverified = await api.opaqueLogin(credentials).catch((e: unknown) => e);
     expect(unverified).toBeInstanceOf(ApiError);
     expect((unverified as ApiError).message).toBe(SERVER_KEYS_UNVERIFIED_MESSAGE);
@@ -2251,7 +2249,7 @@ describe("TNO hardening (always-OPAQUE & 428 addressed family only)", () => {
 
     // 2. A first-use prompt the person declines.
     const epochA = await signedEpoch(0x41);
-    fetchMock.mockReset().mockImplementation(async () => resp(200, { epoch: epochA, pub_recovery: null }));
+    fetchMock.mockReset().mockImplementation(async () => resp(200, { epoch: epochA, pub_recovery: null, tno_mode: "enforce" }));
     setServerKeyConfirmHandler(() => false);
     await expect(api.opaqueLogin(credentials)).rejects.toMatchObject({
       message: "Server security key fingerprint was not confirmed.",
@@ -2261,12 +2259,12 @@ describe("TNO hardening (always-OPAQUE & 428 addressed family only)", () => {
     // 3. A pinned server whose issuer key changed: a hard refusal, with no way to accept it.
     setServerKeyConfirmHandler(() => true);
     fetchMock.mockReset().mockImplementation(async (url: string) =>
-      url.endsWith("/auth/vault-epoch") ? resp(200, { epoch: epochA, pub_recovery: null }) : resp(200, { ceremony_id: "c", ke2: "AAAA" }));
+      url.endsWith("/auth/vault-epoch") ? resp(200, { epoch: epochA, pub_recovery: null, tno_mode: "enforce" }) : resp(200, { ceremony_id: "c", ke2: "AAAA" }));
     await expect(api.opaqueLogin(credentials)).rejects.toMatchObject({ status: 401 });
     const epochB = await signedEpoch(0x99);
     const confirm = vi.fn().mockResolvedValue(true);
     setServerKeyConfirmHandler(confirm);
-    fetchMock.mockReset().mockImplementation(async () => resp(200, { epoch: epochB, pub_recovery: null }));
+    fetchMock.mockReset().mockImplementation(async () => resp(200, { epoch: epochB, pub_recovery: null, tno_mode: "enforce" }));
     const mismatch = await api.opaqueLogin(credentials).catch((e: unknown) => e);
     expect(mismatch).toBeInstanceOf(ApiError);
     expect((mismatch as ApiError).message).toBe(SERVER_KEY_MISMATCH_MESSAGE);
@@ -2283,7 +2281,7 @@ describe("TNO hardening (always-OPAQUE & 428 addressed family only)", () => {
     const credentials = { email: "ada@example.com", password: "pw" };
     const epoch = await signedEpoch(0x41);
     setServerKeyConfirmHandler(() => true);
-    fetchMock.mockImplementation(async () => resp(200, { epoch, pub_recovery: null }));
+    fetchMock.mockImplementation(async () => resp(200, { epoch, pub_recovery: null, tno_mode: "enforce" }));
     // Two hours fast: past the epoch's hour plus its five-minute grace.
     const realNow = Date.now();
     const clock = vi.spyOn(Date, "now").mockReturnValue(realNow + 2 * 3600 * 1000);
@@ -2297,7 +2295,7 @@ describe("TNO hardening (always-OPAQUE & 428 addressed family only)", () => {
     }
     // With the clock right, the same epoch passes the check and the sign-in goes on.
     fetchMock.mockReset().mockImplementation(async (url: string) =>
-      url.endsWith("/auth/vault-epoch") ? resp(200, { epoch, pub_recovery: null }) : resp(200, { ceremony_id: "c", ke2: "AAAA" }));
+      url.endsWith("/auth/vault-epoch") ? resp(200, { epoch, pub_recovery: null, tno_mode: "enforce" }) : resp(200, { ceremony_id: "c", ke2: "AAAA" }));
     await expect(api.opaqueLogin(credentials)).rejects.toMatchObject({ status: 401 });
     expect(pathsFetched()).toEqual(["/auth/vault-epoch", "/auth/opaque/login/start"]);
   });
@@ -2311,7 +2309,7 @@ describe("TNO hardening (always-OPAQUE & 428 addressed family only)", () => {
         });
       }
       // No usable epoch: the check cannot be completed. It used to be skipped in this case.
-      return resp(200, { epoch: null, pub_recovery: null });
+      return resp(200, { epoch: null, pub_recovery: null, tno_mode: "enforce" });
     });
     await expect(api.opaqueRegister({
       email: "ada@example.com", password: "s3cr3t-SignupPassword-42!", display_name: "Ada", family_name: "Lovelace",
@@ -2695,7 +2693,7 @@ describe("TNO minimal X-Vault-Grant retry and voice journal sealing", () => {
     it("leaves as the day's WHOLE sealed prose, never as journal_text", async () => {
       await setupUnlockedFamily();
       await storeJournalKey(userId, new Uint8Array(32).fill(0x7a));
-      const before = await encryptClientJournalText(userId, day, "Written this morning.", { familyId, entryId: "entry-1" });
+      const before = await encryptClientJournalText(userId, day, "Written this morning.");
       fetchMock
         .mockResolvedValueOnce(resp(200, [{ id: "entry-1", member_id: memberId, entry_date: day, text: "", encrypted_text: before, author_user_id: userId, mood: 3, tags: [], record_ids: [] }]))
         .mockResolvedValueOnce(resp(200, { results: [], idempotent_replay: false }));
@@ -2711,7 +2709,7 @@ describe("TNO minimal X-Vault-Grant retry and voice journal sealing", () => {
       expect(JSON.stringify(sent)).not.toContain("Spoken private diary entry");
       expect(b64uDecode(sent.encrypted_text)[0]).toBe(0x04);
       // The server cannot append to sealed prose, so the whole day is sent, bound to its day.
-      expect(await decryptClientJournalText(userId, day, sent.encrypted_text, { familyId, entryId: "entry-1" }))
+      expect(await decryptClientJournalText(userId, day, sent.encrypted_text))
         .toBe("Written this morning.\n\nSpoken private diary entry");
       expect([sent.occurred_at, sent.tz, sent.mood, sent.journal_tags]).toEqual([occurredAt, "Europe/Berlin", 4, ["walk"]]);
     });
@@ -2719,7 +2717,7 @@ describe("TNO minimal X-Vault-Grant retry and voice journal sealing", () => {
     it("is refused, with nothing sent, when the day's sealed prose cannot be opened here", async () => {
       await setupUnlockedFamily();
       await storeJournalKey(userId, new Uint8Array(32).fill(0x7a));
-      const foreign = await encryptClientJournalText(userId, day, "Sealed elsewhere.", { familyId });
+      const foreign = await encryptClientJournalText(userId, day, "Sealed elsewhere.");
       await clearVaultCustody(); // the journal key is gone; the server pin still marks custody
       fetchMock.mockResolvedValueOnce(resp(200, [{ id: "entry-1", member_id: memberId, entry_date: day, text: "", encrypted_text: foreign, author_user_id: userId, mood: null, tags: [], record_ids: [] }]));
       await expect(api.applyVoiceBatch(familyId, { actions: [journalAction] }, "idem-voice-2", seal))

@@ -46,7 +46,6 @@ from app.schemas import (
 from app.schemas.quota import quota_responses
 from app.schemas.recent_auth import SHARING_RESPONSES
 from app.security.boundary import open_public_family_cipher
-from app.security.tno_metadata import is_tno_v3_family
 from app.services.breakglass import sever_emergency_access
 from app.services.connection_authority import (
     lock_connection_families,
@@ -509,7 +508,6 @@ async def _preserve_other_unit_members(
     )
 
     stand_in = f"Relative from {tree.units.get(other_family, '')}"[:200]
-    sealed = bool(to_copy) and await is_tno_v3_family(session, perspective)
     for logical, rep in to_copy:
         name = rep.display_name or stand_in
         dates = {
@@ -522,18 +520,17 @@ async def _preserve_other_unit_members(
         drop_impossible_life_dates(dates)
         copy = FamilyMember(
             family_id=perspective,
-            display_name="" if sealed else name,
+            display_name="",
             sex=rep.sex,
             **dates,
         )
         session.add(copy)
         await session.flush()
-        if sealed:
-            # One batch for the whole household: it belongs to no single person.
-            async with open_public_family_cipher(session, perspective) as cipher:
-                copy.display_name_ciphertext = cipher.encrypt_str(
-                    name, context=copy.aad_context("display_name_ciphertext")
-                )
+        # One batch for the whole household: it belongs to no single person.
+        async with open_public_family_cipher(session, perspective) as cipher:
+            copy.display_name_ciphertext = cipher.encrypt_str(
+                name, context=copy.aad_context("display_name_ciphertext")
+            )
         logical_to_member[logical] = copy.id
 
     # Recreate the edges that go with the connection among the now-all-local people. My own

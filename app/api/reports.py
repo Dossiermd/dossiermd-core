@@ -57,7 +57,6 @@ from app.schemas.measurement_summary import MeasurementSummaryRefusalResponse
 from app.schemas.measurement_window import MeasurementWindowErrorOut, MeasurementWindowErrorResponse
 from app.schemas.recent_auth import SHARING_RESPONSES
 from app.security.locks import acquire_family_crypto_lock
-from app.services.cost_admission import family_kdf_engine
 from app.services.feature_flags import (
     POLICY_DENIED,
     PolicyAction,
@@ -95,7 +94,6 @@ from app.services.report_share import (
     assemble_report,
     require_report_subject,
 )
-from app.services.share_link import generate_share_password, hash_share_password_async
 from app.services.units import ACCESS_PAUSED_STATUS
 
 router = APIRouter(prefix="/families/{family_id}", tags=["reports"])
@@ -213,10 +211,6 @@ def _sealed_conflict(code: str, message: str) -> HTTPException:
 SEALED_KEYS_REQUIRED = (
     "sealed_keys_required",
     "Update the app to set this schedule's password on your device.",
-)
-SEALING_NOT_AVAILABLE = (
-    "sealing_not_available",
-    "This family's scheduled reports use a server-made password.",
 )
 
 
@@ -918,41 +912,8 @@ async def create_report_schedule(
         raise
     user_id = current.user_id
     await require_sharing_auth(request, current, session, redis, family_id)
-    from app.security.tno_metadata import is_tno_v3_family
-
-    # A device-held family's schedule is sealed on a device; the server neither
-    # makes nor sees its password. A server-custody family keeps today's server password.
-    # Its keys are bound to the schedule id, so a create carries none: the schedule starts
-    # password-required (it sends nothing) until the device's update sets them.
-    sealed_family = bool(await is_tno_v3_family(session, family_id))
-    # A retry can need a replacement even if its new body unchecked the box.
-    prepare_password = not sealed_family and (
-        req.shows_password or bool(request.headers.get("Idempotency-Key"))
-    )
     await session.rollback()
-    password = generate_share_password() if prepare_password else None
-    password_hash = (
-        await hash_share_password_async(
-            password, family_id=family_id, family_engine=family_kdf_engine(session)
-        )
-        if password
-        else None
-    )
     await acquire_family_crypto_lock(session, family_id, blocking=True)
-    from app.models.family_key import FamilyKey
-
-    fk = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == family_id))
-    # Strict mode refuses only a server-password schedule; a sealed one needs no server key.
-    if fk is not None and fk.strict_tno and not sealed_family:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            {
-                "code": "strict_tno_schedules_disabled",
-                "message": (
-                    "This scheduled report can't run while 72-hour recovery is turned off."
-                ),
-            },
-        )
     await refresh_current_user(session, current)
     await require_target_policy(
         session, PolicyActor(user_id), family_id, "reports", PolicyAction("mint", "report")
@@ -969,29 +930,10 @@ async def create_report_schedule(
         template = await session.get(ReportTemplate, schedule.template_id, populate_existing=True)
         if template is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "template not found")
-        # Body-free receipts cannot recover the first password. Reissue it for the same
-        # schedule; a paused create stays paused even if the retry changes the opt-in.
-        if schedule.sealing is not None:
-            # A sealed schedule's password is set by its device's update, never by a retry.
-            password = None
-        elif schedule.password_hash:
-            schedule.password_hash = password_hash
-            _set_status(schedule, "Password set. Future links use the new password.")
-            await record_audit(
-                session,
-                actor_type=ActorType.user,
-                actor_id=str(user_id),
-                action=AuditAction.report_schedule_update,
-                family_id=family_id,
-                resource=str(schedule.id),
-                reason="schedule password re-issued on create retry",
-            )
-        else:
-            password = None
         await session.commit()
         await publish_change(redis, family_id, "report-schedules")
         return ReportScheduleCreated(
-            **_schedule_out(schedule, template).model_dump(), password=password
+            **_schedule_out(schedule, template).model_dump(), password=None
         )
 
     template = await session.get(ReportTemplate, req.template_id, populate_existing=True)
@@ -1004,22 +946,19 @@ async def create_report_schedule(
             status.HTTP_409_CONFLICT,
             {"code": "report_review_required", "message": REVIEW_REQUIRED_STATUS},
         )
-    if not req.shows_password or sealed_family:
-        password, password_hash = None, None
     schedule = ReportSchedule(
         family_id=family_id,
         template_id=template.id,
-        password_hash=password_hash,
-        last_status="" if password else PASSWORD_REQUIRED_STATUS,
+        last_status=PASSWORD_REQUIRED_STATUS,
         recipient_email=req.recipient_email,
         cadence=req.cadence,
         active=True,
         next_run_at=first_run_at(req.cadence),
         created_by_user_id=user_id,
     )
-    if sealed_family:
-        # Sealed, with no password yet: the cron skips it and nothing is mailed.
-        schedule.sealing = SEALING_V1
+    # Its password is made on a device and bound to the schedule's id, so it starts without one:
+    # it sends nothing until the device's update sets it.
+    schedule.sealing = SEALING_V1
     session.add(schedule)
     await session.flush()
     await record_audit(
@@ -1036,9 +975,7 @@ async def create_report_schedule(
         reservation.resource_id = schedule.id
     await session.commit()
     await publish_change(redis, family_id, "report-schedules")
-    return ReportScheduleCreated(
-        **_schedule_out(schedule, template).model_dump(), password=password
-    )
+    return ReportScheduleCreated(**_schedule_out(schedule, template).model_dump(), password=None)
 
 
 async def _locked_schedule(
@@ -1073,8 +1010,6 @@ async def replace_report_schedule_password(
 ) -> ReportSchedulePasswordOut:
     """Replace the password for future sends, returning it only in this response. A
     device-held family sets a new password on a device instead (PATCH ``sealed_keys``)."""
-    from app.security.tno_metadata import is_tno_v3_family
-
     try:
         await require_target_policy(
             session,
@@ -1086,48 +1021,7 @@ async def replace_report_schedule_password(
     except HTTPException:
         await note_foreign_refusal(session, current.user_id, family_id)
         raise
-    if await is_tno_v3_family(session, family_id):
-        raise _sealed_conflict(*SEALED_KEYS_REQUIRED)
-    user_id = current.user_id
-    await session.rollback()
-    password = generate_share_password()
-    password_hash = await hash_share_password_async(
-        password, family_id=family_id, family_engine=family_kdf_engine(session)
-    )
-    await acquire_family_crypto_lock(session, family_id, blocking=True)
-    from app.models.family_key import FamilyKey
-
-    fk = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == family_id))
-    if fk is not None and fk.strict_tno:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            {
-                "code": "strict_tno_schedules_disabled",
-                "message": (
-                    "This scheduled report can't run while 72-hour recovery is turned off."
-                ),
-            },
-        )
-    await refresh_current_user(session, current)
-    await require_target_policy(
-        session, PolicyActor(user_id), family_id, "reports", PolicyAction("write", "report")
-    )
-    schedule = await _locked_schedule(session, family_id, schedule_id)
-    schedule.password_hash = password_hash
-    schedule.delivery_failures = 0
-    _set_status(schedule, "Password set. Future links use the new password.")
-    await record_audit(
-        session,
-        actor_type=ActorType.user,
-        actor_id=str(current.user.id),
-        action=AuditAction.report_schedule_update,
-        family_id=family_id,
-        resource=str(schedule.id),
-        reason="schedule password replaced",
-    )
-    await session.commit()
-    await publish_change(redis, family_id, "report-schedules")
-    return ReportSchedulePasswordOut(password=password)
+    raise _sealed_conflict(*SEALED_KEYS_REQUIRED)
 
 
 CREATOR_REVIEW_MESSAGE = (
@@ -1182,9 +1076,6 @@ async def update_report_schedule(
             await require_sharing_auth(request, current, session, redis, family_id)
             sharing_proved = True
     await acquire_family_crypto_lock(session, family_id, blocking=True)
-    from app.models.family_key import FamilyKey
-
-    fk = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == family_id))
     await refresh_current_user(session, current)
     # Pausing is access-reducing cleanup; other edits may enable future delivery.
     try:
@@ -1199,26 +1090,9 @@ async def update_report_schedule(
         await note_foreign_refusal(session, current.user_id, family_id)
         raise
     schedule = await _locked_schedule(session, family_id, schedule_id)
-    from app.security.boundary import CUSTODY_TNO_V3
-
-    sealed_family = fk is not None and fk.custody_mode == CUSTODY_TNO_V3
-    if req.sealed_keys is not None and not sealed_family:
-        raise _sealed_conflict(*SEALING_NOT_AVAILABLE)
     unsealed = schedule.sealing is None and req.sealed_keys is None
     if unsealed and data != {"active": False}:
-        if fk is not None and fk.strict_tno:
-            # Strict mode refuses only a schedule with a server-made password.
-            raise HTTPException(
-                status.HTTP_409_CONFLICT,
-                {
-                    "code": "strict_tno_schedules_disabled",
-                    "message": (
-                        "This scheduled report can't run while 72-hour recovery is turned off."
-                    ),
-                },
-            )
-        if sealed_family:
-            raise _sealed_conflict(*SEALED_KEYS_REQUIRED)
+        raise _sealed_conflict(*SEALED_KEYS_REQUIRED)
     if data.get("active"):
         await require_target_policy(
             session,

@@ -3,13 +3,13 @@
 See **`devdocs/docs/explanation/design/family-model.md`** (the
 *why* — what a family is, the three ways people relate, and **why one account maps
 to exactly one family**, now enforced — `apply_acceptance` rejects an existing
-account trying to join a second family; co-membership is reached only by a fresh
-`register-and-accept`). **A single user IS a family unit of one**
+account trying to join a second family; co-membership is reached only by a new account
+made through the invitation). **A single user IS a family unit of one**
 (`Family.is_personal=True`) — there is no separate solo entity; never add a
 parallel code path for solo users.
 
-**New-account policy (2026-10-03):** `/auth/register`, `/auth/register-and-accept` and
-`/auth/register-and-graduate` all require `AccountAcceptanceRequest`: three strict-true
+**New-account policy (2026-10-03):** `/auth/opaque/register/finish` and
+`/auth/opaque/invitations/finish` both require `AccountAcceptanceRequest`: three strict-true
 confirmations (18+, terms/privacy, explicit health-data processing) and current versions
 from public `GET /auth/account-policy`. `app/services/account_acceptance.py` builds the
 policy from `Settings` (`DM_ACCOUNT_*`: controller name, terms/privacy URLs and versions —
@@ -19,7 +19,7 @@ wording, versions and server timestamps on `User`, with an ACCOUNT-level (no `fa
 the relevant version when accepted wording or linked policy text changes. The 18+ age rule
 (`MINIMUM_ACCOUNT_AGE` in `app/schemas`, the only place the number lives) binds wherever a
 login becomes a person: `apply_acceptance` (claim invites, both accept paths, under its
-member lock), `claim_self_member`, register-and-graduate, and the invite-minting and resend
+member lock), `claim_self_member`, a graduation, and the invite-minting and resend
 endpoints (refused there with an inviter-facing sentence). Each refusal names what was
 refused (`UNDERAGE_SIGNUP_MESSAGE` / `_CLAIM_` / `_INVITE_`). A stored DOB/year that
 establishes under-18 (`is_underage`) is judged on the actor's own calendar day
@@ -103,9 +103,9 @@ Two distinct kinds of "together":
     only, so web can recover a lost accept response; `keep_connected` flags a graduation invite
     that will send a pending connection request and person suggestion, so the page discloses
     the separate confirmations before sharing) then either
-    starts inbox proof with a uniform 202 (`POST /auth/register-and-accept` or
-    `/auth/register-and-graduate`). The newest code or mailed fragment link, with the
-    recipient-chosen ceremony password, completes `/auth/invitations/verify` before any
+    starts inbox proof with a uniform 202 (`POST /auth/opaque/invitations/start`). The newest
+    code or mailed fragment link, with the OPAQUE registration of the recipient's own
+    password, completes `/auth/opaque/invitations/finish` before any
     login, claim, session or handover phrase is created. A join creates no separate personal
     family. Existing accounts sign in normally, request fresh invite-bound inbox proof at
     `/invitations/accept/start`, then submit it to `/capabilities/invite/accept`; a graduation to an
@@ -136,8 +136,8 @@ Two distinct kinds of "together":
     to Settings → Security, where the new family's owner makes a new phrase.
     **Graduation** is the same machinery for a *managed* person who never had a
     login: `Invitation.kind='graduation'` + `POST .../graduation-invite` →
-    `POST /auth/register-and-graduate` starts independent inbox proof;
-    `/auth/invitations/verify` completes it with the bound ceremony password before
+    `POST /auth/opaque/invitations/start` starts independent inbox proof;
+    `/auth/opaque/invitations/finish` completes it with the OPAQUE registration before
     creating the login, running move-out and revealing the recovery phrase once to the
     graduate. Making the link folds every waiting one-way batch, so it needs the ingest seed (428
     without). Each link has its own key (`Invitation.graduation_key`, ADR-0087): the person's
@@ -156,7 +156,7 @@ Two distinct kinds of "together":
     private journal always travels whoever runs it; the old family's copy is then
     sealed (or released to the caregivers when it has no entries), and a person whose
     journal a different login wrote can't be moved/graduated to another account (409
-    `person_reserved`; register-and-graduate then creates nothing). A login-owned person must run their own departure: owner/admin person delete or move-out
+    `person_reserved`; the graduation then creates nothing). A login-owned person must run their own departure: owner/admin person delete or move-out
     for another login refuses with 409 `person_has_login` before staging and again under
     the final locks. Owners/admins manage only people without a login; their handover uses
     the separately proven graduation invitation. Self move-out and graduation reveal the
@@ -323,8 +323,8 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   status on screen): anything else by then is a 409 `connection_changed` and nothing changes. A
   received pending request is declined (`/reject`), never revoked. `mode=preserve` copies the other family's people the tree
   shows into the caller's family as managed members (`remove`, the default, just
-  severs). The caller's family decides how a copy's name is stored: a tno_v3 family seals it
-  to its own vault key. The other family's sealed names can't be read, so those copies are
+  severs). The caller's family decides how a copy's name is stored: it is sealed to that
+  family's own vault key. The other family's sealed names can't be read, so those copies are
   named "Relative from {family}" (twins `keptNamesNote`); `revoke_shares=true` revokes only the records the CALLER's family shared with
   the other (`sharing.revoke_outgoing_shares`) — incoming shares stay until their owner
   revokes them. Whatever is chosen, emergency access ends in both directions
@@ -399,8 +399,8 @@ go through it — keep it that way.
 
 **UI model: one account = one family (enforced).** An account belongs to exactly
 one family. `apply_acceptance` rejects an existing account joining a second family
-(409, "use a separate login"); the only co-membership on-ramp is a fresh
-`register-and-accept` (a new person joins the inviting family as their *only* one).
+(409, "use a separate login"); the only co-membership on-ramp is an
+invitation accepted with a new account (a new person joins the inviting family as their *only* one).
 `CreateUnitDialog` and the dashboard "units" grid are gone, and `UnitSwitcher` is a
 no-op (renders nothing) — one account = one family, so there is nothing to switch.
 (A legacy account that somehow holds >1 family is a data anomaly to clean up, not a

@@ -107,7 +107,6 @@ def test_production_refuses_unsafe_auth_configuration(token_settings, environmen
         smtp_host="smtp.example.test",
         kms_backend="service",
         kms_service_token="t" * 40,
-        tno_mode="enforce",
         master_key="",
         auto_create_schema=False,
         web_base_url="https://app.example.test",

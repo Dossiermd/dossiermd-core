@@ -1,11 +1,10 @@
 # Architecture: device-sealed outward sharing
 
 ADR-0061 (Accepted); security summary in `SECURITY.md` → "Device-sealed
-outward sharing". In a `tno_v3` family a recipient carries no vault grant, so doctor links,
+outward sharing". A recipient carries no vault grant, so doctor links,
 document/collection links, scheduled runs and emergency snapshots are assembled during a member's
-grant-carrying request, SEALED ON THE DEVICE, and stored as ciphertext. Server-custody families
-keep live links (`require_sealing_family` → 409 `sealing_not_available`); the legacy one-shot mint
-in a `tno_v3` family answers 409 `sealed_mint_required`.
+grant-carrying request, SEALED ON THE DEVICE, and stored as ciphertext. The older one-shot mint
+answers 409 `sealed_mint_required`.
 
 - **Models** (`app/models/outward.py`): `OutwardBlob` (state
   reserved → ready → released/deleted, 10-minute lease, `flags`, `as_of`, `include_private`,
@@ -15,8 +14,8 @@ in a `tno_v3` family answers 409 `sealed_mint_required`.
   `sealing`/`blob_id`/`auth_salt`/`auth_verifier`/`activated_at` on both link tables;
   `sealing`/`kdf_salt`/`auth_verifier`/`wrapped_schedule_key`/`not_prepared_since` on
   `report_schedules`; `key_epoch`/`epoch_released`/`wrapped_emergency_key` on
-  `break_glass_grants` (plus `sealed_approval`) (whose existing `wrapped_share_a`/`wrapped_share_b` now hold the v4/v5
-  shares; `wrapped_vault_bundle` stays for server custody only). All four tables are excluded from backup and the
+  `break_glass_grants` (plus `sealed_approval`) (whose existing `wrapped_share_a`/`wrapped_share_b` hold the v4/v5
+  shares). All four tables are excluded from backup and the
   portable archive with written reasons; erasure retires them in `cancel_subject_report_egress`.
 - **Services:** `app/security/outward_seal.py` (the `DMOS` v1 envelope, password KDF, CEK with the
   flags byte in `info`, the family-key wraps, emergency shares; the server uses only

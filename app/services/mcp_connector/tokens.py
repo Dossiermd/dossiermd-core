@@ -360,7 +360,7 @@ async def revoke_all_grants_locked(
 ) -> int:
     """The PAT rule's MCP half: every live grant of the login and every token under any of its
     grants. The caller holds the login's credential lock (``api_key.revoke_all_for_user``).
-    Lock order matches ``password_reset.consume_reset_reference_locked``: grants, then tokens.
+    Lock order matches ``revoke_all_for_user``: grants, then tokens.
     Returns the number of grants ended; one count row is audited when any were."""
     live = list(
         (

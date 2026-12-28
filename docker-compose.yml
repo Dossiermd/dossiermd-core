@@ -1,9 +1,4 @@
 x-auth-env: &auth-env
-  # Zero-standing-key custody. This stack and .env.example both run `enforce`; the code's own
-  # default (`compat`) is for the unit suite and for running the app without a key service.
-  # The kms service below must carry the same value. An install that already holds families
-  # from before this mode cannot open them under `enforce`: set DM_TNO_MODE=compat in .env.
-  DM_TNO_MODE: ${DM_TNO_MODE:-enforce}
   # Extension packages the api and worker load (app/extensions.py). Empty runs the core.
   DM_EXTENSIONS: ${DM_EXTENSIONS-}
   DM_AUTH_DEPLOYMENT_EPOCH: ${DM_AUTH_DEPLOYMENT_EPOCH:-00000000-0000-0000-0000-000000000001}
@@ -161,13 +156,10 @@ services:
       # `readyz`, 60/min, nothing else).
       DM_KMS_PROBE_TOKEN: ${DM_KMS_PROBE_TOKEN:?run python3 scripts/make_env.py}
       DM_ENVIRONMENT: ${DM_ENVIRONMENT:-development}
-      DM_TNO_MODE: ${DM_TNO_MODE:-enforce}
       # The GLOBAL ceiling, 601..6000 (kms/budgets.py): 600/family, 540 identity, 60 probe.
       DM_KMS_RATE_LIMIT_PER_MIN: ${DM_KMS_RATE_LIMIT_PER_MIN:-6000}
       DM_KMS_API_SPREAD_ALERT: ${DM_KMS_API_SPREAD_ALERT:-100}
-      DM_KMS_API_SPREAD_LIMIT: ${DM_KMS_API_SPREAD_LIMIT:-0}
       DM_KMS_SPREAD_WINDOW_SECONDS: ${DM_KMS_SPREAD_WINDOW_SECONDS:-600}
-      DM_KMS_CANARY_FAMILIES: ${DM_KMS_CANARY_FAMILIES:-}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
       interval: 15s
@@ -284,7 +276,7 @@ services:
       <<: *auth-env
       # Key custody: the master key lives ONLY in the kms container. These
       # override whatever .env says, because .env also feeds the kms container its key and
-      # the api must not hold it, or the canary list: an RCE here would read them from
+      # the api must not hold it: an RCE here would read it from
       # /proc/self/environ. A vault or local deployment overrides these in
       # docker-compose.override.yml.
       DM_KMS_BACKEND: service
@@ -302,9 +294,7 @@ services:
       DM_KMS_WORKER_TOKEN: ""
       DM_KMS_RATE_LIMIT_PER_MIN: ""
       DM_KMS_API_SPREAD_ALERT: ""
-      DM_KMS_API_SPREAD_LIMIT: ""
       DM_KMS_SPREAD_WINDOW_SECONDS: ""
-      DM_KMS_CANARY_FAMILIES: ""
       DM_DATABASE_URL: postgresql+asyncpg://dossiermd:${DM_POSTGRES_PASSWORD:?run python3 scripts/make_env.py}@db:5432/dossiermd
       DM_REDIS_URL: redis://redis:6379/0
       DM_AI_SERVICE_URL: http://ai:8001
@@ -372,9 +362,7 @@ services:
       DM_KMS_WORKER_TOKEN: ""
       DM_KMS_RATE_LIMIT_PER_MIN: ""
       DM_KMS_API_SPREAD_ALERT: ""
-      DM_KMS_API_SPREAD_LIMIT: ""
       DM_KMS_SPREAD_WINDOW_SECONDS: ""
-      DM_KMS_CANARY_FAMILIES: ""
       DM_DATABASE_URL: postgresql+asyncpg://dossiermd:${DM_POSTGRES_PASSWORD:?run python3 scripts/make_env.py}@db:5432/dossiermd
       DM_REDIS_URL: redis://redis:6379/0
       DM_AI_SERVICE_URL: http://ai:8001

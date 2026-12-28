@@ -197,7 +197,7 @@ export async function startHarness() {
       try {
         const message = await body(req);
         if (message.action === 'hold') {
-          if (!/^\/(?:admin\/)?auth\/(?:refresh|logout|change-password|login|2fa\/verify|passkeys\/login\/complete)$/.test(message.path) && !['/me', '/admin/auth/me', '/events/ticket', '/admin/users', '/admin/admins/:self'].includes(message.path) && !/^\/families\/[0-9a-f-]{36}\/records$/.test(message.path) && !/^\/admin\/users\/[0-9a-f-]{36}$/.test(message.path)) throw Error('Unreviewed hold target');
+          if (!/^\/(?:admin\/)?auth\/(?:refresh|logout|opaque\/change-password\/finish|login|2fa\/verify|passkeys\/login\/complete)$/.test(message.path) && !['/me', '/admin/auth/me', '/events/ticket', '/admin/users', '/admin/admins/:self'].includes(message.path) && !/^\/families\/[0-9a-f-]{36}\/records$/.test(message.path) && !/^\/admin\/users\/[0-9a-f-]{36}$/.test(message.path)) throw Error('Unreviewed hold target');
           const id = ++next; holds.set(id, { path: message.path, committed: false, before: message.before === true }); json(res, 200, { id });
         } else if (message.action === 'held') {
           const held = holds.get(message.id);

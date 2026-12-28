@@ -351,22 +351,6 @@ final class SparseSeriesTests: XCTestCase {
 
     // --- the Measurements screen's truthful count + note bound --------------
 
-    func testTheSummaryCountIsTheActiveSeriesRow() {
-        let custom = [
-            SeriesSummaryOut(metric_type: "other", custom_metric: "mood", n: 12),
-            SeriesSummaryOut(metric_type: "other", custom_metric: "energy", n: 40),
-        ]
-        XCTAssertEqual(40, summaryCountFor(custom, "other", "energy"))
-        XCTAssertEqual(
-            3948,
-            summaryCountFor([SeriesSummaryOut(metric_type: "blood_glucose", custom_metric: nil, n: 3948)], "blood_glucose", nil)
-        )
-        // A window holding none of the series has no row: no count (never 0), so the chart keeps its own.
-        XCTAssertNil(summaryCountFor([], "weight", nil))
-        XCTAssertNil(summaryCountFor([SeriesSummaryOut(metric_type: "heart_rate", custom_metric: nil, n: 9)], "weight", nil))
-        XCTAssertNil(summaryCountFor(custom, "other", "sleep quality"))
-    }
-
     func testOnlyACurrentRawUnpromotedCountReachesTheChart() {
         XCTAssertEqual(3948, chartReadingCount(3948, current: true, grain: .raw, promoted: false, cumulative: false))
         // The load keeps the previous window's answer until the new one lands — never compare it.
@@ -430,68 +414,6 @@ final class SparseSeriesTests: XCTestCase {
         XCTAssertNil(trendInsight(pts("temperature", "°F")))
         XCTAssertNil(trendInsight(pts("other", "°C"))) // the cycle page's waking temperature
         XCTAssertNotNil(trendInsight(pts("other", "ml")))
-    }
-
-    // --- the sparse panel's insight block ------------------------------------------
-
-    private func readings(_ metric: String, _ values: [Double], value2: Double? = nil) -> [MeasurementOut] {
-        values.enumerated().map { i, v in
-            MeasurementOut(
-                id: "\(metric)\(i)", member_id: "m", metric_type: metric,
-                measured_at: ISO8601DateFormatter().string(
-                    from: Date(timeIntervalSince1970: Double(now - Int64(values.count - i) * day) / 1000.0)
-                ),
-                value: v, value2: value2, source: "manual"
-            )
-        }
-    }
-
-    private func insightLabels(
-        _ metric: String,
-        _ series: [MeasurementOut],
-        _ sparse: Bool,
-        _ low: Double? = nil,
-        _ high: Double? = nil
-    ) -> [String] {
-        metricInsightTiles(metric, series, analyzeSeries(series, false)!, nil, low, high, sparse).map { $0.0 }
-    }
-
-    func testASparsePanelWithholdsPercentageOfReadingsSharesFromItsInsights() {
-        // The rendered FewReadings panel led with "100% · Within range" for three readings — the
-        // very claim the sparse tier removed the time-in-range bar to avoid.
-        // The BP category of a mean needs five readings of each value (bpMeanSufficient),
-        // so three readings show no Category tile; five of each bring it back.
-        let bp = readings("blood_pressure", [118, 124, 121], value2: 76)
-        XCTAssertEqual(["Average BP", "Below 130/80"], insightLabels("blood_pressure", bp, false))
-        XCTAssertEqual(["Average BP"], insightLabels("blood_pressure", bp, true))
-        let bp5 = readings("blood_pressure", [118, 124, 121, 119, 122], value2: 76)
-        XCTAssertEqual(["Average BP", "Category", "Below 130/80"], insightLabels("blood_pressure", bp5, false))
-        let hr = readings("heart_rate", [58, 72, 110])
-        // No fixed-band share ("In 60–100 bpm"): a reading is judged only against the person's own range.
-        XCTAssertEqual(["Resting (lowest)", "Peak"], insightLabels("heart_rate", hr, false))
-        XCTAssertEqual(["Resting (lowest)", "Peak"], insightLabels("heart_rate", hr, true))
-        // A block left with nothing renders nothing (no "In 12–20 /min" share any more).
-        let rr = readings("respiratory_rate", [14, 16, 22])
-        XCTAssertEqual([String](), insightLabels("respiratory_rate", rr, false))
-        XCTAssertEqual([String](), insightLabels("respiratory_rate", rr, true))
-        // TTR is a Rosendaal interpolation between readings — across two to four of them, noise.
-        let inr = readings("inr", [2.2, 2.8, 3.4])
-        XCTAssertEqual(
-            ["TTR (2–3)", "Interpolated over", "Latest INR"],
-            insightLabels("inr", inr, false, 2.0, 3.0)
-        )
-        XCTAssertEqual(["Latest INR"], insightLabels("inr", inr, true, 2.0, 3.0))
-        let mood = readings("other", [3, 4, 4])
-        XCTAssertEqual(["Within range"], insightLabels("other", mood, false, 1.0, 5.0))
-        XCTAssertEqual([String](), insightLabels("other", mood, true, 1.0, 5.0))
-        // Counts, extremes and ratios stay: they are as true of three readings as of three hundred.
-        let spo2 = readings("oxygen_saturation", [97, 93, 96])
-        XCTAssertEqual(["Lowest SpO₂"], insightLabels("oxygen_saturation", spo2, true))
-        // Nor a fixed "Feverish readings" count: a temperature keeps only its extreme.
-        let temp = readings("temperature", [36.6, 38.2, 37.0])
-        XCTAssertEqual(["Highest"], insightLabels("temperature", temp, false))
-        let weight = readings("weight", [80, 79.2, 78.9])
-        XCTAssertEqual(insightLabels("weight", weight, false), insightLabels("weight", weight, true))
     }
 
     // --- the single-reading sparkline tile ---------------------------------------

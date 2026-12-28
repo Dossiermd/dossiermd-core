@@ -82,7 +82,7 @@ _PREPARE_RESPONSES: dict[int | str, dict[str, Any]] = {
     404: {"description": "Not found, or the report is unavailable (fixed copy)."},
     409: {
         "description": (
-            "sealing_not_available (a server-custody family), a private source or policy "
+            "a private source or policy "
             "refusal, a review refusal (report_review_required / report_changed), or "
             "sealed_hub_unavailable (a condition hub cannot be sealed yet)."
         )
@@ -159,12 +159,8 @@ async def prepare_report_link(
     )
 
     await _mint_policy(session, current, family_id, "reports", "report")
-    await outward.require_sealing_family(session, family_id)
     if req.hub_ref is not None:
-        # A hub's tiles resolve sources the copy's manifest does not yet record, so a sealed
-        # hub copy could never go stale. Refused until the manifest covers them (tracked as an
-        # issue).
-        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "sealed_hub_unavailable"})
+        outward.refuse_hub_copy()
     outward.require_grant_scope(family_id, private=False)
     review_identity(current)
     format_preferences = request_format_preferences(
@@ -501,7 +497,6 @@ async def _prepare_document_link(
     from app.services.share_link import preflight_then_prepare
 
     await _mint_policy(session, current, family_id, "documents", "document")
-    await outward.require_sealing_family(session, family_id)
     outward.require_grant_scope(family_id, private=False)
     await session.rollback()
     await admit_outward_link_prepare(redis, current.user_id)
@@ -700,7 +695,7 @@ def _run_conflict(code: str, message: str) -> HTTPException:
         **_PREPARE_RESPONSES,
         409: {
             "description": (
-                "sealing_not_available, schedule_not_ready (paused or no device password), "
+                "schedule_not_ready (paused or no device password), "
                 "run_leased (another device is preparing it), run_current (a fresh run is "
                 "already prepared) or report_review_required."
             )
@@ -732,7 +727,6 @@ async def prepare_schedule_run(
     )
 
     await _mint_policy(session, current, family_id, "reports", "report")
-    await outward.require_sealing_family(session, family_id)
     outward.require_grant_scope(family_id, private=False)
     await session.rollback()
     await admit_outward_schedule(redis, current.user_id)
@@ -969,12 +963,7 @@ async def _snapshot_grant(
     status_code=status.HTTP_201_CREATED,
     responses={
         **_PREPARE_RESPONSES,
-        409: {
-            "description": (
-                "sealing_not_available, grant_not_active or emergency_rekey_required (no "
-                "open key epoch)."
-            )
-        },
+        409: {"description": ("grant_not_active or emergency_rekey_required (no open key epoch).")},
         428: {
             "description": (
                 "vault_locked: the request carries no family key grant; "
@@ -1003,7 +992,6 @@ async def prepare_emergency_snapshot(
     from app.services.report_share import assemble_report, require_report_subject
 
     await _mint_policy(session, current, family_id, "reports", "report")
-    await outward.require_sealing_family(session, family_id)
     peek = await session.get(BreakGlassGrant, grant_id)
     # Who may manage it first: the scope check below would otherwise tell any member whether
     # the grant is private.

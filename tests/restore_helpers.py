@@ -4,6 +4,7 @@ import io
 import json
 import zipfile
 from collections import deque
+from contextlib import contextmanager
 from dataclasses import replace
 
 import pytest
@@ -132,6 +133,39 @@ async def replay_restored(session=None) -> int:
         return await resume_restore_replays()
     finally:
         app_db.SessionLocal = original
+
+
+@contextmanager
+def opened_backup(backup, phrase):
+    """The keys the recovery phrase opens, installed as the restore installs them."""
+    from app.backup.archive import _unwrap_v3_recovery_sync
+    from app.security.grant_context import with_vault_bundle
+
+    bundle = _unwrap_v3_recovery_sync(
+        backup.family_id,
+        phrase,
+        backup.recovery_salt,
+        backup.recovery_wrapped_dek,
+        backup.tno_key_metadata,
+    )
+    try:
+        with with_vault_bundle(bundle):
+            yield
+    finally:
+        bundle.zeroize()
+
+
+async def hold_restored_keys(session, family_id, phrase):
+    """A device that opened the restored family with its recovery phrase holds its keys."""
+    from sqlalchemy import select
+
+    from app.models.family_key import FamilyKey
+    from app.security.opaque import unwrap_recovery_v4
+    from tests.device_transport import Device
+
+    key = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == family_id))
+    raw = unwrap_recovery_v4(family_id, phrase, key.recovery_wrapped_dek)
+    Device("restored@example.com", "", family_id, b"", b"").hold(family_id, key.key_epoch, raw)
 
 
 def offline_recovery(session=None):

@@ -269,11 +269,10 @@ async def test_a_malformed_id_changes_nothing(client, enforced_mode):
     assert (await _probe(client, pair["refresh_token"], None)).status_code == 200
 
 
-async def test_the_opaque_change_recovers_too(client, enforced_mode, monkeypatch):
+async def test_the_opaque_change_recovers_too(client, enforced_mode):
     from tests.test_tno_account_credentials import _change_password
     from tests.test_tno_account_support import register
 
-    monkeypatch.setattr(enforced_mode.settings, "tno_mode", "enforce")
     account = await register(client, email="opaque-lost@example.com", password=PASSWORD)
     changed, _ = await _change_password(
         client,

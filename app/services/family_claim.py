@@ -36,7 +36,6 @@ from app.models.family import Family, Membership, Role
 from app.models.family_key import FamilyKey, FamilyMemberKey
 from app.models.instance_setting import InstanceSetting
 from app.models.user import User
-from app.security.boundary import CUSTODY_TNO_V3
 from app.security.locks import acquire_family_crypto_lock
 from app.security.opaque import b64u_decode, b64u_encode
 from app.security.xwing import XWING_PK_LEN, xwing_encaps
@@ -107,7 +106,6 @@ async def _has_logins(session: AsyncSession, family_id: UUID) -> bool:
 def _claimable(fk: FamilyKey | None) -> bool:
     return (
         fk is not None
-        and fk.custody_mode == CUSTODY_TNO_V3
         and fk.pub_vault is not None
         and len(fk.pub_vault) == XWING_PK_LEN
         and fk.recovery_wrapped_dek is not None

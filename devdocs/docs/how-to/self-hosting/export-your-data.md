@@ -74,6 +74,10 @@ the data.
 
 3. Confirm your identity when the app asks.
 
+In a family that holds its own keys, only the author's device can read the words of a journal
+entry. The app adds the words of your own journal after the download. An archive from the command
+line has the entries without those words.
+
 The app can protect the download with an archive passphrase. That passphrase is separate from the
 recovery phrase, and nobody can recover it if it is forgotten. To read a protected archive without
 DossierMD, see [Open a protected archive](open-a-protected-archive.md).
@@ -88,44 +92,38 @@ as nutrition, workouts or the journal. Use the portable archive when you want ev
 1. Export JSON to a file on your computer:
 
    ```bash
-   (umask 077; docker compose exec -T worker python -m app.cli export --family <family-id> --format json > family.json)
+   (umask 077; docker compose exec -T worker python -m app.cli export --family <family-id> --format json --recovery-code '<24 words>' > family.json)
    ```
 
 2. Or export FHIR:
 
    ```bash
-   (umask 077; docker compose exec -T worker python -m app.cli export --family <family-id> --format fhir > family.fhir.json)
+   (umask 077; docker compose exec -T worker python -m app.cli export --family <family-id> --format fhir --recovery-code '<24 words>' > family.fhir.json)
    ```
 
    With no `--out`, the command prints the export, so the shell writes it straight to your
    computer and nothing stays in the container. `umask 077` makes the shell create the file
    readable by you only, as the command itself does with `--out`.
 
-   For a family in the zero-standing-key custody mode, add the family's recovery phrase with
-   `--recovery-code '<24 words>'` (`archive` takes the same flag). The server holds no key for
-   such a family, so the command stops without the phrase.
+   `<24 words>` is the family's recovery phrase. The server holds no key for the family, so the
+   command stops without it. `archive` takes the same flag. The phrase is then in your shell
+   history. To avoid that, keep it in a file that only you can read, and use
+   `--recovery-code - < phrase.txt` instead.
 
 The FHIR mapping is a starting point for moving data to another system. It makes no conformance
 claim.
 
 ## Schedule exports
 
-The commands work from a cron job. The example below is for a legacy family. For a family in the
-zero-standing-key custody mode, `archive` and `export` need the recovery phrase, and a phrase
-stored in a crontab or a script is a copy of the family's keys on the server. Schedule the
-[encrypted backup](back-up-and-restore.md) for such a family instead: `backup` copies ciphertext
-and needs no key. Make readable archives by hand, or from **Your data** in the app.
-
-A monthly archive of one legacy family:
-
-```text
-0 4 1 * * cd /srv/dossiermd && docker compose exec -T worker python -m app.cli archive --family <family-id> --out /tmp/monthly.zip && docker compose exec -T worker cat /tmp/monthly.zip > /var/backups/dossiermd/archive-$(date +\%F).zip && docker compose exec -T worker rm /tmp/monthly.zip
-```
+Do not schedule `archive` or `export`: they need the recovery phrase, and a phrase stored in a
+crontab or a script is a copy of the family's keys on the server. Schedule the
+[encrypted backup](back-up-and-restore.md) instead: `backup` copies ciphertext and needs no key.
+Make readable archives by hand, or from **Your data** in the app.
 
 :::note[With security operations on]
 If you turned on security operations (`DM_SECOPS_ENABLED`), every `export` and `archive` run from
-the shell raises a high-severity alert, because it opens family keys outside the app. A scheduled
-export alerts every operator on every run. That is deliberate.
+the shell raises a high-severity alert, because it opens family keys outside the app. That is
+deliberate.
 :::
 
 ## Formats

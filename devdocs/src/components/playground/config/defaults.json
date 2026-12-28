@@ -33,7 +33,6 @@
   "DM_AI_SERVICE_TOKEN": "",
   "DM_MASTER_KEY": "",
   "DM_ALLOW_LOCAL_KMS_IN_PROD": false,
-  "DM_TNO_MODE": "compat",
   "DM_RECOVERY_HSM_TOKEN": "",
   "DM_AUTO_CREATE_SCHEMA": true,
   "DM_SQL_ECHO": false,

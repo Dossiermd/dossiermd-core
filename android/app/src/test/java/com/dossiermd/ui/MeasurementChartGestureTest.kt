@@ -116,8 +116,8 @@ class MeasurementChartGestureTest {
     }
 
     @Test fun clearingTheStandaloneGlucosePickerDoesNotComposeAnInvalidWindow() {
-        val glucose = readings.map { it.copy(metric_type = "blood_glucose", unit = "mmol/L", value = 5.5, value2 = null) }
-        compose.renderScreen { GlucoseAnalyticsCard(glucose, "mmol/L") }
+        val repo = api.repository()
+        compose.renderScreen { PersonGlucoseAnalytics(repo, FAMILY_ID, "mem-1", "mmol/L", 0) }
         compose.onNodeWithText("Custom", substring = false).performClick()
         compose.onNodeWithContentDescription("From picker").performClick()
         compose.onNodeWithContentDescription("Switch to text input mode").performClick()
@@ -265,9 +265,9 @@ class MeasurementChartGestureTest {
         awaitExactCounts(
             "$base/members" to 2,
             "$base/notifications" to 1,
-            // The index, the window's two reads, the analytics read, and the series' one all-time probe.
+            // The index, the window's two reads, and the series' one all-time probe.
             "$base/measurements/index" to 1,
-            "$base/measurements" to 4,
+            "$base/measurements" to 3,
             "$base/metric-ranges" to 1,
             "$base/measurements/daily" to 1,
             "$base/measurement-annotations" to 1,
@@ -293,10 +293,10 @@ class MeasurementChartGestureTest {
 
     private fun assertMeasurementQueryShapes() {
         val urls = api.requestUrls.filter { it.substringBefore('?').endsWith("/$base/measurements") }
-        assertEquals(4, urls.size)
+        assertEquals(3, urls.size)
         assertEquals(0, urls.count { it.contains("max_points=1000") })
+        // No unlimited read: the statistics come from the summary, never from the readings.
         assertEquals(3, urls.count { it.contains("limit=50") })
-        assertEquals(1, urls.count { it.contains("metric_type=blood_pressure") && !it.contains("limit=") })
         // The all-time series probe (sparse-series rules): this series, limit only — no
         // window, so applying an auto-fitted window never re-reads it.
         assertEquals(1, urls.count {

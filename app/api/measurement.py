@@ -245,6 +245,7 @@ from app.services.profile_sync import (
     profile_source_family_ids,
     require_profile_source_write,
     require_replaceable_mirrors,
+    unwritable_copies,
 )
 from app.services.questionnaire_catalog import urgent_medical_resources_for
 from app.services.ratelimit import rate_limit
@@ -464,6 +465,30 @@ async def _held_copies(
     )
 
 
+async def _retire_writable_copies(
+    session: AsyncSession, primaries: set[uuid.UUID], unwritable: dict[uuid.UUID, uuid.UUID]
+) -> dict[uuid.UUID, set[RollupKey]]:
+    """Delete the copies of ``primaries`` except the ``unwritable`` ones, and return the rollup
+    buckets they were in, by unit. Every unit here is locked: the caller may write to it."""
+    copies = list(
+        await session.scalars(
+            select(Measurement).where(
+                Measurement.origin_id.in_(primaries), Measurement.id.not_in(unwritable)
+            )
+        )
+    )
+    if not copies:
+        return {}
+    ids = [c.id for c in copies]
+    keys = await mirror_rollup_keys(session, ids, own=True)
+    for c in copies:
+        await retire_sealed_series(
+            session, c.family_id, [(c.member_id, c.metric_type, c.measured_at)]
+        )
+    await session.execute(delete(Measurement).where(Measurement.id.in_(ids)))
+    return keys
+
+
 async def _refresh_replaced_mirrors(
     session: AsyncSession,
     old: dict[uuid.UUID, set[RollupKey]],
@@ -474,8 +499,8 @@ async def _refresh_replaced_mirrors(
 ) -> None:
     """An overwrite deleted the ``old`` mirrors and wrote new ones, which refreshed their own
     buckets. Refresh the rest: a mirror edited since, or left behind by an edit of its original,
-    sat in another day. Its family is locked already, because an overwrite is refused unless the
-    caller may write each mirror (``require_replaceable_mirrors``). ``own``: the same for the
+    sat in another day. Its family is locked already, because only mirrors the caller may write to
+    are deleted (``require_replaceable_mirrors``, ``unwritable_copies``). ``own``: the same for the
     readings themselves, when a day's total moved."""
     if old:
         new = await mirror_rollup_keys(session, created, own=own)
@@ -975,9 +1000,15 @@ async def batch_log_measurements(
         if typed_name and replacing:
             draft.custom_metric = stored_custom_name(replacing[0])
         matches[id(draft)] = replacing
-        await require_replaceable_mirrors(
-            session, primaries=replacing, acting_user_id=current.user_id
-        )
+    # A reading with a copy in a unit this person can't write to is edited where it is, like an
+    # edit by hand: replacing it would delete that copy, and refusing it would stop a phone's
+    # whole sync, on every run.
+    unwritable = await unwritable_copies(
+        session,
+        primaries=[m for rows in matches.values() for m in rows],
+        acting_user_id=current.user_id,
+    )
+    undeletable = set(unwritable.values())
     # A copy mirrored from another unit that already holds the reading stays, and the reading
     # is not stored again: that would mirror a duplicate back to the other unit.
     held = await _held_copies(
@@ -988,10 +1019,38 @@ async def batch_log_measurements(
     ]
     new = [i for i, m in enumerate(held) if m is None]
     held_ids = {m.id for m in held if m is not None}
+    in_place: dict[int, Measurement] = {}  # by position in `new`
+    edited: set[uuid.UUID] = set()
+    for n, i in enumerate(new):
+        for m in matches.get(id(drafts[i]), []):
+            if m.id in undeletable and m.id not in edited:
+                in_place[n] = m
+                edited.add(m.id)
+                break
     # Every validated overwrite's match goes, including a superseded in-batch draft's.
-    replaced = {m.id: m for rows in matches.values() for m in rows if m.id not in held_ids}
+    replaced = {
+        m.id: m
+        for rows in matches.values()
+        for m in rows
+        if m.id not in held_ids and m.id not in undeletable
+    }
     old_mirrors = await mirror_rollup_keys(session, replaced) if replaced else {}
     replaced_copies = await copied_instants(session, replaced) if replaced else set()
+    if in_place:
+        # Its copies in the units this person can write to are made again from the new value.
+        replaced_copies |= await copied_instants(session, edited)
+        copies = await _retire_writable_copies(session, edited, unwritable)
+        for fid, keys in copies.items():
+            old_mirrors.setdefault(fid, set()).update(keys)
+        await retire_sealed_series(
+            session,
+            family_id,
+            [
+                (m.member_id, m.metric_type, at)
+                for n, m in in_place.items()
+                for at in (m.measured_at, drafts[new[n]].measured_at)
+            ],
+        )
     # Only a day's total can replace a reading of another instant, so of another UTC day.
     old_buckets = (
         await mirror_rollup_keys(session, replaced, own=True)
@@ -1018,6 +1077,7 @@ async def batch_log_measurements(
             principal=current.principal,
             cipher=cipher,
             names_resolved=True,
+            in_place=in_place,
         )
     for i, m in zip(new, rows, strict=True):
         answers[i] = _out(m, drafts[i].reading)
@@ -2846,16 +2906,18 @@ async def sync_profile(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> dict[str, int]:
-    """One-off: mirror the current user's existing readings across all the units
-    they belong to, so their profile matches everywhere. New readings sync
-    automatically; this unifies the history. Idempotent."""
+    """One-off: mirror the current user's existing readings in this unit to the other
+    units they belong to. New readings sync automatically; called once per unit, this
+    unifies the history. Idempotent."""
     sources = await profile_source_family_ids(session, current.user_id)
     await lock_profile_families(
         session, source_family_ids=sources | {family_id}, acting_user_id=current.user_id
     )
     await refresh_current_user(session, current)
     await require_profile_source_write(session, family_id=family_id, acting_user_id=current.user_id)
-    mirrored = await backfill_user_measurements(session, current.user_id, current.principal)
+    mirrored = await backfill_user_measurements(
+        session, family_id, current.user_id, current.principal
+    )
     await session.commit()
     if mirrored:
         await publish_change(redis, family_id, "measurements")

@@ -28,9 +28,7 @@ def _load(monkeypatch, **env):
     for name in (
         "DM_KMS_WORKER_TOKEN",
         "DM_KMS_API_SPREAD_ALERT",
-        "DM_KMS_API_SPREAD_LIMIT",
         "DM_KMS_SPREAD_WINDOW_SECONDS",
-        "DM_KMS_CANARY_FAMILIES",
         "DM_KMS_RATE_LIMIT_PER_MIN",
         "DM_ENVIRONMENT",
         "DM_KHS_SEED",
@@ -77,14 +75,14 @@ def _unwrap(client, token: str, aad: bytes, wrapped: str):
     )
 
 
-def _families(n: int) -> list[bytes]:
-    return [f"family:{uuid.uuid4()}".encode() for _ in range(n)]
+def _logins(n: int) -> list[bytes]:
+    return [f"totp:{uuid.uuid4()}".encode() for _ in range(n)]
 
 
 def test_each_token_is_logged_as_its_own_caller(monkeypatch, caplog):
     kms = _load(monkeypatch, DM_KMS_WORKER_TOKEN=WORKER_TOKEN)
     caplog.set_level(logging.INFO, logger="kms")
-    aad = f"family:{uuid.UUID(int=5)}".encode()
+    aad = f"totp:{uuid.UUID(int=5)}".encode()
     with TestClient(kms.app) as client:
         wrapped = _wrapped(client, API_TOKEN, aad)
         assert _unwrap(client, API_TOKEN, aad, wrapped).status_code == 200
@@ -106,8 +104,6 @@ def test_a_single_shared_token_is_the_app_caller(monkeypatch):
     [
         ({"DM_KMS_WORKER_TOKEN": "short"}, "DM_KMS_WORKER_TOKEN must be at least 32"),
         ({"DM_KMS_WORKER_TOKEN": API_TOKEN}, "must differ"),
-        ({"DM_KMS_API_SPREAD_LIMIT": "10"}, "needs DM_KMS_WORKER_TOKEN"),
-        ({"DM_KMS_CANARY_FAMILIES": "not-a-uuid"}, "DM_KMS_CANARY_FAMILIES"),
         ({"DM_KMS_API_SPREAD_ALERT": "-1"}, "must not be negative"),
     ],
 )
@@ -156,21 +152,21 @@ def test_api_spread_alerts_once_at_the_threshold(monkeypatch, caplog):
     kms = _load(monkeypatch, DM_KMS_API_SPREAD_ALERT="3")
     caplog.set_level(logging.INFO, logger="kms")
     with TestClient(kms.app) as client:
-        for aad in _families(5):
+        for aad in _logins(5):
             assert (
                 _unwrap(client, API_TOKEN, aad, _wrapped(client, API_TOKEN, aad)).status_code == 200
             )
     alerts = [r for r in caplog.records if r.getMessage().startswith("kms.alert spread")]
     assert len(alerts) == 1
     assert alerts[0].levelno == logging.CRITICAL
-    assert "caller=app namespace=family contexts=3" in alerts[0].getMessage()
+    assert "caller=app namespace=totp contexts=3" in alerts[0].getMessage()
 
 
-def test_repeat_unwraps_of_one_family_are_not_spread(monkeypatch, caplog):
-    """A busy user hammering one unit is normal traffic, not a sweep."""
+def test_repeat_unwraps_of_one_secret_are_not_spread(monkeypatch, caplog):
+    """A busy user signing in again and again is normal traffic, not a sweep."""
     kms = _load(monkeypatch, DM_KMS_API_SPREAD_ALERT="2")
     caplog.set_level(logging.INFO, logger="kms")
-    aad = f"family:{uuid.UUID(int=6)}".encode()
+    aad = f"totp:{uuid.UUID(int=6)}".encode()
     with TestClient(kms.app) as client:
         wrapped = _wrapped(client, API_TOKEN, aad)
         for _ in range(20):
@@ -178,37 +174,11 @@ def test_repeat_unwraps_of_one_family_are_not_spread(monkeypatch, caplog):
     assert "kms.alert" not in caplog.text
 
 
-def test_api_spread_limit_refuses_new_contexts_but_not_known_ones(monkeypatch, caplog):
-    kms = _load(
-        monkeypatch,
-        DM_KMS_WORKER_TOKEN=WORKER_TOKEN,
-        DM_KMS_API_SPREAD_LIMIT="2",
-        DM_KMS_API_SPREAD_ALERT="0",
-    )
-    caplog.set_level(logging.INFO, logger="kms")
-    first, second, third = _families(3)
-    with TestClient(kms.app) as client:
-        wraps = {aad: _wrapped(client, API_TOKEN, aad) for aad in (first, second, third)}
-        assert _unwrap(client, API_TOKEN, first, wraps[first]).status_code == 200
-        assert _unwrap(client, API_TOKEN, second, wraps[second]).status_code == 200
-        refused = _unwrap(client, API_TOKEN, third, wraps[third])
-        assert refused.status_code == 429
-        assert refused.json() == {"detail": "rate limited"}
-        assert _unwrap(client, API_TOKEN, third, wraps[third]).status_code == 429
-        # Units already open this window keep working: an active user is never locked out.
-        assert _unwrap(client, API_TOKEN, first, wraps[first]).status_code == 200
-        # The worker is not capped: its crons legitimately touch every family.
-        assert _unwrap(client, WORKER_TOKEN, third, wraps[third]).status_code == 200
-    limit_alerts = [r for r in caplog.records if "kms.alert spread_limit" in r.getMessage()]
-    assert len(limit_alerts) == 1
-    assert "caller=api" in limit_alerts[0].getMessage()
-
-
 def test_worker_sweeps_raise_no_spread_alert(monkeypatch, caplog):
     kms = _load(monkeypatch, DM_KMS_WORKER_TOKEN=WORKER_TOKEN, DM_KMS_API_SPREAD_ALERT="2")
     caplog.set_level(logging.INFO, logger="kms")
     with TestClient(kms.app) as client:
-        for aad in _families(5):
+        for aad in _logins(5):
             wrapped = _wrapped(client, WORKER_TOKEN, aad)
             assert _unwrap(client, WORKER_TOKEN, aad, wrapped).status_code == 200
     assert "kms.alert" not in caplog.text
@@ -218,60 +188,21 @@ def test_the_window_resets_and_logs_its_totals(monkeypatch, caplog):
     kms = _load(
         monkeypatch,
         DM_KMS_WORKER_TOKEN=WORKER_TOKEN,
-        DM_KMS_API_SPREAD_LIMIT="1",
         DM_KMS_SPREAD_WINDOW_SECONDS="60",
     )
     caplog.set_level(logging.INFO, logger="kms")
     now = [1_000_000.0]
     monkeypatch.setattr(kms.time, "time", lambda: now[0])
-    first, second = _families(2)
+    first, second = _logins(2)
     with TestClient(kms.app) as client:
         wraps = {aad: _wrapped(client, API_TOKEN, aad) for aad in (first, second)}
         assert _unwrap(client, API_TOKEN, first, wraps[first]).status_code == 200
         assert _unwrap(client, API_TOKEN, first, wraps[first]).status_code == 200
-        assert _unwrap(client, API_TOKEN, second, wraps[second]).status_code == 429
         now[0] += 60
         assert _unwrap(client, API_TOKEN, second, wraps[second]).status_code == 200
     assert (
-        "kms.window caller=api namespace=family contexts=1 unwraps=2 window_seconds=60"
-        in caplog.text
+        "kms.window caller=api namespace=totp contexts=1 unwraps=2 window_seconds=60" in caplog.text
     )
-
-
-def test_a_canary_unwrap_alerts_and_answers_normally(monkeypatch, caplog):
-    canary = uuid.uuid4()
-    kms = _load(monkeypatch, DM_KMS_CANARY_FAMILIES=f" {uuid.uuid4()} ,{canary}")
-    caplog.set_level(logging.INFO, logger="kms")
-    aad = f"family:{canary}".encode()
-    with TestClient(kms.app) as client:
-        dek = _b64(secrets.token_bytes(32))
-        wrapped = client.post(
-            "/wrap",
-            json={"dek": dek, "aad": _b64(aad)},
-            headers={"Authorization": f"Bearer {API_TOKEN}"},
-        ).json()["wrapped"]
-        assert "kms.alert" not in caplog.text  # creating a canary is not reading one
-        response = _unwrap(client, API_TOKEN, aad, wrapped)
-        # Never refused: rewrap-master unwraps every unit, and a different answer would tell an
-        # attacker which units to skip.
-        assert response.status_code == 200
-        assert response.json() == {"dek": dek}
-    alerts = [r for r in caplog.records if r.getMessage().startswith("kms.alert canary")]
-    assert len(alerts) == 1
-    assert alerts[0].levelno == logging.CRITICAL
-    assert f"aad=family:{canary} caller=app" in alerts[0].getMessage()
-
-
-def test_other_contexts_are_not_canaries(monkeypatch, caplog):
-    canary = uuid.uuid4()
-    kms = _load(monkeypatch, DM_KMS_CANARY_FAMILIES=str(canary))
-    caplog.set_level(logging.INFO, logger="kms")
-    with TestClient(kms.app) as client:
-        for aad in (f"totp:{canary}".encode(), b"family:" + str(uuid.uuid4()).encode()):
-            assert (
-                _unwrap(client, API_TOKEN, aad, _wrapped(client, API_TOKEN, aad)).status_code == 200
-            )
-    assert "kms.alert" not in caplog.text
 
 
 @pytest.mark.parametrize("environment", ["production", "staging"])
@@ -285,35 +216,9 @@ def test_the_compose_dev_token_is_refused_outside_development(monkeypatch, envir
     assert token not in str(error.value)
 
 
-def test_per_user_contexts_never_count_towards_the_family_limit(monkeypatch, caplog):
-    """2FA sign-ins unwrap totp:<user>; counting them as families would let logins trip the cap."""
-    kms = _load(
-        monkeypatch,
-        DM_KMS_WORKER_TOKEN=WORKER_TOKEN,
-        DM_KMS_API_SPREAD_LIMIT="1",
-        DM_KMS_API_SPREAD_ALERT="0",
-    )
-    caplog.set_level(logging.INFO, logger="kms")
-    with TestClient(kms.app) as client:
-        for aad in (
-            f"totp:{uuid.uuid4()}".encode(),
-            f"totp:{uuid.uuid4()}".encode(),
-            f"inbound_address:{uuid.uuid4()}".encode(),
-        ):
-            assert (
-                _unwrap(client, API_TOKEN, aad, _wrapped(client, API_TOKEN, aad)).status_code == 200
-            )
-        (family,) = _families(1)
-        assert (
-            _unwrap(client, API_TOKEN, family, _wrapped(client, API_TOKEN, family)).status_code
-            == 200
-        )
-    assert "kms.alert spread_limit" not in caplog.text
-
-
 @pytest.mark.parametrize("namespace", ["totp", "inbound_address"])
 def test_a_sweep_of_per_user_secrets_still_alerts(monkeypatch, caplog, namespace):
-    """Exempting them from the family limit must not make a bulk 2FA-secret theft silent."""
+    """A bulk 2FA-secret theft must not be silent."""
     kms = _load(monkeypatch, DM_KMS_API_SPREAD_ALERT="3")
     caplog.set_level(logging.INFO, logger="kms")
     with TestClient(kms.app) as client:
@@ -334,71 +239,59 @@ def _report(client, token: str):
     return client.get("/tripwires", headers={"Authorization": f"Bearer {token}"})
 
 
-def test_the_report_counts_alarms_and_holds_no_family_id(monkeypatch):
-    canary = uuid.uuid4()
-    kms = _load(
-        monkeypatch,
-        DM_KMS_WORKER_TOKEN=WORKER_TOKEN,
-        DM_KMS_CANARY_FAMILIES=str(canary),
-        DM_KMS_API_SPREAD_ALERT="2",
-    )
-    aad = f"family:{canary}".encode()
-    families = _families(3)
+def test_the_report_counts_alarms_and_holds_no_id(monkeypatch):
+    kms = _load(monkeypatch, DM_KMS_WORKER_TOKEN=WORKER_TOKEN, DM_KMS_API_SPREAD_ALERT="2")
+    logins = _logins(3)
     with TestClient(kms.app) as client:
         before = _report(client, WORKER_TOKEN).json()
-        wrapped = _wrapped(client, API_TOKEN, aad)
-        assert _unwrap(client, API_TOKEN, aad, wrapped).status_code == 200
-        assert _unwrap(client, WORKER_TOKEN, aad, wrapped).status_code == 200
-        for family in families:
-            wrapped = _wrapped(client, API_TOKEN, family)
-            assert _unwrap(client, API_TOKEN, family, wrapped).status_code == 200
+        for aad in logins:
+            wrapped = _wrapped(client, API_TOKEN, aad)
+            assert _unwrap(client, API_TOKEN, aad, wrapped).status_code == 200
         response = _report(client, WORKER_TOKEN)
     assert re.fullmatch(r"[0-9a-f]{32}", before["boot_id"])
-    assert before["canary"] == {"api": 0, "worker": 0, "app": 0}
-    assert before["spread"] == {"family": 0, "totp": 0, "inbound_address": 0, "other": 0}
+    assert before["spread"] == {"totp": 0, "inbound_address": 0, "other": 0}
     assert response.json() == {
         "boot_id": before["boot_id"],
-        "canary": {"api": 1, "worker": 1, "app": 0},
-        # One alarm for the window, however many families pass the threshold.
-        "spread": {"family": 1, "totp": 0, "inbound_address": 0, "other": 0},
-        "spread_limit": {"family": 0},
+        "family_key": {"api": 0, "worker": 0, "app": 0, "probe": 0},
+        # One alarm for the window, however many logins pass the threshold.
+        "spread": {"totp": 1, "inbound_address": 0, "other": 0},
         "config": {
             "split_tokens": True,
-            "canaries_configured": True,
             "spread_alert_on": True,
-            "spread_limit_on": False,
         },
     }
-    assert str(canary) not in response.text
-    for family in families:
-        assert family.decode().split(":")[1] not in response.text
+    for aad in logins:
+        assert aad.decode().split(":")[1] not in response.text
 
 
-def test_the_spread_limit_is_counted_once_per_window(monkeypatch):
-    kms = _load(
-        monkeypatch,
-        DM_KMS_WORKER_TOKEN=WORKER_TOKEN,
-        DM_KMS_API_SPREAD_LIMIT="1",
-        DM_KMS_API_SPREAD_ALERT="0",
-        DM_KMS_SPREAD_WINDOW_SECONDS="60",
-    )
-    now = [1_000_000.0]
-    monkeypatch.setattr(kms.time, "time", lambda: now[0])
-    families = _families(4)
+@pytest.mark.parametrize("subject", [str(uuid.UUID(int=9)), "rehearsal"])
+def test_every_request_for_a_family_key_is_refused_and_raises_the_alarm(
+    monkeypatch, caplog, subject
+):
+    """Only a family's own devices hold its keys, so nothing legitimate asks: the first request
+    is the alarm, whichever token asks, in either direction and even with a malformed key."""
+    kms = _load(monkeypatch, DM_KMS_WORKER_TOKEN=WORKER_TOKEN)
+    aad = f"family:{subject}".encode()
+    sent = [
+        ("/wrap", {"dek": _b64(bytes(32))}),
+        ("/wrap", {"dek": _b64(bytes(31))}),
+        ("/unwrap", {"wrapped": _b64(bytes(60))}),
+    ]
     with TestClient(kms.app) as client:
-        wraps = {aad: _wrapped(client, API_TOKEN, aad) for aad in families}
-        assert _unwrap(client, API_TOKEN, families[0], wraps[families[0]]).status_code == 200
-        for family in families[1:3]:
-            assert _unwrap(client, API_TOKEN, family, wraps[family]).status_code == 429
-        assert _report(client, WORKER_TOKEN).json()["spread_limit"] == {"family": 1}
-        now[0] += 60  # a new window, and the counters are for the process, so they keep rising
-        assert _unwrap(client, API_TOKEN, families[1], wraps[families[1]]).status_code == 200
-        assert _unwrap(client, API_TOKEN, families[2], wraps[families[2]]).status_code == 429
+        for token in (API_TOKEN, WORKER_TOKEN, PROBE_TOKEN):
+            for route, body in sent:
+                refused = client.post(
+                    route,
+                    json={**body, "aad": _b64(aad)},
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                assert refused.status_code == 403
         report = _report(client, WORKER_TOKEN).json()
-    assert report["spread_limit"] == {"family": 2}
-    assert report["config"]["spread_limit_on"] is True
-    assert report["config"]["spread_alert_on"] is False
-    assert report["config"]["canaries_configured"] is False
+    assert report["family_key"] == {"api": 3, "worker": 3, "app": 0, "probe": 3}
+    alarms = [r for r in caplog.records if r.getMessage().startswith("kms.alert family_key")]
+    assert [r.levelno for r in alarms] == [logging.CRITICAL] * 9
+    assert f"aad={aad.decode()} caller=api" in alarms[0].getMessage()
+    assert kms._BUDGETS.state_size() == 0
 
 
 def test_the_api_token_gets_403_and_a_bad_token_401(monkeypatch):
@@ -411,15 +304,15 @@ def test_the_api_token_gets_403_and_a_bad_token_401(monkeypatch):
 
 def test_the_report_still_answers_at_the_rate_limit(monkeypatch):
     """An attacker driving unwraps past the limit must not blind the reader (the
-    limit is now a family's 600 a minute, refused as a retryable 503 kms_busy)."""
+    limit is a login's 60 a minute, refused as a retryable 503 kms_busy)."""
     from kms.budgets import Budgets
 
     kms = _load(monkeypatch, DM_KMS_WORKER_TOKEN=WORKER_TOKEN)
     kms._BUDGETS = Budgets(clock=lambda: 1000.0)
-    aad = f"family:{uuid.UUID(int=8)}".encode()
+    aad = f"totp:{uuid.UUID(int=8)}".encode()
     with TestClient(kms.app) as client:
         wrapped = _wrapped(client, API_TOKEN, aad)
-        for _ in range(599):
+        for _ in range(59):
             assert _unwrap(client, API_TOKEN, aad, wrapped).status_code == 200
         busy = _unwrap(client, API_TOKEN, aad, wrapped)
         assert busy.status_code == 503
@@ -443,16 +336,14 @@ def test_a_new_process_has_a_new_boot_id(monkeypatch):
 
 def test_a_single_shared_token_gets_the_reduced_report(monkeypatch):
     """The worker's nightly crons count as guarded traffic here, so a spread count means nothing."""
-    canary = uuid.uuid4()
-    kms = _load(monkeypatch, DM_KMS_CANARY_FAMILIES=str(canary), DM_KMS_API_SPREAD_ALERT="1")
-    aad = f"family:{canary}".encode()
+    kms = _load(monkeypatch, DM_KMS_API_SPREAD_ALERT="1")
+    (aad,) = _logins(1)
     with TestClient(kms.app) as client:
         assert _unwrap(client, API_TOKEN, aad, _wrapped(client, API_TOKEN, aad)).status_code == 200
         response = _report(client, API_TOKEN)
     assert response.status_code == 200
     report = response.json()
-    assert set(report) == {"boot_id", "canary", "config"}
-    assert report["canary"] == {"api": 0, "worker": 0, "app": 1}
+    assert set(report) == {"boot_id", "family_key", "config"}
     assert report["config"] == {"split_tokens": False}
 
 
@@ -460,7 +351,7 @@ def test_a_single_shared_token_gets_the_reduced_report(monkeypatch):
     "aad",
     [
         b"",
-        b"family:forged\nkms.alert canary aad=family:x caller=api peer=1.2.3.4",
+        b"family:forged\nkms.alert family_key aad=totp:x caller=api peer=1.2.3.4",
         b"family:with space",
         b"family:\xff",
         b"family:\x7f",
@@ -471,11 +362,9 @@ def test_a_single_shared_token_gets_the_reduced_report(monkeypatch):
 def test_an_unprintable_or_oversized_aad_is_refused_before_counting(
     monkeypatch, caplog, route, aad
 ):
-    canary = uuid.uuid4()
     kms = _load(
         monkeypatch,
         DM_KMS_WORKER_TOKEN=WORKER_TOKEN,
-        DM_KMS_CANARY_FAMILIES=str(canary),
         DM_KMS_API_SPREAD_ALERT="1",
     )
     caplog.set_level(logging.INFO, logger="kms")
@@ -489,7 +378,7 @@ def test_an_unprintable_or_oversized_aad_is_refused_before_counting(
         response = client.post(route, json=body, headers={"Authorization": f"Bearer {API_TOKEN}"})
         report = _report(client, WORKER_TOKEN).json()
     assert response.status_code == 422
-    assert report["spread"] == {"family": 0, "totp": 0, "inbound_address": 0, "other": 0}
+    assert report["spread"] == {"totp": 0, "inbound_address": 0, "other": 0}
     assert kms._spread.contexts == {}
     assert "kms.alert" not in caplog.text
     assert "unwrap FAILED" not in caplog.text
@@ -512,7 +401,7 @@ def test_a_non_canonical_aad_is_refused_before_counting(monkeypatch):
     are now, so nothing else reaches AES or keyed admission state."""
     kms = _load(monkeypatch)
     with TestClient(kms.app) as client:
-        for aad in (b"x" * 128, b"family:rehearsal"):
+        for aad in (b"x" * 128, b"totp:rehearsal"):
             response = client.post(
                 "/wrap",
                 json={"dek": _b64(secrets.token_bytes(32)), "aad": _b64(aad)},
@@ -528,7 +417,6 @@ def _in_use_aads() -> list[bytes]:
 
     subject = uuid.uuid4()
     return [
-        f"family:{subject}".encode(),
         f"totp:{subject}".encode(),
         f"inbound_address:{subject}".encode(),
         _PROBE_AAD,
@@ -538,7 +426,6 @@ def _in_use_aads() -> list[bytes]:
 
 def test_every_aad_in_use_still_works(monkeypatch):
     assert [aad.partition(b":")[0] for aad in _in_use_aads()] == [
-        b"family",
         b"totp",
         b"inbound_address",
         b"secops",
@@ -575,7 +462,7 @@ def test_junk_namespaces_are_refused_before_counting(monkeypatch, caplog):
         report = _report(client, WORKER_TOKEN).json()
     assert kms._spread.contexts == {}
     assert kms._BUDGETS.state_size() == 0
-    assert report["spread"] == {"family": 0, "totp": 0, "inbound_address": 0, "other": 0}
+    assert report["spread"] == {"totp": 0, "inbound_address": 0, "other": 0}
     assert "kms.alert" not in caplog.text
 
 

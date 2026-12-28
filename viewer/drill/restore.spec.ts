@@ -14,7 +14,7 @@ const records = JSON.parse(readFileSync(path.join(root, "data/records.json"), "u
 const documents = JSON.parse(readFileSync(path.join(root, "data/documents.json"), "utf8")) as { filename: string; file_path: string }[];
 const record = records.find(row => row.title === "SCALEBACKUPsecretDiagnosis");
 if (record?.excluded_from_processing !== true) {
-  throw new Error("The scaling drill record must be private (excluded_from_processing=true); select a private test_backup_v2_zip_round_trip archive.");
+  throw new Error("The scaling drill record must be private (excluded_from_processing=true); select a private test_backup_zip_round_trip archive.");
 }
 const member = members.find(row => row.id === record?.member_id);
 if (!member) throw new Error("Restored archive does not contain the scaling drill's fictional person and record.");

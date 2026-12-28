@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  medianOf,
   ordinal,
   percentileDefsFor,
   percentileFor,
@@ -51,16 +50,6 @@ describe("blood pressure has two components", () => {
   it("exposes systolic (value) and diastolic (value2)", () => {
     const defs = percentileDefsFor("blood_pressure");
     expect(defs.map((d) => d.component)).toEqual(["value", "value2"]);
-  });
-});
-
-describe("medianOf", () => {
-  it("handles odd and even lengths", () => {
-    expect(medianOf([3, 1, 2])).toBe(2);
-    expect(medianOf([1, 2, 3, 4])).toBe(2.5);
-  });
-  it("returns null when empty", () => {
-    expect(medianOf([])).toBeNull();
   });
 });
 

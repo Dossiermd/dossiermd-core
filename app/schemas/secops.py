@@ -59,7 +59,7 @@ _ENTITY_KEY_FORMS: dict[str, re.Pattern[str]] = {
     "family": _HASH_KEY,
     "operator": _UUID_KEY,
     # `exfil.key_sweep` keeps one alert per namespace, so each can be muted on its own.
-    "instance": re.compile("instance|family|totp|inbound_address|other"),
+    "instance": re.compile("instance|totp|inbound_address|other"),
 }
 
 

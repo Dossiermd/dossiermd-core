@@ -61,7 +61,7 @@ def test_entity_label_rules():
         assert views.entity_label(entity_type, "cleared") == "Cleared"
 
 
-@pytest.mark.parametrize("namespace", ["family", "totp", "inbound_address", "other"])
+@pytest.mark.parametrize("namespace", ["totp", "inbound_address", "other"])
 def test_a_sweep_alert_names_its_namespace(namespace):
     assert views.entity_label("instance", namespace) == f"Namespace {namespace}"
 

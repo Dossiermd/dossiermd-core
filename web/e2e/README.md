@@ -71,8 +71,7 @@ receiving-off requires zero.
 
 Every test registers its own fresh account through the API with the password-never-sent
 sign-up the web client runs (the OPAQUE ceremony and the device-held key bundle, built with the
-app's own `src/lib/vaultCustody.ts`; `/auth/register` answers `409 opaque_required` when
-`DM_TNO_MODE=enforce`), finishes first-run setup with `PATCH /me` (the way the app persists
+app's own `src/lib/vaultCustody.ts`), finishes first-run setup with `PATCH /me` (the way the app persists
 it), then signs in through the login page, answers the first-use "Verify server security keys"
 prompt ("Trust this server") and accepts the "Before you start" disclaimer there. Direct API
 calls go through `asUser`, which adds the vault grant (`X-Vault-Grant`) and re-sends once per
@@ -228,12 +227,12 @@ The separate recovery drill consumes a freshly restored and re-exported fictiona
 archive, not the viewer's assembled sample fixture. Rebuild the committed viewer
 twice under Node 24, verify identical hashes, rebuild API/worker images, then restore
 and export through the operator backup and export instructions.
-Select a **private** `tests/test_scaling_backup.py::test_backup_v2_zip_round_trip`
+Select a **private** `tests/test_scaling_backup.py::test_backup_zip_round_trip`
 case for this drill, for example (from the repository root, in the locked backend
 test environment):
 
 ```bash
-PYTHONPATH="$PWD" PYTHONDONTWRITEBYTECODE=1 python -m pytest -p no:cacheprovider -W ignore 'tests/test_scaling_backup.py::test_backup_v2_zip_round_trip[private-finite-pre-session-backup]'
+PYTHONPATH="$PWD" PYTHONDONTWRITEBYTECODE=1 python -m pytest -p no:cacheprovider -W ignore 'tests/test_scaling_backup.py::test_backup_zip_round_trip[private-finite-pre-session-backup]'
 ```
 
 Unpack that case's **fresh** `restored-archive.zip` from its pytest temporary

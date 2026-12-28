@@ -11,6 +11,7 @@ from app.security import locks, rotation
 from app.security.principal import Principal
 from app.services import oauth_health
 from app.worker import main as worker
+from tests.key_change_helpers import change_family_keys
 from tests.test_oauth_sync import _make_integration
 from tests.test_profile_sync_permissions import mirror_case
 
@@ -37,27 +38,22 @@ async def test_retirement_serializes_with_dek_rotation(
     gate.start.set()
     attempting = asyncio.Event()
     pids = {}
-    worker_lock, rotation_lock = (
-        locks.acquire_family_crypto_lock,
-        rotation.acquire_family_crypto_lock,
-    )
+    real_lock = locks.acquire_family_crypto_lock
 
-    def tracked(original, name):
+    def tracked(name):
         async def acquire(session, family_id, **kwargs):
             pids[name] = await session.scalar(text("SELECT pg_backend_pid()"))
             if name == "retire":
                 attempting.set()
-            result = await original(session, family_id, **kwargs)
+            result = await real_lock(session, family_id, **kwargs)
             if result and ((name == "rotate") == rotation_first) and not gate.arrived.is_set():
                 await gate.pause()
             return result
 
         return acquire
 
-    monkeypatch.setattr(
-        "app.security.locks.acquire_family_crypto_lock", tracked(worker_lock, "retire")
-    )
-    monkeypatch.setattr(rotation, "acquire_family_crypto_lock", tracked(rotation_lock, "rotate"))
+    monkeypatch.setattr("app.security.locks.acquire_family_crypto_lock", tracked("retire"))
+    monkeypatch.setattr(rotation, "acquire_family_crypto_lock", tracked("rotate"))
 
     async def rotate(lock_timeout_ms=None):
         async with pg_race.participant("rotate-connector") as participant:
@@ -67,7 +63,7 @@ async def test_retirement_serializes_with_dek_rotation(
                 await participant.session.execute(
                     text(f"SET LOCAL lock_timeout = '{int(lock_timeout_ms)}ms'")
                 )
-            await rotation.rotate_family_dek(participant.session, fid, Principal.worker("test"))
+            await change_family_keys(participant.session, fid, Principal.worker("test"))
             await participant.session.commit()
 
     if rotation_first:

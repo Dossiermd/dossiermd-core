@@ -51,18 +51,6 @@ async def test_boundary_zeroes_the_key_on_exit(db_session, monkeypatch: pytest.M
     seed = await seed_crypto_family(db_session)
     await db_session.commit()
     captured: dict[str, bytearray] = {}
-
-    class _FakeKMS:
-        def wrap(self, dek: bytes, *, aad: bytes, owner_id=None) -> bytes:  # pragma: no cover
-            return dek
-
-        def unwrap(self, wrapped: bytes, *, aad: bytes, owner_id=None) -> bytes:
-            return bytes(range(32))
-
-        async def unwrap_async(self, wrapped: bytes, *, aad: bytes, owner_id=None) -> bytes:
-            return self.unwrap(wrapped, aad=aad)
-
-    monkeypatch.setattr(boundary, "get_kms", lambda: _FakeKMS())
     monkeypatch.setattr(boundary, "record_audit", _noop_audit)
 
     with pytest.raises(RuntimeError):
@@ -504,7 +492,6 @@ def _prod_settings(**over):
     base = dict(
         **AUTH_SETTINGS,
         environment="production",
-        tno_mode="enforce",
         jwt_secret="a-strong-random-secret-value-0123456789",
         master_key="",
         auto_create_schema=False,

@@ -101,7 +101,8 @@ async def run_creation_privacy_race(pg_race, pg_client, monkeypatch, *, operatio
 
     def counted(cipher, *args, **kwargs):
         if _actor.get() == "operation":
-            decrypts.append(kwargs.get("context"))
+            if not (kwargs.get("context") or b"").startswith(b"member:"):  # the person's own name
+                decrypts.append(kwargs.get("context"))
         return decrypt(cipher, *args, **kwargs)
 
     monkeypatch.setattr(FamilyCipher, "decrypt", counted)
