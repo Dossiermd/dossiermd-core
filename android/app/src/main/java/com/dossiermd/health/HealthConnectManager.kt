@@ -448,10 +448,10 @@ class HealthConnectManager(private val context: Context) {
             out += custom("vo2max", it.vo2MillilitersPerMinuteKilogram, "mL/kg/min", it.time)
         }
         // Sleep is not a reading: a night goes up once, as a sleep entry ([readSleepSessions]).
-        // Each session carries its GPS route, so few are read at a time.
-        read(ExerciseSessionRecord::class, WORKOUT_PAGE) {
-            val minutes = Duration.between(it.startTime, it.endTime).toMinutes().toDouble()
-            out += custom("exercise", minutes, "min", it.endTime)
+        // Each session carries its GPS route, so few are read at a time. A late one can be an edit of a
+        // workout already sent, so its minutes go up only with a new workout ([exerciseMinutes]).
+        if (changedSince == null) read(ExerciseSessionRecord::class, WORKOUT_PAGE) {
+            out += exerciseMinutes(it.startTime, it.endTime)
         }
         // distance / calories / floors / hydration are aggregated above (de-duplicated).
 
@@ -476,7 +476,7 @@ class HealthConnectManager(private val context: Context) {
         return try {
             // Before the old feed is read to its end, so that nothing falls between the two.
             val fresh = if (token == null || !sameTypes) client.getChangesToken(ChangesTokenRequest(types)) else null
-            val next = token?.let { readChanges(it, days) }
+            val next = token?.let { readChanges(it, sameTypes, days) }
             HcChanges(fresh ?: next ?: client.getChangesToken(ChangesTokenRequest(types)), days)
         } catch (e: CancellationException) {
             throw e
@@ -488,7 +488,7 @@ class HealthConnectManager(private val context: Context) {
 
     /** Adds the days named after [token] to [days] and returns the token to go on from, or null when
      *  [token] is of no use any more. */
-    private suspend fun readChanges(token: String, days: MutableSet<LocalDate>): String? {
+    private suspend fun readChanges(token: String, sameTypes: Boolean, days: MutableSet<LocalDate>): String? {
         val zone = ZoneId.systemDefault()
         var at = token
         while (true) {
@@ -497,8 +497,9 @@ class HealthConnectManager(private val context: Context) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // Any other error, such as a rate limit, says nothing about the token.
-                if (e !is IllegalArgumentException && e !is SecurityException) throw e
+                // Any other error, such as a rate limit or a phone that just went to the background,
+                // says nothing about the token. With other types than before, access to one may be gone.
+                if (e !is IllegalArgumentException && (sameTypes || e !is SecurityException)) throw e
                 return null
             }
             if (page.changesTokenExpired) return null
@@ -555,6 +556,9 @@ class HealthConnectManager(private val context: Context) {
         }
         error("${type.simpleName} read exceeded the page safety cap; window remains incomplete")
     }
+
+    fun exerciseMinutes(start: Instant, end: Instant) =
+        custom("exercise", Duration.between(start, end).toMinutes().toDouble(), "min", end)
 
     private fun custom(name: String, value: Double, unit: String, at: Instant) =
         HcSample(metricType = "other", value = value, unit = unit, measuredAt = at, customMetric = name)

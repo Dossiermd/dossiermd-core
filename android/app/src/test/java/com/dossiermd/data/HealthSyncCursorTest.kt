@@ -1612,9 +1612,41 @@ class HealthSyncCursorTest {
         assertEquals(setOf(left), repo.tokens.healthPending())
     }
 
-    private fun pendingDays(from: Long, to: Long, zone: String = java.time.ZoneId.systemDefault().id): String {
+    private fun pendingDays(from: Long, to: Long, zone: String = java.time.ZoneId.systemDefault().id, family: String = session.activeFamilyId): String {
         val today = java.time.LocalDate.now()
-        return "${today.minusDays(from)}|${today.minusDays(to)}||false|$zone"
+        return "${today.minusDays(from)}|${today.minusDays(to)}||false|$zone|$family"
+    }
+
+    /** The person switched to another family before the first import was done. */
+    @Test fun whatOneFamilyWaitsForIsNotSentToAnother() = runBlocking {
+        repo.syncHealth(session)
+        val theirs = pendingDays(365, 30, family = "another-family")
+        repo.tokens.setLastSync(repo.tokens.lastSync()!!, setOf(theirs))
+        heartRatePages = listOf(listOf(heartRateAt(1), heartRateAt(40)))
+        batches.clear()
+        assertTrue(repo.syncHealth(session).complete)
+        assertEquals(1, sentHeartRates().size)
+        assertEquals(setOf(theirs), repo.tokens.healthPending())
+    }
+
+    /** An app can change an old workout: the minutes of the first version stand already. */
+    @Test fun aLateWorkoutSendsItsMinutesOnlyWhenItIsNew() = runBlocking {
+        repo.syncHealth(session)
+        val at = Instant.now().minus(Duration.ofDays(10))
+        fun minutes() = batches.flatMap { it.measurements }.filter { it.custom_metric == "exercise" && it.measured_at.orEmpty() < "${at.plusSeconds(90_000)}" }
+        val late = run(at, "late").writtenNow()
+        exerciseRecords = listOf(late)
+        changedRecords = listOf(late)
+        batches.clear(); workoutBodies.clear()
+        repo.syncHealth(session)
+        assertEquals(1, workoutBodies.size)
+        assertEquals("Strava" to 30.0, minutes().single().let { it.source_app to it.value })
+
+        listedWorkouts = listOf(WorkoutSessionOut("1", "mem-1", workoutDay(at), "running", started_at = "$at", external_id = "late"))
+        changedRecords = listOf(late.writtenNow())
+        batches.clear(); workoutBodies.clear()
+        repo.syncHealth(session)
+        assertTrue(workoutBodies.isEmpty() && minutes().isEmpty())
     }
 
     /** What is left moves out of the year when no sync runs for some days. */
@@ -1820,7 +1852,7 @@ class HealthSyncCursorTest {
     @Test fun aFeedThatDoesNotAnswerKeepsItsTokenAndTheSyncGoesOn() = runBlocking {
         repo.syncHealth(session)
         val token = repo.tokens.healthChangesToken()
-        for (failure in listOf(IOException("busy"), IllegalStateException("rate limited"))) {
+        for (failure in listOf(IOException("busy"), IllegalStateException("rate limited"), SecurityException("in the background"))) {
             changesFailure = failure
             assertTrue(repo.syncHealth(session).complete)
             assertEquals(token, repo.tokens.healthChangesToken())

@@ -3304,17 +3304,20 @@ class DossierMDRepository(
         var synced = cursor
         // What is still to send besides the last days: the first import at the start, then what is
         // left of it, and days that records were written for late.
-        val pending = if (cursor == null) mutableSetOf(PendingHealthDays(yearStart, today)) else {
-            tokens.healthPending().mapNotNull { PendingHealthDays.parse(it)?.within(yearStart, today) }.toMutableSet()
+        // What another family still waits for is kept for the next sync there.
+        val (ours, elsewhere) = tokens.healthPending().mapNotNull { PendingHealthDays.parse(it) }
+            .partition { it.family == run.familyId }
+        val pending = if (cursor == null) mutableSetOf(PendingHealthDays(run.familyId, yearStart, today)) else {
+            ours.mapNotNull { it.within(yearStart, today) }.toMutableSet()
         }
         suspend fun save() = synced?.let {
-            tokens.setLastSync(DateTimeFormatter.ISO_INSTANT.format(it), pending.map { days -> days.encoded() }.toSet())
+            tokens.setLastSync(DateTimeFormatter.ISO_INSTANT.format(it), (pending + elsewhere).map { days -> days.encoded() }.toSet())
         }
         var complete = true
         // Of the last days: what the person started the sync for, so it is reported as a failed sync.
         var failure: Exception? = null
         if (cursor == null) {
-            addChangedHealthDays(run, pending)
+            addChangedHealthDays(run, pending, elsewhere)
         } else {
             // Overlap the incremental window by a few days. Health Connect source apps (watches,
             // Fitbit, Oura, OMRON, Google Fit…) commonly write readings LATER but stamped with an
@@ -3322,7 +3325,7 @@ class DossierMDRepository(
             // sync, with `overwrite` so re-reads replace rather than duplicate, catches them. The
             // changes feed names the older days; where it has expired, this window is what is left.
             val since = minOf(cursor, run.until.minus(BACKFILL_LOOKBACK_DAYS, ChronoUnit.DAYS))
-            addChangedHealthDays(run, pending)
+            addChangedHealthDays(run, pending, elsewhere)
             complete = try {
                 importHealthWindow(run, since, run.until, HealthImportMode.INCREMENTAL)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -3387,11 +3390,11 @@ class DossierMDRepository(
     /** Local days still to send. With [changedSince], only what an app wrote after that: the rest of
      *  those days was sent before, and the person may have corrected or deleted it since. */
     private data class PendingHealthDays(
-        val first: java.time.LocalDate, val last: java.time.LocalDate,
+        val family: String, val first: java.time.LocalDate, val last: java.time.LocalDate,
         val changedSince: Instant? = null, val failed: Boolean = false,
         val zone: String = java.time.ZoneId.systemDefault().id,
     ) {
-        fun encoded() = listOf(first, last, changedSince ?: "", failed, zone).joinToString("|")
+        fun encoded() = listOf(first, last, changedSince ?: "", failed, zone, family).joinToString("|")
 
         /** The part between [from] and [today], or null. A day begins at another moment in another
          *  time zone, so after a journey one more day is taken on both sides. */
@@ -3404,9 +3407,10 @@ class DossierMDRepository(
 
         companion object {
             fun parse(text: String): PendingHealthDays? = runCatching {
-                val (first, last, changedSince, failed, zone) = text.split("|")
+                val parts = text.split("|")
+                val (first, last, changedSince, failed, zone) = parts
                 PendingHealthDays(
-                    java.time.LocalDate.parse(first), java.time.LocalDate.parse(last),
+                    parts[5], java.time.LocalDate.parse(first), java.time.LocalDate.parse(last),
                     changedSince.ifEmpty { null }?.let(Instant::parse), failed.toBoolean(), zone,
                 )
             }.getOrNull()
@@ -3415,7 +3419,9 @@ class DossierMDRepository(
 
     /** Adds to [pending] the days of the last year on which Health Connect says records were added or
      *  changed, and moves on in its feed. */
-    private suspend fun addChangedHealthDays(run: HealthRun, pending: MutableSet<PendingHealthDays>) {
+    private suspend fun addChangedHealthDays(
+        run: HealthRun, pending: MutableSet<PendingHealthDays>, elsewhere: List<PendingHealthDays>,
+    ) {
         val types = health.changeTypes(run.granted)
         // The feed names what was written after the last look at it. An hour more, in case the phone's clock was set back.
         val since = tokens.healthChangesAt()?.minus(1, ChronoUnit.HOURS) ?: Instant.EPOCH
@@ -3430,9 +3436,9 @@ class DossierMDRepository(
             var last = first
             while (last.plusDays(1) in days) last = last.plusDays(1)
             days.removeAll { it <= last }
-            pending += PendingHealthDays(first, last, changedSince = since)
+            pending += PendingHealthDays(run.familyId, first, last, changedSince = since)
         }
-        tokens.setHealthChanges(changes.token, types, at, pending.map { it.encoded() }.toSet())
+        tokens.setHealthChanges(changes.token, types, at, (pending + elsewhere).map { it.encoded() }.toSet())
     }
 
     private enum class HealthImportMode {
@@ -3577,31 +3583,30 @@ class DossierMDRepository(
                 keyedRows.subList(0, chunk.size).clear()
             }
         }
+        fun row(it: com.dossiermd.health.HcSample) = MeasurementCreate(
+            member_id = memberId,
+            metric_type = it.metricType,
+            custom_metric = it.customMetric,
+            value = it.value,
+            value2 = it.value2,
+            unit = it.unit,
+            measured_at = DateTimeFormatter.ISO_INSTANT.format(it.measuredAt),
+            source = "health_app",
+            // The originating app under Health Connect (Fitbit / Samsung Health / …), for
+            // per-reading provenance. Null for aggregated daily totals (no single origin).
+            source_app = it.originApp?.take(120),
+            total_day = it.totalDay?.toString(),
+            // The server replaces only the same phone writer (health_app and device count as one
+            // source family, keyed by source_app), so other apps' and manual readings at the
+            // same time stay. A day's total grows, so every sync replaces it.
+            overwrite = !keepStored || it.totalDay != null,
+        )
         // Each part is sent as it is read: a year of heart rate does not fit in memory.
         val readComplete = health.readSamples(since, until, run.granted, changedSince) { part ->
             // Collapse only exact duplicates. Identical values from different writers stay apart
             // so the server can drop the cloud-covered one and keep the other.
             val samples = part.distinct()
-            val rows = samples.map {
-                MeasurementCreate(
-                    member_id = memberId,
-                    metric_type = it.metricType,
-                    custom_metric = it.customMetric,
-                    value = it.value,
-                    value2 = it.value2,
-                    unit = it.unit,
-                    measured_at = DateTimeFormatter.ISO_INSTANT.format(it.measuredAt),
-                    source = "health_app",
-                    // The originating app under Health Connect (Fitbit / Samsung Health / …), for
-                    // per-reading provenance. Null for aggregated daily totals (no single origin).
-                    source_app = it.originApp?.take(120),
-                    total_day = it.totalDay?.toString(),
-                    // The server replaces only the same phone writer (health_app and device count as one
-                    // source family, keyed by source_app), so other apps' and manual readings at the
-                    // same time stay. A day's total grows, so every sync replaces it.
-                    overwrite = !keepStored || it.totalDay != null,
-                )
-            }
+            val rows = samples.map(::row)
             run.found += rows.size
             // A full year goes up with the keys: without them the server does not find a reading
             // that came from an archive or another app, and would store it twice.
@@ -3757,6 +3762,12 @@ class DossierMDRepository(
                     known[typedIn] = workout
                     return@forEach
                 }
+                // With its reading first: once the workout is known, a retry would leave the reading out.
+                if (changedSince != null) {
+                    run.found++
+                    keyedRows += row(health.exerciseMinutes(w.start, w.end).copy(originApp = w.originApp))
+                    sendKeyed(1)
+                }
                 // Keyed per synced workout, as each night above: a re-send of this request (an auth
                 // refresh) replays its receipt; a later sync skips it by the read above.
                 val idempotencyKey = java.util.UUID.randomUUID().toString()
@@ -3794,6 +3805,7 @@ class DossierMDRepository(
         } } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (e: Exception) {
+            if (e is java.io.IOException || e is retrofit2.HttpException) run.failed(e)
             run.readFailure = run.readFailure ?: e
             unsent++
         }
