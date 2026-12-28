@@ -552,6 +552,7 @@ REVIEWED_PRIMITIVE_ADOPTERS = {
     "app/security/recovery.py": "cancellation-safe prepared recovery KDF before locks",
     "app/services/invitation_proof.py": "graduation work slot and proof checks",
     "app/api/auth.py": "sign-in/invitation KDF and admission",
+    "app/api/units.py": "graduation invitation admission",
     "app/security/passwords.py": "bounded password KDF wrappers",
     "app/services/moveout.py": "validated source-family transport lease before copy",
     "app/api/admin.py": "operator privileged-action admission",

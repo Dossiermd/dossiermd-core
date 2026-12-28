@@ -130,10 +130,8 @@ def _artifact_aad(job: ExportJob) -> bytes:
     return f"dm-export-artifact-v1|{job.family_id}|{job.id}".encode("ascii")
 
 
-async def _encrypt_tno_artifact(session: AsyncSession, job: ExportJob, data: bytes) -> bytes | None:
+async def _encrypt_tno_artifact(session: AsyncSession, job: ExportJob, data: bytes) -> bytes:
     """Encrypt ``archive`` / ``import`` artifacts under ``Pub_Vault_Private`` / ``DK_Private``."""
-    if job.kind not in ("archive", "import"):
-        return None
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -153,7 +151,7 @@ async def _encrypt_tno_artifact(session: AsyncSession, job: ExportJob, data: byt
 
     fk = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == job.family_id))
     if fk is None:
-        return None
+        raise ValueError(f"family {job.family_id} has no keys to seal an export to")
     bundle = peek_vault_bundle_for_family(job.family_id)
     try:
         target_pub = fk.pub_vault_private or fk.pub_vault
@@ -301,10 +299,10 @@ async def store_artifact(
     holds in the clear."""
     if len(data) > max_artifact_bytes():
         raise ArtifactTooLarge()
-    sealed = await _encrypt_tno_artifact(session, job, data)
-    suffix = _SEALED_SUFFIX
-    if sealed is None:
+    if job.kind == "backup":
         sealed, suffix = data, ".zip"
+    else:
+        sealed, suffix = await _encrypt_tno_artifact(session, job, data), _SEALED_SUFFIX
     store = get_blob_store()
     job.storage_backend = store.backend
     if store.backend != BACKEND_DB:

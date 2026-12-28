@@ -1260,7 +1260,7 @@ async def test_the_payload_holds_no_identifier(key_service, posts):
 
     [body] = posts.bodies
     assert set(body) == {"source", "region", "boot_id", "family_key", "spread"}
-    assert set(body["family_key"]) <= {"api", "worker", "app"}
+    assert set(body["family_key"]) <= {"api", "worker", "app", "probe"}
     assert set(body["spread"]) <= {"totp", "inbound_address", "other"}
 
 

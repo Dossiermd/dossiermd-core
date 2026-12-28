@@ -158,7 +158,7 @@ SIGNALS: Mapping[SignalKind, SignalSpec] = MappingProxyType(
                 "platform",
                 "high",
                 90,
-                {"caller": frozenset({"api", "worker", "app"})},
+                {"caller": frozenset({"api", "worker", "app", "probe"})},
                 stores_network=False,
             ),
             SignalSpec(

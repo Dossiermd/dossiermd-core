@@ -105,7 +105,7 @@ TABLE = [
         90,
         60,
         False,
-        {"caller": {"api", "worker", "app"}},
+        {"caller": {"api", "worker", "app", "probe"}},
     ),
     (
         "KMS_KEY_SWEEP",

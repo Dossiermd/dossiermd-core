@@ -445,6 +445,13 @@ async def test_backup_refuses_missing_recovery_wrap_and_export_refuses_unencrypt
             await store_artifact(session, job, b"plaintext-archive-bytes")
         assert exc_info.value.status_code == 428
 
+        # Nor does a family whose key row is gone fall back to storing it as built.
+        await session.delete(fk)
+        await session.flush()
+        with pytest.raises(ValueError, match="no keys to seal"):
+            await store_artifact(session, job, b"plaintext-archive-bytes")
+        assert job.artifact_bytes is None and job.artifact_ref is None
+
     # connector_ingest must not contain the static public fallback key
     ci_src = Path("app/services/connector_ingest.py").read_text(encoding="utf-8")
     assert "dm-dedup-fallback" not in ci_src

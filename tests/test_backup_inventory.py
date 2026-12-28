@@ -323,11 +323,11 @@ def test_deflate_drains_buffered_output_at_chunk_boundary(size):
 def test_late_forged_member_reaches_actual_aggregate_before_declared_length_check():
     from tests.restore_runtime_cases import large_zip
 
-    with large_zip([4096] * 4, forged=True) as source:
+    with large_zip([8192] * 4, forged=True) as source:
         # Lowered immutable instance only here: production runtime cases use 10 GiB.
-        limits = replace(BackupLimits(), max_member_bytes=4096, max_decoded_bytes=16384)
+        limits = replace(BackupLimits(), max_member_bytes=8192, max_decoded_bytes=32768)
         inventory = inventory_zip(source, limits)
-        budget = DecodeBudget(16384)
+        budget = DecodeBudget(32768)
         accepted_blobs = 0
         with pytest.raises(BackupValidationError, match="input_limit_exceeded"):
             for entry in inventory.entries:
@@ -335,4 +335,4 @@ def test_late_forged_member_reaches_actual_aggregate_before_declared_length_chec
                 if entry.name != "manifest.json":
                     accepted_blobs += 1
         assert accepted_blobs == 3
-        assert budget.used > 12288
+        assert budget.used > 24576

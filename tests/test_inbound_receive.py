@@ -750,6 +750,7 @@ async def test_cli_consent_denial_prints_counts_only(client, monkeypatch, tmp_pa
     from unittest.mock import Mock
 
     from app.models.inbound_mail import InboundAddress
+    from app.security import boundary
 
     ctx, address = await _address(client, monkeypatch, "revoked-cli@example.com")
     async with _db.SessionLocal() as session:
@@ -761,7 +762,9 @@ async def test_cli_consent_denial_prints_counts_only(client, monkeypatch, tmp_pa
         )
         row.processor_consented_at = None
         await session.commit()
-    monkeypatch.setattr(receive, "open_family_cipher", Mock(side_effect=AssertionError("crypto")))
+    monkeypatch.setattr(
+        boundary, "open_public_family_cipher", Mock(side_effect=AssertionError("crypto"))
+    )
     path = tmp_path / "message.eml"
     path.write_bytes(plain_trusted_forward())
     capsys.readouterr()

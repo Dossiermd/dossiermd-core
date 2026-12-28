@@ -418,7 +418,7 @@ _spread_lock = threading.Lock()
 _NAMESPACES = frozenset({"totp", "inbound_address"})
 # Alarms raised by this process, never a running count: "has a tripwire fired" is all a reader
 # of the report learns. Both move only under _spread_lock.
-_family_key_alarms = {"api": 0, "worker": 0, "app": 0}
+_family_key_alarms = {"api": 0, "worker": 0, "app": 0, "probe": 0}
 _spread_alarms = {"totp": 0, "inbound_address": 0, "other": 0}
 
 
@@ -555,7 +555,7 @@ def _credential(caller: str) -> Literal["service", "probe"]:
 
 def _refuse_family_key(aad: bytes, caller: str, request: Request) -> None:
     """The server holds no family key, so a request for one is an intruder or a bug."""
-    if caller not in _family_key_alarms or not aad.startswith(b"family:"):
+    if not aad.startswith(b"family:"):
         return
     with _spread_lock:
         _family_key_alarms[caller] += 1
@@ -573,9 +573,9 @@ def wrap(body: WrapIn, request: Request, caller: str = Depends(_caller)) -> dict
     """Order (binding): authenticate → validate canonical input → admit → AES."""
     dek = _b64(body.dek)
     aad = _decode_aad(body.aad)
+    _refuse_family_key(aad, caller, request)
     if len(dek) != 32:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "dek must be 32 bytes")
-    _refuse_family_key(aad, caller, request)
     key = classify_aad(
         aad, credential=_credential(caller), operation="wrap", owner_id=body.owner_id
     )

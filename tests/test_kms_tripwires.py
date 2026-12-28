@@ -252,7 +252,7 @@ def test_the_report_counts_alarms_and_holds_no_id(monkeypatch):
     assert before["spread"] == {"totp": 0, "inbound_address": 0, "other": 0}
     assert response.json() == {
         "boot_id": before["boot_id"],
-        "family_key": {"api": 0, "worker": 0, "app": 0},
+        "family_key": {"api": 0, "worker": 0, "app": 0, "probe": 0},
         # One alarm for the window, however many logins pass the threshold.
         "spread": {"totp": 1, "inbound_address": 0, "other": 0},
         "config": {
@@ -269,13 +269,17 @@ def test_every_request_for_a_family_key_is_refused_and_raises_the_alarm(
     monkeypatch, caplog, subject
 ):
     """Only a family's own devices hold its keys, so nothing legitimate asks: the first request
-    is the alarm, from either caller and in either direction."""
+    is the alarm, whichever token asks, in either direction and even with a malformed key."""
     kms = _load(monkeypatch, DM_KMS_WORKER_TOKEN=WORKER_TOKEN)
     aad = f"family:{subject}".encode()
-    sent = {"/wrap": {"dek": _b64(bytes(32))}, "/unwrap": {"wrapped": _b64(bytes(60))}}
+    sent = [
+        ("/wrap", {"dek": _b64(bytes(32))}),
+        ("/wrap", {"dek": _b64(bytes(31))}),
+        ("/unwrap", {"wrapped": _b64(bytes(60))}),
+    ]
     with TestClient(kms.app) as client:
-        for token in (API_TOKEN, WORKER_TOKEN):
-            for route, body in sent.items():
+        for token in (API_TOKEN, WORKER_TOKEN, PROBE_TOKEN):
+            for route, body in sent:
                 refused = client.post(
                     route,
                     json={**body, "aad": _b64(aad)},
@@ -283,9 +287,9 @@ def test_every_request_for_a_family_key_is_refused_and_raises_the_alarm(
                 )
                 assert refused.status_code == 403
         report = _report(client, WORKER_TOKEN).json()
-    assert report["family_key"] == {"api": 2, "worker": 2, "app": 0}
+    assert report["family_key"] == {"api": 3, "worker": 3, "app": 0, "probe": 3}
     alarms = [r for r in caplog.records if r.getMessage().startswith("kms.alert family_key")]
-    assert [r.levelno for r in alarms] == [logging.CRITICAL] * 4
+    assert [r.levelno for r in alarms] == [logging.CRITICAL] * 9
     assert f"aad={aad.decode()} caller=api" in alarms[0].getMessage()
     assert kms._BUDGETS.state_size() == 0
 
