@@ -1074,14 +1074,18 @@ async def retire_source_egress(
                         .where(Hub.family_id == family_id, Hub.id.in_(latched_hub_ids))
                         .execution_options(populate_existing=True)
                     ):
+                        # Sealed to an older private key is private already.
                         if hub.payload_ciphertext:
-                            pt_h = tc.decrypt(
-                                hub.payload_ciphertext,
-                                context=hub.aad_context("payload_ciphertext"),
-                            )
-                            hub.payload_ciphertext = tc.encrypt(
-                                pt_h, context=hub.aad_context("payload_ciphertext"), private=True
-                            )
+                            with contextlib.suppress(LockedPrivateEpochError):
+                                pt_h = tc.decrypt(
+                                    hub.payload_ciphertext,
+                                    context=hub.aad_context("payload_ciphertext"),
+                                )
+                                hub.payload_ciphertext = tc.encrypt(
+                                    pt_h,
+                                    context=hub.aad_context("payload_ciphertext"),
+                                    private=True,
+                                )
                 if latched_docs:
                     for doc in await session.scalars(
                         select(Document)

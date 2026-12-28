@@ -15,7 +15,10 @@ from sqlalchemy import select
 
 import app.db as db
 from app.models import Base
-from app.security.envelope import SLOT_PRIVATE
+from app.models.hub import Hub
+from app.security.boundary import open_family_cipher
+from app.security.envelope import SLOT_PRIVATE, SLOT_STANDARD
+from app.security.principal import Principal
 from tests.device_transport import DeviceTransport
 from tests.hub_helpers import (
     add_condition,
@@ -272,6 +275,16 @@ async def test_a_hub_of_a_private_condition_is_not_offered_for_deletion(client, 
     )
     assert made.status_code == 201, made.text
     hub = f"{base}/hubs/{made.json()['id']}"
+    # The hub opens and its condition doesn't: marked private where no private key was at hand.
+    async with db.SessionLocal() as session:
+        row = await session.get(Hub, uuid.UUID(made.json()["id"]))
+        async with open_family_cipher(
+            session, fid, Principal.worker("test"), reason="test"
+        ) as cipher:
+            context = row.aad_context("payload_ciphertext")
+            opened = cipher.decrypt(row.payload_ciphertext, context=context)
+            row.payload_ciphertext = cipher.encrypt(opened, context=context)
+        await session.commit()
     keys("none")
     listed = await client.get(f"{base}/members/{me}/hubs", headers=headers)
     row = next(h for h in listed.json() if h["id"] == made.json()["id"])
@@ -283,6 +296,105 @@ async def test_a_hub_of_a_private_condition_is_not_offered_for_deletion(client, 
         assert refused.status_code == 428, refused.text
         assert refused.json()["detail"]["code"] == "vault_private_key_required"
     assert (await client.get(hub, headers=headers)).status_code == 200
+
+
+async def _hub_slot(hub: str) -> int:
+    async with db.SessionLocal() as session:
+        row = await session.get(Hub, uuid.UUID(hub))
+        return row.payload_ciphertext[1]
+
+
+@pytest.mark.parametrize(
+    "write", ["blank", "template", "fork", "customise", "edit", "move", "hide", "revert"]
+)
+async def test_every_saved_hub_of_a_private_condition_needs_the_private_key(client, keys, write):
+    token, fid, me, ids = await _seed(client, f"no-private-hub-{write}@example.com")
+    base, headers = f"/families/{fid}", auth(token)
+    private = str(await add_condition(client, token, fid, me, "Migraine", private=True))
+    layout = {"title": "Hidden hub", "default_window": {"preset": "30d"}, "tiles": []}
+
+    async def create(**body) -> dict:
+        r = await client.post(f"{base}/members/{me}/hubs", json=body, headers=headers)
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    async def put(hub: str, version: int, **body) -> dict:
+        body = {**layout, "version": version, **body}
+        r = await client.put(f"{base}/hubs/{hub}", json=body, headers=headers)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    if write in ("blank", "edit"):
+        saved = await create(mode="blank", title="Hidden hub", record_id=private)
+        if write == "edit":
+            saved = await put(saved["id"], saved["version"])
+    elif write == "template":
+        saved = await create(mode="template", template_key="migraine", record_id=private)
+    elif write == "fork":
+        saved = await create(mode="fork", from_hub_id=f"r:{private}:0")
+    elif write == "move":
+        opened = await create(mode="blank", title="Open hub", record_id=ids["record"][False])
+        assert await _hub_slot(opened["id"]) == SLOT_STANDARD
+        saved = await put(opened["id"], opened["version"], record_id=private)
+    elif write == "hide":
+        r = await client.post(f"{base}/hubs/r:{private}:0/hide", headers=headers)
+        assert r.status_code == 200, r.text
+        saved = r.json()
+    else:
+        saved = await put(f"r:{private}:0", 0)
+        if write == "revert":
+            r = await client.delete(f"{base}/hubs/{saved['id']}?revert=true", headers=headers)
+            assert r.status_code == 204, r.text
+
+    assert await _hub_slot(saved["id"]) == SLOT_PRIVATE
+    # With the private key it still opens.
+    assert (await client.get(f"{base}/hubs/{saved['id']}", headers=headers)).status_code == 200
+    keys("none")
+    listed = await client.get(f"{base}/members/{me}/hubs", headers=headers)
+    assert listed.status_code == 200, listed.text
+    assert listed.headers[OMITTED] == "1"
+    assert saved["id"] not in listed.text
+    assert (await client.get(f"{base}/hubs/{saved['id']}", headers=headers)).status_code == 428
+
+
+async def test_a_hub_of_a_private_condition_is_not_saved_without_the_private_key(client, keys):
+    token, fid, me, ids = await _seed(client, "no-private-hub-save@example.com")
+    base, headers = f"/families/{fid}", auth(token)
+    for mode in ("standard", "none"):
+        keys(mode)
+        refused = await client.post(
+            f"{base}/members/{me}/hubs",
+            json={"mode": "blank", "title": "Hidden hub", "record_id": ids["record"][True]},
+            headers=headers,
+        )
+        assert refused.status_code == 428, refused.text
+        assert refused.json()["detail"]["code"] == "vault_private_key_required"
+    async with db.SessionLocal() as session:
+        assert await session.scalar(select(Hub.id).where(Hub.family_id == fid)) is None
+
+
+async def test_a_condition_can_be_deleted_when_its_hub_is_under_an_older_private_key(client):
+    token, fid, me, ids = await _seed(client, "no-private-hub-epoch@example.com")
+    base, headers = f"/families/{fid}", auth(token)
+    made = await client.post(
+        f"{base}/members/{me}/hubs",
+        json={"mode": "blank", "title": "Hidden hub", "record_id": ids["record"][True]},
+        headers=headers,
+    )
+    assert made.status_code == 201, made.text
+    hub_id = uuid.UUID(made.json()["id"])
+    async with db.SessionLocal() as session:
+        row = await session.get(Hub, hub_id)
+        # The key's epoch is in the header; no device holds this one.
+        older = row.payload_ciphertext[:2] + b"\x00\x63" + row.payload_ciphertext[4:]
+        row.payload_ciphertext = older
+        await session.commit()
+    gone = await client.delete(f"{base}/records/{ids['record'][True]}", headers=headers)
+    assert gone.status_code == 204, gone.text
+    async with db.SessionLocal() as session:
+        row = await session.get(Hub, hub_id)
+        assert row.inherited_private is True
+        assert row.payload_ciphertext == older
 
 
 async def test_an_export_is_never_silently_incomplete(client, keys):

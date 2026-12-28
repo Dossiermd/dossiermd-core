@@ -62,7 +62,9 @@ def encrypt_payload(cipher: FamilyCipher, hub: Hub, payload: HubPayload) -> None
     if cipher.family_id != str(hub.family_id):
         raise PermissionError("cipher belongs to another family")
     hub.payload_ciphertext = cipher.encrypt_str(
-        payload.model_dump_json(), context=hub.aad_context("payload_ciphertext")
+        payload.model_dump_json(),
+        context=hub.aad_context("payload_ciphertext"),
+        private=hub.inherited_private,
     )
 
 
