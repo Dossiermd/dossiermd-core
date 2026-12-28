@@ -327,6 +327,8 @@ struct DocumentsScreen: View {
         .onChange(of: preselectMemberId) { _, memberId in
             self.memberId = memberId ?? ""
         }
+        // One person's picked conditions never filter another's documents.
+        .onChange(of: "\(fid)|\(memberId)") { _, _ in conditionIds = [] }
         .loadTask(id: fid, into: $members) { try await vm.repo.api.members(fid) }
         .loadTask(id: inboxKey, session: session, flags: ["email_in"], into: $inboxCounts) {
             if editable && session.flag("email_in") { return try await vm.repo.api.inboxCounts(fid) }

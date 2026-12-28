@@ -574,8 +574,9 @@ private fun DocumentsContent(
     var sortKey by remember(fid) { mutableStateOf("document_date:newest") }
     val sortBy = sortKey.substringBefore(":")
     val sortDir = sortKey.substringAfter(":")
-    // Multi-select of condition record ids; empty = all. Filters by linked_record_ids.
-    var conditionIds by remember(fid) { mutableStateOf<Set<String>>(emptySet()) }
+    // Multi-select of condition record ids; empty = all. Filters by linked_record_ids. One person's
+    // picks never filter another's documents.
+    var conditionIds by remember(fid, memberId) { mutableStateOf<Set<String>>(emptySet()) }
     var tagFilter by remember(fid) { mutableStateOf("") } // "" = all folders/tags
 
     val twoPane = isTwoPane()
