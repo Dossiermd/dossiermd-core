@@ -433,6 +433,19 @@ describe("assessment empty-history read matrix", () => {
   });
 });
 
+describe("two results from one day", () => {
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); localStorage.clear(); });
+  it("ends the score chart on the last recorded one", async () => {
+    // Newest first, as the server lists them.
+    mount([available], [1, 0].map((score) => ({ ...ad8Rows[0], id: `score_${score}`, questionnaire_key: "phq9", score })));
+    const chart = await screen.findByRole("img", { name: /PHQ-9/ });
+    const heights = [...chart.querySelectorAll("circle")].map((point) => Number(point.getAttribute("cy")));
+    // A higher score is drawn higher, at a smaller cy.
+    expect(heights).toHaveLength(2);
+    expect(heights[1]).toBeLessThan(heights[0]);
+  });
+});
+
 describe("per-question trend source notices", () => {
   afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); localStorage.clear(); });
   it("keeps the required AD8 notice with the displayed item text", async () => {

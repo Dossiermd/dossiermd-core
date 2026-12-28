@@ -246,8 +246,11 @@ import XCTest
 
     // MARK: Person
 
-    private func person(birthYear: Int? = nil, emergencyProfile: EmergencyProfile? = nil) throws -> DecimalFormHost<AnyView> {
-        let session = try session()
+    private func person(birthYear: Int? = nil, emergencyProfile: EmergencyProfile? = nil,
+                        flagResolution: FlagResolution = .resolved) throws -> DecimalFormHost<AnyView> {
+        var held = try self.session()
+        held.flagResolution = flagResolution
+        let session = held
         return DecimalFormHost(AnyView(PersonHealthSections(repo: fixture.repository, session: session,
             currentSession: { session }, memberId: "member-1", memberName: "Robert Ellison", editable: true, actions: ActionWrites(),
             onOpenCollection: { _ in }, onOpenSleep: {}, onOpenCycle: {}, onOpenNutrition: {}, onOpenExercise: {},
@@ -321,6 +324,20 @@ import XCTest
         let host = try person()
         defer { host.close() }
         try await host.waitFor { self.has(host, "predictions paused") }
+    }
+
+    /// The Assessments section may hold a questionnaire's warning, so only a known "off" hides it.
+    func testPersonKeepsAssessmentsWhenTheFeatureFlagsCantBeRead() async throws {
+        RecoveryURLProtocol.route("/questionnaire-catalog", .init(body:
+            #"{"questionnaires":[],"crisis_resources":{"lines":[],"fallback_url":"https://example.test/help","emergency_hint":"Fixture help"}}"#))
+        let unread = try person(flagResolution: .error)
+        defer { unread.close() }
+        try await unread.waitFor { self.has(unread, "No assessments yet") }
+
+        let off = try person()
+        defer { off.close() }
+        try await off.waitFor { self.has(off, "Allergies & intolerances") }
+        XCTAssertFalse(has(off, "No assessments yet"))
     }
 
     func testCaregiverOverviewNamesEachFailedReadAndKeepsTheOthers() async throws {

@@ -4040,10 +4040,24 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     }
 
     func testCrisisResourcesTriggerRule() {
-        XCTAssertTrue(needsCrisisResources(anyCrisisFlag: true, bandSeverity: "none"))
-        XCTAssertTrue(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "severe"))
-        XCTAssertFalse(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "high"))
-        XCTAssertFalse(needsCrisisResources(anyCrisisFlag: false, bandSeverity: nil))
+        XCTAssertTrue(needsCrisisResources(anyCrisisFlag: true, bandSeverity: "none", category: "respiratory"))
+        XCTAssertTrue(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "severe", category: "mental_health"))
+        XCTAssertTrue(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "severe", category: "substance_use"))
+        XCTAssertFalse(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "severe", category: "respiratory"))
+        XCTAssertTrue(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "severe", category: nil))
+        XCTAssertFalse(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "high", category: "mental_health"))
+        XCTAssertFalse(needsCrisisResources(anyCrisisFlag: false, bandSeverity: nil, category: "mental_health"))
+    }
+
+    func testSevereAdviceComesFromASevereBandOnly() {
+        var def = phq9Def()
+        def.bands = [
+            QuestionnaireBandOut(min: 1, max: 4, label: "Grade 4", severity: "high", advice: "Not this"),
+            QuestionnaireBandOut(min: 5, max: 5, label: "Grade 5", severity: "severe", advice: "See your doctor promptly."),
+        ]
+        XCTAssertEqual(severeAdvice(def, 5), "See your doctor promptly.")
+        XCTAssertNil(severeAdvice(def, 4))
+        XCTAssertNil(severeAdvice(nil, 5))
     }
 
     // --- assessments: picker grouping + filtering ----------------------------------
