@@ -293,7 +293,8 @@ Collections model is in `app/CLAUDE.md` → "Architecture: documents"):
   (`useRecordDialog` + `RecordDialog`): it owns opening, the keyed create, the edit, closing and
   clearing. The dialog keeps only its fields and builds the body. Every create form asks before it
   closes over an unconfirmed save, through `components/LeaveFormDialog.tsx`; its `GuardedDialog` is
-  the ready-made frame. `CreateFormWriteRetry.test.tsx` checks each one and names the
+  the ready-made frame. A refusal that stored nothing is not unconfirmed (`unconfirmed` of
+  `useFormWrite`): the form closes at once. `CreateFormWriteRetry.test.tsx` checks each one and names the
   exceptions.
 - **The logo is `@dossiermd/shared/brand/BrandMark`** — never a hand-built letter tile or a pasted
   SVG. Every header passes `boxed` (the D in its rounded box, at the old letter box's size); default

@@ -139,7 +139,8 @@ fun AddMeasurementDialog(
     var reviewed by remember(owner) { mutableStateOf(false) }
     val dismiss = {
         if (!displaySaving) {
-            if (creates && keyed.snapshot != null) leaving = true else onDismiss()
+            if (creates && (keyed.unconfirmed || keyed.phase == WritePhase.PARKED)) leaving = true
+            else { if (creates) keyed.invalidate(); onDismiss() }
         }
     }
     BackHandler(enabled = creates && (displaySaving || keyed.snapshot != null)) { dismiss() }
@@ -462,6 +463,7 @@ fun AddMeasurementDialog(
             onMemberChange = if (locked) null else onMemberChange,
             saving = displaySaving,
             editsLocked = locked,
+            refused = creates && keyed.snapshot != null && !keyed.unconfirmed && keyed.phase != WritePhase.PARKED,
             error = draftError?.message ?: displayError,
             errorInFooter = creates && draftError == null,
             fieldError = draftError,
@@ -514,6 +516,8 @@ private fun ManualReadingPage(
     onMemberChange: ((String) -> Unit)?,
     saving: Boolean,
     editsLocked: Boolean,
+    /** DossierMD refused this reading: it was not stored, and closing drops it. */
+    refused: Boolean,
     error: String?,
     errorInFooter: Boolean,
     fieldError: MeasurementEntryError?,
@@ -572,6 +576,7 @@ private fun ManualReadingPage(
         title = { Text(title) },
         onDismiss = onDismiss,
         busy = saving,
+        dirty = refused,
         person = {
             Box {
                 TextButton(

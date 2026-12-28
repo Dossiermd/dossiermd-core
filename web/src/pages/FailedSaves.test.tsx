@@ -138,7 +138,6 @@ describe("Newborn bottle dialog", () => {
     expect(save.mock.calls[1][1]).toMatchObject({ volume_ml: 95, started_at: `${DAY}T08:05:00.000Z` });
     await dialog().findByRole("alert");
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     vi.setSystemTime(new Date(`${DAY}T11:00:00Z`));
     fireEvent.click(screen.getByRole("button", { name: "Bottle / pump" }));
     fireEvent.click(dialog().getByRole("button", { name: "Log" }));

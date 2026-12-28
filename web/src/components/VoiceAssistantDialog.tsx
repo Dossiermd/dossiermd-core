@@ -546,7 +546,7 @@ export function VoiceAssistantDialog({
     // TWIN: Android/iOS VoiceAssistant — unresolved attempts retain their edits, while
     // only a request in flight blocks dismissal and its leave confirmation.
     if (!next && applyWrite.busy) return;
-    if (!next && applyWrite.snapshot) { setConfirmLeave(true); return; }
+    if (!next && applyWrite.unconfirmed) { setConfirmLeave(true); return; }
     if (!next) {
       cleanup();
       // Also on close, not only on unmount: AppShell keeps this dialog mounted for the whole

@@ -129,7 +129,7 @@ struct UsersScreen: View {
 
 private struct InviteDialog: View {
     var isPresented: Binding<Bool>? = nil
-    private var unresolved: Bool { write.snapshot != nil }
+    private var unresolved: Bool { write.unconfirmed }
     @State private var leaving = false
     let managed: [MemberDto]
     let roles: [String]

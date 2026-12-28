@@ -7,15 +7,19 @@ must send a user-verifying assertion, begun at ``/auth/step-up/passkey/begin`` w
 
 from __future__ import annotations
 
+from dataclasses import replace
 from unittest.mock import AsyncMock
 
+import jwt
 import pytest
 from sqlalchemy import select
 
 from app import db
 from app.api.auth import PASSKEY_REQUIRED
+from app.config import get_settings
 from app.models.api_key import PersonalAccessToken
 from app.models.passkey import WebauthnCredential
+from app.security.tokens import decode_token
 from tests.recent_auth_cases import (  # noqa: F401
     actor_for,
     add_passkey,
@@ -23,6 +27,7 @@ from tests.recent_auth_cases import (  # noqa: F401
     clock,
     receipt_store,
 )
+from tests.session_cases import issue_access
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("memory_auth_policy")]
 
@@ -78,6 +83,33 @@ async def test_removing_a_passkey_needs_the_passkey(client, actor):
     removed = await _delete(client, actor, credential.id, **await _proof(client, actor, credential))
     assert removed.status_code == 204, removed.text
     assert await _passkey_ids(actor) == set()
+
+
+def _renewed(actor):
+    """The next access token of the same session, as the app gets one when its token runs out."""
+    settings = get_settings()
+    secret = settings.jwt_secret.get_secret_value()
+    claims = decode_token(actor.token, expected_type="access")
+    token = jwt.encode({**claims, "exp": claims["exp"] - 1}, secret, algorithm="HS256")
+    assert token != actor.token
+    return replace(actor, token=token, headers={"Authorization": f"Bearer {token}"})
+
+
+async def test_a_token_renewed_during_the_prompt_keeps_the_passkey_valid(client, actor):
+    credential = await add_passkey(actor)
+    proof = await _proof(client, actor, credential)
+    removed = await _delete(client, _renewed(actor), credential.id, **proof)
+    assert removed.status_code == 204, removed.text
+
+
+async def test_another_session_cannot_use_the_passkey_prompt(client, actor):
+    credential = await add_passkey(actor)
+    proof = await _proof(client, actor, credential)
+    token = await issue_access(actor.user_id)
+    other = replace(actor, token=token, headers={"Authorization": f"Bearer {token}"})
+    refused = await _delete(client, other, credential.id, **proof)
+    assert refused.status_code == 400, refused.text
+    assert await _passkey_ids(actor) == {credential.id}
 
 
 async def test_adding_a_passkey_needs_the_passkey(client, actor, monkeypatch):
