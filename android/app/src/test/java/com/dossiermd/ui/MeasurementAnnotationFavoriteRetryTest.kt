@@ -33,8 +33,7 @@ class MeasurementAnnotationFavoriteRetryTest {
                 onLogReading = { _, _, _ -> })
         }
         compose.awaitText("128/82")
-        // The summary reading precedes the independent raw analytics response. Notes sit
-        // below that panel, so await its actual data before scrolling/capturing a stable layout.
+        // Notes sit below the analytics panel, so await its data before scrolling/capturing a stable layout.
         compose.awaitText("Average BP")
         // The other reads (ranges, notes, favourites) land on their own and re-lay out the column:
         // a control found before they settle can be replaced before the action reaches it.
@@ -126,8 +125,8 @@ class MeasurementAnnotationFavoriteRetryTest {
                 onLogReading = { _, _, _ -> })
         }
         compose.awaitText("128/82")
-        // Same wait as [render]: the raw analytics response lands after the summary and must not
-        // land between typing the draft and sending it (the CI run showed an empty field, no POST).
+        // Same wait as [render]: the analytics panel must not land between typing the draft and
+        // sending it (the CI run showed an empty field, no POST).
         compose.awaitText("Average BP")
         notes(0)
         compose.onNodeWithText("Note (e.g. started insulin)").performScrollTo().performTextInput("Private draft")

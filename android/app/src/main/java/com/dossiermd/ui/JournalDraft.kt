@@ -366,7 +366,7 @@ internal fun RefusedJournalCapture(
     }
     SectionCard("Journal · ${fmtDate(body.entry_date)}") {
         val locked = mine == null || saved?.sealedHere == true
-        // Sealed again for the entry it now replaces; the revision is the one on screen.
+        // Sealed again; the revision is the one on screen.
         val keepMine = {
             settle {
                 val corrected = body.copy(
@@ -375,7 +375,7 @@ internal fun RefusedJournalCapture(
                 )
                 recaptureReviewed(repo, capture, corrected) { idempotencyKey ->
                     repo.saveJournalEntry(
-                        familyId, corrected, idempotencyKey = idempotencyKey, entryId = saved?.id, sealAuthorUserId = sealAuthor,
+                        familyId, corrected, idempotencyKey = idempotencyKey, sealAuthorUserId = sealAuthor,
                     )
                 }
             }

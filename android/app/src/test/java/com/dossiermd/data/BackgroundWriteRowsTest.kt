@@ -1,5 +1,6 @@
 package com.dossiermd.data
 
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -43,11 +44,14 @@ class BackgroundWriteRowsTest {
             listOf(LocalDate.of(2026, 11, 29) to 185, LocalDate.of(2026, 11, 30) to 0),
             memberId = "mem-1",
             zone = zone,
+            until = Instant.parse("2026-11-30T07:00:00Z"),
         )
         assertEquals(listOf("screen_time", "screen_time"), drafts.map { it.metric_type })
         assertTrue(drafts.all { it.custom_metric == null && it.overwrite && it.source == "device" && it.unit == "min" })
         assertEquals(listOf(185.0, 0.0), drafts.map { it.value })
-        // The day at LOCAL midnight, so a re-sync replaces the same reading.
-        assertEquals(listOf("2026-11-28T23:00:00Z", "2026-11-29T23:00:00Z"), drafts.map { it.measured_at })
+        // Local noon, or the sync's time before noon: on the day itself in UTC too, where local
+        // midnight east of Greenwich is the day before.
+        assertEquals(listOf("2026-11-29T11:00:00Z", "2026-11-30T07:00:00Z"), drafts.map { it.measured_at })
+        assertEquals(listOf("2026-11-29", "2026-11-30"), drafts.map { it.total_day })
     }
 }

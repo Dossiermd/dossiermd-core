@@ -97,7 +97,7 @@ class ZeroKnowledgeClientTest {
 
         // No journal key on this device: refused with the journal screen's own sentence.
         try {
-            dictated.sealedJournal(familyId, userId, day, at)
+            dictated.sealedJournal(userId, day, at)
             fail("a private note was sent without its key")
         } catch (locked: JournalKeyLockedException) {
             assertEquals("Private diary encryption key is locked — sign in again to save private notes.", locked.message)
@@ -105,7 +105,7 @@ class ZeroKnowledgeClientTest {
         }
 
         VaultCustody.storeJournalKey(userId, ByteArray(32) { (it + 40).toByte() })
-        val sealed = dictated.sealedJournal(familyId, userId, day, at)
+        val sealed = dictated.sealedJournal(userId, day, at)
         assertNull("the note was sent in plain", sealed.journal_text)
         val wire = Gson().toJson(sealed)
         assertFalse(wire.contains("dizzy after lunch"))
@@ -121,14 +121,14 @@ class ZeroKnowledgeClientTest {
         assertEquals(3, sealed.mood)
         assertEquals(listOf("dizzy"), sealed.journal_tags)
         // A row that carries its own time keeps it.
-        assertEquals("2026-11-29T08:00:00Z", dictated.copy(occurred_at = "2026-11-29T08:00:00Z").sealedJournal(familyId, userId, "2026-11-29", at).occurred_at)
+        assertEquals("2026-11-29T08:00:00Z", dictated.copy(occurred_at = "2026-11-29T08:00:00Z").sealedJournal(userId, "2026-11-29", at).occurred_at)
 
         // Not sealed: a shared or someone else's journal (no author), a row with no note, another kind.
-        assertSame(dictated, dictated.sealedJournal(familyId, null, day, at))
+        assertSame(dictated, dictated.sealedJournal(null, day, at))
         val moodOnly = dictated.copy(journal_text = null)
-        assertSame(moodOnly, moodOnly.sealedJournal(familyId, userId, day, at))
+        assertSame(moodOnly, moodOnly.sealedJournal(userId, day, at))
         val water = VoiceApplyRequest(kind = "water", member_id = "mem-self", value = 250.0, unit = "ml")
-        assertSame(water, water.sealedJournal(familyId, userId, day, at))
+        assertSame(water, water.sealedJournal(userId, day, at))
     }
 
     /** The server cannot append to sealed prose: a sealed request REPLACES the day's. So the
@@ -157,8 +157,8 @@ class ZeroKnowledgeClientTest {
         assertSame(note, plain[1])
         assertEquals(0, reads)
 
-        // A day that already holds sealed prose: the request carries all of it, bound to the entry.
-        val morning = requireNotNull(VaultCustody.encryptJournalText(userId, day, "morning entry", familyId = familyId, entryId = entryId))
+        // A day that already holds sealed prose: the request carries all of it.
+        val morning = requireNotNull(VaultCustody.encryptJournalText(userId, day, "morning entry"))
         val existing = JournalEntryOut(id = entryId, member_id = "mem-self", entry_date = day, text = "", encrypted_text = morning, author_user_id = userId, updated_at = "r1")
         val sealed = sealDictatedNotes(
             listOf(water, note, note.copy(journal_text = "third")), listOf(null, userId, userId), listOf(day, day, day), familyId, at,
@@ -168,12 +168,12 @@ class ZeroKnowledgeClientTest {
         assertEquals(
             "the dictated note replaced what the day already held",
             "morning entry\n\nsecond thought",
-            VaultCustody.decryptJournalText(userId, day, requireNotNull(sealed[1].encrypted_text), familyId = familyId, entryId = entryId),
+            VaultCustody.decryptJournalText(userId, day, requireNotNull(sealed[1].encrypted_text)),
         )
         // Two notes for one day build on each other (the server applies them in order), on one read.
         assertEquals(
             "morning entry\n\nsecond thought\n\nthird",
-            VaultCustody.decryptJournalText(userId, day, requireNotNull(sealed[2].encrypted_text), familyId = familyId, entryId = entryId),
+            VaultCustody.decryptJournalText(userId, day, requireNotNull(sealed[2].encrypted_text)),
         )
         assertEquals(1, reads)
         // Both name the version that was read; the server applies them as one batch.
@@ -183,7 +183,7 @@ class ZeroKnowledgeClientTest {
 
         // A day this device cannot open, or could not read: refused, never replaced.
         val unopenable = existing.copy(
-            encrypted_text = VaultCustody.encryptJournalText(userId, "2026-01-01", "x", familyId = familyId, entryId = "aaaaaaaa-2222-4333-8444-555555555555"),
+            encrypted_text = VaultCustody.encryptJournalText(userId, "2026-01-01", "x"),
         )
         for (read in listOf<suspend (String, String) -> JournalEntryOut?>({ _, _ -> unopenable }, { _, _ -> throw java.io.IOException("offline") })) {
             try {

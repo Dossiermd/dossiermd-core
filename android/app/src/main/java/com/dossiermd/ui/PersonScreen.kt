@@ -1315,10 +1315,7 @@ private fun PersonHealthSections(
     measurements?.getOrNull()
         ?.filter { it.metric_type == "blood_glucose" }
         ?.takeIf { it.isNotEmpty() }
-        ?.let { points ->
-            if (lineDays(points, measurementDays) == null) GlucoseAnalyticsCard(points, accountGlucoseUnit(me))
-            else PersonGlucoseAnalytics(repo, fid, memberId, accountGlucoseUnit(me), measRefresh)
-        }
+        ?.let { PersonGlucoseAnalytics(repo, fid, memberId, accountGlucoseUnit(me), measRefresh) }
 
     }
 
@@ -1970,43 +1967,15 @@ internal fun personCardSeries(originals: List<MeasurementOut>, metric: String, i
     return points to unit
 }
 
-/** The glucose card over a history too dense for the page's own read: time in range needs every
- *  reading, so each chosen window is read in full, up to [RAW_TIR_DAYS], and never from the thinned saved copy. TWIN: iOS PersonSections. */
+/** The person page's glucose card: the server's complete summary of the window chosen on the card.
+ *  TWIN: web GlucoseAnalyticsCard, iOS PersonSections. */
 @Composable
 internal fun PersonGlucoseAnalytics(repo: DossierMDRepository, familyId: String, memberId: String, unit: String, refresh: Int) {
     var range by remember { mutableStateOf(TimeRangeSel(preset = "14d")) }
     var retry by remember { mutableIntStateOf(0) }
-    val zone = displayZone()
-    val asked = editableMeasurementWindow(range, zone)
-    val window = asked?.let { clampMeasurementWindow(it, RAW_TIR_DAYS.toInt()) }
-    if (window == null) {
-        SectionCard("Glucose analytics") {
-            TimeRangeChips(value = range, onChange = { range = it })
-            MutedText("Choose valid measurement dates.")
-        }
-        return
-    }
-    // Keyed by window: `load` keeps the last answer, and another window's readings are not this one's.
-    val points = key(familyId, memberId, window.start, window.end) {
-        load(refresh to retry) {
-            repo.rawApi.measurements(familyId, memberId, "blood_glucose", start = window.start, end = window.end, tz = window.tz)
-        }.value
-    }
-    // Read-safe: the failure is shown in the card below.
-    val rows = points?.getOrNull()
-    if (rows == null) {
-        SectionCard("Glucose analytics") {
-            TimeRangeChips(value = range, onChange = { range = it })
-            if (OfflineState.offline) MutedText(GLUCOSE_NEEDS_CONNECTION)
-            else ReadFactSection(points.readFact(), "this person's glucose readings", { retry++ }) {}
-        }
-        return
-    }
-    GlucoseAnalyticsCard(
-        rows.sortedBy { it.measured_at }, unit, controlledWindow = range, onWindow = { range = it },
-        windowNote = "Individual readings since ${fmtDate(window.startDate)}. Time in range needs every reading, so it looks back at most $RAW_TIR_DAYS days."
-            .takeIf { window.start != asked.start },
-    )
+    val scope = editableMeasurementWindow(range)?.let { glucoseScope(memberId, it) }
+    val state = rememberSummaryState(repo, familyId, scope, refresh to retry)
+    GlucoseAnalyticsCard(state, unit, window = range, onWindow = { range = it }, onRetry = { retry++ })
 }
 
 @Composable

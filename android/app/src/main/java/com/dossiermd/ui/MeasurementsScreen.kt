@@ -179,11 +179,11 @@ private fun MeasurementsContent(
         return
     }
 
-    // The selected window drives THREE separate fetches, because one fetch cannot honestly serve
+    // The selected window drives THREE separate reads, because one cannot honestly serve
     // all three needs (twin of the web MeasurementsPage split):
     //   • chart      — grain routed from the VISIBLE SPAN (raw ≤14d, hourly ≤90d, else daily)
     //   • recent     — the newest RAW readings (per-reading identity, provenance, delete)
-    //   • analytics  — RAW rows, bounded, for anything that integrates BETWEEN readings
+    //   • statistics — the server's complete summary of the window, over every reading in it
     // Saveable: logging a reading is a page of its own, and coming back from it must never snap the
     // window back to the default — nor forget a window the person picked.
     var windowSel by rememberSaveable(memberId, stateSaver = TimeRangeSelSaver) {
@@ -305,11 +305,12 @@ private fun MeasurementsContent(
     // a custom series on its own selected scale. TWIN: web MeasurementsPage / iOS MeasurementsScreen.
     val computationUnit = if (isOther) chosenCustomUnit?.takeIf { it in customUnits } ?: customUnits.firstOrNull().orEmpty() else accountDisplayUnit(activeMetric, session.me) ?: metricDefinition(activeMetric)?.canonical_unit
     fun inSelectedScale(m: MeasurementOut) = seriesKeyOf(m) == activeKey && (m.metric_type != "other" || m.unit.orEmpty() == computationUnit)
-    // ONE complete label summary for the exact selected window carries the
-    // SERVER-RESOLVED band (personal → eligible condition → general); no local resolution.
+    // ONE complete summary for the exact selected window carries every statistic below the chart and
+    // the SERVER-RESOLVED band (personal → eligible condition → general); no local resolution.
     // TWIN: web MeasurementsPage `pageScope` ↔ iOS MeasurementsScreen.
     val policyScope = remember(memberId, activeMetric, activeCustom, computationUnit, requestedWindow) {
-        summaryScope(memberId, activeMetric, activeCustom, computationUnit.takeIf { isOther }, requestedWindow)
+        summaryScope(memberId, activeMetric, activeCustom, computationUnit.takeIf { isOther }, requestedWindow,
+            agpSlots = if (activeMetric == "blood_glucose") SUMMARY_AGP_SLOTS else 0)
     }
     // An offline copy asks too: the repository answers with the SAVED complete summary for exactly
     // this scope, or "Summary unavailable offline for this window" — never a band
@@ -454,15 +455,7 @@ private fun MeasurementsContent(
     val sparseWindow = series.size < SPARSE_READINGS
     val chartBands = if (chartGrain == Grain.RAW) emptyList()
     else buckets.mapNotNull { bucketToBand(it, cumulative, bucketWindow) }
-    // The buckets' TRUE extremes (min of mins, max of maxes) — the "daily range" figure, which
-    // the mean line's own min/max would understate.
-    val bucketExtent = if (chartGrain == Grain.RAW || buckets.isEmpty()) null
-    else buckets.mapNotNull { it.min }.minOrNull()?.let { lo -> buckets.mapNotNull { it.max }.maxOrNull()?.let { hi -> lo to hi } }
-    // The window's exact mean OF READINGS (Σ totals / Σ counts) — the mean of the bucket means
-    // would count a 2-reading day the same as a 288-reading one.
-    val bucketMean = if (chartGrain == Grain.RAW) null else bucketWeightedMean(buckets)
-
-    // Recent readings + analytics are RAW call sites at every window (see ui/Rollup.kt). A custom
+    // Recent readings are a RAW call site at every window (see ui/Rollup.kt). A custom
     // series is narrowed server-side (`custom_metric`, MeasurementsRead.kt), so its siblings under
     // `other` can't crowd it out of the newest 50.
     val recent = snapshot?.let { Result.success(it.recent) }
@@ -473,66 +466,22 @@ private fun MeasurementsContent(
     val recentReadings = remember(recentRows, activeKey, computationUnit) {
         recentRows.filter { inSelectedScale(it) }.sortedByInstant()
     }
-    // Bounded RAW window for the analytics panel — full resolution (no decimation), because a
-    // distribution or a time-in-range computed over sampled/aggregated values is a lie. Glucose
-    // gets the wider TIR window (its time-in-range integrates between readings).
-    val analyticsDays = if (activeMetric == "blood_glucose") RAW_TIR_DAYS else RAW_ANALYTICS_DAYS
-    val analyticsWindow = clampMeasurementWindow(requestedWindow, analyticsDays.toInt())
-    val analyticsStart = java.time.LocalDate.parse(analyticsWindow.startDate)
-    val analyticsStartIso = analyticsWindow.start
-    // A promoted window's readings ARE the whole window at full resolution (never decimated), so
-    // its statistics are read from them — no second read, and never narrowed to the last 30 days.
-    // A refused raw-grain window is never re-asked raw here: its analytics window is that window.
-    val analyticsRaw = measurementSupplement(listOf(query, activeKey, analyticsStartIso, contextAvailable, promoted, rawRefused, "analytics"), refresh) {
-        if (!contextAvailable || promoted || (rawRefused && wantGrain == Grain.RAW)) emptyList()
-        else measurementRequestBounds(start = analyticsStartIso, end = endIso, tz = query.tz).let { measurementBounds -> repo.rawApi.measurements(fid, memberId, activeMetric, start = measurementBounds.start, end = measurementBounds.end, customMetric=activeCustom, tz = measurementBounds.tz) }
-    }
-    // A CGM holds thousands of these in a fortnight: sort (each parsed once) only when the read lands.
-    // Read-safe: the chart shows its own read state.
-    val analyticsRows = analyticsRaw?.getOrNull().orEmpty()
-    val analyticsOriginals = (promotedRows ?: analyticsRows).filter { inSelectedScale(it) }
-    val rawAnalytics = remember(analyticsRows, activeKey, promotedRows, computationUnit) {
-        analyticsOriginals.mapNotNull { measurementForDisplay(it,computationUnit) }.sortedByInstant()
-    }
-    val analyticsLanded = contextAvailable && analyticsRaw?.isSuccess == true
     // The TRUE reading count behind a raw-by-design (≤14-day) chart, whose member fetch sends
-    // maxPoints = 1000: the analytics read above covers exactly that window at full
-    // resolution, so its size IS the count — no summary round trip that decrypts the window again.
-    // Never on the coverage fallback (the chart then holds a ≤366-day window the analytics don't
-    // cover), never for a promoted window (never decimated), and never before that read has landed
-    // for the window on screen. Web/iOS take the same count from `/measurements/summary`.
+    // maxPoints = 1000: the window's own summary counts every reading.
+    // TWIN: web/iOS take the same count from the same summary.
+    val summary = (policy as? SummaryState.Ready)?.summary
     val readingCount = chartReadingCount(
-        rawAnalytics.size.takeIf { rawGrain },
-        current = analyticsLanded,
+        summary?.n.takeIf { rawGrain },
+        current = contextAvailable,
         grain = chartGrain,
         promoted = promoted,
         cumulative = cumulative,
     )
-    // Statistics always use a full-resolution bounded query, even when the plot used max_points.
-    // Only a successfully empty raw query may use the gated, relabelled bucket statistics.
-    val analyticsPoints = if(analyticsOriginals.isNotEmpty()) rawAnalytics else if(chartGrain == Grain.RAW) emptyList() else series
-    val analyticsGrain = if (chartGrain == Grain.RAW || analyticsOriginals.isNotEmpty()) Grain.RAW else chartGrain
-    // Only a window the clamp actually NARROWED gets the note — a 30D chart's analytics already
-    // cover all of it — and never a promoted one, whose analytics are the whole window.
-    val analyticsNarrowed = winStart == null || analyticsStart != winStart
-    val analyticsNote = if (chartGrain != Grain.RAW && analyticsGrain == Grain.RAW && analyticsNarrowed) {
-        "Analytics cover the last $analyticsDays days of readings — reading-level statistics " +
-            "can't be derived from the summarised history the chart above uses."
-    } else {
-        null
-    }
-    // The panel decides its own tier; the screen computes the same one from the same inputs so a
-    // HIDDEN panel takes its disclaimer with it. A bucketed panel is never tiered.
-    val panelTier = if (analyticsGrain != Grain.RAW) {
-        AnalyticsTier.FULL
-    } else {
-        analyticsTier(analyticsTierCount(analyzeSeries(analyticsPoints, cumulative), readingCount))
-    }
     val unit = computationUnit
     val override = findRangeOverride(overrides, activeMetric, activeCustom)
-    val resolved = effectiveRange((policy as? SummaryState.Ready)?.summary?.resolved_range, activeMetric, unit)
+    val resolved = effectiveRange(summary?.resolved_range, activeMetric, unit)
     // The delivered suggestion (canonical, as received): never judged against, only offered in the editor.
-    val suggestedRange = (policy as? SummaryState.Ready)?.summary?.suggested_range
+    val suggestedRange = summary?.suggested_range
     val eff = drawableBand(resolved)
     val personal = resolved?.label == "Personal target"
     // Read-safe: the notes button shows a count only from a landed read.
@@ -591,16 +540,15 @@ private fun MeasurementsContent(
         .filter { queuedSeriesKey(it.body) == activeKey }
         .sortedByDescending { it.capturedAtEpochMs }
     val label = if (isOther) activeCustom ?: "Custom" else metricLabel(activeMetric)
-    // The headline counts readings, so it is given the RAW window or nothing: a window
-    // charted from rollup buckets has no readings to count, and a bucket is never one. The bounded
-    // analytics read is full resolution and spans the whole of a raw-grain (≤14-day) window — the
-    // chart's own series may have been decimated by the server, so "the last 9 readings" of it
-    // would not be the last nine taken. A promoted window is every reading in it, so it counts too.
+    // The headline counts readings, so it is given the newest ones as they were taken, and only for a
+    // raw-grain (≤14-day) or promoted window: the chart's own series may have been decimated by the
+    // server, so "the last 9 readings" of it would not be the last nine taken. A custom series shares
+    // its 50 newest rows with its other units; when they crowd it below ten, nothing is said.
     // Remembered: every recomposition would otherwise re-run it.
-    val headlineReadings = if ((rawGrain || promoted) && analyticsLanded) {
-        rawAnalytics
-    } else {
-        emptyList()
+    val headlineReadings = remember(recentReadings, computationUnit, contextAvailable, rawGrain, promoted) {
+        val whole = recentReadings.size >= 10 || recentRows.size < 50
+        if (contextAvailable && (rawGrain || promoted) && whole) recentReadings.mapNotNull { measurementForDisplay(it, computationUnit) }
+        else emptyList()
     }
     val headline = remember(headlineReadings, eff, personal, activeMetric, activeCustom) {
         measurementHeadline(activeMetric, activeCustom, headlineReadings, eff, personal)
@@ -835,59 +783,38 @@ private fun MeasurementsContent(
         }
 
         // Per-metric analytics below the chart: glucose gets its richer card, every other metric a
-        // bespoke/generic stats panel. Both read the RAW window resolved above — never the chart's
-        // buckets, whose means would quietly redefine every statistic.
-        measurementExclusionNote((promotedRows ?: analyticsRows).filter { inSelectedScale(it) })?.let { MutedText(it) }
-        val excludedBuckets = buckets.sumOf { it.excluded_unconvertible }
-        if (excludedBuckets > 0) MutedText("$excludedBuckets excluded from calculations — Unit needs review.")
-        if(analyticsOriginals.isNotEmpty() && rawAnalytics.isEmpty()) MutedText("Measurement summary unavailable — no eligible readings.")
-        val bucketUnavailable = analyticsGrain != Grain.RAW && buckets.any { it.unavailable_reason != null || (it.count > 0 && bucketToPoint(it, cumulative) == null) }
-        if (bucketUnavailable || (buckets.any { it.unavailable_reason != null } && series.isEmpty())) MutedText("Measurement summary unavailable.")
-        if (!cached && series.isNotEmpty() && analyticsRaw == null) MutedText("Loading reading-level statistics…")
-        if (!cached && series.isNotEmpty() && analyticsRaw?.isFailure == true) MutedText(readBudgetMessage(analyticsRaw.exceptionOrNull()) ?: "Reading-level statistics couldn't be loaded.")
+        // bespoke/generic stats panel. Both show only the server's complete summary of this window,
+        // which an offline copy may have saved; without one they say so.
         if (series.isNotEmpty() && (primary.loading || primary.error != null)) MutedText("Refresh readings to update additional statistics and context.")
-        if (series.isNotEmpty() && contextAvailable && analyticsRaw?.isSuccess == true && !bucketUnavailable) {
-            if (activeMetric == "blood_glucose") {
-                // Pinned to RAW: time-weighted time-in-range integrates BETWEEN readings.
-                if (analyticsGrain == Grain.RAW) {
-                    GlucoseAnalyticsCard((promotedRows ?: analyticsRows).filter { inSelectedScale(it) }, accountGlucoseUnit(session.me), windowNote = analyticsNote)
-                } else {
-                    MutedText(
-                        "Time in range, GMI and CV need individual readings — there are none in " +
-                            "the last $analyticsDays days of this window.",
-                    )
-                }
-            } else if (panelTier != AnalyticsTier.HIDDEN) {
-                // One reading: no analytics column at all — no panel, no stray disclaimer.
+        if ((series.isNotEmpty() || chartHasExclusions) && policyReadable) {
+            // An offline copy already offers "Try to reconnect" above.
+            val retrySummary: (() -> Unit)? = if (cached) null else ({ refresh++ })
+            if ((policy as? SummaryState.Unavailable)?.pending == true) {
+                MutedText("Loading reading-level statistics…")
+            } else if (activeMetric == "blood_glucose") {
+                GlucoseAnalyticsCard(policy, accountGlucoseUnit(session.me), onRetry = retrySummary)
+            } else {
                 MetricAnalyticsPanel(
-                    series = analyticsPoints,
+                    summaryState = policy,
                     metric = activeMetric,
                     customMetric = activeCustom,
                     unit = unit,
-                    low = eff.low,
-                    high = eff.high,
                     cumulative = cumulative,
                     sex = if (memberSex == "male" || memberSex == "female") memberSex else null,
                     ageYears = memberAge,
-                    grain = analyticsGrain,
-                    bucketExtent = bucketExtent,
-                    bucketMean = bucketMean,
-                    windowNote = analyticsNote,
-                    // The diastolic band, so BP's range bar and diastolic histogram judge it too.
-                    low2 = eff.value2Low,
-                    high2 = eff.value2High,
-                    // The chart's true count, so the panel and the chart's "n = 4032 (showing
-                    // 1000)" state one number. Null off a raw chart.
-                    readingCount = readingCount,
                     onOpenGrowth = growthOpener,
                     minor = minorIfRead(activeMemberDto),
+                    onRetry = retrySummary,
                 )
-                MedicalDisclaimer(
+                // Only beside figures: an unavailable summary has no categories to qualify.
+                if (analyticsPanelContent(policy, unit) is PanelContent.Figures) MedicalDisclaimer(
                     "Categories and reference ranges (e.g. blood-pressure or BMI classifications) " +
                         "are general guidance, not a diagnosis. Talk to a healthcare professional " +
                         "about any reading.",
                 )
             }
+        }
+        if (series.isNotEmpty() && contextAvailable) {
             val since = currentDay.minusDays(90).toString()
             when {
                 workouts == null -> MutedText("Loading activity…")
@@ -1383,7 +1310,7 @@ private data class SeriesProbe(
 )
 
 /** The count the Measurements screen hands its chart as the window's TRUE reading count:
- *  [n] (the size of the full-resolution analytics read over the chart's own window) only when it
+ *  [n] (the window summary's count of every reading) only when the chart's own read
  *  answered for the window on screen ([current]), and only for a raw, un-promoted, non-cumulative
  *  chart — a bucket is not a reading, a promoted window is every reading (never decimated), and a
  *  cumulative chart's points are day totals. Null keeps the payload count.
@@ -1497,7 +1424,7 @@ internal fun sparkStatus(
 /**
  * The sentence above the metric screen's figure: the conclusion, not the metric's name.
  *
- * [readings] are every RAW reading of the series in the visible window, from a read that succeeded.
+ * [readings] are the newest RAW readings of the series in the visible window, from a read that succeeded.
  * The caller passes none when that window is charted from rollup buckets — a bucket is not a
  * reading, and "on 6 of the last 9 readings" has to be literally true. Null means there is nothing
  * honest to say, and the hero shows the metric's name instead.

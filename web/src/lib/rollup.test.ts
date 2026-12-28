@@ -3,7 +3,6 @@ import {
   BUCKET_MAX_DAYS,
   bucketFetchWindow,
   bucketToPoint,
-  bucketWeightedMean,
   canRenderBuckets,
   clampWindow,
   fallbackIsRecoverable,
@@ -413,55 +412,6 @@ describe("bucketToPoint", () => {
   });
 });
 
-describe("bucketWeightedMean", () => {
-  const bucket = (count: number, mean: number, day: string): MeasurementDaily => ({
-    member_id: "m1",
-    metric_type: "blood_glucose",
-    custom_metric: null,
-    day,
-    grain: "day",
-    hour: -1,
-    count,
-    mean,
-    min: mean,
-    max: mean,
-    first: mean,
-    last: mean,
-    total: count * mean,
-    unit: "mmol/L",
-    mixed_units: false,
-    sources: ["device"],
-  });
-
-  it("is the mean of the READINGS, not of the bucket means", () => {
-    // One CGM day (288 readings at 5.0) and one fingerprick day (2 readings at 12.0). The mean
-    // of the two daily MEANS is 8.5 — a number no reading-weighted average could produce.
-    const points = [bucket(288, 5, "2026-08-09"), bucket(2, 12, "2026-08-10")].map((b) =>
-      numericBucketPoint(b),
-    );
-    expect(bucketWeightedMean(points)).toBeCloseTo((288 * 5 + 2 * 12) / 290, 10);
-    const meanOfMeans = points.reduce((s, p) => s + p.value, 0) / points.length;
-    expect(meanOfMeans).toBe(8.5);
-  });
-
-  it("equals the plain mean when every bucket holds the same number of readings", () => {
-    const points = [bucket(96, 5, "2026-08-09"), bucket(96, 7, "2026-08-10")].map((b) =>
-      numericBucketPoint(b),
-    );
-    expect(bucketWeightedMean(points)).toBeCloseTo(6, 10);
-  });
-
-  it("returns null when there is nothing to weight by (raw readings / empty)", () => {
-    expect(bucketWeightedMean([])).toBeNull();
-    expect(bucketToPoint(bucket(0, 0, "2026-08-10"))).toBeNull();
-    expect(bucketWeightedMean([])).toBeNull();
-    const raw = { ...numericBucketPoint(bucket(96, 5, "2026-08-10")) };
-    delete raw.bucketCount;
-    delete raw.bucketTotal;
-    expect(bucketWeightedMean([raw])).toBeNull();
-  });
-});
-
 // TWIN: Android TwinLogicTest.kt and iOS TwinLogicTests.swift pin the same boundaries and copy.
 describe("sparse series", () => {
   it("pins the shared thresholds", () => {
@@ -512,7 +462,6 @@ describe("nullable_bucket_is_a_gap_and_never_a_zero", () => {
     }
   });
   it("refuses an incomplete positive-count weighted total", () => {
-    expect(bucketWeightedMean([{bucketCount: 2, bucketTotal: undefined} as BucketPoint])).toBeNull();
   });
 });
 

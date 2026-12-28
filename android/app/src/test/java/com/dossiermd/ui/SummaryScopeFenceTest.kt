@@ -94,6 +94,7 @@ class SummaryScopeFenceTest {
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.advanceTimeByFrame()
         assertTrue("a pending scope must not show the previous scope's Ready: $seen", seen is SummaryState.Unavailable)
+        assertTrue("a pending scope is loading, not failed: $seen", (seen as SummaryState.Unavailable).pending)
     }
 
     @Test fun aNewCaptureDraftIsUnavailableWhileItsPolicyIsPending() {

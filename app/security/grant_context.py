@@ -692,6 +692,7 @@ def _clone_bundle(b: VaultKeyBundle) -> VaultKeyBundle:
         priv_vault_private_seed=(
             bytearray(b.priv_vault_private_seed) if b.priv_vault_private_seed is not None else None
         ),
+        graduation_seed=bytearray(b.graduation_seed) if b.graduation_seed is not None else None,
         no_private_key=b.no_private_key,
     )
 

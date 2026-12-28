@@ -9,8 +9,7 @@
  * population *context*, NOT a diagnosis or a clinical assessment — discuss any concern with a
  * healthcare professional.
  *
- * TWIN: Android `ui/Percentiles.kt` ports this (the anchor tables + `percentileFor` +
- * `medianOf`) — keep both in byte-for-byte sync. Everything here is Tier-0-independent client
+ * TWIN: Android `ui/Percentiles.kt` ports this (the anchor tables + `percentileFor`) — keep both in byte-for-byte sync. Everything here is Tier-0-independent client
  * math over the already-decrypted series; nothing is stored.
  */
 
@@ -212,14 +211,6 @@ export function percentileFor(
     }
   }
   return 50;
-}
-
-/** Median of a numeric list (used to pick the person's "typical" value), or null if empty. */
-export function medianOf(values: number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
 /** Ordinal suffix for a percentile ("70th", "1st", "22nd"). */

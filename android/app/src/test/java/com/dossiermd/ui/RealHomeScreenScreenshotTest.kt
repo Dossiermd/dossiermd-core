@@ -220,7 +220,8 @@ class RealHomeScreenScreenshotTest {
         api.on("families/$FAMILY_ID/members", members)
         api.on("families/$FAMILY_ID/measurements", canonicalReadingsJson(readings))
         // No per-person override, so the band is the general reference the summary delivers.
-        api.onSummaryPolicies(FAMILY_ID) { _, metric -> if (metric == "blood_pressure") testGeneralBpRange() else null }
+        val rows = com.google.gson.Gson().fromJson(readings, Array<com.dossiermd.data.MeasurementOut>::class.java).toList()
+        api.onSummaryPolicies(FAMILY_ID, readings = rows) { _, metric -> if (metric == "blood_pressure") testGeneralBpRange() else null }
         val vm = testViewModel(api.repository())
 
         compose.renderScreen(heightDp = 1500) {

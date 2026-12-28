@@ -839,43 +839,18 @@ private fun ScaleField(label: String, value: Int?, enabled: Boolean, onChange: (
 
 // --- tile bodies ------------------------------------------------------------------------------
 
-/** Glucose tile: time in range, GMI, CV and the AGP from RAW readings over at most
- *  [RAW_TIR_DAYS] (time in range integrates between readings — never from buckets). */
+/** Glucose tile: the server's complete summary of the hub's own days. TWIN: web HubRichTile, iOS HubGlucosePanel. */
 @Composable
 internal fun HubGlucosePanel(ctx: HubTileContext) {
-    if (OfflineState.offline) {
-        MutedText(GLUCOSE_NEEDS_CONNECTION)
-        return
-    }
     // The hub answer's own zone; without a usable one, the account/device zone — never UTC.
     // TWIN: iOS HubGlucosePanel.
     val zone = ctx.tz?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() } ?: displayZone()
     val dates = ctx.resolvedWindow?.let { hubWindowDates(it, zone.id) }
     val selected = dates?.let { TimeRangeSel("custom", it.first.toString(), it.second.toString()) } ?: ctx.window
-    val window = clampMeasurementWindow(measurementFetchBounds(selected, zone), RAW_TIR_DAYS.toInt())
-    val start = java.time.LocalDate.parse(window.startDate)
-    val winEnd = java.time.LocalDate.parse(window.endDate)
-    val requestStart = ctx.resolvedWindow?.start?.let { maxOf(java.time.OffsetDateTime.parse(it).toInstant(), window.startInstant).toString() } ?: window.start
-    val requestEnd = ctx.resolvedWindow?.end?.let { java.time.OffsetDateTime.parse(it).toInstant().plusNanos(1000).toString() } ?: window.end
-    val state by load(listOf(ctx.familyId, ctx.memberId, requestStart, requestEnd, zone.id, HubsRefresh.data, "hub-glucose")) {
-        ctx.repo.api.measurements(ctx.familyId, ctx.memberId, "blood_glucose", start = requestStart, end = requestEnd, tz = zone.id)
-            .filter { com.dossiermd.data.offline.inMeasurementWindow(it.measured_at, requestStart, requestEnd) }
-            .also { if (OfflineState.offline) throw java.io.IOException(GLUCOSE_NEEDS_CONNECTION) }
-    }
-
-    ListState(
-        state,
-        empty = "",
-        emptyContent = { SectionCard(tileKindLabel("glucose")) { MutedText("No glucose readings in this window yet.") } },
-    ) { points ->
-        GlucoseAnalyticsCard(
-            points.sortedBy { it.measured_at },
-            accountGlucoseUnit(ctx.session.me),
-            controlledWindow = TimeRangeSel("custom", start.toString(), winEnd.toString()),
-            windowNote = "Individual readings since ${fmtDate(start.toString())} — time in range needs every " +
-                "reading, so it looks back at most $RAW_TIR_DAYS days.",
-        )
-    }
+    var retry by remember { mutableStateOf(0) }
+    val state = rememberSummaryState(ctx.repo, ctx.familyId, glucoseScope(ctx.memberId, measurementFetchBounds(selected, zone)),
+        HubsRefresh.data to retry)
+    GlucoseAnalyticsCard(state, accountGlucoseUnit(ctx.session.me), onRetry = { retry++ })
 }
 
 /** Adherence tile: one intake heatmap per item over the resolved window (the same levels as the
