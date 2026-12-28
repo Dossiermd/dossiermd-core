@@ -106,6 +106,28 @@ func isoDay(_ ms: Int64) -> String {
     isoDate(Date(timeIntervalSince1970: Double(ms) / 1000), in: displayZone())
 }
 
+/// Lanes for a chart showing `startMs`...`endMs`: what stands at noon of the first or last shown day is
+/// moved onto the edge when that noon lies past it, so a chart that ends on a morning reading still
+/// draws that day.
+func lanesInView(_ lanes: [RegimenLane], _ startMs: Int64, _ endMs: Int64) -> [RegimenLane] {
+    let first = isoDay(startMs)
+    let last = isoDay(endMs)
+    func at(_ ms: Int64) -> Int64 {
+        if ms > endMs && isoDay(ms) == last { return endMs }
+        if ms < startMs && isoDay(ms) == first { return startMs }
+        return ms
+    }
+    return lanes.map { lane in
+        RegimenLane(
+            id: lane.id, label: lane.label, kind: lane.kind,
+            spans: lane.spans.map { LaneSpan(start: at($0.start), end: $0.end.map(at)) },
+            marks: lane.marks.map { LaneMark(at: at($0.at), type: $0.type, label: $0.label) },
+            days: lane.days?.map { LaneDay(day: at($0.day), level: $0.level) },
+            isPrivate: lane.isPrivate, approximate: lane.approximate
+        )
+    }
+}
+
 func laneDetailFor(_ spanDays: Double) -> LaneDetail {
     spanDays <= DOT_MAX_DAYS ? .dots : .density
 }

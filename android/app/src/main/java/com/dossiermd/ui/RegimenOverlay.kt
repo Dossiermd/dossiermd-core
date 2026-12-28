@@ -90,6 +90,26 @@ fun dayCell(iso: String): Long = Instant.parse(civilNoonIso(iso.take(10))).toEpo
 /** The day an instant falls on in the display zone. */
 fun isoDay(ms: Long): String = accountDay(ms).toString()
 
+/** Lanes for a chart showing [startMs]..[endMs]: what stands at noon of the first or last shown day is
+ *  moved onto the edge when that noon lies past it, so a chart that ends on a morning reading still
+ *  draws that day. */
+fun lanesInView(lanes: List<RegimenLane>, startMs: Long, endMs: Long): List<RegimenLane> {
+    val first = isoDay(startMs)
+    val last = isoDay(endMs)
+    fun at(ms: Long) = when {
+        ms > endMs && isoDay(ms) == last -> endMs
+        ms < startMs && isoDay(ms) == first -> startMs
+        else -> ms
+    }
+    return lanes.map { lane ->
+        lane.copy(
+            spans = lane.spans.map { it.copy(start = at(it.start), end = it.end?.let(::at)) },
+            marks = lane.marks.map { it.copy(at = at(it.at)) },
+            days = lane.days?.map { it.copy(day = at(it.day)) },
+        )
+    }
+}
+
 fun laneDetailFor(spanDays: Double): LaneDetail =
     if (spanDays <= DOT_MAX_DAYS) LaneDetail.DOTS else LaneDetail.DENSITY
 

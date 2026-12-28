@@ -123,6 +123,22 @@ export function isoDay(ms: number): string {
   return isoDateInZone(ms, effectiveTimeZone()) ?? "";
 }
 
+/** Lanes for a chart showing [startMs, endMs]: what stands at noon of the first or last shown day is
+ *  moved onto the edge when that noon lies past it, so a chart that ends on a morning reading still
+ *  draws that day. */
+export function lanesInView(lanes: RegimenLane[], startMs: number, endMs: number): RegimenLane[] {
+  const first = isoDay(startMs);
+  const last = isoDay(endMs);
+  const at = (ms: number) =>
+    ms > endMs && isoDay(ms) === last ? endMs : ms < startMs && isoDay(ms) === first ? startMs : ms;
+  return lanes.map((lane) => ({
+    ...lane,
+    spans: lane.spans.map((s) => ({ start: at(s.start), end: s.end == null ? null : at(s.end) })),
+    marks: lane.marks.map((m) => ({ ...m, at: at(m.at) })),
+    days: lane.days && lane.days.map((d) => ({ ...d, day: at(d.day) })),
+  }));
+}
+
 export function laneDetailFor(spanDays: number): LaneDetail {
   return spanDays <= DOT_MAX_DAYS ? "dots" : "density";
 }

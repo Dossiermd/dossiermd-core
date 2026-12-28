@@ -28,7 +28,7 @@ import {
   metricLabel,
   metricUnit,
 } from "@/lib/schedule";
-import { laneAriaLabel, laneDetailFor, type RegimenLane } from "@/lib/regimenOverlay";
+import { laneAriaLabel, laneDetailFor, lanesInView, type RegimenLane } from "@/lib/regimenOverlay";
 import { PER_POINT_RANGES_SPOKEN, type LabPointRange } from "@/lib/labs";
 import { countedInDayTotal } from "@/lib/dayTotals";
 import { axisLeftPad, formatTick, niceTicks, tickDecimals } from "@/lib/chartAxis";
@@ -1378,7 +1378,7 @@ export function MeasurementChart({
               aria-label={laneAriaLabel(regimenLanes)}
               className="select-none"
             >
-              {regimenLanes.map((lane, i) => {
+              {lanesInView(regimenLanes, view.winMin, view.winMax).map((lane, i) => {
                 const barY = LANE_GAP + i * LANE_H + 7;
                 return (
                   <g key={lane.id}>

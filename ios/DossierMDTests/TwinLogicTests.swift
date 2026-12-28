@@ -4219,6 +4219,10 @@ WORKOUT_SECONDS_VECTORS_V1_END */
             BuildOptions(nowMs: now)
         )
         XCTAssertEqual(try XCTUnwrap(lanes.first?.days).map(\.day), [dayCell("2026-07-20")])
+        // A chart that ends on this morning's reading still draws the day.
+        let shown = try XCTUnwrap(lanesInView(lanes, dayCell("2026-06-20"), now).first)
+        XCTAssertEqual([shown.days?.first?.day, shown.marks.first?.at, shown.spans.first?.start], [now, now, now])
+        XCTAssertEqual(lanesInView(lanes, dayCell("2026-06-20"), now - 86_400_000).first?.days?.first?.day, dayCell("2026-07-20"))
     }
 
     func testDayCellRoundTripsAcrossADstBoundary() {

@@ -2804,7 +2804,7 @@ fun MeasurementChart(
             val laneDetail = laneDetailFor((winMax - winMin).toDouble() / CHART_DAY)
             val dayW = (px(winMin + CHART_DAY) - px(winMin) - 1f).coerceAtLeast(1f)
             val stripTop = plotBottom + bottomPadPx - laneTotalPx - topPadPx
-            regimenLanes.forEachIndexed { i, lane ->
+            lanesInView(regimenLanes, winMin, winMax).forEachIndexed { i, lane ->
                 val barY = stripTop + laneGapPx + i * laneHPx + 7f
                 lane.spans.forEach { sp ->
                     val end = sp.end ?: winMax

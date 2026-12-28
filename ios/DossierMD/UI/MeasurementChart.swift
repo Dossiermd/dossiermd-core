@@ -1295,7 +1295,7 @@ struct MeasurementChart: View {
             let detail = laneDetailFor(Double(win.winMax - win.winMin) / Double(CHART_DAY))
             let dayW = max(px(win.winMin + CHART_DAY) - px(win.winMin) - 1, 1)
             let stripTop = h - laneTotal
-            for (i, lane) in regimenLanes.enumerated() {
+            for (i, lane) in lanesInView(regimenLanes, win.winMin, win.winMax).enumerated() {
                 let barY = stripTop + LANE_GAP + CGFloat(i) * LANE_H + 7
                 for sp in lane.spans {
                     let end = sp.end ?? win.winMax

@@ -12,6 +12,7 @@ import {
   isoDay,
   laneAriaLabel,
   laneDetailFor,
+  lanesInView,
   type RegimenInput,
   type RegimenSupplement,
 } from "./regimenOverlay";
@@ -50,6 +51,10 @@ describe("buildRegimenLanes", () => {
     const started = { ...LISINOPRIL, started_on: "2026-07-20", spans: [{ started_on: "2026-07-20", ended_on: null }] };
     const lanes = buildRegimenLanes(input({ supplements: [started] }), { startMs: dayCell("2026-06-20"), endMs: now }, { nowMs: now });
     expect(lanes[0].days?.map((d) => d.day)).toEqual([dayCell("2026-07-20")]);
+    // A chart that ends on this morning's reading still draws the day.
+    const [shown] = lanesInView(lanes, dayCell("2026-06-20"), now);
+    expect([shown.days?.[0].day, shown.marks[0].at, shown.spans[0].start]).toEqual([now, now, now]);
+    expect(lanesInView(lanes, dayCell("2026-06-20"), now - 86_400_000)[0].days?.[0].day).toBe(dayCell("2026-07-20"));
   });
 
   it("builds one lane per supplement, labelled with its dose", () => {
