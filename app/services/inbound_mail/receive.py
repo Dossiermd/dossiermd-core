@@ -36,9 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.audit.log import record_audit
 from app.config import get_settings
 from app.models.audit import AuditAction
-from app.models.family_key import FamilyKey
 from app.models.inbound_mail import OPEN_STATUSES, InboundMessage, InboundStatus, InboundVia
-from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.services.blob_codec import compress_blob
 from app.services.inbound_mail.addresses import owner_accepts, parse_recipient, resolve_token
@@ -182,51 +180,28 @@ async def _store(
     session.add(msg)
     try:
         await session.flush()  # the unique constraint arbitrates concurrent deliveries
-        principal = INBOUND_PRINCIPAL
-        # A session may have cached the previous key before waiting for rotation.
-        # Refresh under the lock before the boundary reads the live DEK.
-        fk = (
-            await session.execute(
-                select(FamilyKey)
-                .where(FamilyKey.family_id == target.family_id)
-                .execution_options(populate_existing=True)
-            )
-        ).scalar_one_or_none()
-        from app.security.boundary import CUSTODY_TNO_V3, open_public_family_cipher
+        from app.security.boundary import open_public_family_cipher
+        from app.security.worker_ticket import ensure_sealing_key, seal_worker_staging_blob
 
-        if fk is not None and fk.custody_mode == CUSTODY_TNO_V3:
-            from app.security.worker_ticket import ensure_sealing_key, seal_worker_staging_blob
-
-            # Before anything is stored: with no worker epoch key the staged copy could be
-            # opened by no worker, so the delivery fails here and the sender retries.
-            await ensure_sealing_key()
-            private_hint = _subject_indicates_private(raw)
-            msg.is_private = private_hint
-            compressed = await asyncio.to_thread(lambda: compress_blob(raw))
-            # Forwarded mail is written by an outsider: its own small pending-batch allowance
-            # (``outsider``); a refusal raises, so the sending MTA keeps the mail and retries.
-            async with open_public_family_cipher(
-                session, target.family_id, private=private_hint, outsider=True
-            ) as pub_cipher:
-                ciphertext = await asyncio.to_thread(
-                    lambda: pub_cipher.encrypt(
-                        compressed, context=msg.aad_context("raw_ciphertext")
-                    )
-                )
-            msg.worker_staging_envelope = await asyncio.to_thread(
-                lambda: seal_worker_staging_blob(
-                    family_id=target.family_id, message_id=msg.id, data=compressed
-                )
+        # Before anything is stored: with no worker epoch key the staged copy could be
+        # opened by no worker, so the delivery fails here and the sender retries.
+        await ensure_sealing_key()
+        private_hint = _subject_indicates_private(raw)
+        msg.is_private = private_hint
+        compressed = await asyncio.to_thread(lambda: compress_blob(raw))
+        # Forwarded mail is written by an outsider: its own small pending-batch allowance
+        # (``outsider``); a refusal raises, so the sending MTA keeps the mail and retries.
+        async with open_public_family_cipher(
+            session, target.family_id, private=private_hint, outsider=True
+        ) as pub_cipher:
+            ciphertext = await asyncio.to_thread(
+                lambda: pub_cipher.encrypt(compressed, context=msg.aad_context("raw_ciphertext"))
             )
-        else:
-            async with open_family_cipher(
-                session, target.family_id, principal, reason="store forwarded email"
-            ) as cipher:
-                ciphertext = await asyncio.to_thread(
-                    lambda: cipher.encrypt(
-                        compress_blob(raw), context=msg.aad_context("raw_ciphertext")
-                    )
-                )
+        msg.worker_staging_envelope = await asyncio.to_thread(
+            lambda: seal_worker_staging_blob(
+                family_id=target.family_id, message_id=msg.id, data=compressed
+            )
+        )
         await put_raw(session, msg, ciphertext)
         await ai_queue.enqueue_ai_job(
             session,
@@ -236,8 +211,8 @@ async def _store(
         )
         await record_audit(
             session,
-            actor_type=principal.actor_type,
-            actor_id=principal.actor_id,
+            actor_type=INBOUND_PRINCIPAL.actor_type,
+            actor_id=INBOUND_PRINCIPAL.actor_id,
             action=AuditAction.inbound_received,
             family_id=target.family_id,
             resource=str(msg.id),

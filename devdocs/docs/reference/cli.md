@@ -32,7 +32,7 @@ The `api` and `worker` containers have a read-only root filesystem. Write output
 - **Ids.** `--family`, `--member`, `--admin-id`, `--user-id`, `--token-id` and `--alert-id` take UUIDs.
 - **Output.** Most results are JSON on standard output. Progress and notices go to standard error. A file written with `--out` is announced on standard error: `wrote <path> (<n> bytes)` for `backup` and `archive`, `wrote <path>` for `export` and `secops subject-report`.
 - **Exit codes.** `0` is success. `1` is a failure or incomplete work. `2` is a usage error, a refused input, or work that stopped because something was busy and needs a rerun; the command's section says which.
-- **Busy key service.** If the key service refuses a request because it is at its rate limit, the command prints `error: key service is busy. Try again in <n> seconds.` and exits `1`. The open transaction is rolled back; work a command had already committed in earlier steps (for example families `rewrap-master` finished) stays committed. `rewrap-master` and `rotate-dek` wait for the key service instead, for up to an hour, before they fail.
+- **Busy key service.** If the key service refuses a request because it is at its rate limit, the command prints `error: key service is busy. Try again in <n> seconds.` and exits `1`. The open transaction is rolled back; work a command had already committed in earlier steps stays committed. `rewrap-master` waits for the key service instead, for up to an hour, before it fails.
 - **No secrets in output.** Error messages print exception class names, never exception text, because database errors can quote row values.
 
 ## Command index
@@ -40,7 +40,7 @@ The `api` and `worker` containers have a read-only root filesystem. Write output
 | Group | Commands |
 | --- | --- |
 | [Setting up a server](#setting-up-a-server) | `doctor`, `bootstrap-owner`, `claim-link`, `assign-owner`, `server-fingerprint` |
-| [Keys](#keys) | `gen-key`, `rewrap-master`, `rotate-dek`, `revoke-active-tno-window`, `create-canary` |
+| [Keys](#keys) | `gen-key`, `rewrap-master`, `revoke-active-tno-window` |
 | [Backup and restore](#backup-and-restore) | `backup`, `restore`, `restore-status`, `reapply-erasures`, `erasure-ledger-index`, `regional-restore` |
 | [Export and archive](#export-and-archive) | `export`, `archive`, `import-archive` |
 | [Erasure](#erasure) | `erase`, `erase-closed-accounts`, `purge-extension` |
@@ -97,7 +97,7 @@ python -m app.cli assign-owner --family <id> [--user <id>]
 | `--family` | yes | The id of a family that has members but no owner |
 | `--user` | no | The login id of the member to make the owner. Leave it out to list the members and change nothing |
 
-Makes an existing member the owner of a family that has no owner. Without `--user` it prints one line per member, separated by tabs: login id, email, role and, if they can't be the owner, why. Refuses a family that has an owner, even one whose login is deactivated: reactivate that login instead. Refuses a login that is not a member, is deactivated or being erased, or has not verified its email address, and, in a zero-standing-key family, a member who holds no working copy of the family's keys. If no member qualifies, [`archive`](#archive) with the recovery phrase still saves the family's records. The new owner has to sign in again, and a phone that is signed out this way deletes entries it has not sent yet, so ask them to open the app while it is online first. The change is recorded in the audit log as made by the command line, and every active login of the family is told by email when email is set up. For a restored family that nobody has a login on, use [`claim-link`](#claim-link).
+Makes an existing member the owner of a family that has no owner. Without `--user` it prints one line per member, separated by tabs: login id, email, role and, if they can't be the owner, why. Refuses a family that has an owner, even one whose login is deactivated: reactivate that login instead. Refuses a login that is not a member, is deactivated or being erased, or has not verified its email address, or holds no working copy of the family's keys. If no member qualifies, [`archive`](#archive) with the recovery phrase still saves the family's records. The new owner has to sign in again, and a phone that is signed out this way deletes entries it has not sent yet, so ask them to open the app while it is online first. The change is recorded in the audit log as made by the command line, and every active login of the family is told by email when email is set up. For a restored family that nobody has a login on, use [`claim-link`](#claim-link).
 
 ### `server-fingerprint`
 
@@ -132,7 +132,7 @@ python -m app.cli rewrap-master --new-key <key | @file>
 | `--new-key` | yes | The new 32-byte master key, base64 or hex. `@path` reads it from a file, which keeps it out of shell history |
 | `--accept-skipped` | no | Finish although some credentials open under neither key. They are left as they are |
 
-Rotates the master key. The OPAQUE sign-in keys and the server's signing key are derived from `DM_KHS_SEED`, which is the master key when blank, and are not re-wrapped. So when the database holds any zero-standing-key family or any OPAQUE sign-in, the command refuses (exit `1`, nothing changed) unless `DM_KHS_SEED` is set where the master key lives (asked of the key service under Compose). See [Rotate the master key](../how-to/self-hosting/rotate-the-master-key.md). Every legacy family's wrapped data key, every stored authenticator-app secret, every stored Email in address token and the key of every zero-standing-key connector sign-in is unwrapped with the current key and wrapped again under the new one. No medical data is encrypted again, because the family data keys do not change. Families commit one at a time, and the authenticator-app secrets and address tokens commit together at the end. A rerun with the same old and new keys verifies and skips families already done, and leaves credentials that have already moved. If a credential opens under neither key, the command changes nothing and exits `1`, unless you pass `--accept-skipped`. Prints the counts as JSON, then `Done. Now set DM_MASTER_KEY to the new key and restart the app/worker.` on standard error.
+Rotates the master key. The OPAQUE sign-in keys and the server's signing key are derived from `DM_KHS_SEED`, which is the master key when blank, and are not re-wrapped. So when the database holds any family or any sign-in, the command refuses (exit `1`, nothing changed) unless `DM_KHS_SEED` is set where the master key lives (asked of the key service under Compose). See [Rotate the master key](../how-to/self-hosting/rotate-the-master-key.md). Every stored authenticator-app secret, every stored Email in address token and the key of every connector sign-in is unwrapped with the current key and wrapped again under the new one. No medical data is encrypted again, because the master key does not protect it. The credentials commit together at the end. A rerun with the same old and new keys leaves credentials that have already moved. If a credential opens under neither key, the command changes nothing and exits `1`, unless you pass `--accept-skipped`. Prints the counts as JSON, then `Done. Now set DM_MASTER_KEY to the new key and restart the app/worker.` on standard error.
 
 Under Compose, the master key lives only in the `kms` container, and the `api` container reaches it through the key service. After the command succeeds, put the new key in `.env` as `DM_MASTER_KEY` and recreate the `kms` container as well as `api` and `worker`.
 
@@ -141,22 +141,6 @@ Stop traffic and the worker before you run it. Run it while the configured key i
 :::
 
 See [Rotate the master key](../how-to/self-hosting/rotate-the-master-key.md).
-
-### `rotate-dek`
-
-```bash
-python -m app.cli rotate-dek --family <family id>
-```
-
-Rotates one legacy family's data key. It refuses a zero-standing-key family, which has no key on the server to rotate. It creates a new key and encrypts every encrypted field of that family again under it, in one transaction. It also creates a new recovery phrase; the old phrase stops working. It deletes the family's assistant index, which must be rebuilt.
-
-Prints `{"family": "<id>", "new_recovery_phrase": "<24 words>"}` on standard output. Standard error reminds you that account recovery by phrase needs an owner to reissue the phrase in Settings, and to run `reindex --family <id> --full`.
-
-:::danger
-The new recovery phrase is printed once. Save it before you close the terminal. Older backups of this family still need the phrase that was current when they were made.
-:::
-
-It refuses to start while a whole-installation backup capture is running (`A regional backup capture is running; retry rotate-dek after it.`, exit `1`), because the rotation deletes files that the capture's snapshot lists. See [Rotate a family's data key](../how-to/self-hosting/rotate-a-family-key.md).
 
 ### `revoke-active-tno-window`
 
@@ -169,26 +153,15 @@ python -m app.cli revoke-active-tno-window --since <timestamp> [--until <timesta
 | `--since` | yes | Start of the window, an ISO-8601 timestamp such as `2026-11-30T00:00:00Z`. A timestamp with no zone is read as UTC |
 | `--until` | no | End of the window. Default: now. It must not be before `--since` |
 
-For use after a suspected compromise of the API or worker. It finds every family in the zero-standing-key custody mode whose key was opened on the server inside the window, going by the `key_unwrap` rows of the audit log. For each of those families, in one transaction, it:
+For use after a suspected compromise of the API or worker. It finds every family whose key was opened on the server inside the window, going by the `key_unwrap` rows of the audit log. For each of those families, in one transaction, it:
 
 - revokes every personal access token and AI-assistant connector token that carries a wrapped copy of the family's standard key
 - switches off every emergency-access grant and deletes its sealed key shares
+- cancels every graduation invitation that carries the family's standard key, so nothing new is sealed to its link
 - deletes the family's 72-hour recovery escrow
 - writes a `security_alert` audit row with the reason `rotation_required`
 
-It rotates no key and decrypts nothing: the family's keys and data stay as they were. The owners must create new tokens, switch emergency access on again and set up recovery again. Prints the window, `flagged_count` and `flagged_families` as JSON, and a reminder of the above on standard error.
-
-### `create-canary`
-
-```bash
-python -m app.cli create-canary [--name <unit name>]
-```
-
-| Flag | Required | Meaning |
-| --- | --- | --- |
-| `--name` | no | The canary family's name. Default: a random ordinary surname |
-
-Creates an unused family whose key the key service alerts on if anything ever unwraps it. Prints `{"canary_family_id": "<id>"}`. Add the id to `DM_KMS_CANARY_FAMILIES` on the `kms` container and restart it. Canaries work only with `DM_KMS_BACKEND=service`: with `local`, an attacker who holds the master key never needs to ask for an unwrap.
+It rotates no key and decrypts nothing: the family's keys and data stay as they were. The owners must create new tokens, send graduation invitations again, switch emergency access on again and set up recovery again. Prints the window, `flagged_count` and `flagged_families` as JSON, and a reminder of the above on standard error.
 
 ## Backup and restore
 
@@ -203,7 +176,7 @@ python -m app.cli backup --family <family id> [--out <file.zip>]
 | `--family` | yes | The family to back up |
 | `--out` | no | Output path. Default: `dossiermd-backup-<family id>-<date>.zip` in the working directory |
 
-Writes an encrypted `dossiermd.backup.v2` ZIP, or `dossiermd.backup.v3` for a zero-standing-key family. The command never decrypts anything, so it needs no recovery phrase: the file holds the stored ciphertext and the recovery-wrapped family keys. The format is in [Backup, archive and export formats](./file-formats.md#encrypted-backup-version-2).
+Writes an encrypted `dossiermd.backup.v3` ZIP. The command never decrypts anything, so it needs no recovery phrase: the file holds the stored ciphertext and the recovery-wrapped family keys. The format is in [Backup, archive and export formats](./file-formats.md#encrypted-backup-version-3).
 
 ### `restore`
 
@@ -213,18 +186,17 @@ python -m app.cli restore --in <backup file> [--recovery-code -|@<file>|'<24-wor
 
 | Flag | Required | Meaning |
 | --- | --- | --- |
-| `--in` | yes | A `dossiermd.backup.v2` or `dossiermd.backup.v3` ZIP |
+| `--in` | yes | A `dossiermd.backup.v3` ZIP |
 | `--recovery-code` | no | The family's recovery phrase. `-` reads it from standard input and `@<file>` from a file; left out, the command asks for it without echo. A phrase typed on the command line lands in shell history and the process list |
 | `--member-seats` | no | The most people the restored family may have, `1` or more. Left out, it gets `DM_DEFAULT_MEMBER_SEATS` |
 | `--storage-mb` | no | The most megabytes of files the restored family may store, `1` or more. Left out, it gets `DM_DEFAULT_STORAGE_MB` |
 
-Restores one family into this installation, with its original ids. A legacy family's data key is wrapped under this installation's master key; a version 3 backup is restored as a zero-standing-key family, with no master-key wrap. The family must not already exist here. After the rows are written, the command replays every recorded erasure and verifies the result; serving stays fenced until that completes.
+Restores one family into this installation, with its original ids. It stores the family's keys only wrapped by the recovery phrase. The family must not already exist here. After the rows are written, the command replays every recorded erasure and verifies the result; serving stays fenced until that completes.
 
 Output on success: `restored family <id>` and a recovery-phrase notice on standard error, then a JSON summary of the erasure replay on standard output.
 
 | Exit | Meaning |
 | --- | --- |
-| `2` | A legacy family's phrase fails its BIP39 checksum (a mistyped, missing or misordered word). Checked after the restore runner admits the file. A zero-standing-key family's phrase has no checksum: a wrong one exits `1` |
 | `1` | `error: backup restore failed.` for any admission, validation, wrong-phrase or resource failure; `error: <message>` if the family was erased on this installation, or if it is over its limit for people or storage (nothing is written; run it again with the flag the message names); `error: restore replay is incomplete; run reapply-erasures before serving`; or `error: restore gate is busy; stop traffic and retry` |
 
 Restore admits the file in a separate, bounded restore-runner container before it touches the database, and it has no in-process fallback. It starts that container through a dedicated container engine socket, so run it on an operator host with the app installed, not inside the `api` or `worker` container. Set `DM_RESTORE_RUNNER_IMAGE` and `DM_RESTORE_SPOOL_DIR` first; see [Configuration settings](./configuration.md#backup-and-restore). On SQLite, restore refuses.
@@ -283,7 +255,7 @@ python -m app.cli regional-restore --custody-key <private key file> [--set <set 
 | `--set` | no | A set id, or `latest` (the default): the newest complete set |
 | `--verify-only` | no | A restore drill: restore into a scratch database and a scratch file directory |
 
-Restores a whole installation from a regional backup set into an empty PostgreSQL database: it restores the dump, runs migrations, revokes restored sessions and grants, replays erasures, copies the files the restored rows still name and checks that every legacy family's key unwraps and its export builds, and that every zero-standing-key family's public keys verify. It prints the set id and date before it writes, and one summary line at the end. `--verify-only` requires `DM_BLOB_BACKEND=fs` with a scratch `DM_BLOB_FS_ROOT`, and sends no email.
+Restores a whole installation from a regional backup set into an empty PostgreSQL database: it restores the dump, runs migrations, revokes restored sessions and grants, replays erasures, copies the files the restored rows still name and checks that every family's public keys verify. It prints the set id and date before it writes, and one summary line at the end. `--verify-only` requires `DM_BLOB_BACKEND=fs` with a scratch `DM_BLOB_FS_ROOT`, and sends no email.
 
 Exits `2` if the key file cannot be read. Exits `1` on failure with `error: regional restore failed (<code>)`; unless the failure happened before any write, it adds `Drop the target database, recreate it empty, and run the command again.` If the restore completes but some families fail the final check, it lists them and exits `1`. The settings it reads are under [Whole-installation backups](./configuration.md#whole-installation-backups).
 
@@ -292,7 +264,7 @@ Exits `2` if the key file cannot be read. Exits `1` on failure with `error: regi
 ### `export`
 
 ```bash
-python -m app.cli export --family <family id> [--format json|fhir] [--out <file>] [--recovery-code -|@<file>|'<24 words>']
+python -m app.cli export --family <family id> [--format json|fhir] --recovery-code -|@<file>|'<24 words>' [--out <file>]
 ```
 
 | Flag | Required | Meaning |
@@ -300,7 +272,7 @@ python -m app.cli export --family <family id> [--format json|fhir] [--out <file>
 | `--family` | yes | The family to export |
 | `--format` | no | `json` (default, `dossiermd.export.v1`) or `fhir` (a FHIR R4 Bundle) |
 | `--out` | no | Output path. Default: standard output |
-| `--recovery-code` | for a family in the zero-standing-key custody mode | The family's 24-word recovery phrase, as for `archive`. Without it the command exits `2` before reading anything; a wrong phrase also exits `2` |
+| `--recovery-code` | no | The family's 24-word recovery phrase, as for `archive`. Every family but the public demo needs it: without it the command exits `2` before reading anything; a wrong phrase also exits `2` |
 
 Writes a decrypted export of people, relationships, records and document metadata. It includes private (Tier 2) records and writes an audit entry. It carries no file bytes. See [Readable JSON export](./file-formats.md#readable-json-export).
 
@@ -311,14 +283,14 @@ The output is plaintext health data. Store it as carefully as the database itsel
 ### `archive`
 
 ```bash
-python -m app.cli archive --family <family id> [--out <file.zip>] [--recovery-code -|@<file>|'<24 words>']
+python -m app.cli archive --family <family id> --recovery-code -|@<file>|'<24 words>' [--out <file.zip>]
 ```
 
 | Flag | Required | Meaning |
 | --- | --- | --- |
 | `--family` | yes | The family to archive |
 | `--out` | no | Output path. Default: `dossiermd-archive-<family name>-<date>.zip` |
-| `--recovery-code` | for a family in the zero-standing-key custody mode | The family's 24-word recovery phrase. The server holds no key for such a family, so the phrase is what opens it. Without it the command exits `2` |
+| `--recovery-code` | no | The family's 24-word recovery phrase. The server holds no key for the family, so the phrase is what opens it: every family but the public demo needs it, and without it the command exits `2` |
 
 Writes the portable archive: decrypted structured data, the original files, photos, a FHIR bundle and the offline viewer. It is built as the operator. The CLI does not add a passphrase. See [Portable archive](./file-formats.md#portable-archive).
 
@@ -338,7 +310,7 @@ python -m app.cli import-archive --family <family id> --in <archive.zip> [--acto
 | `--in` | yes | A portable archive ZIP (not passphrase-wrapped) |
 | `--actor-email` | when the archive creates people | An active login. People the archive creates count against that login's daily new-person allowance |
 
-Imports an archive into an existing legacy family. The command has no way to take a key, so it cannot write into a zero-standing-key family; import from **Your data** in the web app instead (`DM_ARCHIVE_IMPORT_ENABLED`). The import adds to the family: everything gets new ids and is encrypted under the family's key, and nothing existing is overwritten. Prints the created counts as JSON. It works whether or not `DM_ARCHIVE_IMPORT_ENABLED` is set, and it does not check whether the archive was imported before.
+Imports an archive into an existing family. The command has no way to take a key, so it cannot write into a family whose keys its members hold; import from **Your data** in the web app instead (`DM_ARCHIVE_IMPORT_ENABLED`). The import adds to the family: everything gets new ids and is encrypted under the family's key, and nothing existing is overwritten. Prints the created counts as JSON. It works whether or not `DM_ARCHIVE_IMPORT_ENABLED` is set, and it does not check whether the archive was imported before.
 
 ## Erasure
 
@@ -529,7 +501,7 @@ Brings the database schema to the newest version: it runs `alembic upgrade head`
 python -m app.cli reindex --family <family id> [--full]
 ```
 
-Rebuilds one legacy family's assistant retrieval index. The command has no way to take a key, so it cannot open a zero-standing-key family. `--full` embeds every eligible record and document again, which is needed after a change of embedding model or a data-key rotation; without it, only changed items are processed. Private (Tier 2) content is never indexed. Prints `{"family", "full", "chunks"}`.
+Rebuilds one family's assistant retrieval index. The command has no way to take a key, so it cannot open a family whose keys its members hold. `--full` embeds every eligible record and document again, which is needed after a change of embedding model; without it, only changed items are processed. Private (Tier 2) content is never indexed. Prints `{"family", "full", "chunks"}`.
 
 ### `compact`
 
@@ -542,7 +514,7 @@ python -m app.cli compact [--family <family id>] [--mode shadow|on]
 | `--family` | no | One family. Default: every family with readings to pack |
 | `--mode` | no | Override `DM_MEASUREMENT_COMPACTION` for this run |
 
-Packs device and health-app readings older than `DM_MEASUREMENT_COMPACT_AFTER_DAYS` into encrypted day chunks now, instead of waiting for the nightly job. `shadow` runs the whole pipeline and commits only audit entries. Each run packs up to `DM_MEASUREMENT_COMPACT_MAX_GROUPS` groups per family; run it again to continue. Prints the mode and per-family `groups`, `rows_packed` and `chunks_written`. If the mode is `off` and no `--mode` is given, it prints a notice and does nothing. The command has no way to take a key, so it cannot pack a zero-standing-key family's readings; the family's own chart reads do that.
+Packs device and health-app readings older than `DM_MEASUREMENT_COMPACT_AFTER_DAYS` into encrypted day chunks now, instead of waiting for the nightly job. `shadow` runs the whole pipeline and commits only audit entries. Each run packs up to `DM_MEASUREMENT_COMPACT_MAX_GROUPS` groups per family; run it again to continue. Prints the mode and per-family `groups`, `rows_packed` and `chunks_written`. If the mode is `off` and no `--mode` is given, it prints a notice and does nothing. The command has no way to take a key, so it cannot pack a family's readings; the family's own chart reads do that.
 
 ### `backfill-rollups`
 

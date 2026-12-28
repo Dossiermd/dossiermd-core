@@ -100,6 +100,12 @@ async def test_measurements_csv_uses_a_read_only_transaction_lease(client, monke
     from app.services import measurement_export
 
     token, family, _ = await _ctx(client, "csv-read-lease@example.com")
+    # The first keyed read rewrites what sign-up stored with no key, so it takes the write lock.
+    first = await client.get(
+        f"/families/{family}/measurements/export.csv",
+        headers=await proof_headers(client, _auth(token), family),
+    )
+    assert first.status_code == 200, first.text
     original = measurement_export._write_rows
     observed = []
 

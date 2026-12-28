@@ -6,7 +6,7 @@
    refused unit persists, and a retry succeeds — in both lock orderings.
 2. Operator pacing (master rewrap) waits with NO transaction and NO advisory lock on the
    operator's backend, witnessed from an independent connection at every wait; a terminal
-   refusal leaves every not-yet-committed wrap under the old key.
+   refusal leaves every wrap under the old key.
 
 Only the remote refusal is injected (``tests.kms_cases.ArmedKMS`` / a refusing LocalKMS);
 every lock, transaction and row is real.
@@ -24,13 +24,12 @@ import pytest
 from sqlalchemy import select, text, update
 
 from app.models.family import Family
-from app.models.family_key import FamilyKey
 from app.models.user import User
 from app.security import locks
-from app.security.boundary import CUSTODY_TNO_V3, open_family_cipher
+from app.security.boundary import open_family_cipher, open_public_family_cipher
 from app.security.kms import KMSBusy, LocalKMS, get_kms
 from app.security.kms_preparation import OperatorPacer
-from app.security.rotation import _family_aad, rewrap_all
+from app.security.rotation import rewrap_all
 from tests.crypto_write_cases import PRINCIPAL, seed_crypto_family
 from tests.edition import MODULE_PREFIXES
 
@@ -93,7 +92,7 @@ async def test_a_refusal_under_the_family_lock_releases_it_for_a_contender(
             )
             armed_kms.armed = True
             try:
-                async with open_family_cipher(session, seed.family_id, PRINCIPAL, reason="t"):
+                async with open_public_family_cipher(session, seed.family_id):
                     raise AssertionError("the refusal never reached the caller")
             except KMSBusy as busy:
                 assert busy.retry_after_seconds == 7
@@ -146,7 +145,7 @@ async def test_a_refusal_under_the_family_lock_releases_it_for_a_contender(
     # A retry after the wait succeeds on the same family.
     async with pg_race.observer() as retry:
         await locks.acquire_family_crypto_lock(retry, seed.family_id, blocking=True)
-        async with open_family_cipher(retry, seed.family_id, PRINCIPAL, reason="t"):
+        async with open_public_family_cipher(retry, seed.family_id):
             pass
         await retry.execute(
             update(Family).where(Family.id == seed.family_id).values(name="retried write")
@@ -156,22 +155,16 @@ async def test_a_refusal_under_the_family_lock_releases_it_for_a_contender(
 
 
 class _Refusing:
-    """The configured LocalKMS, refusing (KMSBusy 60) every ``every``-th call, or every
-    family-key call after ``permanent_after`` of them — the only thing injected. Credentials
-    left by other tests on the shared lane are opened first and don't count towards it."""
+    """The configured LocalKMS, refusing (KMSBusy 60) every third call, three times in all so a
+    busy shared lane meets the deadline, or every call for ``never`` — the only thing injected."""
 
-    def __init__(self, inner, *, every: int = 3, max_refusals: int = 3) -> None:
-        self._inner, self.every, self.calls, self.refusals = inner, every, 0, 0
-        self.family_calls = 0
-        self.max_refusals = max_refusals  # bounded, so a busy shared lane meets the deadline
-        self.permanent_after: int | None = None
+    def __init__(self, inner, *, never: bytes | None = None) -> None:
+        self._inner, self._never, self.calls, self.refusals = inner, never, 0, 0
 
     def _gate(self, aad: bytes) -> None:
         self.calls += 1
-        self.family_calls += aad.startswith(b"family:")
-        if (self.permanent_after is not None and self.family_calls > self.permanent_after) or (
-            self.calls % self.every == 0 and self.refusals < self.max_refusals
-        ):
+        busy = self.calls % 3 == 0 and self.refusals < 3
+        if aad == self._never if self._never else busy:
             self.refusals += 1
             raise KMSBusy(60)
 
@@ -187,18 +180,35 @@ class _Refusing:
         return await self._inner.wrap_async(dek, aad=aad)
 
 
-async def _wraps(pg_race) -> dict:
-    async with pg_race.observer() as session:
-        return {row.family_id: row.wrapped_dek for row in await session.scalars(select(FamilyKey))}
+def _totp_aad(user_id: uuid.UUID) -> bytes:
+    return f"totp:{user_id}".encode()
 
 
-async def _tno_families(pg_race) -> set:
-    """TNO v3 families on the shared lane: no master wrap, so the rewrap leaves them alone."""
+async def _seed_logins(pg_race, count: int) -> list[uuid.UUID]:
+    """Logins with an authenticator secret under the configured master key, in the order the
+    change opens them."""
+    ids = sorted(uuid.uuid4() for _ in range(count))
     async with pg_race.observer() as session:
-        rows = await session.scalars(
-            select(FamilyKey.family_id).where(FamilyKey.custody_mode == CUSTODY_TNO_V3)
+        for user_id in ids:
+            secret = get_kms().wrap(b"totp-secret", aad=_totp_aad(user_id))
+            session.add(
+                User(
+                    id=user_id,
+                    email=f"{user_id}@example.com",
+                    display_name="Synthetic",
+                    totp_secret=base64.b64encode(secret).decode(),
+                )
+            )
+        await session.commit()
+    return ids
+
+
+async def _secrets(pg_race) -> dict[uuid.UUID, bytes]:
+    async with pg_race.observer() as session:
+        rows = await session.execute(
+            select(User.id, User.totp_secret).where(User.totp_secret.is_not(None))
         )
-        return set(rows)
+        return {user_id: base64.b64decode(stored) for user_id, stored in rows}
 
 
 async def _rewrap_back(pg_race, current: LocalKMS, original) -> None:
@@ -221,13 +231,8 @@ async def _witness_nothing_held(pg_race, pid: int) -> tuple[int, int]:
 
 
 async def test_master_rewrap_paces_with_no_transaction_or_lock_held(pg_race):
-    async with pg_race.observer() as setup:
-        seeds = []
-        for _ in range(3):
-            seeds.append(await seed_crypto_family(setup))
-            await setup.commit()
+    logins = await _seed_logins(pg_race, 3)
     original = get_kms()
-    old = _Refusing(original)
     new = LocalKMS(secrets.token_bytes(32))
     witnessed: list[tuple[int, int]] = []
     clock = [0.0]
@@ -239,64 +244,32 @@ async def test_master_rewrap_paces_with_no_transaction_or_lock_held(pg_race):
                 clock[0] += seconds
 
             pacer = OperatorPacer(clock=lambda: clock[0], sleep=sleep)
-            await rewrap_all(operator.session, old, new, pacer=pacer)
+            await rewrap_all(operator.session, _Refusing(original), new, pacer=pacer)
             await operator.session.commit()
         assert pacer.busy_count > 0 and witnessed
         assert all(state == (0, 0) for state in witnessed)  # nothing held at ANY wait
-        after = await _wraps(pg_race)
-        for seed in seeds:
-            assert new.unwrap(after[seed.family_id], aad=_family_aad(seed.family_id))
+        after = await _secrets(pg_race)
+        for user_id in logins:
+            assert new.unwrap(after[user_id], aad=_totp_aad(user_id)) == b"totp-secret"
     finally:
         await _rewrap_back(pg_race, new, original)
 
 
-async def test_a_terminal_refusal_keeps_every_uncommitted_wrap_under_the_old_key(pg_race):
-    async with pg_race.observer() as setup:
-        for _ in range(2):
-            await seed_crypto_family(setup)
-            await setup.commit()
-        # Credentials are opened before any family moves, so one is always there to open.
-        user_id = uuid.uuid4()
-        secret = get_kms().wrap(b"totp-secret", aad=f"totp:{user_id}".encode())
-        setup.add(
-            User(
-                id=user_id,
-                email=f"{user_id}@example.com",
-                display_name="Synthetic",
-                totp_secret=base64.b64encode(secret).decode(),
-            )
-        )
-        await setup.commit()
-    original = get_kms()
-    before = await _wraps(pg_race)
-    old = _Refusing(original, every=10**9)
-    old.permanent_after = 1  # the first family's old-key unwrap succeeds, then never again
-    new = LocalKMS(secrets.token_bytes(32))
+async def test_a_terminal_refusal_keeps_every_wrap_under_the_old_key(pg_race):
+    logins = await _seed_logins(pg_race, 2)
+    before = await _secrets(pg_race)
+    # The first login's secret is already opened and wrapped anew when the second is refused.
+    old = _Refusing(get_kms(), never=_totp_aad(logins[1]))
     clock = [0.0]
 
     async def sleep(seconds: float) -> None:
         clock[0] += seconds
 
-    try:
-        async with pg_race.participant("operator") as operator:
-            pacer = OperatorPacer(deadline_seconds=3600, clock=lambda: clock[0], sleep=sleep)
-            with pytest.raises(KMSBusy):
-                await rewrap_all(operator.session, old, new, pacer=pacer)
-            await operator.session.rollback()
-            assert await _advisory_locks(pg_race, operator.pid) == 0
-        assert clock[0] >= 3600 - 60  # it paced up to the deadline, never past it
-        after = await _wraps(pg_race)
-        moved = [fid for fid in after if after[fid] != before.get(fid)]
-        # Families commit one at a time (resumable): exactly the one admitted family moved,
-        # under the new key; every other wrap is byte-for-byte the old one.
-        assert len(moved) == 1
-        assert new.unwrap(after[moved[0]], aad=_family_aad(moved[0]))
-        tno = await _tno_families(pg_race)
-        for fid, wrapped in after.items():
-            if fid != moved[0]:
-                assert wrapped == before[fid]
-                # A TNO v3 family left by another test has no master wrap to unwrap.
-                if fid not in tno:
-                    assert await original.unwrap_async(wrapped, aad=_family_aad(fid))
-    finally:
-        await _rewrap_back(pg_race, new, original)
+    async with pg_race.participant("operator") as operator:
+        pacer = OperatorPacer(deadline_seconds=3600, clock=lambda: clock[0], sleep=sleep)
+        with pytest.raises(KMSBusy):
+            await rewrap_all(operator.session, old, LocalKMS(secrets.token_bytes(32)), pacer=pacer)
+        await operator.session.rollback()
+        assert await _advisory_locks(pg_race, operator.pid) == 0
+    assert clock[0] >= 3600 - 60  # it paced up to the deadline, never past it
+    assert await _secrets(pg_race) == before

@@ -43,7 +43,7 @@ OPERATOR = "ops@example.test"
 SECOND_OPERATOR = "second@example.test"
 HOOK = "https://hooks.example.test/secops/capability-in-the-path"
 SECRET = "s" * 32
-CRITICAL = RULE_BY_ID["exfil.key_canary"]
+CRITICAL = RULE_BY_ID["exfil.family_key_request"]
 HIGH = RULE_BY_ID["ato.second_factor_burst"]
 MEDIUM = RULE_BY_ID["ato.brute_force"]
 # Every basic-tier rule runs live: a rule an operator has not promoted yet stands in.

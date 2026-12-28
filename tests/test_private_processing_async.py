@@ -244,7 +244,7 @@ async def test_public_processing_controls_produce_results(client, monkeypatch, f
                 == ParseStatus.parsed
             )
         assert effects.boundary_opens > 0
-        assert effects.kms_unwraps > 0
+        assert effects.kms_unwraps == 0  # the family's own keys, never the key service
         assert effects.blob_loads == 1
 
 

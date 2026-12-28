@@ -9,7 +9,7 @@ description: "Why a family's keys can be held by its members' devices and reach 
 
 # ADR-0059: A custody mode with no standing family key on the server
 
-- **Status:** Accepted
+- **Status:** Accepted (it is the only custody, and `DM_TNO_MODE` is gone, since [ADR-0089](/adr/0089-members-devices-hold-every-key))
 - **Date:** 2026-11-30
 - **Deciders:** Project owner and maintainers
 

@@ -170,6 +170,7 @@ async def test_real_profile_mirrors_recompute_target_aad_and_keep_historical_ref
     )
     assert second.status_code == 201, second.text
     target = uuid.UUID(second.json()["id"])
+    assert (await client.get(f"/families/{target}/members", headers=_auth(token))).is_success
     async with db.SessionLocal() as session:
         historical = await create_measurement(
             session,
@@ -185,9 +186,19 @@ async def test_real_profile_mirrors_recompute_target_aad_and_keep_historical_ref
         historical_id = historical.id
         # The backfill freezes the family set first, and that refuses a session with pending work.
         await session.commit()
-        assert await backfill_user_measurements(session, uid, Principal.user(str(uid))) == 2
+        assert (
+            await backfill_user_measurements(
+                session, uuid.UUID(family), uid, Principal.user(str(uid))
+            )
+            == 2
+        )
         await session.commit()
-        assert await backfill_user_measurements(session, uid, Principal.user(str(uid))) == 0
+        assert (
+            await backfill_user_measurements(
+                session, uuid.UUID(family), uid, Principal.user(str(uid))
+            )
+            == 0
+        )
         mirrored = list(
             await session.scalars(select(Measurement).where(Measurement.family_id == target))
         )

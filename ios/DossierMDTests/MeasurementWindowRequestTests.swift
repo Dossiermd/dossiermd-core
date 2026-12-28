@@ -113,7 +113,6 @@ final class MeasurementWindowRequestTests: XCTestCase {
             XCTAssertThrowsError(try measurementRequestBounds(start: bad, end: "2026-10-16T08:00:00Z"))
         }
         XCTAssertThrowsError(try measurementRequestBounds(tz: "Not/AZone"))
-        XCTAssertNil(measurementExclusiveEnd("2026-10-16T01:00:00"))
         // A legacy naive sleep span read back from a decrypted night (SleepScreen's overnight
         // reads): the read settles as a failure, nothing is sent and the session is intact.
         let config = URLSessionConfiguration.ephemeral
@@ -127,12 +126,6 @@ final class MeasurementWindowRequestTests: XCTestCase {
         XCTAssertNil(state?.value)
         XCTAssertTrue(AuthStubURLProtocol.requests.isEmpty)
         XCTAssertEqual("access", tokens.accessToken())
-    }
-
-    func testClosedHubBoundaryAdapterKeepsItsLastMicrosecond() {
-        XCTAssertEqual("1969-12-31T23:59:59.123457Z", measurementExclusiveEnd("1969-12-31T23:59:59.123456Z"))
-        XCTAssertEqual("2026-10-26T00:00:00Z", measurementExclusiveEnd("2026-10-25T23:59:59.999999Z"))
-        XCTAssertEqual("2026-10-25T12:00:00.123457Z", measurementExclusiveEnd("2026-10-25T12:00:00.123456Z"))
     }
 
     func testOfflineMembershipAndReadRefusal() {

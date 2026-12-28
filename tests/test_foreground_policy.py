@@ -29,12 +29,7 @@ pytestmark = pytest.mark.security_foundation
 
 F = "/families/{family_id}"
 KDF_ROWS = (
-    ("POST", F + "/documents/{document_id}/share-links"),
-    ("POST", F + "/collections/{collection_id}/share-links"),
-    ("POST", F + "/members/{member_id}/report-links"),
     ("POST", F + "/members/{member_id}/intake-links"),
-    ("POST", F + "/report-schedules"),
-    ("POST", F + "/report-schedules/{schedule_id}/password"),
     ("POST", "/capabilities/document/content"),
     ("POST", "/capabilities/document/meta"),
     ("POST", "/capabilities/report/content"),

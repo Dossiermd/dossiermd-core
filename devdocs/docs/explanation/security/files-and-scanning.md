@@ -118,7 +118,7 @@ The details matter for what the window means:
 - Private files are scanned too. A document marked "Keep private" is decrypted by the
   `malware-scan` worker principal, which writes a `key_unwrap` audit row. clamd returns a verdict and
   keeps nothing; nothing from a private document is parsed or indexed on that path.
-- In a zero-standing-key family the worker has no key of its own. The upload request leaves it
+- The worker has no key of its own. The upload request leaves it
   a ticket that holds the key of that one file, never the family's standard or private key, valid
   for 15 minutes ([`app/security/worker_ticket.py`](gh:app/security/worker_ticket.py)). If no
   verdict arrives in that time, the file stays `pending` until a signed-in member's read leaves a

@@ -450,7 +450,6 @@ async def test_a_pre_adr_2of2_grant_bundle_is_never_opened_on_release(client, mo
             await plant_pre_adr_grant(session, grant, fid_g)
             assert grant.wrapped_share_a is not None
             assert grant.wrapped_share_b is not None
-            assert grant.wrapped_vault_bundle is not None
             await session.commit()
             grant_id, conn_id = grant.id, conn.id
 
@@ -481,7 +480,9 @@ async def test_a_pre_adr_2of2_grant_bundle_is_never_opened_on_release(client, mo
                 r_row = await release_session.get(BreakGlassRequest, req_id)
                 assert r_row is not None
                 with with_vault_bundle(_bundle(reg_grantee)):
-                    _updated, raw_tok = await resolve_request(release_session, req=r_row)
+                    _updated, raw_tok = await resolve_request(
+                        release_session, req=r_row, actor_user_id=r_row.requested_by_user_id
+                    )
                     assert raw_tok is None
                     assert _updated.released_link_id is None
                 await release_session.commit()
@@ -578,7 +579,6 @@ async def test_graduation_wrap_and_kms_free_backup_v3_roundtrip(client):
                     restore_session,
                     admitted,
                     blobs,
-                    None,
                     Principal.user(str(uid)),
                 )
                 assert restored_fid == fid
@@ -590,8 +590,6 @@ async def test_graduation_wrap_and_kms_free_backup_v3_roundtrip(client):
             select(FamilyKey).where(FamilyKey.family_id == fid)
         )
         assert restored_fk is not None
-        assert restored_fk.custody_mode == "tno_v3"
-        assert restored_fk.wrapped_dek == b""
         m_row = await verify_session.scalar(select(Measurement).where(Measurement.family_id == fid))
         assert m_row is not None
         with with_vault_bundle(_bundle(reg)):

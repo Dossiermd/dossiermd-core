@@ -36,10 +36,15 @@ from tests.test_auth_step_up import MemoryRedis, _factor
 from tests.test_devices import PASSWORD, _auth, _register
 from tests.test_main_resilience import _until
 from tests.test_main_resilience import boot as boot
+from tests.test_reset_enforcement import _release
 from tests.test_twofa import _code
 from tests.window_counter import CountsInWindow
 
 pytestmark = pytest.mark.asyncio
+# Five attempts before the first wait; the open sign-in of `_enrolled` still holds one of them.
+FACTOR_TRIES = 4
+# On a form each wrong code counts twice: its password proof stays charged as well.
+FORM_FACTOR_TRIES = 2
 
 
 @pytest.fixture
@@ -69,7 +74,7 @@ async def test_twofa_user_limit_holds_across_ips(client, redis, monkeypatch):
     from app.services.proxy_peers import ProxyPeerSet
 
     monkeypatch.setattr(app.state, "client_proxy_peers", ProxyPeerSet(["127.0.0.1"]), raising=False)
-    for n in range(5):
+    for n in range(FACTOR_TRIES):
         # Different challenges and addresses still share the user's budget.
         fresh = create_token(
             decode_token(challenge, expected_type="twofa")["sub"], "twofa", token_version=0
@@ -100,8 +105,8 @@ async def test_twofa_challenge_dies_and_sends_one_alert(
             "/auth/2fa/verify", json={"challenge": challenge, "code": "wrong-code"}
         )
         assert response.status_code == 400, response.text
-    # A fresh fixed window must not revive this still-unexpired challenge.
-    memory_auth_policy.advance(2)
+        memory_auth_policy.advance(2)
+    # Waiting must not revive this still-unexpired challenge.
     response = await client.post(
         "/auth/2fa/verify", json={"challenge": challenge, "code": _code(secret)}
     )
@@ -384,7 +389,7 @@ async def test_first_charge_sets_ttl_without_the_nx_option():
 
 async def test_explicit_test_policy_does_not_disable_factor_limits(client):
     _, _, _, challenge = await _enrolled(client)
-    for _ in range(5):
+    for _ in range(FACTOR_TRIES):
         response = await client.post(
             "/auth/2fa/verify", json={"challenge": challenge, "code": "wrong-code"}
         )
@@ -394,13 +399,13 @@ async def test_explicit_test_policy_does_not_disable_factor_limits(client):
     )
     assert response.status_code == 429, response.text
     failed = [r for r in await _audit_actions() if r.action.value == "twofa_verify_failed"]
-    assert len(failed) == 6
+    assert len(failed) == FACTOR_TRIES + 1
     assert all("wrong-code" not in (r.reason or "") for r in failed)
 
 
 async def test_twofa_disable_uses_user_budget(client, redis):
     reg, secret, _, _ = await _enrolled(client)
-    for _ in range(5):
+    for _ in range(FORM_FACTOR_TRIES):
         response = await client.post(
             "/auth/2fa/disable",
             json={"code": "wrong-code", "current_password": PASSWORD},
@@ -493,10 +498,15 @@ async def test_managed_passkeys_survive_password_change_and_signout(client, even
     await _factor("pk-managed@example.com", "passkey")
     headers = _auth(reg["access_token"])
     if event == "change-password":
+        secret, _ = await _factor("pk-managed@example.com", "totp")
         response = await client.post(
             "/auth/change-password",
             headers=headers,
-            json={"current_password": PASSWORD, "new_password": "another strong password 1"},
+            json={
+                "current_password": PASSWORD,
+                "new_password": "another strong password 1",
+                "totp_code": _code(secret),
+            },
         )
         assert response.status_code == 200
     else:
@@ -512,8 +522,9 @@ async def test_reset_revokes_all_passkeys_and_old_credential_cannot_login(client
     reg = await _register(client, email)
     _, reset_token = await _factor(email, "passkey")
     if endpoint == "reset-password":
-        await _factor(email, "totp")  # a passkey alone is held: test_password_reset_hold.py
         response = await reset_password(client, reset_token, "another strong password 1")
+        assert response.json()["held"] is True
+        assert await _release() == 1  # its 72 hours pass
     else:
         response = await client.post(
             "/auth/recover-account",
@@ -523,7 +534,7 @@ async def test_reset_revokes_all_passkeys_and_old_credential_cannot_login(client
                 "recovery_code": reg["recovery_code"],
             },
         )
-    assert response.status_code == 204, response.text
+        assert response.status_code == 204, response.text
     async with db.SessionLocal() as session:
         assert list((await session.execute(select(WebauthnCredential))).scalars()) == []
         handle, _ = await passkeys.begin_authentication(
@@ -613,7 +624,7 @@ async def test_pat_mint_requires_totp_and_is_rate_limited(client, redis):
     body = {"name": "integration", "current_password": PASSWORD}
     missing = await client.post("/me/api-tokens", json=body, headers=headers)
     assert missing.status_code == 400
-    for _ in range(5):
+    for _ in range(FORM_FACTOR_TRIES):
         wrong = await client.post(
             "/me/api-tokens", json={**body, "totp_code": "wrong-code"}, headers=headers
         )
@@ -750,6 +761,8 @@ async def test_password_reset_and_account_recovery_revoke_all_pats(client, endpo
     if endpoint == "reset-password":
         _, reset_token = await _factor(email, "none")
         response = await reset_password(client, reset_token, "another strong password 1")
+        assert response.json()["held"] is True
+        assert await _release() == 1  # its 72 hours pass
     else:
         response = await client.post(
             "/auth/recover-account",
@@ -759,7 +772,7 @@ async def test_password_reset_and_account_recovery_revoke_all_pats(client, endpo
                 "recovery_code": reg["recovery_code"],
             },
         )
-    assert response.status_code == 204, response.text
+        assert response.status_code == 204, response.text
     for token in tokens:
         assert (
             await client.get("/api/v1/whoami", headers=_auth(token["token"]))

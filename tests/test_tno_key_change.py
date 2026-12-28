@@ -441,7 +441,8 @@ async def test_emergency_access_this_family_gave_asks_its_creator_for_new_keys(c
     gid = await owner.grant(delay_hours=24)
     snapshot = await owner.snapshot(gid)
     asked = await contact.post(
-        f"/connections/{owner.conn_id}/break-glass", {"member_id": owner.mid}
+        f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}",
+        {"member_id": owner.mid},
     )
     assert asked.status_code == 201, asked.text
 
@@ -480,7 +481,8 @@ async def test_emergency_access_this_family_gave_asks_its_creator_for_new_keys(c
     assert renewed.json()["rekey_required"] is False
     # The timer of the cancelled request does not stand in the way of a new one.
     again = await contact.post(
-        f"/connections/{owner.conn_id}/break-glass", {"member_id": owner.mid}
+        f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}",
+        {"member_id": owner.mid},
     )
     assert again.status_code == 201, again.text
 
@@ -500,7 +502,7 @@ async def test_emergency_access_this_family_receives_waits_for_the_giving_family
     [listed] = await _ok(await owner.dev.get(f"/families/{owner.dev.fid}/break-glass-grants"))
     assert listed["rekey_required"] is True
     refused = await contact.client.post(
-        f"/connections/{owner.conn_id}/break-glass",
+        f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}",
         json={"member_id": owner.mid},
         headers=contact.bare(),
     )
@@ -565,7 +567,7 @@ async def test_a_malformed_change_is_refused_before_anything_moves(client, broke
 
 # Every binary column outside ENCRYPTED_MODELS and ``*_ciphertext``, with what a key change does.
 KEY_CHANGE_RULE = {
-    "family_keys": "replaced: pub_vault*, recovery_*, kc_*; wrapped_dek is server custody only",
+    "family_keys": "replaced: pub_vault*, recovery_*, kc_*",
     "family_member_keys": "replaced by the new member copies",
     "users": "each person's own login keys, not the family's",
     "webauthn_credentials": "each person's own login, not the family's",
@@ -585,6 +587,7 @@ KEY_CHANGE_RULE = {
     "break_glass_grants": "moved, dropped or renewed: _renew_emergency_access",
     "export_jobs.artifact_bytes": "retired: _retire_export_artifacts",
     "invitations.wrapped_graduation_bundle": "the invitation is revoked",
+    "invitations.graduation_key": "public, used only while the revoked invitation was pending",
     "report_schedules": "cleared until a new password: _pause_sealed_schedules",
     "shared_records": "_rewrap_shared_ceks",
     "vault_batches": "folded under the family key first",
@@ -740,7 +743,8 @@ async def test_a_change_that_rolls_back_leaves_emergency_access_working(client, 
     owner, contact = await _pair(client)
     gid = await owner.grant()
     asked = await contact.post(
-        f"/connections/{owner.conn_id}/break-glass", {"member_id": owner.mid}
+        f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}",
+        {"member_id": owner.mid},
     )
     assert asked.status_code == 201, asked.text
     _, args = new_keys(owner.dev.reg)
@@ -749,7 +753,9 @@ async def test_a_change_that_rolls_back_leaves_emergency_access_working(client, 
             await rotate_tno_family_keys(session, owner.dev.fid, **args)
         await session.rollback()
     hsm[0] += 120
-    polled = await _ok(await contact.get(f"/connections/{owner.conn_id}/break-glass"))
+    polled = await _ok(
+        await contact.get(f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}")
+    )
     assert [r["status"] for r in polled] == ["released"]
     assert (await _grant_row(gid)).active is True
 

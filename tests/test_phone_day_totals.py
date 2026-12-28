@@ -9,15 +9,16 @@ import datetime
 import uuid
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app import db
+from app.models.family import Membership, Role
 from app.models.measurement import Measurement
 from tests.recent_auth_cases import proof_headers
-from tests.test_device_precedence import ago
+from tests.test_device_precedence import ago, reading
 from tests.test_measurements import _auth
 from tests.test_mirror_rollups_after_delete import _two_units
-from tests.test_one_reading_per_unit import _listed, _self_in, _send, _stored
+from tests.test_one_reading_per_unit import _listed, _self_in, _send, _stored, _three_units
 
 pytestmark = pytest.mark.asyncio
 
@@ -144,3 +145,54 @@ async def test_an_archive_keeps_the_day(client):
             select(Measurement.total_day).where(Measurement.family_id == uuid.UUID(c))
         )
         assert list(days) == [DAY]
+
+
+async def _role_in(unit: str, role: Role) -> None:
+    async with db.SessionLocal() as session:
+        await session.execute(
+            update(Membership).where(Membership.family_id == uuid.UUID(unit)).values(role=role)
+        )
+        await session.commit()
+
+
+async def _values(client, token: str, unit: str) -> list[float]:
+    """What a unit lists for someone who may only read it: that person's request can't rebuild
+    its chart cache, which ``_listed`` compares too."""
+    r = await client.get(f"/families/{unit}/measurements", headers=_auth(token))
+    assert r.status_code == 200, r.text
+    return sorted(m["value"] for m in r.json())
+
+
+@pytest.mark.parametrize("make", [total, water])
+async def test_a_copy_that_may_not_be_replaced_does_not_stop_the_sync(client, make):
+    """The person may only read ``b`` now: its copy keeps the old total, their own unit gets the
+    new one, and the rest of the batch and the copy in ``c`` go on as before."""
+    token, [(a, a_self), (b, b_self), (c, c_self)] = await _three_units(
+        client, f"day-total-readonly-{make.__name__}@example.com"
+    )
+    [first] = await _send(client, token, a, make(a_self, 800, MORNING))
+    await _role_in(b, Role.viewer)
+    heart = reading(a_self, value=61, overwrite=True)
+    for value, at in ((1500, MORNING + datetime.timedelta(hours=1)), (9000, NOON), (9000, NOON)):
+        rows = await _send(client, token, a, make(a_self, value, at), heart)
+        assert [row["value"] for row in rows] == [value, 61]
+        assert rows[0]["id"] == first["id"]
+        assert await _listed(client, token, a, a_self) == [61, value]
+        assert await _values(client, token, b) == [800]
+        assert await _listed(client, token, c, c_self) == [61, value]
+    assert (await _stored(a), await _stored(b), await _stored(c)) == (2, 1, 2)
+
+    # Once they may write there again, the next sync brings the copy up to date.
+    await _role_in(b, Role.owner)
+    await _send(client, token, a, make(a_self, 9500, NOON), heart)
+    for unit, member in ((a, a_self), (b, b_self), (c, c_self)):
+        assert await _listed(client, token, unit, member) == [61, 9500]
+
+
+async def test_two_uploads_of_one_kept_reading_in_a_batch_store_the_last(client):
+    token, a, a_self, b = await _two_units(client, "day-total-kept-twice@example.com")
+    await _send(client, token, a, total(a_self, 800, MORNING))
+    await _role_in(b, Role.viewer)
+    await _send(client, token, a, total(a_self, 900, MORNING), total(a_self, 9000, NOON))
+    assert await _listed(client, token, a, a_self) == [9000]
+    assert await _values(client, token, b) == [800]

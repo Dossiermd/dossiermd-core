@@ -5,28 +5,30 @@ from __future__ import annotations
 import uuid
 
 
-async def legacy_second_family(client, token: str, name: str, *, with_self: bool = True) -> str:
-    """A trusted fixture for a LEGACY account holding two families. The quota core made the patient
-    POST /units create only an account's first family; tests that need the old shape build
-    it through the internal creator (key + one-time phrase + owner membership, as the old
-    endpoint did), optionally with the owner's self-person."""
+async def _second_family(user_id: uuid.UUID, name: str, *, with_self: bool) -> tuple[str, str]:
+    """A second family for one login, made through the internal creator (key + one-time phrase +
+    owner membership), its keys held by a device of the test. Returns its id and phrase."""
     from app import db
     from app.models.family import FamilyMember
     from app.models.user import User
+    from app.security.recovery import prepare_recovery_wrap
     from app.services.units import UnitCreationPurpose, create_unit
+    from tests.device_transport import family_key_on_a_device
 
-    me = (await client.get("/me", headers={"Authorization": f"Bearer {token}"})).json()
-    user_id = uuid.UUID(me["id"])
+    prepared = await prepare_recovery_wrap(uuid.uuid4())
     async with db.SessionLocal() as session:
         user = await session.get(User, user_id)
-        family, _phrase = await create_unit(
+        family, phrase = await create_unit(
             session,
             owner=user,
             name=name,
             is_personal=False,
             self_member_name=None,
             purpose=UnitCreationPurpose.move_out,
+            prepared=prepared,
+            prepared_key=await family_key_on_a_device(prepared, user_id),
         )
+        family_id = str(family.id)
         if with_self:
             session.add(
                 FamilyMember(
@@ -37,7 +39,16 @@ async def legacy_second_family(client, token: str, name: str, *, with_self: bool
                 )
             )
         await session.commit()
-        return str(family.id)
+        return family_id, phrase
+
+
+async def legacy_second_family(client, token: str, name: str, *, with_self: bool = True) -> str:
+    """A trusted fixture for a login holding two families. The quota core made the patient
+    POST /units create only an account's first family; tests that need the old shape build
+    it through the internal creator, optionally with the owner's self-person."""
+    me = (await client.get("/me", headers={"Authorization": f"Bearer {token}"})).json()
+    family_id, _phrase = await _second_family(uuid.UUID(me["id"]), name, with_self=with_self)
+    return family_id
 
 
 async def family_owner(family_id) -> uuid.UUID:
@@ -78,37 +89,15 @@ async def legacy_create_unit(
 ) -> _LegacyUnitResponse:
     """Stand-in for the former ``POST /units`` an EXISTING member could call to make an
     extra family (now refused with 409 ``family_already_exists``). Tests of multi-family
-    LEGACY accounts (profile mirroring, cross-family scoping) build the same shape through
+    accounts (profile mirroring, cross-family scoping) build the same shape through
     the internal creator: owner membership, a key with a one-time phrase and the owner's
     self-person, as the old endpoint did. Never a production path."""
-    from app import db
-    from app.models.family import FamilyMember
-    from app.models.user import User
-    from app.services.units import UnitCreationPurpose, create_unit
-
     assert path == "/units"
     me = (await client.get("/me", headers=headers)).json()
-    user_id = uuid.UUID(me["id"])
-    async with db.SessionLocal() as session:
-        user = await session.get(User, user_id)
-        family, phrase = await create_unit(
-            session,
-            owner=user,
-            name=json["name"],
-            is_personal=False,
-            self_member_name=None,
-            purpose=UnitCreationPurpose.move_out,
-        )
-        session.add(
-            FamilyMember(
-                family_id=family.id, user_id=user_id, is_self=True, display_name=user.display_name
-            )
-        )
-        await session.commit()
-        family_id = family.id
+    family_id, phrase = await _second_family(uuid.UUID(me["id"]), json["name"], with_self=True)
     return _LegacyUnitResponse(
         {
-            "id": str(family_id),
+            "id": family_id,
             "name": json["name"],
             "is_personal": False,
             "role": "owner",

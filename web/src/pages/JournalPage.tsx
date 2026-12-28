@@ -905,14 +905,10 @@ function EntryEditor({
         Boolean(sealAuthorUserId) &&
         (requireSealed || (await mustSealOwnJournal(sealAuthorUserId)));
       if (mustSeal && sealAuthorUserId) {
-        // The entry this save replaces. Were it another by now, the revision check refuses the
-        // save, so prose sealed for one entry never lands on another.
-        const entryId = stored?.id ?? null;
         const sealed = await requireClientJournalCiphertext(
           sealAuthorUserId,
           body.entry_date,
           cleanText,
-          { familyId: owner.familyId, entryId },
         );
         wireBody = { ...body, text: "", encrypted_text: sealed };
       }

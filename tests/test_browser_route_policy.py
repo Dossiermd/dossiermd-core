@@ -132,7 +132,7 @@ def test_session_adapter_review_is_explicit_and_recursively_discovers_issuers(mo
     policies, _ = load_review(Path("tests/snapshots/route-policy-review.json"))
     observed = inventory_app(app)
     assert session_adapter_violations(observed, policies) == ()
-    key = OperationKey("POST", "/auth/login")
+    key = OperationKey("POST", "/auth/opaque/login/finish")
     for adapter in (
         None,
         SessionAdapterPolicy("admin", "issue"),

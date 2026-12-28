@@ -1589,34 +1589,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/auth/change-password": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Change Password
-         * @description Change the signed-in user's password after verifying the current one.
-         *
-         *     Auth-only: the password is not part of the key hierarchy, so nothing
-         *     encrypted is re-wrapped. Bumping token_version invalidates every existing
-         *     access & refresh token, so a password change logs out all other sessions.
-         *
-         *     The CALLER gets a fresh pair to keep this signed-in session: the bump kills its own
-         *     tokens too, and its next 401 would otherwise read as the server ending the session —
-         *     which on mobile signs out and wipes the offline vault and queue.
-         */
-        post: operations["change_password_auth_change_password_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/auth/close-account": {
         parameters: {
             query?: never;
@@ -1772,40 +1744,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/auth/invitations/verify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Verify Invitation */
-        post: operations["verify_invitation_auth_invitations_verify_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/login": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Login */
-        post: operations["login_auth_login_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/auth/logout": {
         parameters: {
             query?: never;
@@ -1847,8 +1785,8 @@ export interface paths {
          *     password-wrapped private keys together. The key pair and every family-key wrap stay as
          *     they are. Every other session and API token ends; the caller keeps a fresh one.
          *
-         *     The enrolled second factor rides this step: the KE3 proves the password only. Like
-         *     ``/auth/change-password`` it is not held on a new device, so an owner can always respond.
+         *     The enrolled second factor rides this step: the KE3 proves the password only.
+         *     Not held on a new device, so an owner can always respond.
          */
         post: operations["opaque_change_password_finish_auth_opaque_change_password_finish_post"];
         delete?: never;
@@ -1889,7 +1827,7 @@ export interface paths {
         put?: never;
         /**
          * Opaque Invitation Finish
-         * @description OPAQUE twin of ``/auth/invitations/verify``. The invitation is consumed by the
+         * @description Create the login and accept the invitation. The invitation is consumed by the
          *     same helpers (``_check_registration_proof``, ``_finish_proved_invitation``); the login is
          *     created from the OPAQUE record and wrapped keys instead of a password hash.
          *
@@ -1917,10 +1855,9 @@ export interface paths {
         put?: never;
         /**
          * Opaque Invitation Start
-         * @description OPAQUE twin of ``/auth/register-and-accept`` and ``/auth/register-and-graduate``:
-         *     the same admission, offer checks and mailed inbox proof, with an OPRF evaluation for the
-         *     new login in place of a password. An unavailable invitation gets the same reply (and a
-         *     dummy evaluation), with nothing mailed.
+         * @description Start a new login for an invitation (joining or graduating): admission, offer checks
+         *     and mailed inbox proof, with an OPRF evaluation for the new login. An unavailable
+         *     invitation gets the same reply (and a dummy evaluation), with nothing mailed.
          */
         post: operations["opaque_invitation_start_auth_opaque_invitations_start_post"];
         delete?: never;
@@ -2053,7 +1990,7 @@ export interface paths {
         put?: never;
         /**
          * Opaque Register Start
-         * @description Verification on: verify-first, as ``/auth/register`` is. The reply is the same for a
+         * @description Verification on: verify-first. The reply is the same for a
          *     taken address and a new one (the same key-service evaluation either way), the code goes
          *     to the inbox, and nothing is created until ``/finish`` proves it. Verification off (a
          *     self-host without mail): the ceremony completes at ``/finish`` with no code. A first-owner
@@ -2277,33 +2214,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/auth/recover-account": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Recover Account
-         * @description Last-resort account recovery for a user locked out of BOTH password and email.
-         *
-         *     The recovery phrase already wraps a second copy of each family DEK; here we use it only
-         *     to **authenticate** the request — if its recorded holder still OWNS the family and the
-         *     undisclosed phrase unwraps its DEK, we reset that holder's password. The DEK/data are untouched
-         *     (password reset never re-keys), and ``token_version`` is bumped so any lingering sessions die.
-         *     No session is issued: sign in separately with the new password and any enrolled factor.
-         *     Uniform errors + strict rate limiting keep this from becoming a phrase-guessing oracle.
-         */
-        post: operations["recover_account_auth_recover_account_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/auth/recovery-escrow/release": {
         parameters: {
             query?: never;
@@ -2367,57 +2277,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/auth/register": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Register */
-        post: operations["register_auth_register_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/register-and-accept": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Register And Accept */
-        post: operations["register_and_accept_auth_register_and_accept_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/register-and-graduate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Register And Graduate */
-        post: operations["register_and_graduate_auth_register_and_graduate_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/auth/register/resend": {
         parameters: {
             query?: never;
@@ -2434,27 +2293,6 @@ export interface paths {
          *     fresh code could no longer finish, and the refusal names only the server's mode.
          */
         post: operations["resend_signup_auth_register_resend_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/register/verify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Verify Signup
-         * @description Finish a verify-first signup with the mailed code: creates the account and returns the
-         *     first session plus the one-time recovery phrase.
-         */
-        post: operations["verify_signup_auth_register_verify_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2896,27 +2734,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/capabilities/reset/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Reset Confirm
-         * @description An explicit click: the same single-use reset transaction as the mailed link. Every
-         *     session, refresh credential, API token and passkey is cut; nothing is signed in.
-         */
-        post: operations["reset_confirm_capabilities_reset_confirm_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/capabilities/sender_confirmation/confirm": {
         parameters: {
             query?: never;
@@ -2970,8 +2787,7 @@ export interface paths {
         put?: never;
         /**
          * Verify Email Confirm
-         * @description An explicit confirmation click; opening the link changed nothing. A signup link
-         *     still needs the password chosen at signup.
+         * @description An explicit confirmation click; opening the link changed nothing.
          */
         post: operations["verify_email_confirm_capabilities_verify_email_confirm_post"];
         delete?: never;
@@ -3119,7 +2935,7 @@ export interface paths {
         put?: never;
         /**
          * Copy Shared Routine
-         * @description Copy a connected unit's shared routine into the caller's family (a fresh, owned copy).
+         * @description Copy a connected unit's shared routine into ``family_id`` (a fresh, owned copy).
          */
         post: operations["copy_shared_routine_connections__connection_id__copy_routine_post"];
         delete?: never;
@@ -3204,7 +3020,7 @@ export interface paths {
         /**
          * List Shared Routines
          * @description The *other* connected unit's routines that they've opted to share (Tier-0), so the
-         *     caller can copy one into their own family.
+         *     caller can copy one into ``family_id``.
          */
         get: operations["list_shared_routines_connections__connection_id__shared_routines_get"];
         put?: never;
@@ -6249,7 +6065,7 @@ export interface paths {
          *
          *     The mirror image of ``invite_member(member_id=…)``: that gives someone a login *in
          *     this family*; this hands the person their record and lets them leave with it. Accepting
-         *     (``POST /auth/register-and-graduate``) creates their login and runs the move-out with
+         *     (``POST /auth/opaque/invitations/finish``) creates their login and runs the move-out with
          *     the ``retention``/``create_connection`` choices captured here — so what was offered is
          *     exactly what happens.
          */
@@ -6508,9 +6324,8 @@ export interface paths {
         put?: never;
         /**
          * Create Member Report Link
-         * @description Mint a temporary link a physician can open (no account) to view selected
-         *     parts of this person's profile. Pick the sections; revoke anytime. Only with
-         *     a current review receipt (POST …/report-preview) for exactly this scope.
+         * @description The older way to share a report. A share is a copy sealed on the device now, so this
+         *     refuses and names the way (…/report-links/prepare).
          */
         post: operations["create_member_report_link_families__family_id__members__member_id__report_links_post"];
         delete?: never;
@@ -7035,9 +6850,9 @@ export interface paths {
         put?: never;
         /**
          * Sync Profile
-         * @description One-off: mirror the current user's existing readings across all the units
-         *     they belong to, so their profile matches everywhere. New readings sync
-         *     automatically; this unifies the history. Idempotent.
+         * @description One-off: mirror the current user's existing readings in this unit to the other
+         *     units they belong to. New readings sync automatically; called once per unit, this
+         *     unifies the history. Idempotent.
          */
         post: operations["sync_profile_families__family_id__profile_sync_post"];
         delete?: never;
@@ -9033,30 +8848,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/units/{family_id}/recovery-phrase/verify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Verify Unit Recovery Phrase
-         * @description Check that a saved recovery phrase actually unwraps a LEGACY unit's key — read-only, it
-         *     changes nothing. A zero-standing-key family's phrase is checked on the device against
-         *     ``GET …/recovery-phrase/wrap`` instead, so this refuses one (409 ``check_on_device``)
-         *     without touching the phrase. Rate-limited so it can't be used to grind guesses (moot at
-         *     256 bits of entropy, but defence in depth).
-         */
-        post: operations["verify_unit_recovery_phrase_units__family_id__recovery_phrase_verify_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/units/{family_id}/recovery-phrase/wrap": {
         parameters: {
             query?: never;
@@ -9066,12 +8857,10 @@ export interface paths {
         };
         /**
          * Get Unit Recovery Wrap
-         * @description The recovery-phrase wrap of a zero-standing-key family, so "Check your recovery phrase"
+         * @description The recovery-phrase wrap of this family, so "Check your recovery phrase"
          *     runs on the device and the phrase never reaches the server. The wrap is an Argon2id-sealed
          *     copy of the family keys: without the phrase it opens nothing. The family's published vault
-         *     key comes with it, so a phrase that opens a stale wrap is not reported as correct. A legacy
-         *     family answers null: its phrase is a BIP39 mnemonic the server checks
-         *     (``POST …/recovery-phrase/verify``), because the server already holds that family's key.
+         *     key comes with it, so a phrase that opens a stale wrap is not reported as correct.
          */
         get: operations["get_unit_recovery_wrap_units__family_id__recovery_phrase_wrap_get"];
         put?: never;
@@ -9236,19 +9025,6 @@ export interface components {
              * @description IANA timezone, e.g. 'Europe/London'.
              */
             timezone?: string | null;
-        };
-        /** AccountPolicyChangedDetail */
-        AccountPolicyChangedDetail: {
-            /**
-             * Code
-             * @constant
-             */
-            code: "account_policy_changed";
-            /**
-             * Message
-             * @constant
-             */
-            message: "The account policy has changed. Review it and confirm again.";
         };
         /**
          * AccountPolicyOut
@@ -10890,60 +10666,6 @@ export interface components {
              */
             request_id: string;
         };
-        /** BrowserRegisterResponse */
-        BrowserRegisterResponse: {
-            /**
-             * Access Token
-             * @description Short-lived bearer access JWT.
-             */
-            access_token: string;
-            /**
-             * Idle Expires At
-             * Format: date-time
-             * @description Current idle expiry, capped by the absolute expiry.
-             */
-            idle_expires_at: string;
-            /**
-             * Recovery Code
-             * @description One-time recovery phrase; initiating tab only.
-             */
-            recovery_code: string;
-            /**
-             * Recovery Message
-             * @description Instructions for keeping the recovery phrase.
-             */
-            recovery_message: string;
-            /**
-             * Refresh Generation
-             * Format: int64
-             * @description Current refresh generation within this session chain.
-             */
-            refresh_generation: number;
-            /**
-             * Session Expires At
-             * Format: date-time
-             * @description Immutable absolute expiry of this login.
-             */
-            session_expires_at: string;
-            /**
-             * Session Id
-             * Format: uuid
-             * @description Identifier of this login's rotating session chain.
-             */
-            session_id: string;
-            /**
-             * Token Type
-             * @description Access authorization scheme.
-             * @default bearer
-             * @constant
-             */
-            token_type: "bearer";
-            /**
-             * @description Browser cookie refresh transport. (enum property replaced by openapi-typescript)
-             * @enum {string}
-             */
-            transport: "browser";
-        };
         /**
          * BrowserSessionOut
          * @description Browser session result; refresh authority is delivered only by the cookie adapter.
@@ -10960,72 +10682,6 @@ export interface components {
              * @description Current idle expiry, capped by the absolute expiry.
              */
             idle_expires_at: string;
-            /**
-             * Refresh Generation
-             * Format: int64
-             * @description Current refresh generation within this session chain.
-             */
-            refresh_generation: number;
-            /**
-             * Session Expires At
-             * Format: date-time
-             * @description Immutable absolute expiry of this login.
-             */
-            session_expires_at: string;
-            /**
-             * Session Id
-             * Format: uuid
-             * @description Identifier of this login's rotating session chain.
-             */
-            session_id: string;
-            /**
-             * Token Type
-             * @description Access authorization scheme.
-             * @default bearer
-             * @constant
-             */
-            token_type: "bearer";
-            /**
-             * @description Browser cookie refresh transport. (enum property replaced by openapi-typescript)
-             * @enum {string}
-             */
-            transport: "browser";
-        };
-        /** BrowserSignupLinkOut */
-        BrowserSignupLinkOut: {
-            /**
-             * Access Token
-             * @description Short-lived bearer access JWT.
-             */
-            access_token: string;
-            /**
-             * Email
-             * @description Confirmed email address.
-             */
-            email: string;
-            /**
-             * Idle Expires At
-             * Format: date-time
-             * @description Current idle expiry, capped by the absolute expiry.
-             */
-            idle_expires_at: string;
-            /**
-             * Purpose
-             * @description Signup link completed.
-             * @default signup
-             * @constant
-             */
-            purpose: "signup";
-            /**
-             * Recovery Code
-             * @description One-time recovery phrase; initiating tab only.
-             */
-            recovery_code: string;
-            /**
-             * Recovery Message
-             * @description Instructions for keeping the recovery phrase.
-             */
-            recovery_message: string;
             /**
              * Refresh Generation
              * Format: int64
@@ -11158,17 +10814,6 @@ export interface components {
             source_kinds: components["schemas"]["app__schemas__record_explanations__SourceKind"][];
         };
         /**
-         * CapabilityResetConfirmRequest
-         * @description The new password; the handle names the reset authority.
-         */
-        CapabilityResetConfirmRequest: {
-            /**
-             * New Password
-             * @description 12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.
-             */
-            new_password: string;
-        };
-        /**
          * CapabilitySealedDocumentRequest
          * @description Which file of a sealed collection (0 for a single document).
          */
@@ -11203,14 +10848,6 @@ export interface components {
          */
         CapabilityUnavailableOut: {
             detail: components["schemas"]["CapabilityUnavailableDetail"];
-        };
-        /**
-         * CapabilityVerifyEmailRequest
-         * @description A /verify-email link's confirmation; a signup link still needs its password.
-         */
-        CapabilityVerifyEmailRequest: {
-            /** Password */
-            password?: string | null;
         };
         /** CarbDay */
         CarbDay: {
@@ -11483,31 +11120,6 @@ export interface components {
              * @constant
              */
             status: "verification_sent";
-        };
-        /** ChangePasswordRequest */
-        ChangePasswordRequest: {
-            /** Attempt Grant */
-            attempt_grant?: string | null;
-            /**
-             * Change Id
-             * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
-             */
-            change_id?: string | null;
-            /** Current Password */
-            current_password: string;
-            /**
-             * New Password
-             * @description 12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.
-             */
-            new_password: string;
-            /** Opaque Ceremony Id */
-            opaque_ceremony_id?: string | null;
-            /** Opaque Ke3 */
-            opaque_ke3?: string | null;
-            /** Preauth Nonce */
-            preauth_nonce?: string | null;
-            /** Totp Code */
-            totp_code?: string | null;
         };
         /** ChartMarker */
         ChartMarker: {
@@ -17442,20 +17054,6 @@ export interface components {
          * @enum {string}
          */
         InvitationStatus: "pending" | "accepted" | "revoked";
-        /**
-         * InvitationVerifyRequest
-         * @description The X-Capability-Handle header names the offer. An offer handle needs the body's
-         *     challenge and emailed code; a proof handle supplies both, so only the password (and an
-         *     optional matching ``challenge_id`` hint) remains.
-         */
-        InvitationVerifyRequest: {
-            /** Challenge Id */
-            challenge_id?: string | null;
-            /** Code */
-            code?: string | null;
-            /** Password */
-            password: string;
-        };
         /** JobMetrics */
         JobMetrics: {
             /**
@@ -17996,24 +17594,6 @@ export interface components {
             options: {
                 [key: string]: unknown;
             };
-        };
-        /** LoginRequest */
-        LoginRequest: {
-            /** Attempt Grant */
-            attempt_grant?: string | null;
-            /**
-             * Email
-             * Format: email
-             */
-            email: string;
-            /** Opaque Ceremony Id */
-            opaque_ceremony_id?: string | null;
-            /** Opaque Ke3 */
-            opaque_ke3?: string | null;
-            /** Password */
-            password: string;
-            /** Preauth Nonce */
-            preauth_nonce?: string | null;
         };
         /** McpAuthorizeDecision */
         McpAuthorizeDecision: {
@@ -19693,65 +19273,6 @@ export interface components {
              */
             request_id: string;
         };
-        /** NativeRegisterResponse */
-        NativeRegisterResponse: {
-            /**
-             * Access Token
-             * @description Short-lived bearer access JWT.
-             */
-            access_token: string;
-            /**
-             * Idle Expires At
-             * Format: date-time
-             * @description Current idle expiry, capped by the absolute expiry.
-             */
-            idle_expires_at: string;
-            /**
-             * Recovery Code
-             * @description One-time recovery phrase.
-             */
-            recovery_code: string;
-            /**
-             * Recovery Message
-             * @description Instructions for keeping the recovery phrase.
-             */
-            recovery_message: string;
-            /**
-             * Refresh Generation
-             * Format: int64
-             * @description Current refresh generation within this session chain.
-             */
-            refresh_generation: number;
-            /**
-             * Refresh Token
-             * @description Opaque refresh credential for native secure storage.
-             */
-            refresh_token: string;
-            /**
-             * Session Expires At
-             * Format: date-time
-             * @description Immutable absolute expiry of this login.
-             */
-            session_expires_at: string;
-            /**
-             * Session Id
-             * Format: uuid
-             * @description Identifier of this login's rotating session chain.
-             */
-            session_id: string;
-            /**
-             * Token Type
-             * @description Access authorization scheme.
-             * @default bearer
-             * @constant
-             */
-            token_type: "bearer";
-            /**
-             * @description Native bearer transport. (enum property replaced by openapi-typescript)
-             * @enum {string}
-             */
-            transport: "native";
-        };
         /**
          * NativeSessionOut
          * @description Native session result; refresh is opaque and stored only by the native adapter.
@@ -19768,77 +19289,6 @@ export interface components {
              * @description Current idle expiry, capped by the absolute expiry.
              */
             idle_expires_at: string;
-            /**
-             * Refresh Generation
-             * Format: int64
-             * @description Current refresh generation within this session chain.
-             */
-            refresh_generation: number;
-            /**
-             * Refresh Token
-             * @description Opaque refresh credential for native secure storage.
-             */
-            refresh_token: string;
-            /**
-             * Session Expires At
-             * Format: date-time
-             * @description Immutable absolute expiry of this login.
-             */
-            session_expires_at: string;
-            /**
-             * Session Id
-             * Format: uuid
-             * @description Identifier of this login's rotating session chain.
-             */
-            session_id: string;
-            /**
-             * Token Type
-             * @description Access authorization scheme.
-             * @default bearer
-             * @constant
-             */
-            token_type: "bearer";
-            /**
-             * @description Native bearer transport. (enum property replaced by openapi-typescript)
-             * @enum {string}
-             */
-            transport: "native";
-        };
-        /** NativeSignupLinkOut */
-        NativeSignupLinkOut: {
-            /**
-             * Access Token
-             * @description Short-lived bearer access JWT.
-             */
-            access_token: string;
-            /**
-             * Email
-             * @description Confirmed email address.
-             */
-            email: string;
-            /**
-             * Idle Expires At
-             * Format: date-time
-             * @description Current idle expiry, capped by the absolute expiry.
-             */
-            idle_expires_at: string;
-            /**
-             * Purpose
-             * @description Signup link completed.
-             * @default signup
-             * @constant
-             */
-            purpose: "signup";
-            /**
-             * Recovery Code
-             * @description One-time recovery phrase.
-             */
-            recovery_code: string;
-            /**
-             * Recovery Message
-             * @description Instructions for keeping the recovery phrase.
-             */
-            recovery_message: string;
             /**
              * Refresh Generation
              * Format: int64
@@ -21132,46 +20582,6 @@ export interface components {
             /** Totp Code */
             totp_code?: string | null;
         };
-        /** PasswordPolicyDetail */
-        PasswordPolicyDetail: {
-            /**
-             * Code
-             * @enum {string}
-             */
-            code: "password_too_common" | "password_contains_context" | "password_length";
-            /**
-             * Field
-             * @enum {string}
-             */
-            field: "password" | "new_password";
-            /**
-             * Message
-             * @enum {string}
-             */
-            message: "Choose a less predictable password. Avoid common passwords, your name, your email address and DossierMD." | "Use 12 to 256 characters.";
-        };
-        /** PasswordPolicyErrorOut */
-        PasswordPolicyErrorOut: {
-            /** Detail */
-            detail: components["schemas"]["PasswordPolicyDetail"] | components["schemas"]["AccountPolicyChangedDetail"] | components["schemas"]["SessionErrorDetail"] | string | components["schemas"]["ValidationIssue"][];
-        };
-        /**
-         * PasswordResetHeldOut
-         * @description 202 from a reset on an account with a passkey and no TOTP: nothing changed yet.
-         */
-        PasswordResetHeldOut: {
-            /**
-             * Held
-             * @default true
-             * @constant
-             */
-            held: true;
-            /**
-             * Release At
-             * Format: date-time
-             */
-            release_at: string;
-        };
         /** PayloadDetail */
         PayloadDetail: {
             /**
@@ -22045,25 +21455,6 @@ export interface components {
             /** Title */
             title?: string | null;
         };
-        /**
-         * RecoverAccountRequest
-         * @description Last-resort reset for a user locked out of BOTH password and email, using the
-         *     recovery phrase they saved at sign-up.
-         */
-        RecoverAccountRequest: {
-            /**
-             * Email
-             * Format: email
-             */
-            email: string;
-            /**
-             * New Password
-             * @description 12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.
-             */
-            new_password: string;
-            /** Recovery Code */
-            recovery_code: string;
-        };
         /** RecoveryCodesReplacedError */
         RecoveryCodesReplacedError: {
             /**
@@ -22142,32 +21533,15 @@ export interface components {
             totp_code?: string | null;
         };
         /**
-         * RecoveryVerifyRequest
-         * @description Check a saved recovery phrase without changing anything — turns the phrase from a
-         *     write-once ceremony into something the user can periodically confirm still works.
-         */
-        RecoveryVerifyRequest: {
-            /** Phrase */
-            phrase: string;
-        };
-        /** RecoveryVerifyResponse */
-        RecoveryVerifyResponse: {
-            /** Valid */
-            valid: boolean;
-            /** Well Formed */
-            well_formed: boolean;
-        };
-        /**
          * RecoveryWrapOut
-         * @description A zero-standing-key family's recovery wrap (base64url), for checking a phrase on the
-         *     device, with the family's published vault key (base64url) the opened bundle must match;
-         *     both null for a legacy family, whose phrase the server checks.
+         * @description A family's recovery wrap (base64url), for checking a phrase on the device, with the
+         *     family's published vault key (base64url) the opened bundle must match.
          */
         RecoveryWrapOut: {
             /** Pub Vault */
             pub_vault?: string | null;
             /** Recovery Wrapped */
-            recovery_wrapped: string | null;
+            recovery_wrapped: string;
         };
         /**
          * RecurrenceUnit
@@ -22327,46 +21701,6 @@ export interface components {
              */
             resource_id: string;
         };
-        /**
-         * RegisterAndAcceptRequest
-         * @description Create a brand-new login from an emailed invite link and join in one step. The
-         *     X-Capability-Handle header carries the opened offer.
-         */
-        RegisterAndAcceptRequest: {
-            acceptance: components["schemas"]["AccountAcceptanceRequest"];
-            /**
-             * Country
-             * @description ISO-3166 alpha-2, e.g. 'DE'.
-             */
-            country: string;
-            /** Display Name */
-            display_name?: string | null;
-            /**
-             * Password
-             * @description 12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.
-             */
-            password: string;
-        };
-        /**
-         * RegisterAndGraduateRequest
-         * @description Create a brand-new login from a *graduation* invite link and move the named person
-         *     out into their own family in one step. The name always comes from the person record,
-         *     so there is nothing else to supply. The X-Capability-Handle header carries the opened
-         *     offer.
-         */
-        RegisterAndGraduateRequest: {
-            acceptance: components["schemas"]["AccountAcceptanceRequest"];
-            /**
-             * Country
-             * @description ISO-3166 alpha-2, e.g. 'DE'.
-             */
-            country: string;
-            /**
-             * Password
-             * @description 12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.
-             */
-            password: string;
-        };
         /** RegisterComplete */
         RegisterComplete: {
             /** Credential */
@@ -22378,32 +21712,6 @@ export interface components {
              * @default Passkey
              */
             name: string;
-        };
-        /** RegisterRequest */
-        RegisterRequest: {
-            acceptance: components["schemas"]["AccountAcceptanceRequest"];
-            /**
-             * Country
-             * @description ISO-3166 alpha-2, e.g. 'DE'. Self-declared; drives feature targeting and the signup availability check.
-             */
-            country: string;
-            /** Display Name */
-            display_name: string;
-            /**
-             * Email
-             * Format: email
-             */
-            email: string;
-            /**
-             * Family Name
-             * @description Name for the family created with this account.
-             */
-            family_name: string;
-            /**
-             * Password
-             * @description 12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.
-             */
-            password: string;
         };
         /**
          * RelationType
@@ -27791,9 +27099,10 @@ export interface components {
             recovery_escrow_enabled: boolean;
             /**
              * Tno Mode
-             * @default compat
+             * @default enforce
+             * @constant
              */
-            tno_mode: string;
+            tno_mode: "enforce";
         };
         /** VaultKeysOut */
         VaultKeysOut: {
@@ -27835,18 +27144,6 @@ export interface components {
              * @constant
              */
             status: "verification_sent";
-        };
-        /** VerifySignupRequest */
-        VerifySignupRequest: {
-            /** Code */
-            code: string;
-            /**
-             * Email
-             * Format: email
-             */
-            email: string;
-            /** Password */
-            password?: string | null;
         };
         /**
          * VoiceAction
@@ -33501,113 +32798,6 @@ export interface operations {
             };
         };
     };
-    change_password_auth_change_password_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChangePasswordRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful sign-in flow result. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"];
-                };
-            };
-            /** @description Invalid browser transport, credentials or CSRF barrier. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Refresh authority invalid, revoked, device revoked or expired. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Existing authentication or demo write policy refused the request. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Context or acknowledged refresh operation superseded. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Refused: password policy, account policy or request validation */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PasswordPolicyErrorOut"];
-                };
-            };
-            /** @description Reload the browser to use the supported session transport. */
-            426: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description Admission limit reached; retry after the indicated interval. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description Session or admission service unavailable; retry after the indicated interval. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-        };
-    };
     close_account_auth_close_account_post: {
         parameters: {
             query?: never;
@@ -34122,219 +33312,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SecurityStoreError"];
-                };
-            };
-        };
-    };
-    verify_invitation_auth_invitations_verify_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description An opened capability (POST /capabilities/open) instead of a raw token. */
-                "X-Capability-Handle"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["InvitationVerifyRequest"];
-            };
-        };
-        responses: {
-            /** @description Invitation completed after inbox proof */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionInvitationVerifiedOut"];
-                };
-            };
-            /** @description Invalid or expired invitation proof */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Refresh authority invalid, revoked, device revoked or expired. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Existing authentication or demo write policy refused the request. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Invitation cannot currently be completed */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description Invitation request or record exceeds the size limit */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Refused: password policy, account policy or request validation */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PasswordPolicyErrorOut"];
-                };
-            };
-            /** @description Reload the browser to use the supported session transport. */
-            426: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description Invitation attempt limit reached */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description Invitation checks temporarily unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-        };
-    };
-    login_auth_login_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LoginRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful sign-in flow result. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": (components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"]) | components["schemas"]["TwofaChallengeOut"] | components["schemas"]["PasskeyFactorChallengeOut"];
-                };
-            };
-            /** @description Invalid browser transport, credentials or CSRF barrier. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Refresh authority invalid, revoked, device revoked or expired. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Existing authentication or demo write policy refused the request. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Context or acknowledged refresh operation superseded. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Request validation failed. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
-                };
-            };
-            /** @description Reload the browser to use the supported session transport. */
-            426: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description Admission limit reached; retry after the indicated interval. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description Session or admission service unavailable; retry after the indicated interval. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
                 };
             };
         };
@@ -36046,71 +35023,6 @@ export interface operations {
             };
         };
     };
-    recover_account_auth_recover_account_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RecoverAccountRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The credential or ceremony could not be verified. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Refused: password policy, account policy or request validation */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PasswordPolicyErrorOut"];
-                };
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
-                };
-            };
-        };
-    };
     release_recovery_escrow_auth_recovery_escrow_release_post: {
         parameters: {
             query?: never;
@@ -36350,262 +35262,6 @@ export interface operations {
             };
         };
     };
-    register_auth_register_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RegisterRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful sign-in flow result. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NativeRegisterResponse"] | components["schemas"]["BrowserRegisterResponse"];
-                };
-            };
-            /** @description Verification on: a code was sent if the address can register; identical either way. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["VerificationSentOut"];
-                };
-            };
-            /** @description Invalid browser transport, credentials or CSRF barrier. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Refresh authority invalid, revoked, device revoked or expired. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Existing authentication or demo write policy refused the request. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Context or acknowledged refresh operation superseded. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Refused: password policy, account policy or request validation */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PasswordPolicyErrorOut"];
-                };
-            };
-            /** @description Reload the browser to use the supported session transport. */
-            426: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description Admission limit reached; retry after the indicated interval. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description Session or admission service unavailable; retry after the indicated interval. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-        };
-    };
-    register_and_accept_auth_register_and_accept_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description An opened capability (POST /capabilities/open) instead of a raw token. */
-                "X-Capability-Handle"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RegisterAndAcceptRequest"];
-            };
-        };
-        responses: {
-            /** @description If the invitation is available, inbox proof has been requested */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InvitationProofSentOut"];
-                };
-            };
-            /** @description Invalid or expired invitation proof */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invitation cannot currently be completed */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invitation request or record exceeds the size limit */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Refused: password policy, account policy or request validation */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PasswordPolicyErrorOut"];
-                };
-            };
-            /** @description Invitation attempt limit reached */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invitation checks temporarily unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    register_and_graduate_auth_register_and_graduate_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description An opened capability (POST /capabilities/open) instead of a raw token. */
-                "X-Capability-Handle"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RegisterAndGraduateRequest"];
-            };
-        };
-        responses: {
-            /** @description If the invitation is available, inbox proof has been requested */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InvitationProofSentOut"];
-                };
-            };
-            /** @description Invalid or expired invitation proof */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invitation cannot currently be completed */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invitation request or record exceeds the size limit */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Refused: password policy, account policy or request validation */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PasswordPolicyErrorOut"];
-                };
-            };
-            /** @description Invitation attempt limit reached */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invitation checks temporarily unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     resend_signup_auth_register_resend_post: {
         parameters: {
             query?: never;
@@ -36669,111 +35325,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SecurityStoreError"];
-                };
-            };
-        };
-    };
-    verify_signup_auth_register_verify_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["VerifySignupRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful sign-in flow result. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NativeRegisterResponse"] | components["schemas"]["BrowserRegisterResponse"];
-                };
-            };
-            /** @description Invalid browser transport, credentials or CSRF barrier. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Refresh authority invalid, revoked, device revoked or expired. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Existing authentication or demo write policy refused the request. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Context or acknowledged refresh operation superseded. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Refused: password policy, account policy or request validation */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PasswordPolicyErrorOut"];
-                };
-            };
-            /** @description Reload the browser to use the supported session transport. */
-            426: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description Admission limit reached; retry after the indicated interval. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description Session or admission service unavailable; retry after the indicated interval. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
                 };
             };
         };
@@ -37292,7 +35843,6 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                "X-Step-Up-Token"?: string | null;
                 authorization?: string;
             };
             path?: never;
@@ -38368,85 +36918,6 @@ export interface operations {
             };
         };
     };
-    reset_confirm_capabilities_reset_confirm_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description The handle from POST /capabilities/open; memory-only on the client. */
-                "X-Capability-Handle"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CapabilityResetConfirmRequest"];
-            };
-        };
-        responses: {
-            /** @description Held: nothing has changed yet (a passkey and no authenticator app). */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PasswordResetHeldOut"];
-                };
-            };
-            /** @description Password changed; sign in separately. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Unknown, expired, revoked, consumed, wrong-purpose, erased or private capability. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CapabilityUnavailableOut"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Refused: password policy, account policy or request validation */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PasswordPolicyErrorOut"];
-                };
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
-                };
-            };
-        };
-    };
     sender_confirmation_capabilities_sender_confirmation_confirm_post: {
         parameters: {
             query?: never;
@@ -38599,44 +37070,17 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CapabilityVerifyEmailRequest"];
+                "application/json": components["schemas"]["CapabilityEmptyRequest"];
             };
         };
         responses: {
-            /** @description Successful sign-in flow result. */
+            /** @description The address is confirmed; nothing is signed in. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": (components["schemas"]["NativeSignupLinkOut"] | components["schemas"]["BrowserSignupLinkOut"]) | components["schemas"]["EmailNonIssuingOut"];
-                };
-            };
-            /** @description Invalid browser transport, credentials or CSRF barrier. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Refresh authority invalid, revoked, device revoked or expired. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Existing authentication or demo write policy refused the request. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                    "application/json": components["schemas"]["EmailNonIssuingOut"];
                 };
             };
             /** @description Unknown, expired, revoked, consumed, wrong-purpose, erased or private capability. */
@@ -38648,15 +37092,6 @@ export interface operations {
                     "application/json": components["schemas"]["CapabilityUnavailableOut"];
                 };
             };
-            /** @description Context or acknowledged refresh operation superseded. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
             /** @description The request or decoded credential exceeds its size limit. */
             413: {
                 headers: {
@@ -38666,23 +37101,12 @@ export interface operations {
                     "application/json": components["schemas"]["PayloadError"];
                 };
             };
-            /** @description Refused: password policy, account policy or request validation */
+            /** @description The request could not be accepted. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["PasswordPolicyErrorOut"];
-                };
-            };
-            /** @description Reload the browser to use the supported session transport. */
-            426: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
+                content?: never;
             };
             /** @description Wait for Retry-After before retrying. */
             429: {
@@ -38768,7 +37192,10 @@ export interface operations {
     };
     list_outgoing_requests_connections__connection_id__break_glass_get: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404. */
+                family_id: string;
+            };
             header?: {
                 authorization?: string;
             };
@@ -38801,7 +37228,10 @@ export interface operations {
     };
     request_break_glass_connections__connection_id__break_glass_post: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404. */
+                family_id: string;
+            };
             header?: {
                 authorization?: string;
             };
@@ -38838,7 +37268,10 @@ export interface operations {
     };
     list_available_grants_connections__connection_id__break_glass_grants_get: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404. */
+                family_id: string;
+            };
             header?: {
                 authorization?: string;
             };
@@ -38871,7 +37304,10 @@ export interface operations {
     };
     reissue_break_glass_link_connections__connection_id__break_glass__request_id__reissue_post: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404. */
+                family_id: string;
+            };
             header?: {
                 authorization?: string;
             };
@@ -38947,7 +37383,10 @@ export interface operations {
     };
     copy_shared_routine_connections__connection_id__copy_routine_post: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404. */
+                family_id: string;
+            };
             header?: {
                 /** @description Optional opaque create key; the same key replays the original acknowledgement within the supported retry horizon. */
                 "Idempotency-Key"?: string | null;
@@ -39149,7 +37588,10 @@ export interface operations {
     };
     list_shared_routines_connections__connection_id__shared_routines_get: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404. */
+                family_id: string;
+            };
             header?: {
                 authorization?: string;
             };
@@ -40138,7 +38580,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description sealing_not_available (a server-custody family) or contact_key_unavailable (the other family holds no verified vault key). */
+            /** @description contact_key_unavailable (the other family holds no verified vault key). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -40468,7 +38910,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description sealing_not_available, grant_not_active or emergency_rekey_required (no open key epoch). */
+            /** @description grant_not_active or emergency_rekey_required (no open key epoch). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -41129,7 +39571,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description sealing_not_available (a server-custody family), a private source or policy refusal, a review refusal (report_review_required / report_changed), or sealed_hub_unavailable (a condition hub cannot be sealed yet). */
+            /** @description a private source or policy refusal, a review refusal (report_review_required / report_changed), or sealed_hub_unavailable (a condition hub cannot be sealed yet). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -42311,7 +40753,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description sealing_not_available (a server-custody family), a private source or policy refusal, a review refusal (report_review_required / report_changed), or sealed_hub_unavailable (a condition hub cannot be sealed yet). */
+            /** @description a private source or policy refusal, a review refusal (report_review_required / report_changed), or sealed_hub_unavailable (a condition hub cannot be sealed yet). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -48772,7 +47214,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description sealing_not_available (a server-custody family), a private source or policy refusal, a review refusal (report_review_required / report_changed), or sealed_hub_unavailable (a condition hub cannot be sealed yet). */
+            /** @description a private source or policy refusal, a review refusal (report_review_required / report_changed), or sealed_hub_unavailable (a condition hub cannot be sealed yet). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -51349,7 +49791,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description sealing_not_available, schedule_not_ready (paused or no device password), run_leased (another device is preparing it), run_current (a fresh run is already prepared) or report_review_required. */
+            /** @description schedule_not_ready (paused or no device password), run_leased (another device is preparing it), run_current (a fresh run is already prepared) or report_review_required. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -56549,77 +54991,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SecurityHoldError"];
                 };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
-                };
-            };
-        };
-    };
-    verify_unit_recovery_phrase_units__family_id__recovery_phrase_verify_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RecoveryVerifyRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecoveryVerifyResponse"];
-                };
-            };
-            /** @description The credential or ceremony could not be verified. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description The request or decoded credential exceeds its size limit. */
             413: {

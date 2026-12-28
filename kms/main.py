@@ -5,7 +5,8 @@ for the process lifetime by the API and worker — the same processes that parse
 PDFs, images and zips, hold a live database session, and carry every other credential. One RCE
 there yielded the root of the whole system, permanently.
 
-This service holds the key instead. The app asks it to wrap/unwrap a family DEK over the
+This service holds the key instead. The app asks it to wrap/unwrap a server-side secret (a 2FA
+secret, an Email-in address, a connector's credentials; never a family's key) over the
 deployment's **private network** (``http://kms:8002`` — an internal service with no public
 route, exactly like the ``ai`` sidecar). An RCE in the API then yields a *service token*:
 the attacker can ask for unwraps, which are rate-limited and logged here, rather than walking
@@ -25,18 +26,13 @@ the stable marker ``kms.alert`` for an operator's log alerting to match:
 
 * **Callers.** With ``DM_KMS_WORKER_TOKEN`` set, the api and the worker present different tokens,
   so this service knows which one is asking. Only the api is internet-facing.
-* **Spread.** A real user's request unwraps ONE family; bulk theft unwraps MANY. Distinct
-  contexts per caller, per namespace (``family``, ``totp``, ``inbound_address``) and per window
-  are counted: ``DM_KMS_API_SPREAD_ALERT`` raises an alert for any namespace, and the opt-in
-  ``DM_KMS_API_SPREAD_LIMIT`` refuses NEW families (that namespace only) for the rest of the
-  window. Both apply to the api caller only, because the
-  worker's crons legitimately touch every family. The limit is off by default: one counter
-  serves every tenant, so enough legitimate (or mass-registered) families active in one window
-  would trip it for everyone. Each window's totals are logged (``kms.window``) so an operator
-  can set the numbers, with headroom, from their own baseline.
-* **Canaries.** ``DM_KMS_CANARY_FAMILIES`` lists units nobody uses (``dossiermd create-canary``).
-  Any unwrap of one is an alert. Canaries never refuse: ``rewrap-master`` legitimately unwraps
-  every family, and a refusal would abort it; a canary's key protects nothing anyway.
+* **Family keys.** The server holds none, so nothing in the product asks for one. Every request
+  to wrap or unwrap a ``family:`` key is refused and is an alert, whoever asks.
+* **Spread.** A real user's request unwraps ONE secret; bulk theft unwraps MANY. Distinct
+  contexts per caller, per namespace (``totp``, ``inbound_address``) and per window are counted,
+  and ``DM_KMS_API_SPREAD_ALERT`` raises an alert. It applies to the api caller only, because
+  the worker's jobs legitimately touch many. Each window's totals are logged (``kms.window``) so
+  an operator can set the number, with headroom, from their own baseline.
 * **Fair admission.** Every wrap/unwrap is charged, under one lock, to bounded
   rolling-minute pools derived from the credential and the canonical AAD (``kms/budgets.py``):
   600 per family inside 5,400 patient operations, 540 identity operations (60 per TOTP user,
@@ -172,7 +168,7 @@ def _master_key() -> bytes:
                 # Word for word the app's refusal (app/config.py degenerate_master_key_problem):
                 # under Compose this container is often the only one to report it, so it must
                 # also say that existing data moves with rewrap-master BEFORE the key is
-                # swapped, or a fresh key leaves every wrapped family key unreadable.
+                # swapped, or a fresh key leaves every sign-in and authenticator secret unreadable.
                 raise RuntimeError(
                     "DM_MASTER_KEY is a degenerate key (fewer than "
                     f"{_MIN_DISTINCT_KEY_BYTES} distinct byte values, e.g. all zeros) and "
@@ -209,10 +205,6 @@ if (os.getenv("DM_ENVIRONMENT") or "").strip().lower() in (
         '  python -c "import os,base64;print(base64.b64encode(os.urandom(32)).decode())"'
     )
 _AES = AESGCM(_MASTER_BYTES)
-
-
-def _tno_enforce() -> bool:
-    return (os.environ.get("DM_TNO_MODE", "compat") or "").strip().lower() == "enforce"
 
 
 def _hkdf32(ikm: bytes, info: bytes) -> bytes:
@@ -277,9 +269,9 @@ if (os.getenv("DM_ENVIRONMENT") or "").strip().lower() in ("production", "stagin
 ):
     # docker-compose.yml's fallbacks are public, so they guard nothing in a hosted deployment.
     raise RuntimeError("a KMS token is the published development default; set real tokens")
-if _tno_enforce() and not _WORKER_TOKEN:
+if not _WORKER_TOKEN:
     logger.warning(
-        "kms.config DM_TNO_MODE=enforce without DM_KMS_WORKER_TOKEN: worker epoch seeds are "
+        "kms.config DM_KMS_WORKER_TOKEN is not set: worker epoch seeds are "
         "served to the worker's own token only, so background work that opens worker "
         "tickets cannot run until the tokens are split"
     )
@@ -301,31 +293,9 @@ def _int_env(name: str, default: int) -> int:
 
 
 _SPREAD_WINDOW = _int_env("DM_KMS_SPREAD_WINDOW_SECONDS", 600) or 600
-# 0 turns either off. The alert default is far above a household self-host's whole unit count
-# and well below "every family", so it fires on a sweep and stays quiet otherwise.
+# 0 turns it off. The default is far above a household self-host's whole account count, so it
+# fires on a sweep and stays quiet otherwise.
 _SPREAD_ALERT = _int_env("DM_KMS_API_SPREAD_ALERT", 100)
-_SPREAD_LIMIT = _int_env("DM_KMS_API_SPREAD_LIMIT", 0)
-if _SPREAD_LIMIT and not _WORKER_TOKEN:
-    # With one shared token the cap would throttle the worker's nightly crons, which
-    # legitimately unwrap every family.
-    raise RuntimeError(
-        "DM_KMS_API_SPREAD_LIMIT needs DM_KMS_WORKER_TOKEN, so background jobs "
-        "are not throttled by the api's cap"
-    )
-
-
-def _canaries(raw: str) -> frozenset[bytes]:
-    try:
-        return frozenset(
-            f"family:{uuid.UUID(value.strip())}".encode()
-            for value in raw.split(",")
-            if value.strip()
-        )
-    except ValueError:
-        raise RuntimeError("DM_KMS_CANARY_FAMILIES must be comma-separated unit ids") from None
-
-
-_CANARIES = _canaries(os.getenv("DM_KMS_CANARY_FAMILIES") or "")
 
 # Bounded, fair admission (kms/budgets.py) replaces the single global deque.
 # DM_KMS_RATE_LIMIT_PER_MIN stays the GLOBAL ceiling (601..6000, default 6000); 600 of it is
@@ -405,14 +375,11 @@ def classify_aad(
         return BudgetKey("sensor", None)
     subject = _canonical_uuid(rest) if sep else None
     if subject is None or namespace not in (
-        "family",
         "totp",
         "inbound_address",
         "integration_cred",
     ):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid aad")
-    if namespace == "family" and _tno_enforce():
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "tno_enforce_forbids_family_dek")
     if namespace == "inbound_address":
         owner = _canonical_uuid(owner_id) if owner_id is not None else None
         if owner is None:
@@ -420,7 +387,7 @@ def classify_aad(
         return BudgetKey("inbound", owner, subject)
     if owner_id is not None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid request")
-    return BudgetKey("family" if namespace == "family" else "totp", subject)
+    return BudgetKey("totp", subject)
 
 
 def _admit(key: BudgetKey) -> None:
@@ -434,29 +401,25 @@ def _admit(key: BudgetKey) -> None:
 class _Spread:
     """Distinct unwrap contexts per (caller, namespace) in the current fixed window.
 
-    The namespace is the AAD prefix: ``family``, ``totp``, ``inbound_address``, and ``other``
-    for anything else. Each is counted and alerted on separately, so a sweep of 2FA secrets is
-    as visible as a sweep of family keys, while ordinary 2FA sign-ins never push the family
-    count towards the hard limit.
+    The namespace is the AAD prefix: ``totp``, ``inbound_address``, and ``other`` for anything
+    else. Each is counted and alerted on separately.
     """
 
     def __init__(self) -> None:
         self.window: int | None = None
         self.contexts: dict[tuple[str, str], set[bytes]] = {}
         self.unwraps: dict[tuple[str, str], int] = {}
-        self.capped: set[str] = set()
 
 
 _spread = _Spread()
 # Sync endpoints run on a thread pool: check-then-add must not interleave.
 _spread_lock = threading.Lock()
 
-_NAMESPACES = frozenset({"family", "totp", "inbound_address"})
+_NAMESPACES = frozenset({"totp", "inbound_address"})
 # Alarms raised by this process, never a running count: "has a tripwire fired" is all a reader
-# of the report learns. All three move only under _spread_lock.
-_canary_alarms = {"api": 0, "worker": 0, "app": 0}
-_spread_alarms = {"family": 0, "totp": 0, "inbound_address": 0, "other": 0}
-_spread_limit_alarms = {"family": 0}
+# of the report learns. Both move only under _spread_lock.
+_family_key_alarms = {"api": 0, "worker": 0, "app": 0, "probe": 0}
+_spread_alarms = {"totp": 0, "inbound_address": 0, "other": 0}
 
 
 def _namespace(aad: bytes) -> str:
@@ -484,31 +447,12 @@ def _check_spread_locked(caller: str, aad: bytes) -> None:
             )
         _spread.contexts.clear()
         _spread.unwraps.clear()
-        _spread.capped.clear()
         _spread.window = window
     namespace = _namespace(aad)
     key = (caller, namespace)
     seen = _spread.contexts.setdefault(key, set())
     guarded = caller in _GUARDED_CALLERS
     if aad not in seen:
-        # The hard limit covers family keys only: per-user contexts (a 2FA sign-in's totp:<user>)
-        # follow sign-in volume, and counting them would let ordinary logins deny service.
-        if guarded and namespace == "family" and _SPREAD_LIMIT and len(seen) >= _SPREAD_LIMIT:
-            if caller not in _spread.capped:
-                _spread.capped.add(caller)
-                _spread_limit_alarms[namespace] += 1
-                logger.critical(
-                    "kms.alert spread_limit caller=%s namespace=%s contexts=%d limit=%d "
-                    "window_seconds=%d - refusing new families until the window ends",
-                    caller,
-                    namespace,
-                    len(seen),
-                    _SPREAD_LIMIT,
-                    _SPREAD_WINDOW,
-                )
-            raise HTTPException(
-                status.HTTP_429_TOO_MANY_REQUESTS, "rate limited", headers={"Retry-After": "60"}
-            )
         seen.add(aad)
         if guarded and _SPREAD_ALERT and len(seen) == _SPREAD_ALERT:
             _spread_alarms[namespace] += 1
@@ -575,23 +519,23 @@ def tripwires(caller: str = Depends(_caller)) -> dict[str, Any]:
     if caller in ("api", "probe"):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "not for this token")
     with _spread_lock:
-        canary = dict(_canary_alarms)
+        family_key = dict(_family_key_alarms)
         spread = dict(_spread_alarms)
-        spread_limit = dict(_spread_limit_alarms)
     if caller == "app":
         # The worker's crons count as guarded traffic behind one token, so a spread count
         # would be a false alarm, and this token is also the internet-facing api's.
-        return {"boot_id": _BOOT_ID, "canary": canary, "config": {"split_tokens": False}}
+        return {
+            "boot_id": _BOOT_ID,
+            "family_key": family_key,
+            "config": {"split_tokens": False},
+        }
     return {
         "boot_id": _BOOT_ID,
-        "canary": canary,
+        "family_key": family_key,
         "spread": spread,
-        "spread_limit": spread_limit,
         "config": {
             "split_tokens": True,
-            "canaries_configured": bool(_CANARIES),
             "spread_alert_on": bool(_SPREAD_ALERT),
-            "spread_limit_on": bool(_SPREAD_LIMIT),
         },
     }
 
@@ -609,11 +553,27 @@ def _credential(caller: str) -> Literal["service", "probe"]:
     return "probe" if caller == "probe" else "service"
 
 
+def _refuse_family_key(aad: bytes, caller: str, request: Request) -> None:
+    """The server holds no family key, so a request for one is an intruder or a bug."""
+    if not aad.startswith(b"family:"):
+        return
+    with _spread_lock:
+        _family_key_alarms[caller] += 1
+    logger.critical(
+        "kms.alert family_key aad=%s caller=%s peer=%s",
+        aad.decode("ascii"),
+        caller,
+        request.client.host if request.client else "?",
+    )
+    raise HTTPException(status.HTTP_403_FORBIDDEN, "tno_enforce_forbids_family_dek")
+
+
 @app.post("/wrap")
 def wrap(body: WrapIn, request: Request, caller: str = Depends(_caller)) -> dict[str, str]:
     """Order (binding): authenticate → validate canonical input → admit → AES."""
     dek = _b64(body.dek)
     aad = _decode_aad(body.aad)
+    _refuse_family_key(aad, caller, request)
     if len(dek) != 32:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "dek must be 32 bytes")
     key = classify_aad(
@@ -637,26 +597,13 @@ def wrap(body: WrapIn, request: Request, caller: str = Depends(_caller)) -> dict
 
 @app.post("/unwrap")
 def unwrap(body: UnwrapIn, request: Request, caller: str = Depends(_caller)) -> dict[str, str]:
-    # DM_TNO_MODE=enforce refuses the ``family`` namespace only, in classify_aad (403
-    # ``tno_enforce_forbids_family_dek``). TOTP secrets, Email-in address tokens, connector
-    # credentials and the sensor probe are not family DEKs and keep unwrapping.
     raw = _b64(body.wrapped)
     aad = _decode_aad(body.aad)
+    _refuse_family_key(aad, caller, request)
     key = classify_aad(
         aad, credential=_credential(caller), operation="unwrap", owner_id=body.owner_id
     )
     peer = request.client.host if request.client else "?"
-    if aad in _CANARIES:
-        # Nothing legitimate reads a canary outside a master-key rewrap. Alert, then answer as
-        # usual: a distinct response would tell the attacker which units to skip.
-        with _spread_lock:
-            _canary_alarms[caller] += 1
-        logger.critical(
-            "kms.alert canary aad=%s caller=%s peer=%s",
-            aad.decode("ascii"),
-            caller,
-            peer,
-        )
     _check_spread(caller, aad)
     # Admitted before AES: a correct AAD with a bad tag still spends its owner's operation.
     _admit(key)
@@ -664,7 +611,7 @@ def unwrap(body: UnwrapIn, request: Request, caller: str = Depends(_caller)) -> 
     try:
         dek = _AES.decrypt(nonce, ciphertext, aad)
     except InvalidTag:
-        # Either a corrupted wrap or an attempt to unwrap one family's DEK under another's
+        # Either a corrupted wrap or an attempt to unwrap one owner's secret under another's
         # AAD. Both are worth seeing in the log.
         logger.warning("unwrap FAILED aad=%s caller=%s", aad.decode("ascii"), caller)
         # 400 is reserved for InvalidTag: the app's is_integrity_failure (and _dec_totp's

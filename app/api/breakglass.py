@@ -6,7 +6,8 @@ Two sides, split by realm of trust:
 - The **grantee** (a connected family) works under ``/connections/{cid}/break-glass``:
   any member of that connection's other side may READ request status; only an
   owner/admin invokes a grant, resolves it (receiving the one-time link), and can reissue
-  a lost link (same scope and expiry; the previous link stops working).
+  a lost link (same scope and expiry; the previous link stops working). They name the family
+  they act for (``family_id``), since one person can belong to both sides.
 
 Nothing releases without a pre-existing active grant and an elapsed veto window; the
 release itself lives in app/services/breakglass.py. Realtime hints go out only AFTER
@@ -20,7 +21,7 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,12 +35,11 @@ from app.deps import (
     require_family_admin,
     require_family_member,
     user_is_admin,
-    user_is_member,
 )
 from app.models.audit import AuditAction
 from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
 from app.models.connection import ConnectionStatus, UnitConnection
-from app.models.family import Family, FamilyMember
+from app.models.family import Family, FamilyMember, Role
 from app.models.report import ProfileShareLink
 from app.realtime import publish_change
 from app.schemas import (
@@ -75,6 +75,7 @@ from app.services.breakglass import (
     revoke_grant_links,
     veto_request,
 )
+from app.services.connection_authority import ACTING_FAMILY, require_connection_side
 from app.services.email import capability_link
 from app.services.erasure.guard import pending_erasure_predicate
 from app.services.members import (
@@ -223,12 +224,10 @@ async def _grant_out(
     CALLER created the grant (the one login that may send its emergency keys), never who did."""
     from app.models.outward import EmergencySnapshot
     from app.security.outward_seal import b64u
-    from app.security.tno_metadata import is_tno_v3_family
 
     conn = await session.get(UnitConnection, grant.connection_id)
     other = conn.other_family(grant.family_id) if conn else None
-    sealed_family = await is_tno_v3_family(session, grant.family_id)
-    snapshot = await session.get(EmergencySnapshot, grant.id) if sealed_family else None
+    snapshot = await session.get(EmergencySnapshot, grant.id)
     return BreakGlassGrantOut(
         id=grant.id,
         member_id=grant.member_id,
@@ -243,8 +242,7 @@ async def _grant_out(
         created_at=grant.created_at,
         live_release=await _live_release(session, grant) if owner_side else None,
         key_epoch=grant.key_epoch,
-        rekey_required=sealed_family
-        and grant.active
+        rekey_required=grant.active
         and (
             not is_sealed_grant(grant)
             or grant.epoch_released
@@ -272,21 +270,11 @@ async def _require_emergency_keys(
     needed: bool,
     new: bool = False,
 ) -> None:
-    """A device-held family's grant carries device-made emergency keys; a
-    server-custody family's never does. ``needed``: the edit invalidates the current keys
+    """A grant carries device-made emergency keys. ``needed``: the edit invalidates the current keys
     (reactivation, a changed delay or private scope) or there are none yet. A NEW grant
     takes none: the keys bind the grant's id, so the device sets them once it exists (until
     then the grant reads ``rekey_required`` and a release carries no copy)."""
-    from app.security.tno_metadata import is_tno_v3_family
-
-    sealed_family = await is_tno_v3_family(session, grant.family_id)
-    if keys is not None and not sealed_family:
-        raise outward_error(
-            status.HTTP_409_CONFLICT,
-            "sealing_not_available",
-            "This family's emergency access uses live links.",
-        )
-    if not sealed_family or not grant.active:
+    if not grant.active:
         return
     if new:
         if keys is not None:
@@ -407,8 +395,7 @@ CONTACT_KEY_UNAVAILABLE = {
         404: {"description": "Not found: no accepted connection of this family."},
         409: {
             "description": (
-                "sealing_not_available (a server-custody family) or contact_key_unavailable "
-                "(the other family holds no verified vault key)."
+                "contact_key_unavailable (the other family holds no verified vault key)."
             )
         },
     },
@@ -430,7 +417,7 @@ async def get_emergency_contact_key(
     from this key) out of band, and an automatic rekey requires this key's SHA-256 and family
     to match the grant's sealed approval (ADR-0061)."""
     from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3, verify_pub_vault_mac
+    from app.security.boundary import verify_pub_vault_mac
     from app.security.envelope import SLOT_STANDARD
     from app.security.outward_seal import b64u
     from app.services.cost_admission import admit_contact_key
@@ -444,15 +431,6 @@ async def get_emergency_contact_key(
         or family_id not in {conn.requester_family_id, conn.addressee_family_id}
     ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "connection not found")
-    own = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == family_id))
-    if own is None or own.custody_mode != CUSTODY_TNO_V3:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            {
-                "code": "sealing_not_available",
-                "message": "This family's emergency access uses live links.",
-            },
-        )
     contact_id = conn.other_family(family_id)
     fk = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == contact_id))
     if fk is None or fk.pub_vault is None:
@@ -844,38 +822,27 @@ async def veto(
 # --------------------------------------------------------------------------------------
 
 
-async def _caller_family_on_connection(
-    session: AsyncSession, connection_id: uuid.UUID, user_id: uuid.UUID
-) -> tuple[UnitConnection, uuid.UUID]:
-    conn = await session.get(UnitConnection, connection_id)
-    if conn is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "connection not found")
-    for fam in (conn.requester_family_id, conn.addressee_family_id):
-        if await user_is_member(session, user_id, fam):
-            return conn, fam
-    raise HTTPException(status.HTTP_403_FORBIDDEN, "not a member of this connection")
-
-
 @router.get(
     "/connections/{connection_id}/break-glass-grants",
     response_model=list[BreakGlassGrantOut],
 )
 async def list_available_grants(
     connection_id: uuid.UUID,
+    family_id: uuid.UUID = Query(description=ACTING_FAMILY),
     current: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> list[BreakGlassGrantOut]:
     """Grantee-facing: the active grants the OTHER side has made to this connection — i.e.
     which people the caller may request emergency access to. The owner chose to grant these,
     so exposing the (Tier-0) member name + terms to the grantee is intended."""
-    conn, caller_family = await _caller_family_on_connection(
-        session, connection_id, current.user.id
+    conn = await require_connection_side(
+        session, current.user_id, family_id, connection_id, role=Role.viewer
     )
     # The grants were made over THIS relationship: once it is no longer accepted, the
     # ex-family sees none of them, whatever a grant's own switch says.
     if conn.status != ConnectionStatus.accepted:
         return []
-    owner_family = conn.other_family(caller_family)
+    owner_family = conn.other_family(family_id)
     rows = list(
         (
             await session.execute(
@@ -904,22 +871,21 @@ async def list_available_grants(
 async def request_break_glass(
     connection_id: uuid.UUID,
     req: BreakGlassRequestCreate,
+    family_id: uuid.UUID = Query(description=ACTING_FAMILY),
     current: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> BreakGlassRequestOut:
-    conn, caller_family = await _caller_family_on_connection(
-        session, connection_id, current.user.id
-    )
     # Invoking break-glass is a consequential connection action (it can release another
     # family's private data), so — like accept/reject/revoke — it's owner/admin only, not any
     # member. A read-only viewer must not be able to trigger a release.
-    if not await user_is_admin(session, current.user.id, caller_family):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "requires owner/admin role on your unit")
-    await _require_break_glass(session, current.user.id, caller_family)
+    conn = await require_connection_side(
+        session, current.user_id, family_id, connection_id, role=Role.admin
+    )
+    await _require_break_glass(session, current.user.id, family_id)
     if conn.status != ConnectionStatus.accepted:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "connection is not active")
-    owner_family = conn.other_family(caller_family)
+    owner_family = conn.other_family(family_id)
     # An unknown, foreign, erasing or ungranted person gets the one emergency refusal.
     # Tier-0 only: the caller can't (and needn't) read the other family's names.
     await require_member_present(session, owner_family, req.member_id, detail=REPORT_UNAVAILABLE)
@@ -945,24 +911,25 @@ async def request_break_glass(
     await session.commit()
     await publish_change(redis, grant.family_id, "break-glass")
     await publish_change(redis, grant.family_id, "notifications")  # the owner's veto entry
-    await publish_change(redis, caller_family, "break-glass")
+    await publish_change(redis, family_id, "break-glass")
     return await _request_out(session, created, grantee_view=True)
 
 
 @router.get("/connections/{connection_id}/break-glass", response_model=list[BreakGlassRequestOut])
 async def list_outgoing_requests(
     connection_id: uuid.UUID,
+    family_id: uuid.UUID = Query(description=ACTING_FAMILY),
     current: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> list[BreakGlassRequestOut]:
-    conn, caller_family = await _caller_family_on_connection(
-        session, connection_id, current.user.id
+    conn = await require_connection_side(
+        session, current.user_id, family_id, connection_id, role=Role.viewer
     )
     # The poll is also the release: with the feature off it neither releases nor lists.
     # Any member may read it, so the switch is checked as a read here.
-    await _require_break_glass(session, current.user.id, caller_family, write=False)
-    owner_family = conn.other_family(caller_family)
+    await _require_break_glass(session, current.user.id, family_id, write=False)
+    owner_family = conn.other_family(family_id)
     # Requests this connection has made (grants owned by the OTHER side, via this connection).
     grant_ids = list(
         (
@@ -991,16 +958,18 @@ async def list_outgoing_requests(
     # Releasing mints a password-less (possibly Tier-2) one-time URL and ends the owner's veto
     # window — the same authority as invoking the grant (owner/admin). Any other member's poll
     # is a pure read: nothing resolves or commits, and a due request stays vetoable.
-    if await user_is_admin(session, current.user.id, caller_family):
+    if await user_is_admin(session, current.user.id, family_id):
         for req in rows:
-            _, token = await resolve_request(session, req=req, released=sealed)
+            _, token = await resolve_request(
+                session, req=req, actor_user_id=current.user_id, released=sealed
+            )
             if token is not None:
                 fresh_tokens[req.id] = token
         await session.commit()
         if fresh_tokens or sealed:
             await publish_change(redis, owner_family, "break-glass")
-            await publish_change(redis, caller_family, "break-glass")
-            await publish_change(redis, caller_family, "notifications")  # "link ready" entry
+            await publish_change(redis, family_id, "break-glass")
+            await publish_change(redis, family_id, "notifications")  # "link ready" entry
     for req in rows:
         url = None
         if req.status == "released":
@@ -1026,6 +995,7 @@ async def reissue_break_glass_link(
     connection_id: uuid.UUID,
     request_id: uuid.UUID,
     request: Request,
+    family_id: uuid.UUID = Query(description=ACTING_FAMILY),
     current: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
@@ -1037,17 +1007,15 @@ async def reissue_break_glass_link(
     "This report is unavailable.": an unknown or foreign request, an ended connection, a
     switched-off grant, a request never released, a revoked or expired link, or a person
     being deleted all read the same (an erasure is never told apart from a revocation)."""
-    conn, caller_family = await _caller_family_on_connection(
-        session, connection_id, current.user.id
-    )
     # Checked before the request is even loaded, so a non-admin learns nothing about it.
-    if not await user_is_admin(session, current.user.id, caller_family):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "requires owner/admin role on your unit")
-    await _require_break_glass(session, current.user.id, caller_family)
+    conn = await require_connection_side(
+        session, current.user_id, family_id, connection_id, role=Role.admin
+    )
+    await _require_break_glass(session, current.user.id, family_id)
     await rate_limit(
         redis, f"break-glass-reissue:user:{current.user.id}", limit=10, window_seconds=3600
     )
-    owner_family = conn.other_family(caller_family)
+    owner_family = conn.other_family(family_id)
     req = await session.get(BreakGlassRequest, request_id)
     grant = await session.get(BreakGlassGrant, req.grant_id) if req is not None else None
     # Bound to a grant the OTHER side owns on THIS connection — any other id reads as absent.
@@ -1077,19 +1045,19 @@ async def reissue_break_glass_link(
         and expires > datetime.datetime.now(datetime.UTC)
     ):
         raise emergency_unavailable()
-    await require_sharing_auth(request, current, session, redis, caller_family)
+    await require_sharing_auth(request, current, session, redis, family_id)
     if link.sealing is not None:
         emergency = await reissue_sealed_release(
             session, req=req, grant=grant, old_link=link, actor_user_id=current.user_id
         )
         await session.commit()
-        for fid in (owner_family, caller_family):
+        for fid in (owner_family, family_id):
             await publish_change(redis, fid, "break-glass")
         return await _request_out(session, req, emergency=emergency, grantee_view=True)
     token = await reissue_release(
         session, req=req, grant=grant, old_link=link, actor_user_id=current.user.id
     )
     await session.commit()
-    for fid in (owner_family, caller_family):
+    for fid in (owner_family, family_id):
         await publish_change(redis, fid, "break-glass")
     return await _request_out(session, req, url=capability_link("report", token), grantee_view=True)

@@ -25,7 +25,7 @@ from arq import cron
 from arq.connections import RedisSettings
 from arq.worker import Retry
 from arq.worker import func as arq_func
-from sqlalchemy import and_, func, or_, select, text, update
+from sqlalchemy import and_, or_, select, text, update
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -113,7 +113,6 @@ from app.tasks import (
     DOCUMENT_PARSER_PRINCIPAL,
     PROPAGATION_PRINCIPAL,
     REMINDER_PRINCIPAL,
-    SUPPLY_PRINCIPAL,
 )
 from parser_runner.contract import ParserFailure
 
@@ -720,49 +719,6 @@ async def adherence_drop_scan(ctx: dict[str, Any]) -> int:
     return total
 
 
-async def supply_alert_scan(ctx: dict[str, Any]) -> int:
-    """Cron (daily, 05:40): refill alerts — ``supply_low`` / ``supply_out`` for tracked regimen
-    items running low or out (``supply.find_supply_alerts``). Pre-filtered to families with an
-    active tracked item; each family runs in its own session, and a family whose scan fails
-    (KMS busy, anything else) is skipped until tomorrow without stopping the others. Logs carry
-    the family id and the exception's type only, never its text."""
-    from app.db import SessionLocal  # late-bind (pg-lane test harness rebinds this)
-    from app.models.supplement import Supplement
-    from app.services import supply
-
-    now = _now()
-    total = 0
-    async with SessionLocal() as session:
-        family_ids = list(
-            (
-                await session.execute(
-                    select(Supplement.family_id)
-                    .where(Supplement.active.is_(True), Supplement.tracks_supply.is_(True))
-                    .distinct()
-                )
-            ).scalars()
-        )
-    for fid in family_ids:
-        try:
-            async with SessionLocal() as session:
-                created = await supply.find_supply_alerts(session, fid, now, SUPPLY_PRINCIPAL)
-                await session.commit()
-        except KMSBusy:  # closed code only; tomorrow's scan retries the family
-            logging.getLogger("mm.worker").warning(
-                "supply_alert_scan deferred family=%s: kms_busy", fid
-            )
-            continue
-        except Exception as exc:  # noqa: BLE001 — one family's failure must not abort the sweep
-            logging.getLogger("mm.worker").warning(
-                "supply_alert_scan failed family=%s: %s", fid, type(exc).__name__
-            )
-            continue
-        if created:
-            total += len(created)
-            await publish_change(ctx.get("redis"), fid, "notifications")
-    return total
-
-
 async def _digest_owner(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -1196,16 +1152,13 @@ async def retire_switched_off_integrations(ctx: dict[str, Any]) -> int:
     providers = [d.key for d in INTEGRATIONS if is_switched_off(d.key)]
     if not providers:
         return 0
-    # AES-GCM framing is 1 version + 12 nonce + 16 tag bytes; JSON {} adds 2.
-    # Legacy framing is one byte shorter. Already-wiped bundles need no cipher open,
-    # including after DEK rotation. This Tier-0 prefilter keeps retirement idempotent.
-    holds_bundle = func.length(Integration.credentials_ciphertext) > 31
+    # A connection becomes discontinued only together with the wipe of its tokens.
     async with SessionLocal() as session:
         ids = list(
             await session.execute(
                 select(Integration.id, Integration.family_id).where(
                     Integration.provider.in_(providers),
-                    holds_bundle,
+                    Integration.status != STATUS_DISCONTINUED,
                 )
             )
         )
@@ -1237,7 +1190,7 @@ async def _retire_switched_off_integration(
             Integration.id == integration_id,
             Integration.family_id == family_id,
             Integration.provider.in_(providers),
-            func.length(Integration.credentials_ciphertext) > 31,
+            Integration.status != STATUS_DISCONTINUED,
         )
         .execution_options(populate_existing=True)
         .with_for_update(skip_locked=True)
@@ -2265,8 +2218,6 @@ class WorkerSettings:
         cron(instrument(daily_teen_handover), hour=5, minute=10),
         # Caregiver adherence-drop nudges: a supplement-intake scan, daily at 05:20.
         cron(instrument(adherence_drop_scan), hour=5, minute=20),
-        # Refill alerts (supply low/out): a tracked-regimen scan, daily at 05:40.
-        cron(instrument(supply_alert_scan), hour=5, minute=40),
         # Weekly caregiver-digest email (no-op except Mondays; opt-in per unit). 07:05.
         cron(instrument(caregiver_digest), hour=7, minute=5),
         # Weekly "what changed" digest email (no-op except Sundays; opt-in per unit). 18:00

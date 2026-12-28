@@ -1,8 +1,7 @@
-"""Per-family encryption key custody, member key wraps, and Envelope v3 PQ batches.
+"""What the server stores about a family's keys, member key wraps, and Envelope v3 PQ batches.
 
-Supports both TNO v3 zero-standing-key custody (``custody_mode == "tno_v3"``, where
-``wrapped_dek == b""`` and no server process holds standing family DEKs) and legacy
-test-harness compatibility (``custody_mode == "legacy_kms"``).
+No row here lets a server process open a family's data: the keys reach the server only inside a
+member's own request, or sealed to a device or to the recovery phrase.
 """
 
 from __future__ import annotations
@@ -16,7 +15,6 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     LargeBinary,
-    String,
     UniqueConstraint,
 )
 from sqlalchemy.ext.compiler import compiles
@@ -46,14 +44,7 @@ class FamilyKey(UUIDPrimaryKey, Timestamps, Base):
     __tablename__ = "family_keys"
 
     family_id: Mapped[uuid.UUID] = mapped_column(unique=True, index=True)
-    # Empty (b"") on TNO v3 zero-standing-key vaults; KMS-wrapped DEK in legacy test mode.
-    wrapped_dek: Mapped[bytes] = mapped_column(
-        LargeBinary, default=b"", server_default=_EmptyBytesDefault()
-    )
     key_version: Mapped[int] = mapped_column(Integer, default=1)
-    custody_mode: Mapped[str] = mapped_column(
-        String(20), default="legacy_kms", server_default="legacy_kms"
-    )
     key_epoch: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
 
     # One-way PQ X-Wing public keys for headless background writers (Envelope v3).
@@ -147,6 +138,9 @@ class VaultBatch(UUIDPrimaryKey, Timestamps, Base):
     slot: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     kem_capsule: Mapped[bytes] = mapped_column(LargeBinary)
     commit_tag: Mapped[bytes] = mapped_column(LargeBinary)
+    # The batch's KEM secret sealed to the person's pending graduation link, when there is one
+    # (``Invitation.graduation_key``). It goes with the batch when a keyed request folds it.
+    graduation_wrap: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
     # Written by an outsider (forwarded mail, public intake, another family's share): counted
     # against its own smaller pending allowance, never the family's.
     outsider: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

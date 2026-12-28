@@ -23,11 +23,11 @@ The encrypted backup is for disaster recovery on a DossierMD installation of the
 
 For diagrams of every entry in a backup and an archive, with its tier, its state and the key that protects it, see [Inside a backup and an archive](file-anatomy.mdx).
 
-## Encrypted backup, version 2
+## Encrypted backup, version 3
 
 Built by [`create_backup_archive`](gh:app/backup/archive.py#create_backup_archive) and written by `python -m app.cli backup` or `GET /families/{family_id}/backup` (owners and admins only). The file name is `dossiermd-backup-<family id>-<YYYY-MM-DD>.zip`. The decision to use a ZIP is recorded in [ADR-0022](/adr/0022-zip-backup-format-v2).
 
-A family in the zero-standing-key custody mode writes `dossiermd.backup.v3` instead. Its key block names the custody mode and key epoch, carries the family's public vault keys, and its recovery wrap holds both the standard and the private key ([the v3 key block](gh:app/backup/archive.py#preflight_backup:ARCHIVE_FORMAT_V3)). `restore` reads it and recreates a zero-standing-key family. The rest of this section applies to both versions.
+The key block holds a fixed `custody_mode` marker and the key epoch, carries the family's public vault keys, and its recovery wrap holds both the standard and the private key ([the key block](gh:app/backup/archive.py#preflight_backup:ARCHIVE_FORMAT_V3)).
 
 The builder never opens the crypto boundary. It copies every column as it is stored: encrypted columns stay ciphertext, and plain (Tier 0) columns stay plain. It reads all tables from one `REPEATABLE READ` snapshot on PostgreSQL, so a concurrent writer cannot tear the backup across tables. Before it returns the file, it reads the finished ZIP back through the same bounded reader that restore uses.
 
@@ -77,24 +77,23 @@ Anyone holding the file can read the plain columns: the family name, people's di
 
 ### The recovery phrase and the wrapped key
 
-Each family has a 24-word BIP39 recovery phrase (256 bits of entropy). The server keeps a second copy of the family's data key, wrapped under a key derived from the phrase, and the backup carries that copy:
+Each family has a 24-word BIP39 recovery phrase (256 bits of entropy). The server keeps the family's keys wrapped under a key derived from the phrase, and the backup carries that copy:
 
 - `recovery_salt` is a random 16-byte salt.
-- The wrapping key is Argon2id over the normalised phrase (lowercase words, single spaces) with time cost 3, 64 MiB memory, parallelism 4 and a 32-byte output.
-- `recovery_wrapped_dek` is `version (1 byte) || nonce (12 bytes) || AES-256-GCM ciphertext`. The version selects the Argon2id profile; version 1 is the profile above. The associated data is `recovery:family:<family id>`, so a wrapped key moved to another family's backup does not decrypt.
+- The wrapping key is Argon2id over the normalised phrase (lowercase words, single spaces) with time cost 2, 19 MiB memory, parallelism 1 and a 32-byte output.
+- `recovery_wrapped_dek` is `0x04 || salt (16 bytes) || nonce (12 bytes) || AES-256-GCM ciphertext`, over the standard key, the private key and their vault seeds. The associated data is `dm-recovery-v4:<family id>`, so a wrapped key moved to another family's backup does not decrypt.
 
-The phrase itself is never stored. The code is in [`app/security/recovery.py`](gh:app/security/recovery.py). See [ADR-0010](/adr/0010-recovery-phrase-for-backups).
+The phrase itself is never stored. The code is in [`app/security/recovery.py`](gh:app/security/recovery.py) and [`wrap_recovery_v4`](gh:app/security/opaque.py#wrap_recovery_v4). See [ADR-0010](/adr/0010-recovery-phrase-for-backups).
 
 ### Restore
 
-`python -m app.cli restore --in <file> --recovery-code '<phrase>'` reads both versions and refuses anything else ([ADR-0081](/adr/0081-restore-reads-current-formats-only)). The file is admitted in a separate restore-runner container (built from [`restore_runner/`](gh:restore_runner/)), with no in-process fallback, so the command needs that image and access to a container engine; [Back up and restore](../how-to/self-hosting/back-up-and-restore.md) has the set-up. Restore:
+`python -m app.cli restore --in <file> --recovery-code '<phrase>'` reads this version and refuses anything else ([ADR-0081](/adr/0081-restore-reads-current-formats-only)). The file is admitted in a separate restore-runner container (built from [`restore_runner/`](gh:restore_runner/)), with no in-process fallback, so the command needs that image and access to a container engine; [Back up and restore](../how-to/self-hosting/back-up-and-restore.md) has the set-up. Restore:
 
 1. admits the file through fixed limits: at most 100,000 ZIP members including the manifest, a 64 MiB manifest, 256 MiB per document member, 10 GiB decoded in total, JSON depth 64, stored or deflate compression only (see [`app/backup/limits.py`](gh:app/backup/limits.py))
-2. for a legacy family's backup, checks the phrase's BIP39 checksum before any key work (a zero-standing-key family's phrase has none)
-3. validates every row against a per-table, per-column policy, and refuses unknown fields, foreign keys that point outside the family and ids that already exist on the target
-4. refuses a family that the target's erasure ledger records as erased
-5. derives the key from the phrase and unwraps the data key; for a legacy family it wraps the key again under the target installation's master key, and a zero-standing-key family keeps only its phrase-wrapped copy
-6. writes every row in one transaction with its original id, because each ciphertext's associated data names its row id
+2. validates every row against a per-table, per-column policy, and refuses unknown fields, foreign keys that point outside the family and ids that already exist on the target
+3. refuses a family that the target's erasure ledger records as erased
+4. derives the key from the phrase and opens the family's keys, and stores only the phrase-wrapped copy
+5. writes every row in one transaction with its original id, because each ciphertext's associated data names its row id
 
 A review time with no method restores as `legacy_unknown`, never as an explicit review, a method with no review time restores as no review, and an unknown method is refused. A document with no recorded scan state restores as `not_scanned`; `python -m app.cli rescan` queues it for a scan.
 
@@ -105,6 +104,8 @@ The family must not already exist on the target. A restored family has no logins
 Built by `build_portable_archive` in [`app/export/portable.py`](gh:app/export/portable.py) and written by `python -m app.cli archive`, `GET /families/{family_id}/archive` or the asynchronous "Prepare archive" job. The file name is `dossiermd-archive-<family name slug>-<YYYY-MM-DD>.zip`.
 
 The archive is decrypted. It goes through the audited crypto boundary and includes Tier 2 records, because it is the family taking its own data. Its contents follow what the requester may read: health-history questionnaire answers need the member role or higher, and when they are left out the manifest's `dataset_omissions` says so (`{"intake_submissions": "not_authorized"}`). Private journals follow the requester's journal permissions. The CLI builds the archive as the operator.
+
+A journal entry that its author's device sealed has an empty `text` and the sealed `encrypted_text`, because the server cannot read it. After a download, the web, Android and iOS apps open the signed-in person's own entries and write the words into `data/journal_entries.json` and the viewer's `journal_entries` shards on the device. The server stores those files uncompressed, so an app can replace them without repacking the rest of the ZIP. Entries of other people, and archives made with the CLI or the API, keep the sealed form. Before an import, the apps take the words out again on the device; the server keeps `encrypted_text` and ignores any `text` beside it. An app cannot change a ZIP that another tool packed again, so it refuses such a file when your journal is sealed.
 
 ### Layout
 
@@ -199,7 +200,7 @@ Integrations do not come back, because their credentials are not exported. The C
 
 ## Passphrase-wrapped archive
 
-When a person downloads an archive from the app and supplies a passphrase (header `X-Archive-Passphrase`, as percent-encoded UTF-8), the ZIP is wrapped before it is sent, and the file name gets an `.enc` suffix. The wrapper is independent of the family key and the master key: the passphrase alone opens it, and a forgotten passphrase cannot be recovered. The [unlock page](../how-to/self-hosting/open-a-protected-archive.md) turns the file back into the ZIP without a server. The CLI does not write or read this wrapper.
+When a person downloads an archive from the app and supplies a passphrase, the app wraps the ZIP on the device, and the file name gets an `.enc` suffix. The passphrase is not sent, and the app also unwraps the file itself before an import. A direct API request can instead send it in the `X-Archive-Passphrase` header, as percent-encoded UTF-8, and the server then wraps the ZIP in the same format. The wrapper is independent of the family key and the master key: the passphrase alone opens it, and a forgotten passphrase cannot be recovered. The [unlock page](../how-to/self-hosting/open-a-protected-archive.md) turns the file back into the ZIP without a server. The CLI does not write or read this wrapper.
 
 The container, from [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py):
 

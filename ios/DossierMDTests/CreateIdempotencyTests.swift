@@ -98,7 +98,7 @@ final class CreateIdempotencyTests: XCTestCase {
         },
         Create(path: "/connections/f/copy-routine") { api, key in
             let body = try JSONDecoder().decode(RoutineCopy.self, from: Data(#"{"routine_id":"r"}"#.utf8))
-            _ = try await api.copyRoutine("f", idempotencyKey: key, body)
+            _ = try await api.copyRoutine("f", familyId: "f", idempotencyKey: key, body)
         },
 
         // Offline-queue kinds (QUEUE_KINDS; the workout goes through replayQuickLog).

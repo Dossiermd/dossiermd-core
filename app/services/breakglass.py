@@ -34,7 +34,7 @@ from app.services.erasure.guard import pending_erasure_predicate, subject_erasur
 from app.services.feature_flags import PolicyAction, PolicyActor, evaluate_target_policy
 from app.services.integration_authority import subject_live
 from app.services.private_egress import lock_source_egress_families
-from app.services.report_sections import LEGACY_DEFAULT_SECTIONS, ReportSelectionError
+from app.services.report_sections import LEGACY_DEFAULT_SECTIONS
 from app.services.report_share import REPORT_UNAVAILABLE, create_report_link, link_sections
 
 
@@ -218,80 +218,6 @@ async def create_request(
     return req
 
 
-async def _open_tno_breakglass_2of2(
-    grant: BreakGlassGrant, req: BreakGlassRequest, grantee_family_id: uuid.UUID
-) -> Any:
-    """Reconstruct the owner's scoped ``VaultKeyBundle`` in RAM from Share A + Share B."""
-    import struct
-
-    import httpx
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-
-    from app.security.envelope import unwrap_key_from_xwing
-    from app.security.grant_context import resolve_vault_bundle_for_family
-    from app.security.vault_grant import VaultKeyBundle
-    from app.security.xwing import xwing_keygen_derand
-    from app.services.recovery_hsm_client import get_recovery_hsm_client
-
-    if not (grant.wrapped_share_a and grant.wrapped_share_b and grant.wrapped_vault_bundle):
-        return None
-    grantee_bundle = resolve_vault_bundle_for_family(grantee_family_id)
-    try:
-        if grantee_bundle.priv_vault_seed is None:
-            return None
-        kp = xwing_keygen_derand(bytes(grantee_bundle.priv_vault_seed))
-    finally:
-        grantee_bundle.zeroize()
-    try:
-        share_a = unwrap_key_from_xwing(
-            kp, grant.wrapped_share_a, aad=f"dm-bg-share-a-v3|{grant.id}".encode("ascii")
-        )
-    finally:
-        kp.zeroize()
-    try:
-        share_b = await get_recovery_hsm_client().release_breakglass_share_b(
-            request_id=req.id, grant_id=grant.id
-        )
-    except httpx.HTTPStatusError as exc:
-        if exc.response.status_code == 425:
-            return "too_early"
-        if exc.response.status_code in (404, 409):
-            return "vetoed_or_missing"
-        raise
-    aad = f"dm-bg-2of2-v3|{grant.family_id}|{grant.id}".encode("ascii")
-    combo_key = HKDF(
-        algorithm=hashes.SHA256(), length=32, salt=None, info=b"dm-bg-2of2|" + aad
-    ).derive(share_a + share_b)
-    nonce, ct = grant.wrapped_vault_bundle[:12], grant.wrapped_vault_bundle[12:]
-    pt = AESGCM(combo_key).decrypt(nonce, ct, aad)
-    key_epoch, flags = struct.unpack(">HB", pt[:3])
-    off = 3
-    dk_std = bytearray(pt[off : off + 32])
-    off += 32
-    dk_priv = None
-    if flags & 0x01:
-        dk_priv = bytearray(pt[off : off + 32])
-        off += 32
-    pv_seed = None
-    if flags & 0x02:
-        pv_seed = bytearray(pt[off : off + 32])
-        off += 32
-    pvp_seed = None
-    if flags & 0x04:
-        pvp_seed = bytearray(pt[off : off + 32])
-        off += 32
-    return VaultKeyBundle(
-        family_id=grant.family_id,
-        key_epoch=key_epoch,
-        dk_standard=dk_std,
-        dk_private=dk_priv,
-        priv_vault_seed=pv_seed,
-        priv_vault_private_seed=pvp_seed,
-    )
-
-
 async def veto_request(
     session: AsyncSession, *, req: BreakGlassRequest, actor_user_id: uuid.UUID
 ) -> None:
@@ -419,22 +345,29 @@ async def _grant_allowed(
             )
         ).allowed:
             return False
-        role = await session.scalar(
-            select(Membership.role).where(
-                Membership.user_id == user_id,
-                Membership.family_id == family_id,
-                Membership.pending_role.is_(None),
-            )
-        )
-        if role not in (Role.owner, Role.admin):
+        if not await _administers(session, user_id, family_id):
             return False
     return True
+
+
+async def _administers(
+    session: AsyncSession, user_id: uuid.UUID | None, family_id: uuid.UUID
+) -> bool:
+    role = await session.scalar(
+        select(Membership.role).where(
+            Membership.user_id == user_id,
+            Membership.family_id == family_id,
+            Membership.pending_role.is_(None),
+        )
+    )
+    return role in (Role.owner, Role.admin)
 
 
 async def resolve_request(
     session: AsyncSession,
     *,
     req: BreakGlassRequest,
+    actor_user_id: uuid.UUID,
     released: dict[uuid.UUID, Any] | None = None,
 ) -> tuple[BreakGlassRequest, str | None]:
     """Advance a pending request whose veto window has elapsed. Returns
@@ -445,6 +378,9 @@ async def resolve_request(
     Safe to call repeatedly / lazily (idempotent): only a still-``pending`` request past its
     deadline, whose grant is still active and connection still accepted, releases. A withdrawn
     grant (or a severed connection) cancels the request instead of releasing.
+
+    ``actor_user_id`` is who receives the link. Their role in the requesting family is checked
+    again under the locks: without it nothing happens, and the request waits for an admin.
     """
     grant, connection = await _locked_grant(session, req.grant_id)
     current = await session.scalar(
@@ -457,6 +393,12 @@ async def resolve_request(
         return req, None
     req = current
     if req.status != "pending":
+        return req, None
+    if (
+        grant is not None
+        and connection is not None
+        and not await _administers(session, actor_user_id, connection.other_family(grant.family_id))
+    ):
         return req, None
     # Pending erasure retires the request at once: never wait for the veto deadline,
     # and never say why (the grantee sees an ordinary cancellation with no link).
@@ -483,95 +425,11 @@ async def resolve_request(
         req.status = "cancelled"
         return req, None
 
-    from app.security.tno_metadata import is_tno_v3_family
-
-    # A device-held family: the server holds no key to build the report, so the release hands
-    # over the sealed snapshot instead (ADR-0061). A grant still carrying a pre-ADR bundle takes
-    # the same path: the server never joins the shares, so that bundle is never opened again.
-    if await is_tno_v3_family(session, grant.family_id):
-        return await _release_sealed(
-            session, req=req, grant=grant, connection=connection, released=released
-        )
-    # An empty grant keeps its emergency meaning (every section except cycle), resolved here and
-    # never by the ordinary new-input default.
-    sections = grant_sections(grant)
-    caller_family_id = connection.other_family(grant.family_id)
-    from contextlib import nullcontext
-
-    from app.security.grant_context import peek_vault_bundle_for_family, with_vault_bundle
-    from app.security.vault_grant import VaultKeyBundle
-
-    already_unlocked = peek_vault_bundle_for_family(grant.family_id)
-    if already_unlocked is not None:
-        already_unlocked.zeroize()
-    reconstructed = None
-    if already_unlocked is None and grant.wrapped_vault_bundle is not None:
-        reconstructed = await _open_tno_breakglass_2of2(grant, req, caller_family_id)
-        if reconstructed == "too_early":
-            return req, None
-        if reconstructed == "vetoed_or_missing":
-            req.status = "cancelled"
-            return req, None
-    scope_cm = (
-        with_vault_bundle(reconstructed)
-        if isinstance(reconstructed, VaultKeyBundle)
-        else nullcontext()
+    # The server holds no key to build the report, so the release hands over the sealed
+    # snapshot (ADR-0061).
+    return await _release_sealed(
+        session, req=req, grant=grant, connection=connection, released=released
     )
-    try:
-        with scope_cm:
-            link, raw_token = await create_report_link(
-                session,
-                family_id=grant.family_id,
-                member_id=grant.member_id,
-                sections=sections,
-                expires_in_days=grant.link_expires_days,
-                created_by_user_id=grant.created_by_user_id,
-                principal=RELEASE_PRINCIPAL,
-                password=None,  # emergency access is frictionless — pre-auth + window protect it
-                include_tier2=grant.include_private,
-            )
-    except ReportSelectionError:
-        # A grant whose stored scope this server no longer knows releases nothing (never a
-        # broader report, never a 500): the same outcome as a withdrawn grant.
-        req.status = "cancelled"
-        return req, None
-    finally:
-        if isinstance(reconstructed, VaultKeyBundle):
-            reconstructed.zeroize()
-    await session.flush()
-    req.status = "released"
-    req.released_at = _now()
-    req.released_link_id = link.id
-    # The history shows what was minted, in the same transaction as the mint.
-    req.sections = grant.sections or ""
-    req.include_private = grant.include_private
-    await record_audit(
-        session,
-        actor_type=RELEASE_PRINCIPAL.actor_type,
-        actor_id=str(req.requested_by_user_id),
-        action=AuditAction.break_glass_release,
-        family_id=grant.family_id,
-        resource=str(grant.member_id),
-        reason=(
-            f"emergency report released [{','.join(sections) or 'all'}], "
-            f"private={'yes' if grant.include_private else 'no'}"
-        ),
-    )
-
-    # Notify the grantee family that the link is ready (bell; the API publishes after commit).
-    caller_family_id = connection.other_family(grant.family_id)
-    grantee_member = await _self_member(session, caller_family_id)
-    if grantee_member is not None:
-        session.add(
-            Notification(
-                family_id=caller_family_id,
-                member_id=grantee_member.id,
-                kind="break_glass",
-                source_record_id=req.id,
-                due_on=datetime.date.today(),
-            )
-        )
-    return req, raw_token
 
 
 def grant_sections(grant: BreakGlassGrant) -> list[str]:
@@ -848,66 +706,9 @@ async def reissue_release(
     sections = link_sections(old_link)
     if not sections or link_exceeds(grant, old_link):
         raise emergency_unavailable()
-    from app.security.tno_metadata import is_tno_v3_family
-
     # A device-held family's pre-ADR-0061 link could only be rebuilt by joining the shares on
     # the server, which no longer happens: it ends like any other unavailable link.
-    if await is_tno_v3_family(session, grant.family_id):
-        raise emergency_unavailable()
-    old_link.revoked_at = _now()
-    caller_family_id = connection.other_family(grant.family_id)
-    from contextlib import nullcontext
-
-    from app.security.grant_context import peek_vault_bundle_for_family, with_vault_bundle
-    from app.security.vault_grant import VaultKeyBundle
-
-    already_unlocked = peek_vault_bundle_for_family(grant.family_id)
-    if already_unlocked is not None:
-        already_unlocked.zeroize()
-    reconstructed = None
-    if already_unlocked is None and grant.wrapped_vault_bundle is not None:
-        reconstructed = await _open_tno_breakglass_2of2(grant, req, caller_family_id)
-        if reconstructed in ("too_early", "vetoed_or_missing"):
-            raise emergency_unavailable()
-    scope_cm = (
-        with_vault_bundle(reconstructed)
-        if isinstance(reconstructed, VaultKeyBundle)
-        else nullcontext()
-    )
-    try:
-        with scope_cm:
-            link, raw_token = await create_report_link(
-                session,
-                family_id=grant.family_id,
-                member_id=grant.member_id,
-                sections=sections,
-                expires_in_days=grant.link_expires_days,
-                created_by_user_id=grant.created_by_user_id,
-                principal=RELEASE_PRINCIPAL,
-                password=None,
-                condition_ids=[uuid.UUID(c) for c in old_link.condition_ids.split(",") if c]
-                or None,
-                include_tier2=old_link.include_tier2,
-                window_days=old_link.window_days,
-                expires_at=_aware(old_link.expires_at),  # never extended
-            )
-    except ReportSelectionError:
-        raise emergency_unavailable() from None
-    finally:
-        if isinstance(reconstructed, VaultKeyBundle):
-            reconstructed.zeroize()
-    await session.flush()
-    req.released_link_id = link.id
-    await record_audit(
-        session,
-        actor_type=ActorType.user,
-        actor_id=str(actor_user_id),
-        action=AuditAction.break_glass_release,
-        family_id=grant.family_id,
-        resource=str(grant.member_id),
-        reason="emergency link reissued; previous link revoked",
-    )
-    return raw_token
+    raise emergency_unavailable()
 
 
 # --- device-sealed emergency copies (ADR-0061) ----------------------------------------
@@ -938,7 +739,6 @@ def clear_emergency_keys(grant: BreakGlassGrant) -> None:
     so a later set of keys must move past it."""
     grant.wrapped_share_a = None
     grant.wrapped_share_b = None
-    grant.wrapped_vault_bundle = None
     grant.wrapped_emergency_key = None
     grant.sealed_approval = None
 
@@ -1033,7 +833,6 @@ async def apply_emergency_keys(
     grant.wrapped_share_b = wrapped_share_b
     grant.wrapped_emergency_key = wrapped_emergency_key
     grant.sealed_approval = approval
-    grant.wrapped_vault_bundle = None
     grant.key_epoch = epoch
     grant.epoch_released = False
     await retire_grant_snapshot(session, grant, reason="emergency keys replaced")

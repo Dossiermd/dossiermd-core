@@ -122,9 +122,6 @@ class OfflineQueue(
         val failureBody: String? = null,
         val notificationId: String? = null,
         val sourceDocumentId: String? = null, // encrypted local review routing; never sent to the API
-        // The journal entry a sealed body is bound to: without it the capture could not be opened
-        // again once that entry is deleted elsewhere. Local only, never sent to the API.
-        val sealedEntryId: String? = null,
         val retryBlockedReason: String? = null,
         val lastObservedAtEpochMs: Long? = null,
     ) {

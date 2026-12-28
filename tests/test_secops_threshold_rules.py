@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 from sqlalchemy import select
 
 from app import db
@@ -20,6 +20,7 @@ from app.services.secops import pseudonym
 from app.services.secops.detectors import Window
 from app.services.secops.detectors.threshold import evaluate_threshold
 from app.services.secops.rules import RULE_BY_ID
+from tests.device_transport import DeviceTransport
 from tests.operator_cases import HOSTED, ConsoleBrowser, operator_settings
 from tests.secops_helpers import alerts, tick_now
 from tests.test_admin_issuer import EMAIL as OPERATOR_EMAIL
@@ -63,7 +64,7 @@ def open_limits(memory_auth_policy):
 
 @asynccontextmanager
 async def _from_address(ip: str):
-    transport = ASGITransport(app=app, client=(ip, 50000))
+    transport = DeviceTransport(app=app, client=(ip, 50000))
     async with AsyncClient(transport=transport, base_url="http://test") as http:
         yield http
 

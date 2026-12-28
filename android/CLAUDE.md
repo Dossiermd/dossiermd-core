@@ -608,8 +608,7 @@ twins. Read `data/TokenStore.kt` before changing any of it.
   (`beginChange`, through `sendChange`): while it is unsettled (`pendingChange`), a refused refresh signs
   nobody out, and every refresh after the fence closes carries the ID, also after a restart. The
   answer brings the session the change issued or rules the change out (`PasswordNotChanged`).
-  Pinned by `PasswordChangeLostAnswerTest`. A 204 with no tokens is `PasswordChangedWithoutTokens`,
-  never an offline error.
+  Pinned by `PasswordChangeLostAnswerTest`.
 - **Every `mm_session` edit goes through `TokenStore.editPrefs` (on `Dispatchers.IO`), never a
   bare `context.dataStore.edit`.** DataStore runs an edit's transform in the caller's context and
   serialises a store's edits, so a Main-launched pref write queued ahead of an IO edit held under
@@ -640,17 +639,15 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   `VaultUnlockFailedException` (`VAULT_UNLOCK_FAILED`, the same string on iOS and web);
   `signInKeyFailure` sends the second step back to the password form. Never `runCatching` an
   unlock. The second step's unlock key lives five minutes (`PENDING_TWOFA_TTL_MS`).
-- **The account password is never sent.** A session opened by the OPAQUE sign-in or sign-up is
-  marked (`VaultCustody.markZeroKnowledgeAccount`, cleared by `clearAll`). Then
-  `OpaquePasswordProofInterceptor` (`data/Network.kt`, the first interceptor) turns any request
-  whose JSON carries `password` / `current_password` / `new_password` into the web's proof: it
+- **The account password is never sent.** `OpaquePasswordProofInterceptor` (`data/Network.kt`, the first interceptor) turns any request
+  whose JSON carries `password` / `current_password` into the web's proof: it
   runs `POST /auth/opaque/reauth/start` with the typed password on this device
   (`security/OpaqueAccount.kt` `reauthProof`) and sends `opaque_ceremony_id` + `opaque_ke3` with
   the password field emptied (dropped for `/auth/step-up` and the held-reset cancel). A wrong
   password is caught on the device and answers as the server's 400 "current password is
   incorrect". Change password (`repo.changeOpaquePassword`, `/auth/opaque/change-password/*`)
   and change email (`repo.opaqueEmailChange`, with `opaque_rebind`) have their own flows; the
-  interceptor refuses their legacy bodies. An account with a Secret Key is refused with
+  interceptor refuses an email change that still carries the password. An account with a Secret Key is refused with
   `SECRET_KEY_UNAVAILABLE` (the app cannot ask for it yet). A new password-bearing request needs no
   registration: the interceptor reads the body.
 - **Sign-in** is `LoginScreen` in `ui/AuthScreens.kt`: one form that fits a phone, and one short
@@ -697,7 +694,7 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   day's WHOLE sealed prose (`sealDictatedNotes`: a live read of the day, opened, the note added),
   because the server replaces sealed prose; with no key or an unreadable day it is refused.
 - **Tests sign in through `ui/OpaqueSignInFixture.kt`** (`FakeApi.onOpaqueSignIn`, a real OPAQUE
-  responder). The app never posts to the legacy `auth/login`; a fixture that stubs it signs nobody in.
+  responder). A fixture that stubs `auth/login` signs nobody in.
   A test that sets `vm.twofaChallenge` itself must also leave what the password step leaves (a
   confirmed pin and `VaultCustody.stashPendingTwofaMuk`), or the second step sends nothing. The
   password round stretches a key in real time: wait for the saved tokens on an unscaled clock
@@ -727,8 +724,8 @@ Twins: `app/services/client_signal.py` ↔ web `lib/clientSignal.ts` ↔ `data/C
   process restart asks the server again. It is also raised by the start check
   (`MainViewModel.checkClientPolicy`, run from `AppRoot`'s process `ON_START`: public
   `GET /client-policy`, no bearer, 4 s, any failure does nothing) and by an unknown `tno_mode`
-  (`requireKnownTnoMode` in `repo.checkServerPin` / `opaqueRegister`: anything but "compat" /
-  "enforce" refuses the ceremony with `SERVER_NEEDS_NEWER_APP` before a credential is sent).
+  (`requireKnownTnoMode` in `repo.checkServerPin` / `opaqueRegister`: anything but "enforce"
+  refuses the ceremony with `SERVER_NEEDS_NEWER_APP` before a credential is sent).
 - **`UpdateRequiredScreen`** (`ui/UpdateRequiredScreen.kt`) is the one canonical screen.
   `AppRootContent` shows it INSTEAD of the lock screen, sign-in and the shell while the state is
   set. It opens this app's own Play listing and re-reads the policy ("Check again"); it never signs
@@ -824,7 +821,7 @@ recorded parity exception. `tests/test_libreview_client_policy.py` keeps it that
 mental health) is synced on the phone from **Android UsageStats** (NOT Health Connect — screen
 time isn't an HC type), via `android/…/health/ScreenTimeManager.kt` (the `PACKAGE_USAGE_STATS`
 "Usage access" permission) + `repo.syncScreenTime` → `/measurements/batch` (source `device`, one
-reading per day at local midnight, `overwrite=true` so re-syncing a day replaces it), a background
+reading per day stamped by `dayTotalStamp`, `overwrite=true` with `total_day` so re-syncing a day replaces it), a background
 `ScreenTimeSyncWorker` (6h at the default Balanced background-activity level) + a "Screen time"
 card in the Android `IntegrationsScreen` (opt-in). It
 flows into the charts + the on-device correlations. **iOS + web are manual-entry only** — Apple

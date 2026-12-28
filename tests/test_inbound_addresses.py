@@ -21,7 +21,6 @@ import app.security.kms as kms_mod
 from app.config import Settings, get_settings
 from app.models.audit import AuditAction, AuditLog
 from app.models.family import Membership, Role
-from app.models.family_key import FamilyKey
 from app.models.inbound_mail import InboundAddress
 from app.models.user import User
 from app.schemas.inbound_mail import InboundProcessorConsent
@@ -620,9 +619,6 @@ async def test_inbound_unwrap_outage_aborts_master_rotation(client, monkeypatch,
             "response": ValueError,
         }[failure_kind]("KMS unavailable")
     async with _db.SessionLocal() as session:
-        before_keys = dict(
-            (await session.execute(select(FamilyKey.id, FamilyKey.wrapped_dek))).all()
-        )
         before_tokens = dict(
             (await session.execute(select(InboundAddress.id, InboundAddress.token_wrapped))).all()
         )
@@ -634,11 +630,6 @@ async def test_inbound_unwrap_outage_aborts_master_rotation(client, monkeypatch,
         assert raised.value is failure
         await session.rollback()
     async with _db.SessionLocal() as session:
-        # The credentials are read before any family key moves, so nothing has changed.
-        assert (
-            dict((await session.execute(select(FamilyKey.id, FamilyKey.wrapped_dek))).all())
-            == before_keys
-        )
         assert (
             dict(
                 (
@@ -649,7 +640,6 @@ async def test_inbound_unwrap_outage_aborts_master_rotation(client, monkeypatch,
         )
     async with _db.SessionLocal() as session:
         counts = await rewrap_all(session, old_kms, new_kms)
-        assert counts["families"] == len(before_keys)
         assert counts["inbound_rewrapped"] == len(before_tokens)
         await session.commit()
     async with _db.SessionLocal() as session:

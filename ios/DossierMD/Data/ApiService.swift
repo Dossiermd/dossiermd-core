@@ -103,14 +103,6 @@ enum ApiError: Error, LocalizedError {
     var errorDescription: String? { detail ?? "HTTP \(status)" }
 }
 
-/// `ApiService.changePassword` was answered 204: a self-hosted DossierMD that predates the pair.
-/// It sends 204 only AFTER changing the password and revoking this
-/// phone's tokens, so the change took and the user must sign in again with the new password.
-/// Its own error because every other failure means the outcome is unknown or the change was
-/// refused, and "changed" read off the wrong one sends the user to sign in with a password that
-/// never took.
-struct PasswordChangedWithoutTokens: Error {}
-
 /// Pull the FastAPI `{"detail": "..."}` message out of an HTTP error response, if present.
 func httpDetail(_ e: ApiError) -> String? {
     guard case .http(_, let raw, _, _, _) = e.httpError, let data = raw.data(using: .utf8) else { return nil }
@@ -292,7 +284,7 @@ class ApiService: @unchecked Sendable {
             // URLComponents leaves "+" as it is, and the server reads that as a space (a revision's "+00:00").
             comps.percentEncodedQuery = comps.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         }
-        // Absolute, so the auth-path suffix check in execute() sees "/auth/login".
+        // Absolute, so the auth-path suffix check in execute() sees "/auth/refresh".
         return comps.url?.absoluteURL ?? base
     }
 
@@ -369,7 +361,7 @@ class ApiService: @unchecked Sendable {
         }
         let path = request.url?.path ?? ""
         let rawPath = rawRequestPath(request.url)
-        let isAuthPath = path.hasSuffix("/auth/login") || path.hasSuffix("/auth/refresh") ||
+        let isAuthPath = path.hasSuffix("/auth/refresh") ||
             path.hasSuffix("/auth/vault-epoch") ||
             // The ceremonies a signed-in login runs need its bearer, unlike sign-in and sign-up.
             (path.contains("/auth/opaque/") && !path.contains("/auth/opaque/reauth/") &&
@@ -722,21 +714,28 @@ class ApiService: @unchecked Sendable {
         }
     }
 
-    /// Encodes a JSON body. A session opened by OPAQUE never sends the account password
-    /// (`AccountPasswordBody`): the password runs an OPAQUE exchange with
+    #if DEBUG
+    /// Test seam: a proof already made, for the tests of what a confirmed request sends. Compiled out of release builds.
+    var preparedProofForTest: OpaqueAccount.Proof?
+    #endif
+
+    /// Encodes a JSON body. The account password is never sent (`AccountPasswordBody`): the password runs an OPAQUE exchange with
     /// `POST /auth/opaque/reauth/start` on this device and the body carries the proof
     /// (`opaque_ceremony_id` + `opaque_ke3`) where the password was, the field sent empty or left
     /// out. A wrong password is found here and reads as the server's own 400. Nothing protected is
-    /// sent for the legacy password and email changes (the forms run `changeOpaquePassword` /
+    /// sent for an email change that still carries the password (the form runs
     /// `opaqueEmailChange`) or a Secret Key account, which the app cannot ask for mid-form yet.
     /// TWIN: Android data/Network.kt `OpaquePasswordProofInterceptor` ↔ web lib/opaqueAccount.ts
     /// `passwordProofFields`.
     private func encodeBody<B: Encodable>(_ body: B) async throws -> Data {
         let encoded = try encoder.encode(body)
-        guard let carrier = body as? AccountPasswordBody, let password = carrier.accountPassword, !password.isEmpty,
-              VaultCustody.isZeroKnowledgeSession() else { return encoded }
-        if carrier is ChangePasswordRequest { throw OpaqueAccount.Refusal(message: OpaqueAccount.passwordChangeNotPrepared) }
+        guard let carrier = body as? AccountPasswordBody, let password = carrier.accountPassword, !password.isEmpty else { return encoded }
         if carrier is ChangeEmailRequest { throw OpaqueAccount.Refusal(message: OpaqueAccount.emailChangeNotPrepared) }
+        #if DEBUG
+        if let proof = preparedProofForTest {
+            return try OpaqueAccount.provenBody(encoded, proof: proof, omit: carrier.omitsPasswordBesideProof)
+        }
+        #endif
         let keys = try await vaultKeys()
         if keys.has_secret_key { throw OpaqueAccount.Refusal(message: OpaqueAccount.secretKeyUnavailable) }
         let email = try await me().email
@@ -781,9 +780,9 @@ class ApiService: @unchecked Sendable {
     }
 
     private func request<T: Decodable>(
-        _ method: String, _ path: String, bodyJson: String, headers: [String: String] = [:]
+        _ method: String, _ path: String, query: [(String, String?)] = [], bodyJson: String, headers: [String: String] = [:]
     ) async throws -> T {
-        let (data, response) = try await execute(makeRequest(method, path, query: [], bodyData: Data(bodyJson.utf8), contentType: "application/json", headers: headers))
+        let (data, response) = try await execute(makeRequest(method, path, query: query, bodyData: Data(bodyJson.utf8), contentType: "application/json", headers: headers))
         guard response.value(forHTTPHeaderField: "Content-Type")?.lowercased().contains("application/json") == true else {
             throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Create response was not confirmed"))
         }
@@ -1993,9 +1992,7 @@ class ApiService: @unchecked Sendable {
     }
 
     /// Exact per-series statistics over a window — NEVER decimated (it reads every reading in
-    /// start..end), so its `n` is the true count behind a max_points-sampled raw chart.
-    /// The client reads only `n` (see SeriesSummaryOut). OfflineFallbackApi inherits this
-    /// un-vaulted, so offline it simply throws. Twin: Android ApiService.measurementsSummary.
+    /// start..end), so every figure the app shows is read from it. Twin: Android ApiService.measurementsSummary.
     func measurementsSummary(
         _ familyId: String,
         memberId: String? = nil,
@@ -2265,40 +2262,26 @@ class ApiService: @unchecked Sendable {
     }
 
     // Grantee side (/connections/{cid}/…): see what you may request, invoke it, poll the released link.
+    // `family_id` is the family whose screen this is: one person can belong to both sides.
 
-    func availableBreakGlass(_ connectionId: String) async throws -> [BreakGlassGrantOut] {
-        try await request("GET", "connections/\(p(connectionId))/break-glass-grants")
+    func availableBreakGlass(_ connectionId: String, familyId: String) async throws -> [BreakGlassGrantOut] {
+        try await request("GET", "connections/\(p(connectionId))/break-glass-grants", query: [("family_id", familyId)])
     }
 
-    func breakGlassOutgoing(_ connectionId: String) async throws -> [BreakGlassRequestOut] {
-        try await request("GET", "connections/\(p(connectionId))/break-glass")
+    func breakGlassOutgoing(_ connectionId: String, familyId: String) async throws -> [BreakGlassRequestOut] {
+        try await request("GET", "connections/\(p(connectionId))/break-glass", query: [("family_id", familyId)])
     }
 
-    func requestBreakGlass(_ connectionId: String, _ body: BreakGlassRequestCreate) async throws -> BreakGlassRequestOut {
-        try await request("POST", "connections/\(p(connectionId))/break-glass", body: body)
+    func requestBreakGlass(_ connectionId: String, familyId: String, _ body: BreakGlassRequestCreate) async throws -> BreakGlassRequestOut {
+        try await request("POST", "connections/\(p(connectionId))/break-glass", query: [("family_id", familyId)], body: body)
     }
 
     /// Replace a lost one-time link: same scope and expiry, and the old link stops working.
-    func reissueBreakGlass(_ connectionId: String, _ requestId: String, stepUpToken: String? = nil) async throws -> BreakGlassRequestOut {
-        try await request("POST", "connections/\(p(connectionId))/break-glass/\(p(requestId))/reissue", headers: stepUpHeaders(stepUpToken))
+    func reissueBreakGlass(_ connectionId: String, familyId: String, _ requestId: String, stepUpToken: String? = nil) async throws -> BreakGlassRequestOut {
+        try await request("POST", "connections/\(p(connectionId))/break-glass/\(p(requestId))/reissue", query: [("family_id", familyId)], headers: stepUpHeaders(stepUpToken))
     }
 
     // Account / password.
-
-    /// The pair the server minted for THIS session; the caller must save it.
-    /// The change bumps `token_version`, revoking every token the phone holds: kept, the old pair's
-    /// next 401 refreshed into a JSON refusal, and that rejection signs the user out and wipes the
-    /// offline vault and the unsent queue. Deliberately not `@discardableResult` — dropping the
-    /// pair IS that bug. A server that predates the pair answers 204 after the password has
-    /// changed: that throws `PasswordChangedWithoutTokens`. Any other 2xx that is not the pair
-    /// throws `DecodingError`, and it is NOT a change: a reverse-proxy auth gate's 200 sign-in
-    /// page is one, and the POST never reached DossierMD.
-    func changePassword(_ body: ChangePasswordRequest) async throws -> TokenPair {
-        let encoded = try await encodeBody(body)
-        let (data, response) = try await execute(makeRequest("POST", "auth/change-password", query: [], bodyData: encoded, contentType: "application/json", headers: [:]))
-        if response.statusCode == 204 { throw PasswordChangedWithoutTokens() }
-        return try decodeBody(data)
-    }
 
     func changeEmail(_ body: ChangeEmailRequest) async throws -> ChangeEmailStartOut? {
         let encoded = try await encodeBody(body)
@@ -2547,19 +2530,15 @@ class ApiService: @unchecked Sendable {
     // --- data portability (portable archive ZIP) ---
 
     /// The complete, browsable, re-importable archive: structured data + raw files +
-    /// photos + an offline index.html viewer. The optional passphrase wraps the archive
-    /// in an Argon2id + AES-256-GCM container — a header, not a query (a secret must not
-    /// be logged with the request line).
+    /// photos + an offline index.html viewer. A passphrase is not sent: `protectArchive`
+    /// makes the protected file on this phone.
     ///
     /// Both downloads wait `longRequestDeadline` for bytes: the server builds the whole ZIP
     /// before it sends the first one, so the session's 10 s inactivity timer gave up on any
     /// sizeable unit, and each such attempt still counted against the export budget.
-    func downloadArchive(_ familyId: String, passphrase: String? = nil, stepUpToken:String?=nil, memberIds:[String]=[]) async throws -> Data {
-        var headers: [String: String] = [:]
-        if let passphrase { headers["X-Archive-Passphrase"] = archivePassphraseHeader(passphrase) }
-        headers.merge(stepUpHeaders(stepUpToken)){_,new in new}
-        return try await requestData("GET", "families/\(p(familyId))/archive", query:memberIds.map{("member_id",Optional($0))}, headers: headers,
-                                     timeout: OfflinePolicy.longRequestDeadline)
+    func downloadArchive(_ familyId: String, stepUpToken:String?=nil, memberIds:[String]=[]) async throws -> Data {
+        try await requestData("GET", "families/\(p(familyId))/archive", query:memberIds.map{("member_id",Optional($0))}, headers: stepUpHeaders(stepUpToken),
+                              timeout: OfflinePolicy.longRequestDeadline)
     }
 
     /// The still-ENCRYPTED, restorable backup ZIP (dossiermd.backup.v2) — restore needs the
@@ -2568,15 +2547,10 @@ class ApiService: @unchecked Sendable {
         try await requestData("GET", "families/\(p(familyId))/backup", headers:stepUpHeaders(stepUpToken), timeout: OfflinePolicy.longRequestDeadline)
     }
 
-    /// A zero-standing-key family's recovery wrap, opened on the device to check a phrase
-    /// (`Security/RecoveryCheck.swift`); nil for a legacy family.
+    /// The family's recovery wrap, opened on the device to check a phrase
+    /// (`Security/RecoveryCheck.swift`).
     func recoveryPhraseWrap(_ familyId: String) async throws -> RecoveryWrapOut {
         try await request("GET", "units/\(p(familyId))/recovery-phrase/wrap")
-    }
-
-    /// A legacy family's read-only phrase check; a zero-standing-key family's runs on the device.
-    func verifyRecoveryPhrase(_ familyId: String, _ body: RecoveryVerifyRequest) async throws -> RecoveryVerifyResponse {
-        try await request("POST", "units/\(p(familyId))/recovery-phrase/verify", body: body)
     }
 
     /// Import (merge) a previously exported archive into this unit. Returns counts of
@@ -2587,13 +2561,11 @@ class ApiService: @unchecked Sendable {
     /// the 10 s inactivity timer — a timeout here fails an import the server then completes, and
     /// the retry's 409 "Import anyway" makes a second copy. TWIN: android Network.kt
     /// `LongDownloadTimeoutInterceptor` (its `archiveImport` match).
-    func importArchive(_ familyId: String, _ file: MultipartPart, passphrase: String? = nil, force: Bool = false) async throws -> ArchiveImportResult {
-        var headers: [String: String] = [:]
-        if let passphrase { headers["X-Archive-Passphrase"] = archivePassphraseHeader(passphrase) }
-        return try await multipartRequest("POST", "families/\(p(familyId))/archive/import",
-                                          fields: [], parts: [file],
-                                          query: [("force", force ? "true" : nil)], headers: headers,
-                                          timeout: OfflinePolicy.longRequestDeadline)
+    func importArchive(_ familyId: String, _ file: MultipartPart, force: Bool = false) async throws -> ArchiveImportResult {
+        try await multipartRequest("POST", "families/\(p(familyId))/archive/import",
+                                   fields: [], parts: [file],
+                                   query: [("force", force ? "true" : nil)],
+                                   timeout: OfflinePolicy.longRequestDeadline)
     }
 
     // --- async (worker-offloaded) exports — no request timeout / OOM for big families ---
@@ -3286,17 +3258,17 @@ class ApiService: @unchecked Sendable {
         try await requestVoid("DELETE", "families/\(p(familyId))/workout-routines/\(p(routineId))")
     }
 
-    func sharedRoutines(_ connectionId: String) async throws -> [RoutineOut] {
-        try await request("GET", "connections/\(p(connectionId))/shared-routines")
+    func sharedRoutines(_ connectionId: String, familyId: String) async throws -> [RoutineOut] {
+        try await request("GET", "connections/\(p(connectionId))/shared-routines", query: [("family_id", familyId)])
     }
 
-    func copyRoutine(_ connectionId: String, idempotencyKey: String? = nil, _ body: RoutineCopy) async throws -> RoutineOut {
-        try await request("POST", "connections/\(p(connectionId))/copy-routine", body: body, headers: idempotency(idempotencyKey))
+    func copyRoutine(_ connectionId: String, familyId: String, idempotencyKey: String? = nil, _ body: RoutineCopy) async throws -> RoutineOut {
+        try await request("POST", "connections/\(p(connectionId))/copy-routine", query: [("family_id", familyId)], body: body, headers: idempotency(idempotencyKey))
     }
 
     // TWIN: Android copyRoutine(RequestBody); preserve the encoded attempt.
-    func copyRoutine(_ connectionId: String, idempotencyKey: String? = nil, bodyJson: String) async throws -> RoutineOut {
-        try await request("POST", "connections/\(p(connectionId))/copy-routine", bodyJson: bodyJson, headers: idempotency(idempotencyKey))
+    func copyRoutine(_ connectionId: String, familyId: String, idempotencyKey: String? = nil, bodyJson: String) async throws -> RoutineOut {
+        try await request("POST", "connections/\(p(connectionId))/copy-routine", query: [("family_id", familyId)], bodyJson: bodyJson, headers: idempotency(idempotencyKey))
     }
 
     func workoutPlans(_ familyId: String) async throws -> [WorkoutPlanOut] {

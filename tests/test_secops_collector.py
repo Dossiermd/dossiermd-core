@@ -465,11 +465,11 @@ def test_a_closed_bucket_is_forgotten(secops_on, clock):
     assert len(collector._state.charged) == 2
 
     clock.advance(60)
-    emit(K.KMS_INTEGRITY)
+    emit(K.CIPHER_AUTH_FAILED)
     assert len(collector._state.charged) == 2, "the minute key went, the hourly key stayed"
 
     clock.advance(3600)
-    emit(K.KMS_INTEGRITY)
+    emit(K.CIPHER_AUTH_FAILED)
     assert len(collector._state.charged) == 1, "only the key just emitted"
 
 
@@ -561,7 +561,7 @@ def test_degradation_sets_health(secops_on, clock, monkeypatch):
     assert collector.take_unreported() == (True, False)
     assert collector.take_unreported() == (False, False)
 
-    emit(K.KMS_INTEGRITY)
+    emit(K.CIPHER_AUTH_FAILED)
     assert health().degraded == 1, "a signal with nothing to lose is not degraded"
 
 

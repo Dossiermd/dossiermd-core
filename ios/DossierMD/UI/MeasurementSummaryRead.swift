@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 // The read adapters over the repository's exact-scope summary wrapper. One complete
 // label/analytics summary per scope, validated by `summaryForScope`; while a read is pending, failed
@@ -9,6 +9,23 @@ import Foundation
 struct ScopedSummaryState: Equatable {
     let key: String
     let state: SummaryState
+}
+
+/// The answer for the scope on screen, or nil while it is being read. A read that timed out is unavailable.
+func scopedSummary(_ read: LoadState<ScopedSummaryState>, _ key: String) -> SummaryState? {
+    if read.error != nil { return .unavailable(SUMMARY_UNAVAILABLE) }
+    return read.value.flatMap { $0.key == key ? $0.state : nil }
+}
+
+/// The one way back from a summary that could not be read. TWIN: Android `SummaryRetryButton`.
+struct SummaryRetryButton: View {
+    let onRetry: () -> Void
+
+    var body: some View {
+        Button("Try again", action: onRetry)
+            .font(.subheadline)
+            .frame(minHeight: 44)
+    }
 }
 
 /// The identity of a scope for caches and task ids: every field the request carries.

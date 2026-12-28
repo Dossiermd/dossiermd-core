@@ -123,16 +123,17 @@ final class AccountTakeoverClientTests: XCTestCase {
     }
 
     func testCancelReachesTheServerWithItsProof() async throws {
-        // The cancel carries the password, or an older passkey's assertion, never both.
+        // The cancel carries the password's proof, or an older passkey's assertion, never both.
         await MainActor.run { fixture = VMFixture.make() }
         try fixture.tokens.save(TokenPair(access_token: "access-1", refresh_token: "refresh-1", token_type: "bearer"))
         RecoveryURLProtocol.route("/auth/reset-hold", .init(status: 204, body: ""))
-        try await fixture.repository.api.cancelResetHold(ResetHoldCancelRequest(current_password: "correct horse"))
+        try await fixture.repository.api.provingPasswords().cancelResetHold(ResetHoldCancelRequest(current_password: "correct horse"))
         XCTAssertEqual(RecoveryURLProtocol.count("/auth/reset-hold"), 1)
         let request = try XCTUnwrap(RecoveryURLProtocol.requests().last { $0.url?.path.hasSuffix("/auth/reset-hold") == true })
         XCTAssertEqual(request.httpMethod, "DELETE")
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: bodyData(request)) as? [String: Any])
-        XCTAssertEqual(body["current_password"] as? String, "correct horse")
+        XCTAssertNil(body["current_password"], "the password never leaves the device")
+        XCTAssertEqual(body["opaque_ceremony_id"] as? String, "reauth-1")
         XCTAssertNil(body["passkey_handle"])
     }
 

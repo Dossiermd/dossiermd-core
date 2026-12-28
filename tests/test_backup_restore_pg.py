@@ -18,10 +18,9 @@ from app.models.family import Family
 from app.models.family_key import FamilyKey
 from app.models.integration import Integration
 from app.models.record import MedicalRecord
-from app.security import recovery
 from app.security.boundary import open_family_cipher
 from tests.crypto_write_cases import PRINCIPAL, EncryptedCell, seed_crypto_family, write_record
-from tests.restore_helpers import backup_bytes, restore_in_scope, unpack_backup
+from tests.restore_helpers import backup_bytes, opened_backup, restore_in_scope, unpack_backup
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race]
 
@@ -149,14 +148,7 @@ async def assert_recovered(harness, seed, cells, backup, *, restored=True):
 async def test_two_restores_serialize_atomically(pg_race, outcome):
     seed, cells, backup, blobs, _ = await prepare_case(pg_race)
     # All KDF work and holder traversal precede the unchanged rendezvous watchdog.
-    with (
-        await recovery.prepare_recovery_unwrap(
-            seed.family_id, seed.phrase, backup.recovery_salt, backup.recovery_wrapped_dek
-        ) as first_key,
-        await recovery.prepare_recovery_unwrap(
-            seed.family_id, seed.phrase, backup.recovery_salt, backup.recovery_wrapped_dek
-        ) as second_key,
-    ):
+    with opened_backup(backup, seed.phrase):
         async with (
             pg_race.participant("restore-holder") as holder,
             pg_race.participant("restore-waiter") as waiter,
@@ -166,7 +158,6 @@ async def test_two_restores_serialize_atomically(pg_race, outcome):
                 holder.session,
                 backup,
                 {n: io.BytesIO(b) for n, b in blobs.items()},
-                first_key,
                 PRINCIPAL,
             )
             release, waiting = asyncio.Event(), asyncio.Event()
@@ -185,7 +176,6 @@ async def test_two_restores_serialize_atomically(pg_race, outcome):
                             waiter.session,
                             backup,
                             {n: io.BytesIO(b) for n, b in blobs.items()},
-                            second_key,
                             PRINCIPAL,
                         )
                 else:
@@ -194,7 +184,6 @@ async def test_two_restores_serialize_atomically(pg_race, outcome):
                         waiter.session,
                         backup,
                         {n: io.BytesIO(b) for n, b in blobs.items()},
-                        second_key,
                         PRINCIPAL,
                     )
                 await waiter.session.commit()
@@ -229,9 +218,7 @@ async def test_late_restore_failure_preserves_caller_and_no_partial_graph(
 
     await reindex_shared_history(async_sessionmaker(pg_race.engine, expire_on_commit=False))
     before_blobs = set(tmp_path.rglob("*"))
-    with await recovery.prepare_recovery_unwrap(
-        seed.family_id, seed.phrase, backup.recovery_salt, backup.recovery_wrapped_dek
-    ) as prepared:
+    with opened_backup(backup, seed.phrase):
         async with pg_race.participant("late-restore") as participant:
             session = participant.session
             session.add(Family(id=marker, name="Unrelated caller work"))
@@ -259,7 +246,6 @@ async def test_late_restore_failure_preserves_caller_and_no_partial_graph(
                         session,
                         backup,
                         {n: io.BytesIO(b) for n, b in blobs.items()},
-                        prepared,
                         PRINCIPAL,
                     )
             finally:
@@ -283,19 +269,14 @@ async def test_late_restore_failure_preserves_caller_and_no_partial_graph(
     assert set(tmp_path.rglob("*")) == before_blobs
 
 
-async def test_existing_family_restore_refuses_before_reconstruction(pg_race, monkeypatch):
+async def test_existing_family_restore_refuses_before_reconstruction(pg_race):
     seed, cells, backup, _, encoded = await prepare_case(pg_race, remove_source=False)
-    from unittest.mock import Mock
-
-    unwrap = Mock(side_effect=AssertionError("existing-family unwrap"))
-    monkeypatch.setattr(recovery, "unwrap_dek_prepared", unwrap)
     async with pg_race.participant("existing-family") as participant:
         with pytest.raises(BackupValidationError, match="^restore_unavailable$"):
             await restore_in_scope(
                 restore_backup_archive, participant.session, encoded, seed.phrase, PRINCIPAL
             )
         await participant.session.commit()
-    unwrap.assert_not_called()
     await assert_recovered(pg_race, seed, cells, backup, restored=False)
 
 
@@ -317,7 +298,7 @@ async def run_parked_restore_kdf(harness, monkeypatch, change):
     monkeypatch.setattr(restore_gate, "RESTORE_GATE_ADMISSION_SECONDS", 30.0)
     seed, cells, backup, _, encoded = await prepare_case(harness)
     observed = observations.get()
-    checkpoint = KdfCheckpoint(monkeypatch, "recovery")
+    checkpoint = KdfCheckpoint(monkeypatch, "phrase")
     async with harness.participant("restore-kdf") as participant:
 
         async def restore():
@@ -395,59 +376,52 @@ async def run_parked_restore_kdf(harness, monkeypatch, change):
 
 
 @pytest.mark.parametrize("outcome", ["commit", "rollback"])
-async def test_staged_restore_serializes_with_dek_rotation(pg_race, outcome):
-    from app.security.rotation import rotate_family_dek
+async def test_staged_restore_serializes_with_a_key_change(pg_race, outcome):
+    from app.backup.archive import _restore_validated
+    from app.security.locks import acquire_family_crypto_lock
+    from tests.key_change_helpers import change_family_keys
 
     seed, cells, backup, blobs, _ = await prepare_case(pg_race)
-    with (
-        await recovery.prepare_recovery_unwrap(
-            seed.family_id, seed.phrase, backup.recovery_salt, backup.recovery_wrapped_dek
-        ) as restored_key,
-        await recovery.prepare_recovery_wrap(seed.family_id) as rotation_key,
+    async with (
+        pg_race.participant("restore-holder") as holder,
+        pg_race.participant("rotation-waiter") as waiter,
     ):
-        async with (
-            pg_race.participant("restore-holder") as holder,
-            pg_race.participant("rotation-waiter") as waiter,
-        ):
-            await restore_in_scope(
-                apply_validated_backup,
-                holder.session,
-                backup,
-                {n: io.BytesIO(b) for n, b in blobs.items()},
-                restored_key,
-                PRINCIPAL,
-            )
-            release, waiting = asyncio.Event(), asyncio.Event()
-            observed = []
+        await restore_in_scope(
+            _restore_validated,
+            holder.session,
+            backup,
+            {n: io.BytesIO(b) for n, b in blobs.items()},
+            seed.phrase,
+            PRINCIPAL,
+        )
+        release, waiting = asyncio.Event(), asyncio.Event()
+        observed = []
 
-            async def finish_restore():
-                await release.wait()
-                await getattr(holder.session, outcome)()
+        async def finish_restore():
+            await release.wait()
+            await getattr(holder.session, outcome)()
 
-            async def rotate():
-                waiting.set()
-                if outcome == "commit":
-                    await rotate_family_dek(
-                        waiter.session, seed.family_id, PRINCIPAL, prepared=rotation_key
-                    )
-                else:
-                    with pytest.raises(LookupError):
-                        await rotate_family_dek(
-                            waiter.session, seed.family_id, PRINCIPAL, prepared=rotation_key
-                        )
-                await waiter.session.commit()
+        async def rotate():
+            waiting.set()
+            await acquire_family_crypto_lock(waiter.session, seed.family_id, blocking=True)
+            if outcome == "commit":
+                await change_family_keys(waiter.session, seed.family_id, PRINCIPAL)
+            else:
+                with pytest.raises(LookupError):
+                    await change_family_keys(waiter.session, seed.family_id, PRINCIPAL)
+            await waiter.session.commit()
 
-            async def witness():
-                await waiting.wait()
-                await pg_race.assert_blocked(waiter.pid, holder.pid)
-                async with pg_race.observer() as observer:
-                    from sqlalchemy import text
+        async def witness():
+            await waiting.wait()
+            await pg_race.assert_blocked(waiter.pid, holder.pid)
+            async with pg_race.observer() as observer:
+                from sqlalchemy import text
 
-                    observed.append(await observer.scalar(text("SELECT pg_backend_pid()")))
-                release.set()
+                observed.append(await observer.scalar(text("SELECT pg_backend_pid()")))
+            release.set()
 
-            await pg_race.run(finish_restore, rotate, witness)
-            assert len({holder.pid, waiter.pid, *observed}) == 3
+        await pg_race.run(finish_restore, rotate, witness)
+        assert len({holder.pid, waiter.pid, *observed}) == 3
     if outcome == "commit":
         await assert_recovered(pg_race, seed, cells, backup)
         async with pg_race.observer() as observer:

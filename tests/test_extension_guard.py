@@ -299,12 +299,11 @@ async def test_restore_refuses_to_run(
 
     @asynccontextmanager
     async def nothing():
-        yield SimpleNamespace(backup=SimpleNamespace(tno_key_metadata=None), blobs=None)
+        yield SimpleNamespace(backup=SimpleNamespace(), blobs=None)
 
     async def prepare(fh: object):
         return nothing()
 
-    monkeypatch.setattr("app.security.recovery.is_valid_recovery_code", lambda code: True)
     monkeypatch.setattr("app.backup.runner.prepare_backup_restore", prepare)
     monkeypatch.setattr("app.services.erasure.restore.recovery_scope", nothing)
 

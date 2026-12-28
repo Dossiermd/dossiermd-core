@@ -197,12 +197,6 @@ func projectJournal(_ saved: [JournalEntryOut], _ writes: [OfflineQueue.PendingW
             if !(row.encrypted_text ?? "").isEmpty && row.author_user_id == nil {
                 row.author_user_id = authorUserId
             }
-            // Sealed for the entry it replaces, so it is opened from the capture itself.
-            if row.text.isEmpty, let author = authorUserId, let write = scoped.first(where: { "pending:\($0.idempotencyKey)" == row.id }) {
-                let synced = saved.first { $0.entry_date == row.entry_date }?.id
-                row.text = capturedJournalDraft(write, author, familyId, synced)?.text ?? ""
-                return row
-            }
             return VaultCustody.decryptJournalEntry(row)
         }
     return Array(Dictionary(projected.map { ($0.entry_date, $0) }, uniquingKeysWith: { _, latest in latest }).values)

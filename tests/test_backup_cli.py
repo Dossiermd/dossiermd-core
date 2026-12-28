@@ -49,8 +49,8 @@ async def test_cli_admitted_failure_rolls_back_every_restore_row(
     from sqlalchemy import event
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
+    from app.backup import archive
     from app.models.document import Document
-    from app.security import recovery
 
     case = backup_case
     path = tmp_path / "source.zip"
@@ -59,14 +59,14 @@ async def test_cli_admitted_failure_rolls_back_every_restore_row(
     monkeypatch.setattr(cli, "SessionLocal", factory)
     before = await case.snapshot_destination()
     calls = 0
-    original = recovery.unwrap_dek_prepared
+    original = archive._unwrap_v3_recovery_sync
 
-    def observed(prepared):
+    def observed(*args):
         nonlocal calls
         calls += 1
-        return original(prepared)
+        return original(*args)
 
-    monkeypatch.setattr(recovery, "unwrap_dek_prepared", observed)
+    monkeypatch.setattr(archive, "_unwrap_v3_recovery_sync", observed)
 
     # Exercise a real insertion failure after earlier family/key/record flushes.
     def fail_document(mapper, connection, target):

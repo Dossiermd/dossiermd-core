@@ -274,6 +274,11 @@ async def test_connector_bulk_does_not_expand_to_an_unrelated_persons_mirror(
     )
     db_session.add(integration)
     await db_session.commit()
+
+    async def ledger_key(*_args, **_kwargs):
+        return b"k" * 32
+
+    monkeypatch.setattr(connector_ingest, "_ledger_key", ledger_key)
     opened = track_opens(monkeypatch)
     monkeypatch.setattr(boundary, "open_family_cipher", measurement.open_family_cipher)
     monkeypatch.setattr(connector_ingest, "open_family_cipher", measurement.open_family_cipher)

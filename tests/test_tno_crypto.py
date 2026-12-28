@@ -13,10 +13,10 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey, MLKEM768PublicKey
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from app.security import opaque as opaque_mod
-from app.security import recovery as recovery_mod
 from app.security.envelope import (
     SLOT_STANDARD,
     FamilyCipher,
@@ -243,7 +243,6 @@ def test_opaque_rfc9807_full_handshake_nfkc_and_anti_enumeration():
 def test_recovery_phrase_normalization_matches_the_shared_vectors(case: dict[str, str]) -> None:
     # One rule on every platform (issue: a BOM-pasted phrase unlocked on web but not here).
     assert opaque_mod.normalize_recovery_key(case["input"]) == case["normalized"]
-    assert recovery_mod.normalize_recovery_code(case["input"]) == case["normalized"]
 
 
 def test_a_pasted_phrase_with_a_bom_unwraps_the_recovery_wrap() -> None:
@@ -424,6 +423,24 @@ def test_envelope_slots_v3_batches_and_file_dek_rewrap():
     )
     full_cipher.register_batch_dek(pub_batch.batch_id, bdek)
     assert full_cipher.decrypt_str(row_ct, context=b"measurement:bp1") == "120/80"
+
+
+@pytest.mark.parametrize("private", [False, True])
+def test_v2_1_uses_a_per_record_subkey_not_the_family_key(private):
+    fid, standard, own = str(uuid.uuid4()), generate_dek(), generate_dek()
+    cipher = FamilyCipher(
+        family_id=fid,
+        _dek=bytearray(standard),
+        _dk_private=bytearray(own),
+        key_epoch=1,
+        strict_versioned=True,
+    )
+    blob = cipher.encrypt(b"note", context=b"record:1", private=private)
+    assert blob[0] == 0x21
+    aad = blob[:4] + b"|" + cipher._aad(b"record:1")
+    for key in (standard, own):
+        with pytest.raises(InvalidTag):
+            AESGCM(key).decrypt(blob[4:16], blob[16:], aad)
 
 
 @pytest.mark.parametrize("private", [False, True])

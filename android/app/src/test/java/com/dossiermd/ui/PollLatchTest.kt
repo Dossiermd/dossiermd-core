@@ -102,7 +102,7 @@ class PollLatchTest {
     @Test fun exportsASlowPollDoesNotCancelItsOwnRead() {
         api.on(EXPORTS, job("running"))
         val repo = repository()
-        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, editable = true, onClaimed = {}) }
+        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, "user-1", editable = true, onClaimed = {}) }
         compose.awaitText("Archive")
 
         val slow = Gate().also { controls.gate = it }
@@ -118,7 +118,7 @@ class PollLatchTest {
     @Test fun exportsAFailedPollDoesNotLatchThePollOff() {
         api.on(EXPORTS, job("running"))
         val repo = repository()
-        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, editable = true, onClaimed = {}) }
+        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, "user-1", editable = true, onClaimed = {}) }
         compose.awaitText("Archive")
 
         // The next poll fails; the one after it would find the archive ready.
@@ -138,7 +138,7 @@ class PollLatchTest {
         api.on(EXPORTS, job("running"))
         controls.failures.add(IOException("network unreachable"))
         val repo = repository()
-        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, editable = true, onClaimed = {}) }
+        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, "user-1", editable = true, onClaimed = {}) }
 
         // Not an empty list: an empty list is what made a user tap "Prepare archive" again, and the
         // server does not dedupe a second pending export.
@@ -150,7 +150,7 @@ class PollLatchTest {
     @Test fun exportsAFailureStaysSaidWhileTheNextPollIsInFlight() {
         api.on(EXPORTS, job("running"))
         val repo = repository()
-        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, editable = true, onClaimed = {}) }
+        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, "user-1", editable = true, onClaimed = {}) }
         compose.awaitText("Archive")
 
         controls.failures.add(IOException("network unreachable"))
@@ -169,7 +169,7 @@ class PollLatchTest {
         // The first read has not answered: whether an export is already being prepared is unknown.
         val slow = Gate().also { controls.gate = it }
         val repo = repository()
-        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, editable = true, onClaimed = {}) }
+        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, "user-1", editable = true, onClaimed = {}) }
         compose.waitUntil(10_000) { slow.entered.isCompleted }
         compose.waitForIdle()
         compose.onNodeWithText("Prepare archive", substring = false).assertIsNotEnabled()
@@ -192,7 +192,7 @@ class PollLatchTest {
         api.on(EXPORTS, "[]")
             .onMethod(EXPORTS, "POST", "{}", statusCode = 503)
         val repo = repository()
-        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, editable = true, onClaimed = {}) }
+        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, "user-1", editable = true, onClaimed = {}) }
         compose.waitUntil(10_000) { controls.answered.get() >= 1 }
         compose.waitUntil(10_000) { runCatching { compose.onNodeWithText("Prepare archive", substring = false).assertIsEnabled() }.isSuccess }
 
@@ -221,7 +221,7 @@ class PollLatchTest {
         api.on(EXPORTS, "[]")
             .onMethod(EXPORTS, "POST", PREPARED_JOB)
         val repo = repository()
-        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, editable = true, onClaimed = {}) }
+        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, "user-1", editable = true, onClaimed = {}) }
         compose.waitUntil(10_000) { controls.answered.get() >= 1 }
         compose.waitUntil(10_000) { runCatching { compose.onNodeWithText("Prepare archive", substring = false).assertIsEnabled() }.isSuccess }
 
@@ -256,7 +256,7 @@ class PollLatchTest {
         api.on(EXPORTS, job("ready"))
             .onMethod("$EXPORTS/job-1", "DELETE", "{}", statusCode = 503)
         val repo = repository()
-        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, editable = true, onClaimed = {}) }
+        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, "user-1", editable = true, onClaimed = {}) }
         compose.awaitText("Archive")
 
         compose.onAllNodesWithContentDescription("Delete export")[0].performClick()
@@ -267,7 +267,7 @@ class PollLatchTest {
     @Test fun exportsPollPausesInTheBackground() {
         api.on(EXPORTS, job("running"))
         val repo = repository()
-        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, editable = true, onClaimed = {}) }
+        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, "user-1", editable = true, onClaimed = {}) }
         compose.awaitText("Archive")
 
         process.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
@@ -303,7 +303,7 @@ class PollLatchTest {
         api.on(EXPORTS, job("running"))
         controls.failures.add(IOException("network unreachable"))
         val repo = repository()
-        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, editable = true, onClaimed = {}) }
+        compose.renderScreen { BackgroundExports(repo, FAMILY_ID, "user-1", editable = true, onClaimed = {}) }
         compose.awaitText(EXPORTS_READ_ERROR)
 
         // The re-read goes out and the link stalls. The retained error stays (it is the last
@@ -542,12 +542,12 @@ class PollLatchTest {
                 watched { raw.listExports(familyId) }
             override suspend fun integrations(familyId: String): List<IntegrationOut> =
                 watched { raw.integrations(familyId) }
-            override suspend fun breakGlassOutgoing(connectionId: String): List<BreakGlassRequestOut> =
-                watched { raw.breakGlassOutgoing(connectionId) }
+            override suspend fun breakGlassOutgoing(connectionId: String, familyId: String): List<BreakGlassRequestOut> =
+                watched { raw.breakGlassOutgoing(connectionId, familyId) }
             override suspend fun breakGlassRequests(familyId: String): List<BreakGlassRequestOut> =
                 watched { raw.breakGlassRequests(familyId) }
-            override suspend fun availableBreakGlass(connectionId: String): List<BreakGlassGrantOut> {
-                val rows = raw.availableBreakGlass(connectionId)
+            override suspend fun availableBreakGlass(connectionId: String, familyId: String): List<BreakGlassGrantOut> {
+                val rows = raw.availableBreakGlass(connectionId, familyId)
                 if (controls.down) throw IOException("network unreachable")
                 controls.availableFailures.poll()?.let { throw it }
                 return rows
@@ -559,9 +559,10 @@ class PollLatchTest {
             }
             override suspend fun requestBreakGlass(
                 connectionId: String,
+                familyId: String,
                 body: BreakGlassRequestCreate,
             ): BreakGlassRequestOut {
-                val created = raw.requestBreakGlass(connectionId, body)
+                val created = raw.requestBreakGlass(connectionId, familyId, body)
                 controls.postGate?.hold()
                 return created
             }

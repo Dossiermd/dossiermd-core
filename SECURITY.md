@@ -10,68 +10,58 @@ not in a public issue. What to include and what happens next:
 ## Key hierarchy (envelope encryption)
 
 ```
-KMS master key                 (never in DB; local backend = DM_MASTER_KEY, prod = the key service)
-    │  wraps                                    Recovery code (shown once, user-held)
-    ▼                                               │  derives (Argon2id) + wraps
-per-family Data-Encryption Key (DEK) <──────────────┘
-    │  (stored wrapped two ways: family_keys.wrapped_dek + .recovery_wrapped_dek)
-    │  encrypts (AES-256-GCM)
+Password (never leaves the device)              Recovery phrase (shown once, user-held)
+    │  opens the login's own key pair               │  derives (Argon2id) + seals
+    ▼                                               │
+family_member_keys (one sealed copy per member)     │
+    │  opens                                        │
+    ▼                                               ▼
+the family's keys: DK_Standard, DK_Private <── family_keys.recovery_wrapped_dek
+    │  HKDF per row and column, then AES-256-GCM
     ▼
 Tier 1 / Tier 2 fields         (medical_records.*_ciphertext, record_chunks.chunk_ciphertext)
 ```
 
-The DEK is wrapped **twice**: once by the KMS master key (operational path) and
-once by a key derived (Argon2id) from the user's **recovery phrase** — a 24-word
-BIP39 mnemonic carrying **256 bits of entropy** (`app/security/recovery.py`; a
-zero-standing-key family's sign-up phrase is made on the device from a 64-word
-list and carries 144 bits; the server sees a phrase when it makes one or when
-someone checks or restores with it, and never stores it), so
-the phrase that outlives the server matches the AES-256 DEK / capability-token bar
-(128-bit-post-Grover) rather than being the weakest link. Words are a friendly,
-checksummed encoding of the randomness. The recovery wrap is framed
-`version||nonce||ciphertext` (the version selects the Argon2id KDF profile, so the
-parameters can be strengthened later without a big-bang re-wrap; the dual-read path
-still accepts legacy unversioned wraps). It is what makes account recovery and
-portable backup/restore possible without the original master key — see
+A family's keys are made on a member's device and are held by its members. The server stores them
+only in sealed form: one copy per member, one copy under the family's **recovery phrase** and,
+unless the family turned it off, the 72-hour recovery escrow. **The server's master key never
+wraps a family key.** It protects the server's own secrets (see below).
+
+The phrase is not stored. A phrase made at sign-up is made on the device from a 64-word list and
+carries 144 bits; a reissued one is a 24-word BIP39 mnemonic with 256 bits
+(`app/security/recovery.py`), which the server makes and shows once. The recovery copy is what
+makes account recovery and a portable backup and restore possible without the original server. See
 `devdocs/docs/how-to/self-hosting/back-up-and-restore.md`.
 
-- The DEK is unwrapped only inside the **crypto boundary**
+- Keys that a request brings are opened only inside the **crypto boundary**
   (`app/security/boundary.py`) into a short-lived `FamilyCipher`, then dropped.
-- GCM **additional authenticated data** binds ciphertext to its context: the KMS
-  binds a wrapped DEK to its `family:<id>`; field encryption binds ciphertext to its
-  table, row and column, `record:<id>|title_ciphertext` (one builder,
+- GCM **additional authenticated data** binds ciphertext to its context: field
+  encryption binds ciphertext to its table, row and column, `record:<id>|title_ciphertext` (one builder,
   `app/security/field_aad.py`; ADR-0067). A blob moved to another family, another row or
   another column of the same row fails to decrypt.
 - **Stored exports are ciphertext too.** A finished archive or backup waiting for download,
   and an uploaded archive waiting to be imported (`export_jobs`), are sealed under the
-  family's DEK like an uploaded document, bound to `export_job:<id>`, and opened through the
+  family's keys like an uploaded document, bound to `export_job:<id>`, and opened through the
   boundary only for the download or the import. Erasing a family destroys the key they need;
-  rotating a family's DEK retires them (refused at once; removed by the export prune the
-  command runs after its commit). An
-  artifact stored by a release before this one stays readable until it is pruned, normally
+  changing a family's keys retires them (refused at once; removed by the export prune that
+  runs after the change commits). An artifact stored by a release before this one stays readable until it is pruned, normally
   within 24 hours. See `devdocs/docs/how-to/self-hosting/back-up-and-restore.md`.
 
-## Zero-Standing-Key Custody (`CUSTODY_TNO_V3`)
+## Zero-Standing-Key Custody
 
-Production deployments run with `DM_TNO_MODE=enforce` (`Settings.validate_for_production`),
-eliminating standing per-family decryption keys from both PostgreSQL and the KMS:
+No family has a standing decryption key in PostgreSQL or the KMS. There is no other custody mode
+(ADR-0089):
 
-- **Zero standing family DEKs (`custody_mode == "tno_v3"`):** `FamilyKey.wrapped_dek` is empty
-  (`b""`). Under `DM_TNO_MODE=enforce`, the KMS refuses to wrap or unwrap in the `family:`
-  namespace (403 `tno_enforce_forbids_family_dek`) and `open_family_cipher` refuses `legacy_kms`
-  families. The KMS still serves the other namespaces (`totp:` 2FA secrets, `inbound_address:`
-  Email-in tokens, `integration_cred:` connector credentials, the secops sensor probe): they are
-  not family keys, and sign-in, mail receipt and wearable sync need them.
-  **One story for the setting:** the code default is `compat` (the unit suite and a bare
-  `uvicorn` run need no key service); `.env.example` and `docker-compose.yml`
-  set `enforce`, on the api, the worker AND the kms component, which reads the same variable.
-  **There is no conversion from `legacy_kms` to `tno_v3` yet:** an install that already holds
-  `legacy_kms` families cannot open them under `enforce` and must run `compat`, which
-  production/staging refuse (tracked as an issue).
+- **Zero standing family DEKs:** no column holds a family key under the server's master key. The
+  KMS refuses to wrap or unwrap in the `family:` namespace (403 `tno_enforce_forbids_family_dek`)
+  and raises a critical alert each time it is asked, because no code asks. The KMS serves the
+  other namespaces (`totp:` 2FA secrets, `inbound_address:` Email-in tokens, `integration_cred:`
+  connector credentials, the secops sensor probe): they are not family keys, and sign-in, mail
+  receipt and wearable sync need them.
   Worker ticket keys (`GET /worker-epochs`) are served to the worker's own KMS token only; the
   api (and the single shared token of an install without `DM_KMS_WORKER_TOKEN`) gets the public
   half (`/worker-epochs/public`). An install with one shared token therefore cannot run
-  background work on `tno_v3` families.
+  background work on a family's encrypted data.
 - **Zero-knowledge authentication (`OPAQUE-P256-SHA256` + Argon2id):** Password registration,
   login, credential replacement, and step-up follow the structure of RFC 9807
   `OPAQUE-P256-SHA256` with client-side Argon2id (`m = 19,456 KiB, t = 2, p = 1`,
@@ -122,13 +112,27 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
   day's steps and calories until that day is over everywhere, at 16:00 UTC the next day. A keyless
   pull still sees the incoming readings in plain text
   while it encrypts them.
+- **Graduation links (`Invitation.graduation_key`, `vault_batches.graduation_wrap`):** a link that
+  hands a person their record carries `DK_Standard`, never `DK_Private` or an ingest seed. It also
+  carries the seed of its own X-Wing key, made for that link. While the link is pending, a one-way
+  batch written for that person is sealed to the link's key as well, so entries stored after the
+  link was made move with the record. The public key is stored with a server MAC under a slot
+  number no family key uses, and a key that fails it is not used (the entry is still stored). Only
+  standard batches of that one person get the copy: never private, outsider or person-less ones.
+  The copy wraps the batch's KEM secret with the family, slot and batch id as AAD, and opening it
+  still checks the batch's `commit_tag`. Folding the batch deletes the copy. A family backup leaves
+  it out; a whole-database installation backup holds it, as it holds every row. A cancelled,
+  replaced, expired or accepted link gets no more, and `revoke-active-tno-window` ends pending
+  links. Limit: whoever holds a pending link and also obtains the database rows, or a dump of
+  them, can open everything `DK_Standard` opens for the whole family, and that person's later
+  entries too.
 - **A device that holds no `DK_Private`** says so with a flag inside the sealed grant. Lists then
   leave private entries out and the answer carries `X-Vault-Private-Omitted: 1`, while an export is
   refused rather than written with entries missing. The flag only narrows what an answer holds.
 - **Key commitments (`family_keys.kc_std` / `kc_priv`):** each is
   HMAC-SHA256 under HKDF-SHA256(key, `dm-kc-v1|std` / `dm-kc-v1|priv`) over the family id and
   the epoch (`app/security/key_commitment.py`; vectors `tests/fixtures/key_commitments_v1.json`).
-  The server checks `tno_v3` bundles against them in one place (`ensure_vault_bundle_checked` in
+  The server checks every key bundle against them in one place (`ensure_vault_bundle_checked` in
   `app/security/grant_context.py`): `get_current_user` checks the `X-Vault-Grant` bundle right
   after sign-in, and `open_family_cipher` checks any bundle not yet checked, including ones the
   server installed itself (worker tickets, access tokens, restore).
@@ -181,10 +185,10 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
 - **Giving a family without an owner an owner.** A `super_admin` with a fresh passkey step-up, or
   the operator CLI `assign-owner`, can make an existing member the owner
   (`app/services/family_owner.py`). It is refused while the family has any owner, a deactivated one
-  included, and, in a `tno_v3` family, for a member without a usable key wrap, so ownership never
+  included, and for a member without a usable key wrap, so ownership never
   opens records the member could not open before. The operator gains no membership or key. It is
   audited, ends the member's sessions and is mailed to the family's logins.
-- **Stale-epoch fence:** a write lease on a `tno_v3` family records the epoch it opened at in
+- **Stale-epoch fence:** a write lease on a family records the epoch it opened at in
   `session.info`. A `before_commit` hook on every `Session` (`app/security/boundary.py`, skipped
   inside a savepoint) re-reads `family_keys.key_epoch` (`FOR SHARE` on PostgreSQL, so a rotation's
   uncommitted epoch change blocks the commit until it settles) and refuses the commit with 428
@@ -225,12 +229,20 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
 - **Client-only diary prose (`0x04`, `VK_Journal`):** Claimed personal diary text is sealed on
   the client under `VK_Journal` with user- and date-bound AAD (`0x04`). The AAD stops a sealed
   text being moved to another author or day; it does not stop the server replaying an OLDER
-  sealed text for the same author and day, which the client cannot detect. The server rejects
-  plaintext diary text for `tno_v3` accounts and never receives `VK_Journal`; 72-hour recovery
-  does not restore sealed diary prose.
+  sealed text for the same author and day, which the client cannot detect. The family and the entry
+  id are left out on purpose, because an import or a move changes both. The server rejects
+  plaintext diary text and never receives `VK_Journal`; 72-hour recovery
+  does not restore sealed diary prose. In a portable archive the server includes the sealed text
+  only. The author's app opens it after the download and writes the words into the file on the
+  device, and it makes a passphrase-protected archive there too. For an import the app opens a
+  protected archive itself and takes the words out again before the upload, so neither the words
+  nor the passphrase reaches the server. An app can only do that for the ZIP as DossierMD wrote
+  it, so an app refuses an archive that another tool packed again.
+  A file sent straight to the API is not changed. The archive's offline viewer still comes from the server: a
+  compromised server could send a viewer that leaks what the opened file holds.
 - **Honest compromise boundaries:**
   - *Database / S3 / backup theft:* A dump holds no conventional password hash and no
-    KMS-wrapped family DEK for `tno_v3` families. It does hold each login's OPAQUE record and
+    KMS-wrapped family DEK. It does hold each login's OPAQUE record and
     wrapped vault keys: anyone who also has the key service's per-user OPRF key can test
     password guesses against them offline (each guess costs the client's Argon2id work). With the default recovery escrow it does hold
     the escrow blob, which the recovery service's seed opens. Much metadata is still plaintext
@@ -253,7 +265,7 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
     `complete`, a reason chosen by the server, attempt count and next attempt time). Neither
     holds a key, token or share.
   - *API or worker RCE vs. dormant vaults & claimed diaries:* The KMS will not unwrap a
-    `tno_v3` family's key, so the API cannot fetch it on demand. Tier-1/2 content of a family
+    family's key, so the API cannot fetch it on demand. Tier-1/2 content of a family
     is readable only while some key for it is in reach: a member's live request, a personal
     access token or AI-assistant connector token (each carries its own wrapped `DK_Standard`,
     opened when the token is used), a queued worker ticket (valid up to 30 minutes after the
@@ -290,15 +302,12 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
     this guards against a query that forgot its family filter, not against injected SQL or
     in-process RCE. A PostgreSQL 16 test proves it.
 
-## Device-sealed outward sharing (`tno_v3` families)
+## Device-sealed outward sharing
 
 A recipient of a doctor report link, a document link, a scheduled report or a released
-emergency copy has no account and carries no member's `X-Vault-Grant`, so in a `tno_v3` family
-the server cannot build that content when the recipient opens it. Instead a member's device
+emergency copy has no account and carries no member's `X-Vault-Grant`, so the server cannot build that content when the recipient opens it. Instead a member's device
 seals a copy while the member is present, and the server stores and serves ciphertext only
-(ADR-0061). Families in server custody keep the live links described
-elsewhere; the sealed path is chosen by custody mode, and the legacy one-shot mint answers 409
-`sealed_mint_required` in a `tno_v3` family.
+(ADR-0061). The older one-shot mint routes answer 409 `sealed_mint_required`.
 
 - **How a copy is made.** The device calls a `prepare` route (`app/api/outward.py`) carrying its
   grant. The server runs the same checks as the old mint (role, feature policy, the report review,
@@ -341,7 +350,7 @@ elsewhere; the sealed path is chosen by custody mode, and the legacy one-shot mi
   records `not_prepared`, emails the schedule's creator and the family's owners and admins (no
   person, report or recipient named), retries each tick for 72 hours, then skips the occurrence
   (`skipped_not_prepared`). The recipient's email names neither the person nor the report.
-  Schedules created before sealing in a `tno_v3` family were made inactive with
+  Schedules created before sealing were made inactive with
   `reseal_required` and send nothing until the owner sets a new password from
   a device. Strict mode no longer blocks a sealed schedule.
 - **Emergency access.** The grant no longer carries family keys. The owner's device generates
@@ -438,16 +447,16 @@ Accepted limitations:
 
 | Tier | Example | At rest | Background agents (RAG/cron) |
 |------|---------|---------|------------------------------|
-| 0 Operational | record type, dates; a person's name in a legacy family (a zero-standing-key family encrypts it) | plaintext, indexable | may read |
-| 1 Medical | conditions, meds, notes, labs | encrypted (family DEK) | may read **under audited grant** |
+| 0 Operational | record type, dates | plaintext, indexable | may read |
+| 1 Medical | conditions, meds, notes, labs, a person's name | encrypted (family DEK) | may read **under audited grant** |
 | 2 Private | user-flagged `exclude_from_processing` | encrypted (family DEK) | **never** read / indexed |
 
 ## Erasure, retention and restore safeguards
 
 Family, person and login erasure share `app/services/erasure/` and the row-deletion
 core in `sweep.py`. **202 means accepted, not finished.** The synchronous family
-cut destroys both wrapped copies of the DEK by deleting `FamilyKey`, revokes
-memberships and all family capability-token rows, and marks the family pending.
+cut destroys the server's sealed copies of the family's keys (`FamilyKey` and every member's
+wrap), revokes memberships and all family capability-token rows, and marks the family pending.
 Remaining ciphertext in the live database is unreadable. Active survivors with no
 other memberships get a fresh personal family; closure deactivates the closing
 login first so it is not re-provisioned. Password/TOTP re-authentication and typed
@@ -591,7 +600,7 @@ audited** rather than make the host blind. Concretely:
   already opened for the same family, Session and root transaction. Write scopes acquire
   the family advisory transaction lock EXCLUSIVELY before selecting the current key;
   read-only scopes (`for_write=False`) take the same key in SHARED mode and cannot encrypt.
-  Readers of one family therefore run together, while a writer, DEK rotation, compaction,
+  Readers of one family therefore run together, while a writer, a key change, compaction,
   restore or a family cut still waits for every reader and makes new readers wait. A shared
   lock is never upgraded: a transaction that reads and then writes opens its write scope
   first (an upgrade attempt raises before PostgreSQL could deadlock two readers). Every scope closes its key buffer, and commit, rollback, Session close or
@@ -602,7 +611,7 @@ audited** rather than make the host blind. Concretely:
   outside family crypto locks. Orchestrators commit a coherent family-first read/audit,
   retain bounded preparation data, then reacquire locks and compare source/authority
   revisions before applying. Recovery phrases, salts and derived wrapping keys are prepared
-  before locks; selection of the current DEK and its fast wrapping remain inside them.
+  before locks; reading the current keys and sealing them stay inside them.
   Follow-up scan/parse/export work starts in a fresh Session only after its producer commits.
 - Background work runs under **worker principals**, not an ambient "app reads
   everything" capability — see `app/security/principal.py`. The nightly
@@ -611,16 +620,17 @@ audited** rather than make the host blind. Concretely:
   time-series through a fresh boundary for each group transaction, commits that group's
   `key_unwrap` through an independent audit Session *before* decrypting its
   data (so verification rollbacks can never erase the trail), only ever
-  unwraps families that actually have candidate rows, and writes a
-  `measurement_compact` summary row per family per run. No worker holds the key of a
-  zero-standing-key family, so for those families the same code runs inside a keyed
-  `GET /measurements/daily` (`pack_on_read`), with the keys that request carries and only for a
+  opens families that actually have candidate rows, and writes a
+  `measurement_compact` summary row per family per run. No worker holds a family's key, so it
+  runs inside a keyed `GET /measurements/daily` (`pack_on_read`), with the keys that request carries and only for a
   login that may write to the family. Its audit rows name the same `measurement-compaction`
-  principal; no key leaves the request. Its chunk rows keep
+  principal; no key leaves the request. Refill alerts work the same way inside a keyed
+  `GET /families/{id}/supplements`, under the `supply-alerts` principal. The server keeps the alert
+  (which item, low or out, and when), never the date an item is expected to run out. Its chunk rows keep
   the tiering discipline: Tier-0 is identity + time window + count only —
   **never** value aggregates (min/max/avg are PHI even in aggregate); the
   per-reading timestamps move *into* the ciphertext, a strict Tier-0 reduction
-  vs per-row storage. Chunk rewrites and DEK rotation are mutually excluded by
+  vs per-row storage. Chunk rewrites and a key change are mutually excluded by
   a per-family advisory lock (`app/security/locks.py`) so ciphertext can never
   be committed under a retiring DEK.
 - Users keep an escape hatch: Tier-2 `exclude_from_processing` records are never
@@ -640,12 +650,11 @@ compromise yields neither the root key nor every family quickly or quietly
 - **The master key is not in the api.** Every Docker Compose install runs
   `DM_KMS_BACKEND=service`: the `kms` component holds the key and the api holds a token that
   lets it ask for unwraps. Parsing runs in a secret-free sandbox child.
-- **Bulk unwrapping is capped and loud.** The api and worker present different kms tokens. The
-  kms counts the distinct families the api unwraps per window and alerts past a threshold; an
-  opt-in limit refuses new ones past another (off by default, because one shared counter can be
-  tripped by enough real or mass-registered users). It also alerts on any unwrap of a canary unit nobody uses.
-  These run in the kms process, which the attacker does not control. Sweeps are counted in
-  each namespace, so totp and Email-in keys alarm as family keys do.
+- **Family keys are refused and loud, bulk unwrapping is loud.** The kms refuses every request
+  for a family's key and raises an alert for it, whoever asks. The api and worker present
+  different kms tokens, and the kms counts the distinct 2FA secrets and Email-in addresses the
+  api unwraps per window, each on its own, and alerts past a threshold. These run in the kms
+  process, which the attacker does not control.
 - **Fair, bounded admission.** The kms charges every authenticated call, under
   one lock, to rolling-minute pools derived from its credential and canonical AAD: 600 per
   family inside a 5,400 patient pool, 540 identity operations (60 per TOTP user, per inbound
@@ -854,8 +863,9 @@ must name the entity acted on.
   to verified client identities, and carry a MAC.
 - **Securing an account** revokes its sessions, PATs and passkeys and replaces the password hash
   with an unusable Argon2id string, so the mailbox reset is the way back. No key is wrapped under
-  the password. Two-factor setup survives. A recovery phrase the attacker reissued survives too:
-  `python -m app.cli rotate-dek --family <id>` voids it. After that commit, it also ends what the
+  the password. Two-factor setup survives. A recovery phrase reissued since the alert
+  no longer recovers the account, but it still opens a copied backup or database until an owner
+  changes the family's keys (Security page). After that commit, it also ends what the
   account set up that works without a session: share links, intake links, connection codes, claim
   grants and break-glass grants are revoked, its pending invitations cancelled and its report
   schedules paused. Logins that joined through its invitations, unit connections, records already
@@ -1427,7 +1437,7 @@ already allowed. Mail subjects are "A password reset is waiting on your DossierM
 
 **Passkey as a second factor.** A password alone used to sign in to a passkey-only account. Now,
 when an account has a passkey and no TOTP and is not the demo, a correct password yields no
-session: `/auth/login` answers `PasskeyFactorChallengeOut{passkey_required, challenge}`, a signed
+session: `/auth/opaque/login/finish` answers `PasskeyFactorChallengeOut{passkey_required, challenge}`, a signed
 `passkey_factor` token with the `twofa` lifetime and jti rules, bound to `token_version`. It
 appears only after a correct password, like the TOTP challenge, so it is no account oracle.
 `POST /auth/passkey-factor/begin` and `/complete` run the assertion, limited to that user's
@@ -1446,12 +1456,10 @@ such an account comes from the passkey branch of `POST /auth/step-up`; its passw
 refused the same way. Someone who lost every passkey resets (held 72 hours) or uses the recovery
 phrase.
 
-**Reset hold.** `app/services/password_reset_hold.py`. A reset on an account with a passkey and
-no TOTP proves only the inbox, so it waits 72 hours. So does a reset after a rescue that removed
-a passkey or TOTP, until a password is set again. Both reset paths consume the token, store
-the new password's Argon2 hash in `password_reset_holds`, and change nothing else: no password
-write, session cut or passkey removal. The route answers 202 `PasswordResetHeldOut{held,
-release_at}`. A second reset swaps the hash and restarts the 72 hours, so the
+**Reset hold.** `app/services/password_reset_hold.py`. A reset link proves only the inbox, so every
+reset made with one waits 72 hours. The reset stages the whole next credential in
+`users.staged_credential` and changes nothing else: no credential write, session cut or passkey
+removal. The route answers 202. A second reset swaps the staged credential and restarts the 72 hours, so the
 password that will apply always gets the full notice (a late replacement cannot ride a hold about
 to release; the cost is that someone with the inbox can push back the owner's own reset, which the
 owner can cancel). The owner gets mail with a `reset_hold` link, a `security_reset_hold` bell
@@ -1479,19 +1487,16 @@ never told. This warns the owners of a stolen account; it does not stop the down
 compromised server can skip it.
 
 The minute `release_password_reset_holds` cron applies exactly what a reset applies, then mails
-the owner. It first rechecks the bindings: the user is active and not demo, has no TOTP, and the
-password and email fingerprints still match. If one no longer matches, the row goes and nothing
+the owner. It first rechecks the bindings: the user is active and not demo, and the credential and
+email fingerprints still match. If one no longer matches, the row goes and nothing
 applies. `password_reset_hold_cancelled` carries one fixed reason: `owner_cancelled`,
 `rescue_link`, `password_changed`, `email_changed`, `account_recovered` or `binding_changed`.
-Enabling TOTP does not delete a hold; the release check then cancels it. Accounts with TOTP stay
-immediate and a reset there strips passkeys at once, since password plus TOTP still gates
-sign-in.
 
 Known residual: during a hold an attacker-added passkey still works for an owner who has lost
-their own. `/auth/recover-account` deletes a hold and stays immediate, with no cooling-off,
-because the recovery phrase is not an inbox proof.
+their own. A phrase-only reset cancels a hold and is immediate, with no cooling-off, because the
+recovery phrase is not an inbox proof.
 
-An OPAQUE account (the password is never sent) recovers with only its phrase through
+An account recovers with only its phrase through
 `/auth/opaque/reset/start|finish` with `recovery_phrase` as the one authority. The same holder rule
 applies: the phrase must open a family wrap the login is still the undisclosed
 `recovery_holder_user_id` of, checked by unwrapping it on the server at start and rechecked (owner,
@@ -1563,8 +1568,8 @@ straight after authentication on `POST /auth/change-email`, `/auth/2fa/setup`, `
 `/auth/passkeys/register/begin`, `DELETE /auth/passkeys/{id}`, `POST /me/api-tokens` and
 `POST /units/{id}/recovery-phrase` and `POST /auth/strict-tno`, and on signing out another device
 (`POST /me/devices/{id}/revoke` for any device but the caller's own, and `/me/devices/revoke-all`),
-so a stolen password can't sign the owner out before they answer the alert. Change-password (both
-`/auth/change-password` and the OPAQUE `/auth/opaque/change-password/*`) is left out on purpose, so
+so a stolen password can't sign the owner out before they answer the alert. Change-password
+(`/auth/opaque/change-password/*`) is left out on purpose, so
 an owner can always respond; it asks for the enrolled second factor instead (a TOTP code, or the
 passkey on a passkey-only account), because an OPAQUE KE3 proves the password only. So do strict
 mode, the email change and the recovery-phrase reissue. A refusal is 403 `{code:"security_hold",message,retry_after_seconds}` and the session keeps
@@ -1609,39 +1614,36 @@ the prompt to add a passkey or authenticator app.
 Each item below says what is built and names what is still open. Deferred work is tracked as
 GitHub issues, which are the source of truth.
 
-- DEK **rotation / re-encryption** routine (`rotate_family_dek`) is built and is now
-  **blob-backend-aware** — it re-encrypts fs-offloaded documents/photos/routes too (a prior
-  bug silently skipped them under `DM_BLOB_BACKEND=fs`), and reissues the recovery copy.
-  Field encryption is now **envelope v2**: each write derives an HKDF per-record subkey from
-  the DEK (cryptographic domain separation + a per-subkey nonce budget); v1/legacy blobs still
-  read via the dual-read seam. The recovery phrase has an in-app **redemption path**: a
-  zero-standing-key family's phrase is checked on the device against the family's recovery wrap
-  (`GET …/recovery-phrase/wrap`) and is never sent; a legacy family's goes to
-  `POST …/recovery-phrase/verify`. The encrypted backup is downloadable from both clients.
-  **Self-service account-recovery is wired end-to-end**: `POST /auth/recover-account` (web
-  `/recover`) resets the password for a user locked out of BOTH password and email — the phrase
-  only *authenticates* the request: it must unwrap a family DEK, name this login as
-  `FamilyKey.recovery_holder_user_id`, be undisclosed, and the login must still own that family.
+- **Changing a family's keys** is built (`rotate_tno_family_keys` in `app/security/rotation.py`):
+  an owner starts it in the app, their device makes the new keys, and every field, document, photo
+  and route is encrypted again or has its file key sealed again, whichever blob backend holds it.
+  The owner gets a new recovery phrase. Field encryption uses **envelope 2.1**: each write derives
+  an HKDF per-record subkey from the family key, bound to the key's slot and epoch (domain
+  separation and a per-subkey nonce budget). The recovery phrase has an in-app **redemption path**: the
+  phrase is checked on the device against the family's recovery wrap
+  (`GET …/recovery-phrase/wrap`) and is never sent. The encrypted backup is downloadable from both clients.
+  **Self-service account recovery is wired end-to-end**: `/auth/opaque/reset/start|finish` (web
+  `/recover`) resets the credential of a user locked out of BOTH password and email with the
+  phrase: it must unwrap a family wrap whose `FamilyKey.recovery_holder_user_id` names this login,
+  be undisclosed, and the login must still own that family.
   The holder is Tier-0 policy metadata, never serialized or included in patient backups.
   Removal, leave, move-out, closure and owner demotion clear it inside the existing family-lock
   transaction; remaining owners receive a best-effort generic replacement email after commit
   with configured email delivery (console mail is skipped, including for the erasure CLI).
-  Owner reissue names that owner; admin reissue and operator DEK rotation clear any existing
-  holder and notify owners when one is cleared. Every path that hands its caller a phrase they
+  Owner reissue names that owner; admin reissue clears any existing holder and notifies owners
+  when one is cleared. Every path that hands its caller a phrase they
   hold re-authenticates first (password, plus TOTP or the passkey where the account has one):
   reissue, `POST /units` and self move-out. `POST /units` has no new-device hold. Discarded reprovisioning phrases and restored
   keys have no holder: an owner must reissue before using phrase account recovery.
-  Backup restore still unwraps the DEK.
+  Backup restore still opens the family's keys with the phrase.
   Ownership transfer cannot assign
   a phrase the new owner never saw; a departed reissuer cannot revive the creator's old phrase.
   Recovery verifies before locking, then freezes the login's family lock set before its user
   row and rechecks authority and the exact recovery wrap. Negative verification takes no locks;
   contention during a candidate's lock returns the same 400. Reissue uses the same family lock.
-  CLI rotation, restore and erasure drain committed notices before shutdown; rotation and restore
-  explain that an owner must reissue for account recovery while backup recovery still works.
-  The password is not part of the key hierarchy, so nothing is re-keyed, `token_version` is
-  bumped, and the owner is emailed a security notice. Reset and recovery return 204 without
-  a session or device seeding (a held reset returns 202; see "Account takeover defences");
+  CLI restore and erasure drain committed notices before shutdown; restore explains that an owner must reissue for account recovery while backup recovery still works.
+  `token_version` is bumped, and the owner is emailed a security notice. Reset and recovery return
+  no session or device seeding;
   password sign-in with the new password still requires TOTP (or a 2FA recovery code) when enabled.
   On an account with no TOTP a passkey is the second factor at password sign-in, and passkey
   sign-in on its own stays a complete sign-in.
@@ -1655,15 +1657,12 @@ GitHub issues, which are the source of truth.
   verifier/Redis/database errors use fixed public restart copy and private class-only diagnostics.
   Passkey sign-in uses the same TOTP challenge step as password sign-in when enabled.
   Passkeys require user verification (options and both verifiers). Two-factor setup writes only
-  a pending secret (ten minutes, same KMS wrap); enable promotes it. In enforce
-  each matched TOTP step is spent once in `totp_used_steps` with the change it authorises
+  a pending secret (ten minutes, same KMS wrap); enable promotes it. Each matched TOTP step is spent once in `totp_used_steps` with the change it authorises
   (sign-in, PAT, passkey, factor change, closure; a reuse is 400 `totp_used`), and enabling,
   reissuing recovery codes or disabling 2FA signs out every session in the same transaction,
   records a durable security notice and returns the caller's replacement session.
-  Uniform errors, per-family framing-matched KDF work and per-IP/per-email rate limits guard
-  phrase guessing. Unknown/inactive/demo/malformed/no-wrap paths spend one current-framing
-  placeholder; timing and SELECT counts still vary with owned-family count/account existence
-  (tracked as an issue). The demo account is excluded. Still deferred: an optional archive outer-password
+  Uniform errors, at least three unwraps per check and per-IP/per-email rate limits guard
+  phrase guessing. The demo account is excluded. Still deferred: an optional archive outer-password
   (tracked as an issue).
 - **Capability tokens are hashed at rest**, including **invitation tokens**
   (raw returned once on create/resend); Email-in address tokens retain the narrow
@@ -1720,7 +1719,7 @@ GitHub issues, which are the source of truth.
   enters these Redis keys or routine patient request logs. Unavailable identity omits only this
   dimension; account/token/global controls remain. Known limitation: global admission
   and account admission are still two separate controls, not one. KMS retains its
-  internal transport-peer audit for DEK wraps/unwraps; those are service peers, never
+  internal transport-peer audit for wraps/unwraps; those are service peers, never
   patient identity.
 - **Personal access tokens** require the current password plus TOTP or a recovery code
   when enabled to mint. Minting is per-user throttled, audited, emailed and shown in the

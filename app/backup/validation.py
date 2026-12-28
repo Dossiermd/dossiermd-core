@@ -61,7 +61,7 @@ _POLICY_FIELDS = {
     ),
     "vault_batches": (
         "family_id=families.id member_id?=family_members.id slot kem_capsule commit_tag "
-        "outsider id created_at updated_at"
+        "outsider !graduation_wrap? id created_at updated_at"
     ),
     "member_relationships": (
         "family_id=families.id from_member_id=family_members.id to_member_id=family_members.id "
@@ -401,7 +401,7 @@ class ValidatedBackup:
     recovery_wrapped_dek: bytes
     tables: tuple[ValidatedTable, ...]
     document_paths: Mapping[uuid.UUID, str]
-    tno_key_metadata: Mapping[str, Any] | None = None
+    tno_key_metadata: Mapping[str, Any]
 
 
 def _binary(value: Any) -> bytes:
@@ -550,16 +550,13 @@ def _validate_unique_rows(model: type[Any], rows: list[dict[str, Any]]) -> None:
 def _normalize(manifest: dict[str, Any], member_names: frozenset[str]) -> ValidatedBackup:
     # Local import avoids making the table inventory depend on its validator.
     from app.backup.archive import (
-        ARCHIVE_FORMAT_V2,
         ARCHIVE_FORMAT_V3,
         BACKUP_TABLES,
     )
 
     if not isinstance(manifest, dict) or manifest.get("encrypted") is not True:
         raise BackupValidationError()
-    version = manifest.get("format")
-    v3 = version == ARCHIVE_FORMAT_V3
-    if version not in {ARCHIVE_FORMAT_V2, ARCHIVE_FORMAT_V3}:
+    if manifest.get("format") != ARCHIVE_FORMAT_V3:
         raise BackupValidationError()
     if manifest.keys() - {
         "format",
@@ -578,75 +575,64 @@ def _normalize(manifest: dict[str, Any], member_names: frozenset[str]) -> Valida
     family_name = family["name"]
     if not isinstance(family_name, str) or len(family_name) > 200 or "\x00" in family_name:
         raise BackupValidationError()
-    tno_meta: Mapping[str, Any] | None = None
-    if v3:
-        v3_keys = {
-            "custody_mode",
-            "key_epoch",
-            "pub_vault",
-            "pub_vault_sig",
-            "pub_vault_private",
-            "pub_vault_private_sig",
-            "recovery_salt",
-            "recovery_wrapped_dek",
-            "strict_tno",
+    v3_keys = {
+        "custody_mode",
+        "key_epoch",
+        "pub_vault",
+        "pub_vault_sig",
+        "pub_vault_private",
+        "pub_vault_private_sig",
+        "recovery_salt",
+        "recovery_wrapped_dek",
+        "strict_tno",
+    }
+    # The key commitments are absent from backups made before they existed.
+    if not (v3_keys <= set(key) <= v3_keys | {"kc_std", "kc_priv"}):
+        raise BackupValidationError()
+    if key["custody_mode"] != "tno_v3":
+        raise BackupValidationError()
+    kcs: dict[str, bytes | None] = {}
+    for name in ("kc_std", "kc_priv"):
+        raw = key.get(name)
+        kc = _binary(raw) if raw is not None else None
+        if kc is not None and len(kc) != 32:
+            raise BackupValidationError()
+        kcs[name] = kc
+    if (
+        type(key["key_epoch"]) is not int
+        or key["key_epoch"] < 1
+        or type(key["strict_tno"]) is not bool
+    ):
+        raise BackupValidationError()
+    pv = _binary(key["pub_vault"]) if key["pub_vault"] is not None else None
+    pvs = _binary(key["pub_vault_sig"]) if key["pub_vault_sig"] is not None else None
+    pvp = _binary(key["pub_vault_private"]) if key["pub_vault_private"] is not None else None
+    pvps = (
+        _binary(key["pub_vault_private_sig"]) if key["pub_vault_private_sig"] is not None else None
+    )
+    salt = _binary(key["recovery_salt"]) if key["recovery_salt"] is not None else b""
+    wrapped = (
+        _binary(key["recovery_wrapped_dek"]) if key["recovery_wrapped_dek"] is not None else b""
+    )
+    if not wrapped or wrapped[0] != 0x04 or len(wrapped) != 173:
+        raise BackupValidationError()
+    if pv is not None and len(pv) != 1216:
+        raise BackupValidationError()
+    if pvp is not None and len(pvp) != 1216:
+        raise BackupValidationError()
+    tno_meta = MappingProxyType(
+        {
+            "custody_mode": "tno_v3",
+            "key_epoch": key["key_epoch"],
+            "pub_vault": pv,
+            "pub_vault_sig": pvs,
+            "pub_vault_private": pvp,
+            "pub_vault_private_sig": pvps,
+            "strict_tno": key["strict_tno"],
+            "kc_std": kcs["kc_std"],
+            "kc_priv": kcs["kc_priv"],
         }
-        # The key commitments are absent from backups made before they existed.
-        if not (v3_keys <= set(key) <= v3_keys | {"kc_std", "kc_priv"}):
-            raise BackupValidationError()
-        if key["custody_mode"] != "tno_v3":
-            raise BackupValidationError()
-        kcs: dict[str, bytes | None] = {}
-        for name in ("kc_std", "kc_priv"):
-            raw = key.get(name)
-            kc = _binary(raw) if raw is not None else None
-            if kc is not None and len(kc) != 32:
-                raise BackupValidationError()
-            kcs[name] = kc
-        if (
-            type(key["key_epoch"]) is not int
-            or key["key_epoch"] < 1
-            or type(key["strict_tno"]) is not bool
-        ):
-            raise BackupValidationError()
-        pv = _binary(key["pub_vault"]) if key["pub_vault"] is not None else None
-        pvs = _binary(key["pub_vault_sig"]) if key["pub_vault_sig"] is not None else None
-        pvp = _binary(key["pub_vault_private"]) if key["pub_vault_private"] is not None else None
-        pvps = (
-            _binary(key["pub_vault_private_sig"])
-            if key["pub_vault_private_sig"] is not None
-            else None
-        )
-        salt = _binary(key["recovery_salt"]) if key["recovery_salt"] is not None else b""
-        wrapped = (
-            _binary(key["recovery_wrapped_dek"]) if key["recovery_wrapped_dek"] is not None else b""
-        )
-        if not wrapped or wrapped[0] != 0x04 or len(wrapped) != 173:
-            raise BackupValidationError()
-        if pv is not None and len(pv) != 1216:
-            raise BackupValidationError()
-        if pvp is not None and len(pvp) != 1216:
-            raise BackupValidationError()
-        tno_meta = MappingProxyType(
-            {
-                "custody_mode": "tno_v3",
-                "key_epoch": key["key_epoch"],
-                "pub_vault": pv,
-                "pub_vault_sig": pvs,
-                "pub_vault_private": pvp,
-                "pub_vault_private_sig": pvps,
-                "strict_tno": key["strict_tno"],
-                "kc_std": kcs["kc_std"],
-                "kc_priv": kcs["kc_priv"],
-            }
-        )
-    else:
-        if set(key) != {"recovery_salt", "recovery_wrapped_dek"}:
-            raise BackupValidationError()
-        salt, wrapped = _binary(key["recovery_salt"]), _binary(key["recovery_wrapped_dek"])
-        # Legacy nonce||32-byte-DEK||tag, or version||nonce||DEK||tag.
-        if len(salt) != 16 or not (len(wrapped) == 60 or len(wrapped) == 61 and wrapped[0] == 1):
-            raise BackupValidationError()
+    )
     if "created_at" in manifest:
         datetime.datetime.fromisoformat(manifest["created_at"])
     raw_tables = manifest["tables"]

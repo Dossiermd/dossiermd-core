@@ -224,7 +224,7 @@ export function Node({
 
 /**
  * The connector between two things in a flow, pointing in the flow's direction. `label`
- * names what moves or how ("HTTPS", "wrapped DEK"). `never` draws a path that must never
+ * names what moves or how ("HTTPS", "wrapped key"). `never` draws a path that must never
  * happen, in clay with a cross. With `part` its label is selectable.
  */
 export function Arrow({

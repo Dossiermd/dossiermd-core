@@ -41,7 +41,6 @@ from app.models.export_job import ExportJob
 from app.realtime import publish_change
 from app.schemas.foreground import KMS_BUSY_CODE
 from app.schemas.quota import QUOTA_STATUS
-from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.archive_import import (
@@ -51,7 +50,7 @@ from app.services.archive_import import (
 )
 from app.services.blob_mutation import stage_blob
 from app.services.blobstore import BACKEND_DB, BlobNotFound, blob_store_for, get_blob_store, new_ref
-from app.services.cost_admission import family_kdf_engine, thread_work_to_completion
+from app.services.cost_admission import family_kdf_engine
 from app.services.feature_flags import (
     POLICY_DENIED,
     PolicyAction,
@@ -74,13 +73,8 @@ _TTL = datetime.timedelta(hours=24)
 _IMPORTED_RESOURCES = ("members", "tree", "records", "measurements", "documents", "usage")
 
 
-#: A file-store ref with this suffix holds a sealed artifact. A ref ending ``.zip`` was written
-#: by a release before artifacts were sealed and holds the readable ZIP. The ref lives in the
-#: database, so someone who can only write the file store cannot swap one for the other.
+#: What a file-store ref to a sealed artifact ends with. A backup is stored as built, as ``.zip``.
 _SEALED_SUFFIX = ".zip.enc"
-#: Every artifact a release before sealing stored was a ZIP. A sealed value starts with the
-#: envelope's version byte, never with this.
-_ZIP_MAGIC = b"PK\x03\x04"
 #: The fixed code (never exception text) on an import whose stored source can no
 #: longer be opened: retired by a change of the family's key, altered in storage, or the key
 #: is gone. The clients ask for the archive to be uploaded again.
@@ -136,16 +130,14 @@ def _artifact_aad(job: ExportJob) -> bytes:
     return f"dm-export-artifact-v1|{job.family_id}|{job.id}".encode("ascii")
 
 
-async def _encrypt_tno_artifact(session: AsyncSession, job: ExportJob, data: bytes) -> bytes | None:
+async def _encrypt_tno_artifact(session: AsyncSession, job: ExportJob, data: bytes) -> bytes:
     """Encrypt ``archive`` / ``import`` artifacts under ``Pub_Vault_Private`` / ``DK_Private``."""
-    if job.kind not in ("archive", "import"):
-        return None
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
     from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3, verify_pub_vault_mac
+    from app.security.boundary import verify_pub_vault_mac
     from app.security.envelope import (
         SLOT_PRIVATE,
         SLOT_STANDARD,
@@ -158,8 +150,8 @@ async def _encrypt_tno_artifact(session: AsyncSession, job: ExportJob, data: byt
     from app.security.xwing import xwing_encaps
 
     fk = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == job.family_id))
-    if fk is None or fk.custody_mode != CUSTODY_TNO_V3:
-        return None
+    if fk is None:
+        raise ValueError(f"family {job.family_id} has no keys to seal an export to")
     bundle = peek_vault_bundle_for_family(job.family_id)
     try:
         target_pub = fk.pub_vault_private or fk.pub_vault
@@ -222,12 +214,14 @@ async def _encrypt_tno_artifact(session: AsyncSession, job: ExportJob, data: byt
             bundle.zeroize()
 
 
-def _decrypt_tno_artifact(job: ExportJob, raw: bytes) -> bytes:
+def open_artifact(job: ExportJob, raw: bytes) -> bytes:
+    """The plaintext of what :func:`load_artifact` returned, for download or import: opened with
+    the keys of this request or worker ticket (428 when locked). A backup is stored as built."""
+    if job.kind == "backup":
+        return raw
     ctx = job.viewer_context if isinstance(job.viewer_context, dict) else {}
     wrapped_pub = ctx.get("_wrapped_artifact_dek_pub")
     wrapped_std = ctx.get("_wrapped_artifact_dek_std")
-    if not wrapped_pub and not wrapped_std:
-        return raw
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -296,30 +290,19 @@ async def store_artifact(
     session: AsyncSession,
     job: ExportJob,
     data: bytes,
-    principal: Principal = EXPORT_PRINCIPAL,
-    *,
-    reason: str = "store export artifact",
 ) -> None:
     """Seal ``data`` and persist it for ``job``: blobstore (fs/s3) or the row column (db).
 
-    Nothing readable is stored. A ``tno_v3`` family's archive or import source is
-    sealed to its vault public key (:func:`_encrypt_tno_artifact`: the server needs no read key to
-    write it). Every other artifact is sealed under the family's key through the boundary, bound
-    to this job's id, as for a stored document -- except a ``tno_v3`` family's encrypted backup,
-    which holds only ciphertext and Tier-0 columns the database already holds in the clear, and
-    whose family key the server does not hold."""
+    Nothing readable is stored. An archive or import source is sealed to the family's vault public
+    key (:func:`_encrypt_tno_artifact`: the server needs no read key to write it). An encrypted
+    backup is stored as built: it holds only ciphertext and Tier-0 columns the database already
+    holds in the clear."""
     if len(data) > max_artifact_bytes():
         raise ArtifactTooLarge()
-    sealed = await _encrypt_tno_artifact(session, job, data)
-    suffix = _SEALED_SUFFIX
-    if sealed is None and await _server_custody(session, job.family_id):
-        async with open_family_cipher(session, job.family_id, principal, reason=reason) as cipher:
-            # CPU-bound on a multi-MB archive: off the event loop, as for documents. A cancelled
-            # caller waits for the thread, so the build slot and the key outlive the work.
-            context = job.aad_context("artifact_bytes")
-            sealed = await thread_work_to_completion(lambda: cipher.encrypt(data, context=context))
-    if sealed is None:
+    if job.kind == "backup":
         sealed, suffix = data, ".zip"
+    else:
+        sealed, suffix = await _encrypt_tno_artifact(session, job, data), _SEALED_SUFFIX
     store = get_blob_store()
     job.storage_backend = store.backend
     if store.backend != BACKEND_DB:
@@ -337,53 +320,6 @@ async def load_artifact(job: ExportJob) -> bytes:
     if job.storage_backend != BACKEND_DB and job.artifact_ref:
         return await blob_store_for(job.storage_backend).get(job.artifact_ref)
     return job.artifact_bytes or b""
-
-
-async def _server_custody(session: AsyncSession, family_id: uuid.UUID) -> bool:
-    """True unless the family is ``tno_v3``: the server holds (a wrap of) its key."""
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3
-
-    mode = await session.scalar(
-        select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
-    )
-    return mode != CUSTODY_TNO_V3
-
-
-def _tno_sealed(job: ExportJob) -> bool:
-    ctx = job.viewer_context if isinstance(job.viewer_context, dict) else {}
-    return bool(ctx.get("_wrapped_artifact_dek_pub") or ctx.get("_wrapped_artifact_dek_std"))
-
-
-def _stored_readable(job: ExportJob, stored: bytes) -> bool:
-    """True for an artifact stored as it was built: from a release before sealing (they live at
-    most one TTL), or a ``tno_v3`` family's encrypted backup (see :func:`store_artifact`)."""
-    if job.storage_backend != BACKEND_DB and job.artifact_ref:
-        return not job.artifact_ref.endswith(_SEALED_SUFFIX)
-    return stored.startswith(_ZIP_MAGIC)
-
-
-async def open_artifact(
-    session: AsyncSession,
-    job: ExportJob,
-    stored: bytes,
-    principal: Principal,
-    *,
-    reason: str = "read export artifact",
-) -> bytes:
-    """The plaintext of what :func:`load_artifact` returned, for download or import."""
-    if stored and _tno_sealed(job):
-        # Opened with the vault bundle of this request or worker ticket (428 when locked).
-        return _decrypt_tno_artifact(job, stored)
-    if not stored or _stored_readable(job, stored):
-        return stored
-    family_id, context = job.family_id, job.aad_context("artifact_bytes")
-    async with open_family_cipher(
-        session, family_id, principal, reason=reason, for_write=False
-    ) as cipher:
-        # A cancelled download waits for its decrypt thread: the cipher is not closed (and its
-        # key zeroed) under work that is still running.
-        return await thread_work_to_completion(lambda: cipher.decrypt(stored, context=context))
 
 
 async def delete_artifact(job: ExportJob) -> bool:
@@ -519,13 +455,11 @@ async def create_export_job(
     request_credential_fingerprint: str | None = None,
     recent_auth_audit_id: uuid.UUID | None = None,
     request_device_id: uuid.UUID | None = None,
-    principal: Principal = EXPORT_PRINCIPAL,
 ) -> ExportJob:
     """Create a pending job. For ``kind='import'`` ``source`` is the uploaded archive bytes,
-    stored now (sealed under the family's key as ``principal``, backend-aware) so the worker
-    can read them off-request, and
-    ``source_fingerprint`` is that archive's hash — the duplicate check already ran at request
-    time; the worker records the import against it once the rows land."""
+    stored now (sealed to the family's vault key, backend-aware) so the worker can read them
+    off-request, and ``source_fingerprint`` is that archive's hash — the duplicate check already
+    ran at request time; the worker records the import against it once the rows land."""
     job = ExportJob(
         family_id=family_id,
         requested_by=requested_by,
@@ -541,7 +475,7 @@ async def create_export_job(
     session.add(job)
     await session.flush()
     if source is not None:
-        await store_artifact(session, job, source, principal, reason="store import source")
+        await store_artifact(session, job, source)
     return job
 
 
@@ -726,13 +660,7 @@ async def run_export_job(
                 if job is None or job.requested_by != requested_by or job.family_id != family_id:
                     raise HTTPException(404, "feature not available")
                 try:
-                    source = await open_artifact(
-                        session,
-                        job,
-                        await load_artifact(job),
-                        EXPORT_PRINCIPAL,
-                        reason="read import source",
-                    )
+                    source = open_artifact(job, await load_artifact(job))
                 except (InvalidTag, LookupError, BlobNotFound) as exc:
                     raise ImportSourceGone() from exc
                 if not source:

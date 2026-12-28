@@ -15,7 +15,7 @@ acceptable for them. The design is recorded in
 
 The web app keeps no offline copy. It holds data in page memory while it is open and clears its
 few local drafts when a session starts or ends (see [Browser and HTTP hardening](web-hardening.md)).
-For a family in the zero-standing-key custody mode it also holds the family keys, as described
+It also holds the family keys, as described
 [below](#family-keys-on-the-device).
 
 ## What the phone stores
@@ -31,21 +31,18 @@ differently.
 | Unsaved journal words | Files in the vault, one per person and day | The same encryption as the vault; the text of a private journal is also sealed with its author's journal key. Removed when the entry is saved or discarded, and whenever the vault is wiped |
 | Coming dose times (Android) | App-private DataStore, excluded from OS backup and device transfer | For the next 24 hours: times, dates, time zones, item ids and how many doses are left, with no names or amounts. Cleared on sign-out and when the app locks; if Android ended the app before it could lock, when the lock screen next opens |
 | Coming dose notifications (iOS) | The system's notification store, and the app's preferences for the times | For the next 7 days. The preferences hold times, dates, time zones, item ids and how many doses are left, with no names or amounts. The notification text names the person, and the medication only for the next 24 hours; with an app lock on it names neither. Cleared on sign-out |
-| Family keys (zero-standing-key families only) | Android: app-private preferences. iOS: Keychain | See [Family keys on the device](#family-keys-on-the-device) |
+| Family keys | Android: app-private preferences. iOS: Keychain | See [Family keys on the device](#family-keys-on-the-device) |
 
 The Android exclusions are in
 [`data_extraction_rules.xml`](gh:android/app/src/main/res/xml/data_extraction_rules.xml) and
 [`backup_rules.xml`](gh:android/app/src/main/res/xml/backup_rules.xml).
 
-The vault never contains the family's data key, tokens or document files. It holds what the app
-could already show on screen, re-encrypted for storage on the device. For a legacy family the
-family key stays on the server, because the server is what decrypts (see
-[the encryption model](encryption-model.md)).
+The vault never contains the family's keys, tokens or document files. It holds what the app
+could already show on screen, re-encrypted for storage on the device.
 
 ### Family keys on the device
 
-In a family created under `DM_TNO_MODE=enforce`, the server stores no key that opens the family's
-data. Each signed-in app keeps the family keys and sends them, sealed, with each request that needs
+The server stores no key that opens the family's data. Each signed-in app keeps the family keys and sends them, sealed, with each request that needs
 them. How the app keeps them depends on the app lock
 ([`VaultCustody.kt`](gh:android/app/src/main/java/com/dossiermd/security/VaultCustody.kt),
 [`VaultCustody.swift`](gh:ios/DossierMD/Security/VaultCustody.swift)):
@@ -340,7 +337,7 @@ budget, and a quick entry's send stops after 6 seconds, leaving the entry in the
 ## Limits
 
 - Without an app lock, tokens rely on the operating system. Anyone who can run code as the app
-  can use them, and, for a zero-standing-key family, the family keys as well.
+  can use them, and the family keys as well.
 - The PIN lock is only as strong as the PIN. Four-digit PINs set before the six-digit rule still
   open the app.
 - A held copy has no expiry and cannot be discarded while signed out, short of a different person

@@ -38,9 +38,6 @@ interface ApiService {
     @GET("families/{fid}/record-explanations/cache-status")
     suspend fun explanationCacheStatus(@Path("fid") familyId: String, @Query("ids") ids: List<String>): List<CacheStatusOut>
 
-    @POST("auth/login")
-    suspend fun login(@Body body: LoginRequest): LoginResult
-
     @GET("auth/vault-epoch")
     suspend fun vaultEpoch(): VaultEpochOut
 
@@ -1054,8 +1051,7 @@ interface ApiService {
     ): MeasurementDailyResponse
 
     // Exact per-series statistics over a window — NEVER decimated (it reads every reading in
-    // start..end), so its `n` is the true count behind a max_points-sampled raw chart.
-    // The client reads only `n` (see SeriesSummaryOut). Twin: iOS ApiService.measurementsSummary.
+    // start..end), so every statistic a screen shows comes from it. Twin: iOS ApiService.measurementsSummary.
     @GET("families/{familyId}/measurements/summary")
     suspend fun measurementsSummary(
         @Path("familyId") familyId: String,
@@ -1380,19 +1376,23 @@ interface ApiService {
     ): BreakGlassRequestOut
 
     // Grantee side (/connections/{cid}/…): see what you may request, invoke it, poll the released link.
+    // `family_id` is the family whose screen this is: one person can belong to both sides.
     @GET("connections/{connectionId}/break-glass-grants")
     suspend fun availableBreakGlass(
         @Path("connectionId") connectionId: String,
+        @Query("family_id") familyId: String,
     ): List<BreakGlassGrantOut>
 
     @GET("connections/{connectionId}/break-glass")
     suspend fun breakGlassOutgoing(
         @Path("connectionId") connectionId: String,
+        @Query("family_id") familyId: String,
     ): List<BreakGlassRequestOut>
 
     @POST("connections/{connectionId}/break-glass")
     suspend fun requestBreakGlass(
         @Path("connectionId") connectionId: String,
+        @Query("family_id") familyId: String,
         @Body body: BreakGlassRequestCreate,
     ): BreakGlassRequestOut
 
@@ -1401,6 +1401,7 @@ interface ApiService {
     suspend fun reissueBreakGlass(
         @Path("connectionId") connectionId: String,
         @Path("requestId") requestId: String,
+        @Query("family_id") familyId: String,
         @Header("X-Step-Up-Token") stepUpToken: String? = null,
     ): BreakGlassRequestOut
 
@@ -1544,13 +1545,6 @@ interface ApiService {
         @Path("tokenId") tokenId: String,
         @Query("days") days: Int = 30,
     ): ApiUsageOut
-
-    // Answers a fresh pair: the change bumps token_version, which kills this device's own tokens
-    // too. Publish it through [DossierMDRepository.changePassword], never discard it. Response<>
-    // because a server from before the pair answers 204 with no body, which a plain TokenPair turned
-    // into a KotlinNullPointerException: the password HAD changed, and the dialog blamed it.
-    @POST("auth/change-password")
-    suspend fun changePassword(@Body body: ChangePasswordRequest): retrofit2.Response<TokenPair>
 
     @POST("auth/change-email")
     suspend fun changeEmail(@Body body: ChangeEmailRequest): retrofit2.Response<ChangeEmailStartOut>
@@ -1718,10 +1712,6 @@ interface ApiService {
     @GET("families/{familyId}/archive")
     suspend fun downloadArchive(
         @Path("familyId") familyId: String,
-        // Optional: wrap the archive in an Argon2id + AES-256-GCM container (self-custody).
-        // Header, not query — a secret must not be logged with the request line. Pass it through
-        // [archivePassphraseHeader], here and on the import.
-        @Header("X-Archive-Passphrase") passphrase: String? = null,
         @Header("X-Step-Up-Token") stepUpToken:String?=null,
         @Query("member_id") memberIds:List<String> = emptyList(),
     ): retrofit2.Response<ResponseBody>
@@ -1735,19 +1725,13 @@ interface ApiService {
         @Header("X-Step-Up-Token") stepUpToken:String?=null,
     ): retrofit2.Response<ResponseBody>
 
-    // A zero-standing-key family's recovery wrap, opened on the device to check a phrase
-    // (security/RecoveryCheck.kt); null for a legacy family.
+    // The family's recovery wrap, opened on the device to check a phrase
+    // (security/RecoveryCheck.kt).
     @GET("units/{familyId}/recovery-phrase/wrap")
     suspend fun recoveryPhraseWrap(@Path("familyId") familyId: String): RecoveryWrapOut
 
-    // A legacy family's read-only phrase check; a zero-standing-key family's runs on the device.
-    @POST("units/{familyId}/recovery-phrase/verify")
-    suspend fun verifyRecoveryPhrase(
-        @Path("familyId") familyId: String,
-        @Body body: RecoveryVerifyRequest,
-    ): RecoveryVerifyResponse
-
-    // Import (merge) a previously exported archive into this unit. Returns counts of
+    // Import (merge) a previously exported archive into this unit: a plain ZIP without the words of
+    // sealed journals, from [archiveForImport]. Returns counts of
     // what landed (members/records/measurements/documents/…) plus which imported person (if
     // any) looks like the caller — see ArchiveImportResult. 409 archive_already_imported when
     // the exact same archive was already imported before; force=true overrides that guard.
@@ -1756,8 +1740,6 @@ interface ApiService {
     suspend fun importArchive(
         @Path("familyId") familyId: String,
         @Part file: MultipartBody.Part,
-        // The passphrase if the archive was exported protected (header-only on the backend).
-        @Header("X-Archive-Passphrase") passphrase: String? = null,
         @Query("force") force: Boolean = false,
     ): ArchiveImportResult
 
@@ -2689,11 +2671,15 @@ interface ApiService {
     )
 
     @GET("connections/{connectionId}/shared-routines")
-    suspend fun sharedRoutines(@Path("connectionId") connectionId: String): List<RoutineOut>
+    suspend fun sharedRoutines(
+        @Path("connectionId") connectionId: String,
+        @Query("family_id") familyId: String,
+    ): List<RoutineOut>
 
     @POST("connections/{connectionId}/copy-routine")
     suspend fun copyRoutine(
         @Path("connectionId") connectionId: String,
+        @Query("family_id") familyId: String,
         @Body body: RoutineCopy,
         @Header("Idempotency-Key") idempotencyKey: String? = null,
     ): RoutineOut
@@ -2702,6 +2688,7 @@ interface ApiService {
     @POST("connections/{connectionId}/copy-routine")
     suspend fun copyRoutine(
         @Path("connectionId") connectionId: String,
+        @Query("family_id") familyId: String,
         @Body body: RequestBody,
         @Header("Idempotency-Key") idempotencyKey: String? = null,
     ): RoutineOut

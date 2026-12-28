@@ -12,13 +12,11 @@ of in the API. The API and the worker then hold only tokens that let them ask th
 an operation. If the API is compromised, the attacker gets the ability to
 ask, which the key service limits and logs, not the key itself.
 
-What they can ask for depends on `DM_TNO_MODE`. With `enforce`, which `.env.example` sets and
-production requires, the key service refuses to wrap or unwrap any family's data key. It still
+The key service refuses to wrap or unwrap any family's data key. It still
 wraps the server's own secrets (authenticator-app secrets, Email in address tokens, connector
 credentials), takes part in every sign-in, and issues the short-lived keys that
 [zero-standing-key families'](../../explanation/security/encryption-model.md#zero-standing-key-families)
-apps and background jobs seal family keys to. With `compat` it also wraps and unwraps each legacy
-family's data key.
+apps and background jobs seal family keys to.
 
 Docker Compose already runs this setup. This guide checks that it is in place, gives the key
 service real tokens for production, and shows the other backends.
@@ -64,7 +62,7 @@ values. In `staging` or `production`, both the API and the key service refuse to
    | Token | Held by | Lets it |
    | --- | --- | --- |
    | `DM_KMS_SERVICE_TOKEN` | API | Make key-service requests, within the API's limits |
-   | `DM_KMS_WORKER_TOKEN` | Worker | Make key-service requests for background jobs. Only this token is given the keys that open job tickets, so without it no background job can open a zero-standing-key family |
+   | `DM_KMS_WORKER_TOKEN` | Worker | Make key-service requests for background jobs. Only this token is given the keys that open job tickets, so without it no background job can open a family |
    | `DM_KMS_PROBE_TOKEN` | API only | Wrap 32 zero bytes, for the readiness check, and nothing else |
 
    Each token must be at least 32 characters and different from the other two. Never derive one
@@ -111,9 +109,8 @@ optional dependency. Sign-in then fails, as does every request that needs the ke
 
 ## Run maintenance from the worker
 
-The key service caps how many different legacy families the API may open in one window, if you
-set `DM_KMS_API_SPREAD_LIMIT`. A command that opens every legacy family, such as `rewrap-master`,
-can hit that cap from the API container. Run such commands from the worker:
+The key service answers some questions only to the worker's token. `rewrap-master` asks one of
+them before it starts, so run maintenance commands from the worker:
 
 ```bash
 docker compose exec worker python -m app.cli <command>
@@ -121,24 +118,19 @@ docker compose exec worker python -m app.cli <command>
 
 ## Alerts the key service raises
 
-The key service logs `kms.alert` lines that an attacker in the API cannot switch off:
+The key service logs `kms.alert` lines that an attacker in the API cannot switch off. It refuses
+every request for a family's key and logs an alert for each one. That needs no setting: nothing in
+the product makes such a request. A second alert watches for a sweep of the secrets the server
+does hold:
 
 | Setting (on `kms` only) | Effect |
 | --- | --- |
-| `DM_KMS_API_SPREAD_ALERT` | Log an alert when the API opens more than this many different families in one window. |
-| `DM_KMS_API_SPREAD_LIMIT` | Refuse new families for the rest of the window beyond this many. Off by default. Set it well above your busiest window. |
+| `DM_KMS_API_SPREAD_ALERT` | Log an alert when the API opens more than this many different authenticator-app secrets, or Email in addresses, in one window. |
 | `DM_KMS_SPREAD_WINDOW_SECONDS` | The window length. |
-| `DM_KMS_CANARY_FAMILIES` | Family ids whose every unwrap logs an alert. |
 
 The defaults are in the [configuration reference](../../reference/configuration.md#key-service-sidecar).
 
-The spread settings and the canaries watch unwraps of family keys. With `DM_TNO_MODE=enforce` the
-key service refuses those requests before it counts them, so these four settings report nothing.
-
-A canary family is a decoy that no real person uses. Create one with
-`docker compose exec worker python -m app.cli create-canary`, add its id to
-`DM_KMS_CANARY_FAMILIES` and run `docker compose up -d`. Keep the list secret: anyone who knows it
-knows which family to avoid. Compose blanks these settings on the API and the worker, so only the
+Compose blanks these settings on the API and the worker, so only the
 key service can read them.
 
 ## Use another backend
@@ -170,8 +162,8 @@ services:
       DM_KHS_SEED: ${DM_KHS_SEED:-}
 ```
 
-Only the `service` backend keeps the keys behind sign-in and behind zero-standing-key families'
-grants out of the API. With `local`, the API and the worker derive them in their own process
+Only the `service` backend keeps the keys behind sign-in and behind the grants
+members' apps send out of the API's reach. With `local`, the API and the worker derive them in their own process
 from `DM_MASTER_KEY` ([`app/security/khs_client.py`](gh:app/security/khs_client.py)).
 
 In production, also set `DM_ALLOW_LOCAL_KMS_IN_PROD=true` in `.env`.

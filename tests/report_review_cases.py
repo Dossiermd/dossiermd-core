@@ -293,6 +293,8 @@ class ReportEgressCase:
         from app import db
         from app.models.report import ReportSchedule
         from app.services.report_schedule import send_due_report_schedules
+        from tests.capability_helpers import link_token
+        from tests.schedule_helpers import ready_to_send, sent_report
 
         template = await reviewed_template(
             self.client,
@@ -312,6 +314,7 @@ class ReportEgressCase:
             headers=self.headers,
         )
         assert created.status_code == 201, created.text
+        ready = await ready_to_send(self.client, self.headers, self.family, created.json()["id"])
         async with db.SessionLocal() as session:
             row = await session.get(ReportSchedule, uuid.UUID(created.json()["id"]))
             row.next_run_at = datetime.datetime.now(datetime.UTC) - datetime.timedelta(minutes=1)
@@ -322,4 +325,4 @@ class ReportEgressCase:
         [sent] = self.mail.to("egress-gp@example.com")
         url = re.search(r"https?://\S+#\S+", sent["text"])
         assert url is not None, sent["text"]
-        return await self._public(url.group(0), created.json()["password"])
+        return created, await sent_report(self.client, link_token(url.group(0)), ready["password"])

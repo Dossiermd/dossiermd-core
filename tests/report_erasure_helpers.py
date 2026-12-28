@@ -31,6 +31,7 @@ from tests.report_review_cases import (
     post_link,
     reviewed_template,
 )
+from tests.schedule_helpers import ready_to_send
 
 PASSWORD = "correct horse battery staple"
 REPORT_UNAVAILABLE = "This report is unavailable."
@@ -292,12 +293,15 @@ async def make_report_erasure_case(
         )
         assert grant.status_code == 201, grant.text
         created = await client.post(
-            f"/connections/{conn_id}/break-glass",
+            f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
             json={"member_id": subject["id"]},
             headers=_auth(grantee_tok),
         )
         assert created.status_code == 201, created.text
-        polled = await client.get(f"/connections/{conn_id}/break-glass", headers=_auth(grantee_tok))
+        polled = await client.get(
+            f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
+            headers=_auth(grantee_tok),
+        )
         released = polled.json()[0]
         assert released["status"] == "released", polled.text
         raw_token = link_token(released["url"])
@@ -418,74 +422,48 @@ def parked_mail(monkeypatch):
     return arrived, release, bodies, sends
 
 
-async def park_dispatch(case: ReportErasureCase, monkeypatch, entry: str) -> ParkedDispatch:
-    """Start the actual caller and wait until its real mail send is parked."""
+async def park_dispatch(case: ReportErasureCase, monkeypatch) -> ParkedDispatch:
+    """Start the scheduled send and wait until its real mail send is parked."""
     arrived, release, bodies, sends = parked_mail(monkeypatch)
     outcome: dict[str, Any] = {}
-    if entry in ("manual", "spawned"):
-        # Manual: the request is still inside its bounded wait when the send resumes.
-        # Spawned: that wait has ended, the response is out, and the send carries on.
-        monkeypatch.setattr("app.api.members.EMAIL_WAIT_S", 30.0 if entry == "manual" else 0.01)
+    template = await reviewed_template(
+        case.client,
+        case.family_id,
+        {"member_id": case.member_id, "name": "Weekly", "sections": ["records"]},
+        case.auth_headers,
+    )
+    assert template.status_code == 201, template.text
+    created = await case.client.post(
+        f"/families/{case.family_id}/report-schedules",
+        json={
+            "template_id": template.json()["id"],
+            "recipient_email": "gp@example.org",
+            "cadence": "weekly",
+            "shows_password": True,
+        },
+        headers=case.auth_headers,
+    )
+    assert created.status_code == 201, created.text
+    await ready_to_send(case.client, case.auth_headers, case.family_id, created.json()["id"])
+    async with db.SessionLocal() as session:
+        schedule = await session.get(ReportSchedule, uuid.UUID(created.json()["id"]))
+        schedule.next_run_at = datetime.datetime.now(datetime.UTC) - datetime.timedelta(minutes=1)
+        await session.commit()
+    import app.worker.main as worker
 
-        async def run() -> Any:
-            response = await mint_report_link(
-                case.client,
-                case.family_id,
-                case.member_id,
-                {
-                    "sections": ["records"],
-                    "password_protect": True,
-                    "recipient_email": "gp@example.org",
-                },
-                case.auth_headers,
-            )
-            outcome["status"] = response.status_code
-            outcome["emailed"] = response.status_code == 201 and response.json()["emailed"]
-            return response
-    elif entry == "schedule":
-        template = await reviewed_template(
-            case.client,
-            case.family_id,
-            {"member_id": case.member_id, "name": "Weekly", "sections": ["records"]},
-            case.auth_headers,
-        )
-        assert template.status_code == 201, template.text
-        created = await case.client.post(
-            f"/families/{case.family_id}/report-schedules",
-            json={
-                "template_id": template.json()["id"],
-                "recipient_email": "gp@example.org",
-                "cadence": "weekly",
-                "shows_password": True,
-            },
-            headers=case.auth_headers,
-        )
-        assert created.status_code == 201, created.text
-        async with db.SessionLocal() as session:
-            schedule = await session.get(ReportSchedule, uuid.UUID(created.json()["id"]))
-            schedule.next_run_at = datetime.datetime.now(datetime.UTC) - datetime.timedelta(
-                minutes=1
-            )
-            await session.commit()
-        import app.worker.main as worker
+    monkeypatch.setattr(worker, "SessionLocal", db.SessionLocal)
 
-        monkeypatch.setattr(worker, "SessionLocal", db.SessionLocal)
+    async def run() -> Any:
+        sent = await worker.send_report_schedules({})
+        outcome["emailed"] = sent > 0
+        return sent
 
-        async def run() -> Any:
-            sent = await worker.send_report_schedules({})
-            outcome["emailed"] = sent > 0
-            return sent
-    else:
-        raise AssertionError(entry)
     task = asyncio.create_task(run())
     try:
         await asyncio.wait_for(arrived.wait(), timeout=10)
     except TimeoutError:
         task.cancel()
         raise AssertionError("the report mail never reached its dispatch seam") from None
-    if entry == "spawned":
-        # The response returned without waiting for the parked send (spawned lifetime).
-        await asyncio.wait_for(asyncio.shield(task), timeout=10)
     return ParkedDispatch(task, arrived, release, bodies, sends, outcome)
 
 

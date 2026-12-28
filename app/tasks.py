@@ -39,7 +39,7 @@ from app.services.propagation import propagate_record
 PROPAGATION_PRINCIPAL = Principal.worker("propagation")
 DOCUMENT_PARSER_PRINCIPAL = Principal.worker("document-parser")
 REMINDER_PRINCIPAL = Principal.worker("reminders")
-# The daily refill-alert scan decrypts tracked, non-private regimen items.
+# The refill-alert check decrypts tracked, non-private regimen items, inside a regimen read.
 SUPPLY_PRINCIPAL = Principal.worker("supply-alerts")
 _DEFER = timedelta(seconds=3)
 

@@ -72,14 +72,16 @@ async def test_share_and_copy_routine(client):
     await _make_routine(client, a_token, a_unit, "A Secret", shared=False)
 
     # B sees only the shared one over the connection.
-    listed = await client.get(f"/connections/{conn}/shared-routines", headers=_auth(b_token))
+    listed = await client.get(
+        f"/connections/{conn}/shared-routines?family_id={b_unit}", headers=_auth(b_token)
+    )
     assert listed.status_code == 200, listed.text
     names = [r["name"] for r in listed.json()]
     assert names == ["A Push"]
 
     # B copies it into their own family.
     copied = await client.post(
-        f"/connections/{conn}/copy-routine",
+        f"/connections/{conn}/copy-routine?family_id={b_unit}",
         json={"routine_id": shared["id"]},
         headers=_auth(b_token),
     )
@@ -104,19 +106,23 @@ async def test_cannot_copy_unshared_or_unconnected(client):
     private = await _make_routine(client, a_token, a_unit, "A Private", shared=False)
 
     # Not shared → not visible, not copyable.
-    listed = await client.get(f"/connections/{conn}/shared-routines", headers=_auth(b_token))
+    listed = await client.get(
+        f"/connections/{conn}/shared-routines?family_id={b_unit}", headers=_auth(b_token)
+    )
     assert listed.json() == []
     resp = await client.post(
-        f"/connections/{conn}/copy-routine",
+        f"/connections/{conn}/copy-routine?family_id={b_unit}",
         json={"routine_id": private["id"]},
         headers=_auth(b_token),
     )
     assert resp.status_code == 404
 
     # A third unit with no connection can't reach the endpoint.
-    c_token, _c_unit = await _ctx(client, "share-e@example.com")
-    resp = await client.get(f"/connections/{conn}/shared-routines", headers=_auth(c_token))
-    assert resp.status_code == 403
+    c_token, c_unit = await _ctx(client, "share-e@example.com")
+    resp = await client.get(
+        f"/connections/{conn}/shared-routines?family_id={c_unit}", headers=_auth(c_token)
+    )
+    assert resp.status_code == 404
 
 
 @pytest.mark.asyncio

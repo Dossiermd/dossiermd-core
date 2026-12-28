@@ -35,7 +35,6 @@ from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.tno_metadata import (
     candidate_index_tokens,
-    is_tno_v3_family,
     open_tno_grant_cipher,
 )
 from app.services import assessment as assessment_service
@@ -112,15 +111,12 @@ async def list_assessments(
     if member_id is not None:
         stmt = stmt.where(Assessment.member_id == member_id)
     if questionnaire_key is not None:
-        if await is_tno_v3_family(session, family_id):
-            tc = await open_tno_grant_cipher(session, family_id)
-            try:
-                q_tokens = candidate_index_tokens(tc, "questionnaire_key", questionnaire_key)
-            finally:
-                tc.close()
-            stmt = stmt.where(Assessment.questionnaire_key.in_(q_tokens))
-        else:
-            stmt = stmt.where(Assessment.questionnaire_key == questionnaire_key)
+        tc = await open_tno_grant_cipher(session, family_id)
+        try:
+            q_tokens = candidate_index_tokens(tc, "questionnaire_key", questionnaire_key)
+        finally:
+            tc.close()
+        stmt = stmt.where(Assessment.questionnaire_key.in_(q_tokens))
     if start is not None:
         stmt = stmt.where(Assessment.taken_on >= start)
     if end is not None:

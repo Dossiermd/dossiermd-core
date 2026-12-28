@@ -40,10 +40,8 @@ from app.models.report import ReportSchedule
 from app.models.user import User
 from app.security import recovery
 from app.security.boundary import (
-    CUSTODY_TNO_V3,
     open_public_family_cipher,
     prepared_recovery_wrap,
-    provision_family_key,
 )
 from app.security.locks import acquire_family_crypto_lock
 from app.services import claim_grants
@@ -283,7 +281,7 @@ async def _revoke_login_keys(
 def can_own_family(user: User) -> bool:
     """Whether this login's device could open a new family's keys. Under zero-standing-key
     custody one without a device key could not, and would own a family nobody can read."""
-    return get_settings().tno_mode != "enforce" or bool(user.pub_user_kem)
+    return bool(user.pub_user_kem)
 
 
 async def detach_login(
@@ -390,7 +388,7 @@ async def create_unit(
     name: str,
     is_personal: bool,
     self_member_name: str | None,
-    prepared_key: tuple[FamilyKey, str] | None = None,
+    prepared_key: FamilyKey | None = None,
     family_id: uuid.UUID | None = None,
     prepared: recovery.PreparedRecoveryWrap | None = None,
     recovery_phrase_shown: bool = True,
@@ -419,12 +417,10 @@ async def create_unit(
     family_id = family_id or (prepared.family_id if prepared else uuid.uuid4())
     from contextlib import nullcontext
 
-    wrap_scope = (
-        nullcontext(prepared)
-        if prepared_key is not None
-        else prepared_recovery_wrap(session, family_id, prepared)
-    )
-    async with wrap_scope as prepared:
+    demo = purpose is UnitCreationPurpose.demo_seed  # its keys are public: no phrase to derive
+    async with (
+        nullcontext() if demo else prepared_recovery_wrap(session, family_id, prepared)
+    ) as prepared:
         await acquire_family_crypto_lock(session, family_id, blocking=True)
         settings = get_settings()
         # Family creation can grow the login's lock set. Serialize its membership
@@ -473,40 +469,29 @@ async def create_unit(
         # on the operator-gated nightly backfill.
         await mark_rollups_current(session, family.id)
 
-        if prepared_key is None:
-            if purpose is UnitCreationPurpose.demo_seed and settings.tno_mode == "enforce":
-                from app.security.boundary import provision_demo_tno_family_key
+        if prepared is None:
+            from app.security.boundary import provision_demo_tno_family_key
 
-                key, recovery_code = await provision_demo_tno_family_key(
-                    session, family.id, owner_user_id=owner.id
-                )
-            elif settings.tno_mode == "enforce":
+            _, recovery_code = await provision_demo_tno_family_key(
+                session, family.id, owner_user_id=owner.id
+            )
+        else:
+            recovery_code = prepared.phrase
+            key = prepared_key
+            if key is None:
                 from app.security.rotation import build_tno_family_key
 
                 if not owner.pub_user_kem:
                     raise RuntimeError("a login without a device key cannot own a family")
-                key, member_key, bundle, recovery_code = await build_tno_family_key(
-                    family.id,
-                    owner_user_id=owner.id,
-                    owner_pub_kem=bytes(owner.pub_user_kem),
-                    recovery_phrase=prepared.phrase if prepared is not None else None,
+                key, member_key, bundle = await build_tno_family_key(
+                    prepared, owner_user_id=owner.id, owner_pub_kem=bytes(owner.pub_user_kem)
                 )
                 bundle.zeroize()
-                key.recovery_holder_user_id = owner.id if recovery_phrase_shown else None
-                session.add_all([key, member_key])
-            else:
-                key, recovery_code = await provision_family_key(
-                    session,
-                    family.id,
-                    recovery_holder_user_id=owner.id if recovery_phrase_shown else None,
-                    prepared=prepared,
-                )
-        else:
-            key, recovery_code = prepared_key
+                session.add(member_key)
             key.recovery_holder_user_id = owner.id if recovery_phrase_shown else None
             session.add(key)
         if self_member_name is not None:
-            await _add_self_member(session, family.id, owner.id, self_member_name, key)
+            await _add_self_member(session, family.id, owner.id, self_member_name)
         await record_audit(
             session,
             actor_type=ActorType.user,
@@ -524,22 +509,17 @@ async def _add_self_member(
     family_id: uuid.UUID,
     user_id: uuid.UUID,
     name: str,
-    key: FamilyKey,
 ) -> None:
-    """The owner's own person. A device-held (tno_v3) family keeps the name only as
-    ciphertext: the row is written with a blank name and the name is sealed to the family's
-    public vault key, as at OPAQUE sign-up, so it never reaches SQL in clear."""
-    sealed = key.custody_mode == CUSTODY_TNO_V3
-    member = FamilyMember(
-        family_id=family_id, user_id=user_id, is_self=True, display_name="" if sealed else name
-    )
+    """The owner's own person. A family keeps the name only as ciphertext: the row is written
+    with a blank name and the name is sealed to the family's public vault key, as at sign-up, so
+    it never reaches SQL in clear."""
+    member = FamilyMember(family_id=family_id, user_id=user_id, is_self=True, display_name="")
     session.add(member)
     await session.flush()
-    if sealed:
-        async with open_public_family_cipher(session, family_id, member_id=member.id) as pub_c:
-            member.display_name_ciphertext = pub_c.encrypt_str(
-                name, context=member.aad_context("display_name_ciphertext")
-            )
+    async with open_public_family_cipher(session, family_id, member_id=member.id) as pub_c:
+        member.display_name_ciphertext = pub_c.encrypt_str(
+            name, context=member.aad_context("display_name_ciphertext")
+        )
 
 
 async def _member_is_referenced(session: AsyncSession, member: FamilyMember) -> bool:

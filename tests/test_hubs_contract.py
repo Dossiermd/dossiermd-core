@@ -281,7 +281,7 @@ def test_privacy_and_amendment_fields_are_frozen():
     assert result.series is None
 
 
-@pytest.mark.usefixtures("enforced_mode")  # A mint binds the validated session
+@pytest.mark.usefixtures("enforced_mode", "hub_copies")  # A mint binds the validated session
 async def test_hub_report_link_cannot_fall_back_to_a_profile_report(client):
     # Accepting hub_ref while ignoring it would share the whole profile for sections=[].
     registered = await client.post(

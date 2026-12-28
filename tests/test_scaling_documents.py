@@ -134,7 +134,7 @@ async def test_public_share_link_still_serves_document_and_collection(client):
     assert view.status_code == 200
     assert view.content == payload
 
-    # Collection link → streamed zip with the exact slices.
+    # Collection link → a sealed copy of each slice.
     r = await client.post(
         f"/families/{unit_id}/collections",
         files=[("files", ("s1.bin", b"slice-1", "application/octet-stream"))],
@@ -151,9 +151,7 @@ async def test_public_share_link_still_serves_document_and_collection(client):
     ).json()
     got = await document_content(client, col_link["token"])
     assert got.status_code == 200
-    (slice_doc,) = r.json()["documents"]
-    with zipfile.ZipFile(io.BytesIO(got.content)) as zf:
-        assert zf.read(f"{slice_doc['id']}.bin") == b"slice-1"
+    assert got.content == b"slice-1"
 
 
 # --- (c) parse pipeline (inline dispatcher) end-to-end ---------------------------

@@ -63,7 +63,7 @@ erDiagram
     bool is_personal
   }
   FAMILY_KEY {
-    bytes wrapped_dek
+    bytes pub_vault
     int key_version
     bytes recovery_wrapped_dek
   }
@@ -89,7 +89,7 @@ erDiagram
 | Entity | Code | What it is |
 | --- | --- | --- |
 | Family | [`app/models/family.py`](gh:app/models/family.py#Family) | The tenant and encryption boundary. |
-| Family key | [`app/models/family_key.py`](gh:app/models/family_key.py) | The family's keys. A zero-standing-key family stores its public keys and a copy of its data keys wrapped by the recovery phrase; each login's own wrapped copy is in `family_member_keys`. A legacy family stores its data key wrapped by the master key, plus a copy wrapped by the recovery phrase. |
+| Family key | [`app/models/family_key.py`](gh:app/models/family_key.py) | The family's public keys and a copy of its data keys wrapped by the recovery phrase. Each login's own wrapped copy is in `family_member_keys`. |
 | User | [`app/models/user.py`](gh:app/models/user.py) | A login: email, sign-in record (no password hash for an account that signs in with OPAQUE), account preferences. Holds account settings, not health records. |
 | Membership | [`app/models/family.py`](gh:app/models/family.py#Membership) | Links a login to a family with a role. |
 | Family member | [`app/models/family.py`](gh:app/models/family.py#FamilyMember) | A **person** whose health is tracked. May or may not have a login. |
@@ -169,9 +169,7 @@ the clients hide or disable write controls for them through one shared gate per 
 :::note
 Roles control the family's shared records. A person's daily journal has its own rule: it is
 private to its author by default, and even the family's owner cannot read it through the apps
-unless the author shares it with the family. In a legacy family this is an access rule, not separate encryption: the journal is encrypted
-under the family key like everything else, so anyone who restores a family backup with the
-recovery phrase can read it. In a zero-standing-key family the written text of a claimed
+unless the author shares it with the family. The written text of a claimed
 person's entry is encrypted by their own app under a key the server never holds
 ([data tiers](../security/data-tiers.md)).
 :::
@@ -324,7 +322,8 @@ reason, so a newly added table cannot escape the purge unnoticed.
 **Graduation** is the same machinery for a managed person who never had a login, such as a child
 who comes of age. The family sends a graduation invitation; the person proves their own email,
 creates a login, and the move-out runs in the same step. Their new family's recovery phrase is
-shown only to them.
+shown only to them. Readings that phones and connectors store after the invitation was sent move
+too ([ADR-0087](/adr/0087-handover-link-opens-later-entries)).
 
 **Leaving** (`POST /families/{id}/leave`) is open to any role, for the leaver's own membership.
 The leaver chooses what stays behind as `everything`, `placeholder`, `placeholder_hereditary` or
@@ -342,30 +341,23 @@ The decision to let people leave with a copy is
 
 ## The family is the encryption boundary
 
-Because a family owns one data key, the family model and the encryption model are the same
+Because a family owns its own data keys, the family model and the encryption model are the same
 model seen from two sides:
 
-- **Co-members share a key.** Anyone with a membership can, through the server, read what that
+- **Co-members share the keys.** Anyone with a membership can, through the server, read what that
   family holds, subject to their role. A connected family never touches another family's key.
-- **The server decrypts.** In a zero-standing-key family, the default for a new install, the
-  members' devices hold the keys and send them with each request; the server stores no key that
+- **The server decrypts.** The members' devices hold the keys and send them with each request; the server stores no key that
   opens the family on its own, and decrypts only while a key is in reach
-  ([ADR-0059](/adr/0059-tno-zero-standing-key)). In a legacy family the family key is wrapped by
-  the operator's master key, so the server can decrypt at any time
-  ([ADR-0005](/adr/0005-server-held-keys-not-end-to-end)). Neither is end-to-end encrypted; see
-  the [threat model](../security/threat-model.md).
+  ([ADR-0059](/adr/0059-tno-zero-standing-key)). That is not
+  end-to-end encryption ([ADR-0005](/adr/0005-server-held-keys-not-end-to-end)); see the [threat model](../security/threat-model.md).
 - **Recovery is per family.** The family's keys are also wrapped by the family's recovery phrase,
   which is what lets an encrypted backup be restored on a fresh installation without the master
   key ([ADR-0010](/adr/0010-recovery-phrase-for-backups)).
-- **After a co-member leaves a legacy family**, an operator can rotate the family's data key.
-  Rotation re-encrypts the family's data under a fresh key and issues a new recovery phrase, so a
-  phrase the departed person may have kept no longer opens the family's current data or new
-  backups. In a zero-standing-key family the server stops answering a removed member, whose
-  devices still hold the keys, and an owner can
-  [change the keys](../security/encryption-model.md#changing-the-keys). See
-  [Rotate a family's data key](../../how-to/self-hosting/rotate-a-family-key.md).
+- **After a co-member leaves**, the server stops answering them, but their devices still hold the
+  keys. An owner can [change the family's keys](../../how-to/self-hosting/rotate-a-family-key.md),
+  which re-encrypts the family's data and issues a new recovery phrase.
 - **Erasing a family destroys the keys the server stores first**, before the asynchronous sweep
-  deletes the rows. For a legacy family that makes its encrypted data unreadable at once.
+  deletes the rows.
 
 ## Known limits
 

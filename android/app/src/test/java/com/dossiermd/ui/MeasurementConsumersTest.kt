@@ -44,14 +44,14 @@ class MeasurementConsumersTest {
     }
     @Test fun measurement_status_and_value_sort_use_checked_values() {
         val pair=listOf(row("blood_glucose",5.0,i=0),row("blood_glucose",90.091,5.0,"mg/dL",1))
-        val checked=normaliseGlucoseRows(pair)
+        val checked=pair.map { measurementForComputation(it)!! }
         // Each row judged on its OWN canonical values against the delivered policy.
         assertEquals(sparkStatus("blood_glucose",null,"mmol/L",checked[0].value,null,pair[0],testPolicyFor(testDelivered("mmol/L", 3.9, 7.8),pair[0])),
             sparkStatus("blood_glucose",null,"mmol/L",checked[1].value,null,pair[1],testPolicyFor(testDelivered("mmol/L", 3.9, 7.8),pair[1])))
         assertEquals("Within your range · 3.9–7.8" to "good",
             sparkStatus("blood_glucose",null,"mmol/L",checked[1].value,null,pair[1],testPolicyFor(testDelivered("mmol/L", 3.9, 7.8),pair[1])))
         assertEquals(listOf(5.0,5.0),checked.sortedBy { it.value }.map { it.value })
-        assertTrue(normaliseGlucoseRows(listOf(glucose().last())).isEmpty())
+        assertNull(measurementForComputation(glucose().last()))
     }
     @Test fun home_signals_and_daily_totals_ignore_excluded_values() {
         val bp=listOf(row("blood_pressure",120.0,i=0,value2=75.0),
@@ -137,9 +137,7 @@ class MeasurementConsumersTest {
         val draft=MeasurementCreate(member_id="p",metric_type="blood_glucose",value=90.091,unit="mg/dL")
         assertEquals(5.0,metricValueOrNull(draft.metric_type,draft.value,draft.unit,"mmol/L")!!,1e-10)
     }
-    @Test fun glucose_hub_and_report_keep_exclusions_visible() {
-        val checked=normaliseGlucoseRows(glucose())
-        assertEquals(5,checked.size); assertEquals(5,agpProfile(checked,48,ZoneId.of("UTC")).sumOf { it.n })
+    @Test fun glucose_report_keeps_exclusions_visible() {
         val original=glucose()[1]
         val report=ReportMeasurementItem(metric_type=original.metric_type,measured_at=original.measured_at,value=original.value,unit=original.unit,
             canonical_value=original.canonical_value,canonical_unit=original.canonical_unit,canonical_status=original.canonical_status,canonical_version=1)

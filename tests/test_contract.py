@@ -17,7 +17,7 @@ import pytest
 from fastapi.routing import APIRoute
 from pydantic import TypeAdapter
 
-from app.api import auth, auth_email
+from app.api import opaque_auth
 from app.api.sleep import router as sleep_router
 from app.main import app
 from app.schemas import ValidationErrorResponse
@@ -94,16 +94,6 @@ def test_document_review_validation_error_keeps_json_body_schema():
         }
         assert {"loc", "msg", "type"} <= schemas["ValidationError"]["properties"].keys()
 
-
-PASSWORD_ROUTES = (
-    "register",
-    "register-and-accept",
-    "register-and-graduate",
-    "invitations/verify",
-    "change-password",
-    "recover-account",
-    "register/verify",
-)
 
 SESSION_SCHEMAS = (
     "NativeSessionOut",
@@ -188,7 +178,7 @@ def test_session_contract_has_native_and_browser_sessions():
     ):
         assert path in spec["paths"]
     assert "/auth/legacy-exchange" not in spec["paths"]
-    for path in ("/auth/login", "/auth/refresh"):
+    for path in ("/auth/opaque/login/finish", "/auth/refresh"):
         response = spec["paths"][path]["post"]["responses"]["200"]
         assert response["description"]
         schema = response["content"]["application/json"]["schema"]
@@ -833,20 +823,19 @@ def test_invitation_inbox_proof_contract():
     spec = _committed_schema()
     paths = spec["paths"]
     schemas = spec["components"]["schemas"]
-    for path in (
-        "/auth/register-and-accept",
-        "/auth/register-and-graduate",
-        "/invitations/accept/start",
+    for path, sent in (
+        ("/auth/opaque/invitations/start", "OpaqueInviteStartOut"),
+        ("/invitations/accept/start", "InvitationProofSentOut"),
     ):
         responses = paths[path]["post"]["responses"]
         assert "202" in responses, path
         assert not {"200", "201"} & responses.keys(), path
         assert responses["202"]["content"]["application/json"]["schema"] == {
-            "$ref": "#/components/schemas/InvitationProofSentOut"
+            "$ref": f"#/components/schemas/{sent}"
         }
-    assert schemas["InvitationProofSentOut"]["properties"]["challenge_id"]["format"] == "uuid"
+        assert schemas[sent]["properties"]["challenge_id"]["format"] == "uuid"
     assert "has_account" not in schemas["InvitationLookup"]["properties"]
-    result = paths["/auth/invitations/verify"]["post"]["responses"]["201"]
+    result = paths["/auth/opaque/invitations/finish"]["post"]["responses"]["201"]
     assert result["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/SessionInvitationVerifiedOut"
     }
@@ -866,16 +855,10 @@ def test_invitation_inbox_proof_contract():
         graduated = schemas[f"{transport}InvitationGraduatedOut"]["properties"]
         assert "recovery_code" not in accepted
         assert "recovery_code" in graduated
-    verify = schemas["InvitationVerifyRequest"]
-    # The X-Capability-Handle header carries the offer (and a proof handle the
-    # challenge and proof); no route takes a raw body offer or link proof.
-    assert verify["required"] == ["password"]
-    assert set(verify["properties"]) == {"challenge_id", "code", "password"}
     assert "InvitationAccept" not in schemas
     for path in (
-        "/auth/register-and-accept",
-        "/auth/register-and-graduate",
-        "/auth/invitations/verify",
+        "/auth/opaque/invitations/start",
+        "/auth/opaque/invitations/finish",
         "/invitations/accept/start",
     ):
         for response in paths[path]["post"]["responses"].values():
@@ -883,97 +866,34 @@ def test_invitation_inbox_proof_contract():
     assert "/invitations/accept" not in paths
 
 
-def test_password_writers_advertise_policy_and_safe_validation_errors():
-    spec = _live_schema()
-    schemas = spec["components"]["schemas"]
-    detail = schemas["PasswordPolicyDetail"]["properties"]
-    assert set(detail["code"]["enum"]) == {
-        "password_too_common",
-        "password_contains_context",
-        "password_length",
-    }
-    assert set(detail["field"]["enum"]) == {"password", "new_password"}
-    error_union = schemas["PasswordPolicyErrorOut"]["properties"]["detail"]["anyOf"]
-    assert {"$ref": "#/components/schemas/PasswordPolicyDetail"} in error_union
-    assert any(item.get("type") == "array" for item in error_union)
-    assert set(schemas["ValidationIssue"]["properties"]) == {"loc", "msg", "type", "ctx"}
-    for route, success in [
-        ("register", "201"),
-        ("register-and-accept", "202"),
-        ("register-and-graduate", "202"),
-        ("invitations/verify", "201"),
-        ("change-password", "200"),
-        ("recover-account", "204"),
-        ("register/verify", "201"),
-    ]:
-        responses = spec["paths"][f"/auth/{route}"]["post"]["responses"]
-        assert success in responses
-        assert responses["422"]["content"]["application/json"]["schema"] == {
-            "$ref": "#/components/schemas/PasswordPolicyErrorOut"
-        }
-    assert "202" in spec["paths"]["/auth/register"]["post"]["responses"]
-    for model, field in [
-        ("RegisterRequest", "password"),
-        ("RegisterAndAcceptRequest", "password"),
-        ("RegisterAndGraduateRequest", "password"),
-        ("ChangePasswordRequest", "new_password"),
-        ("RecoverAccountRequest", "new_password"),
-    ]:
-        prop = schemas[model]["properties"][field]
-        assert prop["minLength"] == 12 and prop["maxLength"] == 256
-
-
-@pytest.mark.parametrize("route", PASSWORD_ROUTES)
-def test_password_route_422_includes_existing_nonpassword_alternatives(route):
-    spec = _live_schema()
-    response = spec["paths"][f"/auth/{route}"]["post"]["responses"]["422"]
-    name = response["content"]["application/json"]["schema"]["$ref"].rsplit("/", 1)[-1]
-    alternatives = spec["components"]["schemas"][name]["properties"]["detail"]["anyOf"]
-    assert {"$ref": "#/components/schemas/PasswordPolicyDetail"} in alternatives
-    assert {"$ref": "#/components/schemas/AccountPolicyChangedDetail"} in alternatives
-    assert {"type": "string"} in alternatives
-    assert {
-        "type": "array",
-        "items": {"$ref": "#/components/schemas/ValidationIssue"},
-    } in alternatives
-
-
-def _validate_declared_422(path, body):
-    # Validate with the Pydantic model that generates this route's advertised schema.
-    route = next(
-        r
-        for router in (auth.router, auth_email.router)
-        for r in router.routes
-        if isinstance(r, APIRoute) and r.path == path
-    )
-    model = route.responses[422]["model"]
-    advertised = _live_schema()["paths"][path]["post"]["responses"]["422"]
-    assert advertised["content"]["application/json"]["schema"] == {
-        "$ref": f"#/components/schemas/{model.__name__}"
-    }
-    return model.model_validate(body)
-
-
-@pytest.mark.parametrize("verification", [False, True])
-@pytest.mark.parametrize("route", ["register", "register-and-accept", "register-and-graduate"])
-async def test_stale_signup_policy_response_validates_declared_422(
-    client, monkeypatch, route, verification
-):
-    from app.config import get_settings
+def _start(**fields):
+    from app.security.opaque import b64u_encode, oprf_blind
     from tests.account_acceptance import valid_acceptance
 
-    monkeypatch.setattr(get_settings(), "email_verification", verification)
-    path = f"/auth/{route}"
-    acceptance = {**valid_acceptance(), "terms_version": "outdated"}
-    body = {
-        "email": "contract@fiction.example",
-        "password": "velvet kites over seven islands",
+    blinded = oprf_blind("velvet kites over seven islands")[1]
+    if "kind" in fields:
+        fields["ceremony_secret"] = "a" * 43
+    return {
         "display_name": "Leonie",
-        "family_name": "Records",
         "country": "GB",
-        "acceptance": acceptance,
+        "acceptance": valid_acceptance(),
+        "blinded_element": b64u_encode(blinded),
+        **fields,
     }
-    response = await client.post(path, json=body)
+
+
+@pytest.mark.parametrize(
+    ("path", "fields"),
+    [
+        ("register", {"email": "contract@fiction.example", "family_name": "Records"}),
+        ("invitations", {"kind": "join"}),
+        ("invitations", {"kind": "graduation"}),
+    ],
+)
+async def test_a_sign_up_under_an_older_policy_says_so(client, path, fields):
+    body = _start(**fields)
+    body["acceptance"]["terms_version"] = "outdated"
+    response = await client.post(f"/auth/opaque/{path}/start", json=body)
     assert response.status_code == 422, response.text
     assert response.json() == {
         "detail": {
@@ -981,39 +901,28 @@ async def test_stale_signup_policy_response_validates_declared_422(
             "message": "The account policy has changed. Review it and confirm again.",
         }
     }
-    _validate_declared_422(path, response.json())
 
 
 @pytest.mark.parametrize("name", [None, "", "   "])
-async def test_unnamed_invite_response_validates_declared_422(client, name):
-    from tests.capability_client import invite_post
-    from tests.test_password_screening import prepare_write
+async def test_joining_needs_a_name(client, name):
+    from tests.capability_client import handle_headers
+    from tests.test_auth_flow import _auth, _register
 
-    path, body, headers, field = await prepare_write(client, "accept")
-    body["display_name"] = name
-    body[field] = "velvet kites over seven islands"
-    # The offer travels as an opened handle, never as a body token.
-    response = await invite_post(client, path, body["token"], body, headers)
+    owner = (await _register(client, "inviter@fiction.example"))["access_token"]
+    family = (await client.get("/me", headers=_auth(owner))).json()["units"][0]["id"]
+    invitation = await client.post(
+        f"/units/{family}/invitations",
+        json={"email": "invitee@fiction.example", "role": "member"},
+        headers=_auth(owner),
+    )
+    headers = await handle_headers(client, "invite", invitation.json()["token"])
+    response = await client.post(
+        "/auth/opaque/invitations/start",
+        json=_start(kind="join", display_name=name),
+        headers=headers,
+    )
     assert response.status_code == 422, response.text
     assert response.json() == {"detail": "a name is required"}
-    _validate_declared_422(path, response.json())
-
-
-@pytest.mark.parametrize("route", PASSWORD_ROUTES)
-@pytest.mark.parametrize(
-    "detail",
-    [
-        {
-            "code": "password_too_common",
-            "field": "password",
-            "message": "Choose a less predictable password. Avoid common passwords, your name, your email address and DossierMD.",
-        },
-        "You must be 18 or older to create an account.",
-        [{"loc": ["body", 0, "email"], "msg": "Invalid email", "type": "value_error"}],
-    ],
-)
-def test_password_route_existing_422_details_validate(route, detail):
-    _validate_declared_422(f"/auth/{route}", {"detail": detail})
 
 
 def test_report_workout_seconds_are_additive_and_minutes_remain_integer():
@@ -1187,7 +1096,6 @@ def test_browser_flow_contracts_keep_flat_fields_and_transport_discrimination():
     for name in (
         "BrowserRegisterResponse",
         "BrowserInvitationGraduatedOut",
-        "BrowserSignupLinkOut",
     ):
         assert {"recovery_code", "recovery_message", "access_token", "session_id"} <= schemas[name][
             "properties"
@@ -1215,10 +1123,11 @@ def test_browser_flow_contracts_keep_flat_fields_and_transport_discrimination():
 
 
 @pytest.mark.parametrize(
-    "route", ["register-and-accept", "register-and-graduate", "recover-account"]
+    "path", ["/auth/opaque/register/finish", "/auth/opaque/invitations/finish"]
 )
-async def test_browser_password_validation_matches_the_declared_422(client, route):
-    path = f"/auth/{route}"
+async def test_browser_sign_up_validation_matches_the_declared_422(client, monkeypatch, path):
+    # The origin check has its own tests; past it, a malformed body gets the declared answer.
+    monkeypatch.setitem(app.dependency_overrides, opaque_auth.patient_issuer_guard, lambda: None)
     response = await client.post(path, json={}, headers={"X-Session-Transport": "browser"})
     assert response.status_code == 422
     assert response.json() == {
@@ -1227,7 +1136,10 @@ async def test_browser_password_validation_matches_the_declared_422(client, rout
             "message": "The sign-in request could not be accepted.",
         }
     }
-    _validate_declared_422(path, response.json())
+    declared = next(
+        route.responses[422]["model"] for route in opaque_auth.router.routes if route.path == path
+    )
+    TypeAdapter(declared).validate_python(response.json())
 
 
 def test_regimen_duplicate_review_contract_and_request_only_fields():

@@ -8,9 +8,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.backup.archive import apply_validated_backup, restore_backup_archive
 from app.backup.validation import BackupValidationError
-from app.security import recovery
 from tests.crypto_write_cases import PRINCIPAL
-from tests.restore_helpers import restore_in_scope
+from tests.restore_helpers import opened_backup, restore_in_scope
 from tests.test_backup_restore_pg import assert_recovered, prepare_case
 
 pytestmark = [pytest.mark.security_foundation, pytest.mark.usefixtures("host_restore_runner")]
@@ -48,15 +47,12 @@ async def test_pg_restore_fixture_preserves_link_and_ciphertext_controls(db_sess
                     restore_backup_archive, session, encoded, seed.phrase, PRINCIPAL
                 )
         else:
-            with await recovery.prepare_recovery_unwrap(
-                backup.family_id, seed.phrase, backup.recovery_salt, backup.recovery_wrapped_dek
-            ) as prepared:
+            with opened_backup(backup, seed.phrase):
                 await restore_in_scope(
                     apply_validated_backup,
                     session,
                     backup,
                     {n: io.BytesIO(b) for n, b in blobs.items()},
-                    prepared,
                     PRINCIPAL,
                 )
         await session.commit()

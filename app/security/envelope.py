@@ -1,7 +1,7 @@
 """Per-family envelope encryption (v2, v2.1 slot-tagged, and v3 one-way PQ batches).
 
-Two-level key hierarchy (legacy KMS mode) / Zero-Standing-Key hierarchy (``tno_v3``):
-    KMS key / Client MUK --wraps--> family DEK --HKDF--> per-record subkey --encrypts--> field
+Key hierarchy:
+    member's key or recovery phrase --opens--> family key --HKDF--> per-record subkey --> field
 
 Each family has its own 32-byte data-encryption key(s). Keys are stored only in wrapped
 form (see ``models.family_key``); they are unwrapped via the crypto boundary into a
@@ -21,9 +21,9 @@ the field's context (``family_id | record:<id>``) and the version as ``info``. T
 
 The 1-byte version prefix keeps this crypto-agile: v1 (DEK-direct) and pre-version legacy
 blobs still decrypt via the dual-read below, so this is a localized change, never a big-bang
-re-encrypt. DEK rotation re-encrypts old blobs to the current version over time.
+re-encrypt. A key change re-encrypts old blobs to the current version.
 
-Key hierarchy:
+Key slots:
 
 * **Slot ``0x01`` (``SLOT_STANDARD`` — ``DK_Standard``):** Standard Tier-1 medical data.
 * **Slot ``0x02`` (``SLOT_PRIVATE`` — ``DK_Private``):** ``exclude_from_processing=True``
@@ -189,7 +189,43 @@ def decapsulate_batch_dek(
     slot: int = SLOT_STANDARD,
 ) -> bytearray:
     """Decapsulate a ``vault_batches`` row and verify its HKDF key-commitment tag."""
-    shared_secret = xwing_decaps(kem_ciphertext, keypair)
+    return _open_batch_dek(
+        xwing_decaps(kem_ciphertext, keypair),
+        commit_tag=commit_tag,
+        family_id=family_id,
+        batch_id=batch_id,
+        slot=slot,
+    )
+
+
+def _graduation_wrap_aad(family_id: str, batch_id: uuid.UUID, slot: int) -> bytes:
+    return f"dm-graduation-batch-v1|{family_id}|{slot}|{batch_id}".encode("ascii")
+
+
+def open_graduation_batch_dek(
+    *,
+    graduation_wrap: bytes,
+    commit_tag: bytes,
+    keypair: XWingKeyPair,
+    family_id: str,
+    batch_id: uuid.UUID,
+    slot: int = SLOT_STANDARD,
+) -> bytearray:
+    """Open a batch through its copy sealed to a graduation link (``graduation_wrap``)."""
+    return _open_batch_dek(
+        unwrap_key_from_xwing(
+            keypair, graduation_wrap, aad=_graduation_wrap_aad(family_id, batch_id, slot)
+        ),
+        commit_tag=commit_tag,
+        family_id=family_id,
+        batch_id=batch_id,
+        slot=slot,
+    )
+
+
+def _open_batch_dek(
+    shared_secret: bytes, *, commit_tag: bytes, family_id: str, batch_id: uuid.UUID, slot: int
+) -> bytearray:
     batch_dek, expected_commit = derive_batch_keys(
         shared_secret, family_id=family_id, batch_id=batch_id, slot=slot
     )
@@ -212,6 +248,7 @@ class PublicFamilyCipher:
     commit_tag: bytes
     slot: int = SLOT_STANDARD
     strict_versioned: bool = True
+    graduation_wrap: bytes | None = None
     _batch_dek: bytearray = field(repr=False, default_factory=bytearray)
     _closed: bool = field(default=False, init=False, repr=False)
 
@@ -227,7 +264,9 @@ class PublicFamilyCipher:
         pub_vault: bytes,
         slot: int = SLOT_STANDARD,
         batch_id: uuid.UUID | None = None,
+        graduation_pub: bytes | None = None,
     ) -> PublicFamilyCipher:
+        """``graduation_pub``: seal the batch to a pending graduation link's key as well."""
         bid = batch_id or uuid.uuid4()
         kem_ct, ss = xwing_encaps(pub_vault)
         batch_dek, commit_tag = derive_batch_keys(ss, family_id=family_id, batch_id=bid, slot=slot)
@@ -237,6 +276,13 @@ class PublicFamilyCipher:
             kem_ciphertext=kem_ct,
             commit_tag=commit_tag,
             slot=slot,
+            graduation_wrap=(
+                wrap_key_to_xwing(
+                    graduation_pub, ss, aad=_graduation_wrap_aad(family_id, bid, slot)
+                )
+                if graduation_pub is not None
+                else None
+            ),
             _batch_dek=bytearray(batch_dek),
         )
 

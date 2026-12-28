@@ -48,7 +48,6 @@ from app.audit.log import (
     audit_entry_fields,
     sanitize_audit_fields,
 )
-from app.config import get_settings
 from app.db import RestoreGuardedSession
 from app.export.portable import (
     PreparedPortableImport,
@@ -128,7 +127,9 @@ def scope_graduation_bundle(bundle: VaultKeyBundle) -> VaultKeyBundle:
     NEVER includes the parent family's ``dk_private`` or ``priv_vault_private_seed``:
     a graduation invite only transfers the graduating member's standard records and must
     never expose the parent family's Tier-2 private slot keys. Nor ``priv_vault_seed``: it
-    also opens what other families sealed to the parent family.
+    also opens what other families sealed to the parent family. The caller adds a seed
+    of the link's own (``mint_graduation_key``), which opens only this person's entries stored
+    without keys from then on.
     """
     return VaultKeyBundle(
         family_id=bundle.family_id,
@@ -221,9 +222,10 @@ async def prepare_move_out(
                 sync_session_class=RestoreGuardedSession,
             ) as staging:
                 await acquire_family_crypto_lock(staging, family_id, blocking=True)
-                # The copy's keyed read folds pending one-way batches: before the fence.
+                # The copy's keyed read folds pending one-way batches: before the fence, and as
+                # the person asking, since only a login may fold.
                 await fold_pending_batches_for_read(
-                    staging, family_id, _TRANSPORT_PRINCIPAL, reason="move-out staging"
+                    staging, family_id, principal, reason="move-out staging"
                 )
                 source_revision = await _source_revision(staging, family_id)
                 member = await staging.get(FamilyMember, member_id)
@@ -365,7 +367,7 @@ async def move_out_member(
     are removed. The caller queues any retention purge asynchronously through
     ``cut_person`` after this copy succeeds.
 
-    ``target_user`` is the **graduation** path (``/auth/register-and-graduate``): a
+    ``target_user`` is the **graduation** path (``/auth/opaque/invitations/finish``): a
     MANAGED person — one who never had a login here — moves out to a brand-new account.
     The person's slice moves exactly as above, but there is no membership in this family
     to guard or detach, so the login-member requirement, the last-owner guard and the
@@ -443,21 +445,11 @@ async def move_out_member(
 
     # Remote archive/blob and key work was prepared before the final family lock.
     # The destination remains private until this same transaction commits.
-    dest_bundle: VaultKeyBundle | None = None
-    prepared_key: tuple[FamilyKey, str] | None = None
-    tno_member_key = None
-    if get_settings().tno_mode == "enforce":
-        if not user.pub_user_kem:
-            raise MoveOutError(
-                422, "zero-knowledge vault keys are required to create a unit in enforce mode"
-            )
-        tno_fk, tno_member_key, dest_bundle, tno_phrase = await build_tno_family_key(
-            prepared.wrapping.family_id,
-            owner_user_id=user.id,
-            owner_pub_kem=bytes(user.pub_user_kem),
-            recovery_phrase=prepared.wrapping.phrase,
-        )
-        prepared_key = (tno_fk, tno_phrase)
+    if not user.pub_user_kem:
+        raise MoveOutError(422, "zero-knowledge vault keys are required to create a unit")
+    tno_fk, tno_member_key, dest_bundle = await build_tno_family_key(
+        prepared.wrapping, owner_user_id=user.id, owner_pub_kem=bytes(user.pub_user_kem)
+    )
     try:
         new_family, recovery_phrase = await create_unit(
             session,
@@ -467,31 +459,18 @@ async def move_out_member(
             name=user.display_name,
             is_personal=True,
             self_member_name=None,
-            prepared_key=prepared_key,
-            family_id=prepared.wrapping.family_id,
+            prepared_key=tno_fk,
             prepared=prepared.wrapping,
             # The authorized departure's destination (the caller validated the move-out under
             # the final locks); the person arrives by relocation.
             purpose=UnitCreationPurpose.move_out,
         )
-        if tno_member_key is not None:
-            session.add(tno_member_key)
-            await session.flush()
+        session.add(tno_member_key)
+        await session.flush()
         try:
             # Relocation of the departing person's own record: seats and storage are
             # admitted on the destination, the daily new-person allowance is never spent.
-            if dest_bundle is not None:
-                with with_vault_bundle(dest_bundle):
-                    imported = await apply_portable_import(
-                        session,
-                        new_family.id,
-                        prepared.archive,
-                        principal,
-                        dispatcher=dispatcher,
-                        deferred_scans=prepared.scans,
-                        relocation=True,
-                    )
-            else:
+            with with_vault_bundle(dest_bundle):
                 imported = await apply_portable_import(
                     session,
                     new_family.id,
@@ -508,8 +487,7 @@ async def move_out_member(
                 "if it keeps happening.",
             ) from exc
     finally:
-        if dest_bundle is not None:
-            dest_bundle.zeroize()
+        dest_bundle.zeroize()
     imported_counts = imported.counts
     if target_user is None and actor_id != str(user.id):
         key = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == new_family.id))

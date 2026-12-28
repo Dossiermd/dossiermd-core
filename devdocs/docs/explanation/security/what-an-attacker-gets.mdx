@@ -15,9 +15,7 @@ This page is for auditors and self-hosters who want a precise answer to one ques
 The combined row is computed, not written by hand. The page states once what each compromise yields alone, and a short list of rules says what a combination adds: a database copy together with the master key, for example, or a family backup together with its recovery phrase. Ticking two rows keeps the stronger verdict for each kind of data and applies every rule whose parts are all ticked.
 
 :::note[What the matrix assumes]
-The verdicts describe the standard Compose install ([Install on a server](../../how-to/self-hosting/install-on-a-server.md)): `DM_TNO_MODE=enforce`, so every family is in the zero-standing-key custody mode and the server stores no key that opens its data ([the encryption model](encryption-model.md#zero-standing-key-families)); the master key in `.env`, read only by the `kms` container (`DM_KMS_BACKEND=service`); and uploaded files stored in PostgreSQL (`DM_BLOB_BACKEND=db`, the default).
-
-A legacy family, created while the server ran `DM_TNO_MODE=compat`, has its key wrapped by the master key instead. For such a family a database copy together with the master key opens everything, Keep private uses the same key as Tier 1, and code running in the API can ask the key service for its key at any time. The matrix does not model that mode.
+The verdicts describe the standard Compose install ([Install on a server](../../how-to/self-hosting/install-on-a-server.md)): the server stores no key that opens a family's data ([the encryption model](encryption-model.md#zero-standing-key-families)); the master key in `.env`, read only by the `kms` container (`DM_KMS_BACKEND=service`); and uploaded files stored in PostgreSQL (`DM_BLOB_BACKEND=db`, the default).
 
 Three more settings change answers. With `DM_KMS_BACKEND=local` the master key is in the API's memory, so code running in the API has it. With `vault` the master key is not on the app host's disk. With `fs` or `s3` the files sit, as the same ciphertext, in a file store instead of the database, so a database copy does not contain them.
 :::
@@ -32,7 +30,7 @@ Every verdict uses the [diagram language](encryption-model.md) of these pages: a
 
 <DataKind id="t0" short="Tier 0" label="Tier 0 metadata" tier={0}>
 
-Tier 0 metadata is the plaintext the server needs to work without a key: login names and email addresses, the family's name, people's birth dates and relationships, record types and dates, measurement types, units and times, document tags, and which items are private. A zero-standing-key family stores people's names and document file names encrypted, and a few codes, such as the lab analyte and the custom metric name, as keyed hashes ([ADR-0060](/adr/0060-tno-metadata-and-connector-limits)). Tags and relationship labels are text people choose, so they can reveal a lot on their own. The [data tier reference](../../reference/data-tiers.md#plaintext-tier-0-columns) lists the columns.
+Tier 0 metadata is the plaintext the server needs to work without a key: login names and email addresses, the family's name, people's birth dates and relationships, record types and dates, measurement types, units and times, document tags, and which items are private. People's names and document file names are encrypted, and a few codes, such as the lab analyte and the custom metric name, are stored as keyed hashes ([ADR-0060](/adr/0060-tno-metadata-and-connector-limits)). Tags and relationship labels are text people choose, so they can reveal a lot on their own. The [data tier reference](../../reference/data-tiers.md#plaintext-tier-0-columns) lists the columns.
 
 </DataKind>
 
@@ -68,13 +66,13 @@ Login secrets are each login's authenticator-app (TOTP) secret and its Email-in 
 
 <DataKind id="conn" short="Connectors" label="Connector credentials" tier={1}>
 
-Connector credentials are the OAuth tokens and sign-ins the server keeps for cloud health connections. In a zero-standing-key family they are wrapped by the master key, not by a family key, so the server can fetch new readings with no member present ([`seal_bundle`](gh:app/services/oauth_health.py#seal_bundle)). A LibreLinkUp sign-in made in the phone app stays on the phone instead ([ADR-0027](/adr/0027-cgm-credentials-stay-on-the-phone)).
+Connector credentials are the OAuth tokens and sign-ins the server keeps for cloud health connections. They are wrapped by the master key, not by a family key, so the server can fetch new readings with no member present ([`seal_bundle`](gh:app/services/oauth_health.py#seal_bundle)). A LibreLinkUp sign-in made in the phone app stays on the phone instead ([ADR-0027](/adr/0027-cgm-credentials-stay-on-the-phone)).
 
 </DataKind>
 
 <DataKind id="pw" short="Passwords" label="Login passwords">
 
-Under `DM_TNO_MODE=enforce` every account signs in with OPAQUE: the server never receives the password and keeps an OPAQUE record, which can be tested against a guessed password only with the server's OPRF key, derived from the master key ([`app/security/opaque.py`](gh:app/security/opaque.py)). The password unlocks the login's copy of its family's keys, so a guessed password opens that family's content, not only a sign-in. An account with a Client Secret Key cannot be guessed this way.
+Every account signs in with OPAQUE: the server never receives the password and keeps an OPAQUE record, which can be tested against a guessed password only with the server's OPRF key, derived from the master key ([`app/security/opaque.py`](gh:app/security/opaque.py)). The password unlocks the login's copy of its family's keys, so a guessed password opens that family's content, not only a sign-in. An account with a Client Secret Key cannot be guessed this way.
 
 </DataKind>
 
@@ -156,7 +154,7 @@ A recovery phrase is one family's 24 words. The server never stores it; it keeps
 
 <Yield rows="t0 t1 t2 files index secrets conn pw" verdict="none">
 
-A recovery phrase opens no stored data by itself. Under `DM_TNO_MODE=enforce` the route that let a phrase reset an owner's password with no inbox answers `409 opaque_required`; a reset also needs the reset link mailed to the account, and then waits 72 hours with a notice to the owner ([account recovery](authentication-and-sessions.md#recovery-under-opaque)). It reveals no login secret, connector credential or password.
+A recovery phrase opens no stored data by itself. No route lets a phrase reset an owner's password with no inbox; a reset also needs the reset link mailed to the account, and then waits 72 hours with a notice to the owner ([account recovery](authentication-and-sessions.md#account-recovery)). It reveals no login secret, connector credential or password.
 
 </Yield>
 
@@ -164,7 +162,7 @@ A recovery phrase opens no stored data by itself. Under `DM_TNO_MODE=enforce` th
 
 <Scenario id="archivePass" label="Archive passphrase" group="secrets">
 
-An archive passphrase is the passphrase someone chose for one portable archive. The server uses it once and never stores it.
+An archive passphrase is the passphrase someone chose for one portable archive. The apps use it on the device and do not send it. When a direct API request sends one, the server uses it once and never stores it.
 
 <Yield rows="t0 t1 t2 files index secrets conn pw" verdict="none">
 
@@ -180,7 +178,7 @@ The master key is 32 bytes: `DM_MASTER_KEY` in `.env`, read only by the `kms` co
 
 <Yield rows="t0 t1 t2 files index secrets conn pw" verdict="none">
 
-The master key on its own decrypts nothing. It unwraps login secrets and connector credentials, and the key service derives the OPRF key for sign-in from it; all of those act on rows stored in the database. It wraps no zero-standing-key family's key.
+The master key on its own decrypts nothing. It unwraps login secrets and connector credentials, and the key service derives the OPRF key for sign-in from it; all of those act on rows stored in the database. It wraps no family key.
 
 </Yield>
 
@@ -222,7 +220,7 @@ Every Tier 0 column of every family is plaintext in a database copy, with the au
 
 <Yield rows="t1 t2 files" verdict="partial">
 
-Tier 1 and Tier 2 fields and stored files are ciphertext in a database copy. The family keys in it are wrapped to each login's own key pair, under a key derived from that login's password, to the recovery phrase, and, if the recovery service runs, to that service. A portable archive built as a background job, which waits in `export_jobs` for up to 24 hours, and an uploaded archive waiting to be imported are ciphertext as well: sealed to the family's vault key in a zero-standing-key family, under the family key otherwise ([`ExportJob`](gh:app/models/export_job.py)).
+Tier 1 and Tier 2 fields and stored files are ciphertext in a database copy. The family keys in it are wrapped to each login's own key pair, under a key derived from that login's password, to the recovery phrase, and, if the recovery service runs, to that service. A portable archive built as a background job, which waits in `export_jobs` for up to 24 hours, and an uploaded archive waiting to be imported are ciphertext as well: sealed to the family's vault key ([`ExportJob`](gh:app/models/export_job.py)).
 
 </Yield>
 
@@ -252,7 +250,7 @@ Code running in the API means an attacker executing code inside the API process,
 
 <Yield rows="t1 t2 files index" verdict="partial">
 
-Code running in the API reads what the keys that reach it open: the key each member's request carries, the keys inside a personal access or connector token being used, and the tickets of queued jobs, each valid up to 30 minutes. A request can also be answered with `428 vault_private_key_required`, which makes a member's app send the private key. A family nobody uses while the attacker holds the API stays sealed. After the compromise, `revoke-active-tno-window` revokes tokens and escrow for the families opened in the window; keys already copied stay copied ([Operator command line](../../reference/cli.md)).
+Code running in the API reads what the keys that reach it open: the key each member's request carries, the keys inside a personal access or connector token being used, and the tickets of queued jobs, each valid up to 30 minutes. A request can also be answered with `428 vault_private_key_required`, which makes a member's app send the private key. A family nobody uses while the attacker holds the API stays sealed. After the compromise, `revoke-active-tno-window` revokes tokens, graduation links and escrow for the families opened in the window; keys already copied stay copied ([Operator command line](../../reference/cli.md)).
 
 </Yield>
 
@@ -390,7 +388,7 @@ A share link is a report, document or hub link that someone obtained. It is a be
 
 <Yield rows="t0 t1 files" verdict="partial">
 
-A share link shows what it was made to show, until it expires or is revoked: the sections of one report, or one document or collection and its files. In a zero-standing-key family it opens a copy sealed when the link was made, and the key is the part of the link after `#`, which the server never receives ([sealed copies](sharing-and-links.md#sealed-copies-in-a-zero-standing-key-family)).
+A share link shows what it was made to show, until it expires or is revoked: the sections of one report, or one document or collection and its files. It opens a copy sealed when the link was made, and the key is the part of the link after `#`, which the server never receives ([sealed copies](sharing-and-links.md#sealed-copies)).
 
 </Yield>
 
@@ -410,7 +408,7 @@ A share link never carries the search index, login secrets, connector credential
 
 <Rule id="dbMk" label="Database copy + master key" needs="db mk">
 
-A database copy together with the master key opens every login secret and connector credential, and turns each OPAQUE record into something that can be guessed offline. It unwraps no zero-standing-key family's key directly. For a legacy family it is a full compromise. This is why database backups and the master key must be kept apart.
+A database copy together with the master key opens every login secret and connector credential, and turns each OPAQUE record into something that can be guessed offline. It unwraps no family's keys directly. This is why database backups and the master key must be kept apart.
 
 <Yield rows="secrets conn" verdict="open">
 

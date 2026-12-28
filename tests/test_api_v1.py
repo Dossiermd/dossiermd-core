@@ -933,7 +933,10 @@ async def test_documents_list_and_download_and_private_block(client):
         await session.execute(
             update(Document)
             .where(Document.id == uuid.UUID(doc_id))
-            .values(filename="x" + chr(13) + chr(10) + 'X-Test: 1";' + chr(0x60A3) + ".html")
+            .values(
+                filename="x" + chr(13) + chr(10) + 'X-Test: 1";' + chr(0x60A3) + ".html",
+                filename_ciphertext=None,
+            )
         )
         await session.commit()
     relabelled = await client.get(f"/api/v1/documents/{doc_id}/content", headers=_auth(pat))
@@ -1437,5 +1440,12 @@ async def test_an_uploaded_document_follows_private_by_default(client, sent, pri
         files={"file": ("report.txt", b"hello world", "text/plain")},
         headers=_auth(pat),
     )
+    if private:
+        # The key holds no private keys: it is told so, and nothing is saved in the open instead.
+        assert uploaded.status_code == 409, uploaded.text
+        assert "can't save private documents" in uploaded.text
+        listed = await client.get(f"/families/{unit_id}/documents", headers=_auth(session_token))
+        assert listed.json() == []
+        return
     assert uploaded.status_code == 201, uploaded.text
-    assert uploaded.json()[0]["exclude_from_processing"] is private
+    assert uploaded.json()[0]["exclude_from_processing"] is False
