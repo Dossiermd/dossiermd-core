@@ -570,14 +570,29 @@ async def test_moving_a_schedule_to_another_zone_moves_its_reminders(client):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("old", "new", "days"),
+    ("old", "new", "days", "item"),
     [
         # Monday morning in Auckland is Sunday in Los Angeles: Monday must still ask.
-        ("Pacific/Auckland", "America/Los_Angeles", ["2026-09-06", "2026-09-06"]),
-        ("America/Los_Angeles", "Pacific/Auckland", ["2026-09-05", "2026-09-06"]),
+        ("Pacific/Auckland", "America/Los_Angeles", ["2026-09-06", "2026-09-06"], {}),
+        ("America/Los_Angeles", "Pacific/Auckland", ["2026-09-05", "2026-09-06"], {}),
+        # Monday's weekly dose still covers Monday, and a course's last dose its last day.
+        (
+            "Pacific/Auckland",
+            "America/Los_Angeles",
+            ["2026-09-06", "2026-09-07"],
+            {"pattern": "weekdays", "weekdays": [0]},
+        ),
+        (
+            "Pacific/Auckland",
+            "America/Los_Angeles",
+            ["2026-09-06", "2026-09-07"],
+            {"ended_on": "2026-09-07"},
+        ),
     ],
 )
-async def test_after_a_move_no_dose_is_dated_ahead_of_today(client, monkeypatch, old, new, days):
+async def test_after_a_move_no_dose_hides_tomorrows_reminder(
+    client, monkeypatch, old, new, days, item
+):
     import app.db as _db
 
     at = datetime.datetime(2026, 9, 6, 21, 30, tzinfo=datetime.UTC)
@@ -585,10 +600,14 @@ async def test_after_a_move_no_dose_is_dated_ahead_of_today(client, monkeypatch,
     h = _auth(token)
     _freeze_at(monkeypatch, at)
     schedule = {"pattern": "daily", "slots": [{"time": "08:00"}], "remind": True, "tz": old}
-    body = {"member_id": me, "name": "Statin", "started_on": "2026-09-01", "schedule": schedule}
-    row = await _create(client, unit, h, body)
+    item = dict(item)
+    body = {"member_id": me, "name": "Statin", "started_on": "2026-09-01"}
+    if ended_on := item.pop("ended_on", None):
+        body |= {"is_course": True, "ended_on": ended_on}
+    row = await _create(client, unit, h, body | {"schedule": schedule | item})
     sid = uuid.UUID(row["id"])
-    (event,) = await _events(row["id"])
+    # The course is over by the real clock, so it has no reminder to answer.
+    event = next(iter(await _events(row["id"])), None)
     today = ds.local_today(old, at)
     # Yesterday's and today's doses both answered the one reminder.
     async with _db.SessionLocal() as session:
@@ -599,8 +618,8 @@ async def test_after_a_move_no_dose_is_dated_ahead_of_today(client, monkeypatch,
                     supplement_id=sid,
                     member_id=uuid.UUID(me),
                     taken_on=day,
-                    reminder_event_id=event.id,
-                    reminder_on=day,
+                    reminder_event_id=event and event.id,
+                    reminder_on=event and day,
                 )
             )
         await session.commit()
