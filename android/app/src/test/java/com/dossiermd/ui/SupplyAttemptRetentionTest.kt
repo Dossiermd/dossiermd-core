@@ -121,7 +121,7 @@ class SupplyAttemptRetentionTest {
         assertEquals("one attempt, one key: $keys", 2, keys.size)
         assertEquals("Retry reused the lost refill's key", keys[0], keys[1])
         val bodies = api.requestBodies.filter { it.first == "POST" && it.second == stock }.map { it.third }
-        assertEquals(List(2) { """{"kind":"refill","quantity":30.0}""" }, bodies)
+        assertEquals(List(2) { """{"kind":"refill","quantity":30.0,"expected_unit":"tablet"}""" }, bodies)
     }
 
     @Test fun aLostRefillSurvivesASwitchOfPersonAndBack() {
