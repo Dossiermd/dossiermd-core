@@ -405,6 +405,11 @@
       "parseAuthRetry.integer": ["Double ( header )"]
     }
   },
+  "E09: Integer count in a DossierMD response header; no editable string input.": {
+    "web/src/lib/api.ts": {
+      "unreadableDaysOf": ["Number ( res . headers . get ( \"x-archive-unreadable-days\" ) ?? 0 )"]
+    }
+  },
   "E09: JSON number canonicalization for record comparison, not an editor.": {
     "web/src/lib/recordComparison.ts": {
       "canonicalValue": ["Number ( parts [ 1 ] )"]

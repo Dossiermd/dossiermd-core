@@ -12,7 +12,6 @@ import enum
 import json
 import uuid
 
-from cryptography.exceptions import InvalidTag
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,10 +19,11 @@ from app.audit.log import record_audit
 from app.models.audit import AuditAction
 from app.models.cycle import CycleLog
 from app.security.boundary import open_family_cipher
-from app.security.envelope import PRIVATE_UNREADABLE, FamilyCipher, PrivateSlotUnavailableError
+from app.security.envelope import FamilyCipher, PrivateSlotUnavailableError
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.day_revision import same_revision, stamp_revision
+from app.services.unreadable_day import UnreadableReason, unreadable_reason
 
 # Bounds for the list read. Two years covers every chart range the clients offer (the widest is
 # "All" on the BBT chart) while keeping a decades-long history from being decrypted on each page
@@ -63,6 +63,11 @@ class CycleDayPrivateError(PrivateSlotUnavailableError):
     The routes answer 409 ``cycle_day_private``: another try can't help, unlike a 428."""
 
 
+class CycleDayUnreadableError(Exception):
+    """The stored day is damaged, and the write did not say it means to replace it. The routes
+    answer 409 ``cycle_day_unreadable`` and write nothing."""
+
+
 class _Unchecked(enum.Enum):
     UNCHECKED = enum.auto()
 
@@ -100,36 +105,40 @@ async def _get_or_create_day(
     principal: Principal,
     expected_updated_at: Revision = UNCHECKED,
     exclude_from_processing: bool | None = None,
+    *,
+    replace_unreadable: bool = False,
 ) -> CycleLog:
     """The day's row, created when absent. Call under the family crypto lock, so the revision
     check and the write that follows it see the same row. Without an explicit
     ``exclude_from_processing`` a new day follows the family's "Private by default" and a saved
-    one keeps its own privacy."""
+    one keeps its own privacy. A damaged day is returned only with ``replace_unreadable``."""
     from app.services.private_egress import creation_private
 
     entry = await _find_day(session, family_id, member_id, logged_on)
-    if entry is not None and entry.exclude_from_processing and entry.payload_ciphertext:
-        # Before the revision check: a device that can't open the day was never shown it, and
-        # "changed on another device" would be wrong for as long as it lacks the key.
-        locked = False
+    reason: UnreadableReason | None = None
+    if entry is not None and entry.payload_ciphertext:
         async with open_family_cipher(
             session, family_id, principal, reason="record cycle"
         ) as cipher:
             try:
-                cipher.decrypt(
-                    entry.payload_ciphertext,
-                    context=entry.aad_context("payload_ciphertext"),
-                    expected=True,
-                )
-            except InvalidTag:
-                pass  # damaged: a whole-day save repairs it
-            except PRIVATE_UNREADABLE:
-                locked = True
-        if locked:  # raised out here, as the block turns it into a 428
+                decrypt_cycle(cipher, entry, expected=replace_unreadable)
+            except Exception as exc:
+                reason = _unreadable(cipher, entry, exc)
+                if reason is None:
+                    raise
+        if reason == "locked":
+            # Before the revision check: a device that can't open the day was never shown it, and
+            # "changed on another device" would be wrong for as long as it lacks the key. Raised
+            # out here, as the block turns it into a 428.
             raise CycleDayPrivateError("this private day can't be opened")
     if not isinstance(expected_updated_at, _Unchecked) and not same_revision(
         entry.updated_at if entry else None, expected_updated_at
     ):
+        raise CycleDayConflictError
+    if reason == "damaged" and not replace_unreadable:
+        raise CycleDayUnreadableError
+    if reason is None and replace_unreadable:
+        # It opens after all: the person agreed to replace something they could not see.
         raise CycleDayConflictError
     if entry is None:
         entry = CycleLog(
@@ -158,6 +167,7 @@ async def log_cycle_day(
     principal: Principal,
     expected_updated_at: datetime.datetime | None,
     exclude_from_processing: bool | None = None,
+    replace_unreadable: bool = False,
 ) -> CycleLog:
     """Create or REPLACE the whole entry for one person on one day. Any field absent from
     ``payload`` is written as null — use ``merge_cycle_day`` for a partial update.
@@ -165,7 +175,7 @@ async def log_cycle_day(
     A whole-day replace is only safe over the version the caller saw, so ``expected_updated_at``
     must be the stored day's revision (None: no day was saved). Anything else raises
     ``CycleDayConflictError`` before a write: an old offline capture or a stale tab can no longer
-    erase a newer day."""
+    erase a newer day. A damaged day is replaced only with ``replace_unreadable``."""
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     entry = await _get_or_create_day(
         session,
@@ -175,6 +185,7 @@ async def log_cycle_day(
         principal,
         expected_updated_at,
         exclude_from_processing,
+        replace_unreadable=replace_unreadable,
     )
     async with open_family_cipher(session, family_id, principal, reason="record cycle") as cipher:
         entry.payload_ciphertext = cipher.encrypt_str(
@@ -194,13 +205,61 @@ async def log_cycle_day(
     return entry
 
 
-def decrypt_cycle(cipher: FamilyCipher, entry: CycleLog) -> dict:
+def decrypt_cycle(cipher: FamilyCipher, entry: CycleLog, *, expected: bool = False) -> dict:
     if not entry.payload_ciphertext:
         return {}
     return json.loads(
         cipher.decrypt_str(
-            entry.payload_ciphertext, context=entry.aad_context("payload_ciphertext")
+            entry.payload_ciphertext,
+            context=entry.aad_context("payload_ciphertext"),
+            expected=expected,
         )
+    )
+
+
+def _unreadable(cipher: FamilyCipher, entry: CycleLog, exc: Exception) -> UnreadableReason | None:
+    return unreadable_reason(
+        cipher, entry.payload_ciphertext, exc, private=entry.exclude_from_processing
+    )
+
+
+def bleeding_days(
+    flow_by_day: dict[datetime.date, str | None], unreadable: set[datetime.date]
+) -> set[datetime.date]:
+    """The days with a flow, and one or two damaged days between two of them: what such a day said
+    is unknown, and read as "no bleeding" it would split one period in two. A longer gap may be the
+    time between two periods.
+    Twin of ``bleedingDays`` in web/src/lib/cycle.ts, Android and iOS."""
+    bleeding = {day for day, flow in flow_by_day.items() if flow}
+    one = datetime.timedelta(days=1)
+    for day in sorted(unreadable):
+        gap = [day] if day + one not in unreadable else [day, day + one]
+        if day - one in bleeding and gap[-1] + one in bleeding:
+            bleeding.update(gap)
+    return bleeding
+
+
+def period_starts(
+    flow_by_day: dict[datetime.date, str | None], unreadable: set[datetime.date]
+) -> list[datetime.date]:
+    """Spotting alone is not a period. Ovulation spotting, implantation spotting and breakthrough
+    bleeding each forge a false cycle start, which shortens the average and can flip regularity to
+    "irregular". A start must reach ``light``, or its next day that opens must.
+    Twin of ``detectPeriodStarts`` in web/src/lib/cycle.ts, Android and iOS."""
+    bleeding = bleeding_days(flow_by_day, unreadable)
+    strong = {day for day, flow in flow_by_day.items() if flow and flow != "spotting"}
+    one = datetime.timedelta(days=1)
+
+    def next_open(day: datetime.date) -> datetime.date:
+        day += one
+        while day in unreadable and day in bleeding:
+            day += one
+        return day
+
+    return sorted(
+        day
+        for day in bleeding
+        if day - one not in bleeding and (day in strong or next_open(day) in strong)
     )
 
 
@@ -307,6 +366,14 @@ async def list_cycle_logs(
             except PrivateSlotUnavailableError:
                 if cipher.has_private_key:
                     raise  # a private day while its key is locked is left out
+            except Exception as exc:
+                # Listed without its content, so nobody takes it for a day with nothing logged.
+                reason = _unreadable(cipher, entry, exc)
+                if reason is None:
+                    raise
+                if entry.exclude_from_processing and not cipher.has_private_key:
+                    continue  # left out too: damage in its header hides which key it is under
+                out.append((entry, {"unreadable": reason}))
     await record_audit(
         session,
         actor_type=principal.actor_type,

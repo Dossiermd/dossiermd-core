@@ -70,6 +70,10 @@ export const KEY_CHANGE_COPY = {
   done: "Your family's keys have changed.",
   done_elsewhere:
     "If you didn't save the new recovery phrase, make a new one with Reissue recovery phrase.",
+  unreadable_day:
+    "1 journal or cycle day was damaged and couldn't be opened, so what it said can no longer be recovered. It stays listed as damaged until somebody replaces or deletes it.",
+  unreadable_days:
+    "{count} journal or cycle days were damaged and couldn't be opened, so what they said can no longer be recovered. They stay listed as damaged until somebody replaces or deletes them.",
   not_received: "We couldn't reach the server, so nothing has changed. Please try again.",
   not_prepared:
     "We couldn't make the new keys on this device, so nothing has changed. Please try again.",
@@ -102,6 +106,13 @@ export const KEY_CHANGE_NOTICES = {
     body: "A family with emergency access to yours has new keys. The access works again once you confirm their new safety code in Connections.",
   },
 } as const;
+
+/** What a finished change says about the damaged days it could not open; null when there were none. */
+export function keyChangeUnreadable(attempt: { status: string; unreadable_days?: number } | null | undefined): string | null {
+  const count = attempt?.status === "done" ? (attempt.unreadable_days ?? 0) : 0;
+  if (!count) return null;
+  return count === 1 ? KEY_CHANGE_COPY.unreadable_day : KEY_CHANGE_COPY.unreadable_days.replace("{count}", String(count));
+}
 
 export function keyChangeFailure(error: string | null | undefined): string {
   return KEY_CHANGE_FAILED[error ?? ""] ?? KEY_CHANGE_FAILED.failed;

@@ -33,11 +33,11 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
-from typing import Any
+from typing import Any, NamedTuple
 
 from cryptography.exceptions import InvalidSignature, InvalidTag
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from sqlalchemy import delete, func, null, or_, select, update
+from sqlalchemy import delete, func, null, or_, select, true, update
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -103,6 +103,7 @@ from app.security.envelope import (
     SLOT_PRIVATE,
     SLOT_STANDARD,
     FamilyCipher,
+    LockedPrivateEpochError,
     PrivateSlotUnavailableError,
     _CipherLease,
     wrap_key_to_xwing,
@@ -128,6 +129,14 @@ _REWRAP_BATCH = 200
 # Rows a DEK rotation holds in memory at a time. asyncpg's cursor fetches at least 50 at once,
 # so a smaller number would not lower the bound.
 _REENCRYPT_BATCH = 200
+
+
+# A journal or cycle day that no longer opens is kept whole under the new keys behind this byte.
+# No saved day starts with it (they are UTF-8 JSON), so every reader still finds it damaged
+# (``app/services/unreadable_day.py``) and the person can replace or delete it.
+DAMAGED_PREFIX = b"\xff"
+# More of them than this looks like a fault of ours, not like damage: the change stops.
+_MAX_DAMAGED_DAYS = 50
 
 
 # The 128-byte key bundle sealed to one member's public key (capsule, nonce, tag), and the same
@@ -216,6 +225,9 @@ class EncryptedModel:
     # ``family_id`` match; child models (no family_id of their own) scope via a parent.
     scope: Callable[[Any, uuid.UUID], Any] = field(default=_family_scope)
     names: tuple[_BlindName, ...] = ()
+    # The person is shown a day that can't be opened and can replace or delete it, so a key change
+    # keeps it as damaged. One unreadable row of any other model stops the change.
+    keeps_damaged: bool = False
 
 
 def _workout_exercise_scope(model: Any, fid: uuid.UUID) -> Any:
@@ -301,7 +313,9 @@ ENCRYPTED_MODELS: tuple[EncryptedModel, ...] = (
         (_Field("staged_ciphertext", "import_run"),),
     ),
     EncryptedModel(SocialHistory, (_Field("payload_ciphertext", "social_history"),)),
-    EncryptedModel(JournalEntry, (_Field("payload_ciphertext", "journal_entry"),)),
+    EncryptedModel(
+        JournalEntry, (_Field("payload_ciphertext", "journal_entry"),), keeps_damaged=True
+    ),
     EncryptedModel(
         CalendarEvent,
         (
@@ -395,7 +409,7 @@ ENCRYPTED_MODELS: tuple[EncryptedModel, ...] = (
     EncryptedModel(NewbornLog, (_Field("payload_ciphertext", "newborn_log"),)),
     EncryptedModel(GeneticVariant, (_Field("payload_ciphertext", "genetic_variant"),)),
     EncryptedModel(TreatmentCycle, (_Field("payload_ciphertext", "treatment_cycle"),)),
-    EncryptedModel(CycleLog, (_Field("payload_ciphertext", "cycle"),)),
+    EncryptedModel(CycleLog, (_Field("payload_ciphertext", "cycle"),), keeps_damaged=True),
     EncryptedModel(DailyCheckin, (_Field("payload_ciphertext", "daily_checkin"),)),
     EncryptedModel(Hub, (_Field("payload_ciphertext", "hub"),)),
     EncryptedModel(StandTest, (_Field("payload_ciphertext", "stand_test"),)),
@@ -598,7 +612,7 @@ async def _reencrypt_model(
     new: FamilyCipher,
     *,
     tokens: _BlindTokens | None = None,
-) -> int:
+) -> tuple[int, int]:
     """Re-encrypt one model's ciphertext columns old→new. Reads via a column select
     (never touches deferred attributes on a loaded instance, which would trigger a
     forbidden async lazy-load) and writes via a per-row UPDATE.
@@ -614,6 +628,8 @@ async def _reencrypt_model(
     swapped to the new ref; the old file is queued for deletion in the same transaction
     (``defer_blob_delete``), and a rotation that fails leaves the new one to the worker
     (``stage_blob``).
+
+    Returns the fields re-encrypted and the damaged days kept (``EncryptedModel.keeps_damaged``).
     """
     # Build the select: id, then each field's ciphertext column, plus backend+ref columns
     # for fs-capable blob fields. Track each field's positional index into the row. A deferred
@@ -648,8 +664,10 @@ async def _reencrypt_model(
         plan.append((f, attr_idx, backend_idx, ref_idx))
     names = [(name, idx + at) for at, name in enumerate(spec.names)] if tokens else []
     select_cols.extend(getattr(spec.model, name.attr) for name, _ in names)
+    if spec.keeps_damaged:  # last: whether the day is private, as every journal day is
+        select_cols.append(getattr(spec.model, "exclude_from_processing", true()))
 
-    changed = 0
+    changed = damaged = 0
     async with _streamed(
         session, select(*select_cols).where(spec.scope(spec.model, family_id))
     ) as rows:
@@ -713,10 +731,19 @@ async def _reencrypt_model(
                         continue
                     if spec.model is Integration and is_kms_credential(blob):
                         continue  # a connector's own operational key, not the family's
-                    plaintext = old.decrypt(blob, context=aad)
-                    values[f.attr] = new.encrypt(
-                        plaintext, context=aad, private=_is_private_slot(blob)
-                    )
+                    private = _is_private_slot(blob)
+                    try:
+                        plaintext = old.decrypt(blob, context=aad)
+                    except (InvalidTag, LockedPrivateEpochError):
+                        if not spec.keeps_damaged:
+                            raise
+                        # The old bytes are sealed again rather than left alone: much of a damaged
+                        # entry can still be read with the old key. Its header may be the damaged
+                        # part, so the row says which key it goes under. A day of another epoch is
+                        # final too: only the bundle that is replaced here could still open one.
+                        plaintext, private = DAMAGED_PREFIX + blob, bool(row[-1])
+                        damaged += 1
+                    values[f.attr] = new.encrypt(plaintext, context=aad, private=private)
                     changed += 1
                     for name, at in names:
                         if tokens is None or name.source != f.attr or not is_blinded(row[at]):
@@ -728,7 +755,7 @@ async def _reencrypt_model(
                 await session.execute(
                     update(spec.model).where(spec.model.id == rid).values(**values)
                 )
-    return changed
+    return changed, damaged
 
 
 async def _retire_export_artifacts(session: AsyncSession, family_id: uuid.UUID) -> None:
@@ -1098,6 +1125,12 @@ async def _end_graduation_links(session: AsyncSession, family_id: uuid.UUID) -> 
     )
 
 
+class KeyChangeResult(NamedTuple):
+    key_epoch: int
+    # Journal and cycle days that did not open and were kept as damaged.
+    unreadable_days: int
+
+
 class KeyChangeRefused(ValueError):
     """What the device sent does not fit the family as it is now. ``code`` is a fixed word."""
 
@@ -1187,14 +1220,17 @@ async def rotate_tno_family_keys(
     recovery_wrapped: bytes,
     actor_id: uuid.UUID,
     recovery_escrow: bytes | None = None,
-) -> int:
+) -> KeyChangeResult:
     """Replace a ``tno_v3`` family's keys with ``new_keys``, made on ``actor_id``'s device for
-    ``key_epoch + 1``, and return the new epoch.
+    ``key_epoch + 1``.
 
     Every row is re-encrypted from the bound old bundle in the caller's transaction, slot by slot:
     the encrypted fields, the blind indexes, both sides' share keys. What cannot move ends or
     waits for a device: read tokens and AI assistants, graduation invitations, stored exports,
     sealed report schedules, emergency keys in both directions.
+
+    A damaged journal or cycle day is kept as damaged and counted. Anything else that does not
+    open refuses the change (``entries_unreadable``): nobody would be told that it is lost.
 
     A file, like a share, keeps its own key and only that key's wrap moves: somebody with the old
     family keys, an older copy of the database and the file store itself could still open it.
@@ -1273,7 +1309,7 @@ async def rotate_tno_family_keys(
     session.info.setdefault(_LEASES, []).append(new_cipher)
 
     try:
-        fields_reencrypted = 0
+        fields_reencrypted = damaged_days = 0
         async with open_family_cipher(
             session,
             family_id,
@@ -1295,21 +1331,33 @@ async def rotate_tno_family_keys(
                     f"family {family_id} has incoming entries that cannot be opened",
                 )
             tokens = _BlindTokens(old_cipher, new_cipher)
-            for spec in ENCRYPTED_MODELS:
-                if spec.model.__tablename__ not in existing:
-                    continue
-                fields_reencrypted += await _reencrypt_model(
-                    session,
-                    spec,
-                    family_id,
-                    old_cipher,
-                    new_cipher,
-                    tokens=tokens,
+            try:
+                for spec in ENCRYPTED_MODELS:
+                    if spec.model.__tablename__ not in existing:
+                        continue
+                    changed, damaged = await _reencrypt_model(
+                        session,
+                        spec,
+                        family_id,
+                        old_cipher,
+                        new_cipher,
+                        tokens=tokens,
+                    )
+                    fields_reencrypted += changed
+                    damaged_days += damaged
+                await tokens.finish(session, family_id, existing)
+                fields_reencrypted += await _rewrap_shared_ceks(
+                    session, family_id, old_cipher, new_cipher
                 )
-            await tokens.finish(session, family_id, existing)
-            fields_reencrypted += await _rewrap_shared_ceks(
-                session, family_id, old_cipher, new_cipher
-            )
+            except (InvalidTag, LockedPrivateEpochError):
+                raise KeyChangeRefused(
+                    "entries_unreadable", f"family {family_id} has an entry that cannot be opened"
+                ) from None
+            if damaged_days > _MAX_DAMAGED_DAYS:
+                raise KeyChangeRefused(
+                    "entries_unreadable",
+                    f"family {family_id} has {damaged_days} days that cannot be opened",
+                )
             chunks_dropped = await _drop_rag_chunks(session, family_id, existing)
             await _retire_export_artifacts(session, family_id)
             await _pause_sealed_schedules(session, family_id)
@@ -1361,11 +1409,12 @@ async def rotate_tno_family_keys(
             family_id=family_id,
             reason=(
                 f"tno family keys rotated: {fields_reencrypted} fields re-encrypted, "
+                f"{damaged_days} damaged days kept, "
                 f"{chunks_dropped} RAG chunks dropped, "
                 f"key_epoch {old_epoch}->{new_epoch}"
             ),
         )
-        return new_epoch
+        return KeyChangeResult(new_epoch, damaged_days)
     finally:
         new_cipher.close()
         leases = session.info.get(_LEASES, [])

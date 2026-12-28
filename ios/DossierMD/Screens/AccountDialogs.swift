@@ -1093,6 +1093,8 @@ struct IntimacyDialog: View {
                     }
                 } catch where isCycleDayPrivate(error) {
                     throw LocalWriteRefusal(message: CYCLE_DAY_PRIVATE)
+                } catch where isCycleDayUnreadable(error) {
+                    throw LocalWriteRefusal(message: JournalUnreadableCopy.REFUSED)
                 }
             }
             guard submit.snapshot == frozen, formWriteCurrent(frozen, repo: repo) else { return }

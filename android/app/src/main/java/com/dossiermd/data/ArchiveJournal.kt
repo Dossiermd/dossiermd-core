@@ -29,6 +29,16 @@ fun journalWordsNote(unopened: Int?): String? = when (unopened) {
     else -> "The words of $unopened journal entries could not be opened on this device, so they are not in this file."
 }
 
+/** The journal and cycle days the server had to leave out of an archive, because their stored entry
+ *  is damaged: the count in its [UNREADABLE_DAYS_HEADER]. */
+fun leftOutDaysNote(count: Int?): String? = when (count) {
+    null, 0 -> null
+    1 -> "1 damaged journal or cycle day could not be opened, so it is not in this file. The README in the file says which day."
+    else -> "$count damaged journal or cycle days could not be opened, so they are not in this file. The README in the file lists them."
+}
+
+const val UNREADABLE_DAYS_HEADER = "X-Archive-Unreadable-Days"
+
 private const val JOURNAL_DATA = "data/journal_entries.json"
 private val JOURNAL_SHARD = Regex("viewer/data/journal_entries-\\d+\\.js")
 private const val END = 22

@@ -175,6 +175,18 @@ class IntimacyQuickLogTest {
         compose.onNodeWithText("Log intimacy").assertDoesNotExist()
     }
 
+    @Test fun aDamagedDayIsListedAndIsTheOnlyOneThisPageDeletes() {
+        api.on("$base/cycle-logs", """[$loggedDay,{"id":"bad","member_id":"mem-1","logged_on":"2026-06-01","updated_at":"2026-06-01T08:00:00Z","unreadable":"damaged"}]""")
+        api.onMethod("$base/cycle-logs/bad", "DELETE", "", statusCode = 204)
+        val off = session.copy(featureFlags = mapOf("cycle" to false, "intimacy_log" to true))
+        compose.renderScreen { CycleScreen(testViewModel(api.repository(vault)), off, preselectMemberId = "mem-1", intimacyOnly = true) }
+        compose.awaitText(JournalUnreadableCopy.DAMAGED)
+        compose.onNodeWithContentDescription("Delete entry").performScrollTo().performClick()
+        inDialog(hasText(CYCLE_DAMAGED_DELETE)).assertExists()
+        inDialog(hasText("Delete day") and hasClickAction()).performClick()
+        compose.waitUntil(5_000) { api.requests.any { it.startsWith("DELETE") && it.contains("cycle-logs/bad") } }
+    }
+
     @Test fun acceptedIntimacyStillShowsSavedWhenTheHistoryReadFails() {
         api.onMethod("$base/intimacy-log", "POST", loggedDay, statusCode = 201)
         api.on("$base/cycle-logs", """{"detail":"Try later"}""", statusCode = 503)

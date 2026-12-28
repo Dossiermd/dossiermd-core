@@ -21,6 +21,10 @@ class IntimacyHistoryTest {
                 notes = "period note", bbt = 36.6, sexual_activity = "protected"),
         ))
         assertEquals(listOf("newer", "older"), rows.map { it.id })
+        // A day that can't be opened may be an intimacy day, so it is listed, but not counted as one.
+        val damaged = CycleLogOut("damaged", "m1", "2026-10-04", unreadable = "damaged")
+        assertEquals(listOf(damaged), intimacyHistory(listOf(damaged)))
+        assertFalse(intimacySummary(listOf(damaged)).hasData)
         assertEquals(listOf("protected", "unprotected"), rows.map { it.sexual_activity })
         assertTrue(rows.all { it.flow == null && it.symptoms.isEmpty() && it.notes == null && it.bbt == null })
     }

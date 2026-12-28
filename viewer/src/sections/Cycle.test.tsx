@@ -32,6 +32,20 @@ describe("the cycle page", () => {
     expect(screen.getByText("Protected")).toBeTruthy();
     expect(screen.queryByText("No cycle days in this archive")).toBeNull();
   });
+  it("lists a day the export had to leave out, and keeps the period around it whole", () => {
+    const gone = FIXTURES.cycle_logs.find((c) => c.logged_on === "2026-07-02")!;
+    const boot = fixtureBoot();
+    ingest(["boot", 0, { ...boot, manifest: { ...boot.manifest, unreadable_days: [{
+      dataset: "cycle_logs", member_id: gone.member_id, date: gone.logged_on, reason: "damaged", private: true, person: "",
+    }] } }]);
+    for (const [key, rows] of Object.entries(FIXTURES)) {
+      if (rows.length) ingest([key, 0, { rows: key === "cycle_logs" ? FIXTURES.cycle_logs.filter((c) => c !== gone) : rows }]);
+    }
+    show();
+    expect(screen.getByText("The entry saved for this day is damaged and can't be opened.")).toBeTruthy();
+    expect(screen.getByText("28 d")).toBeTruthy();
+    expect(screen.getByText("5 d")).toBeTruthy();
+  });
   it("averages the logged cycles with the app's own maths", () => {
     deliverFixtureArchive();
     show();

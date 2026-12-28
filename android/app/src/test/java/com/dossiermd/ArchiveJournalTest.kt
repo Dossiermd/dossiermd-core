@@ -4,6 +4,7 @@ import com.dossiermd.data.ARCHIVE_WORDS_STAY
 import com.dossiermd.data.addJournalWords
 import com.dossiermd.data.archiveForImport
 import com.dossiermd.data.journalWordsNote
+import com.dossiermd.data.leftOutDaysNote
 import com.dossiermd.data.protectArchive
 import com.dossiermd.security.VaultCustody
 import com.google.gson.JsonArray
@@ -178,5 +179,13 @@ class ArchiveJournalTest {
         assertEquals("The words of 1 journal entry could not be opened on this device, so they are not in this file.", journalWordsNote(1))
         assertEquals("The words of 2 journal entries could not be opened on this device, so they are not in this file.", journalWordsNote(2))
         assertEquals("The words of your journal could not be added to this file.", journalWordsNote(null))
+    }
+
+    @Test
+    fun theNoteCountsTheDamagedDaysTheServerLeftOut() {
+        assertNull(leftOutDaysNote(null))
+        assertNull(leftOutDaysNote(0))
+        assertEquals("1 damaged journal or cycle day could not be opened, so it is not in this file. The README in the file says which day.", leftOutDaysNote(1))
+        assertEquals("2 damaged journal or cycle days could not be opened, so they are not in this file. The README in the file lists them.", leftOutDaysNote(2))
     }
 }

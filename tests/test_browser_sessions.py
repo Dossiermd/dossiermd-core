@@ -497,6 +497,8 @@ async def test_cors_exposes_exact_response_headers_and_rejects_foreign_origins(b
         "x-vault-epoch",
         # Says that a list left private entries out (web/src/lib/privateOmitted.ts reads it).
         "x-vault-private-omitted",
+        # How many damaged days an archive leaves out (web/src/lib/api.ts reads it).
+        "x-archive-unreadable-days",
     }
     async with AsyncClient(
         transport=ASGITransport(app=create_app()), base_url=ORIGINS["user"]

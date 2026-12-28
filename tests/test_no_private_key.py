@@ -15,6 +15,7 @@ from sqlalchemy import select
 
 import app.db as db
 from app.models import Base
+from app.models.cycle import CycleLog
 from app.security.envelope import SLOT_PRIVATE
 from tests.device_transport import DeviceTransport
 from tests.hub_helpers import (
@@ -26,6 +27,7 @@ from tests.hub_helpers import (
     hub_data,
 )
 from tests.recent_auth_cases import proof_headers
+from tests.test_damaged_days import FLIP_HEADER, _damage
 
 TODAY = datetime.datetime.now(datetime.UTC).date()
 OMITTED = "x-vault-private-omitted"
@@ -283,6 +285,35 @@ async def test_a_hub_of_a_private_condition_is_not_offered_for_deletion(client, 
         assert refused.status_code == 428, refused.text
         assert refused.json()["detail"]["code"] == "vault_private_key_required"
     assert (await client.get(hub, headers=headers)).status_code == 200
+
+
+async def test_an_archive_asks_for_the_private_key_for_a_damaged_private_day(client, keys):
+    """Damage in the header hides which key the day is under, so it reads like no private day."""
+    keys("all")
+    token, fid, me = await ctx(client, "no-private-damaged@example.com")
+    await enable_flag("cycle")
+    headers = auth(token)
+    day = {
+        "member_id": str(me),
+        "logged_on": _day(-1),
+        "flow": "heavy",
+        "exclude_from_processing": True,
+    }
+    saved = await client.post(f"/families/{fid}/cycle-logs", json=day, headers=headers)
+    assert saved.status_code == 201, saved.text
+    await _damage(CycleLog, saved.json()["id"], FLIP_HEADER)
+    for mode in ("standard", "none"):
+        keys("all")
+        proof = await proof_headers(client, headers, fid)
+        keys(mode)
+        asked = await client.get(f"/families/{fid}/archive", headers=proof)
+        assert asked.status_code == 428, (mode, asked.text)
+        assert asked.json()["detail"]["code"] == "vault_private_key_required"
+    keys("all")
+    proof = await proof_headers(client, headers, fid)
+    whole = await client.get(f"/families/{fid}/archive", headers=proof)
+    assert whole.status_code == 200, whole.text
+    assert whole.headers["x-archive-unreadable-days"] == "1"
 
 
 async def test_an_export_is_never_silently_incomplete(client, keys):

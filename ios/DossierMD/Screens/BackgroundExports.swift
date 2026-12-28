@@ -267,7 +267,7 @@ struct BackgroundExports: View {
                         if job.kind == "archive" {
                             note = try await finishArchive(&file, familyId: family, userId: userId, passphrase: nil)
                         }
-                        return file
+                        return file.data
                     }
                     return note
                 }

@@ -191,7 +191,7 @@ async def request_family_key_change(
             row.attempt_id = req.attempt_id
             row.requested_by = current.user_id
             row.requested_token_version = current.user.token_version
-            row.status, row.error = "pending", None
+            row.status, row.error, row.unreadable_days = "pending", None, 0
             row.status_at = datetime.datetime.now(datetime.UTC)
             row.target_epoch = new_keys.key_epoch
             row.payload = pack_payload(**sent)

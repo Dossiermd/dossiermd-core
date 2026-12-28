@@ -188,7 +188,7 @@ class FamilyKeyChangeTest {
                     "start" to START, "confirm_title" to CONFIRM_TITLE, "confirm_body" to CONFIRM_BODY, "preparing" to PREPARING,
                     "running" to RUNNING, "running_elsewhere" to RUNNING_ELSEWHERE, "done" to DONE, "done_elsewhere" to DONE_ELSEWHERE,
                     "not_received" to NOT_RECEIVED, "not_prepared" to NOT_PREPARED, "phrase_ready" to PHRASE_READY, "offer_action" to OFFER_ACTION,
-                    "sign_out" to SIGN_OUT,
+                    "sign_out" to SIGN_OUT, "unreadable_day" to UNREADABLE_DAY, "unreadable_days" to UNREADABLE_DAYS,
                 ),
                 copy.entrySet().associate { it.key to it.value.asString },
             )
@@ -505,6 +505,21 @@ class FamilyKeyChangeTest {
         val elsewhere = keyOwnerSession("00000000-0000-4000-8000-0000000000a9", owner, email, flag = false).copy(role = "member")
         compose.setContent { FamilyKeyChangeCard(repo, elsewhere, offline = false) }
         compose.onNodeWithText("Switch back to it", substring = true).assertExists()
+    }
+
+    /** Whoever changed the keys learns that a damaged day could not be opened, also after the phrase is saved. */
+    @Test fun aFinishedChangeSaysHowManyDamagedDaysItCouldNotOpen() {
+        signedIn()
+        fake.on(path, """{"recommended":false,"attempt":{"attempt_id":"a","status":"done","status_at":"2026-01-01T00:00:00Z","error":null,"unreadable_days":2}}""")
+        compose.setContent {
+            androidx.compose.foundation.layout.Column { FamilyKeyChangeCard(repo, keyOwnerSession(family, owner, email, true), offline = false) }
+        }
+        val two = KeyChangeCopy.UNREADABLE_DAYS.replace("{count}", "2")
+        compose.waitUntilShowing(15_000) { compose.onAllNodes(androidx.compose.ui.test.hasText(two)).fetchSemanticsNodes().isNotEmpty() }
+        val done = com.dossiermd.data.FamilyKeyChangeAttempt("a", "done", "2026-01-01T00:00:00Z", unreadable_days = 1)
+        assertEquals(KeyChangeCopy.UNREADABLE_DAY, KeyChangeCopy.unreadable(done))
+        assertNull(KeyChangeCopy.unreadable(done.copy(unreadable_days = 0)))
+        assertNull(KeyChangeCopy.unreadable(done.copy(status = "failed")))
     }
 
     @Test fun theOwnersCardOffersTheChangeOnlyWithTheFlagAndTheKeys() {

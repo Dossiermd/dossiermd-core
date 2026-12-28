@@ -101,10 +101,11 @@ final class ArchiveJournalTests: XCTestCase {
     func testTheWordsAreTakenOutAgainBeforeAnImport() async throws {
         let before = try members(fixture.zip)
         for passphrase in ["", "correct horse"] {
-            var file: Data = fixture.zip
+            var download = ArchiveDownload(data: fixture.zip)
             _ = try await finishArchive(
-                &file, familyId: fixture.family_id, userId: fixture.user_id, passphrase: passphrase.isEmpty ? nil : passphrase
+                &download, familyId: fixture.family_id, userId: fixture.user_id, passphrase: passphrase.isEmpty ? nil : passphrase
             )
+            var file = download.data
             try await archiveForImport(&file, passphrase: passphrase)
             for (old, new) in zip(before, try members(file)) {
                 XCTAssertEqual(old.name, new.name)
@@ -180,14 +181,15 @@ final class ArchiveJournalTests: XCTestCase {
     /// What both downloads do to an archive before the share sheet gets it.
     func testAFinishedArchiveHoldsTheWordsAndIsProtectedWithAPassphrase() async throws {
         let words = Data("Walked by the lake.".utf8)
-        var plain: Data = fixture.zip
+        var plain = ArchiveDownload(data: fixture.zip)
         let note = try await finishArchive(&plain, familyId: fixture.family_id, userId: fixture.user_id, passphrase: nil)
-        XCTAssertNotNil(plain.range(of: words))
+        XCTAssertNotNil(plain.data.range(of: words))
         XCTAssertEqual(journalWordsNote(fixture.unopened), note)
-        var sealed: Data = fixture.zip
-        _ = try await finishArchive(&sealed, familyId: fixture.family_id, userId: fixture.user_id, passphrase: "correct horse")
-        XCTAssertTrue(sealed.starts(with: Data("DMARC1\0\0".utf8)))
-        XCTAssertNil(sealed.range(of: words))
+        var sealed = ArchiveDownload(data: fixture.zip, unreadableDays: 1)
+        let both = try await finishArchive(&sealed, familyId: fixture.family_id, userId: fixture.user_id, passphrase: "correct horse")
+        XCTAssertEqual([leftOutDaysNote(1), journalWordsNote(fixture.unopened)].compactMap { $0 }.joined(separator: " "), both)
+        XCTAssertTrue(sealed.data.starts(with: Data("DMARC1\0\0".utf8)))
+        XCTAssertNil(sealed.data.range(of: words))
     }
 
     func testTheNoteSaysPlainlyWhichWordsAreNotInTheFile() {
@@ -195,5 +197,12 @@ final class ArchiveJournalTests: XCTestCase {
         XCTAssertEqual("The words of 1 journal entry could not be opened on this device, so they are not in this file.", journalWordsNote(1))
         XCTAssertEqual("The words of 2 journal entries could not be opened on this device, so they are not in this file.", journalWordsNote(2))
         XCTAssertEqual("The words of your journal could not be added to this file.", journalWordsNote(nil))
+    }
+
+    func testTheNoteCountsTheDamagedDaysTheServerLeftOut() {
+        XCTAssertNil(leftOutDaysNote(nil))
+        XCTAssertNil(leftOutDaysNote(0))
+        XCTAssertEqual("1 damaged journal or cycle day could not be opened, so it is not in this file. The README in the file says which day.", leftOutDaysNote(1))
+        XCTAssertEqual("2 damaged journal or cycle days could not be opened, so they are not in this file. The README in the file lists them.", leftOutDaysNote(2))
     }
 }

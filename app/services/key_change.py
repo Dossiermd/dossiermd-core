@@ -58,8 +58,8 @@ logger = logging.getLogger("mm.key_change")
 FLAG = "family_key_change"
 #: ``busy``: a backup capture, or other work on the family, was in the way. ``expired``: the job
 #: never got the keys in time. ``owner_changed`` / ``members_changed`` / ``keys_changed``: the
-#: family is not as it was when the owner asked. ``entries_unreadable``: incoming entries that
-#: no key opens would have been lost.
+#: family is not as it was when the owner asked. ``entries_unreadable``: something no key opens
+#: would have been lost (a damaged journal or cycle day is kept and counted instead).
 ERRORS = (
     "busy",
     "expired",
@@ -258,7 +258,7 @@ async def _change(
                 if row is None or row.payload is None:
                     raise KeyChangeRefused("failed", "the attempt has ended")
                 actor_id = await _require_same_owner(session, row)
-                await rotate_tno_family_keys(
+                changed = await rotate_tno_family_keys(
                     session,
                     family_id,
                     new_keys=new_keys,
@@ -267,6 +267,7 @@ async def _change(
                 )
                 others = await _notify(session, family_id, attempt_id)
                 row.status, row.status_at, row.payload = "done", _now(), None
+                row.unreadable_days = changed.unreadable_days
                 # A 72-hour hold started before the change carries the old keys.
                 row.holds_to_purge = True
                 await session.commit()

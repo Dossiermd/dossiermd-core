@@ -281,7 +281,7 @@ private struct OwnFamilyKeyChange: View {
             }
         }
         .sheet(isPresented: $phraseOpen) {
-            if let phrase = mine?.recoveryPhrase { NewFamilyPhraseSheet(phrase: phrase, onSaved: onPhraseSaved) }
+            if let phrase = mine?.recoveryPhrase { NewFamilyPhraseSheet(phrase: phrase, note: KeyChangeCopy.unreadable(state?.attempt), onSaved: onPhraseSaved) }
         }
         .onChange(of: mine?.done == true, initial: true) { _, done in phraseOpen = done }
     }
@@ -303,6 +303,7 @@ private struct OwnFamilyKeyChange: View {
                 if state?.attempt?.status == "done" {
                     MutedText("\(KeyChangeCopy.DONE) \(KeyChangeCopy.DONE_ELSEWHERE)")
                 }
+                if let note = KeyChangeCopy.unreadable(state?.attempt) { Announced(note) }
                 if let failure { WriteErrorText(message: failure) }
                 if offline.offline { MutedText("Connect to the internet to change the keys.") }
                 Button { open = true } label: { Text(KeyChangeCopy.START).frame(maxWidth: .infinity) }
@@ -317,6 +318,7 @@ private struct OwnFamilyKeyChange: View {
 /// The family's new recovery phrase. This phone holds the only copy, so it closes only by hand.
 private struct NewFamilyPhraseSheet: View {
     let phrase: String
+    let note: String?
     let onSaved: () -> Void
 
     var body: some View {
@@ -325,6 +327,7 @@ private struct NewFamilyPhraseSheet: View {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 10) {
                         Announced(KeyChangeCopy.DONE)
+                        if let note { Announced(note) }
                         NewRecoveryPhrase(phrase: phrase)
                     }
                     .padding(16)

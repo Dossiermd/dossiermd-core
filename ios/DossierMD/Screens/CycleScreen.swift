@@ -163,21 +163,42 @@ private func cycleMean(_ xs: [Double]) -> Double {
     xs.reduce(0, +) / Double(xs.count)
 }
 
+/// The days with a flow, and one or two damaged days between two of them: what such a day said is
+/// unknown, and read as "no bleeding" it would split one period in two. A longer gap may be the time
+/// between two periods.
+/// TWIN: web `lib/cycle.ts` / Android `ui/CycleScreen.kt` `bleedingDays`, server
+/// `app/services/cycle.py` `bleeding_days`.
+func bleedingDays(_ logs: [CycleLogOut]) -> Set<String> {
+    var bleeding = Set(logs.filter { !($0.flow ?? "").isEmpty }.map { $0.logged_on })
+    let unreadable = Set(logs.filter { $0.unreadable != nil }.map { $0.logged_on })
+    for day in unreadable.sorted() {
+        let next = addDaysIso(day, 1)
+        let gap = unreadable.contains(next) ? [day, next] : [day]
+        if bleeding.contains(addDaysIso(day, -1)) && bleeding.contains(addDaysIso(gap[gap.count - 1], 1)) { bleeding.formUnion(gap) }
+    }
+    return bleeding
+}
+
 /// Period starts = a bleeding day whose previous calendar day had no bleeding — but spotting
 /// alone doesn't open a period. Ovulation spotting, implantation spotting and breakthrough
 /// bleeding on contraception each forge a false cycle start, which shortens the measured
 /// average, widens the range, and can flip the regularity verdict to "irregular". A start must
 /// reach `light` (FLOW_RANK >= 2), or be the first day of a run that does.
 func detectPeriodStarts(_ logs: [CycleLogOut]) -> [String] {
-    let bleeding = Set(logs.filter { !($0.flow ?? "").isEmpty }.map { $0.logged_on })
+    let bleeding = bleedingDays(logs)
     let strong = Set(
         logs.filter { (FLOW_RANK[$0.flow ?? ""] ?? 0) >= (FLOW_RANK["light"] ?? 2) }
             .map { $0.logged_on }
     )
+    let unreadable = Set(logs.filter { $0.unreadable != nil }.map { $0.logged_on })
+    func nextOpen(_ day: String) -> String {
+        var next = addDaysIso(day, 1)
+        while unreadable.contains(next) && bleeding.contains(next) { next = addDaysIso(next, 1) }
+        return next
+    }
     let days = bleeding.sorted()
     return days.filter {
-        !bleeding.contains(addDaysIso($0, -1))
-            && (strong.contains($0) || strong.contains(addDaysIso($0, 1)))
+        !bleeding.contains(addDaysIso($0, -1)) && (strong.contains($0) || strong.contains(nextOpen($0)))
     }
 }
 
@@ -227,7 +248,7 @@ func analyzeCycles(
     _ today: String = cycleTodayIso(),
     _ opts: CycleOptions = CycleOptions()
 ) -> CycleStats {
-    let bleeding = Set(logs.filter { !($0.flow ?? "").isEmpty }.map { $0.logged_on })
+    let bleeding = bleedingDays(logs)
     let starts = detectPeriodStarts(logs)
 
     var cycleLengths: [Int] = []
@@ -494,7 +515,7 @@ func classifyDay(_ iso: String, _ logByDay: [String: CycleLogOut], _ s: CycleSta
     // Fertility-only days (BBT / LH / mucus / activity) count as logged too — a daily BBT
     // tracker's calendar must not read as "not logged".
     if let log,
-       !log.symptoms.isEmpty || !(log.mood ?? "").isEmpty || !(log.notes ?? "").isEmpty
+       log.unreadable != nil || !log.symptoms.isEmpty || !(log.mood ?? "").isEmpty || !(log.notes ?? "").isEmpty
         || log.bbt != nil || !(log.lh_test ?? "").isEmpty
         || !(log.cervical_mucus ?? "").isEmpty || !(log.sexual_activity ?? "").isEmpty {
         return .LOGGED
@@ -629,18 +650,20 @@ struct CycleScreen: View {
                 } catch where isCycleDayConflict(error) {
                     // Nothing was stored: correctable under the same key.
                     throw LocalWriteRefusal(message: CYCLE_DAY_CONFLICT)
+                } catch where isCycleDayUnreadable(error) {
+                    throw LocalWriteRefusal(message: JournalUnreadableCopy.REFUSED)
                 }
             }
             // A day hidden by a person switch became UNKNOWN: only its Retry's answer settles it.
             guard formWriteCurrent(frozen, repo: repo),
                   submitStore.settle(frozen, row: Self.dayRow, attempt: attempt, result) else { return }
-            if (result.error as? LocalWriteRefusal)?.message == CYCLE_DAY_CONFLICT {
+            if let refusal = (result.error as? LocalWriteRefusal)?.message, [CYCLE_DAY_CONFLICT, JournalUnreadableCopy.REFUSED].contains(refusal) {
                 // Show the saved day again for the person to review, not the refused capture or
                 // the refused attempt (nothing was stored, so dropping it loses nothing saved).
                 reviewPick = nil
                 unsentPick = nil
                 daySubmit.clear()
-                dayError = CYCLE_DAY_CONFLICT
+                dayError = refusal
                 dayReseedOnRead = true
                 dayReseed += 1
                 refresh += 1
@@ -728,8 +751,10 @@ struct CycleScreen: View {
         let current = logByDay[date] ?? olderDay?.log
         // The shown day as the last landed read has it: nil while the day is being read (a read
         // shows no logs until it lands, so `current` is nil then), "" for no saved day, else its
-        // revision. The editor follows only a landed read.
-        let dayLanded: String? = logsRead == nil || (olderDayNeeded && olderDay == nil) ? nil : current?.updated_at ?? ""
+        // revision, marked when it can't be opened (a day found damaged may keep its revision). The
+        // editor follows only a landed read.
+        let dayLanded: String? = logsRead == nil || (olderDayNeeded && olderDay == nil) ? nil
+            : (current?.updated_at ?? "") + (current?.unreadable ?? "")
         let unsentChange = unsentDay.flatMap { unsentDayChange($0, captures.current(repo).writes, current, read: dayLanded != nil && !offlineState.offline) }
         let unsentSaves = self.unsentSaves()
         let dayHeld: String? = unsentDay != nil ? (unsentChange == nil ? CYCLE_DAY_BEING_SENT : nil)
@@ -955,15 +980,7 @@ struct CycleScreen: View {
                     onSelectDay: { date = $0; closeUnsent() },
                     // Deleting an entry is a write — viewers get the read-only list.
                     onDelete: !editable ? nil : { day in
-                        actions.run("day|\(day.id)", "Couldn't delete this day.", deleting: true, canRetry: { !($0 is LocalWriteRefusal) }) {
-                            do {
-                                try await repo.deleteCycle(fid, day.id, expectedUpdatedAt: day.updated_at ?? "")
-                            } catch where isCycleDayConflict(error) {
-                                // Nothing was deleted: the list shows the day as it is saved now.
-                                await MainActor.run { refresh += 1 }
-                                throw LocalWriteRefusal(message: CYCLE_DAY_DELETE_CONFLICT)
-                            }
-                        } onDone: { refresh += 1 }
+                        deleteDay(day, repo: repo, familyId: fid, actions: actions) { refresh += 1 }
                     }
                 ) }
 
@@ -1412,7 +1429,7 @@ func unsentDayChange(_ unsent: UnsentCycleDay, _ pending: [OfflineQueue.PendingW
 /// `day` is what saving `sent` stores. A privacy nobody chose follows the family's setting.
 private func isSentCycleDay(_ day: CycleLogOut, _ sent: CycleLogCreate) -> Bool {
     func trimmed(_ notes: String?) -> String { (notes ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
-    guard day.flow == sent.flow, Set(day.symptoms) == Set(sent.symptoms), day.mood == sent.mood,
+    guard day.unreadable == nil, day.flow == sent.flow, Set(day.symptoms) == Set(sent.symptoms), day.mood == sent.mood,
           trimmed(day.notes) == trimmed(sent.notes), day.lh_test == sent.lh_test,
           day.cervical_mucus == sent.cervical_mucus, day.sexual_activity == sent.sexual_activity,
           sent.exclude_from_processing == nil || day.exclude_from_processing == sent.exclude_from_processing else { return false }
@@ -1433,6 +1450,22 @@ private func isCycleDayRefusal(_ error: Error, _ code: String) -> Bool {
 }
 func isCycleDayConflict(_ error: Error) -> Bool { isCycleDayRefusal(error, "cycle_day_conflict") }
 func isCycleDayPrivate(_ error: Error) -> Bool { isCycleDayRefusal(error, "cycle_day_private") }
+/// 409 `cycle_day_unreadable`: the saved day can't be opened, and the save didn't say it means to
+/// replace it. Its words are the journal's (`JournalUnreadableCopy.REFUSED`).
+func isCycleDayUnreadable(_ error: Error) -> Bool { isCycleDayRefusal(error, "cycle_day_unreadable") }
+
+/// The question before a damaged day is deleted: nobody can say what it holds.
+/// TWIN (copy byte-identical): web `lib/cycle.ts` / Android `CYCLE_DAMAGED_DELETE`.
+let CYCLE_DAMAGED_DELETE = "What it says can't be shown. Deleting it removes it for good."
+
+extension CycleLogOut {
+    var isDamaged: Bool { unreadable == "damaged" }
+}
+
+/// What a day that can't be opened says in place of its content. The words are the journal's.
+func unreadableNote(_ day: CycleLogOut) -> String? {
+    day.unreadable == nil ? nil : day.isDamaged ? JournalUnreadableCopy.DAMAGED : JournalUnreadableCopy.LOCKED
+}
 
 /// Whether the day editor must read `day` itself. The list read holds the newest days only (two
 /// years, 2,000 rows), so a day before its oldest row may be saved without being listed. An empty
@@ -1581,6 +1614,10 @@ private struct DayEditorCard: View {
     // The saved day's revision this editor was seeded from (nil: none was saved). It moves only
     // with `followLandedRead`, so a newer day read under typed input never lends it its revision.
     @State private var revision: String?
+    // That day was damaged. It moves with `revision`: a day that opens after all is never replaced by
+    // a form that couldn't show it.
+    @State private var damaged: Bool
+    @State private var askReplace = false
     // The fields as last seeded: while they are untouched the editor follows each landed read.
     @State private var seededFields: DayFields
     // Made before any read of the day landed: a draft editor takes the first landed revision.
@@ -1660,11 +1697,15 @@ private struct DayEditorCard: View {
         // Always the saved day's revision, a reviewed capture included: the person opened the
         // refusal that says the day changed elsewhere and chose to save their capture over it.
         self._revision = State(initialValue: current?.updated_at)
+        self._damaged = State(initialValue: current?.isDamaged == true)
     }
 
     /// Until a day from before the list is first read nobody knows whether it was saved: nothing is
     /// filled in. TWIN: Android `dayHeld`, web `dayUnread`.
     private var fieldsHeld: Bool { dayUnread && awaitingRead && !offlineState.offline }
+
+    /// Listed only: its key isn't here, so the day is neither replaced nor deleted.
+    private var dayLocked: Bool { dayShown?.unreadable != nil && dayShown?.isDamaged != true }
 
     /// Nothing is typed into a day whose unsent save is not on screen: "Edit unsent save" shows it.
     private var unsentUnopened: Bool { held != nil && !editingUnsent }
@@ -1705,16 +1746,18 @@ private struct DayEditorCard: View {
         if draft != nil {
             // A draft keeps the revision it was opened against: a newer day landing under it is
             // a change elsewhere for the person to review, never one to replace unseen.
-            if firstRead && untouched { revision = current?.updated_at }
+            if firstRead && untouched { revision = current?.updated_at; damaged = current?.isDamaged == true }
             return
         }
         if untouched {
             revision = current?.updated_at
+            damaged = current?.isDamaged == true
             flow = saved.flow; symptoms = saved.symptoms; mood = saved.mood; notes = saved.notes; bbt = saved.bbt
             lhTest = saved.lhTest; mucus = saved.mucus; activity = saved.activity
             seededFields = saved
-        } else if current != nil && fieldsNow.showsSameDay(as: saved) {
-            revision = current?.updated_at
+        } else if let current, current.unreadable == nil, fieldsNow.showsSameDay(as: saved) {
+            revision = current.updated_at
+            damaged = false
             seededFields = saved
         }
     }
@@ -1725,7 +1768,34 @@ private struct DayEditorCard: View {
         guard draft == nil, landed != nil, let current else { return }
         shownDay = current
         revision = current.updated_at
+        damaged = current.isDamaged
         seededFields = DayFields(day: current, defaultPrivate: defaultPrivate)
+    }
+
+    private func save() {
+        let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        onSave(
+            CycleLogCreate(
+                member_id: "", // filled by caller
+                logged_on: date,
+                flow: flow,
+                symptoms: Array(symptoms),
+                mood: mood,
+                notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
+                // Convert the entered value back to °C for storage (the schema bound is °C).
+                bbt: parseNumber(bbt)
+                    .flatMap { metricValueOrNull("temperature",$0,tempUnitLabel(),"°C") },
+                lh_test: lhTest,
+                cervical_mucus: mucus,
+                sexual_activity: activity,
+                // An "off" nobody chose is left out: the server applies the setting as it
+                // is when the day is saved, however long it waited in the queue.
+                exclude_from_processing: keepPrivate || chosenPrivacy != nil || storedPrivacy != nil ? keepPrivate : nil,
+                expected_updated_at: revision,
+                // Only the confirmation leads here for a damaged day.
+                replace_unreadable: damaged ? true : nil
+            )
+        )
     }
 
     var body: some View {
@@ -1741,7 +1811,8 @@ private struct DayEditorCard: View {
                     Button(CYCLE_DAY_EDIT_UNSENT, action: onEditUnsent).frame(minHeight: 44)
                 }
                 if fieldsHeld && !dayFailed { CenteredLoader() }
-                if draft != nil, !draftIsAttempt, !editingUnsent, let dayShown { SavedDayPanel(day: dayShown) }
+                if draft != nil, !draftIsAttempt, !editingUnsent, let dayShown, dayShown.unreadable == nil { SavedDayPanel(day: dayShown) }
+                if let note = dayShown.flatMap({ unreadableNote($0) }) { MutedText(note) }
 
                 Group {
                 Text("Flow")
@@ -1785,7 +1856,7 @@ private struct DayEditorCard: View {
                     onActivity: { activity = $0 }
                 )
                 }
-                .disabled(fieldsHeld || unsentUnopened)
+                .disabled(fieldsHeld || unsentUnopened || dayLocked)
 
                 // "Keep private" — the same Tier-2 opt-out medications have. A private day is
                 // filtered from the physician report, the caregiver digest and the assistant's
@@ -1794,7 +1865,7 @@ private struct DayEditorCard: View {
                 // the person had not seen (the lock the medication form has too). Offline with no
                 // day shown it is open: a new day there saves create-only.
                 ToggleRow(label: "Keep this day private", checked: keepPrivate,
-                          enabled: !unsentUnopened && (landed != nil || (offlineState.offline && shownDay == nil))) { chosenPrivacy = $0 }
+                          enabled: !unsentUnopened && !dayLocked && (landed != nil || (offlineState.offline && shownDay == nil))) { chosenPrivacy = $0 }
                 if !privacyReady {
                     MutedText(privacyFailed ? "Couldn't load the privacy default. Choose privacy for this day or retry."
                         : "Loading privacy default. You can choose privacy for this day.")
@@ -1809,7 +1880,7 @@ private struct DayEditorCard: View {
                         "and still in your own backups and exports."
                 )
 
-                Field("Notes", text: $notes).disabled(fieldsHeld || unsentUnopened)
+                Field("Notes", text: $notes).disabled(fieldsHeld || unsentUnopened || dayLocked)
 
                 if submit.error == nil, let error {
                     Text(error)
@@ -1821,32 +1892,12 @@ private struct DayEditorCard: View {
                     Button("Load this day again", action: onReload).frame(minHeight: 44)
                 } else if dayShown != nil && offlineState.offline && !replacesUnsent { MutedText("Connect to update or delete an existing cycle day.") }
                 HStack(spacing: 8) {
-                    Button(saving ? "Saving…" : dayShown != nil ? "Update day" : "Save day") {
-                        let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-                        onSave(
-                            CycleLogCreate(
-                                member_id: "", // filled by caller
-                                logged_on: date,
-                                flow: flow,
-                                symptoms: Array(symptoms),
-                                mood: mood,
-                                notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
-                                // Convert the entered value back to °C for storage (the schema bound is °C).
-                                bbt: parseNumber(bbt)
-                                    .flatMap { metricValueOrNull("temperature",$0,tempUnitLabel(),"°C") },
-                                lh_test: lhTest,
-                                cervical_mucus: mucus,
-                                sexual_activity: activity,
-                                // An "off" nobody chose is left out: the server applies the setting as it
-                                // is when the day is saved, however long it waited in the queue.
-                                exclude_from_processing: keepPrivate || chosenPrivacy != nil || storedPrivacy != nil ? keepPrivate : nil,
-                                expected_updated_at: revision
-                            )
-                        )
+                    Button(saving ? "Saving…" : damaged ? JournalUnreadableCopy.REPLACE_CONFIRM : dayShown != nil ? "Update day" : "Save day") {
+                        if damaged { askReplace = true } else { save() }
                     }
                     .buttonStyle(.brandProminent)
-                    .disabled(saving || (!bbt.isBlank && parseNumber(bbt) == nil) || held != nil || (landed == nil && !offlineState.offline) || !privacyReady || !(replacesUnsent || cycleDaySubmitAllowed(dayShown != nil, offlineState.offline)))
-                    if current != nil && !editingUnsent {
+                    .disabled(saving || (!bbt.isBlank && parseNumber(bbt) == nil) || held != nil || dayLocked || (landed == nil && !offlineState.offline) || !privacyReady || !(replacesUnsent || cycleDaySubmitAllowed(dayShown != nil, offlineState.offline)))
+                    if current != nil && !editingUnsent && !dayLocked {
                         Button("Clear this day") { clearing = draft == nil ? revision : nil; confirmClear = true }
                             .font(.subheadline)
                             .disabled(offlineState.offline)
@@ -1858,13 +1909,20 @@ private struct DayEditorCard: View {
         .confirmDialog(
             "Delete this day?",
             isPresented: $confirmClear,
-            message: "Everything logged on \(fmtDate(date)) — flow, symptoms, mood, temperature and "
+            message: dayShown?.unreadable != nil ? CYCLE_DAMAGED_DELETE
+                : "Everything logged on \(fmtDate(date)) — flow, symptoms, mood, temperature and "
                 + "fertility notes — is removed. This can't be undone.",
             confirmLabel: "Delete day"
         ) {
             guard !offlineState.offline else { return }
             onClear(clearing)
         }
+        .confirmDialog(
+            JournalUnreadableCopy.REPLACE_TITLE,
+            isPresented: Binding(get: { askReplace && damaged }, set: { askReplace = $0 }),
+            message: JournalUnreadableCopy.REPLACE_BODY,
+            confirmLabel: JournalUnreadableCopy.REPLACE_CONFIRM
+        ) { save() }
         .onChange(of: landed) { _, _ in followLandedRead() }
         .onChange(of: editingUnsent) { _, editing in if !editing { adoptLandedSave() } }
         .onChange(of: submit.editsLocked) { _, _ in followLandedRead() }
@@ -2466,7 +2524,8 @@ private struct SymptomPatternsCard: View {
 
 // TWIN: Android CycleScreen.kt intimacyHistory. Keep period fields out of the focused view.
 func intimacyHistory(_ logs: [CycleLogOut]) -> [CycleLogOut] {
-    logs.filter { ["protected", "unprotected"].contains($0.sexual_activity ?? "") }.map { log in
+    // A day that can't be opened may be one of them, so it is listed.
+    logs.filter { ["protected", "unprotected"].contains($0.sexual_activity ?? "") || $0.unreadable != nil }.map { log in
         var day = log
         day.flow = nil
         day.symptoms = []
@@ -2486,6 +2545,19 @@ func intimacyCaptureStatus(_ write: OfflineQueue.PendingWrite) -> String {
     return "Waiting to send"
 }
 
+@MainActor
+private func deleteDay(_ day: CycleLogOut, repo: DossierMDRepository, familyId: String, actions: ActionWrites, onChanged: @escaping @MainActor () -> Void) {
+    actions.run("day|\(day.id)", "Couldn't delete this day.", deleting: true, canRetry: { !($0 is LocalWriteRefusal) }) {
+        do {
+            try await repo.deleteCycle(familyId, day.id, expectedUpdatedAt: day.updated_at ?? "")
+        } catch where isCycleDayConflict(error) {
+            // Nothing was deleted: the list shows the day as it is saved now.
+            await MainActor.run { onChanged() }
+            throw LocalWriteRefusal(message: CYCLE_DAY_DELETE_CONFLICT)
+        }
+    } onDone: { onChanged() }
+}
+
 private struct IntimacyHistory: View {
     let vm: MainViewModel
     let session: Session
@@ -2493,6 +2565,7 @@ private struct IntimacyHistory: View {
     @State private var logsState: LoadState<[CycleLogOut]> = .loading
     @State private var refresh = 0
     @StateObject private var captures = PendingCaptures()
+    @StateObject private var actions = ActionWrites()
     @State private var logOpen = false
 
     private var pendingIntimacy: [OfflineQueue.PendingWrite] {
@@ -2526,9 +2599,13 @@ private struct IntimacyHistory: View {
                 SectionReadError(message: LIST_READ_ERROR) { refresh += 1 }
             } else {
                 RecentEntriesCard(logs: intimacyHistory(logsState.value ?? []),
-                    onSelectDay: { _ in }, onDelete: nil, intimacyOnly: true)
+                    onSelectDay: { _ in },
+                    onDelete: !canEdit(session) ? nil : { day in
+                        deleteDay(day, repo: vm.repo, familyId: session.activeFamilyId, actions: actions) { refresh += 1 }
+                    }, intimacyOnly: true)
             }
         }
+        .actionWriteErrors(actions)
         .observeCaptures(vm.repo, captures, "\(session.me.id)|\(session.activeFamilyId)")
         .onChange(of: captures.confirmations) { _, _ in refresh += 1 }
         .loadTask(id: "\(session.activeFamilyId)|\(memberId ?? "")|\(refresh)", into: $logsState) {
@@ -2558,9 +2635,16 @@ private struct RecentEntriesCard: View {
     @State private var pendingDelete: CycleLogOut? = nil
     @State private var confirmDelete = false
 
+    /// The Intimacy list deletes only a damaged day: any other holds more than it shows.
+    private func deletable(_ l: CycleLogOut) -> Bool {
+        onDelete != nil && (l.isDamaged || !intimacyOnly && l.unreadable == nil)
+    }
+
     var body: some View {
         SectionCard(intimacyOnly ? "Intimacy days" : "Recent entries") {
-            if onDelete != nil && offlineState.offline { MutedText("Connect to delete cycle entries.") }
+            if onDelete != nil && offlineState.offline && (!intimacyOnly || logs.contains(where: deletable)) {
+                MutedText(intimacyOnly ? "Connect to delete damaged entries." : "Connect to delete cycle entries.")
+            }
             if logs.isEmpty {
                 MutedText(
                     intimacyOnly
@@ -2609,6 +2693,7 @@ private struct RecentEntriesCard: View {
                                         TagChip(text: "Private", systemImage: "lock")
                                     }
                                 }
+                                if let note = unreadableNote(l) { MutedText(note) }
                                 if !l.symptoms.isEmpty {
                                     MutedText(l.symptoms.joined(separator: ", "))
                                 }
@@ -2618,7 +2703,7 @@ private struct RecentEntriesCard: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(intimacyOnly)
-                        if onDelete != nil {
+                        if deletable(l) {
                             Button {
                                 pendingDelete = l
                                 confirmDelete = true
@@ -2638,7 +2723,7 @@ private struct RecentEntriesCard: View {
             "Delete this day?",
             isPresented: $confirmDelete,
             message: pendingDelete.map {
-                "Everything logged on \(fmtDate($0.logged_on)) — flow, symptoms, mood, temperature "
+                $0.unreadable != nil ? CYCLE_DAMAGED_DELETE : "Everything logged on \(fmtDate($0.logged_on)) — flow, symptoms, mood, temperature "
                     + "and fertility notes — is removed. This can't be undone."
             },
             confirmLabel: "Delete day"

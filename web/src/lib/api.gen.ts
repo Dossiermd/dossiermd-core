@@ -12043,6 +12043,11 @@ export interface components {
             mood?: string | null;
             /** Notes */
             notes?: string | null;
+            /**
+             * Replace Unreadable
+             * @default false
+             */
+            replace_unreadable: boolean;
             /** Sexual Activity */
             sexual_activity?: ("none" | "protected" | "unprotected") | null;
             /** Symptoms */
@@ -12089,6 +12094,8 @@ export interface components {
              * @default []
              */
             symptoms: string[];
+            /** Unreadable */
+            unreadable?: ("damaged" | "locked") | null;
             /** Updated At */
             updated_at: string | null;
         };
@@ -13726,6 +13733,12 @@ export interface components {
              * Format: date-time
              */
             status_at: string;
+            /**
+             * Unreadable Days
+             * @description How many journal and cycle days were damaged and could not be opened, once the change is `done`. They are kept, still listed as damaged.
+             * @default 0
+             */
+            unreadable_days: number;
         };
         /**
          * FamilyKeyChangeIn

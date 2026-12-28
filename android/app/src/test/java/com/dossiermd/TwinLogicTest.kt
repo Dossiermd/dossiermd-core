@@ -196,6 +196,7 @@ import com.dossiermd.ui.canSetJournalVisibility
 import com.dossiermd.ui.claimStatusLabel
 import com.dossiermd.ui.claimStatusTone
 import com.dossiermd.ui.clampWindowStart
+import com.dossiermd.ui.bleedingDays
 import com.dossiermd.ui.classifyDay
 import com.dossiermd.ui.MEDICATION_CLASS_LABELS
 import com.dossiermd.ui.regimenClassLabel
@@ -1457,6 +1458,27 @@ class TwinLogicTest {
 
     private fun cyclePeriod(start: String, length: Int = 5, flow: String = "medium") =
         (0 until length).map { cycleLogX(addDaysIso(start, it.toLong()), flow = flow) }
+
+    @Test
+    fun cycle_a_damaged_day_inside_a_period_neither_splits_it_nor_reads_as_not_logged() {
+        fun damaged(on: String) = CycleLogOut(id = on, member_id = "m", logged_on = on, unreadable = "damaged")
+        val period = cyclePeriod("2026-01-01")
+        val holed = period.filter { it.logged_on !in setOf("2026-01-03", "2026-01-04") } + damaged("2026-01-03") + damaged("2026-01-04")
+        assertEquals(listOf("2026-01-01"), detectPeriodStarts(holed))
+        assertEquals(5, analyzeCycles(holed, "2026-01-12").avgPeriodLength)
+        // A period that opens with spotting is found by its next day that opens.
+        fun opening(flow: String) = listOf(cycleLogX("2026-05-01", flow = "spotting"), damaged("2026-05-02"), cycleLogX("2026-05-03", flow = flow))
+        assertEquals(listOf("2026-05-01"), detectPeriodStarts(opening("heavy")))
+        assertEquals(emptyList<String>(), detectPeriodStarts(opening("spotting")))
+        // Three damaged days in a row may be the time between two periods.
+        val apart = listOf(cycleLogX("2026-05-01", flow = "spotting"), cycleLogX("2026-05-05", flow = "heavy")) + (2..4).map { damaged("2026-05-0$it") }
+        assertEquals(setOf("2026-05-01", "2026-05-05"), bleedingDays(apart))
+        assertEquals(listOf("2026-05-05"), detectPeriodStarts(apart))
+        // At the edge of a period, or alone, nobody can say there was a flow.
+        assertEquals(period.map { it.logged_on }.toSet(), bleedingDays(period + damaged("2026-01-06") + damaged("2026-01-20")))
+        val alone = damaged("2026-01-20")
+        assertEquals(DayMark.LOGGED, classifyDay(alone.logged_on, mapOf(alone.logged_on to alone), analyzeCycles(period, "2026-01-21")))
+    }
 
     @Test
     fun cycle_ignores_an_isolated_mid_cycle_spotting_day() {
