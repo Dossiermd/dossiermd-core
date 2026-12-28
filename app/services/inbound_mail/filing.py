@@ -336,7 +336,9 @@ async def _apply_appointments(
             continue
         # Every target is locked and validated before any documents are stored.
         target = targets[cast(uuid.UUID, action.event_id)]
-        if uid_hash:  # before resolve_event: the next visit carries it too
+        # Before resolve_event, so the next visit carries it too. A cancellation does not replace
+        # the UID a series already has.
+        if uid_hash and (action.action == "update" or target.external_uid_hash is None):
             target.external_uid_hash = uid_hash
         if action.action == "cancel":
             # As in the calendar: a repeating appointment goes on with its next visit.

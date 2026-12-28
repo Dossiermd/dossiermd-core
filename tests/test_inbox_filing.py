@@ -451,6 +451,19 @@ async def test_each_visit_of_a_series_typed_in_by_hand_can_be_cancelled_by_email
         ("2026-10-21", "cancelled"),
         ("2026-10-28", "scheduled"),
     ]
+    hashes = {e["external_uid_hash"] for e in visits}
+    assert len(hashes) == 1
+
+    # A cancellation sent under another UID leaves the series its own.
+    raw = ics_cancel(sender=SENDER, uid="one-off@x", dtstart="20261028T093000")
+    await deliver(raw, ctx.address)
+    await drain()
+    msg = (await items(ctx.user_id))[-1]
+    [proposal] = (await _detail(client, ctx, msg))["proposals"]
+    action = {"proposal_id": proposal["proposal_id"], "action": "cancel"}
+    resp = await _file(client, ctx, msg, appointments=[{**action, "event_id": visits[2]["id"]}])
+    assert resp.status_code == 200, resp.text
+    assert {e["external_uid_hash"] for e in await _events(client, ctx)} == hashes
 
 
 @pytest.mark.asyncio
