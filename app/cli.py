@@ -1185,14 +1185,19 @@ async def _import_archive(args: argparse.Namespace) -> None:
         print(json.dumps(outcome.counts, indent=2), flush=True)
         if dispatcher.unscanned:
             print(f"scanning {len(dispatcher.unscanned)} file(s) for malware", file=sys.stderr)
+        try:
             await dispatcher.scan_files(SessionLocal)
+        finally:
+            if dispatcher.unscanned:
+                print(
+                    f"warning: {len(dispatcher.unscanned)} imported file(s) were not scanned for "
+                    "malware and stay hidden. The import is saved: do not run it again. A "
+                    "document is scanned after its person's documents are next opened in the app; "
+                    "add a profile photo again.",
+                    file=sys.stderr,
+                )
     if dispatcher.unscanned:
-        print(
-            f"warning: {len(dispatcher.unscanned)} imported file(s) could not be scanned for "
-            "malware and stay hidden. Do not run the import again. A document is scanned after "
-            "its person's documents are next opened in the app; add a profile photo again.",
-            file=sys.stderr,
-        )
+        raise SystemExit(1)
 
 
 async def _reindex(args: argparse.Namespace) -> None:

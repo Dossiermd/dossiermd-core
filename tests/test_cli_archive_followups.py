@@ -1,6 +1,7 @@
 """An operator archive import scans its files after its commit, with the keys it holds."""
 
 import argparse
+import asyncio
 import contextlib
 import json
 import uuid
@@ -40,7 +41,7 @@ def import_file(client, tmp_path, monkeypatch):
     monkeypatch.setattr(HeldKeysDispatcher, "ROUNDS", (0, 0, 0))
     monkeypatch.setattr(get_settings(), "clamav_host", "synthetic-clamd")
 
-    async def run(kind, verdict):
+    async def run(kind, verdict, *, complete=True):
         keyed, _ = await _member(client, f"cli-archive-{uuid.uuid4().hex[:8]}")
         phrase = await _set_phrase(keyed.reg)
         source_family, source_member = str(uuid.uuid4()), str(uuid.uuid4())
@@ -100,14 +101,15 @@ def import_file(client, tmp_path, monkeypatch):
             from app.models.user import User
 
             email = await session.scalar(select(User.email).where(User.id == keyed.reg["user_id"]))
-        await cli._import_archive(
-            argparse.Namespace(
-                family=str(keyed.fid),
-                recovery_code=phrase,
-                actor_email=email,
-                **{"in": str(archive)},
+        with contextlib.nullcontext() if complete else pytest.raises(SystemExit, match="1"):
+            await cli._import_archive(
+                argparse.Namespace(
+                    family=str(keyed.fid),
+                    recovery_code=phrase,
+                    actor_email=email,
+                    **{"in": str(archive)},
+                )
             )
-        )
         async with db.SessionLocal() as session:
             row = await stored(session)
         return status(row)
@@ -118,7 +120,7 @@ def import_file(client, tmp_path, monkeypatch):
 @pytest.mark.parametrize("kind", ["document", "member_photo"])
 async def test_cli_archive_import_scans_committed_files(import_file, capsys, kind):
     assert await import_file(kind, lambda: "clean") is ScanStatus.clean
-    assert "could not be scanned" not in capsys.readouterr().err
+    assert "were not scanned" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("kind", ["document", "member_photo"])
@@ -126,14 +128,14 @@ async def test_cli_archive_import_says_when_files_were_not_scanned(import_file, 
     def silent():
         raise ScannerUnavailable()
 
-    assert await import_file(kind, silent) is ScanStatus.pending
-    assert "warning: 1 imported file(s) could not be scanned" in capsys.readouterr().err
+    assert await import_file(kind, silent, complete=False) is ScanStatus.pending
+    assert "warning: 1 imported file(s) were not scanned" in capsys.readouterr().err
 
 
 async def test_cli_archive_import_tries_again_when_the_scanner_was_briefly_down(
     import_file, capsys
 ):
-    answers = [ScannerUnavailable(), "clean"]
+    answers = [ScannerUnavailable(), "clean"]  # one per try
 
     def restarting():
         answer = answers.pop(0)
@@ -144,17 +146,27 @@ async def test_cli_archive_import_tries_again_when_the_scanner_was_briefly_down(
         return answer
 
     assert await import_file("member_photo", restarting) is ScanStatus.clean
-    assert "could not be scanned" not in capsys.readouterr().err
+    assert "were not scanned" not in capsys.readouterr().err
 
 
-async def test_a_scanner_that_is_down_is_not_asked_about_every_file(monkeypatch):
-    asked = []
+async def test_cli_archive_import_scans_a_file_again_that_changed_meanwhile(
+    import_file, monkeypatch
+):
+    from app.services import file_scan
 
-    async def unreachable(session, kind, file_id, **kwargs):
-        asked.append(file_id)
-        return "unreachable"
+    real, outcomes = file_scan.scan_stored_file, []
 
-    monkeypatch.setattr("app.services.file_scan.scan_stored_file", unreachable)
+    async def changed_first(*args, **kwargs):
+        outcomes.append("gone" if not outcomes else await real(*args, **kwargs))
+        return outcomes[-1]
+
+    monkeypatch.setattr(file_scan, "scan_stored_file", changed_first)
+    assert await import_file("member_photo", lambda: "clean") is ScanStatus.clean
+    assert outcomes == ["gone", "clean"]
+
+
+@pytest.fixture
+async def twenty_files(monkeypatch):
     monkeypatch.setattr(HeldKeysDispatcher, "ROUNDS", (0, 0, 0))
     dispatcher = HeldKeysDispatcher()
     files = [uuid.uuid4() for _ in range(20)]
@@ -162,7 +174,49 @@ async def test_a_scanner_that_is_down_is_not_asked_about_every_file(monkeypatch)
     for file_id in files:
         await dispatcher.scan_file(session, "document", file_id, scanner=None)
     assert session.info["pending_file_deks"] == {}
+    return dispatcher, files
 
+
+def _left(dispatcher):
+    return [file_id for _, file_id in dispatcher.unscanned]
+
+
+async def test_a_scanner_that_is_down_is_not_asked_about_every_file(twenty_files, monkeypatch):
+    dispatcher, files = twenty_files
+    asked = []
+
+    async def unreachable(session, kind, file_id, **kwargs):
+        asked.append(file_id)
+        return "unreachable"
+
+    monkeypatch.setattr("app.services.file_scan.scan_stored_file", unreachable)
     await dispatcher.scan_files(lambda: contextlib.nullcontext())
-    assert len(asked) == 3 * HeldKeysDispatcher.SILENT_AFTER
-    assert sorted(file_id for _, file_id, _ in dispatcher.unscanned) == sorted(files)
+    assert asked == files[: 3 * HeldKeysDispatcher.SILENT_AFTER]
+    assert sorted(_left(dispatcher)) == sorted(files)
+
+
+async def test_files_the_scanner_never_answers_for_do_not_hold_up_the_others(
+    twenty_files, monkeypatch
+):
+    dispatcher, files = twenty_files
+
+    async def first_five_fail(session, kind, file_id, **kwargs):
+        return "unreachable" if file_id in files[:5] else "clean"
+
+    monkeypatch.setattr("app.services.file_scan.scan_stored_file", first_five_fail)
+    await dispatcher.scan_files(lambda: contextlib.nullcontext())
+    assert sorted(_left(dispatcher)) == sorted(files[:5])
+
+
+async def test_a_stopped_scan_still_knows_what_is_left(twenty_files, monkeypatch):
+    dispatcher, files = twenty_files
+
+    async def stopped_at_the_third(session, kind, file_id, **kwargs):
+        if file_id == files[2]:
+            raise asyncio.CancelledError
+        return "clean"
+
+    monkeypatch.setattr("app.services.file_scan.scan_stored_file", stopped_at_the_third)
+    with pytest.raises(asyncio.CancelledError):
+        await dispatcher.scan_files(lambda: contextlib.nullcontext())
+    assert sorted(_left(dispatcher)) == sorted(files[2:])

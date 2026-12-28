@@ -522,31 +522,33 @@ class HeldKeysDispatcher(InlineDispatcher):
     SILENT_AFTER = 5
 
     def __init__(self) -> None:
-        self.unscanned: list[tuple[str, uuid.UUID, MalwareScanner]] = []
+        #: The files that have no verdict yet.
+        self.unscanned: dict[tuple[str, uuid.UUID], MalwareScanner] = {}
 
     async def scan_file(
         self, session: AsyncSession, kind: str, file_id: uuid.UUID, *, scanner: MalwareScanner
     ) -> None:
         session.info.get("pending_file_deks", {}).pop(file_id, None)
-        self.unscanned.append((kind, file_id, scanner))
+        self.unscanned[kind, file_id] = scanner
 
     async def scan_files(self, session_factory: Callable[[], AsyncSession]) -> None:
-        """Scan the committed files; ``unscanned`` keeps those that still have no verdict."""
+        """Scan the committed files. ``unscanned`` is right at any moment, also when stopped."""
         for wait in self.ROUNDS:
             if not self.unscanned:
                 return
             await asyncio.sleep(wait)
-            left, silent = [], 0
-            for n, (kind, file_id, scanner) in enumerate(self.unscanned):
+            silent = 0
+            for file in list(self.unscanned):
+                scanner = self.unscanned.pop(file)
+                try:
+                    scanned = False
+                    scanned = await self._scan(session_factory, *file, scanner)
+                finally:
+                    if not scanned:  # behind the files that were not tried yet
+                        self.unscanned[file] = scanner
+                silent = 0 if scanned else silent + 1
                 if silent == self.SILENT_AFTER:
-                    left += self.unscanned[n:]
                     break
-                if await self._scan(session_factory, kind, file_id, scanner):
-                    silent = 0
-                else:
-                    silent += 1
-                    left.append((kind, file_id, scanner))
-            self.unscanned = left
 
     async def _scan(
         self,
@@ -555,6 +557,8 @@ class HeldKeysDispatcher(InlineDispatcher):
         file_id: uuid.UUID,
         scanner: MalwareScanner,
     ) -> bool:
+        from app.models.document import ScanStatus
+        from app.models.family import FamilyMember
         from app.services.file_scan import ScanKind, scan_stored_file
 
         try:
@@ -562,6 +566,15 @@ class HeldKeysDispatcher(InlineDispatcher):
                 outcome = await scan_stored_file(
                     session, cast(ScanKind, kind), file_id, scanner=scanner, dispatcher=self
                 )
+                if outcome == "gone":  # deleted, or only changed while it was scanned
+                    status = (
+                        select(Document.scan_status).where(Document.id == file_id)
+                        if kind == "document"
+                        else select(FamilyMember.photo_scan_status).where(
+                            FamilyMember.id == file_id
+                        )
+                    )
+                    return await session.scalar(status) is not ScanStatus.pending
         except Exception as exc:  # noqa: BLE001 - one file never stops the others
             logger.warning("scan of an imported file failed (%s)", type(exc).__name__)
             return False
