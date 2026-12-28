@@ -787,23 +787,18 @@ item says what does not work or is simplified and, where there is one, the worka
 - When you can edit a unit again after a time when you could only read it, that unit is not brought
   up to date. Readings you added in your other unit in that time are missing there, and readings
   that changed in that time keep their old value. Only daily totals, such as steps, and custom
-  series of the last three days are corrected, at the phone's next sync with the app unlocked. You
-  can correct an old value by hand in that unit. If a typed reading is missing, delete it in the
-  unit where you entered it and enter it again, once you can edit all your units: a unit you can
-  still only read keeps the old copy. For missing readings from Health Connect or Apple Health, the
-  only step in the apps is "Re-import". The apps have no step for missing readings from other
-  sources.
-- "Re-import" on the phone's Health screen can lose readings, so use it only if you can accept that.
-  It first deletes every reading that Health Connect or Apple Health sent to the open unit, and the
-  copies in every unit you can edit. It then sends again what the phone still holds and lets the app
-  read, for at most the last 365 days, or about 30 days on Android without access to past data.
-  Older readings, readings that a cloud connection covers, and your own corrections and notes on the
-  deleted readings do not come back, but phone readings that you had deleted do. Wait until you can
-  edit all your units, as for a typed reading. Open the unit that your phone has synced to until
-  now, not the one with the missing readings. Do not use "Re-import" if you removed this phone's
-  source on the web's "Import data" page, or if phone readings came into that unit from an archive
-  or when you moved out with a copy: it does not delete those readings, so the ones it sends again
-  are stored twice.
+  series of the last three days are corrected, at the phone's next sync with the app unlocked. For
+  other readings from Health Connect or Apple Health, use "Re-import" on the phone's Health screen,
+  in the unit that your phone syncs to. If a typed reading is missing, delete it in the unit where
+  you entered it and enter it again. Do both only once you can edit all your units: a unit you can
+  still only read keeps the old copy. You can also correct an old value by hand. The apps have no
+  step for missing readings from other sources.
+- "Re-import" sends again what the phone still holds and lets the app read, for at most the last 365
+  days, or about 30 days on Android without access to past data. Each reading replaces the stored
+  one of the same app and time, so your corrections and notes on those readings are lost, and phone
+  readings that you had deleted come back. A reading whose time you had changed stays, and the
+  phone's own is added beside it. Nothing else is deleted: a duplicate that the phone no longer
+  reports stays until you delete it by hand.
 - A night or workout from a cloud connection stays deleted once you delete it, including after you
   reconnect. DossierMD keeps the night's date or the provider's workout ID, and nothing else from
   the entry, so it can skip that item. The encrypted backup carries this list; the portable archive

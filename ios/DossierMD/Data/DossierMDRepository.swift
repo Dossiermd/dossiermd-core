@@ -110,6 +110,8 @@ struct HealthSyncResult {
     /// holds none right now (`needsVaultKeysToReplace`). They hold the cursor, and the next sync
     /// that has the keys sends them.
     var heldForKeys: Int = 0
+    /// False when a part did not reach the server and still can.
+    var complete: Bool = true
 }
 
 /// Whether the server can file `row` only with the family's keys. Two kinds of `overwrite` row need
@@ -120,6 +122,16 @@ struct HealthSyncResult {
 /// goes up keyless. TWIN: Android `needsVaultKeysToReplace`.
 func needsVaultKeysToReplace(_ row: MeasurementCreate) -> Bool {
     row.overwrite && ["other", "steps"].contains(row.metric_type)
+}
+
+/// How many of [rows] go in the next upload of at most [max]: never a part of the readings of one moment.
+/// The server merges two values of one reading, the later one winning, only when they come together.
+/// TWIN: Android `healthUploadCut`.
+func healthUploadCut(_ rows: [MeasurementCreate], max: Int) -> Int {
+    guard rows.count > max else { return rows.count }
+    var cut = max
+    while cut > 0, rows[cut - 1].measured_at == rows[cut].measured_at { cut -= 1 }
+    return cut > 0 ? cut : max
 }
 
 /// Outcome of a cycle import from the health store: [found] days read, [imported] of them saved. A
@@ -268,7 +280,9 @@ protocol HealthSyncing {
     func hasAllPermissions() async -> Bool
     /// Whether the reproductive-health read types are authorized (Android hasCyclePermissions).
     func hasCyclePermissions() async -> Bool
-    func readSamples(since: Date, until: Date) async throws -> [HcSample]
+    /// Hands the readings to [emit] in parts. A failure of [emit] ends the read. False when a part of the
+    /// window could not be read.
+    func readSamples(since: Date, until: Date, emit: ([HcSample]) async throws -> Void) async throws -> Bool
     func readSleepSessions(since: Date, until: Date) async throws -> [HcSleepSession]
     func readCycleDays(since: Date, until: Date) async throws -> [HcCycleDay]
 }
@@ -278,7 +292,7 @@ struct NoopHealthSync: HealthSyncing {
     init() {}
     func hasAllPermissions() async -> Bool { false }
     func hasCyclePermissions() async -> Bool { false }
-    func readSamples(since: Date, until: Date) async throws -> [HcSample] { [] }
+    func readSamples(since: Date, until: Date, emit: ([HcSample]) async throws -> Void) async throws -> Bool { true }
     func readSleepSessions(since: Date, until: Date) async throws -> [HcSleepSession] { [] }
     func readCycleDays(since: Date, until: Date) async throws -> [HcCycleDay] { [] }
 }
@@ -450,9 +464,8 @@ final class DossierMDRepository: @unchecked Sendable {
     private static let VAULT_REFRESH_MIN_INTERVAL_MS: Int64 = 5 * 60_000
     // TWIN: Android VAULT_TOP_UP_RETRY_MS.
     private static let VAULT_TOP_UP_RETRY_SECONDS: [UInt64] = [2, 8, 30]
-    // Set while a FIRST health-store sync (no cursor yet) has begun sending and not yet advanced the
-    // cursor — see syncHealth. The Android key string.
-    private static let HEALTH_FIRST_SYNC_STARTED = "health_first_sync_started"
+    // Readings per upload; the server takes at most 2,000. TWIN: Android HEALTH_BATCH.
+    private static let HEALTH_BATCH = 2000
 
     private static let isoInstant: ISO8601DateFormatter = {
         let fmt = ISO8601DateFormatter()
@@ -3106,99 +3119,94 @@ final class DossierMDRepository: @unchecked Sendable {
         return CycleImportResult(found: days.count, imported: imported)
     }
 
-    /// Clear all previously-synced health-store readings + reset the cursor, then sync
-    /// afresh — so inflated/duplicated history (from before the de-dup fix) is replaced with
-    /// correct de-duplicated daily totals.
+    /// Send the last year again ("Re-import"), each reading in place of the one already stored. Nothing is
+    /// deleted first: readings the phone no longer holds, or that are older than a year, stay. One run
+    /// only: if it is cut short, the person asks again. A later sync that finished it would undo their
+    /// corrections. TWIN: Android `resyncHealthFromScratch`.
     func resyncHealthFromScratch(_ session: Session) async throws -> HealthSyncResult {
-        guard let memberId = session.selfMemberId else {
-            throw RepositoryError("no personal record to sync into")
-        }
-        let login = tokens.loginGeneration()
-        // Scope the wipe to the registered health-store source so FILE imports (which also carry
-        // source='health_app' but a different/absent source_id) are NOT destroyed by "Re-import".
-        // Both must succeed BEFORE the cursor is cleared (Android
-        // `resyncHealthFromScratch`): a nil source id made the delete UNSCOPED (file imports wiped
-        // too), and a swallowed delete let the sync re-post a year over the rows still there.
-        let hcSourceId = try await ensureSource(session.activeFamilyId, memberId, login)
-        try await api.deleteMeasurementsBySource(
-            session.activeFamilyId, memberId: memberId, source: "health_app", sourceId: hcSourceId
-        )
-        try tokens.withLogin(login) { tokens.clearLastSync() }
-        return try await syncHealth(session, login: login)
+        try await syncHealth(session, reimport: true)
     }
 
     /// Read the health store since the last sync and push to the encrypted record via
     /// the batch endpoint (stamped with our registered source). [HealthSyncResult.incremental]
     /// is true when we'd synced before, so a zero count means "no NEW data" rather
     /// than "the health store is empty".
-    func syncHealth(_ session: Session, login: Int? = nil) async throws -> HealthSyncResult {
+    func syncHealth(_ session: Session, login: Int? = nil, reimport: Bool = false) async throws -> HealthSyncResult {
+        let login = login ?? tokens.loginGeneration()
+        // Asks again instead of queueing, so that a sign-out or the end of a background run ends the wait.
+        // A background run waits too: its time lets a sync that was suspended with the app go on.
+        while await !healthSyncLease.tryAcquire() {
+            try await Task.sleep(nanoseconds: 200_000_000)
+        }
+        do {
+            let result = try await syncHealthNow(session, login: login, reimport: reimport)
+            await healthSyncLease.release()
+            return result
+        } catch {
+            await healthSyncLease.release()
+            throw error
+        }
+    }
+
+    /// One sync at a time: the app and its background run, both on a first sync, would send the same year
+    /// twice. TWIN: Android `healthSyncLock`.
+    private let healthSyncLease = CaptureSender()
+
+    /// An upload can outlast a sign-out. Everything this sync sends or stores on the phone belongs to the
+    /// [login] it began under: the next one must not inherit a cursor for history it never sent.
+    private func syncHealthNow(_ session: Session, login: Int, reimport: Bool) async throws -> HealthSyncResult {
         guard let memberId = session.selfMemberId else {
             throw RepositoryError("no personal record to sync into")
         }
         let familyId = session.activeFamilyId
-        // An upload can outlast a sign-out. Everything this sync sends or stores on the phone belongs
-        // to the login it began under: the next one must not inherit a cursor for history it never sent.
-        let login = login ?? tokens.loginGeneration()
+        try tokens.withLogin(login)
+        // A full year needs the family's keys, which no background write carries: reading it would only
+        // keep the app's own sync waiting.
+        if ApiService.backgroundWrite, tokens.lastSync() == nil {
+            return HealthSyncResult(count: 0, incremental: false, complete: false)
+        }
         let sourceId = try await ensureSource(familyId, memberId, login)
         let until = Date()
         // First sync (or after a reset): look back a full year so existing history is
         // pulled, not just data created since install. Then incremental from the cursor.
         let lastSyncIso = tokens.lastSync()
-        let cursor = lastSyncIso.flatMap { Self.parseInstant($0) }
+        let cursor = reimport ? nil : lastSyncIso.flatMap { Self.parseInstant($0) }
         let incremental = cursor != nil
-        // True when a previous FIRST sync began sending and never reached the cursor advance — i.e.
-        // an unknown prefix of the window is already on the server. See the `overwrite` note below.
-        let firstSyncResumed = !incremental && UserDefaults.standard.bool(forKey: Self.HEALTH_FIRST_SYNC_STARTED)
+        // The first sync after a sign-in. Part of the year may be stored already: by an earlier login or
+        // another app, from an archive, or by a first sync that was cut short. Nobody asked to replace
+        // it, so it stays as it is, corrections included, and only what is missing is added.
+        let keepStored = !incremental && !reimport
         // Overlap the incremental window by a few days. Health-store source apps (watches,
         // Fitbit, Oura, OMRON, …) commonly write readings LATER but stamped with an EARLIER
         // time — a pure time-cursor at `since` never sees those back-dated inserts, so
         // they're lost forever ("no new readings" while data keeps arriving). Re-reading a short
         // window each sync — with `overwrite` so re-reads replace rather than duplicate — catches
-        // them. The full first pull inserts directly, except glucose, which another path may already have sent.
+        // them.
         let since: Date
         if let cursor {
             since = min(cursor, until.addingTimeInterval(-Self.BACKFILL_LOOKBACK_DAYS * 86_400))
         } else {
             since = until.addingTimeInterval(-365 * 86_400)
         }
-        let samples = try await health.readSamples(since: since, until: until)
-        // `incremental` alone was wrong for a RESUMED first sync. The first pull is the largest (a
-        // full year, many chunks of 2,000) and the most likely to be cut short; the single cursor
-        // advance happens after the whole loop, so a failure at chunk 12 left no cursor and the retry
-        // re-POSTed chunks 1-11 with overwrite=false — and the server dedups only `overwrite` rows
-        // (app/api/measurement.py batch), so cumulative metrics then read double. A clean first run
-        // still inserts unique non-glucose rows directly; resumed pulls, glucose and conflicting keys
-        // use per-row dedup. Twin: Android `healthFirstSyncStarted`.
-        let measurements = Self.buildHealthDrafts(
-            samples: samples, memberId: memberId, overwrite: incremental || firstSyncResumed
-        )
-        if !incremental && !measurements.isEmpty {
-            try tokens.withLogin(login) {
-                UserDefaults.standard.set(true, forKey: Self.HEALTH_FIRST_SYNC_STARTED)
-            }
-        }
+        var found = 0
         var accepted = 0
         var skippedCloud = 0
         var skippedStored = 0
         var heldForKeys = 0
-        // Keyless first: a replacement goes after the reading it replaces. The keyed rows carry the
-        // family's keys when this device holds them; in a background run no write does
-        // (ApiService.backgroundWrite). A 428 means there are none right now: those rows stay on the
-        // phone and hold the cursor. TWIN: Android syncHealth sendKeyless / sendKeyed.
-        let uploads = measurements.filter { !needsVaultKeysToReplace($0) }.chunked(2000).map { ($0, false) }
-            + measurements.filter(needsVaultKeysToReplace).chunked(2000).map { ($0, true) }
-        for (chunk, keyed) in uploads {
+        func upload(_ chunk: [MeasurementCreate], keyed: Bool) async throws {
             try tokens.withLogin(login)
             do {
                 let receipt = try await api.batchDevice(
-                    familyId, MeasurementBatch(source_id: sourceId, measurements: chunk), keyless: !keyed)
+                    familyId,
+                    MeasurementBatch(source_id: sourceId, keep_stored: keepStored && keyed, measurements: chunk),
+                    keyless: !keyed)
                 accepted += receipt.measurements.count
                 skippedCloud += receipt.skipped_cloud
                 skippedStored += receipt.skipped_stored
             } catch {
                 if keyed, (error as? ApiError)?.status == 428 || error is VaultKeysChangedError {
                     heldForKeys += chunk.count
-                    continue
+                    return
                 }
                 // Defence in depth: the server no longer 404s a batch over a deleted source
                 // (app/api/measurement.py batch_log_measurements treats an unknown-but-not-
@@ -3208,6 +3216,51 @@ final class DossierMDRepository: @unchecked Sendable {
                 throw error
             }
         }
+        // The keyed rows carry the family's keys when this device holds them; in a background run no
+        // write does (ApiService.backgroundWrite). A 428 means there are none right now: those rows stay
+        // on the phone and hold the cursor. TWIN: Android syncHealth sendKeyless / sendKeyed.
+        var keylessRows: [MeasurementCreate] = []
+        var keyedRows: [MeasurementCreate] = []
+        func sendKeyless(over limit: Int) async throws {
+            while keylessRows.count > limit {
+                let cut = healthUploadCut(keylessRows, max: Self.HEALTH_BATCH)
+                try await upload(Array(keylessRows.prefix(cut)), keyed: false)
+                keylessRows.removeFirst(cut)
+            }
+        }
+        func sendKeyed(over limit: Int) async throws {
+            // A replacement goes after the reading it replaces, which may still wait above.
+            if keyedRows.count > limit { try await sendKeyless(over: 0) }
+            while keyedRows.count > limit {
+                // Once refused, the rest would be too: a full year has many.
+                if heldForKeys > 0 {
+                    heldForKeys += keyedRows.count
+                    keyedRows.removeAll()
+                    return
+                }
+                let cut = healthUploadCut(keyedRows, max: Self.HEALTH_BATCH)
+                try await upload(Array(keyedRows.prefix(cut)), keyed: true)
+                keyedRows.removeFirst(cut)
+            }
+        }
+        // Each part is sent as it is read: a year of heart rate does not fit in memory.
+        let readComplete = try await health.readSamples(since: since, until: until) { part in
+            let rows = Self.buildHealthDrafts(samples: part, memberId: memberId, overwrite: !keepStored)
+            found += rows.count
+            for row in rows {
+                // A full year goes up with the keys: without them the server does not find a reading
+                // that came from an archive or another app, and would store it twice.
+                if !incremental || needsVaultKeysToReplace(row) {
+                    keyedRows.append(row)
+                } else {
+                    keylessRows.append(row)
+                }
+            }
+            try await sendKeyless(over: Self.HEALTH_BATCH)
+            try await sendKeyed(over: Self.HEALTH_BATCH)
+        }
+        try await sendKeyless(over: 0)
+        try await sendKeyed(over: 0)
         // Sleep sessions go up one POST per night, and each can fail on its own. Every failure used
         // to vanish into `try?`, and the cursor then advanced on the readings alone — with only
         // BACKFILL_LOOKBACK_DAYS behind it, a night that failed a week ago was never re-read. So the
@@ -3295,12 +3348,12 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         // A non-empty reading window settles even when the cloud supplies every reading instead.
         // An empty sync must NOT pin the window to "now", or backfilled history (older timestamps) is
-        // never seen on later syncs. Nor past a night that never reached DossierMD or readings held for
-        // the family's keys: the cursor would put them out of reach for good. Nights count: a phone that shares only sleep has no readings.
-        if (!measurements.isEmpty || !sessions.isEmpty) && unsent == 0 && heldForKeys == 0 {
+        // never seen on later syncs. Nor past a part that could not be read, a night that never reached
+        // DossierMD or readings held for the family's keys: the cursor would put them out of reach for good. Nights count: a phone that shares only sleep has no readings.
+        if (found > 0 || !sessions.isEmpty) && readComplete && unsent == 0 && heldForKeys == 0 {
             // Nights alone post no readings, and only the batch records the sync on the source. The
             // nights are stored already, so a failure here only leaves "last synced" behind.
-            if measurements.isEmpty {
+            if found == 0 {
                 try tokens.withLogin(login)
                 do {
                     _ = try await api.batchDevice(familyId, MeasurementBatch(source_id: sourceId, measurements: []))
@@ -3310,15 +3363,13 @@ final class DossierMDRepository: @unchecked Sendable {
             }
             try tokens.withLogin(login) {
                 tokens.setLastSync(Self.isoInstant.string(from: until))
-                // The cursor now covers this window, so a later run is incremental by definition and
-                // the resume flag has done its job.
-                UserDefaults.standard.removeObject(forKey: Self.HEALTH_FIRST_SYNC_STARTED)
             }
         }
         return HealthSyncResult(
             count: accepted, incremental: incremental,
             sleepImported: sleepImported, sleepFailed: sleepFailed, sleepFound: !sessions.isEmpty,
-            skippedCloud: skippedCloud, skippedStored: skippedStored, heldForKeys: heldForKeys
+            skippedCloud: skippedCloud, skippedStored: skippedStored, heldForKeys: heldForKeys,
+            complete: readComplete && unsent == 0 && heldForKeys == 0
         )
     }
 
@@ -3377,10 +3428,8 @@ final class DossierMDRepository: @unchecked Sendable {
     /// That is also why this is one function — two copies of the mapping is
     /// two chances for the two paths to disagree about a timestamp they must agree on.
     ///
-    /// Glucose always overwrites, including on a first pull: the background observer or another CGM
-    /// path may already have sent it. (Android overwrites only CGM glucose there: it has no Health
-    /// Connect observer.) Other readings follow [overwrite] (incremental / resumed pulls). Exact same-writer
-    /// duplicates collapse; same-writer corrections reach server validation before merging.
+    /// A day's total grows, so every sync replaces it; other readings follow [overwrite]. Exact
+    /// same-writer duplicates collapse; same-writer corrections reach server validation before merging.
     /// The server treats device + health_app as one phone writer family keyed by source_app,
     /// preserving other writers and manual readings at the same timestamp. Twin: Android syncHealth.
     ///
@@ -3408,33 +3457,18 @@ final class DossierMDRepository: @unchecked Sendable {
                 // provenance. Nil for aggregated daily totals (no single origin).
                 source_app: sample.originApp.map { String($0.prefix(SOURCE_APP_MAX)) },
                 custom_metric: sample.customMetric,
-                overwrite: overwrite || sample.metricType == "blood_glucose",
+                overwrite: overwrite || sample.totalDay != nil,
                 total_day: sample.totalDay
             )
         }
         var seen: Set<MeasurementCreate> = []
-        let unique = drafts.filter { seen.insert($0).inserted }
-        // Every draft here is health_app: source_app identifies its phone writer family.
-        // Another writer at the same timestamp is never a correction.
-        // Twin: Android DossierMDRepository.kt duplicateKeys (source=health_app).
-        let counts: [[String?]: Int] = Dictionary(unique.map {
-            ([$0.metric_type, $0.custom_metric ?? "", $0.measured_at ?? "", $0.source_app], 1)
-        }, uniquingKeysWith: +)
-        return unique.map { row in
-            var draft = row
-            if (counts[[row.metric_type, row.custom_metric ?? "", row.measured_at ?? "", row.source_app]] ?? 0) > 1 {
-                draft.overwrite = true
-            }
-            return draft
-        }
+        return drafts.filter { seen.insert($0).inserted }
     }
 
     /// Reuse this device's registered health-store source, or create one once.
     ///
-    /// A failed lookup throws: read as "no source yet" it registered a SECOND one. Adopting a source
-    /// the server already has, with no cursor here (a re-login cleared it), arms the first-sync resume
-    /// flag, so that sync posts `overwrite` and dedups against the readings already stored; a freshly
-    /// registered source keeps the fast insert path. Twin: Android `ensureSource`.
+    /// A failed lookup throws: read as "no source yet" it registered a SECOND one.
+    /// Twin: Android `ensureSource`.
     private func ensureSource(_ familyId: String, _ memberId: String, _ login: Int) async throws -> String {
         try tokens.withLogin(login)
         if let id = tokens.healthSourceId() { return id }
@@ -3456,9 +3490,6 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         // Throws if the person signed out meanwhile, so nothing is stored or sent for the next login.
         try tokens.withLogin(login) {
-            if existing != nil, tokens.lastSync() == nil {
-                UserDefaults.standard.set(true, forKey: Self.HEALTH_FIRST_SYNC_STARTED)
-            }
             tokens.setHealthSourceId(id)
         }
         return id
@@ -3468,10 +3499,8 @@ final class DossierMDRepository: @unchecked Sendable {
     /// through the SAME `/measurements/batch` seam and the SAME registered Apple Health source
     /// [syncHealth] uses.
     ///
-    /// Sharing the source id is not tidiness: [resyncHealthFromScratch] deletes by
-    /// `source + sourceId` and then re-imports with `overwrite=false`, so readings written by any
-    /// other path would survive that wipe and be duplicated by the re-insert. It also keeps the
-    /// source's reading count / last-synced stamp — which the Apple Health card shows — honest.
+    /// Sharing the source id keeps the source's reading count / last-synced stamp, which the Apple
+    /// Health card shows, honest.
     ///
     /// Deliberately does NOT advance the sync cursor: this covers ONE metric, and moving the
     /// cursor would make the next windowed sync skip everything else in the same window.

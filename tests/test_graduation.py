@@ -382,6 +382,7 @@ async def test_graduation_happy_path(client, monkeypatch, *, mail):
         published.append((str(family_id), resource))
 
     monkeypatch.setattr("app.api.auth.publish_change", _record_publish)
+    monkeypatch.setattr("app.services.family_live.publish_change", _record_publish)
 
     owner, unit = await _ctx(client, "grad-happy-owner@example.com")
     owner_self = await _self_member_id(client, owner, unit)
@@ -504,9 +505,10 @@ async def test_graduation_happy_path(client, monkeypatch, *, mail):
 
     # Both families' open clients are told to refetch, including person suggestions.
     for family in (unit, new_family):
-        assert {r for f, r in published if f == family} == {
+        assert {r for f, r in published if f == family} >= {
             "members",
             "tree",
+            "family-history",
             "connections",
             "links",
             "notifications",

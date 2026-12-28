@@ -4,7 +4,9 @@ No job holds such a family's key, so a chart read packs them with the keys it ca
 
 from __future__ import annotations
 
+import asyncio
 import datetime
+import uuid
 
 import pytest
 from sqlalchemy import func, select, update
@@ -206,3 +208,33 @@ async def test_a_day_that_cannot_be_packed_holds_no_other_day_back(fam, monkeypa
     await fam.daily()
     assert await _stored() == (72, [1])
     assert compaction._ON_READ_NEXT[fam.fid][1] == datetime.date(2026, 6, 2)
+
+
+@pytest.mark.asyncio
+async def test_reads_that_arrive_together_start_packing_once(monkeypatch):
+    together, started = asyncio.Barrier(3), []
+
+    async def yes(*args):
+        return True
+
+    async def none_yet(*args):
+        await together.wait()  # every read is past the first check
+        return set()
+
+    async def start(own, family_id, *args):
+        started.append(family_id)
+        raise compaction.FamilyBusy
+
+    monkeypatch.setattr(compaction, "may_write_on_read", yes)
+    monkeypatch.setattr(compaction, "chunks_available", yes)
+    monkeypatch.setattr(compaction, "demo_family_ids", none_yet)
+    monkeypatch.setattr(compaction, "_on_read_window_end", start)
+
+    async def read(family_id):
+        async with _db.SessionLocal() as session:
+            return await compaction.pack_on_read(session, family_id, None)
+
+    family_id = uuid.uuid4()
+    async with asyncio.timeout(10):
+        await asyncio.gather(*(read(family_id) for _ in range(3)))
+    assert started == [family_id]

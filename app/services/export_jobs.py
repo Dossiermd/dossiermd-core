@@ -51,6 +51,7 @@ from app.services.archive_import import (
 from app.services.blob_mutation import stage_blob
 from app.services.blobstore import BACKEND_DB, BlobNotFound, blob_store_for, get_blob_store, new_ref
 from app.services.cost_admission import family_kdf_engine
+from app.services.family_live import KINSHIP, publish_each, tree_families
 from app.services.feature_flags import (
     POLICY_DENIED,
     PolicyAction,
@@ -70,7 +71,7 @@ EXPORT_PRINCIPAL = Principal.worker("export")
 #: see the model docstring). Import sources are deleted as soon as the import finishes.
 _TTL = datetime.timedelta(hours=24)
 #: What a finished import invalidates, on top of the `exports` event every job publishes.
-_IMPORTED_RESOURCES = ("members", "tree", "records", "measurements", "documents", "usage")
+_IMPORTED_RESOURCES = ("members", "records", "measurements", "documents", "usage")
 
 
 #: What a file-store ref to a sealed artifact ends with. A backup is stored as built, as ``.zip``.
@@ -774,15 +775,21 @@ async def run_export_job(
                 if job.kind == "import" and not await delete_artifact(job):
                     defer_artifact_cleanup(job)
 
+        trees = (
+            await tree_families(session, family_id)
+            if job is not None and job.kind == "import" and job.status == "ready"
+            else []
+        )
         await commit_and_run_followups(session)
         if redis is not None and job is not None:
             with contextlib.suppress(Exception):  # a publish miss never fails the job
                 await publish_change(redis, job.family_id, "exports")
-                if job.kind == "import" and job.status == "ready":
+                if trees:
                     # An import rewrites the whole unit off-request, so every open view has to
                     # refetch — not just the exports list.
                     for resource in _IMPORTED_RESOURCES:
                         await publish_change(redis, job.family_id, resource)
+                    await publish_each(redis, trees, *KINSHIP)
 
 
 async def prune_expired_exports(session: AsyncSession, *, now: datetime.datetime) -> int:

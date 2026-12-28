@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
 from app.api.uploads import read_capped, reject_oversized_body, scan_uploads_if_warm
-from app.audit.log import record_audit, rollback_keeping_key_unwraps
+from app.audit.log import record_audit
 from app.config import get_settings
 from app.db import get_session
 from app.deps import (
@@ -196,6 +196,7 @@ from app.services.measurement import (
     rollup_coverage,
     rollup_key,
     rollup_stats,
+    stored_already,
     stored_custom_name,
     stored_spelling,
     update_measurement_value,
@@ -450,6 +451,10 @@ async def _source_document(
     return req.document_id
 
 
+def _may_read_measurements(current: CurrentUser) -> bool:
+    return current.scopes is None or "measurements:read" in current.scopes
+
+
 async def _held_copies(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -459,7 +464,7 @@ async def _held_copies(
     """``find_held_copies`` for a caller that may read measurements. Its answer tells whether the
     value sent equals the stored one, so for an API token that may only write nothing is compared
     and the overwrite goes ahead."""
-    if current.scopes is not None and "measurements:read" not in current.scopes:
+    if not _may_read_measurements(current):
         return [None] * len(items)
     return await find_held_copies(
         session, family_id=family_id, items=items, principal=current.principal
@@ -819,12 +824,17 @@ async def batch_log_measurements(
         vault_locked_exception,
     )
 
+    # The answer tells which readings are stored, whoever sent them.
+    if req.keep_stored and not _may_read_measurements(current):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "keep_stored needs measurements:read")
     # A keyless write is taken only from a request that says so (the background-write marker).
     accept_background_write(family_id)
     await lock_profile_families(
         session, source_family_ids={family_id}, acting_user_id=current.user_id
     )
     await require_profile_source_write(session, family_id=family_id, acting_user_id=current.user_id)
+    if req.keep_stored and await lacks_keys_to_replace(session, family_id):
+        raise vault_locked_exception(family_id=family_id)
     # req.source_id lands on EVERY draft below (and is passed to _bump_source). Two
     # different cases hide behind "the source doesn't resolve" and they get different
     # treatment — do not collapse them back together:
@@ -975,16 +985,29 @@ async def batch_log_measurements(
             measurement_writer_source(draft.source),
             draft.source_app,
         )
-        if item.overwrite and key in draft_by_key:
+        if (item.overwrite or req.keep_stored) and key in draft_by_key:
             idx = draft_by_key[key]
             drafts[idx] = draft
             draft_members[idx] = member
-            draft_overwrites[idx] = item.overwrite
+            draft_overwrites[idx] |= item.overwrite
         else:
             draft_by_key[key] = len(drafts)
             drafts.append(draft)
             draft_members.append(member)
             draft_overwrites.append(item.overwrite)
+    if req.keep_stored:
+        adding = [i for i, overwrite in enumerate(draft_overwrites) if not overwrite]
+        known = await stored_already(
+            session,
+            family_id=family_id,
+            drafts=[drafts[i] for i in adding],
+            principal=current.principal,
+        )
+        left_out = {i for i, stored in zip(adding, known, strict=True) if stored}
+        skipped_stored = len(left_out)
+        drafts = [d for i, d in enumerate(drafts) if i not in left_out]
+        draft_members = [m for i, m in enumerate(draft_members) if i not in left_out]
+        draft_overwrites = [o for i, o in enumerate(draft_overwrites) if i not in left_out]
     if any(draft_overwrites) and await lacks_keys_to_replace(session, family_id):
         # Without the marker the caller asked to replace, so it must learn that nothing was: a
         # phone keeps the reading (a day's fuller total) for a sync that has the keys.
@@ -2913,7 +2936,7 @@ async def import_measurements(
                     cipher=cipher,
                 )
         except ImportDedupWindowTooLarge:
-            await rollback_keeping_key_unwraps(session)
+            await session.rollback()
             raise _import_dedup_refusal() from None
     if truncated:
         summary.append(f"only the first {MAX_IMPORT_ROWS} readings were imported")
@@ -3095,7 +3118,7 @@ async def preview_measurement_import(
                 now=now,
             )
     except ImportDedupWindowTooLarge:
-        await rollback_keeping_key_unwraps(session)
+        await session.rollback()
         raise _import_dedup_refusal() from None
     await record_audit(
         session,
@@ -3185,7 +3208,7 @@ async def commit_measurement_import(
     except ImportDedupWindowTooLarge:
         # Before the generic handler: the run stays pending with its counts and staged
         # bytes (the rollback undoes nothing but this attempt), never a failed save.
-        await rollback_keeping_key_unwraps(session)
+        await session.rollback()
         raise _import_dedup_refusal() from None
     except Exception:
         # A run left `pending` after a write error would keep offering a Commit button that

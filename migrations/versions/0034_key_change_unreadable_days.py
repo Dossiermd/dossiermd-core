@@ -1,7 +1,7 @@
 """how many damaged days a key change kept
 
 Revision ID: 0034_key_change_unreadable_days
-Revises: 0031_drop_plain_share_links
+Revises: 0032_recovery_released_at
 Create Date: 2026-12-28
 """
 
@@ -10,7 +10,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0034_key_change_unreadable_days"
-down_revision = "0031_drop_plain_share_links"
+down_revision = "0032_recovery_released_at"
 branch_labels = None
 depends_on = None
 

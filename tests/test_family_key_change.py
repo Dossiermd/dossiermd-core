@@ -143,10 +143,15 @@ async def test_an_owner_changes_the_keys_and_every_record_is_still_there(client)
         await session.execute(
             update(FamilyKey)
             .where(FamilyKey.family_id == dev.fid)
-            .values(rotation_recommended_at=datetime.datetime.now(datetime.UTC))
+            .values(
+                rotation_recommended_at=datetime.datetime.now(datetime.UTC),
+                recovery_released_at=datetime.datetime.now(datetime.UTC),
+            )
         )
         await session.commit()
     assert (await dev.get(_path(dev))).json() == {"recommended": True, "attempt": None}
+    told = (await dev.get("/me")).json()["keys_released"]
+    assert [row["family_id"] for row in told] == [str(dev.fid)]
     fresh, args = new_keys(dev.reg)
     body = await _body(dev, args)
 
@@ -156,6 +161,7 @@ async def test_an_owner_changes_the_keys_and_every_record_is_still_there(client)
     attempt = response.json()["attempt"]
     assert (attempt["attempt_id"], attempt["status"]) == (body["attempt_id"], "done")
     assert response.json()["recommended"] is False
+    assert (await dev.get("/me")).json()["keys_released"] == []
     changed = ChangedDevice(client, fresh, dev.access)
     records = await changed.get(f"/families/{dev.fid}/records")
     assert [r["title"] for r in records.json()] == [TITLE]

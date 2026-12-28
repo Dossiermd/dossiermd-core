@@ -1491,7 +1491,7 @@ final class TnoCryptoTwinTests: XCTestCase {
         await assertWrongPassword("2FA setup") { _ = try await api.twofaSetup(TwoFASetupRequest(current_password: secret)) }
         await assertWrongPassword("2FA disable") { _ = try await api.twofaDisable(TwoFACodeRequest(code: "123456", current_password: secret)) }
         await assertWrongPassword("password step-up") { _ = try await api.stepUp(StepUpRequest(family_id: fid, current_password: secret)) }
-        await assertWrongPassword("reset-hold cancel") { try await api.cancelResetHold(ResetHoldCancelRequest(current_password: secret)) }
+        await assertWrongPassword("reset-hold cancel") { _ = try await api.cancelResetHold(ResetHoldCancelRequest(current_password: secret)) }
         await assertWrongPassword("recovery phrase reissue") { _ = try await api.reissueRecoveryPhrase(fid, RecoveryReissueRequest(password: secret)) }
         await assertWrongPassword("erase family") { _ = try await api.eraseFamily(fid, FamilyEraseRequest(password: secret, totp_code: nil, confirm: "DELETE")) }
         await assertWrongPassword("delete person") { _ = try await api.deleteMember(fid, "member-1", MemberDeleteRequest(password: secret)) }

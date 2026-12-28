@@ -278,7 +278,8 @@
             "enum": [
               "email_restored",
               "account_secured",
-              "reset_cancelled"
+              "reset_cancelled",
+              "keys_released"
             ],
             "title": "Outcome",
             "type": "string"
@@ -21762,6 +21763,31 @@
         "title": "KeyChangeMemberCopy",
         "type": "object"
       },
+      "KeysReleasedOut": {
+        "properties": {
+          "can_change": {
+            "title": "Can Change",
+            "type": "boolean"
+          },
+          "family_id": {
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          },
+          "released_at": {
+            "format": "date-time",
+            "title": "Released At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family_id",
+          "released_at",
+          "can_change"
+        ],
+        "title": "KeysReleasedOut",
+        "type": "object"
+      },
       "LabPanelCreate": {
         "properties": {
           "collected_on": {
@@ -23345,6 +23371,14 @@
             "title": "Is Superuser",
             "type": "boolean"
           },
+          "keys_released": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/KeysReleasedOut"
+            },
+            "title": "Keys Released",
+            "type": "array"
+          },
           "location_cell": {
             "anyOf": [
               {
@@ -23761,6 +23795,12 @@
       "MeasurementBatch": {
         "description": "Bulk ingest \u2014 the seam for device/wearable/health-platform sync.\n\n``measurements`` are RAW dicts (not pre-validated ``MeasurementCreate``) so the\nendpoint can validate each reading individually and **skip** the bad ones rather than\nrejecting the entire sync with a 422 \u2014 a single odd reading (e.g. a future timestamp\nfrom device clock skew) must never block a whole device sync. See the batch endpoint.",
         "properties": {
+          "keep_stored": {
+            "default": false,
+            "description": "Leave out readings without `overwrite` that are already stored, whoever sent them, instead of adding them again. Needs the family's keys.",
+            "title": "Keep Stored",
+            "type": "boolean"
+          },
           "measurements": {
             "items": {
               "additionalProperties": true,
@@ -23824,7 +23864,7 @@
           },
           "skipped_stored": {
             "default": 0,
-            "description": "Overwrite rows left out because the reading is already stored and the request carried no family keys to replace it with.",
+            "description": "Rows left out because the reading is already stored, and either the batch asked to keep stored readings or an overwrite carried no family keys to replace it with.",
             "minimum": 0.0,
             "title": "Skipped Stored",
             "type": "integer"
@@ -36346,6 +36386,20 @@
           "sole_key_holder"
         ],
         "title": "ResetFamilyOut",
+        "type": "object"
+      },
+      "ResetHoldCancelOut": {
+        "description": "``keys_released``: a 72-hour recovery had already given its device the family keys, so\nthis cancel stopped only the reset they were for.",
+        "properties": {
+          "keys_released": {
+            "title": "Keys Released",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "keys_released"
+        ],
+        "title": "ResetHoldCancelOut",
         "type": "object"
       },
       "ResetHoldCancelRequest": {
@@ -63001,8 +63055,15 @@
           }
         },
         "responses": {
-          "204": {
-            "description": "No password reset is waiting."
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetHoldCancelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
           },
           "400": {
             "description": "The credential or ceremony could not be verified."
@@ -98562,6 +98623,12 @@
           "MeasurementBatch": {
             "description": "Bulk ingest \u2014 the seam for device/wearable/health-platform sync.\n\n``measurements`` are RAW dicts (not pre-validated ``MeasurementCreate``) so the\nendpoint can validate each reading individually and **skip** the bad ones rather than\nrejecting the entire sync with a 422 \u2014 a single odd reading (e.g. a future timestamp\nfrom device clock skew) must never block a whole device sync. See the batch endpoint.",
             "properties": {
+              "keep_stored": {
+                "default": false,
+                "description": "Leave out readings without `overwrite` that are already stored, whoever sent them, instead of adding them again. Needs the family's keys.",
+                "title": "Keep Stored",
+                "type": "boolean"
+              },
               "measurements": {
                 "items": {
                   "additionalProperties": true,
@@ -98625,7 +98692,7 @@
               },
               "skipped_stored": {
                 "default": 0,
-                "description": "Overwrite rows left out because the reading is already stored and the request carried no family keys to replace it with.",
+                "description": "Rows left out because the reading is already stored, and either the batch asked to keep stored readings or an overwrite carried no family keys to replace it with.",
                 "minimum": 0.0,
                 "title": "Skipped Stored",
                 "type": "integer"

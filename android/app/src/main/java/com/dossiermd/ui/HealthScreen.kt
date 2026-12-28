@@ -223,7 +223,7 @@ private fun HealthConnectContent(
         if (status != null) {
             SectionLabel("What we read")
             if (showContext && (history?.isFailure == true || night?.isFailure == true)) {
-                Text("Recent readings couldn't be loaded.", color = MaterialTheme.colorScheme.error)
+                WriteError("Recent readings couldn't be loaded.")
                 TextButton(onClick = { if (!historyRetrying) { historyRetrying = true; historyRefresh++ } }, enabled = !historyRetrying) { Text("Retry recent readings") }
             }
             val ordered = healthCoverageDisplayOrder(status.types)
@@ -276,7 +276,7 @@ private fun HealthConnectContent(
             if (editable && status?.available == true) TextButton(
                 onClick = { vm.resyncHealth(session, integrationsOwner, onAuthorizationError) },
                 enabled = !vm.syncing && self != null,
-            ) { Text("Re-import (fix duplicated / missing readings)") }
+            ) { Text("Re-import the last year (fix missing readings)") }
             if (fullScreen) {
                 if (editable) ImportFromFileCard(vm, session)
                 OutlinedButton(onClick = onOpenReminders, modifier = Modifier.fillMaxWidth()) { Text("Measurement reminders") }

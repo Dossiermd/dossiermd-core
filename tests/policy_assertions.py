@@ -230,7 +230,3 @@ async def key_unwrap_rows(session, *, family_id, actor_id):
             )
         ).all()
     )
-
-
-async def assert_no_new_key_unwrap(session, *, family_id, actor_id, baseline_rows):
-    assert await key_unwrap_rows(session, family_id=family_id, actor_id=actor_id) == baseline_rows

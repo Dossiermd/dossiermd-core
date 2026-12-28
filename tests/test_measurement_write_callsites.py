@@ -121,6 +121,8 @@ REFERENCES = {
     "app.services.pregnancy:list_pregnancy_logs",
     "app.backup.validation:_normalize",
     "app.services.measurement:delete_chunk_reading",
+    # Reads packed days to tell which readings are stored.
+    "app.services.measurement:stored_already",
     "app.api.assessments:create_assessment",
     "app.api.assessments:list_assessments._decrypt_all",
     "app.api.assessments:update_assessment",

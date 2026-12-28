@@ -444,6 +444,76 @@ async def test_a_vetoed_grant_cannot_be_requested_again_until_it_is_sealed_afres
         assert len(sent) == 2
 
 
+async def test_an_old_emergency_hold_keeps_no_address_and_no_share(
+    sent: list[tuple[str, str, str]],
+) -> None:
+    stack = _Stack()
+    vetoed, released, unused = (stack.breakglass_body(uuid.uuid4()) for _ in range(3))
+    release = f"/breakglass/{released['request_id']}/release"
+    async with stack.client() as hc:
+
+        async def post(path: str, body: dict | None = None) -> httpx.Response:
+            return await hc.post(path, headers=stack.auth, json=body)
+
+        async def ask_again(body: dict) -> httpx.Response:
+            return await post("/breakglass/start", {**body, "request_id": str(uuid.uuid4())})
+
+        for body in (vetoed, released, unused):
+            assert (await post("/breakglass/start", body)).status_code == 201
+        assert b"bg-owner@example.com" not in repr(stack.rows("breakglass_holds")).encode()
+        assert (await post(f"/breakglass/{vetoed['request_id']}/veto")).json() == {"vetoed": True}
+        stack.now += 3600
+        granted = {"grant_id": released["grant_id"]}
+        share = (await post(release, granted)).json()
+
+        assert hsm._purge_finished_holds(stack.state) == 1  # the declined one, at once
+        assert (await ask_again(vetoed)).json()["detail"]["code"] == "breakglass_grant_vetoed"
+        stack.now += 365 * 24 * 3600  # the longest a link can last: it can still be replaced
+        assert hsm._purge_finished_holds(stack.state) == 0
+        assert (await post(release, granted)).json() == share
+        stack.now += 399 * 24 * 3600  # counted from the last release: that one may have made a link
+        assert hsm._purge_finished_holds(stack.state) == 0
+        stack.now += 24 * 3600
+        assert hsm._purge_finished_holds(stack.state) == 1
+        assert hsm._purge_finished_holds(stack.state) == 0
+        assert (await post(release, granted)).status_code == 404
+
+        # A request nobody answered still waits, and a late decline is as final as an early one.
+        late = await post(f"/breakglass/{unused['request_id']}/veto")
+        assert late.json() == {"vetoed": True}
+        assert hsm._purge_finished_holds(stack.state) == 1
+        assert {len(row["wrapped_share_b"]) for row in stack.rows("breakglass_holds")} == {32}
+        assert (await ask_again(unused)).json()["detail"]["code"] == "breakglass_grant_vetoed"
+
+
+async def test_cleared_addresses_and_shares_leave_the_database_files(
+    tmp_path, sent: list[tuple[str, str, str]]
+) -> None:
+    path = tmp_path / "holds.sqlite3"
+    before = _Stack(db_path=str(path))
+    declined = before.breakglass_body(uuid.uuid4())
+    async with before.client() as hc:
+        started = await hc.post("/breakglass/start", headers=before.auth, json=declined)
+        assert started.status_code == 201, started.text
+        veto = f"/breakglass/{declined['request_id']}/veto"
+        assert (await hc.post(veto, headers=before.auth)).json() == {"vetoed": True}
+    share = before.rows("breakglass_holds")[0]["wrapped_share_b"]
+    # An older store kept the address with every hold.
+    before.state.conn.execute("ALTER TABLE breakglass_holds ADD COLUMN owner_email TEXT")
+    before.state.conn.execute("UPDATE breakglass_holds SET owner_email = 'bg-owner@example.com'")
+    before.state.conn.commit()
+
+    def on_disk(value: bytes) -> bool:
+        return any(value in file.read_bytes() for file in tmp_path.iterdir())
+
+    assert on_disk(b"bg-owner@example.com") and on_disk(share[:64])
+    before.state.conn.close()
+    after = _Stack(db_path=str(path))
+    assert not on_disk(b"bg-owner@example.com")
+    assert hsm._purge_finished_holds(after.state) == 1
+    assert not on_disk(share[:64])
+
+
 # ---------------------------------------------------------------- public limiter (4c)
 
 
@@ -506,6 +576,105 @@ async def test_failed_public_attempts_never_lock_out_a_valid_veto_link(
         assert vetoed.status_code == 200
     (row,) = stack.rows("breakglass_holds")
     assert row["vetoed_at"] is not None
+
+
+def _link_token(mail: tuple[str, str, str], marker: str) -> str:
+    link = next(word for word in mail[2].split() if marker in word)
+    return parse_qs(urlsplit(link).fragment)["t"][0]
+
+
+async def test_a_cancel_link_says_when_the_keys_were_already_released(
+    sent: list[tuple[str, str, str]],
+) -> None:
+    stack = _Stack()
+    async with stack.client() as hc:
+        created = await hc.post("/holds", headers=stack.auth, json=stack.hold_body())
+        hold_id = created.json()["hold_id"]
+        body = {"hold_id": hold_id, "token": _link_token(sent[0], "/recovery/cancel#h=")}
+        stack.state.conn.execute("UPDATE recovery_holds SET released_at = ?", (stack.now,))
+        for _ in range(2):
+            late = await hc.post("/public/holds/cancel", json=body)
+            assert late.status_code == 200 and late.json() == {"status": "already_released"}
+        wrong = await hc.post(
+            "/public/holds/cancel",
+            json={"hold_id": hold_id, "token": hsm._b64u_encode(os.urandom(32))},
+        )
+        unknown = await hc.post("/public/holds/cancel", json={**body, "hold_id": str(uuid.uuid4())})
+    # Only the link's holder learns it, and the reset the keys were for is still refused.
+    assert (wrong.status_code, wrong.content) == (unknown.status_code, unknown.content)
+    assert wrong.status_code == 400
+    (row,) = stack.rows("recovery_holds")
+    assert row["cancelled_at"] is not None
+
+
+async def test_a_replaced_cancel_link_does_not_say_the_newer_request_stopped(
+    sent: list[tuple[str, str, str]],
+) -> None:
+    stack = _Stack()
+    uid = uuid.uuid4()
+    async with stack.client() as hc:
+        first = await hc.post("/holds", headers=stack.auth, json=stack.hold_body(user_id=uid))
+        await hc.post("/holds", headers=stack.auth, json=stack.hold_body(user_id=uid))
+        old = await hc.post(
+            "/public/holds/cancel",
+            json={
+                "hold_id": first.json()["hold_id"],
+                "token": _link_token(sent[0], "/recovery/cancel#h="),
+            },
+        )
+    assert old.status_code == 200 and old.json() == {"status": "superseded"}
+    assert sorted(row["cancelled_at"] is None for row in stack.rows("recovery_holds")) == [
+        False,
+        True,
+    ]
+
+
+@pytest.mark.parametrize("released", [False, True])
+async def test_an_old_veto_link_stops_the_newer_request_or_says_it_was_released(
+    sent: list[tuple[str, str, str]], released: bool
+) -> None:
+    """The app ended the first request and the contact asked again under the same grant."""
+    stack = _Stack()
+    grant_id = uuid.uuid4()
+    old, new = stack.breakglass_body(grant_id), stack.breakglass_body(grant_id)
+    async with stack.client() as hc:
+        await hc.post("/breakglass/start", headers=stack.auth, json=old)
+        await hc.post(f"/breakglass/{old['request_id']}/veto", headers=stack.auth)
+        stack.now += 60
+        assert (await hc.post("/breakglass/start", headers=stack.auth, json=new)).status_code == 201
+        if released:
+            stack.state.conn.execute(
+                "UPDATE breakglass_holds SET released_at = ? WHERE request_id = ?",
+                (stack.now, new["request_id"]),
+            )
+        answer = await hc.post(
+            "/public/breakglass/veto",
+            json={
+                "request_id": old["request_id"],
+                "token": _link_token(sent[0], "kind=breakglass#r="),
+            },
+        )
+    assert answer.json() == {"status": "already_released" if released else "vetoed"}
+    newer = next(r for r in stack.rows("breakglass_holds") if r["request_id"] == new["request_id"])
+    assert (newer["vetoed_at"] is None) is released
+
+
+async def test_a_veto_link_says_when_the_access_was_already_released(
+    sent: list[tuple[str, str, str]],
+) -> None:
+    stack = _Stack()
+    body = stack.breakglass_body(uuid.uuid4())
+    async with stack.client() as hc:
+        await hc.post("/breakglass/start", headers=stack.auth, json=body)
+        stack.state.conn.execute("UPDATE breakglass_holds SET released_at = ?", (stack.now,))
+        late = await hc.post(
+            "/public/breakglass/veto",
+            json={
+                "request_id": body["request_id"],
+                "token": _link_token(sent[0], "kind=breakglass#r="),
+            },
+        )
+    assert late.status_code == 200 and late.json() == {"status": "already_released"}
 
 
 def test_the_public_limiter_cannot_be_grown_without_bound(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -41,6 +41,7 @@ import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.peekErrorDetail
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.WriteError
 import com.google.gson.JsonElement
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -336,7 +337,7 @@ fun ReportReview(
             MutedText("Assembling the report…")
         }
         review.failure?.let { message ->
-            Text(message, color = MaterialTheme.colorScheme.error)
+            WriteError(message)
             Button(onClick = review::again) { Text(ReportReviewCopy.REVIEW_AGAIN) }
         }
         val report = state.preview?.report ?: return@Column

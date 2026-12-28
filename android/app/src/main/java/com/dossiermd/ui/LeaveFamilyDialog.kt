@@ -22,6 +22,7 @@ import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 
@@ -168,7 +169,7 @@ fun LeaveFamilyDialog(
                     preview == null -> CircularProgressIndicator()
                     else -> MutedText("You are the only login in this family. Use Delete this family in Your data to remove it.")
                 }
-                write.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                write.error?.let { WriteError(it) }
             }
         },
     )

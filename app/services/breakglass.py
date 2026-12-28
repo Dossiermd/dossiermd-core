@@ -221,7 +221,16 @@ async def create_request(
 async def veto_request(
     session: AsyncSession, *, req: BreakGlassRequest, actor_user_id: uuid.UUID
 ) -> None:
-    if req.status != "pending":
+    # A release locks this row too, so a veto that loses the race reads "released" instead of
+    # overwriting it. Only this row: a family freeze is refused while any connected family
+    # changes its keys, and that must never refuse a veto.
+    locked = await session.scalar(
+        select(BreakGlassRequest)
+        .where(BreakGlassRequest.id == req.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked is None or locked.status != "pending":
         return
     req.status = "vetoed"
     from app.services.recovery_hsm_client import get_recovery_hsm_client
@@ -585,6 +594,7 @@ async def sever_emergency_access(
     family_b: uuid.UUID,
     actor_user_id: uuid.UUID | None = None,
     principal: Principal | None = None,
+    veto: bool = True,
 ) -> int:
     """Disconnect ends emergency access between two families in BOTH directions: every grant
     on any connection between the pair (current and historical — a grant a pre-fix disconnect
@@ -592,7 +602,10 @@ async def sever_emergency_access(
     are cancelled and already-released (password-less, possibly Tier-2) report links are
     revoked. Grants are deactivated, not deleted, so the request history keeps its trail.
     Access-reducing only; never decrypts, never publishes. Returns the number of grants
-    changed."""
+    changed.
+
+    ``veto=False`` leaves the recovery service alone: a family's deletion removes the grants and
+    requests next, so no hold of theirs can ever be released."""
     if principal is None:
         if actor_user_id is None:
             raise ValueError("emergency revocation actor required")
@@ -627,7 +640,7 @@ async def sever_emergency_access(
             if req.status == "pending":
                 req.status = "cancelled"
                 cancelled += 1
-        if cancelled:
+        if cancelled and veto:
             await hsm.veto_breakglass_grant(grant_id=grant.id)
         if requests:
             # The owner's "review/veto" and the grantee's "ready" bell entries would otherwise

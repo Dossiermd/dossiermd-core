@@ -38,6 +38,7 @@ from app.security.envelope import (
 )
 from app.security.grant_context import (
     current_request_bearer,
+    current_token_owner,
     keyless_write_permitted,
     resolve_vault_bundle_for_family,
     vault_private_key_required_exception,
@@ -114,7 +115,8 @@ async def open_tno_grant_cipher(
 
 def _request_principal() -> Principal:
     """Who to attribute a metadata open to when the caller holds no principal: the login of the
-    request's own access token, else a fixed system actor (API tokens, cookie sessions)."""
+    request's own access token, the owner of its API token, else a fixed system actor (cookie
+    sessions)."""
     import jwt
 
     from app.security.tokens import decode_token
@@ -123,6 +125,9 @@ def _request_principal() -> Principal:
     if bearer:
         with contextlib.suppress(jwt.PyJWTError):
             return Principal.user(str(decode_token(bearer, expected_type="access")["sub"]))
+    owner = current_token_owner()
+    if owner is not None:
+        return Principal.user(str(owner))
     return Principal(ActorType.system, "tno-metadata")
 
 

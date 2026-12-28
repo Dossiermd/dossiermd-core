@@ -80,7 +80,8 @@ too — direct OAuth connectors via the source-scoped
 `overwrite_chunk_readings` — so neither re-inserts a packed reading, unless the packed day can't be
 read: that day is never rewritten, and what a phone, LibreView or cloud sync brings is stored as rows
 beside it (if the day ever becomes readable, the row wins over a packed reading of the same source, unit and instant); a non-overwrite batch item
-still doesn't dedup, against rows or chunks) are packed during chart reads
+dedups, against rows and chunks, only in a batch with `keep_stored`: `stored_already` leaves out what an `overwrite`
+would replace, for a phone's first full year) are packed during chart reads
 (`pack_on_read` below, only with `DM_MEASUREMENT_COMPACTION=on`,
 default off in code, `on` in the hosted deployment and `.env.example`) into one immutable **`MeasurementChunk`** per (member, metric, custom_metric, unit,
 source, source_id, UTC day): a delta-encoded, zstd-compressed, encrypted document
