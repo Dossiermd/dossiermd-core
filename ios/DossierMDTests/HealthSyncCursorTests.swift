@@ -667,6 +667,30 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertEqual(sent.last?.map(\.value), [60, 90, 60])
     }
 
+    /// Two syncs of a first year would send it twice: the app waits for its turn, a background run gives up.
+    func testOneHealthSyncAtATime() async throws {
+        health.samples = [Self.reading]
+        RepoStubURLProtocol.respond(Self.server())
+        let session = session()
+        var second: Task<HealthSyncResult, Error>?
+        health.duringRead = { [repo] in
+            let refused = await ApiService.$backgroundWrite.withValue(true) {
+                (try? await repo!.syncHealth(session)) == nil
+            }
+            XCTAssertTrue(refused)
+            second = Task { try await repo!.syncHealth(session) }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+
+        let first = try await repo.syncHealth(session)
+        let next = try await XCTUnwrap(second).value
+
+        XCTAssertFalse(first.incremental)
+        XCTAssertTrue(next.incremental, "the second sync starts after the first one ended")
+        XCTAssertFalse(health.overlapped)
+        XCTAssertEqual(sentBatches().count, 2)
+    }
+
     func testAnUploadNeverSplitsTheReadingsOfOneMoment() {
         func rows(_ seconds: Int...) -> [MeasurementCreate] {
             DossierMDRepository.buildHealthDrafts(
@@ -1098,6 +1122,10 @@ private final class FakeHealthStore: HealthSyncing {
     var samples: [HcSample] = []
     var partSize = 10_000
     private(set) var partsRead = 0
+    private(set) var overlapped = false
+    private var reading = false
+    /// Runs once, while the first read is under way.
+    var duringRead: (() async -> Void)?
     var complete = true
     var sleepFailure: Error?
     var sleep: [HcSleepSession] = []
@@ -1106,6 +1134,13 @@ private final class FakeHealthStore: HealthSyncing {
     func hasAllPermissions() async -> Bool { true }
     func hasCyclePermissions() async -> Bool { true }
     func readSamples(since: Date, until: Date, emit: ([HcSample]) async throws -> Void) async throws -> Bool {
+        if reading { overlapped = true }
+        reading = true
+        defer { reading = false }
+        if let work = duringRead {
+            duringRead = nil
+            await work()
+        }
         for start in stride(from: 0, to: samples.count, by: partSize) {
             partsRead += 1
             try await emit(Array(samples[start..<min(start + partSize, samples.count)]))

@@ -140,12 +140,6 @@ final class HealthKitManager: HealthSyncing {
     private static let vitalsRequestedKey = "healthkit_vitals_requested"
     private static let cycleRequestedKey = "healthkit_cycle_requested"
 
-    /// Bundle ids that contributed data on the last [readSamples] (e.g. com.apple.health,
-    /// com.withings.wiscale2). Surfaced in the UI so the user sees which sources are feeding in
-    /// (parity with HealthConnectManager.lastSources). Best-effort; populated within one sync.
-    private(set) var lastSources: Set<String> = []
-    private var scanSources: Set<String> = []
-
     // MARK: - Availability & permissions
 
     func isAvailable() -> Bool { HKHealthStore.isHealthDataAvailable() }
@@ -192,7 +186,6 @@ final class HealthKitManager: HealthSyncing {
     func readSamples(since: Date, until: Date, emit: ([HcSample]) async throws -> Void) async throws -> Bool {
         guard HKHealthStore.isHealthDataAvailable() else { return true }
         var failed = false
-        scanSources = []
 
         // --- cumulative/interval metrics → DAILY TOTALS (deduplicated per day). ---
         try await emit(await dailyTotalSamples(since, until, &failed))
@@ -212,7 +205,6 @@ final class HealthKitManager: HealthSyncing {
                 try await emit(rows.map { s in
                     let app = s.sourceRevision.source.bundleIdentifier
                     let cgm = m.type == .bloodGlucose && isCgmGlucoseOrigin(app)
-                    scanSources.insert(app)
                     return HcSample(
                         metricType: m.metric, value: s.quantity.doubleValue(for: m.unit) * m.scale, unit: m.unitLabel,
                         measuredAt: cgm ? Self.glucoseMinute(s.startDate) : s.startDate,
@@ -230,14 +222,12 @@ final class HealthKitManager: HealthSyncing {
         let workouts = await read(&failed, { try await fetchWorkouts(since, until) })
         try await emit(workouts.map { w in
             let app = w.sourceRevision.source.bundleIdentifier
-            scanSources.insert(app)
             return HcSample(
                 metricType: "other", value: w.duration / 60.0, unit: "min", measuredAt: w.endDate,
                 customMetric: "exercise", originApp: healthConnectOriginLabel(app)
             )
         })
 
-        lastSources = scanSources
         return !failed
     }
 
@@ -312,7 +302,6 @@ final class HealthKitManager: HealthSyncing {
             guard let sys = c.objects(for: sysType).first as? HKQuantitySample,
                   let dia = c.objects(for: diaType).first as? HKQuantitySample else { continue }
             let app = c.sourceRevision.source.bundleIdentifier
-            scanSources.insert(app)
             out.append(HcSample(
                 metricType: "blood_pressure",
                 value: sys.quantity.doubleValue(for: mmHg),

@@ -3097,13 +3097,35 @@ final class DossierMDRepository: @unchecked Sendable {
     /// is true when we'd synced before, so a zero count means "no NEW data" rather
     /// than "the health store is empty".
     func syncHealth(_ session: Session, login: Int? = nil, reimport: Bool = false) async throws -> HealthSyncResult {
+        let login = login ?? tokens.loginGeneration()
+        // A background run has little time and starts again later, so it does not wait for its turn.
+        if ApiService.backgroundWrite {
+            guard await healthSyncLease.tryAcquire() else { throw RepositoryError("another health sync is running") }
+        } else {
+            await healthSyncLease.acquire()
+        }
+        do {
+            let result = try await syncHealthNow(session, login: login, reimport: reimport)
+            await healthSyncLease.release()
+            return result
+        } catch {
+            await healthSyncLease.release()
+            throw error
+        }
+    }
+
+    /// One sync at a time: the app and its background run, both on a first sync, would send the same year
+    /// twice. TWIN: Android `healthSyncLock`.
+    private let healthSyncLease = CaptureSender()
+
+    /// An upload can outlast a sign-out. Everything this sync sends or stores on the phone belongs to the
+    /// [login] it began under: the next one must not inherit a cursor for history it never sent.
+    private func syncHealthNow(_ session: Session, login: Int, reimport: Bool) async throws -> HealthSyncResult {
         guard let memberId = session.selfMemberId else {
             throw RepositoryError("no personal record to sync into")
         }
         let familyId = session.activeFamilyId
-        // An upload can outlast a sign-out. Everything this sync sends or stores on the phone belongs
-        // to the login it began under: the next one must not inherit a cursor for history it never sent.
-        let login = login ?? tokens.loginGeneration()
+        try tokens.withLogin(login)
         let sourceId = try await ensureSource(familyId, memberId, login)
         let until = Date()
         // First sync (or after a reset): look back a full year so existing history is
