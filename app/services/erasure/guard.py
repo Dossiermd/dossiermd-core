@@ -113,7 +113,11 @@ async def removed_completely(
     )
     keeps_place: dict[uuid.UUID, bool] = {}
     for member_id, options in rows:
-        keeps = (options or {}).get("stays") in ("placeholder", "placeholder_hereditary")
+        keeps = (options or {}).get("stays") in (
+            "placeholder",
+            "placeholder_hereditary",
+            "everything",
+        )
         keeps_place[member_id] = keeps and keeps_place.get(member_id, True)
     return {member_id for member_id in going if not keeps_place.get(member_id, False)}
 

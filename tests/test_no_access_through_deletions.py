@@ -36,7 +36,7 @@ from tests.test_disconnect_consequences import (
 from tests.test_propagation import _history_alerts, _log_hereditary
 
 PASSWORD = "correct horse battery staple"  # noqa: S105 — synthetic
-KEEPS = ["placeholder", "placeholder_hereditary"]
+KEEPS = [["placeholder"], ["placeholder_hereditary"], ["placeholder", "everything"]]
 
 
 async def _delete_person(member_id: str, family_id: str, *stays: str | None) -> None:
@@ -78,7 +78,7 @@ async def test_a_relative_who_will_be_removed_makes_no_family_a_recipient(client
 @pytest.mark.parametrize("stays", KEEPS)
 async def test_a_relative_whose_place_is_kept_still_does(client, stays):
     s = await _three_households(client, "kept")
-    await _delete_person(s.bob, s.b_unit, stays)
+    await _delete_person(s.bob, s.b_unit, *stays)
     assert (await _reached(client, s))[0] is True
 
 
