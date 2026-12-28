@@ -1199,7 +1199,7 @@ final class DossierMDRepository: @unchecked Sendable {
             role: unit.role ?? "member",
             usage: usage,
             flagResolution: .resolved, sessionEpoch: tokens.formEpoch(), selfLocked: members == nil,
-            selfUnknown: own == nil
+            selfUnknown: members == nil && own?.id == nil
         )
         // The claimed entries go out now. Idempotency keys are user-scoped server-side, so an entry
         // that did land before the session expired is answered with its original receipt.
@@ -1313,8 +1313,8 @@ final class DossierMDRepository: @unchecked Sendable {
     private struct SelfPerson { let id: String? }
 
     /// What the saved copy says about the login's own person; one the server has refused since is
-    /// none. Nil when no people can be read there. A copy from before the login got its person says
-    /// "none" until the session is read with the family's key: the saved records stay in reach.
+    /// none. Nil when no people can be read there. The copy may be from before the login got its
+    /// person, so a start online without the family's key waits for the server on "none" too.
     private func savedSelf(_ v: OfflineVault, _ userId: String, _ familyId: String) -> SelfPerson? {
         guard let saved: [MemberDto] = readVault(v, userId, familyId, VaultDatasets.MEMBERS) else { return nil }
         // Read-safe: when the list of refusals doesn't open, nobody saved may be shown.

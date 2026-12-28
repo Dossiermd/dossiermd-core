@@ -1571,7 +1571,7 @@ class DossierMDRepository(
         // A cancelled or replaced owner must not schedule a replay or a sweep below.
         currentCoroutineContext().ensureActive()
         requireCurrent()
-        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value, selfLocked = members == null, selfUnknown = self == null)
+        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value, selfLocked = members == null, selfUnknown = members == null && self?.id == null)
         // The claimed queue has entries waiting, and this session is what the replay was missing.
         if (held == HeldVault.RESUMED) runCatching { scheduleSessionReplay() }
         // Keep the offline snapshot fresh (background, throttled). Only while this login lasts: a
@@ -1749,8 +1749,8 @@ class DossierMDRepository(
     private class SelfPerson(val id: String?)
 
     /** What the saved copy says about the login's own person; one the server has refused since is
-     *  none. Null when no people can be read there. A copy from before the login got its person says
-     *  "none" until the session is read with the family's key: the saved records stay in reach. */
+     *  none. Null when no people can be read there. The copy may be from before the login got its
+     *  person, so a start online without the family's key waits for the server on "none" too. */
     private fun savedSelf(v: OfflineVault, userId: String, familyId: String): SelfPerson? {
         val people = readVault<List<MemberDto>>(v, userId, familyId, VaultDatasets.MEMBERS) ?: return null
         val refused = runCatching { v.refusedPeople.of(userId, familyId) }.getOrNull() ?: return null
