@@ -424,7 +424,8 @@ final class WriteSiteOutcomeTests: XCTestCase {
                 "actionWrites[target]?.end(outcome: result.outcome, error: result.error)",
             ],
             "EventDetailDialog.swift": [
-                ".interactiveDismissDisabled(busy || write?.snapshot != nil)",
+                ".interactiveDismissDisabled(busy || unresolved)",
+                "private var unresolved: Bool { write?.snapshot != nil && write?.error != EVENT_MOVED }",
             ],
             "SecurityScreen.swift": [
                 "self.error = reissueFailureMessage(error)",
