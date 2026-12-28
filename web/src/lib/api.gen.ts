@@ -8999,7 +8999,7 @@ export interface components {
              * Outcome
              * @enum {string}
              */
-            outcome: "email_restored" | "account_secured" | "reset_cancelled";
+            outcome: "email_restored" | "account_secured" | "reset_cancelled" | "keys_released";
             shares_ended?: components["schemas"]["RescueSharesEndedOut"] | null;
         };
         /** AccountRescueRequest */
@@ -17184,6 +17184,21 @@ export interface components {
             /** Wrapped Vk */
             wrapped_vk: string;
         };
+        /** KeysReleasedOut */
+        KeysReleasedOut: {
+            /** Can Change */
+            can_change: boolean;
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /**
+             * Released At
+             * Format: date-time
+             */
+            released_at: string;
+        };
         /** LabPanelCreate */
         LabPanelCreate: {
             /**
@@ -17736,6 +17751,11 @@ export interface components {
              * @default false
              */
             is_superuser: boolean;
+            /**
+             * Keys Released
+             * @default []
+             */
+            keys_released: components["schemas"]["KeysReleasedOut"][];
             /** Location Cell */
             location_cell?: string | null;
             /**
@@ -22762,6 +22782,15 @@ export interface components {
             role: components["schemas"]["Role"];
             /** Sole Key Holder */
             sole_key_holder: boolean;
+        };
+        /**
+         * ResetHoldCancelOut
+         * @description ``keys_released``: a 72-hour recovery had already given its device the family keys, so
+         *     this cancel stopped only the reset they were for.
+         */
+        ResetHoldCancelOut: {
+            /** Keys Released */
+            keys_released: boolean;
         };
         /**
          * ResetHoldCancelRequest
@@ -35341,12 +35370,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description No password reset is waiting. */
-            204: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ResetHoldCancelOut"];
+                };
             };
             /** @description The credential or ceremony could not be verified. */
             400: {
