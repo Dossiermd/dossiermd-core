@@ -659,6 +659,29 @@ async def test_an_old_veto_link_stops_the_newer_request_or_says_it_was_released(
     assert (newer["vetoed_at"] is None) is released
 
 
+async def test_a_decline_from_the_app_also_counts_for_a_release_it_never_saved(
+    sent: list[tuple[str, str, str]],
+) -> None:
+    stack = _Stack()
+    body = stack.breakglass_body(uuid.uuid4())
+    path = f"/breakglass/{body['request_id']}"
+    async with stack.client() as hc:
+        await hc.post("/breakglass/start", headers=stack.auth, json=body)
+        stack.now += 3600
+        granted = {"grant_id": body["grant_id"]}
+        released = await hc.post(f"{path}/release", headers=stack.auth, json=granted)
+        assert released.status_code == 200, released.text
+        declined = await hc.post(f"{path}/veto", headers=stack.auth)
+        assert declined.json() == {"vetoed": True}
+        again = await hc.post(f"{path}/release", headers=stack.auth, json=granted)
+        assert again.status_code == 409
+        token = _link_token(sent[0], "kind=breakglass#r=")
+        link = await hc.post(
+            "/public/breakglass/veto", json={"request_id": body["request_id"], "token": token}
+        )
+    assert link.json() == {"status": "vetoed"}
+
+
 async def test_a_veto_link_says_when_the_access_was_already_released(
     sent: list[tuple[str, str, str]],
 ) -> None:
@@ -739,6 +762,7 @@ async def test_a_hostile_identifier_never_reaches_the_recovery_service(hostile: 
         lambda: client.cancel_user_holds(hostile, reason="x"),  # type: ignore[arg-type]
         lambda: client.veto_breakglass_hold(request_id=hostile),  # type: ignore[arg-type]
         lambda: client.veto_breakglass_grant(grant_id=hostile),  # type: ignore[arg-type]
+        lambda: client.end_breakglass_hold(request_id=hostile),  # type: ignore[arg-type]
         lambda: client.release_breakglass_share_b(request_id=hostile, grant_id=good),  # type: ignore[arg-type]
         lambda: client.release_breakglass_share_b(request_id=good, grant_id=hostile),  # type: ignore[arg-type]
     ]

@@ -124,6 +124,9 @@ _EXPIRED_HOLD_PURGE_S = 7 * 24 * 3600
 # to 365 days. After this, or at once after a veto, the share is swapped for its hash. The row
 # stays: a veto is final for the share it answered.
 _BREAKGLASS_SHARE_PURGE_S = 400 * 24 * 3600
+_SHARE_HASH_LEN = hashlib.sha256().digest_size
+# A hold starts before the app has saved its request, so the app is not asked about a new one yet.
+_BREAKGLASS_SETTLE_S = 3600
 # docker-compose.yml's fallback seed. It is public, so the key it derives protects nothing.
 _DEV_SEED = bytes(range(1, 33))
 
@@ -828,6 +831,22 @@ def _run_tick_warnings(st: RecoveryHsmState) -> int:
     return delivered
 
 
+def _drop_breakglass_shares(st: RecoveryHsmState, condition: str, value: int | str) -> int:
+    """Swap the key share of the matching emergency holds for its hash. The caller holds the
+    lock and commits."""
+    rows = st.conn.execute(
+        "SELECT request_id, wrapped_share_b FROM breakglass_holds "  # noqa: S608 (fixed text)
+        f"WHERE length(wrapped_share_b) > ? AND ({condition})",
+        (_SHARE_HASH_LEN, value),
+    ).fetchall()
+    for row in rows:
+        st.conn.execute(
+            "UPDATE breakglass_holds SET wrapped_share_b = ? WHERE request_id = ?",
+            (hashlib.sha256(row["wrapped_share_b"]).digest(), row["request_id"]),
+        )
+    return len(rows)
+
+
 def _purge_finished_holds(st: RecoveryHsmState) -> int:
     """Delete holds that can no longer do anything: cancelled or released more than
     ``_CLOSED_HOLD_PURGE_S`` ago, or past ``release_at`` by ``_EXPIRED_HOLD_PURGE_S``.
@@ -846,17 +865,11 @@ def _purge_finished_holds(st: RecoveryHsmState) -> int:
             (now - _CLOSED_HOLD_PURGE_S, now - _CLOSED_HOLD_PURGE_S, now - _EXPIRED_HOLD_PURGE_S),
         )
         purged = int(cur.rowcount or 0)
-        old = st.conn.execute(
-            "SELECT request_id, wrapped_share_b FROM breakglass_holds "
-            "WHERE length(wrapped_share_b) > ? AND (vetoed_at IS NOT NULL OR released_at <= ?)",
-            (hashlib.sha256().digest_size, now - _BREAKGLASS_SHARE_PURGE_S),
-        ).fetchall()
-        for row in old:
-            st.conn.execute(
-                "UPDATE breakglass_holds SET wrapped_share_b = ? WHERE request_id = ?",
-                (hashlib.sha256(row["wrapped_share_b"]).digest(), row["request_id"]),
-            )
-        purged += len(old)
+        purged += _drop_breakglass_shares(
+            st,
+            "vetoed_at IS NOT NULL OR released_at <= ?",
+            now - _BREAKGLASS_SHARE_PURGE_S,
+        )
         st.conn.commit()
         if purged:  # the log file still holds the old values until it is emptied
             st.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -1422,8 +1435,9 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
                 }
             active_for_grant = st.conn.execute(
                 "SELECT request_id FROM breakglass_holds "
-                "WHERE grant_id = ? AND vetoed_at IS NULL AND released_at IS NULL",
-                (gid,),
+                "WHERE grant_id = ? AND vetoed_at IS NULL AND released_at IS NULL "
+                "AND length(wrapped_share_b) > ?",  # without its share the hold was ended
+                (gid, _SHARE_HASH_LEN),
             ).fetchone()
             if active_for_grant is not None:
                 raise HTTPException(
@@ -1533,7 +1547,8 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
                 released = (
                     st.conn.execute(
                         "SELECT 1 FROM breakglass_holds WHERE grant_id = ? "
-                        "AND requested_at >= ? AND released_at IS NOT NULL",
+                        "AND requested_at >= ? AND released_at IS NOT NULL "
+                        "AND vetoed_at IS NULL",
                         (row["grant_id"], row["requested_at"]),
                     ).fetchone()
                     is not None
@@ -1547,6 +1562,31 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
             raise refuse()  # outside the lock: the limiter takes it too
         return {"status": "already_released" if released else "vetoed"}
 
+    @app.get("/breakglass/holds")
+    def breakglass_holds_with_share(st: RecoveryHsmState = Depends(_auth)) -> dict[str, list[str]]:
+        """The requests whose key share is still kept, for the app to say which ones ended."""
+        with st.lock:
+            rows = st.conn.execute(
+                "SELECT request_id FROM breakglass_holds "
+                "WHERE length(wrapped_share_b) > ? AND requested_at <= ?",
+                (_SHARE_HASH_LEN, st.now() - _BREAKGLASS_SETTLE_S),
+            ).fetchall()
+        return {"request_ids": [row["request_id"] for row in rows]}
+
+    @app.post("/breakglass/{request_id}/end")
+    def end_breakglass_hold(
+        request_id: str, st: RecoveryHsmState = Depends(_auth)
+    ) -> dict[str, bool]:
+        """The access is over and nobody declined it: the share goes, and the same share may be
+        timed again for a new request."""
+        rid = str(_parse_uuid(request_id, "request_id")).lower()
+        with st.lock:
+            ended = _drop_breakglass_shares(st, "request_id = ?", rid)
+            st.conn.commit()
+            if ended:
+                st.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        return {"ended": bool(ended)}
+
     @app.post("/breakglass/{request_id}/veto")
     def veto_breakglass_hold(
         request_id: str, st: RecoveryHsmState = Depends(_auth)
@@ -1558,10 +1598,12 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
             ).fetchone()
             if row is None:
                 return {"vetoed": False}
+            # The app declines only a request it has not released. So a release of this one that
+            # the service knows about never reached anyone, and the veto counts for it too.
             cur = st.conn.execute(
-                "UPDATE breakglass_holds SET vetoed_at = ? "
-                "WHERE grant_id = ? AND vetoed_at IS NULL AND released_at IS NULL",
-                (st.now(), row["grant_id"]),
+                "UPDATE breakglass_holds SET vetoed_at = ? WHERE vetoed_at IS NULL "
+                "AND (request_id = ? OR (grant_id = ? AND released_at IS NULL))",
+                (st.now(), rid, row["grant_id"]),
             )
             st.conn.commit()
         return {"vetoed": bool(cur.rowcount)}
@@ -1612,7 +1654,7 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
                 raise HTTPException(status.HTTP_403_FORBIDDEN, "grant mismatch")
             if vetoed_at is not None:
                 raise HTTPException(status.HTTP_409_CONFLICT, "breakglass hold vetoed")
-            if len(wrapped_blob) == hashlib.sha256().digest_size:
+            if len(wrapped_blob) == _SHARE_HASH_LEN:
                 raise HTTPException(status.HTTP_404_NOT_FOUND, "breakglass hold not found")
             if now < int(release_at) or now < int(requested_at) + int(delay_seconds):
                 raise HTTPException(

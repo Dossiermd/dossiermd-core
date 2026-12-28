@@ -373,6 +373,26 @@ class RecoveryHsmClient:
             resp.raise_for_status()
             return bool(resp.json().get("vetoed", False))
 
+    async def breakglass_holds(self) -> list[UUID]:
+        """The emergency requests whose key share the service still keeps, without new ones."""
+        if not self._active():
+            return []
+        async with self._client() as client:
+            resp = await client.get(f"{self._base_url()}/breakglass/holds", headers=self._headers())
+            resp.raise_for_status()
+            return [UUID(rid) for rid in resp.json()["request_ids"]]
+
+    async def end_breakglass_hold(self, *, request_id: UUID) -> None:
+        """Drop the key share of a request that is over without a decline."""
+        if not self._active():
+            return
+        async with self._client() as client:
+            resp = await client.post(
+                f"{self._base_url()}/breakglass/{_path_uuid(request_id, 'request_id')}/end",
+                headers=self._headers(),
+            )
+            resp.raise_for_status()
+
     async def veto_breakglass_grant(self, *, grant_id: UUID) -> bool:
         if not self._active():
             return False

@@ -17,7 +17,7 @@ import uuid
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import delete, select, update
+from sqlalchemy import and_, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import AuditDetails, record_audit
@@ -177,13 +177,15 @@ async def create_request(
         if owner_user is None:
             raise emergency_unavailable()
         hsm = get_recovery_hsm_client()
-        if await session.scalar(
+        cancelled = await session.scalar(
             select(BreakGlassRequest.id)
             .where(BreakGlassRequest.grant_id == grant.id, BreakGlassRequest.status == "cancelled")
+            .order_by(BreakGlassRequest.created_at.desc())
             .limit(1)
-        ):
+        )
+        if cancelled is not None:
             # A timer that outlived its cancelled request (a key change) would block this one.
-            await hsm.veto_breakglass_grant(grant_id=grant.id)
+            await hsm.end_breakglass_hold(request_id=cancelled)
         await hsm.start_breakglass_hold(
             request_id=req.id,
             grant_id=grant.id,
@@ -244,6 +246,48 @@ async def veto_request(
         family_id=req.family_id,
         resource=str(req.id),
     )
+
+
+async def end_finished_holds(session: AsyncSession) -> int:
+    """Drop the key shares the recovery service still keeps for access that has ended, however it
+    ended. Needed are only those of a waiting request and of a released copy whose link can still
+    be replaced (``reissue_sealed_release``); neither comes back once it is over. A request that is
+    gone counts as ended."""
+    from app.services.recovery_hsm_client import get_recovery_hsm_client
+
+    hsm = get_recovery_hsm_client()
+    kept = await hsm.breakglass_holds()
+    if not kept:
+        return 0
+    rows = await session.execute(
+        select(
+            BreakGlassRequest.id,
+            BreakGlassRequest.status,
+            and_(
+                BreakGlassRequest.status == "released",
+                BreakGlassRequest.release_epoch == BreakGlassGrant.key_epoch,
+                BreakGlassGrant.wrapped_share_a.is_not(None),
+                ProfileShareLink.blob_id.is_not(None),
+                ProfileShareLink.revoked_at.is_(None),
+                ProfileShareLink.expires_at > _now(),
+            ),
+        )
+        .join(BreakGlassGrant, BreakGlassGrant.id == BreakGlassRequest.grant_id)
+        .outerjoin(ProfileShareLink, ProfileShareLink.id == BreakGlassRequest.released_link_id)
+        .where(BreakGlassRequest.id.in_(kept))
+    )
+    requests = {rid: (status, replaceable) for rid, status, replaceable in rows}
+    ended = 0
+    for rid in kept:
+        status, replaceable = requests.get(rid, (None, False))
+        if status == "pending" or replaceable:
+            continue
+        if status == "vetoed":  # the service never heard of it, or lost it: a decline is final
+            await hsm.veto_breakglass_hold(request_id=rid)
+        else:
+            await hsm.end_breakglass_hold(request_id=rid)
+        ended += 1
+    return ended
 
 
 async def _locked_grant(
