@@ -382,12 +382,14 @@ async def create_record(
 @dataclass(frozen=True)
 class RecordWrite:
     """A committed-by-the-caller PATCH: the row, its decrypted response, whether anything
-    effective changed, and every family whose egress the write retired (to publish to)."""
+    effective changed, every family whose egress the write retired (to publish to), and
+    whether the record's privacy changed (its calendar events follow it)."""
 
     record: MedicalRecord
     out: RecordOut
     changed: bool
     affected_families: frozenset[uuid.UUID]
+    privacy_flipped: bool
 
 
 async def update_record(
@@ -521,7 +523,7 @@ async def update_record(
         family_id=family_id,
         resource=str(record.id),
     )
-    return RecordWrite(record, out, changed, affected_families)
+    return RecordWrite(record, out, changed, affected_families, privacy_flipped)
 
 
 def decrypt_title(cipher: FamilyCipher, record: MedicalRecord) -> str:

@@ -14,6 +14,7 @@ import pytest_asyncio
 from sqlalchemy import select
 
 import app.db as _db
+from app.api import records as record_api
 from app.export.portable import build_portable_archive, import_portable_archive
 from app.models.document import Document, DocumentType
 from app.models.record import MedicalRecord, RecordType
@@ -103,7 +104,9 @@ async def test_a_visit_linked_to_a_private_record_is_sealed_as_private_or_refuse
 
 
 @pytest.mark.asyncio
-async def test_making_the_record_public_again_moves_its_visits_to_the_standard_key(fam):
+async def test_making_the_record_public_again_moves_its_visits_to_the_standard_key(
+    fam, monkeypatch
+):
     full = {"bundle": fam.keys(private=True)}
     record_id = await _record(fam)
     visit = _visit(fam, record_id)
@@ -114,8 +117,17 @@ async def test_making_the_record_public_again_moves_its_visits_to_the_standard_k
         event.exclude_from_processing = True
         await s.commit()
 
+    published = []
+
+    async def publish(_redis, _family_id, resource):
+        published.append(resource)
+
+    monkeypatch.setattr(record_api, "publish_change", publish)
+    await fam.send("PATCH", f"records/{record_id}", json={"title": "Renamed"}, **full)
+    assert "events" not in published
     public = {"exclude_from_processing": False}
     await fam.send("PATCH", f"records/{record_id}", json=public, **full)
+    assert published.count("events") == 1
     slots = {r.exclude_from_processing: _slots(r) for r in await _rows()}
     assert slots == {False: {SLOT_STANDARD}, True: {SLOT_PRIVATE}}
     # Readable without the private key.
