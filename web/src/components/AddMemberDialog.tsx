@@ -265,6 +265,7 @@ export function AddMemberDialog({
       qc.invalidateQueries({ queryKey: ["members", familyId] });
       qc.invalidateQueries({ queryKey: ["tree", familyId] });
       qc.invalidateQueries({ queryKey: ["connected-tree", familyId] });
+      qc.invalidateQueries({ queryKey: ["hereditary-risk", familyId] });
       qc.invalidateQueries({ queryKey: ["relationships", familyId] });
       // A cause-of-death condition record may have been created — refresh records views.
       if (snapshot.body.cause_of_death) qc.invalidateQueries({ queryKey: ["records", familyId] });

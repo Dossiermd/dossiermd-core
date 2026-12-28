@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { UserCheck } from "lucide-react";
 import { useState } from "react";
 import { ConnectionScopeNotice } from "@/components/ConnectionScopeNotice";
@@ -33,6 +33,7 @@ import type { Invitation, Member } from "@/lib/types";
  * phrase is shown ONCE to THEM, never here.
  */
 export function GraduateDialog({ familyId, member }: { familyId: string; member: Member }) {
+  const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [retention, setRetention] = useState<Retention>("full_copy");
@@ -48,7 +49,10 @@ export function GraduateDialog({ familyId, member }: { familyId: string; member:
         retention,
         create_connection: keepConnected,
       }, { stepUp })),
-    onSuccess: (inv) => setCreated(inv),
+    onSuccess: (inv) => {
+      setCreated(inv);
+      void qc.invalidateQueries({ queryKey: ["invitations", familyId] });
+    },
   });
   // A 409 `person_reserved:` (their journal is sealed to an earlier login) becomes plain
   // language — never the machine code. Shown in the form: a refusal says what to change first.

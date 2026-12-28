@@ -41,11 +41,11 @@ from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from app.db import RestoreGuardedSession, get_session, ordinary_session
+from app.db import RestoreGuardedSession, get_session
 from app.deps import get_dispatcher, get_redis
 from app.main import app
 from app.models import Base
-from app.tasks import InlineDispatcher, assert_followups_owned, commit_and_run_followups
+from app.tasks import InlineDispatcher, commit_and_run_followups
 from tests import parser_runtime_support
 from tests.auth_settings import token_settings  # noqa: F401 -- shared token-policy fixture
 from tests.capability_helpers import HandleStore
@@ -426,15 +426,8 @@ async def _override_session():
     and per pytest-xdist worker."""
     import app.db as _appdb
 
-    async with _appdb.SessionLocal() as session:
-        ordinary_session(session)
-        try:
-            yield session
-            assert_followups_owned(session)
-            await session.commit()
-        except Exception:
-            await session.rollback()
-            raise
+    async with _appdb.request_session() as session:
+        yield session
 
 
 def _inline_dispatcher() -> InlineDispatcher:
