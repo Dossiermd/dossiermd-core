@@ -831,6 +831,7 @@ export interface ReportTriggerPack {
   disclaimer: string;
   findings: ReportTriggerFinding[];
   change_label: string | null;
+  features_unavailable?: string[];
 }
 
 // Diary-style report sections (bounded by the report's window_days).

@@ -627,8 +627,8 @@ EXCEPTIONS = (
         "Voice draft HH:mm serializer.",
     ),
     ExceptionRecord(
-        "android/app/src/main/java/com/dossiermd/ui/EpisodesScreen.kt",
-        "AddEpisodeDialog",
+        "android/app/src/main/java/com/dossiermd/ui/EpisodeDetail.kt",
+        "episodeDraft",
         "platform-date-api",
         "HH:mm wire prefill for the canonical time input.",
     ),
@@ -697,18 +697,6 @@ EXCEPTIONS = (
         "sleepClockIso",
         "platform-date-api",
         "Sleep-zone wall clock to ISO instant write serialization, never display.",
-    ),
-    ExceptionRecord(
-        "ios/DossierMD/Screens/EpisodesScreen.swift",
-        "AddEpisodeDialog.save",
-        "platform-date-api",
-        "HH:mm dirty comparison preserves the original write instant.",
-    ),
-    ExceptionRecord(
-        "ios/DossierMD/Screens/EpisodesScreen.swift",
-        "AddEpisodeDialog.body",
-        "platform-date-api",
-        "HH:mm onAppear prefill for the canonical time input.",
     ),
     ExceptionRecord(
         "ios/DossierMD/Data/WidgetRefresh.swift",

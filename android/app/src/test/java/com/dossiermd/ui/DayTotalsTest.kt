@@ -47,7 +47,7 @@ class DayTotalsTest {
             val rows = case["readings"].asJsonArray.map { reading(it.asJsonObject) }
             val totals = case["totals"].asJsonObject.entrySet().associate { it.key to it.value.asDouble }.toSortedMap()
             assertEquals(name, case["counted"].asJsonArray.map { it.asString }, countedInDayTotal(rows) { it.measured_at.take(10) }.map { it.id })
-            assertEquals(name, totals.toMap(), dailySeriesMap(rows, true))
+            assertEquals(name, totals.toMap(), dailySeriesMap(rows, true, ZoneOffset.UTC))
             assertEquals(name, totals.values.sum(), wearableMeasurementTotals(rows, ZoneOffset.UTC).steps!!, 1e-9)
             val trend = trendMetricRowsFromReadings(rows, null, LocalDate.parse(totals.lastKey()), ZoneOffset.UTC).single()
             assertEquals(name, totals.values.toList(), trend.points)

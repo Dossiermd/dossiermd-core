@@ -695,14 +695,6 @@ struct EpisodeCreate: Codable, Hashable {
     var fields: [String: String]?
 }
 
-struct EpisodeUpdate: Codable, Hashable {
-    var started_at: String?
-    var ended_at: String?
-    var kind: String?
-    var severity: Int?
-    var notes: String?
-}
-
 // --- document measurement extraction --------------------------------------
 
 struct ExtractedMeasurement: Codable, Hashable {

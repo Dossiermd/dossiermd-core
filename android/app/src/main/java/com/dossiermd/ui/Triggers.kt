@@ -37,5 +37,14 @@ fun associationPhrase(f: TriggerFindingOut): String {
     return "Attacks were ${"%.1f".format(times)}× $dir likely after ${f.label.lowercase()}"
 }
 
+/** Names the metrics left out of an analysis for having too many readings; null for none.
+ *  TWIN: web lib/triggers.ts ↔ iOS UI/Triggers.swift `tooManyReadings`. */
+fun tooManyReadings(metrics: List<String>?): String? {
+    val names = metrics.orEmpty().map(::seriesLabel)
+    if (names.isEmpty()) return null
+    val list = if (names.size == 1) names[0] else "${names.dropLast(1).joinToString(", ")} and ${names.last()}"
+    return "$list had too many readings to include in this analysis."
+}
+
 /** Findings worth showing prominently (a real or suggestive association). */
 fun isNotable(tier: String): Boolean = tier == "strong" || tier == "possible"

@@ -6,6 +6,7 @@ import { countedInDayTotal } from "@/lib/dayTotals";
 import { SPARSE_READINGS } from "@/lib/rollup";
 import { formatReadingValue } from "@/lib/schedule";
 import type { Measurement } from "@/lib/types";
+import { effectiveTimeZone, isoDateInZone } from "@/lib/utils";
 
 function quantile(sorted: number[], q: number): number {
   if (sorted.length === 0) return 0;
@@ -296,16 +297,17 @@ export function pearson(xs: number[], ys: number[]): number | null {
   return num / Math.sqrt(dx * dy);
 }
 
-/** Day (YYYY-MM-DD) → value for a series: mean of the day's readings, or the day's
- *  SUM for cumulative tallies. Twin: Android `ui/Analytics.kt` `dailySeriesMap`. */
-export function dailySeriesMap(series: Measurement[], cumulative = false): Map<string, number> {
+/** Day (YYYY-MM-DD, in the account's zone like `episodeDay`) → value for a series: mean of the
+ *  day's readings, or the day's SUM for cumulative tallies. Twin: Android `ui/Analytics.kt` ↔ iOS
+ *  `UI/Analytics.swift` `dailySeriesMap`. */
+export function dailySeriesMap(series: Measurement[], cumulative = false, tz = effectiveTimeZone()): Map<string, number> {
   const checked = series.flatMap(m => measurementForComputation(m) ?? []);
   if (new Set(checked.map(m => m.unit ?? "")).size > 1) return new Map();
   const sums = new Map<string, { total: number; count: number }>();
-  const utcDay = (m: Measurement) => m.measured_at.slice(0, 10);
-  const usable = checked.filter((m) => m.value != null);
-  for (const m of cumulative ? countedInDayTotal(usable, utcDay) : usable) {
-    const day = utcDay(m);
+  const dayOf = (m: Measurement) => isoDateInZone(m.measured_at, tz) ?? "";
+  const usable = checked.filter((m) => m.value != null && dayOf(m) !== "");
+  for (const m of cumulative ? countedInDayTotal(usable, dayOf) : usable) {
+    const day = dayOf(m);
     const cur = sums.get(day) ?? { total: 0, count: 0 };
     cur.total += m.value;
     cur.count += 1;

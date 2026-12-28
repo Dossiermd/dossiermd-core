@@ -87,8 +87,8 @@ export const createRetryTrackingCases = [
     view: () => <SleepPage />, reads: { [`${familyPath}/sleep-entries`]: [] },
     fill: async () => { await screen.findByRole("button", { name: "Set reminder" }); }, submit: () => click("Set reminder"),
   }),
-  createRenderedCase({ id: pid("EpisodesPage", "AddEpisodeDialog", "createEpisode"), group: "tracking", fullReplay: false, path: `${familyPath}/episodes`,
+  createRenderedCase({ id: pid("EpisodesPage", "EpisodeFormDialog", "createEpisode"), group: "tracking", fullReplay: false, path: `${familyPath}/episodes`,
     view: () => <EpisodesPage />, reads: { [`${familyPath}/episodes`]: [], [`${familyPath}/episode-patterns`]: {}, [`${familyPath}/sleep-entries`]: [] },
-    fill: async () => { fireEvent.click((await screen.findAllByRole("button", { name: "Log episode" }))[0]); input("What kind", "Fictional flare"); input("Duration in hours", "1"); input("Notes", "Fictional café 🌱"); }, submit: async () => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save episode" })); },
+    fill: async () => { fireEvent.click((await screen.findAllByRole("button", { name: "Log episode" }))[0]); input("What kind", "Fictional flare"); input("Duration", "60"); input("Notes", "Fictional café 🌱"); }, submit: async () => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save episode" })); },
   }),
 ];

@@ -5,9 +5,10 @@ import { useFormWrite } from "@/lib/useFormWrite";
 import { DecimalInput } from "@/components/DecimalInput";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Trash2, Zap } from "lucide-react";
-import { useMemo, useState, useId } from "react";
+import { Zap } from "lucide-react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { EpisodeDetailDialog } from "@/components/EpisodeDetailDialog";
 import { MeasurementChart } from "@/components/MeasurementChart";
 import { PageHeader } from "@/components/PageHeader";
 import { WriteGate } from "@/components/WriteGate";
@@ -32,21 +33,33 @@ import { historyWindow } from "@/lib/historyPage";
 import { HistoryContinuation, HistoryTotalsUnavailable } from "@/components/HistoryContinuation";
 import { correlationLabel, dailySeriesMap } from "@/lib/analytics";
 import {
+  AURA_KINDS,
+  type DurationUnit,
+  EPISODE_DURATION_PRESETS,
   EPISODE_KINDS,
+  type EpisodeDraft,
   type EpisodeItem,
   type TriggerFactor,
+  episodeChanges,
+  episodeDraft,
   episodeDuration,
+  episodeDurationError,
   episodeKindLabel,
+  episodeKindValue,
+  episodeMinutes,
+  episodeMonthLabel,
+  episodeMonthsSpoken,
   episodesPerMonth,
   episodeTriggerCorrelations,
   episodeWindow,
+  keepsEpisodeLength,
+  severityWord,
 } from "@/lib/episodes";
 import { isCumulativeMetric, measurementSeriesKey, seriesLabel } from "@/lib/schedule";
 import { useMemberRoute } from "@/lib/memberRoute";
 import { measurementContains, measurementFetchBounds } from "@/lib/timeRange";
 import type { Measurement } from "@/lib/types";
-import { parseNumber, formatDecimalInput, addDaysIso, cn, effectiveTimeZone, formatDate, formatDateTime, today, zonedHhmm } from "@/lib/utils";
-import { useUnitRole } from "@/lib/roles";
+import { addDaysIso, cn, effectiveTimeZone, formatDateTime, today, zonedHhmm } from "@/lib/utils";
 import { useUnit } from "@/providers/UnitProvider";
 
 /**
@@ -61,9 +74,10 @@ export function EpisodesPage() {
   const { activeUnit } = useUnit();
   const familyId = activeUnit?.id ?? "";
   const [kindFilter, setKindFilter] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<EpisodeItem | null>(null);
   const [confirm, setConfirm] = useState<EpisodeItem | null>(null);
   const qc = useQueryClient();
-  const { canEdit } = useUnitRole();
 
   const members = useQuery({
     queryKey: ["members", familyId],
@@ -97,18 +111,22 @@ export function EpisodesPage() {
     enabled: !!familyId && !!activeMember,
   });
 
+  const episodesChanged = () => {
+    void qc.invalidateQueries({ queryKey: ["episodes", familyId] });
+    void qc.invalidateQueries({ queryKey: ["trigger-analysis", familyId] });
+  };
   const del = useMutation({
     mutationFn: (id: string) => api.deleteEpisode(familyId, id),
     onSuccess: () => {
       setConfirm(null);
       toast.success("Episode removed");
     },
-    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["episodes", familyId] }); },
+    onSettled: (_done, error) => { if (deleteLanded(error)) episodesChanged(); },
   });
   const endNow = useMutation({
     mutationFn: (id: string) =>
       api.updateEpisode(familyId, id, { ended_at: new Date().toISOString() }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["episodes", familyId] }),
+    onSuccess: episodesChanged,
     onError: () => toast.error("Could not end episode."),
   });
 
@@ -118,6 +136,7 @@ export function EpisodesPage() {
   const all = episodes.data?.items ?? [];
   // Counts and patterns need the whole diary: never computed from a prefix.
   const complete = episodes.data?.complete ?? false;
+  const opened = all.find((e) => e.id === openId);
   const kinds = [...new Set(all.map((e) => e.kind))];
   const shown = kindFilter ? all.filter((e) => e.kind === kindFilter) : all;
   const ongoing = shown.filter((e) => !e.ended_at);
@@ -152,7 +171,7 @@ export function EpisodesPage() {
         actions={
           person ? (
             <WriteGate>
-              <AddEpisodeDialog familyId={familyId} memberId={person.id} />
+              <LogEpisode familyId={familyId} memberId={person.id} />
             </WriteGate>
           ) : undefined
         }
@@ -169,7 +188,7 @@ export function EpisodesPage() {
           action={
             person ? (
               <WriteGate>
-                <AddEpisodeDialog familyId={familyId} memberId={person.id} />
+                <LogEpisode familyId={familyId} memberId={person.id} />
               </WriteGate>
             ) : undefined
           }
@@ -212,29 +231,30 @@ export function EpisodesPage() {
             <SectionCard label="Ongoing">
               <DividedList>
                 {ongoing.map((e) => (
-                  <ListRow
-                    key={e.id}
-                    title={episodeKindLabel(e.kind)}
-                    subtitle={[
-                      `started ${formatDateTime(e.started_at)}`,
-                      e.severity != null ? `severity ${e.severity}/10` : null,
-                      e.notes,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    trailing={
-                      <WriteGate>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={endNow.isPending}
-                          onClick={() => endNow.mutate(e.id)}
-                        >
-                          End now
-                        </Button>
-                      </WriteGate>
-                    }
-                  />
+                  <div key={e.id} className="flex items-center gap-3">
+                    <ListRow
+                      className="min-w-0 flex-1"
+                      onClick={() => setOpenId(e.id)}
+                      title={episodeKindLabel(e.kind)}
+                      subtitle={[
+                        `started ${formatDateTime(e.started_at)}`,
+                        e.severity != null ? `severity ${e.severity}/10` : null,
+                        e.notes,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    />
+                    <WriteGate>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={endNow.isPending}
+                        onClick={() => endNow.mutate(e.id)}
+                      >
+                        End now
+                      </Button>
+                    </WriteGate>
+                  </div>
                 ))}
               </DividedList>
             </SectionCard>
@@ -265,14 +285,13 @@ export function EpisodesPage() {
                       className="w-full rounded-t bg-primary/70"
                       style={{ height: `${(m.count / max) * 64 + 2}px` }}
                     />
-                    <span className="text-[10px] text-muted-foreground">{formatDate(`${m.month}-01`, { month: "short" })}</span>
+                    <span className="text-[10px] text-muted-foreground">{episodeMonthLabel(m.month)}</span>
                   </div>
                 );
               })}
             </div>
             <p className="sr-only">
-              Episodes per month:{" "}
-              {monthly.map((m) => `${formatDate(`${m.month}-01`, { month: "short", year: "numeric" })}: ${m.count}`).join(", ")}
+              Episodes per month: {episodeMonthsSpoken(monthly)}
             </p>
             </>}
           </SectionCard>
@@ -291,6 +310,7 @@ export function EpisodesPage() {
                 {past.map((e) => (
                   <ListRow
                     key={e.id}
+                    onClick={() => setOpenId(e.id)}
                     title={`${episodeKindLabel(e.kind)}${e.severity != null ? ` · ${e.severity}/10` : ""}`}
                     subtitle={[
                       formatDateTime(e.started_at),
@@ -300,19 +320,6 @@ export function EpisodesPage() {
                     ]
                       .filter(Boolean)
                       .join(" · ")}
-                    trailing={
-                      canEdit ? (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="shrink-0 text-muted-foreground hover:text-destructive"
-                          aria-label={`Delete ${episodeKindLabel(e.kind)}, ${formatDate(e.started_at)}`}
-                          onClick={() => setConfirm(e)}
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
-                      ) : undefined
-                    }
                   />
                 ))}
               </DividedList>
@@ -320,6 +327,28 @@ export function EpisodesPage() {
           )}
           <HistoryContinuation queryKey={episodesKey} history={episodes.data} read={readEpisodes} />
         </div>
+      )}
+
+      {opened && (
+        <EpisodeDetailDialog
+          key={opened.id}
+          episode={opened}
+          familyId={familyId}
+          personName={person?.display_name ?? ""}
+          onOpenChange={(o) => { if (!o) setOpenId(null); }}
+          onEdit={() => { setOpenId(null); setEditing(opened); }}
+          onDelete={() => { setOpenId(null); setConfirm(opened); }}
+        />
+      )}
+      {editing && (
+        <EpisodeFormDialog
+          key={editing.id}
+          familyId={familyId}
+          memberId={editing.member_id}
+          episode={editing}
+          open
+          onOpenChange={(o) => { if (!o) setEditing(null); }}
+        />
       )}
 
       <ConfirmDialog
@@ -403,94 +432,107 @@ function EpisodeTriggersCard({
   );
 }
 
-/** HH:MM now in the account's zone — episodes are logged in the moment, so the form defaults to it. */
-const nowTime = () => zonedHhmm(new Date().toISOString());
-/** 0-10 severity anchors → a plain-language label shown under the picker. */
-const severityWord = (v: number) => (v === 0 ? "None" : v <= 3 ? "Mild" : v <= 6 ? "Moderate" : "Severe");
-/** Kinds where an "aura" flag is meaningful (migraine hub badge). */
-const AURA_KINDS = new Set(["migraine", "headache"]);
-/** Quick-pick durations (hours) so a resolved episode is one tap, not typing. */
-const DURATION_PRESETS: { label: string; hours: number }[] = [
-  { label: "< 1h", hours: 0.5 },
-  { label: "1–4h", hours: 2 },
-  { label: "4–12h", hours: 8 },
-  { label: "~1 day", hours: 24 },
-];
+/** A new episode opens on now, in the account's zone: episodes are logged in the moment. */
+const newDraft = (): EpisodeDraft => ({
+  kind: "", date: today(), time: zonedHhmm(new Date().toISOString()), ongoing: false,
+  duration: "", unit: "minutes", severity: null, notes: "", aura: false,
+});
 
-function AddEpisodeDialog({ familyId, memberId }: { familyId: string; memberId: string }) {
-  const qc = useQueryClient();
+function LogEpisode({ familyId, memberId }: { familyId: string; memberId: string }) {
   const [open, setOpen] = useState(false);
-  const [kind, setKind] = useState("");
-  const [date, setDate] = useState(today());
-  const [time, setTime] = useState(nowTime());
-  const [ongoing, setOngoing] = useState(false);
-  const [durationH, setDurationH] = useState("");
-  const [severity, setSeverity] = useState("");
-  const [notes, setNotes] = useState("");
-  const [aura, setAura] = useState(false);
+  return (
+    <EpisodeFormDialog familyId={familyId} memberId={memberId} open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button>
+          <Zap /> Log episode
+        </Button>
+      </DialogTrigger>
+    </EpisodeFormDialog>
+  );
+}
 
-  const reset = () => {
-    setKind("");
-    setDate(today());
-    setTime(nowTime());
-    setOngoing(false);
-    setDurationH("");
-    setSeverity("");
-    setNotes("");
-    setAura(false);
-  };
+/** The one form that logs an episode and, given `episode`, edits it. */
+function EpisodeFormDialog({ familyId, memberId, episode, open, onOpenChange, children }: {
+  familyId: string;
+  memberId: string;
+  episode?: EpisodeItem;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children?: ReactNode;
+}) {
+  const qc = useQueryClient();
+  // The episode as it was opened: a live refresh underneath never moves what "changed" means.
+  const [original] = useState(episode);
+  const originalKind = original ? episodeKindLabel(original.kind) : "";
+  const [draft, setDraft] = useState<EpisodeDraft>(() => (original ? episodeDraft(original) : newDraft()));
+  const [kindText, setKindText] = useState(originalKind);
+  const set = (change: Partial<EpisodeDraft>) => setDraft((d) => ({ ...d, ...change }));
 
-  const kindItems = useMemo(() => EPISODE_KINDS.map((k) => ({ label: k.label })), []);
-  const kindValue = () => {
-    const match = EPISODE_KINDS.find((k) => k.label.toLowerCase() === kind.trim().toLowerCase());
-    return match ? match.value : kind.trim().toLowerCase().replace(/\s+/g, "_");
-  };
+  const reset = () => { setDraft(newDraft()); setKindText(""); };
+
+  // The whole list on focus; it narrows as the person types.
+  const typed = kindText.trim().toLowerCase();
+  const kindItems = EPISODE_KINDS.filter((k) => k.label.toLowerCase().includes(typed)).map((k) => ({ label: k.label }));
+  const kind = original && kindText === originalKind ? original.kind : episodeKindValue(kindText);
+  const minutes = episodeMinutes(draft.duration, draft.unit);
+  const lengthKept = !!original && keepsEpisodeLength(original, draft);
 
   const saveErrorId = useId();
-  const save = useFormWrite<Parameters<typeof api.createEpisode>[1], Awaited<ReturnType<typeof api.createEpisode>>>({
-    owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId: familyId ?? "", subjectId: memberId, endpoint: "episodes" },
-    send: async ({ owner, body, key }) => ({ outcome: "confirmed", result: await api.createEpisode(owner.familyId, body, { idempotencyKey: key }) }),
+  type Body = Parameters<typeof api.createEpisode>[1] | Record<string, unknown>;
+  const save = useFormWrite<Body, EpisodeItem>({
+    owner: {
+      epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId, subjectId: memberId,
+      endpoint: original ? `episodes/${original.id}` : "episodes",
+    },
+    send: async ({ owner, body, key }) => ({
+      outcome: "confirmed",
+      result: original
+        ? await api.updateEpisode(owner.familyId, original.id, body as Record<string, unknown>)
+        : await api.createEpisode(owner.familyId, body as Parameters<typeof api.createEpisode>[1], { idempotencyKey: key }),
+    }),
     onAcknowledged: () => {
       qc.invalidateQueries({ queryKey: ["episodes", familyId] });
-      toast.success("Episode logged");
-      setOpen(false);
-      reset();
+      qc.invalidateQueries({ queryKey: ["trigger-analysis", familyId] });
+      toast.success(original ? "Episode updated" : "Episode logged");
+      onOpenChange(false);
+      if (!original) reset();
     },
   });
 
   function submitSave() {
-    const capturedBody = (() => {
-      const { started, ended } = episodeWindow(date, time, ongoing ? null : parseNumber(durationH));
-      return {
+    let body: Body;
+    if (original) {
+      body = episodeChanges(original, { ...draft, kind });
+      if (Object.keys(body).length === 0) return onOpenChange(false);
+    } else {
+      const { started, ended } = episodeWindow(draft.date, draft.time, draft.ongoing || minutes == null ? null : minutes / 60);
+      body = {
         member_id: memberId,
         started_at: started,
         ended_at: ended,
-        kind: kindValue(),
-        severity: severity === "" ? null : Number(severity),
-        notes: notes.trim() || null,
-        fields: AURA_KINDS.has(kindValue()) && aura ? { aura: "yes" } : undefined,
+        kind,
+        severity: draft.severity,
+        notes: draft.notes.trim() || null,
+        fields: AURA_KINDS.has(kind) && draft.aura ? { aura: "yes" } : undefined,
       };
-    })();
-    save.correct(capturedBody);
-    void save.submit(capturedBody);
+    }
+    save.correct(body);
+    void save.submit(body);
   }
 
-  const valid = kind.trim() !== "" && date !== "" && (ongoing || (parseNumber(durationH) != null && parseNumber(durationH)! > 0));
+  const valid = kind !== "" && draft.date !== "" && (draft.ongoing || lengthKept || minutes != null);
 
   return (
     <GuardedDialog
       open={open}
       writes={[save]}
       onOpenChange={(o) => {
-        setOpen(o);
-        if (!o && !save.snapshot) reset();
+        onOpenChange(o);
+        // A new episode opens empty, at the time it is then.
+        if (!original && !save.snapshot) reset();
       }}
     >
-      <DialogTrigger asChild>
-        <Button>
-          <Zap /> Log episode
-        </Button>
-      </DialogTrigger>
+      {children}
       <DialogContent>
         <form
           onSubmit={(e) => {
@@ -499,7 +541,7 @@ function AddEpisodeDialog({ familyId, memberId }: { familyId: string; memberId: 
           }}
         >
           <DialogHeader>
-            <DialogTitle>Log an episode</DialogTitle>
+            <DialogTitle>{original ? "Edit episode" : "Log an episode"}</DialogTitle>
             <DialogDescription>
               A bounded event — an attack or flare: when it started, how long, how bad.
             </DialogDescription>
@@ -508,9 +550,12 @@ function AddEpisodeDialog({ familyId, memberId }: { familyId: string; memberId: 
             <Field label="What kind" htmlFor="ep-kind" hint="Pick one or type your own.">
               <Combobox
                 id="ep-kind"
-                value={kind}
-                onChange={setKind}
+                value={kindText}
+                onChange={setKindText}
                 items={kindItems}
+                filter={false}
+                maxResults={EPISODE_KINDS.length}
+                highlightFirst={typed !== ""}
                 placeholder="e.g. Migraine"
               />
             </Field>
@@ -520,16 +565,16 @@ function AddEpisodeDialog({ familyId, memberId }: { familyId: string; memberId: 
                   id="ep-date"
                   type="date"
                   required
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
+                  value={draft.date}
+                  onChange={(e) => set({ date: e.target.value })}
                 />
               </Field>
               <Field label="Start time" htmlFor="ep-time" hint="Optional.">
                 <Input
                   id="ep-time"
                   type="time"
-                  value={time}
-                  onChange={(e) => setTime(e.target.value)}
+                  value={draft.time}
+                  onChange={(e) => set({ time: e.target.value })}
                 />
               </Field>
             </div>
@@ -539,11 +584,11 @@ function AddEpisodeDialog({ familyId, memberId }: { familyId: string; memberId: 
                   <button
                     key={i}
                     type="button"
-                    aria-pressed={severity === String(i)}
-                    onClick={() => setSeverity(severity === String(i) ? "" : String(i))}
+                    aria-pressed={draft.severity === i}
+                    onClick={() => set({ severity: draft.severity === i ? null : i })}
                     className={cn(
                       "size-7 rounded-md border text-xs font-semibold transition-colors",
-                      severity === String(i)
+                      draft.severity === i
                         ? "border-primary bg-primary/15 text-primary"
                         : "bg-card text-muted-foreground hover:bg-muted",
                     )}
@@ -552,9 +597,9 @@ function AddEpisodeDialog({ familyId, memberId }: { familyId: string; memberId: 
                   </button>
                 ))}
               </div>
-              {severity !== "" && (
+              {draft.severity != null && (
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {severityWord(Number(severity))}
+                  {severityWord(draft.severity)}
                 </p>
               )}
             </Field>
@@ -566,51 +611,71 @@ function AddEpisodeDialog({ familyId, memberId }: { familyId: string; memberId: 
                   { value: "ongoing", label: "Ongoing" },
                   { value: "resolved", label: "Resolved" },
                 ]}
-                value={ongoing ? "ongoing" : "resolved"}
-                onChange={(v) => setOngoing(v === "ongoing")}
+                value={draft.ongoing ? "ongoing" : "resolved"}
+                onChange={(v) => set({ ongoing: v === "ongoing" })}
               />
             </div>
-            {!ongoing && (
+            {!draft.ongoing && (
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {DURATION_PRESETS.map((p) => (
-                    <button
-                      key={p.label}
-                      type="button"
-                      aria-pressed={durationH === formatDecimalInput(p.hours)}
-                      onClick={() => setDurationH(formatDecimalInput(p.hours))}
-                      className={cn(
-                        "rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
-                        durationH === formatDecimalInput(p.hours)
-                          ? "border-primary bg-primary/15 text-primary"
-                          : "bg-card text-muted-foreground hover:bg-muted",
-                      )}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
+                  {EPISODE_DURATION_PRESETS.map((p) => {
+                    const on = draft.duration === p.value && draft.unit === p.unit;
+                    return (
+                      <button
+                        key={p.label}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => set({ duration: p.value, unit: p.unit })}
+                        className={cn(
+                          "rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+                          on ? "border-primary bg-primary/15 text-primary" : "bg-card text-muted-foreground hover:bg-muted",
+                        )}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
                 </div>
-                <DecimalInput label="Duration in hours" id="ep-duration" className="w-24" placeholder="hours" value={durationH} onChange={(raw) => setDurationH(raw)} error={durationH.trim() && (parseNumber(durationH) == null || parseNumber(durationH)! <= 0) ? "Enter a positive duration." : undefined} />
+                <DecimalInput
+                  label="Duration"
+                  id="ep-duration"
+                  className="w-24"
+                  value={draft.duration}
+                  onChange={(duration) => set({ duration })}
+                  error={lengthKept ? undefined : episodeDurationError(draft.duration, draft.unit) ?? undefined}
+                  action={
+                    <Segmented<DurationUnit>
+                      label="Duration unit"
+                      size="sm"
+                      options={[
+                        { value: "minutes", label: "Minutes" },
+                        { value: "hours", label: "Hours" },
+                      ]}
+                      value={draft.unit}
+                      onChange={(unit) => set({ unit })}
+                    />
+                  }
+                />
               </div>
             )}
-            {AURA_KINDS.has(kindValue()) && (
+            {AURA_KINDS.has(kind) && (
               <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                <input type="checkbox" checked={aura} onChange={(e) => setAura(e.target.checked)} />
+                <input type="checkbox" checked={draft.aura} onChange={(e) => set({ aura: e.target.checked })} />
                 Aura beforehand?
               </label>
             )}
             <Field label="Notes" htmlFor="ep-notes" hint="Optional — what happened, what helped.">
-              <Textarea id="ep-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+              <Textarea id="ep-notes" value={draft.notes} onChange={(e) => set({ notes: e.target.value })} />
             </Field>
             <Button type="submit" className="w-full" disabled={!valid || save.editsLocked}>
               {save.busy && <Spinner className="size-4 text-primary-foreground" />}
-              Save episode
+              {original ? "Save changes" : "Save episode"}
             </Button>
           </fieldset>
         </form>
-      
-<FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
-</DialogContent>
+
+        <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
+      </DialogContent>
     </GuardedDialog>
   );
 }

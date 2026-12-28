@@ -23,6 +23,6 @@ describe("one source per day (twin: day_total_sources.py, DayTotals.kt, DayTotal
     expect(countedInDayTotal(readings, day).map((r) => r.id)).toEqual(counted);
     const series = measurements(readings);
     expect(dailyTotals(series)).toEqual(Object.entries(totals).map(([date, total]) => ({ date, total })));
-    expect(Object.fromEntries(dailySeriesMap(series, true))).toEqual(totals);
+    expect(Object.fromEntries(dailySeriesMap(series, true, "UTC"))).toEqual(totals);
   });
 });

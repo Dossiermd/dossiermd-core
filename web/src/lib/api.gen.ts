@@ -22616,6 +22616,8 @@ export interface components {
             change_label?: string | null;
             /** Disclaimer */
             disclaimer: string;
+            /** Features Unavailable */
+            features_unavailable?: string[];
             /** Findings */
             findings?: components["schemas"]["ReportTriggerFinding"][];
             /** Label */
@@ -26417,6 +26419,8 @@ export interface components {
             change_at?: string | null;
             /** Change Label */
             change_label?: string | null;
+            /** Features Unavailable */
+            features_unavailable?: string[];
             /**
              * Findings
              * @default []

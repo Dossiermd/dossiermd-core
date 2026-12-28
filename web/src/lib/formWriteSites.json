@@ -614,7 +614,7 @@
     "web:web/src/pages/CareTeamPage.tsx:ProviderDialog:createCareProvider:1": {},
     "web:web/src/pages/CyclePage.tsx:CyclePage:logCycle:1": {},
     "web:web/src/pages/CyclePage.tsx:CycleReminderCard:createEvent:1": {},
-    "web:web/src/pages/EpisodesPage.tsx:AddEpisodeDialog:createEpisode:1": {},
+    "web:web/src/pages/EpisodesPage.tsx:EpisodeFormDialog:createEpisode:1": {},
     "web:web/src/pages/ExercisePage.tsx:ExercisePage:copyRoutine:1": {},
     "web:web/src/pages/ExercisePage.tsx:ExercisePage:createPlan:1": {},
     "web:web/src/pages/ExercisePage.tsx:ExercisePage:logWorkout:1": {},

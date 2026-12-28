@@ -1320,7 +1320,7 @@ class CreateFormWriteRetryTest {
             fixture = { sleepReads(); api.on("$base/episodes", "[]") },
             host = { EpisodesScreen(repo, session, "mem-1", day) },
             // Save needs "ongoing" or a duration (EpisodesScreen AddEpisodeDialog `valid`).
-            fill = { tap("Log episode"); text("How long (hours)", "2"); text("Notes (optional)", "Fictional café 🌱") }, save = { tap("Save") },
+            fill = { tap("Log episode"); text("Duration (minutes)", "120"); text("Notes (optional)", "Fictional café 🌱") }, save = { tap("Save") },
             locked = { locked("Notes (optional)", "Fictional café 🌱") }),
         formCase(source("JournalScreen", "save", "saveJournalEntry"), "tracking", "journal-entries", queueAck,
             // "mem-1" is the signed-in person's own private diary: its prose is sealed with the

@@ -37,7 +37,8 @@ services `app/services/hubs/`.
   walker, the demo sweep and `app/deps.py`). `resolve.py` opens the boundary ONCE, isolates
   each tile inside its own SAVEPOINT, charges `Settings.hub_decrypt_budget` (200 000 rows)
   BEFORE decrypting
-  (`too_much_data`, never truncation), and logs kind + exception class only. Rich kinds answer
+  (`too_much_data`, never truncation; a trigger tile leaves out a metric with too many readings and
+  names it in `features_unavailable`), and logs kind + exception class only. Rich kinds answer
   `client` in-app; `adapters.py` fills them only in `egress`/`archive` mode. `egress: true`
   (web print) runs the same egress planner as a share link.
 - **Honesty rules**: grain routing is the Python member of the `rollup` twin (`grain.py`,

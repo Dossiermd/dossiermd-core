@@ -41,7 +41,7 @@ final class DayTotalsTests: XCTestCase {
         for one in shared.cases {
             let rows = try one.readings.map(reading)
             XCTAssertEqual(countedInDayTotal(rows) { String($0.measured_at.prefix(10)) }.map(\.id), one.counted, one.id)
-            XCTAssertEqual(dailySeriesMap(rows, true), one.totals, one.id)
+            XCTAssertEqual(dailySeriesMap(rows, true, zone: utc), one.totals, one.id)
             XCTAssertEqual(wearableMeasurementTotals(rows, utc).steps ?? -1, one.totals.values.reduce(0, +), accuracy: 1e-9, one.id)
         }
     }

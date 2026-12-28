@@ -34,6 +34,15 @@ func associationPhrase(_ f: TriggerFindingOut) -> String {
     return "Attacks were \(String(format: "%.1f", times))× \(dir) likely after \(f.label.lowercased())"
 }
 
+/// Names the metrics left out of an analysis for having too many readings; nil for none.
+/// TWIN: web lib/triggers.ts ↔ Android ui/Triggers.kt `tooManyReadings`.
+func tooManyReadings(_ metrics: [String]) -> String? {
+    let names = metrics.map(seriesLabel)
+    guard let last = names.last else { return nil }
+    let list = names.count == 1 ? last : "\(names.dropLast().joined(separator: ", ")) and \(last)"
+    return "\(list) had too many readings to include in this analysis."
+}
+
 /// Findings worth showing prominently (a real or suggestive association).
 func isNotable(_ tier: String) -> Bool { tier == "strong" || tier == "possible" }
 

@@ -535,6 +535,7 @@ struct TriggersPanel: View {
                             insufficient.map { $0.label }.joined(separator: ", ") + "."
                     )
                 }
+                if let left = tooManyReadings(a.features_unavailable) { MutedText(left) }
             }
             if let pack {
                 Divider().overlay(Color.brandBorder)
