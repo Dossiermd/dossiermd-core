@@ -49,9 +49,9 @@ class PersonRelationshipRemovalTest {
 
     private fun askToRemoveSam() {
         open()
-        val remove = compose.onAllNodes(hasContentDescription("Sam", substring = true) and hasContentDescription("emove", substring = true))
-        compose.waitUntil(10_000) { remove.fetchSemanticsNodes().isNotEmpty() }
-        remove[0].performScrollTo().performClick()
+        compose.onNodeWithText("Profile").performClick()
+        compose.awaitText("Tap a relationship to remove it.")
+        compose.onNode(hasText("Sam") and hasText("Sibling")).performScrollTo().performClick()
         compose.awaitText("Remove relationship?")
     }
 
@@ -92,10 +92,12 @@ class PersonRelationshipRemovalTest {
 
     @Test fun editDetailsSaysWhatIsWrongWithADateBeforeSave() {
         open()
-        compose.onNodeWithText("Edit details").performScrollTo().performClick()
+        compose.onNodeWithText("Edit details").performClick()
         compose.awaitText("Edit person")
         compose.onNodeWithText("Save", substring = false).assertIsEnabled()
-        compose.onNode(hasSetTextAction() and hasText("1990")).performScrollTo().performTextReplacement("1850")
+        compose.onNodeWithContentDescription("Year of birth picker").performScrollTo().performClick()
+        compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasText("2020"))).performScrollToNode(hasText("1901"))
+        compose.onNodeWithText("1901").performClick()
         compose.awaitText("This person would be over 120 years old. Mark them as deceased or correct when they were born.")
         compose.onNodeWithText("Save", substring = false).assertIsNotEnabled()
     }

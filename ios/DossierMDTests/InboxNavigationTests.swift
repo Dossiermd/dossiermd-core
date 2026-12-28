@@ -1251,6 +1251,26 @@ final class InboxFilingScreenTests: XCTestCase {
         XCTAssertTrue(privateMedicationsLeftOut([privateMine], "m1"))
     }
 
+    /// The Insurance page's own edits wait behind the same gate, and send explicit nulls.
+    func testAnInsurancePageEditWaitsForItsListsAndClearsAnEmptiedField() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let page = try String(contentsOf: root.appendingPathComponent("DossierMD/Screens/InsuranceScreen.swift"), encoding: .utf8)
+        XCTAssertTrue(page.contains("InsuranceListsGate(lists: insuranceChoiceLists(knownPolicies, nil), title: \"Edit claim\""))
+        XCTAssertTrue(page.contains("InsuranceListsGate(lists: insuranceChoiceLists(knownPolicies, knownClaims), title: \"Edit expense\""))
+        var fields = ClaimFields(existing: fullClaim, draft: nil)
+        fields.billed = ""
+        fields.policyId = ""
+        fields.serviceDate = ""
+        let claim = pageEditBody(claimUpdateBody(fields.body(editing: true, draftMode: false, policies: policies)), memberId: nil)
+        for key in ["billed_amount", "policy_id", "service_date", "member_id"] { XCTAssertEqual(claim[key], .null, key) }
+        var paid = ExpenseFields(existing: fullExpense, draft: nil, defaultDate: "2026-10-16")
+        paid.claimId = ""
+        let expense = pageEditBody(expenseUpdateBody(paid.body(editing: true, draftMode: false, policies: policies, claims: [fullClaim])),
+                                   memberId: "m1")
+        XCTAssertEqual(expense["claim_id"], .null)
+        XCTAssertEqual(expense["member_id"], .string("m1"))
+    }
+
     func testAPolicyOrClaimTheListsDoNotOfferIsSentAsNoneUntilTheyDo() {
         var stale = fullClaim
         stale.policy_id = "p-late"
@@ -1421,26 +1441,6 @@ final class InboxRecordsSectionTests: XCTestCase {
             let call = "RecordListsGate(repo: repo, familyId: fid, title: recordDraftTitle(\(kind), \(op))"
             XCTAssertTrue(sheets.contains(call + (claims ? ", withClaims: true," : ", onDismiss: close)")), call)
         }
-    }
-
-    /// The Insurance page's own edits wait behind the same gate, and send explicit nulls.
-    func testAnInsurancePageEditWaitsForItsListsAndClearsAnEmptiedField() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let page = try String(contentsOf: root.appendingPathComponent("DossierMD/Screens/InsuranceScreen.swift"), encoding: .utf8)
-        XCTAssertTrue(page.contains("InsuranceListsGate(lists: insuranceChoiceLists(knownPolicies, nil), title: \"Edit claim\""))
-        XCTAssertTrue(page.contains("InsuranceListsGate(lists: insuranceChoiceLists(knownPolicies, knownClaims), title: \"Edit expense\""))
-        var fields = ClaimFields(existing: fullClaim, draft: nil)
-        fields.billed = ""
-        fields.policyId = ""
-        fields.serviceDate = ""
-        let claim = pageEditBody(claimUpdateBody(fields.body(editing: true, draftMode: false, policies: policies)), memberId: nil)
-        for key in ["billed_amount", "policy_id", "service_date", "member_id"] { XCTAssertEqual(claim[key], .null, key) }
-        var paid = ExpenseFields(existing: fullExpense, draft: nil, defaultDate: "2026-10-16")
-        paid.claimId = ""
-        let expense = pageEditBody(expenseUpdateBody(paid.body(editing: true, draftMode: false, policies: policies, claims: [fullClaim])),
-                                   memberId: "m1")
-        XCTAssertEqual(expense["claim_id"], .null)
-        XCTAssertEqual(expense["member_id"], .string("m1"))
     }
 
     func testAnUpdateForSomeoneElseSaysSoAndHoldsFileWhileNotPrivate() throws {

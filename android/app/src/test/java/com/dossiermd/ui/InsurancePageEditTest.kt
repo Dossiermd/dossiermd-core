@@ -50,7 +50,7 @@ class InsurancePageEditTest {
             .onMethod("$base/medical-expenses/e1", "PATCH", expense)
         val repo = api.repository()
         compose.renderScreen { InsuranceScreen(repo, testSession(), onOpenDocument = {}) }
-        compose.awaitText("St Mary's")
+        compose.awaitText(tab)
         compose.onNodeWithText(tab, substring = true).performScrollTo().performClick()
         val edits = compose.onAllNodesWithContentDescription("Edit", substring = true)
         compose.waitUntil(10_000) { edits.fetchSemanticsNodes().isNotEmpty() }
@@ -84,7 +84,7 @@ class InsurancePageEditTest {
     @Test fun anEmptiedExpenseFieldIsClearedOnTheServer() {
         open(tab = "Expenses & spending")
         compose.awaitText("Edit expense")
-        clear("Reimbursed (optional)")
+        clear("Reimbursed so far (optional)")
         compose.onNodeWithText("Save changes").performClick()
         val body = patch("medical-expenses/e1")
         body.assertCleared("reimbursed_amount")
@@ -111,7 +111,7 @@ class InsurancePageEditTest {
         var saved: MedicalExpenseCreate? = null
         compose.renderScreen {
             ExpenseDialog(
-                existing = MedicalExpenseOut("e1", policy_id = "p2", claim_id = "c2", amount = 20.0, expense_date = "2026-08-02"),
+                existing = MedicalExpenseOut("e1", policy_id = "p2", claim_id = "c2", amount = 20.0, expense_date = "2026-08-02", category = "copay", reimbursable = true),
                 policies = policies, claims = claims, members = emptyList(),
                 onDismiss = {}, onSave = { saved = it }, onDraft = { saved = it },
             )
@@ -120,7 +120,7 @@ class InsurancePageEditTest {
         compose.onNodeWithText("Meridian Health").performScrollTo().performClick()
         compose.runOnIdle {
             policies = policies + InsurancePolicyOut("p2", insurer = "Late Mutual")
-            claims = listOf(InsuranceClaimOut("c2", provider = "Late Clinic"))
+            claims = listOf(InsuranceClaimOut("c2", provider = "Late Clinic", status = "submitted"))
         }
         compose.awaitText("Late Mutual")
         compose.onNodeWithText("Meridian Health").assertIsSelected()

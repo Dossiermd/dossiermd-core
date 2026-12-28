@@ -145,7 +145,7 @@ class ImportIdentityOwnershipTest {
             compose.onNode(hasText("Not this file.") and hasAnyAncestor(isDialog())).assertExists()
             compose.onNodeWithText("Importing into $OLD_NAME").assertExists()
 
-            api.onMethod(importPath(FAMILY_ID), "POST", IMPORT_RESULT.replace("run-1", "run-2").replace("mem-1", NEXT_SELF))
+            api.onMethod(importPath(FAMILY_ID), "POST", IMPORT_RESULT.replace("run-1", "run-2").replace("mem-1", NEXT_SELF), statusCode = 200)
             compose.onNode(hasText("Alex") and hasAnyAncestor(isDialog())).performScrollTo().performClick()
             settled(3)
             compose.awaitText("Importing into Alex")
