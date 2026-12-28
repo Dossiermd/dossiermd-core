@@ -382,6 +382,23 @@ describe("person actions", () => {
     expect(await screen.findByText("Shared from Smith")).toBeTruthy();
   });
 
+  it("keeps a dialog that opened while the person was being read again", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    page(client);
+    const user = userEvent.setup();
+    const share = await screen.findByRole("button", { name: "Share with a doctor" });
+    let answer: (member: Member) => void = () => {};
+    vi.mocked(api.getMember).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }))
+      .mockResolvedValue({ ...robin, linked_unit_name: "Smith" });
+    act(() => void client.invalidateQueries({ queryKey: ["member", "f1"] }));
+    await user.click(share);
+    const dialog = await screen.findByRole("dialog", { name: "Share with a doctor" });
+    await act(async () => answer({ ...robin, linked_unit_name: "Smith" }));
+    expect(screen.getByRole("dialog", { name: "Share with a doctor" })).toBe(dialog);
+    await user.keyboard("{Escape}");
+    expect(await screen.findByText("Shared from Smith")).toBeTruthy();
+  });
+
   it("keeps a record being added when the person becomes linked meanwhile", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     page(client);

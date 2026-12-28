@@ -531,6 +531,15 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
     enabled: ({ state }) => !!familyId && !!memberId && !leaveOpen
       && (state.data === undefined || !dialogOpen),
   });
+  // A read already under way when the dialog opened would do the same: read again once it closes.
+  // (The claim dialog reads the person itself.)
+  const holdMember = dialogOpen && member.data !== undefined && actionDialog !== "claim";
+  useEffect(() => {
+    if (!holdMember) return;
+    const queryKey = ["member", familyId, memberId];
+    if (!qc.isFetching({ queryKey })) return;
+    void qc.cancelQueries({ queryKey }).then(() => qc.invalidateQueries({ queryKey, refetchType: "none" }));
+  }, [holdMember, qc, familyId, memberId]);
   const records = useFeatureQuery([], {
     ...personRecordsQuery(familyId!, memberId!), select: recordRows,
     enabled: !!familyId && !!memberId,
