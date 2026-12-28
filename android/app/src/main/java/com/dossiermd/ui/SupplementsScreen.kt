@@ -4096,6 +4096,7 @@ private fun MedChangeCard(
                     "and energy so the before/after comparison can fill in.",
             )
         }
+        tooManyReadings(a?.features_unavailable)?.let { MutedText(it) }
     }
 
     if (logOpen) {

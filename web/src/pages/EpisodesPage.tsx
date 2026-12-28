@@ -62,6 +62,8 @@ import type { Measurement } from "@/lib/types";
 import { addDaysIso, cn, effectiveTimeZone, formatDateTime, today, zonedHhmm } from "@/lib/utils";
 import { useUnit } from "@/providers/UnitProvider";
 
+const NO_SLEEP: never[] = [];
+
 /**
  * Episode / flare diary — bounded symptom events (a migraine attack, an asthma
  * flare, a hypo), and one-off bouts of ordinary illness (a week of flu, a stomach
@@ -110,6 +112,10 @@ export function EpisodesPage() {
     queryFn: () => api.listMeasurements(familyId, { member_id: activeMember, start: factorWindow.start, end: factorWindow.end, tz: factorWindow.tz }),
     enabled: !!familyId && !!activeMember,
   });
+  const recentReadings = useMemo(
+    () => (factorReadings.data ?? []).filter(m => measurementContains(Date.parse(m.measured_at), factorWindow)),
+    [factorReadings.data, factorWindow],
+  );
 
   const episodesChanged = () => {
     void qc.invalidateQueries({ queryKey: ["episodes", familyId] });
@@ -299,8 +305,8 @@ export function EpisodesPage() {
           {complete && (
             <EpisodeTriggersCard
               episodes={shown}
-              sleepEntries={sleep.data ?? []}
-              readings={(factorReadings.data ?? []).filter(m => measurementContains(Date.parse(m.measured_at), factorWindow))}
+              sleepEntries={sleep.data ?? NO_SLEEP}
+              readings={recentReadings}
             />
           )}
 
@@ -383,29 +389,34 @@ function EpisodeTriggersCard({
   sleepEntries: { night_of: string; duration_min: number | null }[];
   readings: import("@/lib/types").Measurement[];
 }) {
-  const factors: TriggerFactor[] = [];
+  const zone = effectiveTimeZone();
+  // Opening or editing an episode renders the page again; the readings can be tens of thousands.
+  const factors = useMemo(() => {
+    const factors: TriggerFactor[] = [];
 
-  const sleepByDay = new Map<string, number>();
-  for (const e of sleepEntries) {
-    if (e.duration_min != null) sleepByDay.set(e.night_of, e.duration_min / 60);
-  }
-  if (sleepByDay.size) factors.push({ label: "Short/long sleep the night before", byDay: sleepByDay });
+    const sleepByDay = new Map<string, number>();
+    for (const e of sleepEntries) {
+      if (e.duration_min != null) sleepByDay.set(e.night_of, e.duration_min / 60);
+    }
+    if (sleepByDay.size) factors.push({ label: "Short/long sleep the night before", byDay: sleepByDay });
 
-  const bySeries = new Map<string, typeof readings>();
-  for (const m of readings) {
-    const key = m.metric_type === "other" ? JSON.stringify([measurementSeriesKey(m), m.unit ?? ""]) : measurementSeriesKey(m);
-    if (!bySeries.has(key)) bySeries.set(key, []);
-    bySeries.get(key)!.push(m);
-  }
-  for (const series of bySeries.values()) {
-    const key = measurementSeriesKey(series[0]);
-    const unitLabel = series[0].metric_type === "other" ? ` (${series[0].unit || "unitless"})` : "";
-    const cumulative = isCumulativeMetric(series[0].metric_type, series[0].custom_metric);
-    factors.push({
-      label: `${seriesLabel(key)}${unitLabel} the day before`,
-      byDay: dailySeriesMap(series, cumulative),
-    });
-  }
+    const bySeries = new Map<string, typeof readings>();
+    for (const m of readings) {
+      const key = m.metric_type === "other" ? JSON.stringify([measurementSeriesKey(m), m.unit ?? ""]) : measurementSeriesKey(m);
+      if (!bySeries.has(key)) bySeries.set(key, []);
+      bySeries.get(key)!.push(m);
+    }
+    for (const series of bySeries.values()) {
+      const key = measurementSeriesKey(series[0]);
+      const unitLabel = series[0].metric_type === "other" ? ` (${series[0].unit || "unitless"})` : "";
+      const cumulative = isCumulativeMetric(series[0].metric_type, series[0].custom_metric);
+      factors.push({
+        label: `${seriesLabel(key)}${unitLabel} the day before`,
+        byDay: dailySeriesMap(series, cumulative, zone),
+      });
+    }
+    return factors;
+  }, [sleepEntries, readings, zone]);
 
   const correlations = episodeTriggerCorrelations(episodes, factors).slice(0, 3);
   const excluded = readings.filter((m) => !measurementForComputation(m)).length;
@@ -472,7 +483,10 @@ function EpisodeFormDialog({ familyId, memberId, episode, open, onOpenChange, ch
 
   // The whole list on focus; it narrows as the person types.
   const typed = kindText.trim().toLowerCase();
-  const kindItems = EPISODE_KINDS.filter((k) => k.label.toLowerCase().includes(typed)).map((k) => ({ label: k.label }));
+  // The exact name first: "flu" is also part of "Hot flush", and Enter picks the first.
+  const isExact = (k: { label: string }) => k.label.toLowerCase() === typed;
+  const kindItems = [...EPISODE_KINDS.filter(isExact), ...EPISODE_KINDS.filter((k) => !isExact(k) && k.label.toLowerCase().includes(typed))]
+    .map((k) => ({ label: k.label }));
   const kind = original && kindText === originalKind ? original.kind : episodeKindValue(kindText);
   const minutes = episodeMinutes(draft.duration, draft.unit);
   const lengthKept = !!original && keepsEpisodeLength(original, draft);
@@ -555,7 +569,7 @@ function EpisodeFormDialog({ familyId, memberId, episode, open, onOpenChange, ch
                 items={kindItems}
                 filter={false}
                 maxResults={EPISODE_KINDS.length}
-                highlightFirst={typed !== ""}
+                highlightFirst={typed !== "" && kindText !== originalKind}
                 placeholder="e.g. Migraine"
               />
             </Field>

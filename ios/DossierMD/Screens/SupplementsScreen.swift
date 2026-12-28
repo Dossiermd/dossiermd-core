@@ -1434,6 +1434,7 @@ private struct MedChangeCard: View {
                         + "and energy so the before/after comparison can fill in."
                 )
             }
+            if let left = tooManyReadings(a?.features_unavailable ?? []) { MutedText(left) }
             MutedText("Describes what followed your doctor's change — it never suggests a dose.")
         }
         .loadTask(id: "\(fid)|\(memberId)|medchange-\(refresh)", into: $analysis) { [repo] in

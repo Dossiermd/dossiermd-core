@@ -147,3 +147,14 @@ it("reads the glucose around a hypo only when asked, and says when there is none
     member_id: "m", metric_type: "blood_glucose", start: "2026-10-05T05:00:20.000Z", end: "2026-10-05T07:20:20.000Z",
   }]);
 });
+
+it("keeps the kind when Enter is pressed as an edit opens, and prefers the exact name", async () => {
+  await openPage({ ...HYPO, kind: "flu" });
+  fireEvent.click(screen.getByRole("button", { name: /^Flu · 4\/10/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  const kind = screen.getByRole("combobox") as HTMLInputElement;
+  fireEvent.focus(kind); fireEvent.keyDown(kind, { key: "Enter" });
+  expect(kind.value).toBe("Flu");
+  fireEvent.change(kind, { target: { value: "FLU" } }); fireEvent.keyDown(kind, { key: "Enter" });
+  expect(kind.value).toBe("Flu");
+});

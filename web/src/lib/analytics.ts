@@ -304,7 +304,9 @@ export function dailySeriesMap(series: Measurement[], cumulative = false, tz = e
   const checked = series.flatMap(m => measurementForComputation(m) ?? []);
   if (new Set(checked.map(m => m.unit ?? "")).size > 1) return new Map();
   const sums = new Map<string, { total: number; count: number }>();
-  const dayOf = (m: Measurement) => isoDateInZone(m.measured_at, tz) ?? "";
+  // Worked out once per reading: a glucose sensor alone has 26,000 in 90 days.
+  const days = new Map(checked.map((m) => [m, isoDateInZone(m.measured_at, tz) ?? ""]));
+  const dayOf = (m: Measurement) => days.get(m)!;
   const usable = checked.filter((m) => m.value != null && dayOf(m) !== "");
   for (const m of cumulative ? countedInDayTotal(usable, dayOf) : usable) {
     const day = dayOf(m);
