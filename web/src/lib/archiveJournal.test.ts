@@ -4,7 +4,7 @@ import { unzipSync, zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ARCHIVE_WORDS_STAY, addJournalWords, archiveForImport, journalWordsNote } from "@/lib/archiveJournal";
 import { protectArchive } from "@/lib/archivePassphrase";
-import { clearVaultCustody, markDemoSession, storeJournalKey } from "@/lib/vaultCustody";
+import { clearVaultCustody, markDemoSession, markOpaqueSession, storeJournalKey } from "@/lib/vaultCustody";
 
 const fixture = JSON.parse(readFileSync(join(process.cwd(), "../tests/fixtures/archive_journal_v1.json"), "utf8")) as {
   family_id: string;
@@ -110,6 +110,9 @@ it("says nothing about a file it can't change in the demo, whose journal is not 
   markDemoSession();
   const source = blob(Buffer.from("file"));
   expect(await addJournalWords(source, fixture.family_id, fixture.user_id)).toEqual({ blob: source, unopened: 0 });
+  // Never for a login that signed in with its own keys, whatever mark the tab kept.
+  markOpaqueSession(fixture.user_id);
+  expect(await addJournalWords(source, fixture.family_id, fixture.user_id)).toEqual({ blob: source, unopened: null });
   await clearVaultCustody();
 });
 

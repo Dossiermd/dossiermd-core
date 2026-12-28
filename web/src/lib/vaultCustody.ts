@@ -1152,7 +1152,7 @@ export function isDemoSession(): boolean {
  * (`requireClientJournalCiphertext`); it never sends the prose as plain `text`.
  */
 export function mustSealOwnJournal(userId: string | null | undefined): boolean {
-  return Boolean(userId) && !isDemoSession();
+  return Boolean(userId) && (isOpaqueSession(userId) || !isDemoSession());
 }
 
 /** The server-date correction (seconds) the epoch checks add to this device's clock. */
