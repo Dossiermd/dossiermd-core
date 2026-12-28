@@ -373,27 +373,31 @@ async def test_a_hub_of_a_private_condition_is_not_saved_without_the_private_key
         assert await session.scalar(select(Hub.id).where(Hub.family_id == fid)) is None
 
 
-async def test_a_private_hub_copied_to_an_open_condition_hides_only_itself(client, keys):
-    token, fid, me, ids = await _seed(client, "no-private-hub-copy@example.com")
+async def test_an_open_hub_beside_a_private_one_can_be_deleted_not_reverted(client, keys):
+    token, fid, me, ids = await _seed(client, "no-private-hub-beside@example.com")
     base, headers = f"/families/{fid}", auth(token)
     private = await add_condition(client, token, fid, me, "Migraine", private=True)
     asthma = ids["record"][False]
-
-    async def create(**body) -> str:
-        r = await client.post(f"{base}/members/{me}/hubs", json=body, headers=headers)
-        assert r.status_code == 201, r.text
-        return r.json()["id"]
-
-    copy = await create(mode="fork", from_hub_id=f"r:{private}:0", record_id=asthma)
-    assert await _hub_slot(copy) == SLOT_PRIVATE
+    made = [
+        await client.post(f"{base}/members/{me}/hubs", json=body, headers=headers)
+        for body in (
+            {"mode": "fork", "from_hub_id": f"r:{private}:0", "record_id": asthma},
+            {"mode": "template", "template_key": "asthma", "record_id": asthma},
+        )
+    ]
+    assert [r.status_code for r in made] == [201, 201]
+    copy, own = (r.json()["id"] for r in made)
+    assert [await _hub_slot(h) for h in (copy, own)] == [SLOT_PRIVATE, SLOT_STANDARD]
     keys("none")
     listed = await client.get(f"{base}/members/{me}/hubs", headers=headers)
-    assert [h["id"] for h in listed.json()] == [f"r:{asthma}:0"]
     assert listed.headers[OMITTED] == "1"
-    opened = await client.get(f"{base}/hubs/r:{asthma}:0", headers=headers)
-    assert opened.status_code == 200, opened.text
-    # The condition's own saved hub can still go.
-    own = await create(mode="blank", title="Open hub", record_id=asthma)
+    # The private hub may be the condition's customised template hub, so no untouched one is
+    # offered beside it.
+    assert [(h["id"], h["template_restorable"]) for h in listed.json()] == [(own, False)]
+    opened = await client.get(f"{base}/hubs/{own}", headers=headers)
+    assert opened.json()["template_restorable"] is False
+    refused = await client.delete(f"{base}/hubs/{own}?revert=true", headers=headers)
+    assert refused.status_code == 409, refused.text
     gone = await client.delete(f"{base}/hubs/{own}", headers=headers)
     assert gone.status_code == 204, gone.text
 
