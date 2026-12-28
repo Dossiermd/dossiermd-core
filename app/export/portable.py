@@ -137,7 +137,6 @@ from app.security.principal import Principal
 from app.security.rls import grant_session_rls_family
 from app.security.tno_metadata import hydrate_member_names_with_cipher
 from app.services.archive_import import ArchiveTooLarge, InvalidPeriodArchive, UnsupportedArchive
-from app.services.assessment import resolve_stored, stored_questionnaire_key
 from app.services.blob_codec import compress_blob, decompress_blob
 from app.services.care_team import provider_payload, provider_record_ids, provider_roles
 from app.services.dose_schedule import (
@@ -1540,19 +1539,15 @@ async def _collect(
                     asm.payload_ciphertext, context=asm.aad_context("payload_ciphertext")
                 )
             )
-            questionnaire_key = stored_questionnaire_key(asm, payload)
-            severity, band_severity, flags = resolve_stored(questionnaire_key, payload)
             assessments_out.append(
                 {
                     "member_id": str(asm.member_id),
-                    "questionnaire_key": questionnaire_key,
+                    "questionnaire_key": payload.get("questionnaire_key") or asm.questionnaire_key,
                     "taken_on": asm.taken_on.isoformat(),
                     "score": payload.get("score"),
                     "max_score": payload.get("max_score"),
                     "interpretation": payload.get("interpretation"),
-                    "severity": severity,
-                    "band_severity": band_severity,
-                    "flags": flags,
+                    "severity": payload.get("severity"),
                     "answers": payload.get("answers") or {},
                     "notes": payload.get("notes"),
                     "created_at": _utc(asm.created_at).isoformat(),
@@ -4386,9 +4381,7 @@ async def apply_portable_import(
                 "score": asm.get("score"),
                 "max_score": asm.get("max_score"),
                 "interpretation": asm.get("interpretation"),
-                # `flags` stay out, so they are worked out again: never a file's own advice.
                 "severity": asm.get("severity"),
-                "band_severity": asm.get("band_severity"),
                 "notes": asm.get("notes"),
             }
             if cipher.strict_versioned:
