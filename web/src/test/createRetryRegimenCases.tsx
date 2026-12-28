@@ -25,7 +25,7 @@ export const createRetryRegimenCases = [
   createRenderedCase({
     id: cid("AddSupplementDialog", "CustomTab", "addSupplement"), group: "clinical", path: `${familyPath}/supplements`, reads,
     view: () => <AddSupplementDialog familyId="f1" memberId="m1" open hideTrigger />,
-    fill: async () => { fireEvent.mouseDown(screen.getByRole("tab", { name: "Custom" })); input("Name", "Fictional supplement"); input("Dose", "1.5"); input("Dose unit", "mg"); fireEvent.click(screen.getByRole("checkbox", { name: /Save to my supplements/ })); }, submit: () => click("Add supplement"), result: () => supplement,
+    fill: async () => { fireEvent.mouseDown(screen.getByRole("tab", { name: "Custom" })); input("Name", "Fictional supplement"); input("Dose", "1.5"); input("Dose unit", "mg"); fireEvent.click(await screen.findByRole("checkbox", { name: /Save to my supplements/ })); }, submit: () => click("Add supplement"), result: () => supplement,
   }),
   createRenderedCase({ id: cid("QuickDoseDialog", "QuickDoseDialog", "logSupplement"), group: "tracking", path: `${familyPath}/supplements/s1/log`, fullReplay: false, reads,
     view: () => <QuickDoseDialog familyId="f1" members={[person]} defaultMemberId="m1" open onOpenChange={() => {}} />,
