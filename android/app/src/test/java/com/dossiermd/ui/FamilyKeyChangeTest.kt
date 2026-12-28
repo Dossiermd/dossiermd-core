@@ -472,6 +472,18 @@ class FamilyKeyChangeTest {
         assertTrue(runBlocking { repo.unlockVaultInPlace(family, email, password, null) })
     }
 
+    /** A mailed sign-in code is one-use: a read that fails before the password proof starts must
+     *  leave it for the next try. */
+    @Test fun aFailedReadBeforeTheProofLeavesTheMailedCode() {
+        signedIn()
+        fake.onMethod("auth/vault-keys", "GET", """{"detail":"busy"}""", 503)
+        var taken = 0
+        assertTrue(runBlocking {
+            runCatching { repo.unlockVaultInPlace(family, email, password, null, { taken++; null }) }
+        }.isFailure)
+        assertEquals(0, taken)
+    }
+
     private fun waitUntilGone(text: String) = compose.waitUntilShowing(15_000) {
         compose.onAllNodes(androidx.compose.ui.test.hasText(text)).fetchSemanticsNodes().isEmpty()
     }

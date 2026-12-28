@@ -787,7 +787,8 @@ final class DossierMDRepository: @unchecked Sendable {
     /// keys for this login; a stored copy settles the prompt itself.
     /// TWIN: web `api.unlockVaultInPlace` ↔ Android `unlockVaultInPlace`.
     func unlockVaultInPlace(
-        familyId: String, email: String, password: String, secretKey: String?, admission: SigninAttemptProof? = nil
+        familyId: String, email: String, password: String, secretKey: String?,
+        admission: @escaping @MainActor @Sendable () -> SigninAttemptProof? = { nil }
     ) async throws -> Bool {
         let login = tokens.loginGeneration()
         let generation = tokens.displayGeneration()
@@ -795,8 +796,10 @@ final class DossierMDRepository: @unchecked Sendable {
         let keys = try await rawApi.vaultKeys()
         try requireServerKeysVerified(VaultEpochOut(epoch: keys.vault_epoch))
         let (proof, muk) = try await OpaqueAccount.reauthProofAndKey(email: email, password: password, secretKey: secretKey) {
-            [rawApi] in try await rawApi.opaqueReauthStart(OpaqueProofStartIn(
-                ke1: $0, preauth_nonce: admission?.preauth_nonce, attempt_grant: admission?.attempt_grant))
+            [rawApi] ke1 in
+            let admitted = await admission()
+            return try await rawApi.opaqueReauthStart(OpaqueProofStartIn(
+                ke1: ke1, preauth_nonce: admitted?.preauth_nonce, attempt_grant: admitted?.attempt_grant))
         }
         // Clears the charged attempt. The keys open without it.
         try? await rawApi.opaqueReauthFinish(OpaqueLoginFinishIn(ceremony_id: proof.ceremonyId, ke3: proof.ke3))

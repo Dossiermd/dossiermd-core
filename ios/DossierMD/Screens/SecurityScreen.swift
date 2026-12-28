@@ -1138,7 +1138,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                                                 if VaultCustody.getUnlockedTier1ForEscrow(familyId) != nil { return true }
                                                 return try await repo.unlockVaultInPlace(
                                                     familyId: familyId, email: cleanEmail, password: password, secretKey: secretKey,
-                                                    admission: ownerCode.takeProof(repo))
+                                                    admission: { [repo, ownerCode] in ownerCode.takeProof(repo) })
                                             },
                                             sealRecoveryCopy: {
                                                 // The epoch as loaded, else read now (web `toggleStrict` does the

@@ -671,7 +671,7 @@ class DossierMDRepository(
         email: String,
         password: String,
         secretKey: String?,
-        admission: com.dossiermd.ui.SigninAttemptProof? = null,
+        admission: () -> com.dossiermd.ui.SigninAttemptProof? = { null },
     ): Boolean =
         withContext(Dispatchers.Default) {
             val login = tokens.loginGeneration()
@@ -680,7 +680,8 @@ class DossierMDRepository(
             val vk = rawApi.vaultKeys()
             requireServerKeysVerified(vk.vault_epoch)
             val (proof, muk) = com.dossiermd.security.OpaqueAccount.reauthProofAndKey(email, password, secretKey) {
-                rawApi.opaqueReauthStart(OpaqueProofStartIn(ke1 = it, preauth_nonce = admission?.nonce, attempt_grant = admission?.grant))
+                val admitted = admission()
+                rawApi.opaqueReauthStart(OpaqueProofStartIn(ke1 = it, preauth_nonce = admitted?.nonce, attempt_grant = admitted?.grant))
             }
             try {
                 // Clears the charged attempt. The keys open without it.

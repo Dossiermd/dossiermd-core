@@ -3021,7 +3021,7 @@ internal fun ZeroKnowledgeCustodyCard(
                                             repo.unlockVaultInPlace(
                                                 familyId, userEmail, password,
                                                 oldSecretKey.trim().takeIf { vk.has_secret_key },
-                                                owner.takeProof(),
+                                                owner::takeProof,
                                             )
                                     },
                                     challenge = { body ->
