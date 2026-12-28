@@ -321,6 +321,7 @@ final class MainViewModel: ObservableObject {
         if loaded.selfLocked, case .LoggedIn(let previous) = auth,
            previous.me.id == loaded.me.id, previous.activeFamilyId == loaded.activeFamilyId {
             session.selfMemberId = previous.selfMemberId ?? loaded.selfMemberId
+            session.selfUnknown = loaded.selfUnknown && previous.selfUnknown
         }
         if repo.tokens.requiresRefreshSignIn() { showRefreshSignIn(); return false }
         let publication = repo.tokens.reminderPublication
@@ -805,7 +806,7 @@ final class MainViewModel: ObservableObject {
                 featureFlagsLive: flags != nil || (retain && session.featureFlagsLive),
                 flagResolution: flags != nil || retain ? .resolved : policyFailure != nil ? .error : .pending,
                 featureFlagsError: flags == nil && retain && (policyFailure != nil || session.featureFlagsError), sessionEpoch: session.sessionEpoch,
-                selfLocked: session.selfLocked))
+                selfLocked: session.selfLocked, selfUnknown: session.selfUnknown))
         }
         if accepted, flags == nil { requestRecovery() }
         if let policyFailure { throw policyFailure }

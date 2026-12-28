@@ -644,6 +644,7 @@ final class FamilyKeyChangeTests: XCTestCase {
         let accepted = try await vm.refreshProfile(confirmFeatureFlags: true)
         XCTAssertTrue(accepted)
         XCTAssertEqual(live()?.selfLocked, true)
+        XCTAssertEqual(live()?.selfUnknown, true)
 
         RecoveryURLProtocol.route("/families/\(family)/members", .init(body: #"[{"id":"mem-1","display_name":"Robert","is_self":true}]"#))
         XCTAssertEqual(try VaultCustody.unlockFromVaultKeys(try vaultKeys(2), muk: try unlockKey(), baseURL: Network.baseURL), 1)
@@ -656,6 +657,15 @@ final class FamilyKeyChangeTests: XCTestCase {
         vm.reloadSession()
         try await wait("the locked read") { live()?.selfLocked == true }
         XCTAssertEqual(live()?.selfMemberId, "mem-1")
+
+        // A login without a person of its own stays known too, so no open page is replaced.
+        RecoveryURLProtocol.route("/families/\(family)/members", .init(body: "[]"))
+        vm.reloadSession()
+        try await wait("the read without a person") { live()?.selfLocked == false && live()?.selfMemberId == nil }
+        RecoveryURLProtocol.route("/families/\(family)/members", .init(status: 428, body: refusal("vault_locked")))
+        vm.reloadSession()
+        try await wait("the second locked read") { live()?.selfLocked == true }
+        XCTAssertEqual(live()?.selfUnknown, false)
     }
 
     /// Once the prompt is up, another refused read doesn't ask the server for the keys again.

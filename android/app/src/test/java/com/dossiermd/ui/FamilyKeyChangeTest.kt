@@ -749,6 +749,15 @@ class FamilyKeyChangeTest {
             compose.runOnIdle { vm.reloadSession() }
             compose.waitUntilShowing(20_000) { live().selfLocked }
             assertEquals("mem-1", live().selfMemberId)
+
+            // A login without a person of its own stays known too, so no open page is replaced.
+            fake.on("families/$family/members", "[]")
+            compose.runOnIdle { vm.reloadSession() }
+            compose.waitUntilShowing(20_000) { !live().selfLocked && live().selfMemberId == null }
+            fake.on("families/$family/members", refusal("vault_locked"), statusCode = 428)
+            compose.runOnIdle { vm.reloadSession() }
+            compose.waitUntilShowing(20_000) { live().selfLocked }
+            assertFalse(live().selfUnknown)
         } finally {
             vm.onAppBackgrounded()
             ActivePerson.clear()
@@ -756,10 +765,11 @@ class FamilyKeyChangeTest {
     }
 
     @Test fun aPageWaitsForTheOwnPersonAndOffersARetry() {
-        val waiting = keyOwnerSession(family, owner, email, flag = false).copy(selfMemberId = null, selfLocked = true)
+        val waiting = keyOwnerSession(family, owner, email, flag = false).copy(selfMemberId = null, selfLocked = true, selfUnknown = true)
         assertTrue(selfPending(Dest.Reports.route, waiting))
         assertFalse(selfPending(Dest.Settings.route, waiting))
-        assertFalse(selfPending(Dest.Reports.route, waiting.copy(selfMemberId = "mem-1")))
+        // Known, also when that login has no person of its own.
+        assertFalse(selfPending(Dest.Reports.route, waiting.copy(selfUnknown = false)))
         // While the password is asked for, each page says why itself.
         VaultUnlockPrompt.raise(family, 1)
         assertFalse(selfPending(Dest.Reports.route, waiting))

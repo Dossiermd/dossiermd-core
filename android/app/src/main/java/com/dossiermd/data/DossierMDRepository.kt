@@ -64,10 +64,10 @@ data class Session(
     /** The server can't name the family's people without its key, so [selfMemberId] is only what the
      *  saved copy says. The shell reads the session again once the key is here. */
     val selfLocked: Boolean = false,
+    /** Which person this login is was never read: nobody may be picked in their place. A login that
+     *  has no person of its own is not this: that was read. */
+    val selfUnknown: Boolean = false,
 ) {
-    /** Which person this login is isn't known yet: nobody may be picked in their place. */
-    val selfUnknown: Boolean get() = selfLocked && selfMemberId == null
-
     // A feature shows iff the operator flag resolves on AND the user hasn't
     // personally hidden it (Settings → Menu features). Twin: web useFeatureFlags composition.
     fun operatorFlag(key: String): Boolean = flagResolution == FlagResolution.RESOLVED && operatorFlagValue(featureFlags, key)
@@ -1571,7 +1571,7 @@ class DossierMDRepository(
         // A cancelled or replaced owner must not schedule a replay or a sweep below.
         currentCoroutineContext().ensureActive()
         requireCurrent()
-        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value, selfLocked = members == null)
+        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value, selfLocked = members == null, selfUnknown = members == null && people.isNullOrEmpty())
         // The claimed queue has entries waiting, and this session is what the replay was missing.
         if (held == HeldVault.RESUMED) runCatching { scheduleSessionReplay() }
         // Keep the offline snapshot fresh (background, throttled). Only while this login lasts: a
