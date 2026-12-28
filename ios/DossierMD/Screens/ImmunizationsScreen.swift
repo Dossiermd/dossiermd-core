@@ -793,6 +793,8 @@ struct ImmunizationsScreen: View {
                         body.member_id = memberId
                         _ = try await repo.api.createImmunization(fid, idempotencyKey: createKey, bodyJson: formWriteBody(body))
                         try formWriteCheckCurrent(repo)
+                        // It decides which doses are asked for, so it never carries over to the next dose.
+                        recordBrand = ""
                         refresh += 1
                     }, submit: Binding(
                         get: { submitStore[doseOwner(fid, memberId), row: Self.recordRow] },

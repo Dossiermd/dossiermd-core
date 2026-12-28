@@ -704,6 +704,8 @@ fun ImmunizationsScreen(
     val createMemory = rememberCreateFormMemory(repo, fid, listOf(accountScope, memberId))
     val recordWrite = rememberCreateFormWrite(repo, fid, listOf(memberId, "record-dose"), memory = createMemory)
     var markTargets by createMemory.state("mark-targets") { emptySet<String>() }
+    // The Record card's brand: it decides which doses are asked for, so it never carries over to the next dose.
+    var recordBrand by createMemory.state("record/brand") { "" }
     // Landed deletes: a delete may remove the very dose a lost create filed under a held key, and
     // a replay of a deleted dose's receipt answers 404 for good — so a landed delete retires every
     // create key on this screen (markKeys, and the Record card's key below).
@@ -829,7 +831,7 @@ fun ImmunizationsScreen(
                     RecordDoseCard(write = recordWrite, memory = createMemory, today = currentDay.toString(),
                         onSave = { create -> recordWrite.runKeyed(repo, fid, memberId.orEmpty(), "immunizations", create.copy(member_id = memberId.orEmpty()),
                             write = { frozen -> repo.api.createImmunization(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
-                            onSuccess = { refresh++ }) })
+                            onSuccess = { recordBrand = ""; refresh++ }) })
                 }
             }
             item("recorded-label") { Text("Recorded doses", modifier = Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleSmall) }

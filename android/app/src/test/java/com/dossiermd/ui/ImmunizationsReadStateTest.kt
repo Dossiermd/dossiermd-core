@@ -166,6 +166,25 @@ class ImmunizationsReadStateTest {
         Assert.assertEquals(listOf("hepb", "2", "2026-08-31"), listOf("vaccine_code", "dose_number", "given_on").map { sent[it].asString })
         compose.onNodeWithText("When was this dose given?").assertDoesNotExist()
     }
+    @Test fun theBrandIsSentAndNeverCarriesOverToTheNextDose() {
+        api.onMethod("$base/immunizations", "POST", """{"id":"imm-2","member_id":"mem-1","vaccine_code":"rv","dose_number":1,"brand":"Rotarix"}""", statusCode = 201)
+        render()
+        compose.awaitText("Schedule details & record a dose")
+        compose.onNodeWithText("Schedule details & record a dose").performClick()
+        compose.onNodeWithText("Brand (optional)").assertDoesNotExist()
+        compose.onAllNodesWithText("Rotavirus").onFirst().performClick()
+        compose.awaitText("Brand (optional)")
+        repeat(2) {
+            if (it == 0) compose.onNodeWithText("Rotarix").performClick()
+            scrollTo(hasText("Record dose"))
+            compose.onNodeWithText("Record dose").performClick()
+            compose.waitUntil(20_000) { api.requests.count { r -> r.startsWith("POST ") } == it + 1 }
+            compose.settleFakeApi()
+        }
+        val sent = api.requestBodies.filter { it.first == "POST" }
+            .map { com.google.gson.JsonParser.parseString(it.third).asJsonObject["brand"]?.takeUnless { b -> b.isJsonNull }?.asString }
+        Assert.assertEquals(listOf("Rotarix", null), sent)
+    }
     @Test fun aDoseWithNoKnownDateIsRecordedWithoutOne() {
         api.onMethod("$base/immunizations", "POST", """{"id":"imm-2","member_id":"mem-1","vaccine_code":"hepb","dose_number":1}""", statusCode = 201)
         render()
