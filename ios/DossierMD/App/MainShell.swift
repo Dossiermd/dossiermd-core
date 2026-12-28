@@ -98,7 +98,11 @@ struct MainShell: View {
 
     private var editable: Bool { canEdit(session) }
     /// Nothing can be added to a family whose key this login doesn't hold.
-    private var canAdd: Bool { editable && familyKeyBlock(session.activeFamilyId) == nil && !nobodyKnown(session) }
+    private var canAdd: Bool {
+        editable && familyKeyBlock(session.activeFamilyId) == nil && !nobodyKnown(session)
+            // Once the people are read, there must be somebody to add for.
+            && (selectableMembers == nil || quickAddSubject != nil)
+    }
     private var selfId: String? { session.selfMemberId }
     /// The people to choose from. Still loading while nobody is chosen and the login's own person
     /// isn't known (`selfPending`).
@@ -481,7 +485,8 @@ struct MainShell: View {
         // explicit deep link and its action query in sync with the newly selected person.
         .onChange(of: activePerson.memberId) { _, memberId in
             guard let memberId,
-                  shellMembers.value?.contains(where: { $0.id == memberId }) == true,
+                  // Someone chosen offline comes from the saved copy; the shell's own read may have failed.
+                  memberId == activePerson.standInId || shellMembers.value?.contains(where: { $0.id == memberId }) == true,
                   let replacement = routeReplacingMember(visibleRoute, with: memberId),
                   replacement != visibleRoute
             else { return }
@@ -575,10 +580,10 @@ struct MainShell: View {
 
     private var compactShell: some View {
         NavigationStack(path: guardedPath) {
-            RouteView(route: rootRoute, session: session, navigate: navigate, goTop: goTop, notifChanged: { notifRefresh += 1 }, soloPeopleOnlyId: soloPeopleOnlyId, assessmentRequestGeneration: assessmentRequestGeneration)
+            RouteView(route: rootRoute, session: session, navigate: navigate, goTop: goTop, notifChanged: { notifRefresh += 1 }, soloPeopleOnlyId: soloPeopleOnlyId, quickAddSubject: quickAddSubject, assessmentRequestGeneration: assessmentRequestGeneration)
                 .environment(\.focusRoute, rootRoute)
                 .navigationDestination(for: String.self) { route in
-                    RouteView(route: route, session: session, navigate: navigate, goTop: goTop, notifChanged: { notifRefresh += 1 }, soloPeopleOnlyId: soloPeopleOnlyId, assessmentRequestGeneration: assessmentRequestGeneration)
+                    RouteView(route: route, session: session, navigate: navigate, goTop: goTop, notifChanged: { notifRefresh += 1 }, soloPeopleOnlyId: soloPeopleOnlyId, quickAddSubject: quickAddSubject, assessmentRequestGeneration: assessmentRequestGeneration)
                         .environment(\.focusRoute, route)
                         .toolbar { topBarActions }
                 }
@@ -688,10 +693,10 @@ struct MainShell: View {
             .navigationTitle("DossierMD")
         } detail: {
             NavigationStack(path: guardedPath) {
-                RouteView(route: rootRoute, session: session, navigate: navigate, goTop: goTop, notifChanged: { notifRefresh += 1 }, soloPeopleOnlyId: soloPeopleOnlyId, assessmentRequestGeneration: assessmentRequestGeneration)
+                RouteView(route: rootRoute, session: session, navigate: navigate, goTop: goTop, notifChanged: { notifRefresh += 1 }, soloPeopleOnlyId: soloPeopleOnlyId, quickAddSubject: quickAddSubject, assessmentRequestGeneration: assessmentRequestGeneration)
                     .environment(\.focusRoute, rootRoute)
                     .navigationDestination(for: String.self) { route in
-                        RouteView(route: route, session: session, navigate: navigate, goTop: goTop, notifChanged: { notifRefresh += 1 }, soloPeopleOnlyId: soloPeopleOnlyId, assessmentRequestGeneration: assessmentRequestGeneration)
+                        RouteView(route: route, session: session, navigate: navigate, goTop: goTop, notifChanged: { notifRefresh += 1 }, soloPeopleOnlyId: soloPeopleOnlyId, quickAddSubject: quickAddSubject, assessmentRequestGeneration: assessmentRequestGeneration)
                             .environment(\.focusRoute, route)
                             .toolbar { topBarActions }
                     }
@@ -1039,16 +1044,16 @@ struct QuickAddSheet: View {
                         onPick(subject.map { "measurements/\($0)" } ?? Dest.Measurements.route, "measurement")
                     }
                     QuickAddCard(tone: .SAGE, icon: "fork.knife", title: "Food", subtitle: "Log a meal") {
-                        onPick(me.map { "nutrition/\($0)" } ?? Dest.Nutrition.route, "food")
+                        onPick(subject.map { "nutrition/\($0)" } ?? Dest.Nutrition.route, "food")
                     }
                     QuickAddCard(tone: .OCHRE, icon: "dumbbell", title: "Workout", subtitle: "Strength, cardio") {
-                        onPick(me.map { "exercise/\($0)" } ?? Dest.Exercise.route, "workout")
+                        onPick(subject.map { "exercise/\($0)" } ?? Dest.Exercise.route, "workout")
                     }
                     QuickAddCard(tone: .STEEL, icon: "doc.text", title: "Document", subtitle: "Upload or scan") {
                         onPick(Dest.Documents.route, "document")
                     }
                     QuickAddCard(tone: .PLUM, icon: "moon.zzz", title: "Sleep", subtitle: "Last night") {
-                        onPick(Dest.Sleep.route, "sleep")
+                        onPick(subject.map { "sleep/\($0)" } ?? Dest.Sleep.route, "sleep")
                     }
                     QuickAddCard(tone: .CLAY, icon: "pills", title: "Dose", subtitle: "Med or supp.", onClick: onDose)
                     if cycleEnabled {

@@ -1356,6 +1356,9 @@ private fun MainShellContent(
     val routeMemberId = backStack?.arguments?.getString("memberId")
     // Another person: a page opened for one person opens for the new one.
     fun selectPerson(selectedMemberId: String) {
+        ActivePerson.memberId = selectedMemberId
+        // A link to one item or event of this person stays open.
+        if (selectedMemberId == routeMemberId) return
         val replacement = switchedScopedMemberRoute(
             route,
             selectedMemberId,
@@ -1365,7 +1368,6 @@ private fun MainShellContent(
                 "take" to backStack?.arguments?.getString("take"),
             ),
         )
-        ActivePerson.memberId = selectedMemberId
         if (replacement != null) {
             val currentDestinationId = backStack?.destination?.id
             nav.navigate(replacement) {

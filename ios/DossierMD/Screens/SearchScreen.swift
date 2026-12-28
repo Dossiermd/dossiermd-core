@@ -13,6 +13,8 @@ struct SearchScreen: View {
     let repo: DossierMDRepository
     let session: Session
     let selfId: String?
+    /// Who a quick entry is for: never someone shared from another family.
+    var addFor: String? = nil
     let gotoTargets: [SearchJumpTarget]
     let onOpenPerson: (String) -> Void
     let onOpen: (SearchHit) -> Void
@@ -23,7 +25,7 @@ struct SearchScreen: View {
     @State private var boundary = 0
 
     var body: some View {
-        SearchContent(repo: repo, session: session, selfId: selfId, gotoTargets: gotoTargets,
+        SearchContent(repo: repo, session: session, selfId: selfId, addFor: addFor, gotoTargets: gotoTargets,
                       onOpenPerson: onOpenPerson, onOpen: onOpen, onJump: onJump, onQuickAdd: onQuickAdd)
             .id("\(session.me.id)|\(session.activeFamilyId)|\(selfId ?? "")|\(activePerson.memberId ?? "")|\(repo.tokens.formEpoch())|\(boundary)")
             .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
@@ -37,6 +39,8 @@ private struct SearchContent: View {
     let repo: DossierMDRepository
     let session: Session
     let selfId: String?
+    /// Who a quick entry is for: never someone shared from another family.
+    var addFor: String? = nil
     let gotoTargets: [SearchJumpTarget]
     let onOpenPerson: (String) -> Void
     let onOpen: (SearchHit) -> Void
@@ -67,7 +71,7 @@ private struct SearchContent: View {
         // the target screen via PendingAdd); the rest just navigate. Mirrors the web palette's
         // actions. A reading is for the header's active person, not always the signed-in user
         // — like "Log a dose" below and the ＋ sheet. Twin: android SearchScreen.
-        let subject = ActivePerson.shared.memberId ?? selfId
+        let subject = addFor ?? ActivePerson.shared.memberId ?? selfId
         let quickActions: [QuickActionItem] = [
             QuickActionItem(
                 label: "Log a reading", icon: "waveform.path.ecg", tone: .TEAL,
@@ -230,7 +234,7 @@ private struct SearchContent: View {
                 repo: repo,
                 session: session,
                 // The header's active person (MainShell keeps it valid for this family).
-                defaultMemberId: ActivePerson.shared.memberId ?? selfId,
+                defaultMemberId: addFor ?? ActivePerson.shared.memberId ?? selfId,
                 onDismiss: { doseOpen = false },
                 onAddNew: { kind, memberId in
                     // That page opens with its add dialog (PendingAdd, consumed by SupplementsScreen).

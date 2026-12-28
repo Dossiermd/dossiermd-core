@@ -14,6 +14,8 @@ struct RouteView: View {
     // Solo declutter (UI/Capabilities.swift): the single member's id when the unit is
     // 1-seat with exactly one person — the People route redirects there. Nil = no redirect.
     var soloPeopleOnlyId: String? = nil
+    /// Who a quick entry is for (`MainShell.quickAddSubject`).
+    var quickAddSubject: String? = nil
     var assessmentRequestGeneration = 0
 
     @EnvironmentObject var vm: MainViewModel
@@ -57,6 +59,7 @@ struct RouteView: View {
                 repo: vm.repo,
                 session: session,
                 selfId: session.selfMemberId,
+                addFor: quickAddSubject,
                 gotoTargets: searchJumpTargets(session),
                 onOpenPerson: { navigate("person/\($0)") },
                 onOpen: { hit in
