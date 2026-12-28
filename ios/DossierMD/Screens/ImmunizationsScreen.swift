@@ -326,19 +326,21 @@ private let GRACE_DAYS = 4
 
 /// `days` in order, without a dose sooner than four weeks after the one before: records of one dose
 /// under different dates must not count twice. TWIN: web/Android.
-private func distinctDoses(_ days: [LocalDate], graceDays: Int = GRACE_DAYS) -> [LocalDate] {
+private func distinctDoses(_ days: [LocalDate], graceOn: (LocalDate) -> Int = { _ in GRACE_DAYS }) -> [LocalDate] {
     var doses: [LocalDate] = []
     for day in days.sorted() {
-        if let before = doses.last, day < before.plusDays(28 - graceDays) { continue }
+        if let before = doses.last, day < before.plusDays(28 - graceOn(day)) { continue }
         doses.append(day)
     }
     return doses
 }
 
-/// Whether doses given on `days` finish the series; `graceDays` is 0 for days only planned. TWIN: web/Android.
-private func completes(_ vaccine: Vaccine, _ days: [LocalDate], _ born: LocalDate, graceDays: Int = GRACE_DAYS) -> Bool {
-    func reached(_ day: LocalDate, _ from: LocalDate) -> Bool { day >= from.plusDays(-graceDays) }
-    let doses = distinctDoses(days, graceDays: graceDays)
+/// Whether doses given on `days`, and any `planned`, finish the series. A planned day gets no grace.
+/// TWIN: web/Android.
+private func completes(_ vaccine: Vaccine, _ days: [LocalDate], _ born: LocalDate, planned: [LocalDate] = []) -> Bool {
+    func graceOn(_ day: LocalDate) -> Int { planned.contains(day) ? 0 : GRACE_DAYS }
+    func reached(_ day: LocalDate, _ from: LocalDate) -> Bool { day >= from.plusDays(-graceOn(day)) }
+    let doses = distinctDoses(days + planned, graceOn: graceOn)
     guard let first = doses.first else { return false }
     return vaccine.completeWhen.contains { c in
         if let from = c.firstFromMonths, !reached(first, born.plusMonths(from)) { return false }
@@ -351,21 +353,21 @@ private func completes(_ vaccine: Vaccine, _ days: [LocalDate], _ born: LocalDat
     }
 }
 
-/// The first day `dose` may follow a dose given on `previousOn` in a series begun on `firstOn`, and
-/// the day it is overdue by that wait. TWIN: web/Android.
+/// The first day `dose` may follow a dose given on `previousOn` in a series begun on `firstOn`
+/// (nil when an earlier dose has no date), and the day it is overdue by that wait. TWIN: web/Android.
 private func spacedFrom(
-    _ dose: VaccineDose, _ previousOn: LocalDate, _ firstOn: LocalDate, _ born: LocalDate?, _ today: LocalDate
+    _ dose: VaccineDose, _ previousOn: LocalDate, _ firstOn: LocalDate?, _ born: LocalDate?, _ today: LocalDate
 ) -> (on: LocalDate, overdueOn: LocalDate) {
     func spaced(_ wait: DoseWait?, _ notBefore: [LocalDate?] = []) -> (on: LocalDate, overdueOn: LocalDate) {
         let on = notBefore.compactMap { $0 }.reduce(previousOn.plusWait(wait)) { max($0, $1) }
         return (on, on.plusMonths(wait?.overdueAfter ?? 1))
     }
     let earliest = dose.minMonths.flatMap { months in born?.plusMonths(months) }
-    let usual = spaced(dose.after, [earliest, dose.afterFirst.map { firstOn.plusWait($0) }])
+    let usual = spaced(dose.after, [earliest, dose.afterFirst.flatMap { firstOn?.plusWait($0) }])
     guard let late = dose.late, let born else { return usual }
     let lateFrom = late.fromMonths.map { born.plusMonths($0) }
     let previousLate = late.previousFromMonths.map { previousOn >= born.plusMonths($0) } ?? false
-    let firstLate = late.firstFromMonths.map { firstOn >= born.plusMonths($0) } ?? false
+    let firstLate = late.firstFromMonths.map { months in firstOn.map { $0 >= born.plusMonths(months) } ?? false } ?? false
     if previousLate || firstLate { return spaced(late.after, [lateFrom]) }
     // The age that counts is the one on the day the dose could be given.
     guard let lateFrom, max(usual.on, today) >= lateFrom else { return usual }
@@ -421,12 +423,14 @@ func scheduleStatus(_ records: [ImmunizationOut], _ birthDate: String?, _ today:
         }
         let givenDays = given.compactMap { counted($0.given_on) }
         let complete = born.map { completes(vaccine, givenDays, $0) } ?? false
+        // The records of the doses before the one looked at.
+        var earlier: [ImmunizationOut] = []
         func brandSkips(_ dose: VaccineDose) -> Bool {
-            guard let brand = dose.notAfterBrand, distinctDoses(givenDays).count >= 2 else { return false }
-            return given.allSatisfy { $0.brand == brand }
+            guard let brand = dose.notAfterBrand, earlier.allSatisfy({ $0.brand == brand }) else { return false }
+            return distinctDoses(earlier.compactMap { counted($0.given_on) }).count >= 2
         }
-        // `givenDays`, and the day each missing dose so far could be given.
-        var plannedDays = givenDays
+        // The day each missing dose so far could be given.
+        var plannedDays: [LocalDate] = []
         var lastPlanned: LocalDate?
         // The latest day an earlier dose was given.
         var lastGivenOn: LocalDate?
@@ -441,7 +445,8 @@ func scheduleStatus(_ records: [ImmunizationOut], _ birthDate: String?, _ today:
                 rec = unnumbered[nextUnnumbered]
                 nextUnnumbered += 1
             }
-            let spaced = previousOn.map { spacedFrom(dose, $0, givenDays.first ?? $0, born, today) }
+            let undated = earlier.contains { ($0.given_on ?? "").isEmpty }
+            let spaced = previousOn.map { spacedFrom(dose, $0, undated ? nil : givenDays.first ?? $0, born, today) }
             let spacedOn = spaced?.on
             let agedOut = lastOpenDay.map { today > $0 } ?? false
             // Closed too when the wait would only end after the routine window has.
@@ -450,7 +455,7 @@ func scheduleStatus(_ records: [ImmunizationOut], _ birthDate: String?, _ today:
             let byAge = !byInterval || spacedOn == nil
             let waiting = spacedOn.map { today < $0 } ?? false
             let inGrace = spaced.map { today < $0.overdueOn } ?? false
-            let planCompletes = born.map { completes(vaccine, plannedDays, $0, graceDays: 0) } ?? false
+            let planCompletes = born.map { completes(vaccine, givenDays, $0, planned: plannedDays) } ?? false
             let status: DoseStatus
             // A dose that was actually given is a fact, and it outranks any catalog window.
             if let rec {
@@ -485,8 +490,8 @@ func scheduleStatus(_ records: [ImmunizationOut], _ birthDate: String?, _ today:
                 afterBooked: afterBooked
             ))
             if rec == nil, status != .NOT_NEEDED, let born {
-                let first = plannedDays.min()
-                let waited = lastPlanned.map { spacedFrom(dose, $0, first ?? $0, born, today).on }
+                let first = undated ? nil : (givenDays + plannedDays).min()
+                let waited = lastPlanned.map { spacedFrom(dose, $0, first, born, today).on }
                 let dueDay = byInterval && waited != nil ? today : born.plusMonths(dose.months)
                 let planned = max(dueDay, waited ?? today, today)
                 lastPlanned = planned
@@ -500,6 +505,7 @@ func scheduleStatus(_ records: [ImmunizationOut], _ birthDate: String?, _ today:
                 previousOn = rec == nil ? spacedOn.map { max($0, today) } : spacedOn
             }
             previousGiven = rec != nil
+            if let rec { earlier.append(rec) }
             if let givenOn = rec?.given_on.flatMap(LocalDate.parse) { afterBooked = givenOn > tomorrow }
         }
     }

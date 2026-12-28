@@ -314,19 +314,21 @@ const GRACE_DAYS = 4;
 
 /** `days` in order, without a dose sooner than four weeks after the one before: records of one dose
  *  under different dates must not count twice. TWIN: Android/iOS. */
-function distinctDoses(days: string[], graceDays = GRACE_DAYS): string[] {
+function distinctDoses(days: string[], graceOn: (day: string) => number = () => GRACE_DAYS): string[] {
   const doses: string[] = [];
   for (const day of days.slice().sort()) {
     const before = doses[doses.length - 1];
-    if (!before || day >= addToIso(before, 0, 28 - graceDays)) doses.push(day);
+    if (!before || day >= addToIso(before, 0, 28 - graceOn(day))) doses.push(day);
   }
   return doses;
 }
 
-/** Whether doses given on `days` finish the series; `graceDays` is 0 for days only planned. TWIN: Android/iOS. */
-function completes(vaccine: Vaccine, days: string[], birthDate: string, graceDays = GRACE_DAYS): boolean {
-  const reached = (day: string, from: string) => day >= addToIso(from, 0, -graceDays);
-  const doses = distinctDoses(days, graceDays);
+/** Whether doses given on `days`, and any `planned`, finish the series. A planned day gets no grace.
+ *  TWIN: Android/iOS. */
+function completes(vaccine: Vaccine, days: string[], birthDate: string, planned: string[] = []): boolean {
+  const graceOn = (day: string) => (planned.includes(day) ? 0 : GRACE_DAYS);
+  const reached = (day: string, from: string) => day >= addToIso(from, 0, -graceOn(day));
+  const doses = distinctDoses([...days, ...planned], graceOn);
   return (vaccine.completeWhen ?? []).some((c) =>
     (c.firstFromMonths == null || (doses.length > 0 && reached(doses[0], addToIso(birthDate, c.firstFromMonths)))) &&
     (c.firstBeforeMonths == null || (doses.length > 0 && doses[0] < addToIso(birthDate, c.firstBeforeMonths))) &&
@@ -379,21 +381,21 @@ const countsFromDoseBefore = (dose: VaccineDose) => dose.label.startsWith("+");
 /** From this age a dose that isn't on record reads "No record", never due or overdue. */
 export const ADULT_AGE_MONTHS = Y(18);
 
-/** The first day `dose` may follow a dose given on `previousOn` in a series begun on `firstOn`, and
- *  the day it is overdue by that wait. TWIN: Android/iOS. */
-function spacedFrom(dose: VaccineDose, previousOn: string, firstOn: string, birthDate: string | null | undefined, todayIso: string) {
+/** The first day `dose` may follow a dose given on `previousOn` in a series begun on `firstOn`
+ *  (null when an earlier dose has no date), and the day it is overdue by that wait. TWIN: Android/iOS. */
+function spacedFrom(dose: VaccineDose, previousOn: string, firstOn: string | null, birthDate: string | null | undefined, todayIso: string) {
   const spaced = (wait: DoseWait | undefined, notBefore: string) => {
     const on = later(addWait(previousOn, wait), notBefore);
     return { on, overdueOn: addToIso(on, wait?.overdueAfter ?? 1) };
   };
   const earliest = dose.minMonths != null && birthDate ? addToIso(birthDate, dose.minMonths) : "";
-  const usual = spaced(dose.after, later(earliest, dose.afterFirst ? addWait(firstOn, dose.afterFirst) : ""));
+  const usual = spaced(dose.after, later(earliest, dose.afterFirst && firstOn ? addWait(firstOn, dose.afterFirst) : ""));
   if (!dose.late || !birthDate) return usual;
   const { fromMonths, after, previousFromMonths, firstFromMonths } = dose.late;
   const lateFrom = fromMonths == null ? "" : addToIso(birthDate, fromMonths);
   if (
     (previousFromMonths != null && previousOn >= addToIso(birthDate, previousFromMonths)) ||
-    (firstFromMonths != null && firstOn >= addToIso(birthDate, firstFromMonths))
+    (firstFromMonths != null && firstOn != null && firstOn >= addToIso(birthDate, firstFromMonths))
   )
     return spaced(after, lateFrom);
   // The age that counts is the one on the day the dose could be given.
@@ -455,10 +457,14 @@ export function scheduleStatus(
     const givenDays = given.map((r) => r.given_on).filter(counts);
     const firstGivenOn: string | undefined = givenDays[0];
     const complete = !!birthDate && completes(vaccine, givenDays, birthDate);
+    /** The records of the doses before the one looked at. */
+    const earlier: Immunization[] = [];
     const brandSkips = (dose: VaccineDose) =>
-      !!dose.notAfterBrand && distinctDoses(givenDays).length >= 2 && given.every((r) => r.brand === dose.notAfterBrand);
-    /** `givenDays`, and the day each missing dose so far could be given. */
-    const plannedDays = givenDays.slice();
+      !!dose.notAfterBrand &&
+      earlier.every((r) => r.brand === dose.notAfterBrand) &&
+      distinctDoses(earlier.map((r) => r.given_on).filter(counts)).length >= 2;
+    /** The day each missing dose so far could be given. */
+    const plannedDays: string[] = [];
     let lastPlanned: string | null = null;
     const startClosed =
       !!birthDate && vaccine.lastStartDays != null && todayIso > addToIso(birthDate, 0, vaccine.lastStartDays);
@@ -476,7 +482,8 @@ export function scheduleStatus(
       // A repeating vaccine is as current as its latest dose, whatever number that carries.
       let rec = vaccine.recurring ? given[given.length - 1] : byNumber.get(dose.dose);
       if (!rec && nextUnnumbered < unnumbered.length) rec = unnumbered[nextUnnumbered++];
-      const spaced = previousOn ? spacedFrom(dose, previousOn, firstGivenOn ?? previousOn, birthDate, todayIso) : null;
+      const undated = earlier.some((r) => !r.given_on);
+      const spaced = previousOn ? spacedFrom(dose, previousOn, undated ? null : (firstGivenOn ?? previousOn), birthDate, todayIso) : null;
       const spacedOn = spaced?.on ?? null;
       const byInterval = countsFromDoseBefore(dose);
       const byAge = !byInterval || !spacedOn;
@@ -487,7 +494,7 @@ export function scheduleStatus(
       else if (complete || brandSkips(dose)) status = "not_needed";
       else if ((lastOpenDay && todayIso > lastOpenDay) || (startClosed && (dose.dose === 1 || !given.length)))
         status = "not_applicable";
-      else if (ageMonths < ADULT_AGE_MONTHS && completes(vaccine, plannedDays, birthDate!, 0)) status = "not_applicable";
+      else if (ageMonths < ADULT_AGE_MONTHS && completes(vaccine, givenDays, birthDate!, plannedDays)) status = "not_applicable";
       else if (byAge && ageMonths < dose.months) status = "upcoming";
       else if (ageMonths >= ADULT_AGE_MONTHS) status = "no_record";
       else if (afterBooked) status = "upcoming";
@@ -504,7 +511,8 @@ export function scheduleStatus(
       out.push({ vaccine, dose, status, givenOn: rec?.given_on ?? null, spacedOn, afterBooked });
       if (!rec && birthDate && status !== "not_needed") {
         const dueDay = byInterval && lastPlanned ? "" : addToIso(birthDate, dose.months);
-        const waited: string = lastPlanned ? spacedFrom(dose, lastPlanned, plannedDays.slice().sort()[0], birthDate, todayIso).on : "";
+        const first = undated ? null : [...givenDays, ...plannedDays].sort()[0];
+        const waited: string = lastPlanned ? spacedFrom(dose, lastPlanned, first, birthDate, todayIso).on : "";
         lastPlanned = later(later(dueDay, waited), todayIso);
         plannedDays.push(lastPlanned);
       }
@@ -514,6 +522,7 @@ export function scheduleStatus(
         previousOn = lastGivenOn;
       } else if (status !== "not_needed") previousOn = spacedOn && !rec ? later(spacedOn, todayIso) : spacedOn;
       previousGiven = !!rec;
+      if (rec) earlier.push(rec);
       if (rec?.given_on) afterBooked = rec.given_on > tomorrow;
     });
   }

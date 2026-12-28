@@ -352,21 +352,26 @@ private const val GRACE_DAYS = 4L
 
 /** [days] in order, without a dose sooner than four weeks after the one before: records of one dose
  *  under different dates must not count twice. TWIN: web/iOS. */
-private fun distinctDoses(days: List<java.time.LocalDate>, graceDays: Long = GRACE_DAYS): List<java.time.LocalDate> {
+private fun distinctDoses(
+    days: List<java.time.LocalDate>, graceOn: (java.time.LocalDate) -> Long = { GRACE_DAYS },
+): List<java.time.LocalDate> {
     val doses = mutableListOf<java.time.LocalDate>()
     for (day in days.sorted()) {
-        if (doses.isEmpty() || day >= doses.last().plusDays(28 - graceDays)) doses.add(day)
+        if (doses.isEmpty() || day >= doses.last().plusDays(28 - graceOn(day))) doses.add(day)
     }
     return doses
 }
 
-/** Whether doses given on [days] finish the series; [graceDays] is 0 for days only planned. TWIN: web/iOS. */
+/** Whether doses given on [days], and any [planned], finish the series. A planned day gets no grace.
+ *  TWIN: web/iOS. */
 private fun completes(
-    vaccine: Vaccine, days: List<java.time.LocalDate>, born: java.time.LocalDate, graceDays: Long = GRACE_DAYS,
+    vaccine: Vaccine, days: List<java.time.LocalDate>, born: java.time.LocalDate,
+    planned: List<java.time.LocalDate> = emptyList(),
 ): Boolean {
-    fun reached(day: java.time.LocalDate, from: java.time.LocalDate) = day >= from.minusDays(graceDays)
+    fun graceOn(day: java.time.LocalDate) = if (day in planned) 0L else GRACE_DAYS
+    fun reached(day: java.time.LocalDate, from: java.time.LocalDate) = day >= from.minusDays(graceOn(day))
     fun age(months: Int) = born.plusMonths(months.toLong())
-    val doses = distinctDoses(days, graceDays)
+    val doses = distinctDoses(days + planned, ::graceOn)
     return vaccine.completeWhen.any { c ->
         doses.isNotEmpty() &&
             (c.firstFromMonths == null || reached(doses[0], age(c.firstFromMonths))) &&
@@ -381,10 +386,10 @@ private fun completes(
 
 private class Spaced(val on: java.time.LocalDate, val overdueOn: java.time.LocalDate)
 
-/** The first day [dose] may follow a dose given on [previousOn] in a series begun on [firstOn], and
- *  the day it is overdue by that wait. TWIN: web/iOS. */
+/** The first day [dose] may follow a dose given on [previousOn] in a series begun on [firstOn]
+ *  (null when an earlier dose has no date), and the day it is overdue by that wait. TWIN: web/iOS. */
 private fun spacedFrom(
-    dose: VaccineDose, previousOn: java.time.LocalDate, firstOn: java.time.LocalDate,
+    dose: VaccineDose, previousOn: java.time.LocalDate, firstOn: java.time.LocalDate?,
     born: java.time.LocalDate?, today: java.time.LocalDate,
 ): Spaced {
     fun spaced(wait: DoseWait?, vararg notBefore: java.time.LocalDate?): Spaced {
@@ -392,13 +397,13 @@ private fun spacedFrom(
         return Spaced(on, on.plusMonths((wait?.overdueAfter ?: 1).toLong()))
     }
     val usual = spaced(
-        dose.after, dose.minMonths?.let { born?.plusMonths(it.toLong()) }, dose.afterFirst?.let { firstOn.plusWait(it) },
+        dose.after, dose.minMonths?.let { born?.plusMonths(it.toLong()) }, dose.afterFirst?.let { firstOn?.plusWait(it) },
     )
     val late = dose.late
     if (late == null || born == null) return usual
     val lateFrom = late.fromMonths?.let { born.plusMonths(it.toLong()) }
     if ((late.previousFromMonths != null && previousOn >= born.plusMonths(late.previousFromMonths.toLong())) ||
-        (late.firstFromMonths != null && firstOn >= born.plusMonths(late.firstFromMonths.toLong()))
+        (late.firstFromMonths != null && firstOn != null && firstOn >= born.plusMonths(late.firstFromMonths.toLong()))
     ) {
         return spaced(late.after, lateFrom)
     }
@@ -451,10 +456,13 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
             ?.takeIf { (born == null || it >= born) && it <= tomorrow }
         val givenDays = given.mapNotNull { counted(it.given_on) }
         val complete = born != null && completes(vaccine, givenDays, born)
-        fun brandSkips(dose: VaccineDose) = dose.notAfterBrand != null && distinctDoses(givenDays).size >= 2 &&
-            given.all { it.brand == dose.notAfterBrand }
-        // `givenDays`, and the day each missing dose so far could be given.
-        val plannedDays = givenDays.toMutableList()
+        // The records of the doses before the one looked at.
+        val earlier = mutableListOf<ImmunizationOut>()
+        fun brandSkips(dose: VaccineDose) = dose.notAfterBrand != null &&
+            earlier.all { it.brand == dose.notAfterBrand } &&
+            distinctDoses(earlier.mapNotNull { counted(it.given_on) }).size >= 2
+        // The day each missing dose so far could be given.
+        val plannedDays = mutableListOf<java.time.LocalDate>()
         var lastPlanned: java.time.LocalDate? = null
         // The latest day an earlier dose was given.
         var lastGivenOn: java.time.LocalDate? = null
@@ -466,7 +474,10 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
             // A repeating vaccine is as current as its latest dose, whatever number that carries.
             val rec = (if (vaccine.recurring) given.lastOrNull() else byNumber[dose.dose])
                 ?: unnumbered.getOrNull(nextUnnumbered)?.also { nextUnnumbered++ }
-            val spaced = previousOn?.let { spacedFrom(dose, it, givenDays.firstOrNull() ?: it, born, today) }
+            val undated = earlier.any { it.given_on.isNullOrEmpty() }
+            val spaced = previousOn?.let {
+                spacedFrom(dose, it, if (undated) null else givenDays.firstOrNull() ?: it, born, today)
+            }
             val spacedOn = spaced?.on
             val byInterval = countsFromDoseBefore(dose)
             val byAge = !byInterval || spacedOn == null
@@ -478,7 +489,7 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
                 complete || brandSkips(dose) -> DoseStatus.NOT_NEEDED
                 (lastOpenDay != null && today > lastOpenDay) ||
                     (startClosed && (dose.dose == 1 || given.isEmpty())) -> DoseStatus.NOT_APPLICABLE
-                ageMonths < ADULT_AGE_MONTHS && completes(vaccine, plannedDays, born, graceDays = 0) -> DoseStatus.NOT_APPLICABLE
+                ageMonths < ADULT_AGE_MONTHS && completes(vaccine, givenDays, born, plannedDays) -> DoseStatus.NOT_APPLICABLE
                 byAge && ageMonths < dose.months -> DoseStatus.UPCOMING
                 ageMonths >= ADULT_AGE_MONTHS -> DoseStatus.NO_RECORD
                 afterBooked -> DoseStatus.UPCOMING
@@ -492,7 +503,8 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
             }
             out.add(ScheduleDose(vaccine, dose, status, rec?.given_on, spacedOn, afterBooked))
             if (rec == null && born != null && status != DoseStatus.NOT_NEEDED) {
-                val waited = lastPlanned?.let { spacedFrom(dose, it, plannedDays.min(), born, today).on }
+                val first = if (undated) null else (givenDays + plannedDays).minOrNull()
+                val waited = lastPlanned?.let { spacedFrom(dose, it, first, born, today).on }
                 val dueDay = born.plusMonths(dose.months.toLong()).takeUnless { byInterval && waited != null }
                 val planned = listOfNotNull(dueDay, waited, today).max()
                 lastPlanned = planned
@@ -507,6 +519,7 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
                 previousOn = if (rec == null) spacedOn?.let { maxOf(it, today) } else spacedOn
             }
             previousGiven = rec != null
+            if (rec != null) earlier.add(rec)
             rec?.given_on?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }?.let { afterBooked = it > tomorrow }
         }
     }

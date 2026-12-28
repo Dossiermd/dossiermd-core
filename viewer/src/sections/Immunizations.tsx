@@ -102,7 +102,7 @@ export function Immunizations() {
                             {members.find((m) => m.id === row.member_id)?.display_name ?? "—"}
                           </TD>
                         )}
-                        <TD>{vaccineName(row.vaccine_code)}</TD>
+                        <TD>{[vaccineName(row.vaccine_code), row.brand].filter(Boolean).join(" · ")}</TD>
                         <TD align="right" className="tabular-nums">
                           {row.dose_number ?? "—"}
                         </TD>
