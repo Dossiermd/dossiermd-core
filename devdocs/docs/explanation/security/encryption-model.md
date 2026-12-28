@@ -9,61 +9,58 @@ description: "How DossierMD encrypts health data at rest: the key hierarchy, the
 
 This page describes how DossierMD encrypts health data at rest, which keys exist, where each one lives and what the design does not protect against. It is written for security engineers and auditors who want to check the claims against the code.
 
-:::warning[The server decrypts; how long it can depends on the custody mode]
-DossierMD encrypts data on the server. It is not end-to-end encrypted and it is not zero-knowledge: the server decrypts data to show it to you, to search it, to build reports and to run the optional AI features. What changes between the two custody modes is whether the server keeps a key between requests.
+:::warning[The server decrypts, but it keeps no key]
+DossierMD encrypts data on the server. It is not end-to-end encrypted and it is not zero-knowledge: the server decrypts data to show it to you, to search it, to build reports and to run the optional AI features.
 
-- Every family is created in the **zero-standing-key** custody mode (`tno_v3`): it has no key stored on the server that opens its data. The server decrypts only while a key is in reach: during a member's request, a token's use, a background job's ticket or a recovery. See [Zero-standing-key families](#zero-standing-key-families) and [ADR-0059](/adr/0059-tno-zero-standing-key).
-- A **legacy** family (`legacy_kms`), which no current version creates, has its key wrapped by the master key, so whoever controls the master key and the database can decrypt it at any time. See [Why the server holds the keys](#why-the-server-holds-the-keys) and [ADR-0005](/adr/0005-server-held-keys-not-end-to-end).
-
-The custody mode belongs to the family and never changes; no command converts a legacy family. The server opens a legacy family's key only during a restore.
+What it does not have is a standing key. Every family is a **zero-standing-key** family: its members' devices hold its keys, and the server stores nothing that opens its data by itself. The server decrypts only while a key is in reach: during a member's request, a token's use, a background job's ticket or a recovery. See [How a key reaches the server](#how-a-key-reaches-the-server), [ADR-0059](/adr/0059-tno-zero-standing-key) and [ADR-0089](/adr/0089-members-devices-hold-every-key).
 :::
 
 ## The key hierarchy
 
-This section describes a legacy family. A zero-standing-key family has a different hierarchy, described [below](#zero-standing-key-families); the subkeys, context binding and envelope rules apply to both.
-
-Every family (the unit of tenancy, see [Families, people and logins](../design/family-model.md)) has its own data-encryption key. A single master key protects all of the family keys. Field data is never encrypted under the master key directly.
-
-The diagram shows each key. An arrow points from a key to what it wraps, derives or encrypts.
+Every family (the unit of tenancy, see [Families, people and logins](../design/family-model.md)) has its own data-encryption keys. The diagram shows each key. An arrow points from a key to what it wraps, derives or encrypts.
 
 ```mermaid
 flowchart TB
-  MK["Master key (32 bytes)"]
+  PW["Password, on the person's device"]
+  UK["The login's key pair"]
   PH["Recovery phrase (24 words)"]
   RK["Recovery key (Argon2id)"]
-  DEK["Family DEK (32 bytes)"]:::focus
+  STD["DK_Standard (32 bytes)"]:::focus
+  PRV["DK_Private (32 bytes)"]:::focus
   SUB["Per-record subkey (HKDF-SHA256)"]
   FLD["Encrypted field or file"]
   CEK["Per-share CEK"]
-  SEC["TOTP secrets and Email-in tokens"]
-  MK -->|wraps| DEK
-  MK -->|wraps| SEC
+  MK["Master key (32 bytes)"]
+  SEC["TOTP secrets, Email-in tokens and connector credentials"]
+  PW -->|"OPAQUE sign-in unwraps"| UK
+  UK -->|opens| STD
+  UK -->|opens| PRV
   PH -->|derives| RK
-  RK -->|wraps| DEK
-  DEK -->|derives| SUB
+  RK -->|wraps| STD
+  RK -->|wraps| PRV
+  STD -->|derives| SUB
+  PRV -->|derives| SUB
   SUB -->|"AES-256-GCM"| FLD
-  DEK -->|wraps| CEK
+  STD -->|wraps| CEK
+  MK -->|wraps| SEC
 ```
 
 In words:
 
-- The **master key** is 32 bytes (AES-256). It wraps each family's DEK, and it also wraps a few per-login secrets that are not family data: TOTP secrets and Email-in address tokens. It is never stored in the database.
-- Each family's **data-encryption key (DEK)** is 32 random bytes from `os.urandom` ([`generate_dek`](gh:app/security/envelope.py#generate_dek)). It is stored only in wrapped form, in the `family_keys` table, and it is wrapped **twice**: once by the master key (the everyday path) and once by a key derived from the family's recovery phrase (the path that restores backups on another server and authenticates an owner's account recovery).
-- Each encrypted field is sealed under a **per-record subkey** derived from the DEK. The subkey is not stored; it is derived again on every read.
-- Sharing a record with a connected family uses a random per-share **content-encryption key (CEK)**. The shared copy is encrypted under the CEK, and the CEK is stored twice, encrypted under the owner family's DEK and under the recipient family's DEK, so no family ever uses another family's DEK ([`app/services/sharing.py`](gh:app/services/sharing.py)).
-
-In a legacy family a login's password is not part of this hierarchy. Changing or resetting a password re-keys nothing, and cracking a password hash does not decrypt any data. It would let someone sign in, which is a different problem (see [Authentication, sessions and account recovery](authentication-and-sessions.md)).
+- Each family has two **data-encryption keys** of 32 random bytes. `DK_Standard` encrypts ordinary Tier 1 content, and `DK_Private` encrypts the content of items marked "Keep private" ([`app/security/envelope.py`](gh:app/security/envelope.py)).
+- Each encrypted field is sealed under a **per-record subkey** derived from one of those keys. The subkey is not stored; it is derived again on every read.
+- Sharing a record with a connected family uses a random per-share **content-encryption key (CEK)**. The shared copy is encrypted under the CEK, and the CEK is stored twice, encrypted under the owner family's key and under the recipient family's key, so no family ever uses another family's key ([`app/services/sharing.py`](gh:app/services/sharing.py)).
+- The **master key** is 32 bytes (AES-256) and is never stored in the database. It protects no family key. It wraps the few secrets the server must open with nobody present: TOTP secrets, Email-in address tokens and connector credentials.
 
 ## Zero-standing-key families
 
-In a family in the `tno_v3` custody mode the server stores no key, wrapped or otherwise, that it can open on its own ([ADR-0059](/adr/0059-tno-zero-standing-key)). The family has:
+The server stores no key, wrapped or otherwise, that it can open on its own. For each family it stores:
 
-- **`DK_Standard`**, which encrypts ordinary Tier 1 content, and **`DK_Private`**, which encrypts the content of items marked "Keep private" ([`app/security/envelope.py`](gh:app/security/envelope.py)).
-- **Two X-Wing key pairs** (`Pub_Vault` and `Pub_Vault_Private`). The public halves are stored, so the server can encrypt new data for the family without being able to read it; the private halves travel with the family keys.
-- For each person with a login, a copy of these keys encrypted to that login's own key pair ([`FamilyMemberKey`](gh:app/models/family_key.py)). The login's private key is in turn wrapped under a key the person's app derives from their password during an OPAQUE sign-in, so the server never sees the password or that key (see [Authentication, sessions and account recovery](authentication-and-sessions.md)).
-- A copy wrapped under the family's **recovery phrase** (Argon2id, time cost 2, 19 MiB, parallelism 1; AAD `dm-recovery-v4:<family-id>`). The phrase opens both keys, `DK_Private` included ([`wrap_recovery_v4`](gh:app/security/opaque.py#wrap_recovery_v4)).
+- **Two X-Wing public keys** (`Pub_Vault` and `Pub_Vault_Private`), so the server can encrypt new data for the family without being able to read it. The private halves travel with the family keys.
+- For each person with a login, a copy of the family's keys encrypted to that login's own key pair ([`FamilyMemberKey`](gh:app/models/family_key.py)). The login's private key is in turn wrapped under a key the person's app derives from their password during an OPAQUE sign-in, so the server never sees the password or that key (see [Authentication, sessions and account recovery](authentication-and-sessions.md)).
+- A copy wrapped under the family's **recovery phrase**. The phrase opens both keys, `DK_Private` included ([`wrap_recovery_v4`](gh:app/security/opaque.py#wrap_recovery_v4)).
 
-Each key opens the data of one family only. The key service refuses to wrap or unwrap any family key ([`kms/main.py`](gh:kms/main.py#classify_aad)), and the API refuses to open a legacy family's master-key wrap, apart from an operator's recovery command ([`app/security/boundary.py`](gh:app/security/boundary.py#_acquire_family_cipher)).
+Each key opens the data of one family only. The key service refuses every request to wrap or unwrap a family key, and has no setting that allows one ([`kms/main.py`](gh:kms/main.py#classify_aad)). No part of the application makes such a request, so each one raises a critical security alert.
 
 ### How a key reaches the server
 
@@ -76,7 +73,7 @@ While a key is in reach, the server can read whatever that key opens: the protec
 
 ### Checking the keys it is handed
 
-The server stores a commitment to each family key for the current key epoch: an HMAC over the family id and epoch, under a key derived from that family key ([`app/security/key_commitment.py`](gh:app/security/key_commitment.py)). Whatever brings it a key (a grant, a token, a job ticket, a restore), the server checks the key against the commitment before it uses it. A key that does not match is refused with `403 vault_keys_unrecognised` and raises a security alert. The commitments are stored when the keys are made: the device that creates a family's keys at sign-up sends both commitments with the sign-up, which is refused without them, and the server computes them itself wherever it holds the keys (a family it creates, a key rotation, a restore). A family whose commitments are missing may read but cannot write (`409 vault_keys_not_recorded`), so no data is ever stored under keys the family has not committed to. A database writer who replaces the commitments together with the keys is not stopped by this check.
+The server stores a commitment to each family key for the current key epoch: an HMAC over the family id and epoch, under a key derived from that family key ([`app/security/key_commitment.py`](gh:app/security/key_commitment.py)). Whatever brings it a key (a grant, a token, a job ticket, a restore), the server checks the key against the commitment before it uses it. A key that does not match is refused with `403 vault_keys_unrecognised` and raises a security alert. The commitments are stored when the keys are made: the device that creates a family's keys at sign-up sends both commitments with the sign-up, which is refused without them, and the server computes them itself wherever it holds the keys (a family it creates, a key change, a restore). A family whose commitments are missing may read but cannot write (`409 vault_keys_not_recorded`), so no data is ever stored under keys the family has not committed to. A database writer who replaces the commitments together with the keys is not stopped by this check.
 
 A write that started under one key epoch cannot be saved after the family moves to a newer one: the check before each commit reads the family's epoch again and refuses with `428 vault_key_epoch_mismatch` ([`app/security/boundary.py`](gh:app/security/boundary.py)).
 
@@ -93,27 +90,24 @@ A stored file is not encrypted again: only its file key is wrapped under the new
 ### Limits of this mode
 
 - **Keys can be generated on the server.** When the server itself creates a family (`POST /units`, a move-out, re-provisioning a survivor after an erasure), it generates the keys with `os.urandom`, writes them and discards them ([`build_tno_family_key`](gh:app/security/rotation.py#build_tno_family_key)).
-- **Only an owner can change the keys.** `rotate-dek` refuses a `tno_v3` family ([`app/security/rotation.py`](gh:app/security/rotation.py#rotate_family_dek)). Removing a member does not revoke the keys that member's devices already hold; see [Changing the keys](#changing-the-keys).
+- **Only an owner can change the keys.** The operator has no command for it. Removing a member does not revoke the keys that member's devices already hold; see [Changing the keys](#changing-the-keys).
 - **The apps trust the server's keys on first use.** The server keys the apps check against are not pinned yet.
 - **Metadata stays readable.** See [What is encrypted, and what is not](#what-is-encrypted-and-what-is-not).
-- **The phone apps cannot create such an account** or complete the password-confirmed forms yet.
 
 ## Algorithms and parameters
-
-The table describes a legacy family, apart from the field and subkey rows, which apply to both.
 
 | Purpose | Algorithm | Parameters | Code |
 | --- | --- | --- | --- |
 | Field and file encryption | AES-256-GCM | 96-bit random nonce, 128-bit tag | [`FamilyCipher.encrypt`](gh:app/security/envelope.py#FamilyCipher.encrypt) |
-| Per-record subkey | HKDF-SHA256 | 32-byte output, no salt, `info` = `dossiermd/envelope/v2\|` + AAD | [`FamilyCipher._subkey`](gh:app/security/envelope.py#FamilyCipher._subkey) |
-| Wrapping a DEK under the master key | AES-256-GCM | 96-bit random nonce, AAD `family:<id>` | [`LocalKMS`](gh:app/security/kms.py#LocalKMS) |
-| Recovery key from the phrase | Argon2id | time cost 3, 64 MiB memory, parallelism 4, 32-byte output, 16-byte random salt | [`_KDF_PROFILES`](gh:app/security/recovery.py#_KDF_PROFILES) |
-| Wrapping a DEK under the recovery key | AES-256-GCM | 96-bit random nonce, AAD `recovery:family:<id>` | [`app/security/recovery.py`](gh:app/security/recovery.py) |
-| Recovery phrase | BIP39 mnemonic (legacy and reissued); a 64-word list (made on the device at zero-standing-key sign-up) | 24 words: 256 bits of entropy, checksummed; or 144 bits | [`generate_recovery_code`](gh:app/security/recovery.py#generate_recovery_code) |
-| Optional archive passphrase | Argon2id + AES-256-GCM | same Argon2id profile; 1 MiB frames, each authenticated with its index and a final-frame flag | [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py) |
-| Passwords | Argon2id | `argon2-cffi` defaults | [`app/security/passwords.py`](gh:app/security/passwords.py) |
+| Per-record subkey | HKDF-SHA256 | 32-byte output, no salt, `info` = `dossiermd/envelope/v2\|` + AAD, which names the slot and the key epoch | [`FamilyCipher._subkey`](gh:app/security/envelope.py#FamilyCipher._subkey) |
+| Wrapping a server secret under the master key | AES-256-GCM | 96-bit random nonce, AAD names the secret and its row (`totp:<user-id>`) | [`LocalKMS`](gh:app/security/kms.py#LocalKMS) |
+| Recovery key from the phrase | Argon2id | time cost 2, 19 MiB memory, parallelism 1, 32-byte output, 16-byte random salt | [`derive_recovery_key`](gh:app/security/opaque.py#derive_recovery_key) |
+| Wrapping the family's keys under the recovery key | AES-256-GCM | 96-bit random nonce, AAD `dm-recovery-v4:<family-id>` | [`seal_recovery_v4`](gh:app/security/opaque.py#seal_recovery_v4) |
+| Recovery phrase | BIP39 mnemonic (made or reissued by the server); a 64-word list (made on the device at sign-up) | 24 words: 256 bits of entropy, checksummed; or 144 bits | [`generate_recovery_code`](gh:app/security/recovery.py#generate_recovery_code) |
+| Optional archive passphrase | Argon2id + AES-256-GCM | time cost 3, 64 MiB memory, parallelism 4, 16-byte random salt; 1 MiB frames, each authenticated with its index and a final-frame flag | [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py) |
+| Operator passwords, and share passwords the server checks | Argon2id | `argon2-cffi` defaults | [`app/security/passwords.py`](gh:app/security/passwords.py) |
 
-All symmetric encryption uses the `cryptography` package's `AESGCM`. Every key in the hierarchy is 256 bits. A BIP39 recovery phrase carries 256 bits of entropy too; the phrase made on the device at zero-standing-key sign-up carries 144 bits, which with Argon2id in front is still far beyond guessing.
+All symmetric encryption uses the `cryptography` package's `AESGCM`. Every key in the hierarchy is 256 bits. A BIP39 recovery phrase carries 256 bits of entropy too; the phrase made on the device at sign-up carries 144 bits, which with Argon2id in front is still far beyond guessing.
 
 ### Nonces
 
@@ -123,10 +117,10 @@ Every field, file and key wrap draws a fresh 12-byte nonce from `os.urandom`. Th
 
 AES-GCM authenticates **additional authenticated data (AAD)** alongside the ciphertext. DossierMD uses it to bind each ciphertext to the place it belongs.
 
-- **A wrapped DEK** is bound to `family:<family-id>`. A wrapped key copied from one family's row into another's fails to unwrap.
+- **A server secret** wrapped under the master key is bound to its kind and its row, for example `totp:<user-id>`. A wrapped secret copied to another row fails to unwrap.
 - **A field** is bound to `<family-id>|<context>`, where the context names the table, the row and the column: `record:<id>|title_ciphertext` for a medical record's title, `measurement:<id>|value_ciphertext`, `labresult:<id>|data_ciphertext` and so on. One builder makes every context, [`field_aad`](gh:app/security/field_aad.py), and each model passes its column to it through an `aad_context(column)` method, for example [`MedicalRecord.aad_context`](gh:app/models/record.py). The apps' copies of the builder are twins of it, pinned by shared vectors ([ADR-0067](/adr/0067-column-bound-field-context)).
 - **A search vector** is bound to `chunk_vector:<parent-id>:<chunk-index>`, which differs from the chunk text's own context, so a vector cannot be swapped for a text blob or reordered ([`vector_context`](gh:app/models/embedding.py#vector_context)).
-- **A recovery wrap** is bound to `recovery:family:<family-id>`.
+- **A recovery wrap** is bound to `dm-recovery-v4:<family-id>`.
 
 With envelope version 2 the AAD is also part of the HKDF `info`, so the context selects the key as well as being authenticated. A blob moved to another row or another family fails twice: the derived subkey is wrong, and the AAD does not match. The context also names the column, so a blob moved between two fields of the same row fails in the same way. You can try each case in the [Encryption lab](../../playground/encryption-lab.mdx).
 
@@ -138,15 +132,13 @@ Each field blob starts with a version byte, so the format can change without re-
 
 | Version | Layout | Key |
 | --- | --- | --- |
-| Legacy (no version byte) | `nonce(12) ‖ ciphertext+tag` | the DEK directly |
-| 1 | `0x01 ‖ nonce(12) ‖ ciphertext+tag` | the DEK directly |
-| 2 (legacy families) | `0x02 ‖ nonce(12) ‖ ciphertext+tag` | the HKDF per-record subkey of the DEK |
-| `0x21` (zero-standing-key families) | `0x21 ‖ slot(1) ‖ key epoch(2) ‖ nonce(12) ‖ ciphertext+tag` | the HKDF per-record subkey of the standard key (slot `0x01`) or the private key (slot `0x02`) |
-| `0x03` (zero-standing-key families, keyless writers) | `0x03 ‖ slot(1) ‖ batch id(16) ‖ nonce(12) ‖ ciphertext+tag` | the HKDF per-record subkey of a one-time batch key, itself encapsulated to the family's X-Wing public key in `vault_batches` |
+| `0x21` | `0x21 ‖ slot(1) ‖ key epoch(2) ‖ nonce(12) ‖ ciphertext+tag` | the HKDF per-record subkey of the standard key (slot `0x01`) or the private key (slot `0x02`) |
+| `0x03` (writers with no key) | `0x03 ‖ slot(1) ‖ batch id(16) ‖ nonce(12) ‖ ciphertext+tag` | the HKDF per-record subkey of a one-time batch key, itself encapsulated to the family's X-Wing public key in `vault_batches` |
+| `0x02` (shared copies) | `0x02 ‖ nonce(12) ‖ ciphertext+tag` | the HKDF per-record subkey of the share's CEK |
 
-A legacy family's new writes always use version 2 ([`ENVELOPE_VERSION`](gh:app/security/envelope.py#ENVELOPE_VERSION)). A zero-standing-key family's writes use `0x21`. The slot and the key epoch are part of both the HKDF `info` and the AAD, so a blob cannot be relabelled as the other key's or as an older epoch's. A writer that holds no family key, such as Email in or a connector sync, uses `0x03`: it can add rows that only a holder of the family's keys can read back. For the first three rows, reads accept all three. The decryptor tries the versioned framing first and, if GCM authentication fails, falls back to the legacy framing. This is safe because a mis-framed blob fails authentication with probability close to 1 (the tag-forgery bound), and because the versions use different keys: changing the version byte selects a different key, and the blob then fails to authenticate. A downgrade by flipping that byte is not possible. Rotating a family's DEK rewrites old blobs as version 2. [ADR-0025](/adr/0025-envelope-v2-and-encrypted-vectors) records the change.
+A family's own rows are written as `0x21`. The slot and the key epoch are part of both the HKDF `info` and the AAD, so a blob cannot be relabelled as the other key's or as an older epoch's. A writer that holds no family key, such as Email in or a connector sync, uses `0x03`: it can add rows that only a holder of the family's keys can read back. [ADR-0025](/adr/0025-envelope-v2-and-encrypted-vectors) records why each record has its own subkey.
 
-Wrapped DEKs have their own formats. The local and sidecar backends both produce `nonce(12) ‖ AES-256-GCM(dek)`, byte for byte, so moving between them needs no migration. The recovery wrap is `version(1) ‖ nonce(12) ‖ ciphertext`, where the version byte selects the Argon2id profile, so the key-derivation parameters can be strengthened later as a new version without breaking old wraps.
+The recovery wrap has its own format, `0x04 ‖ salt(16) ‖ nonce(12) ‖ ciphertext+tag`. The version byte lets the key derivation be strengthened later as a new version. The key service and the local backend both write `nonce(12) ‖ ciphertext+tag`, byte for byte, so moving between them needs no migration.
 
 ## Where the master key lives
 
@@ -159,82 +151,79 @@ The application never handles the master key through anything except the `KMS` i
 
 `docker-compose.yml` sets `DM_KMS_BACKEND=service` and blanks `DM_MASTER_KEY` on the API and worker whatever `.env` says, so in a Compose install only the `kms` container holds the key. That container has no database, no parsers, no outbound network and no published port, and it sits on an internal network that only the API and worker join. The AI containers, which see decrypted text, cannot reach it. With the sidecar backend, production startup also refuses a `DM_MASTER_KEY` set on the API or worker, because a key in that environment would defeat the separation.
 
-The point of the sidecar is to limit what a compromise of the API yields. An attacker who runs code in the API gets a token that can request unwraps, not the master key itself, and the sidecar counts and alerts on unusual unwrap patterns. [Threat model and design limits](threat-model.md) states exactly what that does and does not buy. Running the sidecar is covered in [Keep the master key in the KMS sidecar](../../how-to/self-hosting/run-the-kms-sidecar.md), and the decision in [ADR-0032](/adr/0032-kms-sidecar), [ADR-0059](/adr/0059-tno-zero-standing-key), [ADR-0060](/adr/0060-tno-metadata-and-connector-limits).
+The point of the sidecar is to limit what a compromise of the API yields. An attacker who runs code in the API gets a token that can ask for the server secrets above, not the master key itself, and the sidecar limits and logs those requests. It refuses a family key to everyone, and alerts when one is asked for. [Threat model and design limits](threat-model.md) states exactly what that does and does not buy. Running the sidecar is covered in [Keep the master key in the KMS sidecar](../../how-to/self-hosting/run-the-kms-sidecar.md), and the decision in [ADR-0032](/adr/0032-kms-sidecar), [ADR-0059](/adr/0059-tno-zero-standing-key), [ADR-0060](/adr/0060-tno-metadata-and-connector-limits).
 
 ## The single plaintext boundary
 
 There is one sanctioned way to get plaintext family data: [`open_family_cipher`](gh:app/security/boundary.py#open_family_cipher) in `app/security/boundary.py` ([ADR-0008](/adr/0008-one-audited-plaintext-boundary)). It is an async context manager that:
 
 1. takes the family's crypto lock (exclusive for a write, shared for a read),
-2. reads the family's wrapped DEK,
-3. asks the KMS to unwrap it, bound to `family:<id>` (for a zero-standing-key family, it opens the key the request, token or ticket supplied instead, and answers `428 vault_locked` when there is none),
+2. finds the key that the request, token or ticket supplied, and answers `428 vault_locked` when there is none,
+3. checks it against the family's stored commitment and key epoch,
 4. writes a `key_unwrap` audit row naming the principal and the family,
 5. hands back a short-lived `FamilyCipher`,
-6. overwrites the DEK buffer with zeros when the block ends.
+6. overwrites the key buffers with zeros when the block ends.
 
-The sequence below shows a read of a legacy family through the boundary.
+The sequence below shows a member's read through the boundary.
 
 ```mermaid
 sequenceDiagram
-  participant R as API route or job
+  participant A as Member's app
+  participant R as API route
   participant B as open_family_cipher
   participant D as PostgreSQL
-  participant K as Key service
+  A->>R: request with a sealed key grant
   R->>B: open(family, principal, reason)
   B->>D: take family crypto lock
-  B->>D: read wrapped DEK
-  B->>K: unwrap(wrapped DEK, family AAD)
-  K-->>B: DEK
+  B->>D: read key epoch and commitment
+  B->>B: check the granted key against them
   B->>D: write key_unwrap audit row
   B-->>R: FamilyCipher
   R->>R: decrypt fields with their context
   R->>B: leave the block
-  B->>B: zero the DEK buffer
+  B->>B: zero the key buffers
 ```
 
 Some details that matter for review:
 
-- **Every unwrap is attributed.** The principal is either a user (from an authenticated session) or a named worker, such as `measurement-compaction`, `malware-scan`, `document-parser` or `cli` ([`app/security/principal.py`](gh:app/security/principal.py)). There is no ambient "the application can read everything" identity.
-- **The audit row joins the caller's database transaction.** Within one authenticated request, repeated unwraps of the same family by the same actor fold into one row that carries the count, so the log records how many unwraps happened without one row per call ([`app/audit/log.py`](gh:app/audit/log.py)). The nightly measurement compactor is the one caller that commits its audit row in a separate session before it decrypts anything.
-- **The audit row does not keep the caller's reason.** Every caller passes a `reason` string, but the audit writer stores only a fixed reason or the unwrap count, so no free text written by code reaches the log. The row records who, which family and when (and, for a request, the client address and label), not why.
-- **Read leases cannot encrypt.** A cipher opened with `for_write=False` refuses to encrypt. Readers of one family run together; a writer, a DEK rotation, compaction, a restore or an erasure waits for them ([ADR-0054](/adr/0054-shared-crypto-read-locks), [`app/security/locks.py`](gh:app/security/locks.py)).
+- **Every opening is attributed.** The principal is either a user (from an authenticated session) or a named worker, such as `measurement-compaction`, `malware-scan`, `document-parser` or `cli` ([`app/security/principal.py`](gh:app/security/principal.py)). There is no ambient "the application can read everything" identity.
+- **The audit row joins the caller's database transaction.** Within one authenticated request, repeated openings of the same family by the same actor fold into one row that carries the count, so the log records how many happened without one row per call ([`app/audit/log.py`](gh:app/audit/log.py)). The nightly measurement compactor is the one caller that commits its audit row in a separate session before it decrypts anything.
+- **The audit row does not keep the caller's reason.** Every caller passes a `reason` string, but the audit writer stores only a fixed reason or the count, so no free text written by code reaches the log. The row records who, which family and when (and, for a request, the client address and label), not why.
+- **Read leases cannot encrypt.** A cipher opened with `for_write=False` refuses to encrypt. Readers of one family run together; a writer, a key change, compaction, a restore or an erasure waits for them ([ADR-0054](/adr/0054-shared-crypto-read-locks), [`app/security/locks.py`](gh:app/security/locks.py)).
 - **A cipher cannot outlive its transaction.** Commit, rollback or closing the session invalidates the lease even if Python code still holds a reference. A cipher from another family or another session is refused.
-- **Zeroing is best effort.** The DEK is held in a `bytearray` so the long-lived copy can be overwritten. Python cannot promise that no other copy exists: OpenSSL keeps its own copy inside each `AESGCM` object, and derived subkeys are short-lived immutable `bytes`.
+- **Zeroing is best effort.** Each key is held in a `bytearray` so the long-lived copy can be overwritten. Python cannot promise that no other copy exists: OpenSSL keeps its own copy inside each `AESGCM` object, and derived subkeys are short-lived immutable `bytes`.
 
 ### Key handling outside the boundary
 
 "One sanctioned way to plaintext" is a rule about reading family data. A few key-management paths handle key material directly, and a reviewer should know where they are:
 
-- **Shared records.** The per-share CEK is itself decrypted inside `open_family_cipher` (under the owner's or the recipient's DEK). The code then builds a separate cipher from the CEK to read or write the shared copy, outside that block ([`app/services/sharing.py`](gh:app/services/sharing.py)). Each read writes a `share_read` audit row as well as the `key_unwrap` row.
-- **Master-key rotation.** `rewrap-master` asks the old and the new key to unwrap and wrap each family DEK directly, through the `KMS` interface. It decrypts no field and writes no `key_unwrap` rows ([`app/security/rotation.py`](gh:app/security/rotation.py)).
-- **DEK rotation.** The old DEK is opened through `open_family_cipher`; the new DEK is generated and used as a write-only cipher inside the same transaction.
-- **Recovery-phrase operations.** Provisioning, phrase reissue, phrase verification, owner account recovery and backup restore derive the recovery key and wrap or unwrap the DEK directly in [`app/security/boundary.py`](gh:app/security/boundary.py) and [`app/security/recovery.py`](gh:app/security/recovery.py). None of them decrypts a field. Reissue and restore write a `key_rewrap_recovery` audit row.
-- **Per-login secrets.** TOTP secrets and Email-in address tokens are wrapped and unwrapped with the master key through the `KMS` interface, bound to `totp:<user-id>` and `inbound_address:<address-id>`. They are not family data and do not use a family DEK. The key service still serves these in `enforce` mode, along with health-connector credentials, so a connector can fetch new readings with no member present.
+- **Shared records.** The per-share CEK is itself decrypted inside `open_family_cipher` (under the owner's or the recipient's key). The code then builds a separate cipher from the CEK to read or write the shared copy, outside that block ([`app/services/sharing.py`](gh:app/services/sharing.py)). Each read writes a `share_read` audit row as well as the `key_unwrap` row.
+- **Key changes.** The worker job opens the family with the current keys through `open_family_cipher` and writes with the new ones in the same transaction ([`app/security/rotation.py`](gh:app/security/rotation.py)).
+- **Recovery-phrase operations.** Creating a family on the server, phrase reissue and backup restore derive the recovery key and seal or open the family's keys directly ([`app/security/recovery.py`](gh:app/security/recovery.py), [`app/security/opaque.py`](gh:app/security/opaque.py)). None of them decrypts a field. A reissue writes a `key_rewrap_recovery` audit row.
+- **Server secrets.** TOTP secrets, Email-in address tokens and connector credentials are wrapped and unwrapped with the master key through the `KMS` interface, each bound to its own row. They are not family data and do not use a family key. The key service serves them with no member present, so that a connector can fetch new readings.
 
 ## What is encrypted, and what is not
 
-DossierMD classifies every stored field into a tier ([`app/security/tiers.py`](gh:app/security/tiers.py)). Tier 1 (medical) and Tier 2 (private) are encrypted under the family key (in a zero-standing-key family, `DK_Standard` and `DK_Private` respectively). Tier 0 (operational) is stored in plaintext, so the server can list, sort, filter and schedule without a key. The tiers and the processing opt-out are explained in [Data tiers and the processing opt-out](data-tiers.md). [The life of a reading](life-of-a-reading.mdx) follows one measurement through every step, from the phone to a backup and an export.
+DossierMD classifies every stored field into a tier ([`app/security/tiers.py`](gh:app/security/tiers.py)). Tier 1 (medical) and Tier 2 (private) are encrypted under `DK_Standard` and `DK_Private` respectively. Tier 0 (operational) is stored in plaintext, so the server can list, sort, filter and schedule without a key. The tiers and the processing opt-out are explained in [Data tiers and the processing opt-out](data-tiers.md). [The life of a reading](life-of-a-reading.mdx) follows one measurement through every step, from the phone to a backup and an export.
 
 The Tier 0 columns are chosen to be low-sensitivity, but they are not nothing. In plaintext, the database holds:
 
-- each person's display name, relationship label, sex, year or date of birth, date of death and blood group (a profile photo is encrypted),
+- each person's relationship label, sex, year or date of birth, date of death and blood group (their name and profile photo are encrypted),
 - the family's name,
 - each login's email address, display name, country, timezone and, if the person opts in to weather features, a coarse location cell (about 55 km),
 - for medical records: the record type (condition, medication, allergy and so on), its dates, the coding system name and whether it is marked hereditary; the title, body, code and details are encrypted,
-- for measurements: the metric type, the custom metric name, the unit, the source app and the time of each reading; the values and notes are encrypted (after compaction, older readings' individual times move inside the ciphertext too, see [ADR-0026](/adr/0026-measurement-compaction)),
-- for documents: the file name, display name, content type, size, document type, date, folder tags and the name of the group (collection) a file was uploaded in; the file and its extracted text are encrypted,
+- for measurements: the metric type, the unit, the source app and the time of each reading; the values and notes are encrypted (after compaction, older readings' individual times move inside the ciphertext too, see [ADR-0026](/adr/0026-measurement-compaction)),
+- for documents: the content type, size, document type, date, folder tags and the name of the group (collection) a file was uploaded in; the file, its name and its extracted text are encrypted,
 - for medications and supplements: kind, frequency, dose schedule, ingredient class, active state and dates; the name and dose are encrypted,
-- for lab results: the panel type, the analyte code (for example `hba1c`) and the collection date; the panel name, value, unit and reference range are encrypted,
+- for lab results: the collection date; the panel name, value, unit and reference range are encrypted,
 - for calendar events: the event type and times; the title, notes and location are encrypted,
 - the privacy flags themselves, and the audit log.
 
-A zero-standing-key family moves a few of these out of plaintext ([`app/security/tno_metadata.py`](gh:app/security/tno_metadata.py)). A person's display name and a document's file name are stored encrypted, with a placeholder in the plaintext column. The lab panel type, the analyte code, the vaccine code, the questionnaire key and the custom metric name are stored as a keyed hash (HMAC under `DK_Standard`), which lets the server match equal values without reading them. The rest of the list stays plaintext, including each login's display name and email address, the family's name, the relationship label, sex, dates of birth and death, blood group, the measurement metric type and source app, record types, dates, units, sizes and which rows relate to which ([ADR-0060](/adr/0060-tno-metadata-and-connector-limits)).
+Where the server must match a label without reading it, it stores a keyed hash (HMAC under `DK_Standard`): the lab panel type, the analyte code, the vaccine code, the questionnaire key and the custom metric name ([`app/security/tno_metadata.py`](gh:app/security/tno_metadata.py)). A person's display name and a document's file name are encrypted, with a placeholder in the plaintext column. The rows that relate to one another, and their sizes, stay visible ([ADR-0060](/adr/0060-tno-metadata-and-connector-limits)).
 
-Some plaintext columns exist for this custody mode. Each reading a login writes records that login (`Measurement.written_by_user_id`), so that an upload without keys is matched only against readings the same login wrote and their mirrored copies ([`find_keyless_duplicate`](gh:app/services/measurement.py)). It is empty for readings from workers, connectors and copies mirrored from another family (until that login re-imports the reading with keys), it is not in family backups, and it is cleared when the login is erased. The recovery service's id for a pending escrow reset (`PasswordResetHold.hsm_hold_id`) and the hold ends the server still owes that service (`User.pending_hsm_cancels`: hold id, operation, a reason chosen by the server, attempt count and next attempt time) are plaintext as well; they hold no key, token or share ([`app/services/recovery_hold_cancels.py`](gh:app/services/recovery_hold_cancels.py)).
+Some plaintext columns exist because the server holds no key. Each reading a login writes records that login (`Measurement.written_by_user_id`), so that an upload without keys is matched only against readings the same login wrote and their mirrored copies ([`find_keyless_duplicate`](gh:app/services/measurement.py)). It is empty for readings from workers, connectors and copies mirrored from another family (until that login re-imports the reading with keys), it is not in family backups, and it is cleared when the login is erased. The recovery service's id for a pending escrow reset (`PasswordResetHold.hsm_hold_id`) and the hold ends the server still owes that service (`User.pending_hsm_cancels`: hold id, operation, a reason chosen by the server, attempt count and next attempt time) are plaintext as well; they hold no key, token or share ([`app/services/recovery_hold_cancels.py`](gh:app/services/recovery_hold_cancels.py)).
 
-:::note
-In a legacy family, file names and custom metric names are user-chosen text in plaintext. A document called `hiv-test-results.pdf` reveals its subject to anyone who can read the database. The [Data tier reference](../../reference/data-tiers.md) lists the Tier 0 columns per domain.
-:::
+The [Data tier reference](../../reference/data-tiers.md) lists the Tier 0 columns per domain.
 
 Files can live outside PostgreSQL (`DM_BLOB_BACKEND=fs` or `s3`). The blob store holds the same ciphertext the database column would hold; it neither encrypts nor decrypts ([`app/services/blobstore.py`](gh:app/services/blobstore.py)).
 
@@ -242,45 +231,43 @@ Files can live outside PostgreSQL (`DM_BLOB_BACKEND=fs` or `s3`). The blob store
 
 DossierMD does not use searchable or deterministic encryption. Search works by decrypting inside the boundary.
 
-- **The retrieval index for the assistant (RAG)** stores each chunk's text and its embedding vector, both AES-256-GCM encrypted under the family DEK. There is no plaintext vector column and no approximate-nearest-neighbour index. A query decrypts the family's candidate vectors inside the boundary and ranks them by cosine distance in memory ([`app/rag/retrieval.py`](gh:app/rag/retrieval.py), [`app/models/embedding.py`](gh:app/models/embedding.py)). A database dump therefore yields no vectors that could be inverted or matched against a dictionary. The cost is linear scanning per family, which is a few milliseconds at family scale.
+- **The retrieval index for the assistant (RAG)** stores each chunk's text and its embedding vector, both AES-256-GCM encrypted under `DK_Standard`. There is no plaintext vector column and no approximate-nearest-neighbour index. A query decrypts the family's candidate vectors inside the boundary and ranks them by cosine distance in memory ([`app/rag/retrieval.py`](gh:app/rag/retrieval.py), [`app/models/embedding.py`](gh:app/models/embedding.py)). A database dump therefore yields no vectors that could be inverted or matched against a dictionary. The cost is linear scanning per family, which is a few milliseconds at family scale.
 - **In-app search** builds a per-family index of decrypted short fields, held in the memory of the API process only, never in Redis, with a short time-to-live and a byte budget ([`app/services/search_index.py`](gh:app/services/search_index.py)). Building it goes through the boundary and is audited.
 
 Both exclude private items. See [Data tiers and the processing opt-out](data-tiers.md).
 
 ## Key rotation
 
-There are two separate rotations, for two different events. Both are operator CLI commands, and both apply only to legacy families: a zero-standing-key family has no master-key wrap to rotate, and `rotate-dek` refuses it ([Operator command line](../../reference/cli.md)). The key service derives the OPAQUE sign-in keys and its signing key from `DM_KHS_SEED`, which is the master key unless it is set, so `rewrap-master` refuses on an installation with zero-standing-key families until that seed is pinned (see [Rotate the master key](../../how-to/self-hosting/rotate-the-master-key.md)).
+There are two rotations, for two different events and two different people.
 
-**Rotating the master key** (`python -m app.cli rewrap-master --new-key …`) unwraps every family DEK, TOTP secret and Email-in address token with the old master key and wraps it again with the new one ([`rewrap_all`](gh:app/security/rotation.py#rewrap_all)). The DEKs do not change, so no field is re-encrypted. Each family commits separately and a re-run skips families already on the new key; the operator stops traffic and workers first, keeps both keys until the command finishes, then installs the new key and restarts. It is cheap, and it is what you do if the master key may have leaked or on a schedule. The recovery wraps do not involve the master key, so recovery phrases keep working. See [Rotate the master key](../../how-to/self-hosting/rotate-the-master-key.md).
+**An owner changes the family's keys** in the app, when someone who held them has left or a device was lost. Every field is encrypted again and the family gets a new recovery phrase. See [Changing the keys](#changing-the-keys).
 
-**Rotating a family's DEK** (`python -m app.cli rotate-dek --family <id>`) creates a new DEK and re-encrypts every Tier 1 and Tier 2 field and file of that family under it, re-wraps the family's share CEKs, drops the family's search chunks, issues a new recovery phrase and increments `key_version` ([`rotate_family_dek`](gh:app/security/rotation.py#rotate_family_dek)). It runs in one transaction: a failure rolls back and leaves the family readable under the old key. After a successful commit, file-store copies encrypted under the old key are deleted, and the old recovery phrase no longer opens the live data. Run `reindex --family <id> --full` afterwards to rebuild search. This is the response to a suspected DEK leak or to a member with access to the recovery phrase leaving the family. See [Rotate a family's data key](../../how-to/self-hosting/rotate-a-family-key.md).
+**An operator rotates the master key** (`python -m app.cli rewrap-master --new-key …`), on a schedule or when it may have leaked. The command unwraps every TOTP secret, Email-in address token and connector credential with the old master key and wraps it again with the new one ([`rewrap_all`](gh:app/security/rotation.py#rewrap_all)). No family key and no field is involved, so recovery phrases keep working. The operator stops traffic and workers first, keeps both keys until the command finishes, then installs the new key and restarts. The key service derives the OPAQUE sign-in keys and its signing key from `DM_KHS_SEED`, which is the master key unless it is set, so the command refuses to run until that seed is pinned. See [Rotate the master key](../../how-to/self-hosting/rotate-the-master-key.md).
 
 :::note
-A family backup carries the recovery wrap that was current when the backup was made. Reissuing the phrase or rotating the DEK changes the server's copy, not backups you already hold, so an older backup still opens with the phrase that was current at the time.
+A family backup carries the recovery wrap that was current when the backup was made. Reissuing the phrase or changing the keys changes the server's copy, not backups you already hold, so an older backup still opens with the phrase that was current at the time.
 :::
 
-## Why the server holds the keys
+## Why the server decrypts at all
 
-This section describes the legacy custody mode, and the reasoning that still applies to a zero-standing-key family while it holds a key.
-
-A server cannot index, search, summarise or build a report from data it cannot read. Zero-knowledge encryption and server-side processing of the same data are mutually exclusive. DossierMD chose server-side processing and put its effort into making each decryption narrow, attributed and auditable, rather than making the host blind ([ADR-0005](/adr/0005-server-held-keys-not-end-to-end)).
+A server cannot index, search, summarise or build a report from data it cannot read. Zero-knowledge encryption and server-side processing of the same data are mutually exclusive. DossierMD chose server-side processing and put its effort into making each decryption narrow, attributed and auditable, rather than making the host blind ([ADR-0005](/adr/0005-server-held-keys-not-end-to-end)). It later removed the standing key, so that nothing can be read between those moments.
 
 What this means in practice:
 
-- **The operator can read a legacy family's data.** Whoever runs the server controls the master key and the database, and can run `python -m app.cli export`. For a zero-standing-key family that command refuses to run without the family's recovery phrase (`--recovery-code`); the operator reads its data only while a key is in reach, as described above. For a self-hoster, that is you. For a hosted service, it is the provider. The operator console is a separate application with its own accounts and it receives no family keys, but shell access to the server is a different thing (see [What an operator can see and do](operator-access.md)).
-- **An attacker who becomes the server can read what the server can read.** The key sidecar raises the cost and the noise of doing so at scale. It does not prevent it.
-- **Encryption at rest protects against copies of storage.** A database dump, a disk image or a stolen backup file does not reveal Tier 1 or Tier 2 content without the master key or the recovery phrase. For a zero-standing-key family the master key does not help: only the recovery phrase, a member's password and device, or the recovery escrow with its seed open it.
-- **In a legacy family, private items are a processing rule, not a separate key.** Tier 2 items are encrypted under the same family DEK as Tier 1. The "Keep private" flag keeps them away from automated processing and outward sharing; it does not hide them from the server or from the family's own members. In a zero-standing-key family they have their own key, `DK_Private`.
+- **The operator cannot open a family's data at will, but can read it while a key is in reach.** Whoever runs the server controls the process that a member's request passes through. For a self-hoster, that is you. For a hosted service, it is the provider. `python -m app.cli export` needs the family's recovery phrase (`--recovery-code`). The operator console is a separate application with its own accounts and it receives no family keys, but shell access to the server is a different thing (see [What an operator can see and do](operator-access.md)).
+- **An attacker who becomes the server can read what the server can read**: the families that send it their keys while the attacker is there.
+- **Encryption at rest protects against copies of storage.** A database dump, a disk image or a stolen backup file does not reveal Tier 1 or Tier 2 content, and the master key does not help. Only the recovery phrase, a member's password and device, or the recovery escrow with its seed open it.
+- **Private items have their own key.** The server asks for `DK_Private` only when a request needs it. The "Keep private" flag also keeps an item away from automated processing and outward sharing. It does not hide it from the family's own members.
 
 ## Where it lives
 
-- [`app/security/boundary.py`](gh:app/security/boundary.py): `open_family_cipher`, family key provisioning, recovery re-wrap and phrase reissue
-- [`app/security/grant_context.py`](gh:app/security/grant_context.py), [`app/security/vault_grant.py`](gh:app/security/vault_grant.py), [`app/security/worker_ticket.py`](gh:app/security/worker_ticket.py): how a zero-standing-key family's keys reach a request or a job
+- [`app/security/boundary.py`](gh:app/security/boundary.py): `open_family_cipher` and phrase reissue
+- [`app/security/grant_context.py`](gh:app/security/grant_context.py), [`app/security/vault_grant.py`](gh:app/security/vault_grant.py), [`app/security/worker_ticket.py`](gh:app/security/worker_ticket.py): how a family's keys reach a request or a job
 - [`app/security/envelope.py`](gh:app/security/envelope.py): `FamilyCipher` and the envelope versions
-- [`app/security/kms.py`](gh:app/security/kms.py): the `local`, `service` and `vault` backends
+- [`app/security/kms.py`](gh:app/security/kms.py): the `local` and `service` backends
 - [`app/security/recovery.py`](gh:app/security/recovery.py): the recovery phrase and its wrap
-- [`app/security/rotation.py`](gh:app/security/rotation.py): master-key rewrap and DEK rotation
+- [`app/security/rotation.py`](gh:app/security/rotation.py): master-key rewrap and the re-encryption behind a key change
 - [`app/security/tiers.py`](gh:app/security/tiers.py): the tier definitions
 - [`kms/`](gh:kms/): the key sidecar
 - [`tests/test_crypto.py`](gh:tests/test_crypto.py), [`tests/test_rag_encrypted_embeddings.py`](gh:tests/test_rag_encrypted_embeddings.py), [`tests/test_kms_operator_preparation.py`](gh:tests/test_kms_operator_preparation.py): tests that pin the model
-- Decisions: [ADR-0004](/adr/0004-per-family-envelope-encryption), [ADR-0007](/adr/0007-aes-gcm-with-context-binding), [ADR-0008](/adr/0008-one-audited-plaintext-boundary), [ADR-0025](/adr/0025-envelope-v2-and-encrypted-vectors), [ADR-0032](/adr/0032-kms-sidecar), [ADR-0059](/adr/0059-tno-zero-standing-key), [ADR-0060](/adr/0060-tno-metadata-and-connector-limits)
+- Decisions: [ADR-0004](/adr/0004-per-family-envelope-encryption), [ADR-0007](/adr/0007-aes-gcm-with-context-binding), [ADR-0008](/adr/0008-one-audited-plaintext-boundary), [ADR-0025](/adr/0025-envelope-v2-and-encrypted-vectors), [ADR-0032](/adr/0032-kms-sidecar), [ADR-0059](/adr/0059-tno-zero-standing-key), [ADR-0060](/adr/0060-tno-metadata-and-connector-limits), [ADR-0089](/adr/0089-members-devices-hold-every-key)

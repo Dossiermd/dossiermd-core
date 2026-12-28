@@ -128,7 +128,7 @@ In a zero-standing-key family the operator holds no key that opens content betwe
 
 The **operator console** is narrower than shell access. It is a separate application with a separate account table and token realm, it receives no family keys, and its actions are audited ([ADR-0014](/adr/0014-separate-operator-console-and-realm), [What an operator can see and do](operator-access.md)). It limits what a console account can do. It does not limit the person who runs the server.
 
-An operator who is legally compelled to produce a legacy family's data can produce it. DossierMD has no technical measure against that: it is the direct consequence of [server-held keys](encryption-model.md#why-the-server-holds-the-keys). For a zero-standing-key family, an operator compelled to change the server, or to wait for the members to use it, can produce what reaches the server from then on. A person for whom this matters should run their own installation, or not record that data.
+An operator who is legally compelled to produce a legacy family's data can produce it. DossierMD has no technical measure against that: it is the direct consequence of [server-held keys](encryption-model.md#why-the-server-decrypts-at-all). For a zero-standing-key family, an operator compelled to change the server, or to wait for the members to use it, can produce what reaches the server from then on. A person for whom this matters should run their own installation, or not record that data.
 
 ### Database-only leak
 

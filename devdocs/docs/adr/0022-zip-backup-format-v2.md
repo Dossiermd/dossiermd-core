@@ -9,7 +9,7 @@ description: "Why encrypted backups moved from one JSON document to a streamed, 
 
 # ADR-0022: Backups are a versioned zip archive (v2)
 
-- **Status:** Accepted (restoring v1 superseded by [ADR-0081](/adr/0081-restore-reads-current-formats-only))
+- **Status:** Accepted (restoring v1 superseded by [ADR-0081](/adr/0081-restore-reads-current-formats-only), and v2 by [ADR-0089](/adr/0089-members-devices-hold-every-key))
 - **Date:** 2026-07-06
 - **Deciders:** Project maintainers
 
@@ -95,8 +95,8 @@ tables.
 
 ## Where it lives
 
-- [`app/backup/archive.py`](gh:app/backup/archive.py#ARCHIVE_FORMAT_V2): `ARCHIVE_FORMAT_V2` and
-  `ARCHIVE_FORMAT_V3`, build and restore
+- [`app/backup/archive.py`](gh:app/backup/archive.py#ARCHIVE_FORMAT_V3): `ARCHIVE_FORMAT_V3`,
+  build and restore
 - [`app/backup/archive.py`](gh:app/backup/archive.py#BACKUP_EXCLUDED_TABLES): `BACKUP_EXCLUDED_TABLES`
 - [`app/backup/validation.py`](gh:app/backup/validation.py): validation before restore
 - [`app/cli.py`](gh:app/cli.py): `backup --out` and `restore --in … --recovery-code`

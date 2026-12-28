@@ -29,7 +29,7 @@ The tiers are defined once, in [`app/security/tiers.py`](gh:app/security/tiers.p
 
 ## Why tiers exist
 
-DossierMD is designed so the server can do useful work: search, reminders, charts, physician reports, hereditary risk across connected families, an optional assistant. All of that needs plaintext (see [Why the server holds the keys](encryption-model.md#why-the-server-holds-the-keys)). Tiers make two things explicit:
+DossierMD is designed so the server can do useful work: search, reminders, charts, physician reports, hereditary risk across connected families, an optional assistant. All of that needs plaintext (see [Why the server holds the keys](encryption-model.md#why-the-server-decrypts-at-all)). Tiers make two things explicit:
 
 1. **What the server can see without a key** (Tier 0), so that list is deliberate and reviewed per column.
 2. **What the person has taken out of the system's hands** (Tier 2), so that "do not let anything automated read this, and do not let it leave" is a rule the code enforces in one place.
