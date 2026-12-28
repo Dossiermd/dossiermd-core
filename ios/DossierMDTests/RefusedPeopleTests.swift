@@ -80,6 +80,11 @@ final class RefusedPeopleTests: XCTestCase {
                 XCTAssertEqual(people.map(\.id), ["m2"])
                 let rows = try await read { try await $0.records("f") }.get()
                 XCTAssertEqual(rows.map(\.id), ["r-m2"])
+                // Without their rows, the copy no longer holds every record of the family.
+                do {
+                    _ = try await read { try await $0.allRecords("f") }.get()
+                    XCTFail("a copy without someone's rows answered for the whole family")
+                } catch { XCTAssertTrue(error is IncompleteSavedCopyError) }
             }
         }
     }
@@ -221,7 +226,7 @@ final class RefusedPeopleTests: XCTestCase {
     func testRowsAreLeftOutWhereverTheyStandInASavedAnswer() throws {
         let refused: Set<String> = ["m1"]
         XCTAssertEqual(try withoutPeople(#"[{"id":"m1"},{"id":"m2"}]"#, refused, VaultDatasets.MEMBERS), #"[{"id":"m2"}]"#)
-        XCTAssertEqual(try withoutPeople(#"{"rows":[{"member_id":"m1"},{"member_id":"m2"}]}"#, refused, VaultDatasets.RECORDS), #"{"rows":[{"member_id":"m2"}]}"#)
+        XCTAssertEqual(try withoutPeople(#"{"rows":[{"member_id":"m1"},{"member_id":"m2"}]}"#, refused, VaultDatasets.RECORDS)?.contains(#""people_left_out":true"#), true)
         XCTAssertEqual(try withoutPeople(#"[{"member_id":null}]"#, refused, VaultDatasets.NOTIFICATIONS), #"[{"member_id":null}]"#)
         XCTAssertNil(try withoutPeople(#"{"id":"h","member_id":"m1"}"#, refused, VaultDatasets.hubLayout("h")))
         XCTAssertNotNil(try withoutPeople(#"{"id":"h","member_id":"m2"}"#, refused, VaultDatasets.hubLayout("h")))

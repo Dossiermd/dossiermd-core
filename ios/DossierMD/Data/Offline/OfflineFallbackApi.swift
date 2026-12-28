@@ -287,7 +287,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
             familyId, VaultDatasets.RECORDS,
             decode: { json in
                 let copy = try self.savedRecords(json)
-                guard copy.complete else { throw IncompleteSavedCopyError() }
+                guard copy.complete, memberId != nil || copy.people_left_out != true else { throw IncompleteSavedCopyError() }
                 return copy.rows.filter { memberId == nil || $0.member_id == memberId }
             },
             memberId: memberId

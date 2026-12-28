@@ -21,7 +21,7 @@ class DocumentLinksTest {
         val picked = setOf("condition-1")
         assertEquals(picked, keptConditionSelection(picked, null, emptyList()))
         assertEquals(picked, keptConditionSelection(picked, Result.failure(java.io.IOException()), emptyList()))
-        assertEquals(picked, keptConditionSelection(picked, Result.success(RecordsRead(emptyList(), complete = false)), emptyList()))
+        assertEquals(picked, keptConditionSelection(picked, Result.success(RecordsRead(emptyList(), complete = true, live = false)), emptyList()))
         assertEquals(emptySet<String>(), keptConditionSelection(picked, Result.success(RecordsRead(emptyList(), complete = true)), emptyList()))
     }
 

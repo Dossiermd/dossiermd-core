@@ -107,13 +107,24 @@ final class RefusedPeople: @unchecked Sendable {
 /// A person's own row is known by its `id`, every other by its `member_id`.
 func withoutPeople(_ json: String, _ refused: Set<String>, _ dataset: String) throws -> String? {
     let key = dataset == VaultDatasets.MEMBERS ? "id" : "member_id"
+    var leftOut = false
     func about(_ row: Any) -> Bool { ((row as? [String: Any])?[key] as? String).map(refused.contains) ?? false }
     func kept(_ value: Any) -> Any {
-        if let rows = value as? [Any] { return rows.filter { !about($0) }.map(kept) }
+        if let rows = value as? [Any] {
+            let others = rows.filter { !about($0) }
+            if others.count < rows.count { leftOut = true }
+            return others.map(kept)
+        }
         if let parts = value as? [String: Any] { return parts.mapValues(kept) }
         return value
     }
     let answer = try JSONSerialization.jsonObject(with: Data(json.utf8), options: .fragmentsAllowed)
     guard !about(answer) else { return nil }
-    return String(decoding: try JSONSerialization.data(withJSONObject: kept(answer), options: .fragmentsAllowed), as: UTF8.self)
+    var rest = kept(answer)
+    // The records of everyone else are then not all the records of the family (`RecordsSnapshot`).
+    if leftOut, dataset == VaultDatasets.RECORDS, var copy = rest as? [String: Any] {
+        copy["people_left_out"] = true
+        rest = copy
+    }
+    return String(decoding: try JSONSerialization.data(withJSONObject: rest, options: .fragmentsAllowed), as: UTF8.self)
 }

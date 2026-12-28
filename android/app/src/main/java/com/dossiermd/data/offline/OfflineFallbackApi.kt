@@ -314,7 +314,7 @@ class OfflineFallbackApi(
                 if (!complete) throw IncompleteSavedCopyException()
                 list.filter { memberId == null || it.member_id == memberId }
             },
-            decode = { json -> savedRecords(json).also { complete = it.complete }.rows },
+            decode = { json -> savedRecords(json).also { complete = it.complete && (memberId != null || it.people_left_out != true) }.rows },
             memberId = memberId,
         ) { com.dossiermd.ui.allRecordPages(delegate, familyId, memberId) }
     }

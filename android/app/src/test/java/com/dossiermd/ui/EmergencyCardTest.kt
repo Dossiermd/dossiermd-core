@@ -92,7 +92,7 @@ class EmergencyCardTest {
         }
         assertEquals(listOf("r1", "r2", "r3", "r4"), read.map { it.id })
         var next = 0
-        assertThrows(IOException::class.java) {
+        assertThrows(RecordsChangedException::class.java) {
             runBlocking { collectAllRecords(3) { limit, _ -> List(limit) { record(next++) } } }
         }
         Unit

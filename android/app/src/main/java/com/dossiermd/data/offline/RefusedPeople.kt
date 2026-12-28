@@ -101,13 +101,18 @@ internal fun personRefusal(status: Int) = HttpException(Response.error<Any>(
  *  A person's own row is known by its `id`, every other by its `member_id`. */
 internal fun withoutPeople(json: String, refused: Set<String>, dataset: String): String? {
     val key = if (dataset == VaultDatasets.MEMBERS) "id" else "member_id"
+    var leftOut = false
     fun about(row: JsonElement): Boolean =
         row is JsonObject && row[key]?.takeIf { it.isJsonPrimitive }?.asString in refused
     fun kept(value: JsonElement): JsonElement = when (value) {
-        is JsonArray -> JsonArray().apply { value.forEach { if (!about(it)) add(kept(it)) } }
+        is JsonArray -> JsonArray().apply { value.forEach { if (about(it)) leftOut = true else add(kept(it)) } }
         is JsonObject -> JsonObject().apply { value.entrySet().forEach { (name, part) -> add(name, kept(part)) } }
         else -> value
     }
     val answer = JsonParser.parseString(json)
-    return if (about(answer)) null else kept(answer).toString()
+    if (about(answer)) return null
+    val rest = kept(answer)
+    // The records of everyone else are then not all the records of the family ([RecordsSnapshot]).
+    if (leftOut && dataset == VaultDatasets.RECORDS) rest.asJsonObject.addProperty("people_left_out", true)
+    return rest.toString()
 }

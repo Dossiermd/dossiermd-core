@@ -340,8 +340,12 @@ import XCTest
         let picked: Set<String> = ["condition-1"]
         XCTAssertEqual(keptConditionSelection(picked, records: .failed("no"), []), picked)
         XCTAssertEqual(keptConditionSelection(picked, records: .loading, []), picked)
-        // A saved copy may lack the condition; a whole read that no longer offers it drops it.
-        func read(_ complete: Bool) -> LoadState<RecordsRead> { .loaded(RecordsRead(rows: [], complete: complete, observation: ReadObservation())) }
+        // A saved copy can be older than the condition; a live read that no longer offers it drops it.
+        func read(_ live: Bool) -> LoadState<RecordsRead> {
+            let observation = ReadObservation()
+            if !live { observation.record(failure: ReadFailure(kind: .connection), syncedAt: 1) }
+            return .loaded(RecordsRead(rows: [], complete: true, observation: observation))
+        }
         XCTAssertEqual(keptConditionSelection(picked, records: read(false), []), picked)
         XCTAssertEqual(keptConditionSelection(picked, records: read(true), []), [])
     }

@@ -572,4 +572,30 @@ class OfflineVaultDomainReadTest {
         assertEquals(listOf("saved"), OfflineFallbackApi(lost, vault).allRecords("f", "m1").map { it.id })
         assertTrue(OfflineState.offline)
     }
+
+    @Test fun recordsThatKeepMovingAreAFailedReadAndNotALostConnection() = runBlocking {
+        vault.setActiveScope("u", "f")
+        seed(VaultDatasets.RECORDS, """{"complete":true,"rows":[{"id":"saved","member_id":"m1","record_type":"allergy","title":"Peanuts"}]}""")
+        var next = 0
+        val moving = object : ApiService by deadApi() {
+            override suspend fun records(familyId: String, memberId: String?, limit: Int?, offset: Int?): List<RecordOut> =
+                List(limit!!) { RecordOut(id = "r${next++}", member_id = "m1", record_type = "note", title = "Note") }
+        }
+        assertTrue(runCatching { OfflineFallbackApi(moving, vault).allRecords("f", null) }.exceptionOrNull() is com.dossiermd.ui.RecordsChangedException)
+        assertFalse(OfflineState.offline)
+    }
+
+    /** A saved copy can be older than a record, so a read of it is never [com.dossiermd.ui.RecordsRead.live]. */
+    @Test fun aWholeSavedCopyIsCompleteButNotLive() = runBlocking {
+        vault.setActiveScope("u", "f")
+        seed(VaultDatasets.RECORDS, """{"complete":true,"rows":[]}""")
+        val saved = com.dossiermd.ui.readRecordsOrSaved(OfflineFallbackApi(deadApi(), vault), "f", "m1")
+        assertTrue(saved.complete)
+        assertFalse(saved.live)
+        OfflineState.markOnline()
+        val live = object : ApiService by deadApi() {
+            override suspend fun records(familyId: String, memberId: String?, limit: Int?, offset: Int?) = emptyList<RecordOut>()
+        }
+        assertTrue(com.dossiermd.ui.readRecordsOrSaved(OfflineFallbackApi(live, vault), "f", "m1").live)
+    }
 }

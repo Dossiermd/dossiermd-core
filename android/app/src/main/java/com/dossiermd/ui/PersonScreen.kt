@@ -958,7 +958,7 @@ private fun PersonHealthSections(
     val recordsRead = if (docs || allRecords?.exceptionOrNull() is com.dossiermd.data.offline.IncompleteSavedCopyException) {
         featureLoad(session, emptyList(), memberId to recRefresh) { readRecordsOrSaved(repo.api, fid, memberId) }.value
     } else {
-        allRecords?.map { RecordsRead(it.value, complete = true) }
+        allRecords?.map { RecordsRead(it.value, complete = true, live = it.observation.failure == null) }
     }
     val records = recordsRead?.map { it.rows }
     val recordsIncomplete = recordsRead?.getOrNull()?.complete == false

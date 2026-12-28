@@ -5,6 +5,7 @@ import com.dossiermd.data.AppGson
 import com.dossiermd.data.HubDataRequest
 import com.dossiermd.data.HubWindow
 import com.dossiermd.data.offline.ExplanationFenceMoved
+import com.dossiermd.data.offline.IncompleteSavedCopyException
 import com.dossiermd.data.offline.OfflineFallbackApi
 import com.dossiermd.data.offline.OfflineVault
 import com.dossiermd.data.offline.RecordExplanationCache
@@ -119,6 +120,8 @@ class RefusedPeopleTest {
                 assertEquals(code, (runCatching { api().member("f", "m1") }.exceptionOrNull() as HttpException).code())
                 assertEquals(listOf("m2"), read { members("f") }.getOrThrow().map { it.id })
                 assertEquals(listOf("r-m2"), read { records("f") }.getOrThrow().map { it.id })
+                // Without their rows, the copy no longer holds every record of the family.
+                assertTrue(read { allRecords("f", null) }.exceptionOrNull() is IncompleteSavedCopyException)
                 assertEquals("Person m2", read { member("f", "m2") }.getOrThrow().display_name)
             }
         }
@@ -269,7 +272,7 @@ class RefusedPeopleTest {
     @Test fun `rows are left out wherever they stand in a saved answer`() {
         val refused = setOf("m1")
         assertEquals("""[{"id":"m2"}]""", withoutPeople("""[{"id":"m1"},{"id":"m2"}]""", refused, VaultDatasets.MEMBERS))
-        assertEquals("""{"rows":[{"member_id":"m2"}],"complete":true}""",
+        assertEquals("""{"rows":[{"member_id":"m2"}],"complete":true,"people_left_out":true}""",
             withoutPeople("""{"rows":[{"member_id":"m1"},{"member_id":"m2"}],"complete":true}""", refused, VaultDatasets.RECORDS))
         assertEquals("""[{"id":"n","member_id":null}]""", withoutPeople("""[{"id":"n","member_id":null}]""", refused, VaultDatasets.NOTIFICATIONS))
         assertNull(withoutPeople("""{"id":"h","member_id":"m1"}""", refused, VaultDatasets.hubLayout("h")))

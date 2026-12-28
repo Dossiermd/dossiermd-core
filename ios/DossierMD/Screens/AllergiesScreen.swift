@@ -210,7 +210,7 @@ struct AllergiesScreen: View {
         .onChange(of: memberId) { _, _ in edit = nil }
         .onChange(of: editable) { _, _ in edit = nil }
         .loadTask(id: fid, session: session, flags: [], into: $members) { try await repo.api.members(fid) }
-        .loadTask(id: "\(fid)|\(refresh)", session: session, flags: [], into: $records) { try await readRecordsOrSaved(repo.api, fid) }
+        .loadTask(id: "\(fid)|\(memberId ?? "")|\(refresh)", session: session, flags: [], into: $records) { try await readRecordsOrSaved(repo.api, fid, memberId: memberId) }
         .loadTask(id: fid, session: session, flags: [], into: $usage) { try await repo.api.usage(fid) }
     }
 

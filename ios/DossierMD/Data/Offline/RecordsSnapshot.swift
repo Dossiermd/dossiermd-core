@@ -4,9 +4,11 @@ import Foundation
 
 /// The stored records of a family, newest first. `complete` is false when they stop at the copy's
 /// size limit: older records are then missing, so the copy can't show that something isn't recorded.
+/// `people_left_out` is never stored: `withoutPeople` sets it when it took a refused person's rows out.
 struct RecordsSnapshot: Codable, Sendable {
     let rows: [RecordOut]
     let complete: Bool
+    var people_left_out: Bool? = nil
 }
 
 /// Every record of the family, read page by page, up to the limits a history read has.
