@@ -594,7 +594,7 @@ it("opens with exactly these requests", async () => {
       'listMembers ["fam_demo"]',
       'listMembers ["fam_demo"]',
       'listMetricRanges ["fam_demo","mem_self"]',
-      'listRecords ["fam_demo",{"member_id":"mem_self"},{}]',
+      'listRecords ["fam_demo",{"member_id":"mem_self","limit":2000,"offset":0},{}]',
       'listSupplements ["fam_demo",{"member_id":"mem_self","include_inactive":true},{}]',
       'listSupplements ["fam_demo",{}]',
     ];

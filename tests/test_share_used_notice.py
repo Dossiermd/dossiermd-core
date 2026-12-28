@@ -16,6 +16,7 @@ from app.observability.metrics import METRICS
 from app.services import security_alerts
 from app.services.private_egress import _OPERATIONAL_NOTICES
 from tests.capability_client import (
+    PAGE,
     document_content,
     handle_headers,
     report_content,
@@ -190,11 +191,12 @@ async def test_the_row_holds_only_opaque_references(client):
     token, fid, mid = await _ctx(client, email)
     link = await _document_link(client, token, fid, mid)
     opened = await handle_headers(client, "document", link_token(link["url"]))
-    await client.post(
-        "/capabilities/document/content",
+    seen = await client.post(
+        "/capabilities/document/sealed",
         json={},
-        headers={**opened, "User-Agent": "Secret/1.0"},
+        headers={**opened, **PAGE, "User-Agent": "Secret/1.0"},
     )
+    assert seen.status_code == 200, seen.text
     row = (await _rows(link["id"]))[0]
     me = (await client.get("/me", headers=_auth(token))).json()
     assert row.user_id == uuid.UUID(me["id"])

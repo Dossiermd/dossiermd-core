@@ -41,6 +41,7 @@ enum LocalPHI {
         WorkoutDraftStore.clear()
         SharingReceipts.shared.clear()
         EmergencyApprovalSeqs.clear() // not secret, but per login
+        JournalShareAgreement.clear() // the same
         GlucoseObserver.clearBuffer() // the backfill re-imports what was pending
         for key in keys { UserDefaults.standard.removeObject(forKey: key) }
         // Every API session is ephemeral; this retires responses and cookies older builds cached on disk.

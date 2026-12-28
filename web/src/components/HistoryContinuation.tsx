@@ -10,6 +10,7 @@ import {
   type CompleteHistory,
   type HistoryRead,
 } from "@/lib/historyPage";
+import { privateRereads } from "@/lib/privateOmitted";
 import { readBudgetErrorMessage } from "@/lib/readBudgetMessages";
 
 /**
@@ -46,9 +47,10 @@ export function HistoryContinuation<T extends { id: string }>({
       setState((s) => (s.scope === scope ? { ...s, loading: false } : s));
       return;
     }
+    const rereads = privateRereads();
     try {
       const merged = await continueHistory(history, (cursor) => read({ cursor }));
-      if (qc.getQueryData(queryKey) === history) qc.setQueryData(queryKey, merged);
+      if (qc.getQueryData(queryKey) === history && privateRereads() === rereads) qc.setQueryData(queryKey, merged);
       setState((s) => (s.scope === scope ? { ...s, loading: false } : s));
     } catch (e) {
       const budget = readBudgetErrorMessage(e);

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app import db
 from app.models.report import ProfileShareLink, ReportSchedule, ReportTemplate
@@ -21,7 +21,7 @@ from app.schemas import (
     DEFAULT_OFF_REPORT_SECTIONS,
     REPORT_SECTION_LABELS,
     REPORT_SECTIONS,
-    ReportShareCreate,
+    ReportLinkPrepare,
     ReportTemplateCreate,
     ReportTemplateUpdate,
 )
@@ -150,7 +150,7 @@ def _codes(exc: ValidationError) -> list[str]:
     return [e["type"] for e in exc.errors()]
 
 
-@pytest.mark.parametrize("model", [ReportShareCreate, ReportTemplateCreate, ReportTemplateUpdate])
+@pytest.mark.parametrize("model", [ReportLinkPrepare, ReportTemplateCreate, ReportTemplateUpdate])
 @pytest.mark.parametrize(
     "sections,code",
     [
@@ -170,21 +170,21 @@ def test_schema_refuses_null_empty_and_unknown(model, sections, code):
 
 
 def test_schema_keeps_omission_and_canonicalises():
-    assert ReportShareCreate().sections is None
-    assert ReportShareCreate(sections=["documents", "records", "records"]).sections == [
+    assert ReportLinkPrepare().sections is None
+    assert ReportLinkPrepare(sections=["documents", "records", "records"]).sections == [
         "records",
         "documents",
     ]
     assert ReportTemplateUpdate().model_dump(exclude_unset=True) == {}
-    assert ReportShareCreate(hub_ref="r:x:0", sections=[]).sections == []
+    assert ReportLinkPrepare(hub_ref="r:x:0", sections=[]).sections == []
     with pytest.raises(ValidationError) as raised:
-        ReportShareCreate(hub_ref="r:x:0", sections=["records"])
+        ReportLinkPrepare(hub_ref="r:x:0", sections=["records"])
     assert _codes(raised.value) == ["report_sections_hub_only"]
 
 
 def test_ordinary_input_cannot_select_tier2():
-    assert "include_tier2" not in ReportShareCreate.model_fields
-    assert "include_private" not in ReportShareCreate.model_fields
+    assert "include_tier2" not in ReportLinkPrepare.model_fields
+    assert "include_private" not in ReportLinkPrepare.model_fields
 
 
 # --- HTTP: authenticated GET, link mint, templates ------------------------------------------
@@ -344,7 +344,7 @@ async def _legacy_link(client, token: str, unit: str, me: str, csv: str):
 
 
 @pytest.mark.asyncio
-async def test_a_link_without_a_sealed_copy_is_unavailable_and_asks_for_a_review(client):
+async def test_a_link_with_no_sealed_copy_is_unavailable_and_unlisted(client):
     token, unit, me = await _ctx(client, "sections-legacy-link@example.com")
     _, raw = await _legacy_link(client, token, unit, me, "future_domain")
     r = await report_content(client, raw)
@@ -352,9 +352,15 @@ async def test_a_link_without_a_sealed_copy_is_unavailable_and_asks_for_a_review
     assert r.headers["cache-control"] == "no-store"
     _, safe_raw = await _legacy_link(client, token, unit, me, "records,future_domain")
     assert (await report_content(client, safe_raw)).status_code == 404
-    listed = (
-        await client.get(f"/families/{unit}/members/{me}/report-links", headers=_auth(token))
-    ).json()
+    path = f"/families/{unit}/members/{me}/report-links"
+    # Nobody can open it, so the owner's list doesn't offer it as a live link.
+    assert (await client.get(path, headers=_auth(token))).json() == []
+    async with db.SessionLocal() as session:
+        await session.execute(
+            update(ProfileShareLink).values(activated_at=datetime.datetime.now(datetime.UTC))
+        )
+        await session.commit()
+    listed = (await client.get(path, headers=_auth(token))).json()
     flags = {tuple(row["sections"]): row["review_required"] for row in listed}
     assert flags == {(): True, ("records",): True}
 
@@ -362,7 +368,6 @@ async def test_a_link_without_a_sealed_copy_is_unavailable_and_asks_for_a_review
 @pytest.mark.asyncio
 async def test_unknown_only_template_pauses_its_schedule_without_a_link(client):
     from app.services.report_schedule import send_due_report_schedules
-    from app.services.share_link import hash_password
 
     token, unit, me = await _ctx(client, "sections-legacy-sched@example.com")
     fid = uuid.UUID(unit)
@@ -379,7 +384,7 @@ async def test_unknown_only_template_pauses_its_schedule_without_a_link(client):
             recipient_email="gp@example.org",
             cadence="weekly",
             active=True,
-            password_hash=hash_password("fixture-pass-1"),
+            auth_verifier=b"v" * 32,
             next_run_at=datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=1),
             created_by_user_id=uuid.UUID(creator),
         )
@@ -496,7 +501,6 @@ async def test_client_default_list_limited_to_available_flags_succeeds(client):
 
 @pytest.mark.asyncio
 async def test_resume_refuses_a_legacy_template_needing_review_until_edited(client):
-    from app.services.share_link import hash_password
 
     token, unit, me = await _ctx(client, "sections-resume@example.com")
     fid = uuid.UUID(unit)
@@ -518,7 +522,7 @@ async def test_resume_refuses_a_legacy_template_needing_review_until_edited(clie
             cadence="weekly",
             active=False,
             last_status=REVIEW_REQUIRED_STATUS,
-            password_hash=hash_password("fixture-pass-1"),
+            auth_verifier=b"v" * 32,
             next_run_at=datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=1),
             created_by_user_id=creator,
         )

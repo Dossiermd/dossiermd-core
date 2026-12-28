@@ -170,11 +170,7 @@ async def test_hub_link_is_hub_only(client):
     listed = (
         await client.get(f"/families/{fid}/members/{me}/report-links", headers=auth(token))
     ).json()
-    assert (
-        listed[0]["hub_ref"] == hub["id"]
-        and listed[0]["sections"] == []
-        and listed[0]["token"] is None
-    )
+    assert listed[0]["hub_ref"] == hub["id"] and listed[0]["sections"] == []
 
 
 @pytest.mark.asyncio

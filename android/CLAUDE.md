@@ -336,7 +336,8 @@ Calendar/Day, Reminders, Latest readings/Vitals, Readiness, **Water**, **Meds**,
   The same one-shot render also covers the persisted app-lock deadline. Instant locks and re-renders
   on background; foreground unlock clears the deadline and re-renders the retained cache.
   An unlock finishing in the background retains the original deadline.
-  Glance privacy state is written before update, and the live composition observes it. Widget taps and
+  Glance privacy state is written before update, and the live composition observes it. A new widget's
+  receiver extends `LiveWidgetReceiver`, so a move to the lock screen resolves the mode again. Widget taps and
   the notification Taken receiver check the same dual-clock deadline before writing. OS power policy can delay
   the worker's visual refresh; it cannot allow a headless tap past the deadline.
 
@@ -689,8 +690,10 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   wrong password throws `StrictModeProofException` before the change is sent. The card's copy
   lives in the same file and is the web card's (`StrictModeToggleTest` reads
   `web/src/components/SecurityCards.tsx`).
-- **Journal prose.** `journalSealAuthor` is the one rule for which journal is sealed. The screen
-  and `repo.saveJournalEntry` bind the family and the entry id. A dictated note leaves as the
+- **Journal prose.** `journalSealAuthor` is the one rule for which journal is sealed: the person's own,
+  shared or not. Only `ui/JournalShare.kt` sends its words readable, after a yes on this phone. The screen
+  and `repo.saveJournalEntry` seal for the family and the person, which stand inside the seal; words from another journal keep their
+  seal until they change (`JournalDraft.sealed`) and are never shared. A dictated note leaves as the
   day's WHOLE sealed prose (`sealDictatedNotes`: a live read of the day, opened, the note added),
   because the server replaces sealed prose; with no key or an unreadable day it is refused.
 - **Tests sign in through `ui/OpaqueSignInFixture.kt`** (`FakeApi.onOpaqueSignIn`, a real OPAQUE

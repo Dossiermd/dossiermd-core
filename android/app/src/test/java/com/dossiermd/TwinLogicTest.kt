@@ -106,6 +106,7 @@ import com.dossiermd.ui.filterQuestionnaires
 import com.dossiermd.ui.firedFlags
 import com.dossiermd.ui.groupByCategory
 import com.dossiermd.ui.needsCrisisResources
+import com.dossiermd.ui.severeAdvice
 import com.dossiermd.ui.severityWithFlags
 import com.dossiermd.ui.HIDEABLE_FEATURES
 import com.dossiermd.ui.HOUR_MAX_DAYS
@@ -979,7 +980,6 @@ class TwinLogicTest {
     @org.junit.Test
     fun share_passwords_leave_email() {
         org.junit.Assert.assertEquals("The email does not include the password. Copy it now — it is shown only once. Give it to the recipient another way, such as a text or a call.", com.dossiermd.ui.SHARE_PASSWORD_EMAIL_NOTE)
-        org.junit.Assert.assertEquals("Copy this password now — it is shown only once. Each future link from this schedule uses it. Emails do not include it; give it to the recipient another way, such as a text or a call. Already-sent links keep their previous password until they expire or you revoke them.", com.dossiermd.ui.SCHEDULE_PASSWORD_NOTE)
     }
 
     @Test fun `regimen class errors retain every existing 422 detail shape`() {
@@ -3914,6 +3914,17 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertTrue("genetics" in selfHidden.me.hidden_features)
     }
 
+    @Test
+    fun aFeatureIsKnownOffOnlyWhenHiddenOrReadAsOff() {
+        assertTrue(sessionWith(flags = mapOf("assessments" to false)).knownOff("assessments"))
+        assertTrue(sessionWith().knownOff("assessments"))
+        assertFalse(sessionWith(flags = mapOf("assessments" to true)).knownOff("assessments"))
+        for (state in listOf(com.dossiermd.data.FlagResolution.PENDING, com.dossiermd.data.FlagResolution.ERROR)) {
+            assertFalse(sessionWith().copy(flagResolution = state).knownOff("assessments"))
+            assertTrue(sessionWith(hidden = listOf("assessments")).copy(flagResolution = state).knownOff("assessments"))
+        }
+    }
+
     // --- journal visibility -------------------------------
     // TWIN of web `lib/journal.test.ts` "journal visibility" — same cases, same expectations.
     // These mirror the server's require_journal_access; drift here means the UI either hides a
@@ -5359,10 +5370,26 @@ WORKOUT_SECONDS_VECTORS_V1_END */
 
     @Test
     fun crisisResourcesTriggerRule() {
-        assertTrue(needsCrisisResources(anyCrisisFlag = true, bandSeverity = "none"))
-        assertTrue(needsCrisisResources(anyCrisisFlag = false, bandSeverity = "severe"))
-        assertFalse(needsCrisisResources(anyCrisisFlag = false, bandSeverity = "high"))
-        assertFalse(needsCrisisResources(anyCrisisFlag = false, bandSeverity = null))
+        assertTrue(needsCrisisResources(true, "none", "respiratory"))
+        assertTrue(needsCrisisResources(false, "severe", "mental_health"))
+        assertTrue(needsCrisisResources(false, "severe", "substance_use"))
+        assertFalse(needsCrisisResources(false, "severe", "respiratory"))
+        assertTrue(needsCrisisResources(false, "severe", null))
+        assertFalse(needsCrisisResources(false, "high", "mental_health"))
+        assertFalse(needsCrisisResources(false, null, "mental_health"))
+    }
+
+    @Test
+    fun severeAdviceComesFromASevereBandOnly() {
+        val def = phq9Def().copy(
+            bands = listOf(
+                QuestionnaireBandOut(1, 4, "Grade 4", "high", "Not this"),
+                QuestionnaireBandOut(5, 5, "Grade 5", "severe", "See your doctor promptly."),
+            ),
+        )
+        assertEquals("See your doctor promptly.", severeAdvice(def, 5))
+        assertNull(severeAdvice(def, 4))
+        assertNull(severeAdvice(null, 5))
     }
 
     // --- assessments: picker grouping + filtering --------------------------------
@@ -8244,7 +8271,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals("Move up", HubCopy.MOVE_UP)
         assertEquals("Move down", HubCopy.MOVE_DOWN)
         assertEquals("Size", HubCopy.SIZE)
-        assertEquals("Share", HubCopy.SHARE)
         assertEquals("Print", HubCopy.PRINT)
         assertEquals("New hub", HubCopy.NEW_HUB)
         assertEquals("Start from a template", HubCopy.START_FROM_TEMPLATE)
@@ -8255,13 +8281,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals("Someone else changed this hub", HubCopy.CONFLICT_TITLE)
         assertEquals("Load theirs", HubCopy.LOAD_THEIRS)
         assertEquals("Keep mine", HubCopy.KEEP_MINE)
-        assertEquals("Left out of the shared view", HubCopy.LEFT_OUT)
-        assertEquals("Journals are never shared", HubCopy.DROP_JOURNAL)
-        assertEquals("Marked private", HubCopy.DROP_PRIVATE)
-        assertEquals(
-            "This hub contains information from a private condition and cannot be shared.",
-            HubCopy.SHARE_BLOCKED,
-        )
         assertEquals("Editing needs a connection.", HubCopy.OFFLINE)
         assertEquals("Own window", HubCopy.OWN_WINDOW)
         assertEquals("Edit tile", HubCopy.EDIT_TILE)

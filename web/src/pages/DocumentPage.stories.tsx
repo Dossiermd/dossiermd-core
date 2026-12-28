@@ -36,7 +36,7 @@ const meta = {
           tags: [],
         });
         qc.setQueryData(["members", "fam_demo"], demoMembers);
-        qc.setQueryData(["records", "fam_demo"], []);
+        qc.setQueryData(["records", "fam_demo", "complete", "all"], []);
       },
       { route: "/documents/doc_1", routePath: "/documents/:documentId" },
     ),
@@ -48,30 +48,18 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
 
-// Drive the "share with a physician" flow end-to-end: open the share dialog from the
-// document's action bar, type a recipient email, and submit "Create link". The api
-// mutation is mocked (echoes the body), so the create succeeds and the dialog flips into
-// its post-create confirmation panel — we assert that result state.
+// Open the share dialog from the document's action bar and change its one choice.
 export const Interactive: Story = {
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const body = within(document.body);
-
     // Open the share-link dialog (ghost icon button in the action bar).
-    await userEvent.click(canvas.getByRole("button", { name: /share lab-report/i }));
-    const dialog = await body.findByRole("dialog");
+    await userEvent.click(within(canvasElement).getByRole("button", { name: /share lab-report/i }));
+    const dialog = within(await within(document.body).findByRole("dialog"));
 
-    // Fill the recipient email field, and confirm it took.
-    const email = within(dialog).getByLabelText(/email to recipient/i);
-    await userEvent.type(email, "doctor@clinic.example");
-    expect(email).toHaveValue("doctor@clinic.example");
-
-    // Submit — the mocked mutation resolves and onSuccess switches to the created panel.
-    await userEvent.click(within(dialog).getByRole("button", { name: /create link/i }));
-
-    // Result: the dialog now shows the confirmation with a "Create another" affordance. Scope to
-    // the dialog — the success toast (now rendered via withApp's <Toaster>) also says "Link created".
-    expect(await within(dialog).findByText(/link created/i)).toBeInTheDocument();
-    await within(dialog).findByRole("button", { name: /create another/i });
+    // The device seals the file with a password unless the person turns it off.
+    expect(dialog.getByRole("button", { name: /create link/i })).toBeEnabled();
+    const password = dialog.getByRole("switch");
+    expect(password).toBeChecked();
+    await userEvent.click(password);
+    expect(password).not.toBeChecked();
   },
 };

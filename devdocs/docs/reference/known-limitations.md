@@ -185,8 +185,9 @@ item says what does not work or is simplified and, where there is one, the worka
 - Year-only and undated records are listed in their own groups after records with an exact day.
   Within one year, an exact day and a year-only record have no defined order. A procedure shows its
   free-text outcome as its status.
-- A records list returns at most 2,000 records. Lists built on it, such as condition filters on
-  documents, do not page beyond that.
+- The phones' saved copy holds the newest 10,000 records of a family, or 8 MB of them. Offline in a family with more,
+  Me and the allergies and medical history screens show the copy and say it may be incomplete, the Android
+  Records page gives no counts of conditions and allergies, and lists to pick a condition from can lack an older one.
 - A single older history entry larger than 8 MiB, or with more than 10,000 child rows, cannot be
   shown in the history pages. The full record is still in the export.
 - The person timeline shows records, events, lab panels, documents and episodes, but not
@@ -219,9 +220,9 @@ item says what does not work or is simplified and, where there is one, the worka
   destination creates an ongoing medication, not one tied to the trip dates.
 - The emergency card can be printed on the web or shared as text from the phones. There is no
   lock-screen or wallet version.
-- Offline, the phones' emergency card shows the last saved copy and its date, without emergency
-  contacts, which are not saved on the phone. In a family with 2,000 or more records it cannot show
-  allergies and conditions offline and says so, because the saved copy may be missing the oldest.
+- Offline, the phones' emergency card shows the last saved copy and its date. In a family with more
+  than 10,000 records, or more than 8 MB of them, it cannot show allergies and conditions offline and
+  says so, because the saved copy is missing the oldest.
 - The pedigree is exported with the browser's print dialog only. Year in review is print only and
   cannot be shared as a doctor link.
 - Six features ship switched off on a new installation: year in review, genetics, insurance,
@@ -380,15 +381,14 @@ item says what does not work or is simplified and, where there is one, the worka
 ## Condition hubs
 
 - Hubs have one layout per person, shared by every login in the family, tiles that are ordered and
-  sized rather than placed freely, no scheduled hub reports and no frozen snapshot links. A hub
-  link always shows current data and follows later edits to the hub. Composite scores such as
+  sized rather than placed freely, and no scheduled hub reports. Composite scores such as
   readiness are not available as chart series.
-- Phones cannot print a hub; they share the hub link instead. Hub layouts cannot be edited offline.
+- A hub cannot be shared by link: a link opens a copy sealed on a family device, and hubs have no
+  sealed copy yet. Print it from the web app instead.
+- Phones cannot print a hub. Hub layouts cannot be edited offline.
 - Tiles for documents, medications and screening show current state and do not follow the hub's
   time window.
-- A custom hub window is at most 3660 days. A shared hub link's window is between 7 and 365 days,
-  counted back from today: a custom range is shared as its length, ending today. The share dialog
-  says so.
+- A custom hub window is at most 3660 days.
 - One hub request decrypts at most 200,000 rows (`DM_HUB_DECRYPT_BUDGET`). The count is
   conservative, so a tile can say "Too much data for this window" even when the readings shown
   would fit. Choose a shorter window.
@@ -545,8 +545,22 @@ item says what does not work or is simplified and, where there is one, the worka
   earlier can be read only in the family where it was edited. Open and save it once with a newer
   version before you move it to another family or export it for an import.
 - The written text of a journal entry by a person with their own login is encrypted by their app
-  under a key the server never holds. The mood and other fields are stored under the family's
+  under a key the server never holds, until the author shares the journal. The mood and other fields are stored under the family's
   private key, so anyone with the family recovery phrase can read them by restoring a backup.
+- The words of a shared journal are shared by the author's app,
+  on a device where the author agreed to it. A voice note, or an entry written on another device or
+  offline, reaches the family when the author next opens the journal on such a device. Until then the
+  family sees its mood and tags. The author is asked again after signing out.
+- The app shares only words that were written in that journal. Entries that came with an import or
+  from another family, or that an older version of the app saved, stay locked in a shared journal. The
+  author sees how many when they share the journal, and later only those among the days on screen. To
+  share one, open the entry, change the words and save it.
+- Update DossierMD on all your devices together. An app older than the one that saved a journal entry
+  can't open its words, and shows the entry as locked until the app is updated.
+- You can't add a voice note to such an entry. Open the entry and type there instead.
+- Making a journal private again closes it to the family at once, but the words are locked with the
+  author's own key only when their app finishes, on a device that has the key. A backup made while
+  the journal was shared keeps the words, and the family recovery phrase opens it.
 - Sharing a journal gives read access only. A co-member cannot write in it or share it on.
 - The journal and the free-text note on a sleep entry never go into reports, shares, global search
   or the assistant. Mood insights are worked out on the device.
@@ -630,7 +644,7 @@ item says what does not work or is simplified and, where there is one, the worka
   report is built when it is opened.
 - The doctor report carries the person's birth year, not the full birth date, so it shows an
   approximate age.
-- Document and report links offer expiry, a password and an optional recipient email. There is no
+- Document and report links offer expiry and a password. There is no
   per-link download permission, no watermark and no choice of individual values.
 - The phone apps create and share report links but have no report viewer and cannot print; the
   report opens in a browser.
@@ -650,8 +664,7 @@ item says what does not work or is simplified and, where there is one, the worka
 - A sharing confirmation is tied to the current access token, so a token refresh within its five
   minutes asks once more.
 - A collection download that is cut off part-way may not send its "link used" notification.
-- A hub link from a person with no account time zone, and an archive made by the CLI or the worker,
-  show dates in UTC.
+- An archive made by the CLI or the worker shows dates in UTC.
 - An intake link can be used up to 100 times (10 by default). A used-up link stops working and a
   new one is needed. A family can hold at most 100 unreviewed questionnaires. Intake links are not
   in backups or archives.
@@ -761,8 +774,36 @@ item says what does not work or is simplified and, where there is one, the worka
   unit can appear in its place. A phone that sends a reading again while it has no access to the
   family's keys can't be matched to the stored one, so that unit lists it twice until the phone sends
   it again with the keys. A reading in this unit's packed older history can be listed beside the
-  other unit's copy, or hidden by it, after this unit is restored from an encrypted backup, or after the other unit is
-  erased.
+  other unit's copy, or hidden by it, after this unit is restored from an encrypted backup or after the other unit
+  is erased.
+- When you delete a reading, its copies go from every unit you can edit. A unit you may only read,
+  or have left, keeps its copy. A reading you change is not changed there either, and replacing
+  another person's reading changes it only in the unit you are in. If you can edit that unit again
+  later, a day's total or a typed reading that you deleted and entered again is listed there beside
+  the old copy, so that day's sum is too high, and an old copy that a newer one hid is listed again
+  if you delete the newer one. Delete the old copy in that unit. If you move out of such a unit with
+  a copy of its records, or restore its backup, the old copies count as your own readings there and
+  can be copied to your other units.
+- When you can edit a unit again after a time when you could only read it, that unit is not brought
+  up to date. Readings you added in your other unit in that time are missing there, and readings
+  that changed in that time keep their old value. Only daily totals, such as steps, and custom
+  series of the last three days are corrected, at the phone's next sync with the app unlocked. You
+  can correct an old value by hand in that unit. If a typed reading is missing, delete it in the
+  unit where you entered it and enter it again, once you can edit all your units: a unit you can
+  still only read keeps the old copy. For missing readings from Health Connect or Apple Health, the
+  only step in the apps is "Re-import". The apps have no step for missing readings from other
+  sources.
+- "Re-import" on the phone's Health screen can lose readings, so use it only if you can accept that.
+  It first deletes every reading that Health Connect or Apple Health sent to the open unit, and the
+  copies in every unit you can edit. It then sends again what the phone still holds and lets the app
+  read, for at most the last 365 days, or about 30 days on Android without access to past data.
+  Older readings, readings that a cloud connection covers, and your own corrections and notes on the
+  deleted readings do not come back, but phone readings that you had deleted do. Wait until you can
+  edit all your units, as for a typed reading. Open the unit that your phone has synced to until
+  now, not the one with the missing readings. Do not use "Re-import" if you removed this phone's
+  source on the web's "Import data" page, or if phone readings came into that unit from an archive
+  or when you moved out with a copy: it does not delete those readings, so the ones it sends again
+  are stored twice.
 - A night or workout from a cloud connection stays deleted once you delete it, including after you
   reconnect. DossierMD keeps the night's date or the provider's workout ID, and nothing else from
   the entry, so it can skip that item. The encrypted backup carries this list; the portable archive

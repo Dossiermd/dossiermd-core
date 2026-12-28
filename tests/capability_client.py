@@ -22,7 +22,10 @@ from uuid import uuid4
 
 import httpx
 
+from tests.device_sharing import RECIPIENT_PAGE
+
 HANDLE = "X-Capability-Handle"
+PAGE = {RECIPIENT_PAGE: "1"}
 
 
 async def open_capability(client: httpx.AsyncClient, purpose: str, token: str) -> httpx.Response:
@@ -66,25 +69,26 @@ async def report_meta(client, token: str) -> httpx.Response:  # type: ignore[no-
     return await _act(client, "report", token, "/capabilities/report/meta")
 
 
+async def read_page(client, purpose: str, handle: str, password: str | None = None):  # type: ignore[no-untyped-def]
+    """What a recipient sees for an opened link: the sealed copy, opened on their page."""
+    sent = {HANDLE: handle, **PAGE}
+    if password is not None:
+        sent["X-Share-Password"] = password
+    return await client.post(f"/capabilities/{purpose}/sealed", json={}, headers=sent)
+
+
 async def report_content(client, token: str, *, password: str | None = None) -> httpx.Response:  # type: ignore[no-untyped-def]
-    return await _act(client, "report", token, "/capabilities/report/content", password=password)
+    path = "/capabilities/report/sealed"
+    return await _act(client, "report", token, path, password=password, headers=PAGE)
 
 
 async def document_meta(client, token: str) -> httpx.Response:  # type: ignore[no-untyped-def]
     return await _act(client, "document", token, "/capabilities/document/meta")
 
 
-async def document_content(  # type: ignore[no-untyped-def]
-    client, token: str, *, password: str | None = None, download: bool = False
-) -> httpx.Response:
-    return await _act(
-        client,
-        "document",
-        token,
-        "/capabilities/document/content",
-        json={"download": download},
-        password=password,
-    )
+async def document_content(client, token: str, *, password: str | None = None) -> httpx.Response:  # type: ignore[no-untyped-def]
+    path = "/capabilities/document/sealed"
+    return await _act(client, "document", token, path, password=password, headers=PAGE)
 
 
 async def intake_meta(client, token: str) -> httpx.Response:  # type: ignore[no-untyped-def]

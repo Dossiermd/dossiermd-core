@@ -19,7 +19,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   ApiError: class ApiError extends Error {},
   api: {
     listLinks: vi.fn(),
-    listCandidateMembers: vi.fn(),
+    proposeLink: vi.fn(),
     confirmLink: vi.fn(),
     // AddMemberDialog (rendered as a trigger inside the panel) reads the relationships.
     listRelationships: vi.fn(),
@@ -48,6 +48,7 @@ const incoming: MemberLink = {
   a_family_id: "f2",
   a_member_id: "t1",
   a_member_name: "Rose Smith",
+  a_member_birth_year: 1941,
   b_family_id: "f1",
   b_member_id: null,
   b_member_name: null,
@@ -83,7 +84,7 @@ function mount(
 beforeEach(() => {
   state.canManage = true;
   vi.mocked(api.listLinks).mockReset().mockResolvedValue([incoming]);
-  vi.mocked(api.listCandidateMembers).mockReset().mockResolvedValue([]);
+  vi.mocked(api.proposeLink).mockReset().mockResolvedValue(incoming);
   vi.mocked(api.confirmLink).mockReset().mockResolvedValue({ ...incoming, status: "confirmed" });
   vi.mocked(api.listRelationships).mockReset().mockResolvedValue([]);
 });
@@ -96,15 +97,41 @@ it("keeps a suggested person pending until the local confirmer acts", async () =
   expect(api.confirmLink).not.toHaveBeenCalled();
 });
 
-  it("a failed read of the other family's people offers a retry, not 'nobody to link'", async () => {
+  it("offers one of your people and leaves who it is to the other family", async () => {
     vi.mocked(api.listLinks).mockResolvedValue([]);
-    vi.mocked(api.listCandidateMembers).mockRejectedValueOnce(new Error("offline")).mockResolvedValue([{ id: "t1", display_name: "Rose Smith" }] as never);
     mount();
-    expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't load the people in Smith family/);
-    expect(screen.queryByText("No one to link there yet")).toBeNull();
-    await userEvent.click(retryButton());
-    expect(await screen.findByRole("option", { name: "Rose Smith" })).toBeTruthy();
-    expect(screen.queryByRole("alert")).toBeNull();
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Your person" }), "m1");
+    expect(screen.getAllByRole("combobox")).toHaveLength(1);
+    expect(screen.getByText(/^Smith family will see this person's name and birth year/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Propose" }));
+    await waitFor(() => expect(api.proposeLink).toHaveBeenCalledWith("f1", "c1", "m1"));
+  });
+
+  it("names the offered person, with their birth year, before asking to confirm", async () => {
+    mount();
+    const question = (await screen.findByText("Rose Smith")).closest("p");
+    expect(question?.textContent).toBe(
+      "They want to link their Rose Smith (born 1941) to one of your people.",
+    );
+  });
+
+  it("never offers Confirm for someone it can't name", async () => {
+    vi.mocked(api.listLinks).mockResolvedValue([{ ...incoming, a_member_name: null }]);
+    mount();
+    expect(await screen.findByText(/^We can't show who this is, so you can't confirm it/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /confirm/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
+    cleanup();
+    mount(<ConnectionLinksSummary connection={connection} familyId="f1" />);
+    expect(await screen.findByText("Relative from Smith family")).toBeTruthy();
+  });
+
+  it("shows a linked person whose name can't be read as a relative from their family", async () => {
+    vi.mocked(api.listLinks).mockResolvedValue([
+      { ...incoming, status: "confirmed", a_member_name: null, b_member_id: "m1", b_member_name: "Grandma Rose" },
+    ]);
+    mount();
+    expect(await screen.findByText("Grandma Rose ↔ Relative from Smith family")).toBeTruthy();
   });
 
   it("offers no picker of your people before they have loaded", async () => {
@@ -115,21 +142,13 @@ it("keeps a suggested person pending until the local confirmer acts", async () =
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
   });
 
-  // The other family's roster is owner/admin-only on the server; only the manager's
-  // propose form uses it, so nobody else may even ask for it.
-  it("never fetches the other family's roster for someone who can't manage links", async () => {
+  it("shows someone who can't manage links the notice, and no controls", async () => {
     state.canManage = false;
     mount();
     expect(await screen.findByText("Only a family admin can confirm this link.")).toBeTruthy();
-    await waitFor(() => expect(api.listLinks).toHaveBeenCalled());
-    expect(api.listCandidateMembers).not.toHaveBeenCalled();
+    expect(screen.queryByRole("combobox")).toBeNull();
     // What linking exposes covers everyone in the family, so everyone sees it.
     expect(screen.getByRole("note").textContent).toMatch(/^While your families are linked/);
-  });
-
-  it("still fetches the roster for a manager (guard)", async () => {
-    mount();
-    await waitFor(() => expect(api.listCandidateMembers).toHaveBeenCalledWith("c1"));
   });
 
   it("states what linking shows instead of the old blood-relatives claim", async () => {
@@ -156,7 +175,7 @@ it("keeps a suggested person pending until the local confirmer acts", async () =
     const cancel = vi.spyOn(qc, "cancelQueries");
     const invalidate = vi.spyOn(qc, "invalidateQueries");
     await user.click(await screen.findByRole("button", { name: /confirm/i }));
-    await waitFor(() => expect(api.confirmLink).toHaveBeenCalledWith("l1", "m1"));
+    await waitFor(() => expect(api.confirmLink).toHaveBeenCalledWith("f1", "l1", "m1"));
     for (const queryKey of [
       ["links", "f1"],
       ["connected-tree", "f1"],

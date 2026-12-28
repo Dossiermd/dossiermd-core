@@ -105,32 +105,23 @@ class ReportErasureCase:
             return await report_content(self.client, self.raw_token, password=self.password or None)
         if entry == "meta":
             return await report_meta(self.client, self.raw_token)
-        if entry in ("assembly", "build"):
+        if entry == "assembly":
             from app.security.principal import Principal
             from app.services.report_share import (
                 ReportUnavailableError,
                 assemble_report,
-                build_report,
             )
 
             async with db.SessionLocal() as session:
                 try:
-                    if entry == "assembly":
-                        report = await assemble_report(
-                            session,
-                            family_id=uuid.UUID(self.family_id),
-                            member_id=uuid.UUID(self.target_member_id),
-                            sections=["records"],
-                            principal=Principal.user(self.owner_id),
-                            reason="report print/preview",
-                        )
-                    else:
-                        link = ProfileShareLink(
-                            id=self.link_id,
-                            family_id=uuid.UUID(self.family_id),
-                            member_id=uuid.UUID(self.member_id),
-                        )
-                        report = await build_report(session, link)
+                    report = await assemble_report(
+                        session,
+                        family_id=uuid.UUID(self.family_id),
+                        member_id=uuid.UUID(self.target_member_id),
+                        sections=["records"],
+                        principal=Principal.user(self.owner_id),
+                        reason="report print/preview",
+                    )
                 except ReportUnavailableError as exc:
                     return DirectResponse(404, str(exc))
                 finally:
@@ -439,7 +430,6 @@ async def park_dispatch(case: ReportErasureCase, monkeypatch) -> ParkedDispatch:
             "template_id": template.json()["id"],
             "recipient_email": "gp@example.org",
             "cadence": "weekly",
-            "shows_password": True,
         },
         headers=case.auth_headers,
     )

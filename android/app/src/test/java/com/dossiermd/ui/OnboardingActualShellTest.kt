@@ -239,7 +239,8 @@ class OnboardingActualShellTest {
         val vm = compose.loggedInTestViewModel(repo, testSession(onboarding = emptyMap(), featureFlags = TEST_FEATURE_FLAGS + ("documents" to false)).copy(me = me))
         vault.setActiveScope(me.id, FAMILY_ID)
         vault.write(me.id, FAMILY_ID, VaultDatasets.MEMBERS, """[{"id":"mem-1","display_name":"Robert","is_self":true}]""")
-        for (dataset in listOf(VaultDatasets.RECORDS, VaultDatasets.SUPPLEMENTS, VaultDatasets.MEASUREMENTS)) vault.write(me.id, FAMILY_ID, dataset, "[]")
+        vault.write(me.id, FAMILY_ID, VaultDatasets.RECORDS, """{"rows":[],"complete":true}""")
+        for (dataset in listOf(VaultDatasets.SUPPLEMENTS, VaultDatasets.MEASUREMENTS)) vault.write(me.id, FAMILY_ID, dataset, "[]")
         OfflineState.markOffline(null)
         compose.renderScreen { AppRootContent(vm, foregroundServices = false) }
         compose.settleFakeApi()

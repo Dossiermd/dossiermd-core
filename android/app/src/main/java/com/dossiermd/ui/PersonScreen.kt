@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -138,6 +139,7 @@ fun PersonScreen(
     // (calling [onBack]) instead of the profile's own Back.
     contextBackLabel: String? = null,
     onSelectPerson: (String) -> Unit = {},
+    onBackToPeople: () -> Unit = onBack,
     onSpeakEntry: (String) -> Unit = {},
     onOpenMetric: ((String, String) -> Unit)? = null,
     onOpenTimeline: ((String) -> Unit)? = null,
@@ -162,6 +164,20 @@ fun PersonScreen(
         var documentAuthorizationFailure by remember { mutableStateOf<Pair<Throwable, Long>?>(null) }
         var documentAuthorizationGeneration by remember { mutableStateOf(0) }
         val rejection = documentAuthorizationFailure
+        // DossierMD's own answer outranks whatever is on screen or saved. TWIN: iOS PersonScreen.notFound ↔ web PersonPage.
+        val refused = repo.refusedPeople()?.collectAsState()?.value?.get(session.me.id to fid)?.containsKey(memberId) == true
+        var notFound by remember { mutableStateOf(false) }
+        // Out here because the page is replaced as soon as the person is deleted.
+        var deletionRequestId by remember { mutableStateOf<String?>(null) }
+        deletionRequestId?.let { requestId ->
+            ErasureStatusDialog(
+                requestId,
+                pendingTitle = "This person is being deleted",
+                completedTitle = "This person has been deleted",
+                load = repo.api::erasureRequest,
+                onDismiss = { deletionRequestId = null; onBack() },
+            )
+        }
         if (rejection != null) {
             ScreenColumn(
                 "Person",
@@ -173,6 +189,17 @@ fun PersonScreen(
                     error = rejection.first,
                     attemptedAt = rejection.second,
                     onRetry = { documentAuthorizationFailure = null },
+                )
+            }
+        } else if (refused || notFound) {
+            // Asked again on every visit: they may have been let back in.
+            val again by load(refused) { repo.api.member(fid, memberId) }
+            LaunchedEffect(again) { if (again?.isSuccess == true) notFound = false }
+            ScreenColumn("Person") {
+                ListReadEmpty(
+                    "Person not found",
+                    "They may have been removed, or belong to another family.",
+                    secondary = "Back to people" to onBackToPeople,
                 )
             }
         } else {
@@ -208,7 +235,6 @@ fun PersonScreen(
     var claimSelfOpen by remember { mutableStateOf(false) }
     var moveOutOpen by remember { mutableStateOf(false) }
     var leaveOpen by remember { mutableStateOf(false) }
-    var deletionRequestId by remember { mutableStateOf<String?>(null) }
     var intakeWizardOpen by remember { mutableStateOf(false) }
     var intakeDraftRevision by remember { mutableStateOf(0) }
     var intakeLinkOpen by remember { mutableStateOf(false) }
@@ -221,6 +247,7 @@ fun PersonScreen(
     var relRefresh by remember { mutableStateOf(0) }
     val observedMember by load(memberId to memberRefresh) { withReadObservation { repo.api.member(fid, memberId) } }
     val member = observedMember?.map { it.value }
+    LaunchedEffect(member) { if (OfflinePolicy.isPersonRefusal(member?.exceptionOrNull())) notFound = true }
     val members by load(fid to relRefresh) { repo.api.members(fid) }
 
     val m = member?.getOrNull()
@@ -486,7 +513,7 @@ fun PersonScreen(
             DoctorSharingFlow(
                 repo = repo,
                 session = session,
-                preset = DoctorSharingPreset(memberId, null, emptyList(), null, null),
+                preset = DoctorSharingPreset(memberId, null, emptyList(), null),
                 onDismiss = { shareReportOpen = false },
                 onReadFailure = onDocumentReadFailure,
             )
@@ -621,16 +648,6 @@ fun PersonScreen(
                         deadlineMs = removeReauth.writeDeadlineMs)
                     },
                 ) { Text(if (memberWrite.busy) "Remove person…" else "Remove person") } },
-            )
-        }
-
-        deletionRequestId?.let { requestId ->
-            ErasureStatusDialog(
-                requestId,
-                pendingTitle = "This person is being deleted",
-                completedTitle = "This person has been deleted",
-                load = repo.api::erasureRequest,
-                onDismiss = { deletionRequestId = null; onBack() },
             )
         }
 
@@ -937,11 +954,13 @@ private fun PersonHealthSections(
     } else {
         null
     }
-    val records = if (docs || allRecords?.exceptionOrNull() is com.dossiermd.data.offline.IncompleteSavedCopyException) {
-        featureLoad(session, emptyList(), memberId to recRefresh) { repo.api.records(fid, memberId) }.value
+    val recordsRead = if (docs || allRecords?.exceptionOrNull() is com.dossiermd.data.offline.IncompleteSavedCopyException) {
+        featureLoad(session, emptyList(), memberId to recRefresh) { readRecordsOrSaved(repo.api, fid, memberId) }.value
     } else {
-        allRecords?.map { it.value }
+        allRecords?.map { RecordsRead(it.value, complete = true, live = it.observation.failure == null) }
     }
+    val records = recordsRead?.map { it.rows }
+    val recordsIncomplete = recordsRead?.getOrNull()?.complete == false
     val contacts = if (profile) {
         featureLoad(session, listOf("care_team"), memberId to contactRefresh) {
             withReadObservation { repo.api.careProviderHistory(fid, memberId) }
@@ -1063,11 +1082,12 @@ private fun PersonHealthSections(
             } else {
                 MutedText("General clinical history.")
             }
-            ListState(records, empty = "No records recorded.", onRetry = { recRefresh++ }) { list ->
+            ListState(records, empty = if (recordsIncomplete) EMERGENCY_INCOMPLETE else "No records recorded.", onRetry = { recRefresh++ }) { list ->
                 val general = list.filter { it.record_type !in dedicatedTypes || it.ended_on != null }
                 if (general.isEmpty()) {
-                    MutedText("No records yet.")
+                    MutedText(if (recordsIncomplete) EMERGENCY_INCOMPLETE else "No records yet.")
                 } else {
+                    if (recordsIncomplete) MutedText(EMERGENCY_INCOMPLETE)
                     general.sortedByDescending { recordSortKey(it) }.forEach { r ->
                         RecordRow(r, onClick = if (editable) ({ editRecord = r }) else null, onUnderstand = understand?.let { { it(com.dossiermd.data.SourceRef(r.id, com.dossiermd.data.SourceKind.record)) } })
                         // The hub the server linked to this condition (templates match server-side).
@@ -1109,13 +1129,14 @@ private fun PersonHealthSections(
             }
             // A failed read here used to say "None recorded." about ALLERGIES — the one empty state
             // in the app that can get someone hurt, and the one that must never be guessed.
-            val none = noAllergiesText(memberId)
+            val none = noAllergiesText(memberId, complete = !recordsIncomplete)
             ListState(records, empty = none, onRetry = { recRefresh++ }) { list ->
                 val allergies = list.filter { it.record_type in listOf("allergy", "intolerance") && it.ended_on == null }
                     .sortedByDescending { allergySeverityRank(it.details?.get("severity")) }
                 if (allergies.isEmpty()) {
                     MutedText(none)
                 } else {
+                    if (recordsIncomplete) MutedText(EMERGENCY_INCOMPLETE)
                     allergies.forEach { r ->
                         UnderstandRecordAction(understand?.let { { it(com.dossiermd.data.SourceRef(r.id, com.dossiermd.data.SourceKind.record)) } })
                         val sev = r.details?.get("severity")
@@ -1153,7 +1174,8 @@ private fun PersonHealthSections(
             repo = repo,
             fid = fid,
             memberId = memberId,
-            records = records,
+            // A copy that may lack an incident is an unread one here, never "None".
+            records = if (recordsIncomplete) Result.failure(com.dossiermd.data.offline.IncompleteSavedCopyException()) else records,
             medications = medications,
             onRetryRecords = { recRefresh++ },
             onRetryMedications = { medsRefresh++ },
@@ -1322,7 +1344,7 @@ private fun PersonHealthSections(
     if (meds) DosesSection(repo, fid, memberId, editable, memberName = memberName)
 
     if (profile) {
-    AssessmentsPersonSection(repo = repo, fid = fid, memberId = memberId, editable = editable)
+    if (!session.knownOff("assessments")) AssessmentsPersonSection(repo = repo, fid = fid, memberId = memberId, editable = editable)
 
     SocialHistorySection(repo, fid, memberId, editable)
 
@@ -1541,9 +1563,7 @@ private fun PersonHealthSections(
     val recordList = records?.getOrNull().orEmpty()
     // Twin: web PersonDocumentsCard — the library's own labels, this person only.
     val conditions = documentConditionOptions(recordList, mapOf(memberId to memberName), memberId)
-    // Only a landed read may drop a pick: this also limits what is shared with a doctor.
-    val effectiveConditions =
-        if (records?.isSuccess == true) validConditionSelection(docConditionIds, conditions) else docConditionIds
+    val effectiveConditions = keptConditionSelection(docConditionIds, recordsRead, conditions)
     if (docs) {
     SectionCard("Documents") {
         // Read-safe: the card says which half failed and claims none only from both.
@@ -1729,14 +1749,14 @@ private fun CaregiverSection(
             )
         }
 
-        // Latest function screen per instrument the catalog offers (sorted so the newest
-        // taken_on wins). TWIN: web caregiverScreens.
+        // Latest function screen per instrument the catalog offers (the list is newest-first,
+        // two takes of one day included). TWIN: web caregiverScreens.
         val screens = zipKnown(catalog.readFact(), assessments.readFact()) { offered, taken ->
             val instruments = caregiverScreens(offered.questionnaires)
             val screenKeys = instruments.map { it.first }
             val latest = taken
                 .filter { it.questionnaire_key in screenKeys }
-                .sortedBy { it.taken_on }
+                .distinctBy { it.questionnaire_key }
                 .associateBy { it.questionnaire_key }
             instruments.mapNotNull { (key, label) -> latest[key]?.let { label to it } }
         }
@@ -3617,10 +3637,10 @@ private fun GiveLoginAccessDialog(
 // The share picker, review and delivery live in the ONE DoctorSharingFlow (DoctorSharingFlow.kt).
 
 /** The show-once URL + password of a just-minted report link — copy or OS-share. Rendered by the
- *  canonical DoctorSharingFlow for person, document and hub shares (one concept, one component). The token is
+ *  canonical DoctorSharingFlow for person and document shares (one concept, one component). The token is
  *  hashed at rest and the password exists once, so this is the only time either is shown. */
 @Composable
-internal fun CreatedReportLink(link: ReportLinkOut, chooserTitle: String) {
+internal fun CreatedReportLink(link: com.dossiermd.data.OutwardShares.SealedLink, chooserTitle: String) {
     val context = LocalContext.current
     fun copy(label: String, value: String, toast: String, sensitive: Boolean = false) {
         copyShareText(context, label, value, sensitive = sensitive)
@@ -3633,21 +3653,17 @@ internal fun CreatedReportLink(link: ReportLinkOut, chooserTitle: String) {
         }
         runCatching { context.startActivity(android.content.Intent.createChooser(send, chooserTitle)) }
     }
-    link.url?.let { url ->
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        MutedText(
-            "New link — copy or share it now. For security it's shown only once; " +
-                "if lost, revoke it and create a new one." +
-                if (link.emailed) " A copy was emailed to the recipient." else "",
-        )
-        RowItem(
-            title = url,
-            subtitle = "Tap to copy link",
-            onClick = { copy("report link", url, "Link copied", sensitive = true) },
-        )
-        TextButton(onClick = { shareUrl(url) }) { Text("Share") }
-    }
-    if (link.emailed && link.password_protected) MutedText(SHARE_PASSWORD_EMAIL_NOTE)
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    MutedText(
+        "New link — copy or share it now. For security it's shown only once; " +
+            "if lost, revoke it and create a new one.",
+    )
+    RowItem(
+        title = link.url,
+        subtitle = "Tap to copy link",
+        onClick = { copy("report link", link.url, "Link copied", sensitive = true) },
+    )
+    TextButton(onClick = { shareUrl(link.url) }) { Text("Share") }
     link.password?.let { pw ->
         RowItem(
             title = pw,

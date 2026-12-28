@@ -15,6 +15,7 @@ struct DocumentRow: View {
     var explanationSession: Session? = nil
     var who: String? = nil
     var records: [RecordOut] = []
+    var recordsComplete: Bool = true
     var editable: Bool = true // false (viewer) hides the share/link/re-parse actions
     // Plan-tiered feature flags (absent key = enabled), resolved by the caller via
     // Session.flag(). `lab_extraction` gates the "reading(s) found" hint + the re-parse
@@ -79,7 +80,6 @@ struct DocumentRow: View {
                     titleName: doc.displayName,
                     scope: "this one file",
                     loadLinks: { try await repo.api.shareLinks(familyId, doc.id) },
-                    createLink: { body, stepUp in try await repo.api.createShareLink(familyId, doc.id, body, stepUpToken: stepUp) },
                     prepareSealed: { body, stepUp in
                         try await repo.api.prepareDocumentLink(familyId, doc.id, body, stepUpToken: stepUp)
                     },
@@ -92,6 +92,7 @@ struct DocumentRow: View {
                     familyId: familyId,
                     document: doc,
                     records: records,
+                    recordsComplete: recordsComplete,
                     onDismiss: { sheet = nil },
                     onChanged: onChanged
                 )
@@ -502,6 +503,8 @@ struct LinkRecordDialog: View {
     private let targetMemberId: String
     private let isCollection: Bool
     let records: [RecordOut]
+    /// False for a saved copy that may lack some of the records: then nothing is said to be missing.
+    let recordsComplete: Bool
     let onDismiss: () -> Void
     // Fired after a link/unlink so the host (e.g. the document detail screen's "Conditions"
     // line) can re-fetch — the modal body updates from local state, but the page behind it
@@ -519,6 +522,7 @@ struct LinkRecordDialog: View {
         familyId: String,
         document: DocumentOut,
         records: [RecordOut],
+        recordsComplete: Bool = true,
         onDismiss: @escaping () -> Void,
         onChanged: @escaping () -> Void = {}
     ) {
@@ -528,6 +532,7 @@ struct LinkRecordDialog: View {
         self.targetMemberId = document.member_id
         self.isCollection = false
         self.records = records
+        self.recordsComplete = recordsComplete
         self.onDismiss = onDismiss
         self.onChanged = onChanged
         self._linkedIds = State(initialValue: Set(document.linked_record_ids))
@@ -538,6 +543,7 @@ struct LinkRecordDialog: View {
         familyId: String,
         collection: CollectionDetailOut,
         records: [RecordOut],
+        recordsComplete: Bool = true,
         onDismiss: @escaping () -> Void,
         onChanged: @escaping () -> Void = {}
     ) {
@@ -547,6 +553,7 @@ struct LinkRecordDialog: View {
         self.targetMemberId = collection.member_id
         self.isCollection = true
         self.records = records
+        self.recordsComplete = recordsComplete
         self.onDismiss = onDismiss
         self.onChanged = onChanged
         self._linkedIds = State(initialValue: Set(collection.linked_record_ids))
@@ -588,6 +595,8 @@ struct LinkRecordDialog: View {
                                     onClick: { link(r) }
                                 )
                             }
+                        } else if !recordsComplete {
+                            MutedText(EMERGENCY_INCOMPLETE)
                         } else if memberRecords.isEmpty {
                             MutedText("No records for this person yet — add one on their page first.")
                         } else {
@@ -693,7 +702,7 @@ func revokeLinkRequest<T>(_ request: () async throws -> T) async throws -> T {
 
 /// Mint/copy/revoke time-boxed unauthenticated view links — the iOS mirror of the
 /// web ShareLinkDialog (e.g. a link to give a physician). Canonical for BOTH a single
-/// document and a whole scan collection: the caller supplies the load/create closures;
+/// document and a whole scan collection: the caller supplies the load/prepare closures;
 /// revoke is shared (`document-share-links/{id}`). One dialog, never duplicated.
 struct ShareLinkDialog: View {
     @ObservedObject private var sharingRefresh = SharingRefresh.shared
@@ -703,16 +712,14 @@ struct ShareLinkDialog: View {
     let titleName: String
     let scope: String
     let loadLinks: () async throws -> [ShareLinkOut]
-    let createLink: @Sendable (ShareLinkCreate, String?) async throws -> ShareLinkOut
-    /// The device-sealed prepare (ADR-0061), used instead of `createLink` for a family whose keys
-    /// this device holds: the files are sealed here and the URL carries the link key in its fragment.
-    /// Nil keeps the one-shot mint (a caller with no sealed route).
-    var prepareSealed: (@Sendable (SealedDocumentLinkPrepare, String?) async throws -> OutwardPrepared)? = nil
-    /// The files a sealed link carries (the one document, or a collection's servable slices). The
+    /// The device-sealed prepare (ADR-0061): the files are sealed here and the URL carries the link
+    /// key in its fragment.
+    let prepareSealed: @Sendable (SealedDocumentLinkPrepare, String?) async throws -> OutwardPrepared
+    /// The files the link carries (the one document, or a collection's servable slices). The
     /// dialog lists them before Share; Share re-reads them and, if they changed, shows the new
     /// list and waits for another press (`sealedShareTargets`). The prepare must then name exactly
     /// the listed files (`OutwardSeal.checkPreparedTargets`) before anything is read.
-    var sealedFiles: (@Sendable () async throws -> [SharedFile])? = nil
+    let sealedFiles: @Sendable () async throws -> [SharedFile]
     /// True for a collection link: the prepare must name exactly the listed files, in any order.
     /// False for one document: exactly that document.
     var sealedCollection = false
@@ -721,29 +728,24 @@ struct ShareLinkDialog: View {
     @State private var refresh = 0
     @State private var busy = false
     @State private var shareError: String?
-    // Recipient email (optional) + password protection (on by default).
-    @State private var recipientEmail = ""
+    // Password protection, on by default.
     @State private var passwordProtect = true
-    // Only the just-created link carries a raw url/token/password; the list endpoint
-    // omits them (tokens are hashed at rest, the password only exists once). Hold it
-    // so copy keeps working.
-    @State private var created: ShareLinkOut?
+    // Only the just-created link carries a URL and password: this device built them and the
+    // server never holds them. Hold it so copy keeps working.
+    @State private var created: OutwardShares.SealedLink?
     @State private var links: LoadState<[ShareLinkOut]> = .loading
     @State private var toast: String?
     // (TWIN: Android ShareLinkForm retries): a busy security-check lane disables Create
     // until its receipt-anchored deadline; expiry only re-enables an explicit tap.
     @StateObject private var retries = AuthRetryState()
     @StateObject private var sharing = RecentAuthState(purpose: "sharing")
-    // A sealed activate whose answer was lost may have made a live link: Create stays off until
+    // An activate whose answer was lost may have made a live link: Create stays off until
     // a deliberate links read lands (TWIN: the doctor flow's mint latch).
     @State private var activateUnconfirmed = false
     @State private var refreshingLinks = false
-    // The sealed link's files exactly as listed on screen, and whether Share found them changed.
+    // The link's files exactly as listed on screen, and whether Share found them changed.
     @State private var shownFiles: LoadState<[SharedFile]> = .loading
     @State private var filesChanged = false
-
-    /// Sealed links carry their key only in the URL fragment: Copy and share, never email.
-    private var sealed: Bool { prepareSealed != nil && sealedFiles != nil && OutwardShares.sealsOnDevice(familyId) }
 
     var body: some View {
         NavigationStack {
@@ -751,18 +753,13 @@ struct ShareLinkDialog: View {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 8) {
                         MutedText("Anyone with a link can view \(scope) until it expires.")
-                        if !sealed {
-                            RecipientEmailField(repo: repo, familyId: familyId, value: recipientEmail) {
-                                recipientEmail = $0
-                            }
-                        }
                         ToggleRow(label: "Password protect (recommended)", checked: passwordProtect) {
                             passwordProtect = $0
                         }
                         if let shareError { Text(shareError).foregroundStyle(.red) }
                         AuthRetryNotice(state: retries, action: CREATE_LINK_ACTION)
-                        if sealed { sealedFileList }
-                        if busy && sealed { MutedText(OutwardSharingCopy.PREPARING) }
+                        sealedFileList
+                        if busy { MutedText(OutwardSharingCopy.PREPARING) }
                         if activateUnconfirmed {
                             Text(DoctorSharingCopy.MINT_UNCONFIRMED).font(.footnote).foregroundStyle(Color.brandDestructive)
                             Button(DoctorSharingCopy.REFRESH_LINKS) { confirmLinks() }
@@ -776,32 +773,28 @@ struct ShareLinkDialog: View {
                         }
                         .buttonStyle(.brandProminent)
                         .disabled(busy || activateUnconfirmed || !retries.canRetry(CREATE_LINK_ACTION)
-                                  || (sealed && (shownFiles.value ?? []).isEmpty))
+                                  || (shownFiles.value ?? []).isEmpty)
                         // The full URL + generated password are shown ONCE, right after creation.
                         if let link = created {
-                            if let url = link.url {
-                                Divider().overlay(Color.brandBorder)
-                                MutedText(
-                                    "New link — copy it now. For security it's shown only once; " +
-                                    "if lost, revoke it and create a new one." +
-                                    (link.emailed ? " A copy was emailed to the recipient." : "")
-                                )
-                                RowItem(
-                                    title: url,
-                                    subtitle: "Tap to copy link",
-                                    onClick: { copyShareLink(url); toast = "Link copied" }
-                                )
-                                ShareSecretButton(value: url)
-                                    .font(.subheadline)
-                            }
-                            if link.emailed && link.password_protected { MutedText(SHARE_PASSWORD_EMAIL_NOTE) }
+                            Divider().overlay(Color.brandBorder)
+                            MutedText(
+                                "New link — copy it now. For security it's shown only once; " +
+                                "if lost, revoke it and create a new one."
+                            )
+                            RowItem(
+                                title: link.url,
+                                subtitle: "Tap to copy link",
+                                onClick: { copyShareLink(link.url); toast = "Link copied" }
+                            )
+                            ShareSecretButton(value: link.url)
+                                .font(.subheadline)
                             if let pw = link.password {
                                 RowItem(
                                     title: pw,
                                     subtitle: "Password · shown only once · tap to copy",
                                     onClick: { copy(pw, "Password copied") }
                                 )
-                                if sealed { MutedText(OutwardSharingCopy.PASSWORD_ONCE) }
+                                MutedText(OutwardSharingCopy.PASSWORD_ONCE)
                             }
                         }
                         MutedText(activeLinksHeader(anyRevocable: (links.value ?? []).contains { $0.can_revoke != false }))
@@ -835,12 +828,10 @@ struct ShareLinkDialog: View {
         .presentationDetents([.medium, .large])
         .toast(message: $toast)
         .loadTask(id: "\(key)|\(refresh)|\(sharingRefresh.version)", into: $links) { try await loadLinks() }
-        .loadTask(id: "\(key)|files|\(sealed)", into: $shownFiles) { [sealed, sealedFiles] in
-            sealed ? try await sealedFiles?() ?? [] : []
-        }
+        .loadTask(id: "\(key)|files", into: $shownFiles) { [sealedFiles] in try await sealedFiles() }
     }
 
-    /// What a sealed link will carry, listed before Share (count and names).
+    /// What the link will carry, listed before Share (count and names).
     @ViewBuilder private var sealedFileList: some View {
         if filesChanged {
             Text(OutwardSharingCopy.COLLECTION_CHANGED).font(.footnote).foregroundStyle(Color.brandDestructive)
@@ -867,49 +858,39 @@ struct ShareLinkDialog: View {
     }
 
     private func create() {
-        guard !busy, !activateUnconfirmed, retries.canRetry(CREATE_LINK_ACTION) else { return }
+        guard !busy, !activateUnconfirmed, retries.canRetry(CREATE_LINK_ACTION),
+              let shown = shownFiles.value, !shown.isEmpty else { return }
         busy = true
         shareError = nil
         created = nil
-        let sealed = self.sealed
         Task {
-            let email = recipientEmail.trimmingCharacters(in: .whitespacesAndNewlines)
             do {
-                if sealed, let prepareSealed, let sealedFiles, let shown = shownFiles.value {
-                    // The list on screen is what is shared; a changed scan is shown again, unsent.
-                    let fresh: [SharedFile]
-                    do {
-                        fresh = try await sealedFiles()
-                    } catch {
-                        shownFiles = .failed(OutwardSharingCopy.FILES_LIST_FAILED)
-                        busy = false
-                        return
-                    }
-                    guard let files = sealedShareTargets(shown: shown, fresh: fresh) else {
-                        shownFiles = .loaded(fresh)
-                        filesChanged = true
-                        busy = false
-                        return
-                    }
-                    filesChanged = false
-                    let target: OutwardScope = sealedCollection
-                        ? .collection(documentIds: files) : .document(documentId: files[0])
-                    // A sealed send (every file read, Argon2, upload, activate) runs past the form deadline.
-                    created = try await sharing.runSharing(repo, deadline: OfflinePolicy.longRequestDeadline) { [repo, familyId, passwordProtect] stepUp in
-                        try await createSealed(repo: repo, familyId: familyId, scope: target, prepare: prepareSealed,
-                                               password: passwordProtect, stepUp: stepUp)
-                    }
-                } else {
-                    let body = ShareLinkCreate(
-                        expires_in_days: 14,
-                        password_protect: passwordProtect,
-                        recipient_email: email.isEmpty ? nil : email
-                    )
-                    created = try await sharing.runSharing(repo) { [createLink] stepUp in try await createLink(body, stepUp) }
+                // The list on screen is what is shared; a changed scan is shown again, unsent.
+                let fresh: [SharedFile]
+                do {
+                    fresh = try await sealedFiles()
+                } catch {
+                    shownFiles = .failed(OutwardSharingCopy.FILES_LIST_FAILED)
+                    busy = false
+                    return
+                }
+                guard let files = sealedShareTargets(shown: shown, fresh: fresh) else {
+                    shownFiles = .loaded(fresh)
+                    filesChanged = true
+                    busy = false
+                    return
+                }
+                filesChanged = false
+                let target: OutwardScope = sealedCollection
+                    ? .collection(documentIds: files) : .document(documentId: files[0])
+                // A sealed send (every file read, Argon2, upload, activate) runs past the form deadline.
+                created = try await sharing.runSharing(repo, deadline: OfflinePolicy.longRequestDeadline) { [repo, familyId, passwordProtect] stepUp in
+                    try await createSealed(repo: repo, familyId: familyId, scope: target, prepare: prepareSealed,
+                                           password: passwordProtect, stepUp: stepUp)
                 }
                 retries.clear(CREATE_LINK_ACTION)
             } catch {
-                if sealed && mintOutcomeUnconfirmed(error) { activateUnconfirmed = true }
+                if mintOutcomeUnconfirmed(error) { activateUnconfirmed = true }
                 // A file still being checked (409) or removed (410) says so; it used to fail silently.
                 let failure = OutwardShares.userFacing(error)
                 if !retries.record(CREATE_LINK_ACTION, failure) {
@@ -936,7 +917,7 @@ struct ShareLinkDialog: View {
         Task {
             do {
                 try await revokeLinkRequest { try await repo.api.revokeShareLink(familyId, link.id) }
-                if created?.id == link.id { created = nil }
+                if created?.linkId == link.id { created = nil }
             } catch let refused as LinkRevokeRefused {
                 // A refused revoke says the server's own sentence; the refresh below then
                 // shows the row as not revocable. TWIN: Android ShareLinkForm act("revoke").
@@ -991,9 +972,6 @@ struct CollectionRow: View {
                 titleName: collection.name,
                 scope: "this whole scan",
                 loadLinks: { try await repo.api.collectionShareLinks(familyId, collection.id) },
-                createLink: { body, stepUp in
-                    try await repo.api.createCollectionShareLink(familyId, collection.id, body, stepUpToken: stepUp)
-                },
                 prepareSealed: { body, stepUp in
                     try await repo.api.prepareCollectionLink(familyId, collection.id, body, stepUpToken: stepUp)
                 },
@@ -1127,17 +1105,14 @@ func documentTypeIcon(_ type: String) -> String {
 let CREATE_LINK_ACTION = "create-link"
 
 /// One device-sealed document or collection link: every reserved file read through this device's
-/// scan-gated download and sealed here, then shown once in the `ShareLinkOut` shape.
+/// scan-gated download and sealed here, then shown once.
 private func createSealed(repo: DossierMDRepository, familyId: String, scope: OutwardScope,
                           prepare: @Sendable (SealedDocumentLinkPrepare, String?) async throws -> OutwardPrepared,
-                          password: Bool, stepUp: String?) async throws -> ShareLinkOut {
+                          password: Bool, stepUp: String?) async throws -> OutwardShares.SealedLink {
     let api = repo.api
-    let link = try await OutwardShares.shareDocuments(
+    return try await OutwardShares.shareDocuments(
         api, familyId: familyId, scope: scope, password: password,
         prepare: { try await prepare(SealedDocumentLinkPrepare(expires_in_days: 14, password: password), stepUp) },
         readFile: { try await OutwardShares.readDocument(api, familyId: familyId, documentId: $0) }
     )
-    return ShareLinkOut(id: link.linkId, token: nil, url: link.url, password: link.password,
-                        password_protected: link.password != nil, emailed: false,
-                        expires_at: link.expiresAt, created_at: link.asOf)
 }

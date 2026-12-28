@@ -22,6 +22,7 @@ import {
 import { Disclosure } from "@/components/ui/disclosure";
 import { BlurredPreview, EmptyState, LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/input";
+import { allRecordsQuery, personRecordsQuery, recordRows } from "@/lib/allRecords";
 import { api, ApiError } from "@/lib/api";
 import { scanRefetchInterval } from "@/lib/fileScan";
 import { useFeatureFlags } from "@/lib/featureFlags";
@@ -88,12 +89,12 @@ export function DocumentsPage() {
     enabled: !!familyId,
   });
   // Scoped to the addressed person, so chips never offer another person's conditions.
-  const records = useFeatureQuery([], {
-    queryKey: ["records", familyId, { memberId: memberId || null }],
-    queryFn: ({ signal }) =>
-      api.listRecords(familyId!, { member_id: memberId || undefined }, signal),
-    enabled: !!familyId,
+  const personRecords = useFeatureQuery([], {
+    ...personRecordsQuery(familyId!, memberId), select: recordRows,
+    enabled: !!familyId && !!memberId,
   });
+  const familyRecords = useFeatureQuery([], { ...allRecordsQuery(familyId!), enabled: !!familyId && !memberId });
+  const records = memberId ? personRecords : familyRecords;
   const conditionOptions = useMemo(
     () => documentConditionOptions(records.data ?? [], members.data ?? [], memberId || null),
     [records.data, members.data, memberId],

@@ -145,7 +145,6 @@ class World:
                 "template_id": await self.template(),
                 "recipient_email": "clinic@example.com",
                 "cadence": "weekly",
-                "shows_password": True,
             },
         )
 
@@ -835,31 +834,6 @@ async def test_a_replay_needs_a_live_receipt_and_mints_nothing(world, sharing_pr
     assert await _state() == state
 
 
-async def test_a_schedule_replay_cannot_reissue_a_password_without_a_receipt(
-    world, sharing_proof, client
-):
-    call = await _report_schedule(world)
-    call.body["shows_password"] = True
-    sharing_proof.enforce()
-    token = await _receipt(client, world.owner.headers, world.fid)
-    key = {"Idempotency-Key": str(uuid.uuid4())}
-
-    first = await _send(client, call, token, **key)
-    assert first.status_code == 201, first.text
-    schedule_id = uuid.UUID(first.json()["id"])
-    async with db.SessionLocal() as session:
-        stored = await session.scalar(
-            select(ReportSchedule.password_hash).where(ReportSchedule.id == schedule_id)
-        )
-
-    refused = await _send(client, call, **key)
-    assert refused.status_code == 428
-    async with db.SessionLocal() as session:
-        assert stored == await session.scalar(
-            select(ReportSchedule.password_hash).where(ReportSchedule.id == schedule_id)
-        )
-
-
 async def test_the_proof_never_waits_under_a_family_lock(world, sharing_proof):
     class Held:
         info = {"family_crypto_locks": {uuid.uuid4()}}
@@ -998,7 +972,6 @@ async def _narrow_schedule(w: World) -> dict[str, Any]:
             "template_id": template.json()["id"],
             "recipient_email": "clinic@example.com",
             "cadence": "weekly",
-            "shows_password": True,
         },
     )
 

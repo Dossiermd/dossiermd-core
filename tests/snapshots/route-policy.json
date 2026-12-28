@@ -3004,19 +3004,21 @@
       "direct_calls": [
         "app.api.links._accepted_connection",
         "app.api.links._active_links_for",
-        "app.api.links._link_out",
+        "app.api.links._links_out",
         "app.api.links._publish_links",
         "app.audit.log.record_audit",
         "app.models.member_link.MemberLink",
         "app.models.schedule.Notification",
         "app.services.connection_authority.lock_connection_sides",
-        "app.services.connection_authority.require_bridge_admin",
+        "app.services.connection_authority.require_connection_side",
+        "app.services.link_names.seal_link_name",
+        "app.services.link_names.shown_name",
         "app.services.members.get_member",
-        "app.services.members.require_member_present"
+        "app.services.ratelimit.connection_admit"
       ],
       "endpoint": "app.api.links.propose_link",
       "middleware": 0,
-      "operation": "POST /connections/{connection_id}/links"
+      "operation": "POST /families/{family_id}/connections/{connection_id}/links"
     },
     {
       "dependencies": [
@@ -3026,22 +3028,26 @@
         "app.api.links.confirm_link > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.connections._require_admin",
         "app.api.links._accepted_connection",
         "app.api.links._active_links_for",
         "app.api.links._clear_link_notification",
-        "app.api.links._link_out",
-        "app.api.links._member_in",
+        "app.api.links._links_out",
+        "app.api.links._lock_link",
         "app.api.links._publish_links",
         "app.audit.log.record_audit",
         "app.models.schedule.Notification",
         "app.realtime.publish_change",
-        "app.services.connection_authority.lock_connection_sides",
-        "app.services.connection_authority.require_bridge_admin",
-        "app.services.members.require_member_present"
+        "app.security.tno_metadata.open_tno_grant_cipher",
+        "app.services.link_names.open_link_name",
+        "app.services.link_names.seal_link_name",
+        "app.services.members.get_member",
+        "app.services.members.require_member_present",
+        "app.services.ratelimit.connection_admit"
       ],
       "endpoint": "app.api.links.confirm_link",
       "middleware": 0,
-      "operation": "POST /links/{link_id}/confirm"
+      "operation": "POST /families/{family_id}/links/{link_id}/confirm"
     },
     {
       "dependencies": [
@@ -3051,45 +3057,39 @@
         "app.api.links.remove_link > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.connections._require_admin",
         "app.api.links._clear_link_notification",
-        "app.api.links._link_out",
+        "app.api.links._links_out",
+        "app.api.links._lock_link",
         "app.api.links._publish_links",
         "app.audit.log.record_audit",
-        "app.deps.user_is_admin",
-        "app.services.connection_authority.lock_connection_sides",
-        "app.services.integration_authority.family_actor_allowed"
+        "app.services.link_names.forget_link_names",
+        "app.services.ratelimit.connection_admit"
       ],
       "endpoint": "app.api.links.remove_link",
       "middleware": 0,
-      "operation": "POST /links/{link_id}/remove"
+      "operation": "POST /families/{family_id}/links/{link_id}/remove"
     },
     {
       "dependencies": [
-        "app.api.links.list_links > app.deps.get_current_user",
+        "app.api.links.list_links > app.deps.require_family_access",
+        "app.deps.require_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
-        "app.api.links.list_links > app.db.get_session"
-      ],
-      "direct_calls": [
-        "app.api.links._link_out",
-        "app.deps.user_is_member"
-      ],
-      "endpoint": "app.api.links.list_links",
-      "middleware": 0,
-      "operation": "GET /connections/{connection_id}/links"
-    },
-    {
-      "dependencies": [
-        "app.api.links.list_candidate_members > app.deps.get_current_user",
-        "app.deps.get_current_user > app.db.get_session",
-        "app.api.links.list_candidate_members > app.db.get_session"
+        "app.deps.require_family_access > app.db.get_session",
+        "app.api.links.list_links > app.db.get_session",
+        "app.api.links.list_links > app.deps.get_redis"
       ],
       "direct_calls": [
         "app.api.links._accepted_connection",
-        "app.deps.user_is_admin"
+        "app.api.links._links_out",
+        "app.deps.user_is_admin",
+        "app.security.locks.acquire_family_crypto_read_lock",
+        "app.services.connection_authority.require_connection_side",
+        "app.services.ratelimit.connection_admit"
       ],
-      "endpoint": "app.api.links.list_candidate_members",
+      "endpoint": "app.api.links.list_links",
       "middleware": 0,
-      "operation": "GET /connections/{connection_id}/candidate-members"
+      "operation": "GET /families/{family_id}/connections/{connection_id}/links"
     },
     {
       "dependencies": [
@@ -3244,24 +3244,6 @@
       "endpoint": "app.api.members.member_hereditary_risk",
       "middleware": 0,
       "operation": "GET /families/{family_id}/members/{member_id}/hereditary-risk"
-    },
-    {
-      "dependencies": [
-        "app.api.members.create_member_report_link > app.deps.get_current_user",
-        "app.deps.get_current_user > app.db.get_session",
-        "app.api.members.create_member_report_link > app.db.get_session",
-        "app.api.members.create_member_report_link > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.deps.note_foreign_refusal",
-        "app.services.feature_flags.PolicyAction",
-        "app.services.feature_flags.PolicyActor",
-        "app.services.feature_flags.require_target_policy",
-        "app.services.outward.sealed_mint_required"
-      ],
-      "endpoint": "app.api.members.create_member_report_link",
-      "middleware": 0,
-      "operation": "POST /families/{family_id}/members/{member_id}/report-links"
     },
     {
       "dependencies": [
@@ -4019,7 +4001,6 @@
         "app.deps.refresh_current_user",
         "app.models.report.ReportSchedule",
         "app.realtime.publish_change",
-        "app.schemas.ReportScheduleCreated",
         "app.security.locks.acquire_family_crypto_lock",
         "app.services.feature_flags.PolicyAction",
         "app.services.feature_flags.PolicyActor",
@@ -4036,24 +4017,6 @@
     },
     {
       "dependencies": [
-        "app.api.reports.replace_report_schedule_password > app.deps.get_current_user",
-        "app.deps.get_current_user > app.db.get_session",
-        "app.api.reports.replace_report_schedule_password > app.db.get_session",
-        "app.api.reports.replace_report_schedule_password > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.api.reports._sealed_conflict",
-        "app.deps.note_foreign_refusal",
-        "app.services.feature_flags.PolicyAction",
-        "app.services.feature_flags.PolicyActor",
-        "app.services.feature_flags.require_target_policy"
-      ],
-      "endpoint": "app.api.reports.replace_report_schedule_password",
-      "middleware": 0,
-      "operation": "POST /families/{family_id}/report-schedules/{schedule_id}/password"
-    },
-    {
-      "dependencies": [
         "app.api.reports.update_report_schedule > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
         "app.api.reports.update_report_schedule > app.db.get_session",
@@ -4066,7 +4029,6 @@
         "app.api.reports._now",
         "app.api.reports._recipient_changes",
         "app.api.reports._schedule_out",
-        "app.api.reports._sealed_conflict",
         "app.api.reports._set_status",
         "app.audit.log.AuditDetails",
         "app.audit.log.record_audit",
@@ -4312,6 +4274,7 @@
         "decrypt: app.api.measurement.log_measurement > app.api.measurement._held_copies > app.services.measurement.find_held_copies > app.security.boundary.open_family_cipher",
         "decrypt: app.api.measurement.log_measurement > app.api.measurement._refresh_replaced_mirrors > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher",
         "decrypt: app.api.measurement.log_measurement > app.services.measurement.create_measurement > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.measurement.log_measurement > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.measurement.log_measurement > app.services.profile_sync.mirror_measurement > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope"
       ],
       "dependencies": [
@@ -4325,6 +4288,7 @@
       ],
       "direct_calls": [
         "app.api.measurement._held_copies",
+        "app.api.measurement._keep_in_place",
         "app.api.measurement._out",
         "app.api.measurement._refresh_replaced_mirrors",
         "app.api.measurement._source_document",
@@ -4343,6 +4307,7 @@
         "app.services.measurement._folds_custom_name",
         "app.services.measurement.canonical_custom_metric",
         "app.services.measurement.create_measurement",
+        "app.services.measurement.create_measurements_bulk",
         "app.services.measurement.find_keyless_duplicate",
         "app.services.measurement.find_overwrite_measurements",
         "app.services.measurement.lacks_keys_to_replace",
@@ -4352,9 +4317,11 @@
         "app.services.measurement.stored_custom_name",
         "app.services.members.get_member",
         "app.services.profile_sync.copied_instants",
+        "app.services.profile_sync.leave_copies",
         "app.services.profile_sync.lock_measurement_families",
         "app.services.profile_sync.mirror_measurement",
-        "app.services.profile_sync.require_replaceable_mirrors",
+        "app.services.profile_sync.undeletable_copies",
+        "app.services.profile_sync.unwritable_copies",
         "app.services.search_index.invalidate"
       ],
       "endpoint": "app.api.measurement.log_measurement",
@@ -4381,9 +4348,9 @@
       "direct_calls": [
         "app.api.measurement._bump_source",
         "app.api.measurement._held_copies",
+        "app.api.measurement._keep_in_place",
         "app.api.measurement._out",
         "app.api.measurement._refresh_replaced_mirrors",
-        "app.api.measurement._retire_writable_copies",
         "app.api.measurement.publish_member_families",
         "app.deps.require_family_member",
         "app.deps.require_locked_family_access",
@@ -4412,14 +4379,15 @@
         "app.services.measurement.measurement_writer_source",
         "app.services.measurement.mirror_rollup_keys",
         "app.services.measurement.overwrite_chunk_readings",
-        "app.services.measurement.retire_sealed_series",
         "app.services.measurement.stored_custom_name",
         "app.services.measurement.stored_spelling",
         "app.services.profile_sync.copied_instants",
+        "app.services.profile_sync.leave_copies",
         "app.services.profile_sync.lock_measurement_families",
         "app.services.profile_sync.lock_profile_families",
         "app.services.profile_sync.mirror_measurements_bulk",
         "app.services.profile_sync.require_profile_source_write",
+        "app.services.profile_sync.undeletable_copies",
         "app.services.profile_sync.unwritable_copies"
       ],
       "endpoint": "app.api.measurement.batch_log_measurements",
@@ -4660,9 +4628,10 @@
         "app.services.measurement.retire_sealed_mirror_series",
         "app.services.measurement.retire_sealed_series",
         "app.services.measurement.rollup_key",
+        "app.services.profile_sync.leave_copies",
         "app.services.profile_sync.lock_profile_families",
         "app.services.profile_sync.require_profile_source_write",
-        "app.services.profile_sync.require_replaceable_mirrors"
+        "app.services.profile_sync.undeletable_copies"
       ],
       "endpoint": "app.api.measurement.delete_measurement",
       "middleware": 0,
@@ -4695,9 +4664,10 @@
         "app.services.measurement.require_keys_to_replace",
         "app.services.measurement.retire_sealed_mirror_series",
         "app.services.measurement.retire_sealed_series",
+        "app.services.profile_sync.leave_copies",
         "app.services.profile_sync.lock_profile_families",
         "app.services.profile_sync.require_profile_source_write",
-        "app.services.profile_sync.require_replaceable_mirrors"
+        "app.services.profile_sync.undeletable_copies"
       ],
       "endpoint": "app.api.measurement.bulk_delete_measurements",
       "middleware": 0,
@@ -6978,8 +6948,7 @@
         "app.deps.user_is_admin",
         "app.realtime.publish_change",
         "app.services.breakglass.resolve_request",
-        "app.services.connection_authority.require_connection_side",
-        "app.services.email.capability_link"
+        "app.services.connection_authority.require_connection_side"
       ],
       "endpoint": "app.api.breakglass.list_outgoing_requests",
       "middleware": 0,
@@ -6998,10 +6967,8 @@
         "app.realtime.publish_change",
         "app.services.breakglass.break_glass_enabled",
         "app.services.breakglass.emergency_unavailable",
-        "app.services.breakglass.reissue_release",
         "app.services.breakglass.reissue_sealed_release",
         "app.services.connection_authority.require_connection_side",
-        "app.services.email.capability_link",
         "app.services.ratelimit.rate_limit",
         "app.services.recent_auth.require_sharing_auth"
       ],
@@ -9823,20 +9790,51 @@
     },
     {
       "dependencies": [
-        "app.api.journal.set_journal_visibility > app.deps.require_family_member",
-        "app.deps.require_family_member > app.deps.get_current_user",
+        "app.api.journal.set_journal_visibility > app.deps.require_locked_family_member",
+        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
+        "app.deps.require_locked_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_member > app.db.get_session",
-        "app.api.journal.set_journal_visibility > app.db.get_session"
+        "app.deps.require_locked_family_access > app.db.get_session",
+        "app.deps.require_locked_family_member > app.db.get_session",
+        "app.api.journal.set_journal_visibility > app.db.get_session",
+        "app.api.journal.set_journal_visibility > app.deps.get_redis"
       ],
       "direct_calls": [
         "app.audit.log.record_audit",
+        "app.realtime.publish_change",
         "app.schemas.JournalVisibilityOut",
         "app.services.journal.require_journal_access"
       ],
       "endpoint": "app.api.journal.set_journal_visibility",
       "middleware": 0,
       "operation": "PATCH /families/{family_id}/members/{member_id}/journal-visibility"
+    },
+    {
+      "cost_evidence": [
+        "decrypt: app.api.journal.save_journal_words > app.services.journal.swap_journal_words > app.security.boundary.open_family_cipher"
+      ],
+      "dependencies": [
+        "app.api.journal.save_journal_words > app.deps.require_family_member",
+        "app.deps.require_family_member > app.deps.get_current_user",
+        "app.deps.get_current_user > app.db.get_session",
+        "app.deps.require_family_member > app.db.get_session",
+        "app.api.journal.save_journal_words > app.db.get_session",
+        "app.api.journal.save_journal_words > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.audit.log.record_audit",
+        "app.realtime.publish_change",
+        "app.schemas.JournalWordsOut",
+        "app.security.envelope.validate_journal_ciphertext",
+        "app.security.locks.acquire_family_crypto_lock",
+        "app.services.cost_admission.admit_journal_words",
+        "app.services.journal.JournalWords",
+        "app.services.journal.require_journal_access",
+        "app.services.journal.swap_journal_words"
+      ],
+      "endpoint": "app.api.journal.save_journal_words",
+      "middleware": 0,
+      "operation": "POST /families/{family_id}/members/{member_id}/journal-words"
     },
     {
       "dependencies": [
@@ -10360,7 +10358,6 @@
         "decrypt: app.api.documents.download_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.export_jobs.run_export_job > app.export.portable.apply_portable_import > app.services.supplement.set_reminders > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.documents.download_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.export_jobs.run_export_job > app.export.portable.apply_portable_import > app.services.supplement.set_reminders > app.services.schedule.create_event > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.documents.download_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.export_jobs.run_export_job > app.services.export_jobs._run_download_job > app.export.portable.build_portable_archive > app.export.portable._collect > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.documents.download_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.export_jobs.run_export_job > app.services.export_jobs._run_download_job > app.export.portable.build_portable_archive > app.export.portable._collect > app.services.file_snapshot.decrypt_file_snapshot > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.download_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.export_jobs.run_export_job > app.services.export_jobs._run_download_job > app.export.portable.build_portable_archive > app.export.portable._collect > app.services.meal_photo.read_meal_photo > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.download_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.export_jobs.run_export_job > app.services.export_jobs._run_download_job > app.export.portable.build_portable_archive > app.security.boundary.fold_pending_batches_for_read > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.download_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.file_scan.scan_stored_file > app.services.file_scan.apply_scan_verdict > app.services.file_scan._load > app.security.boundary.open_family_cipher",
@@ -10637,24 +10634,6 @@
     },
     {
       "dependencies": [
-        "app.api.documents.create_share_link > app.deps.get_current_user",
-        "app.deps.get_current_user > app.db.get_session",
-        "app.api.documents.create_share_link > app.db.get_session",
-        "app.api.documents.create_share_link > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.deps.note_foreign_refusal",
-        "app.services.feature_flags.PolicyAction",
-        "app.services.feature_flags.PolicyActor",
-        "app.services.feature_flags.require_target_policy",
-        "app.services.outward.sealed_mint_required"
-      ],
-      "endpoint": "app.api.documents.create_share_link",
-      "middleware": 0,
-      "operation": "POST /families/{family_id}/documents/{document_id}/share-links"
-    },
-    {
-      "dependencies": [
         "app.api.documents.list_share_links > app.deps.require_family_access",
         "app.deps.require_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
@@ -10747,24 +10726,6 @@
       "endpoint": "app.api.documents.unlink_record",
       "middleware": 0,
       "operation": "DELETE /families/{family_id}/documents/{document_id}/links/{record_id}"
-    },
-    {
-      "dependencies": [
-        "app.api.documents.create_collection_share_link > app.deps.get_current_user",
-        "app.deps.get_current_user > app.db.get_session",
-        "app.api.documents.create_collection_share_link > app.db.get_session",
-        "app.api.documents.create_collection_share_link > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.deps.note_foreign_refusal",
-        "app.services.feature_flags.PolicyAction",
-        "app.services.feature_flags.PolicyActor",
-        "app.services.feature_flags.require_target_policy",
-        "app.services.outward.sealed_mint_required"
-      ],
-      "endpoint": "app.api.documents.create_collection_share_link",
-      "middleware": 0,
-      "operation": "POST /families/{family_id}/collections/{collection_id}/share-links"
     },
     {
       "dependencies": [
@@ -13257,40 +13218,16 @@
       "direct_calls": [
         "app.api.capabilities._reference",
         "app.api.capabilities._report",
-        "app.api.public.report_meta_action",
+        "app.schemas.ReportShareMeta",
         "app.services.capabilities.capability_unavailable",
         "app.services.outward.blob_servable",
         "app.services.outward.manifest_eligible",
-        "app.services.outward.sealed_meta_fields"
+        "app.services.outward.sealed_meta_fields",
+        "app.services.ratelimit.rate_limit"
       ],
       "endpoint": "app.api.capabilities.report_meta",
       "middleware": 0,
       "operation": "POST /capabilities/report/meta"
-    },
-    {
-      "cost_evidence": [
-        "decrypt: app.api.capabilities.report_content > app.api.public.report_content_action > app.services.report_share.build_report > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.capabilities.report_content > app.api.public.report_content_action > app.services.report_share.build_report > app.services.hubs.share.build_hub_share > app.services.hubs.share.hub_share_block > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.capabilities.report_content > app.api.public.report_content_action > app.services.report_share.build_report > app.services.report_share.assemble_report > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.capabilities.report_content > app.api.public.report_content_action > app.services.report_share.build_report > app.services.report_share.assemble_report > app.services.report_share.collect_treatments > app.security.boundary.open_family_cipher"
-      ],
-      "dependencies": [
-        "app.api.capabilities.report_content > app.db.get_session",
-        "app.api.capabilities.report_content > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.api.capabilities._record_id",
-        "app.api.capabilities._reference",
-        "app.api.capabilities._report",
-        "app.api.capabilities._uniform",
-        "app.api.public.report_content_action",
-        "app.services.capabilities.capability_unavailable",
-        "app.services.ratelimit.rate_limit",
-        "app.services.report_share.peek_active_report_by_reference"
-      ],
-      "endpoint": "app.api.capabilities.report_content",
-      "middleware": 0,
-      "operation": "POST /capabilities/report/content"
     },
     {
       "dependencies": [
@@ -13320,39 +13257,18 @@
       ],
       "direct_calls": [
         "app.api.capabilities._document",
+        "app.api.capabilities._document_blobs",
         "app.api.capabilities._reference",
-        "app.api.capabilities._sealed_document_meta",
-        "app.api.capabilities._uniform",
-        "app.api.public.document_meta_action",
-        "app.services.capabilities.capability_unavailable"
+        "app.schemas.ShareLinkMeta",
+        "app.services.capabilities.capability_unavailable",
+        "app.services.outward.blob_servable",
+        "app.services.outward.manifest_eligible",
+        "app.services.outward.sealed_meta_fields",
+        "app.services.ratelimit.rate_limit"
       ],
       "endpoint": "app.api.capabilities.document_meta",
       "middleware": 0,
       "operation": "POST /capabilities/document/meta"
-    },
-    {
-      "cost_evidence": [
-        "decrypt: app.api.capabilities.document_content > app.api.public.document_content_action > app.services.share_link.read_collection_through_link > app.services.share_link.zip_documents > app.services.file_snapshot.decrypt_file_snapshot > app.security.boundary.open_family_cipher",
-        "parser: app.api.capabilities.document_content > app.api.public.document_content_action > app.services.image_sanitize.clean_image_for_egress",
-        "parser: app.api.capabilities.document_content > app.api.public.document_content_action > app.services.share_link.clean_collection_images > app.services.image_sanitize.clean_image_for_egress"
-      ],
-      "dependencies": [
-        "app.api.capabilities.document_content > app.db.get_session",
-        "app.api.capabilities.document_content > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.api.capabilities._document",
-        "app.api.capabilities._record_id",
-        "app.api.capabilities._reference",
-        "app.api.capabilities._uniform",
-        "app.api.public.document_content_action",
-        "app.services.capabilities.capability_unavailable",
-        "app.services.ratelimit.rate_limit",
-        "app.services.share_link.peek_active_by_reference"
-      ],
-      "endpoint": "app.api.capabilities.document_content",
-      "middleware": 0,
-      "operation": "POST /capabilities/document/content"
     },
     {
       "dependencies": [
@@ -13794,6 +13710,7 @@
         "decrypt: app.api.v1.measurements.create_measurement > app.api.measurement.log_measurement > app.api.measurement._held_copies > app.services.measurement.find_held_copies > app.security.boundary.open_family_cipher",
         "decrypt: app.api.v1.measurements.create_measurement > app.api.measurement.log_measurement > app.api.measurement._refresh_replaced_mirrors > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher",
         "decrypt: app.api.v1.measurements.create_measurement > app.api.measurement.log_measurement > app.services.measurement.create_measurement > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.v1.measurements.create_measurement > app.api.measurement.log_measurement > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.v1.measurements.create_measurement > app.api.measurement.log_measurement > app.services.profile_sync.mirror_measurement > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope"
       ],
       "dependencies": [

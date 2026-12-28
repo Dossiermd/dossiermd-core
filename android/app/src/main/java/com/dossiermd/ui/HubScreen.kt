@@ -75,7 +75,6 @@ fun HubScreen(
     var draft by remember(fid, hubId) { mutableStateOf<HubDraft?>(null) }
     var sheet by remember(fid, hubId) { mutableStateOf<HubTileSheetState?>(null) }
     var templatesOpen by remember(fid, hubId) { mutableStateOf(false) }
-    var shareOpen by remember(fid, hubId) { mutableStateOf(false) }
     var conflict by remember(fid, hubId) { mutableStateOf<HubOut?>(null) }
     var confirmDelete by remember(fid, hubId) { mutableStateOf(false) }
     val writes = rememberFormWrite(fid to hubId)
@@ -84,7 +83,7 @@ fun HubScreen(
 
     val recordsState by featureLoad(session, emptyList(), listOf(fid, hub?.member_id, hub?.record_id, "hub-record")) {
         val h = hub
-        if (h == null || h.record_id == null) emptyList() else readPersonRecordsOrSaved(repo.api, fid, h.member_id)
+        if (h == null || h.record_id == null) emptyList() else readRecordsOrSaved(repo.api, fid, h.member_id).rows
     }
     val memberState by key(fid, hub?.member_id) { load(fid to hub?.member_id) {
         hub?.member_id?.let { repo.api.member(fid, it) }
@@ -187,7 +186,6 @@ fun HubScreen(
                             }
                         }
                         if (editable) {
-                            OutlinedButton(enabled = !offline && !saving, onClick = { shareOpen = true }) { Text(HubCopy.SHARE) }
                             HubOverflow(
                                 h,
                                 enabled = !offline && !saving,
@@ -335,7 +333,6 @@ fun HubScreen(
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(HubCopy.CANCEL) } },
         )
     }
-    if (shareOpen && hub != null) HubShareDialog(repo, session, hub, sel, onDismiss = { shareOpen = false })
 }
 
 @Composable

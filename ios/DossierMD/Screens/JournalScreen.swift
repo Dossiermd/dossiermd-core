@@ -176,12 +176,11 @@ func canSetJournalVisibility(_ member: MemberDto?, _ userId: String?, _ canEdit:
 let JOURNAL_KEY_LOCKED = "Private diary encryption key is locked — sign in again to save private notes."
 
 /// The author whose journal key seals `member`'s prose: the signed-in user for their OWN journal,
-/// unless they made it family-visible. Nil means the entry is stored like the rest of the record.
+/// also while it is shared with the family (only UI/JournalShare.swift sends its words readable). Nil means the entry is stored like the rest of the record.
 /// The one rule behind this screen's Save and the voice confirm card.
 /// TWIN: web JournalPage ↔ Android ui/JournalScreen.kt.
 func journalSealAuthor(_ member: MemberDto?, _ userId: String) -> String? {
-    guard let member, member.user_id == userId, member.journal_visibility != "family" else { return nil }
-    return userId
+    isJournalAuthor(member, userId) ? userId : nil
 }
 
 /// Shown while an earlier save of the day has landed but the day has not been read again.
@@ -219,7 +218,7 @@ struct JournalScreen: View {
     @State private var journalRead: LoadState<JournalRead> = .loading
     /// The day the editor holds, when it is not today (JournalDayEditor).
     @State private var editorDay: String?
-    @State private var recordsState: LoadState<[RecordOut]> = .loading
+    @State private var recordsState: LoadState<RecordsRead> = .loading
     /// The same window of nights, for the derived short-night factor. Read-only: nothing
     /// about the journal leaves the device, and this adds no call beyond the sleep list.
     @State private var sleepState: LoadState<[SleepEntryOut]> = .loading
@@ -277,14 +276,15 @@ struct JournalScreen: View {
             capturesReady: read.ready
         )
     }
-    private var records: [RecordOut] { recordsState.value ?? [] }
+    private var records: [RecordOut] { recordsState.value?.rows ?? [] }
     private var nights: [SleepEntryOut] { sleepState.value ?? [] }
 
     private func recordName(_ id: String) -> String { records.first { $0.id == id }?.title ?? "Linked condition" }
 
     var body: some View {
         let feed = feed
-        ScreenColumn("Journal", eyebrow: "Private to you · never in reports or shares") {
+        ScreenColumn("Journal", eyebrow: activeMemberDto?.journal_visibility == "family"
+            ? "Shared with your family · never in reports or shares" : "Private to you · never in reports or shares") {
             if mayRead, let text = savedCapture?.text(captures.current(repo).writes) { MutedText(text) }
             if memberId == nil {
                 MutedText("No person selected.")
@@ -299,17 +299,18 @@ struct JournalScreen: View {
                 }
             } else {
                 if mayShare, let m = activeMemberDto {
-                    JournalVisibilityCard(current: m.journal_visibility) { next in
-                        Task {
-                            do {
-                                _ = try await repo.api.setJournalVisibility(
-                                    fid, memberId: m.id, visibility: next)
-                                refresh += 1
-                            } catch {
-                                self.error = "Could not change who can see this."
-                            }
-                        }
+                    JournalVisibilityCard(
+                        repo: repo, familyId: fid, member: m,
+                        unitName: session.me.units.first { $0.id == fid }?.name ?? "your family",
+                        authorUserId: isJournalAuthor(m, session.me.id) ? session.me.id : nil,
+                        entries: feed.synced
+                    ) {
+                        // In place: a reload would take the card and the editor off the screen.
+                        let family = fid
+                        if let people = try? await repo.api.members(family), family == fid { membersState = .loaded(people) }
+                        refresh += 1
                     }
+                    .id("\(session.me.id)|\(fid)|\(m.id)")
                 }
                 if let memberId { CaptureFeedback(repo: repo, writes: captures.current(repo).writes.filter { !isJournalConflict($0) }, familyId: fid, memberId: memberId, kinds: ["journal_entry"]) }
                 if let error { Text(error).font(.subheadline).foregroundStyle(Color.brandDestructive) }
@@ -333,14 +334,14 @@ struct JournalScreen: View {
             let answered = known.filter { $0.kind == "journal_entry" && ($0.confirmedId != nil || isJournalConflict($0)) }.map(\.idempotencyKey)
             var rows = try await repo.api.journalEntries(fid, memberId: m, start: since)
             for day in older { rows += try await repo.api.journalEntries(fid, memberId: m, start: day, end: day) }
-            let entries = rows.map { VaultCustody.decryptJournalEntry($0, familyId: fid) }
+            let entries = rows.map { VaultCustody.decryptJournalEntry($0, familyId: fid, memberId: m) }
             // The offline copy says nothing about what this device just sent, or about older days.
             if OfflineState.shared.offline { return JournalRead(entries: entries) }
             return JournalRead(entries: entries, answered: Set(answered), olderDays: Set(older))
         }
         .loadTask(id: "rec|\(fid)|\(memberId ?? "")|\(refresh)", session: session, flags: [], into: $recordsState) {
-            guard let m = memberId else { return [] }
-            return try await repo.api.records(fid, memberId: m)
+            guard let m = memberId else { return RecordsRead(rows: [], complete: true, observation: ReadObservation()) }
+            return try await readRecordsOrSaved(repo.api, fid, memberId: m)
         }
         // The same window the journal itself loads — writing an entry doesn't change a
         // night, so this one isn't tied to `refresh`.
@@ -376,7 +377,7 @@ struct JournalScreen: View {
                 let asked = await MainActor.run {
                     guard memberId == person, toDelete == nil else { return false }
                     deleteChanged = reason
-                    toDelete = VaultCustody.decryptJournalEntry(now, familyId: fid)
+                    toDelete = VaultCustody.decryptJournalEntry(now, familyId: fid, memberId: person)
                     return true
                 }
                 // Another entry's question is open: say that this one was not deleted.
@@ -411,7 +412,7 @@ struct JournalScreen: View {
         if editable, let memberId {
             JournalDayEditor(
                 repo: repo, session: session, fid: fid, memberId: memberId, member: activeMemberDto,
-                todayIso: todayIso, entriesState: entriesState, feed: feed, records: records,
+                todayIso: todayIso, entriesState: entriesState, feed: feed, records: records, recordsIncomplete: recordsState.value?.complete == false,
                 recordName: recordName, dayRead: dayRead,
                 onDay: { editorDay = $0 },
                 onSaved: { savedCapture = $0 },
@@ -448,7 +449,7 @@ struct JournalScreen: View {
             ListState(state: entries.isEmpty ? entriesState : .loaded(entries), empty: "No entries yet.", onRetry: { refresh += 1 }) { list in
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(list.sorted { $0.entry_date > $1.entry_date }) { e in
-                        JournalEntryRow(e: e, editable: editable && !e.id.hasPrefix("pending:") && !e.keyMissing, recordName: recordName) { deleteChanged = nil; toDelete = e }
+                        JournalEntryRow(e: e, userId: session.me.id, editable: editable && !e.id.hasPrefix("pending:") && !e.keyMissing, recordName: recordName) { deleteChanged = nil; toDelete = e }
                     }
                 }
             }
@@ -479,6 +480,7 @@ private struct JournalDayEditor: View {
     let entriesState: LoadState<[JournalEntryOut]>
     let feed: JournalFeed
     let records: [RecordOut]
+    let recordsIncomplete: Bool
     let recordName: (String) -> String
     let dayRead: (String) -> Bool
     let onDay: (String) -> Void
@@ -509,11 +511,11 @@ private struct JournalDayEditor: View {
     @State private var replacing: String? = nil
 
     init(repo: DossierMDRepository, session: Session, fid: String, memberId: String, member: MemberDto?,
-         todayIso: String, entriesState: LoadState<[JournalEntryOut]>, feed: JournalFeed, records: [RecordOut],
+         todayIso: String, entriesState: LoadState<[JournalEntryOut]>, feed: JournalFeed, records: [RecordOut], recordsIncomplete: Bool,
          recordName: @escaping (String) -> String, dayRead: @escaping (String) -> Bool, onDay: @escaping (String) -> Void,
          onSaved: @escaping (CaptureReceipt) -> Void, onRefresh: @escaping () -> Void) {
         self.repo = repo; self.session = session; self.fid = fid; self.memberId = memberId; self.member = member
-        self.todayIso = todayIso; self.entriesState = entriesState; self.feed = feed; self.records = records
+        self.todayIso = todayIso; self.entriesState = entriesState; self.feed = feed; self.records = records; self.recordsIncomplete = recordsIncomplete
         self.recordName = recordName; self.dayRead = dayRead; self.onDay = onDay; self.onSaved = onSaved; self.onRefresh = onRefresh
         _day = State(initialValue: todayIso)
     }
@@ -707,7 +709,7 @@ private struct JournalDayEditor: View {
             }
         }
         if records.isEmpty {
-            MutedText("No conditions recorded for this person yet.")
+            MutedText(recordsIncomplete ? EMERGENCY_INCOMPLETE : "No conditions recorded for this person yet.")
         } else {
             Field("Link a condition…", text: $condQuery)
             if !conditionMatches.isEmpty {
@@ -780,7 +782,7 @@ private struct JournalDayEditor: View {
 
     private func flushDraft() {
         guard draftReady, !draftUnopened, editor.dirty,
-              let stored = StoredJournalDraft.of(editor.draft, base: editor.base, sealAuthor: sealAuthor, day: day) else { return }
+              let stored = StoredJournalDraft.of(editor.draft, base: editor.base, sealAuthor: sealAuthor, day: day, familyId: fid, memberId: memberId) else { return }
         repo.keepJournalDraft(session.me.id, fid, memberId, day, stored)
     }
 
@@ -820,9 +822,10 @@ private struct JournalDayEditor: View {
     private func save(replacesDamaged: Bool) {
         guard canSave else { return }
         let rawText = editor.text.trimmed
-        let sealedText = (sealAuthor != nil && !rawText.isEmpty)
-            ? VaultCustody.encryptJournalText(authorUserId: sealAuthor!, entryDateIso: day, plaintext: rawText)
-            : nil
+        // Words that came sealed leave sealed, also from the journal of someone without a login.
+        let sealedText = rawText.isEmpty ? nil : editor.draft.sealed ?? sealAuthor.flatMap {
+            VaultCustody.encryptJournalText(authorUserId: $0, entryDateIso: day, plaintext: rawText, familyId: fid, memberId: memberId)
+        }
         if sealAuthor != nil && !rawText.isEmpty && sealedText == nil {
             error = JOURNAL_KEY_LOCKED
             return
@@ -934,11 +937,9 @@ private struct RefusedJournalCapture: View {
     }
 
     private func keepMine() {
-        guard let mine else { return }
-        // Sealed again; the revision is the one on screen.
+        guard mine != nil else { return }
+        // The same words in the same seal; the revision is the one on screen.
         var corrected = capture.body
-        corrected.text = mine.text
-        corrected.encrypted_text = nil
         corrected.expected_updated_at = saved?.updated_at
         corrected.replace_unreadable = saved?.isDamaged == true ? true : nil
         let author = sealAuthor, body = corrected
@@ -1048,6 +1049,7 @@ private struct ImpactList: View {
 
 private struct JournalEntryRow: View {
     let e: JournalEntryOut
+    let userId: String
     let editable: Bool
     let recordName: (String) -> String
     let onDelete: () -> Void
@@ -1067,7 +1069,7 @@ private struct JournalEntryRow: View {
             }
             if !e.text.isBlank {
                 Text(e.text).font(.body)
-            } else if let note = unreadableNote(e) {
+            } else if let note = unreadableNote(e, userId) {
                 Text(note)
                     .font(.caption)
                     .italic()
@@ -1097,40 +1099,5 @@ private struct JournalEntryRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-
-/// Who can see this journal — shown to the AUTHOR only.
-/// TWIN of web `components/JournalVisibilityCard.tsx` and Android `JournalVisibilityCard`.
-///
-/// The copy deliberately does NOT claim nobody else can read it: entries are encrypted under
-/// the FAMILY key, so a recovery-phrase holder can restore a backup and read them. This is an
-/// authorization boundary, not a cryptographic one — and the bug it fixed was copy that
-/// overclaimed, so overclaiming differently would be no better.
-struct JournalVisibilityCard: View {
-    let current: String
-    let onChange: (String) -> Void
-
-    private var shared: Bool { current == "family" }
-
-    var body: some View {
-        SectionCard("Who can see this") {
-            MutedText(
-                shared
-                    ? "Anyone in your family can read your entries. Only you can write them."
-                    : "Only you can open this journal in the app."
-            )
-            Button(shared ? "Make it private again" : "Share with my family") {
-                onChange(shared ? "private" : "family")
-            }
-            .buttonStyle(.bordered)
-            Text(
-                "Sharing lets them read, never write. Whoever holds this family's recovery "
-                    + "phrase can still restore a backup containing it."
-            )
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-        }
     }
 }

@@ -97,39 +97,27 @@ export const articles: HelpArticle[] = [
   {
     slug: "sharing-a-hub",
     category: "hubs",
-    title: "Sharing a hub with your clinician",
-    summary: "Send a clinician a temporary, password-protected link to one hub — or print it for an appointment.",
-    keywords: ["share", "clinician", "doctor", "link", "print", "appointment", "hub", "password"],
+    title: "Printing a hub for your clinician",
+    summary: "Print one hub, or save it as a PDF, for an appointment.",
+    keywords: ["print", "pdf", "hub", "clinician", "doctor", "appointment", "share"],
     appRoute: "/hubs",
-    related: ["build-your-own-hub"],
+    related: ["build-your-own-hub", "physician-report"],
     Body: () => (
       <>
         <p>
-          Open a hub and choose <strong>Share</strong>. You get a link a clinician can open without an account. It
-          shows that hub over the window you're looking at, with the numbers kept live until the link expires.
+          Open a hub in the web app and choose <strong>Print</strong>. You get that hub over the window you're looking
+          at, ready to print or save as a PDF.
         </p>
-        <Steps>
-          {[
-            <p>Pick how long the link lasts, and optionally who to email it to.</p>,
-            <p>
-              Keep <strong>Password protect</strong> on (the default) and send the password separately.
-            </p>,
-            <p>
-              Check <strong>Left out of the shared view</strong> before you create the link.
-            </p>,
-          ]}
-        </Steps>
-        <h2>What is never shared</h2>
         <p>
-          Journals are never shared, and anything you've marked private is left out. A hub linked to a condition you've
-          marked private can't be shared at all — its title could name the condition.
+          A hub can't be shared as a link. To give a clinician a link,{" "}
+          <HelpLink to="/help/physician-report">share a health report</HelpLink> instead.
         </p>
-        <Callout kind="note">
-          <p>
-            On the web, <strong>Print</strong> gives you exactly what the link would show, ready to save as a PDF. Revoke
-            a link at any time from <HelpLink to="/settings">Settings → Sharing &amp; access</HelpLink>.
-          </p>
-        </Callout>
+        <h2>What is left out</h2>
+        <p>
+          Journals are never printed, and anything you've marked private is left out. The page lists what was left out
+          on screen, not on paper. A hub linked to a condition you've marked private can't be printed, because its title
+          could name the condition.
+        </p>
       </>
     ),
   },

@@ -531,6 +531,20 @@ async def sweep_person(
             session, family_id, member_id, stays, request_id, counts, checkpoint
         )
         await checkpoint(counts)
+    if stays != "nothing":
+        # The person's name is sealed under the families linked to them. Hold their locks too,
+        # or a key change that has already read the name writes it back after it is cleared here.
+        # No link is added to a person who is being deleted, so the list can't grow.
+        links = (
+            await session.scalars(
+                select(MemberLink).where(
+                    or_(MemberLink.a_member_id == member_id, MemberLink.b_member_id == member_id)
+                )
+            )
+        ).all()
+        families = {family_id, *(link.other_family(family_id) for link in links)}
+        for locked in sorted(families, key=str):
+            await acquire_family_crypto_lock(session, locked, blocking=True)
     counts = await _sweep_person_tables(
         session, family_id, member_id, stays, request_id, counts, None
     )
@@ -551,6 +565,14 @@ async def sweep_person(
             await release_unused_journal(session, member)
             if member.birth_year is None and member.birth_date is not None:
                 member.birth_year = member.birth_date.year  # the year is promised to stay
+            # The placeholder keeps its links; the other family's copy of the name goes.
+            for person, name in (
+                (MemberLink.a_member_id, MemberLink.a_name_ciphertext),
+                (MemberLink.b_member_id, MemberLink.b_name_ciphertext),
+            ):
+                await session.execute(
+                    update(MemberLink).where(person == member_id).values({name: None})
+                )
             member.birth_date = None
             member.blood_type = None
             member.sleep_target_min = None
