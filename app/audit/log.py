@@ -9,8 +9,9 @@ import uuid
 from dataclasses import dataclass
 from typing import Literal
 
-from sqlalchemy import and_, case, func, inspect, or_
+from sqlalchemy import and_, case, event, func, inspect, or_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session, SessionTransaction
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.audit.context import audit_request_context
@@ -543,8 +544,8 @@ def audit_entry_fields(row: AuditLog) -> AuditFields:
 
 # Key under which the per-request key_unwrap aggregation buffer lives on ``session.info``.
 # The buffer is *opt-in*: it exists only after ``activate_key_unwrap_aggregation`` is
-# called for a live request (see ``app.deps.get_current_user``). A fresh request gets a
-# fresh session (``app.db.get_session``) and therefore a fresh ``session.info``, so the
+# called for a live request (see ``app.db.request_session``). A fresh request gets a
+# fresh session and therefore a fresh ``session.info``, so the
 # buffer is naturally request-scoped and can't leak across requests — no teardown needed.
 # Worker jobs / CLI never activate it, so their boundary opens keep writing one audit row
 # each (per-op attribution, which workers rely on).
@@ -567,6 +568,18 @@ def activate_key_unwrap_aggregation(session: AsyncSession) -> None:
 def _rolled_back(row: AuditLog) -> bool:
     """The row was added and its transaction or savepoint was undone; a committed row is not."""
     return bool(inspect(row).transient)
+
+
+# Not ``after_soft_rollback``: a savepoint that a failed flush undid ends without that event.
+@event.listens_for(Session, "after_transaction_end")
+def _recount_after_savepoint(session: Session, ended: SessionTransaction) -> None:
+    """A savepoint rollback sets a surviving row back to its older count: write the full one."""
+    if not ended.nested:
+        return
+    for row, count, evidence, root in session.info.get(_KEY_UNWRAP_BUFFER, {}).values():
+        if root is session.get_transaction() and not _rolled_back(row):
+            row.reason = _unwrap_reason(count)
+            row.evidence_ids = sorted(evidence)
 
 
 async def record_audit(

@@ -320,6 +320,7 @@
         "app.api.assistant._resolve_chat_thread",
         "app.api.assistant._sse",
         "app.api.assistant._stream_answer",
+        "app.db.request_session",
         "app.deps.require_flag",
         "app.rag.retrieval.prepare_retrieval_query",
         "app.realtime.publish_change",
