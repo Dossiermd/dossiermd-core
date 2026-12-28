@@ -1,3 +1,4 @@
+import { GuardedDialog, type GuardedWrite } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
 import { isDefiniteRefusal, useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
@@ -263,9 +264,10 @@ export function AddFoodDialog({
                 setOpen(false);
                 reset();
               }}
-            renderContent={(savedMealsTabContent) => (
-    <Dialog
+            renderContent={(savedMealsTabContent, savedMealWrites) => (
+    <GuardedDialog
       open={open}
+      writes={[log, logBatch, ...savedMealWrites]}
       onOpenChange={(o) => {
         setOpen(o);
         if (o && !log.snapshot && !logBatch.snapshot) reset();
@@ -335,7 +337,7 @@ export function AddFoodDialog({
         <FormWriteError id={logErrorId} write={log} onRetry={log.retry} onStartNewAfterReview={log.startNewAfterReview} />
         <FormWriteError id={logBatchErrorId} write={logBatch} onRetry={logBatch.retry} onStartNewAfterReview={logBatch.startNewAfterReview} />
       </DialogContent>
-    </Dialog>
+    </GuardedDialog>
   )} />} />} />} />} />;
 }
 
@@ -969,7 +971,7 @@ function SavedMealsTab({
   lockMeal: boolean;
   keyFor: (target: string) => string;
   onLogged: () => void;
-  renderContent: (content: ReactNode) => ReactNode;
+  renderContent: (content: ReactNode, writes: GuardedWrite[]) => ReactNode;
   active: boolean;
 }) {
   const qc = useQueryClient();
@@ -1041,7 +1043,7 @@ function SavedMealsTab({
           qc.invalidateQueries({ queryKey: ["meal-presets", familyId] });
           setCreating(false);
         }}
-      renderContent={(content) => renderContent(creating ? content : (
+      renderContent={(content, saveWrites) => renderContent(creating ? content : (
     <div className="mt-3 space-y-3">
       <FormWriteError id={logPresetErrorId} write={logPreset} onRetry={logPreset.retry} onStartNewAfterReview={logPreset.startNewAfterReview} />
       {/* Only while the meal it is about is still listed. */}
@@ -1101,7 +1103,7 @@ function SavedMealsTab({
         )}
       </div>
     </div>
-  ))} />;
+  ), creating ? [logPreset, ...saveWrites] : [logPreset])} />;
 }
 
 /** Mini-form to save a new meal preset: name, optional "what's in it", a meal selector
@@ -1122,7 +1124,7 @@ function SaveMealForm({
   pending: boolean;
   onCancel: () => void;
   onSaved: () => void;
-  renderContent: (content: ReactNode) => ReactNode;
+  renderContent: (content: ReactNode, writes: GuardedWrite[]) => ReactNode;
 }) {
   const [name, setName] = useState("");
   const [items, setItems] = useState("");
@@ -1222,7 +1224,7 @@ function SaveMealForm({
     </fieldset>
     <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
     </div>
-  ));
+  ), [save]);
 }
 
 function NutrientSummary({ n }: { n: Nutrients }) {
@@ -1477,7 +1479,7 @@ function EstimateTab({
       {upload.snapshot && (
         <FormWriteError id={photoErrorId} nothingToCorrect write={upload} onRetry={upload.retry} onStartNewAfterReview={upload.startNewAfterReview} />
       )}
-      {error && <p className="text-[12px] text-destructive">{error}</p>}
+      {error && <p role="alert" className="text-[12px] text-destructive">{error}</p>}
       <p className="text-[11px] text-muted-foreground">
         Estimates are rough — you'll be able to check and correct every line before it's saved.
       </p>
@@ -1614,7 +1616,7 @@ export const AI_PHOTO_UPLOADER_CONSENT_REQUIRED = "The person who added this pho
 
 /** One place that turns the documented failure codes into something a person can act on. */
 function estimateErrorMessage(err: unknown): string {
-  if (!(err instanceof ApiError)) return "Something went wrong. Please try again.";
+  if (!(err instanceof ApiError)) return "Couldn't estimate that meal. Try again in a moment.";
   // api.ts already turned a malware / scan rejection into its own sentence; the status mapping
   // below (422 "couldn't read that photo", 503 "estimating isn't available") would bury it.
   if (
@@ -1639,6 +1641,6 @@ function estimateErrorMessage(err: unknown): string {
     case 429:
       return "Too many tries just now — give it a moment.";
     default:
-      return err.message || "Something went wrong. Please try again.";
+      return err.message || "Couldn't estimate that meal. Try again in a moment.";
   }
 }

@@ -145,7 +145,7 @@ const VOCABULARY: Record<RecordType, RecordVocabulary> = {
   family_history: { titleExample: "e.g. Family history of asthma", dateLabel: "Recorded date", statusFallback: "Family history" },
   medication: { titleExample: "e.g. Amoxicillin", dateLabel: "Started", statusFallback: "Current" },
   lab_result: { titleExample: "e.g. Blood count", dateLabel: "Test date", statusFallback: "Test result" },
-  immunization: { titleExample: "e.g. Flu vaccination", dateLabel: "Given", statusFallback: "Immunization" },
+  immunization: { titleExample: "e.g. Flu vaccination", dateLabel: "Given", statusFallback: "Immunisation" },
 };
 
 /** The per-type title example, date label and status fallback. */

@@ -1,7 +1,9 @@
+import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useAuth } from "@/providers/AuthProvider";
 import { parseNumber, formatDecimalInput } from "@/lib/utils";
+import { DeceasedNotice } from "@/components/DeceasedNotice";
 import { DecimalInput } from "@/components/DecimalInput";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Moon } from "lucide-react";
@@ -9,7 +11,7 @@ import { type ReactNode, useId, useEffect, useMemo, useRef, useState } from "rea
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -20,9 +22,10 @@ import { Field } from "@/components/ui/label";
 import { Input, Textarea } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/feedback";
 import { Segmented } from "@/components/ui/section";
+import { MemberSelect } from "@/components/MemberSelect";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
 import { fmtDuration } from "@/lib/sleep";
-import type { SleepEntry } from "@/lib/types";
+import type { Member, SleepEntry } from "@/lib/types";
 import {
   cn,
   today as todayIso,
@@ -58,6 +61,7 @@ export function AddSleepDialog({
   familyId,
   memberId,
   memberName,
+  members,
   entry,
   trigger,
   open: openProp,
@@ -66,6 +70,8 @@ export function AddSleepDialog({
   familyId: string;
   memberId: string;
   memberName: string;
+  /** Optional list of local members — when passed from Quick Add, lets the caregiver switch person. */
+  members?: Member[];
   /** When given, the dialog edits this night (PATCH) rather than logging a new one. */
   entry?: SleepEntry;
   trigger?: ReactNode;
@@ -79,8 +85,14 @@ export function AddSleepDialog({
   const controlled = openProp !== undefined;
   const [openState, setOpenState] = useState(false);
   const open = openProp ?? openState;
+  const [subjectId, setSubjectId] = useState(memberId);
+  const subject = members?.find((m) => m.id === subjectId);
+  const activeMemberId = isEdit ? memberId : (subject?.id ?? memberId);
+  const activeMemberName = isEdit ? memberName : (subject?.display_name ?? memberName);
   const setOpen = (o: boolean) => {
     setOpenState(o);
+    // An unconfirmed night stays with its person, so reopening still offers its Retry.
+    if (!o && !write.snapshot) setSubjectId(memberId);
     onOpenChange?.(o);
   };
 
@@ -206,7 +218,7 @@ export function AddSleepDialog({
   };
   const errorId = useId();
   const write = useFormWrite<Parameters<typeof api.createSleep>[1], Awaited<ReturnType<typeof api.createSleep>>>({
-    owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId, subjectId: memberId, endpoint: "sleep-entries" },
+    owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId, subjectId: activeMemberId, endpoint: "sleep-entries" },
     send: async ({ owner, body, key }) => {
       try {
         return { outcome: "confirmed", result: await api.createSleep(owner.familyId, body, { idempotencyKey: key }) };
@@ -222,10 +234,22 @@ export function AddSleepDialog({
     // The server's own reason for a refused night ("Time asleep can't be longer…").
     failureMessage: (err) => err instanceof ApiError && err.status === 422 ? err.message : null,
     onAcknowledged: () => {
-      qc.invalidateQueries({ queryKey: ["sleep", familyId, memberId] });
-      toast.success("Sleep logged"); setOpen(false); setForm(initial()); setModeChanged(false);
+      qc.invalidateQueries({ queryKey: ["sleep", familyId, activeMemberId] });
+      toast.success("Sleep logged"); setOpen(false); setSubjectId(memberId); setForm(initial()); setModeChanged(false);
     },
   });
+  // An unconfirmed night waits with its person (useFormWrite parks it); its fields wait here.
+  const unconfirmed = useRef(new Map<string, ReturnType<typeof initial>>());
+  const pickSubject = (id: string) => {
+    if (write.snapshot) {
+      unconfirmed.current.set(activeMemberId, form);
+      setForm(initial());
+    }
+    const waiting = unconfirmed.current.get(id);
+    if (waiting) setForm(waiting);
+    unconfirmed.current.delete(id);
+    setSubjectId(id);
+  };
   const mutation = useMutation({
     mutationFn: () => {
       const body = buildBody();
@@ -250,7 +274,7 @@ export function AddSleepDialog({
       return api.updateSleep(familyId, entry!.id, Object.fromEntries(Object.entries(body).filter(([key]) => changed.has(key))));
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["sleep", familyId, memberId] });
+      qc.invalidateQueries({ queryKey: ["sleep", familyId, activeMemberId] });
       toast.success(isEdit ? "Night updated" : "Sleep logged");
       setOpen(false);
     },
@@ -266,7 +290,7 @@ export function AddSleepDialog({
   });
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!write.busy) setOpen(o); }}>
+    <GuardedDialog open={open} onOpenChange={setOpen} writes={[write]}>
       {(!controlled || trigger) && (
         <DialogTrigger asChild>
           {trigger ?? (
@@ -282,18 +306,25 @@ export function AddSleepDialog({
             e.preventDefault();
             if (problem || write.busy) return;
             if (isEdit) mutation.mutate();
-            else { const body = { member_id: memberId, ...buildBody() }; write.correct(body); void write.submit(body); }
+            else { const body = { member_id: activeMemberId, ...buildBody() }; write.correct(body); void write.submit(body); }
           }}
         >
           <DialogHeader>
             <DialogTitle>{isEdit ? "Edit this night" : "How did you sleep?"}</DialogTitle>
             <DialogDescription>
-              For {memberName}. Times and notes are encrypted.
+              For {activeMemberName}. Times and notes are encrypted.
             </DialogDescription>
           </DialogHeader>
           {mutation.error && <p role="alert" className="text-sm text-destructive">{mutation.error.message}</p>}
           <div className="mt-4 space-y-4">
+          {/* Outside the locked fields: one person's unconfirmed night never blocks another's. */}
+          {members && members.length > 1 && !isEdit && (
+            <fieldset disabled={write.busy}>
+              <MemberSelect id="sl-member" members={members} value={activeMemberId} onChange={pickSubject} />
+            </fieldset>
+          )}
           <fieldset disabled={mutation.isPending || write.editsLocked} aria-describedby={errorId} className="space-y-4">
+            {!isEdit && <DeceasedNotice person={subject} />}
             <Field label="Night of (the morning you woke up)" htmlFor="sl-night">
               <Input
                 id="sl-night"
@@ -393,9 +424,11 @@ export function AddSleepDialog({
           </fieldset>
           <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
             <div className="flex gap-2">
-              <Button type="button" variant="outline" className="flex-1" onClick={() => setOpen(false)}>
-                Cancel
-              </Button>
+              <DialogClose asChild>
+                <Button type="button" variant="outline" className="flex-1">
+                  Cancel
+                </Button>
+              </DialogClose>
               <Button type="submit" className="flex-1" disabled={mutation.isPending || write.editsLocked || !!problem}>
                 {(mutation.isPending || write.busy) && <Spinner className="size-4 text-primary-foreground" />}
                 {isEdit ? "Save changes" : "Save"}
@@ -404,7 +437,7 @@ export function AddSleepDialog({
           </div>
         </form>
       </DialogContent>
-    </Dialog>
+    </GuardedDialog>
   );
 }
 

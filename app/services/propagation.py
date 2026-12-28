@@ -8,7 +8,8 @@ the family-tree safety rails are enforced here:
 2. the record is hereditary (and not Tier-2 / excluded),
 3. an **accepted connection** links owner ↔ recipient,
 4. a **confirmed member link** places a relative of the record's subject in the
-   recipient unit within ``max_degree`` (this is what the assembled tree proves).
+   recipient unit within ``max_degree`` (this is what the assembled tree proves). Someone
+   whose waiting deletion removes them completely proves nothing any more.
 
 Each auto-created share is an ordinary audited ``SharedRecord`` (per-share CEK),
 so it inherits revocation and the existing access trail. Sharing is idempotent —
@@ -106,10 +107,13 @@ async def notify_first_degree_relatives(
     if not connected:
         return 0
     # Degree 1 only — parents/children/siblings of the record's subject.
-    tree = await assemble_connected_tree(session, record.family_id, record.member_id, max_degree=1)
+    tree = await assemble_connected_tree(
+        session, record.family_id, record.member_id, max_degree=1, after_deletions=True
+    )
     today = datetime.datetime.now(tz=datetime.UTC).date()
     notified: set[uuid.UUID] = set()
-    for member_id, member in tree.members.items():
+    # Someone being deleted comes last: the nudge goes with the person it is addressed to.
+    for member_id, member in sorted(tree.members.items(), key=lambda row: row[0] in tree.leaving):
         if member.family_id == record.family_id or member.family_id not in connected:
             continue
         if member.family_id in notified:
@@ -153,6 +157,19 @@ async def notify_first_degree_relatives(
     return len(notified)
 
 
+async def family_history_alerted(session: AsyncSession, record_id: uuid.UUID) -> set[uuid.UUID]:
+    """Families holding a first-degree nudge for this record. Read before the commit, so the
+    targets of the live update come from stored rows."""
+    return set(
+        await session.scalars(
+            select(Notification.family_id).where(
+                Notification.source_record_id == record_id,
+                Notification.kind == "family_history",
+            )
+        )
+    )
+
+
 async def propagate_record(
     session: AsyncSession,
     record: MedicalRecord,
@@ -182,7 +199,11 @@ async def propagate_record(
 
     # Degrees of every reachable person from the record's subject.
     tree = await assemble_connected_tree(
-        session, record.family_id, record.member_id, max_degree=policy.max_degree
+        session,
+        record.family_id,
+        record.member_id,
+        max_degree=policy.max_degree,
+        after_deletions=True,
     )
     recipients: set[uuid.UUID] = set()
     for member_id, member in tree.members.items():

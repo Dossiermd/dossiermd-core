@@ -2,7 +2,7 @@ import Foundation
 
 // Twins: web/src/lib/readFailure.ts ↔ Android ui/ReadFailure.kt.
 // `savedCopy` is phones only: web keeps no offline copy.
-enum ReadFailureKind: Equatable, Sendable { case connection, server, unavailable, denied, removed, savedCopy }
+enum ReadFailureKind: Equatable, Sendable { case connection, server, unavailable, denied, removed, keysChanged, savedCopy }
 struct ReadFailure: Equatable, Sendable {
     let kind: ReadFailureKind
     let requestId: String?
@@ -21,6 +21,7 @@ func sanitizeRequestId(_ value: String?) -> String? {
 
 func readFailure(_ error: Error) -> ReadFailure {
     if error is SavedCopyUnreadableError { return ReadFailure(kind: .savedCopy) }
+    if error is VaultKeysChangedError { return ReadFailure(kind: .keysChanged) }
     if let api = error as? ApiError {
         let status = api.status
         guard api.contentType?.range(of: "json", options: .caseInsensitive) != nil else {
@@ -89,6 +90,7 @@ func readFailureMessage(_ failure: ReadFailure) -> String {
     case .unavailable: return "This information couldn't be loaded. Try again."
     case .denied: return "You don't have access to this information."
     case .removed: return "This information is no longer available."
+    case .keysChanged: return VAULT_KEYS_CHANGED
     case .savedCopy: return "Couldn't reach DossierMD, and the copy saved on this device can't be opened. Try again when you're online."
     }
 }

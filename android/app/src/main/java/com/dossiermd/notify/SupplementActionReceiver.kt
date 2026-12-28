@@ -87,7 +87,9 @@ class SupplementActionReceiver : BroadcastReceiver() {
                     repo.logSupplementIntake(
                         familyId,
                         supplementId,
-                        SupplementIntakeCreate(taken_on = dueOn, taken_at = takenAt, source = "manual"),
+                        SupplementIntakeCreate(taken_on = dueOn, taken_at = takenAt, source = "manual",
+                            reminder_time = intent.getStringExtra(EXTRA_REMINDER_TIME),
+                            reminder_on = intent.getStringExtra(EXTRA_DUE_ON)),
                         confirmOffline = true,
                         headless = true,
                         idempotencyKey = idempotencyKey,
@@ -112,6 +114,7 @@ class SupplementActionReceiver : BroadcastReceiver() {
         const val EXTRA_FAMILY_ID = "family_id"
         const val EXTRA_SUPPLEMENT_ID = "supplement_id"
         const val EXTRA_DUE_ON = "due_on"
+        const val EXTRA_REMINDER_TIME = "reminder_time"
         const val EXTRA_OWNER = "mm_reminder_owner"
         const val EXTRA_NOTIF_ID = "notif_id"
     }

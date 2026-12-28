@@ -323,9 +323,9 @@ family, and the record does not keep the caller's reason
    such as `2 key unwraps`.
 
 Each worker passes its own reason when it opens a key: the export passes `user data export`, and your
-script passed `tutorial`. The log stores the fixed text `Action recorded.` instead. Within one web
-request, the openings of one family by one person fold into a single row that carries the count. A row
-says who opened which family's key and when. It does not say which records were read.
+script passed `tutorial`. The log stores the fixed text `Action recorded.` instead. Within one
+database transaction of a web request, the openings of one family by one person fold into a single
+row that carries the count. A row says who opened which family's key and when. It does not say which records were read.
 
 ## Check that link tokens are stored as hashes
 

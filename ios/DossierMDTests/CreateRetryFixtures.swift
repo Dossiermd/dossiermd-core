@@ -12,7 +12,7 @@ enum CreateRetryFixtures {
     struct Health: HealthSyncing {
         func hasAllPermissions() async -> Bool { true }
         func hasCyclePermissions() async -> Bool { true }
-        func readSamples(since: Date, until: Date) async throws -> [HcSample] { [] }
+        func readSamples(since: Date, until: Date, emit: ([HcSample]) async throws -> Void) async throws -> Bool { true }
         func readSleepSessions(since: Date, until: Date) async throws -> [HcSleepSession] { [] }
         func readCycleDays(since: Date, until: Date) async throws -> [HcCycleDay] {
             [HcCycleDay(date: "2026-10-20", flow: "light", bbt: 36.5)]

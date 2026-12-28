@@ -19,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -38,6 +37,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dossiermd.ui.design.DossierTextField
+import com.dossiermd.ui.design.OutlinedTextField
 import com.dossiermd.ui.theme.Space
 
 /** Twin: web DecimalInput.tsx ↔ iOS UI/DecimalField.swift. Domain validators own bounds.

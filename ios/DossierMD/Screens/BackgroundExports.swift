@@ -108,6 +108,7 @@ struct BackgroundExports: View {
     // so the prompt can quote it. The job IS the presentation state: clearing it closes the
     // prompt and nothing is queued.
     @State private var confirmJob: ExportJobOut?
+    @State private var deleting: ExportJobOut?
     /// The exports being downloaded or waiting for their share sheet: a second tap starts nothing.
     @State private var downloading: Set<String> = []
 
@@ -160,18 +161,7 @@ struct BackgroundExports: View {
                             downloadJob(job)
                         }
                     },
-                    onDelete: {
-                        let jobId = job.id
-                        Task { [repo, familyId] in
-                            do {
-                                try await boundedFormWrite { try await repo.api.deleteExport(familyId, jobId) }
-                                writeError = nil
-                            } catch {
-                                writeError = friendlyWriteError(error, "Could not delete the export.")
-                            }
-                            refresh += 1
-                        }
-                    },
+                    onDelete: { deleting = job },
                     onClaim: { claimMemberId = job.suggested_self_member_id }
                 )
             }
@@ -188,6 +178,14 @@ struct BackgroundExports: View {
         ) { [repo, familyId] in
             try await repo.api.listExports(familyId)
         }
+        // Copy TWIN: web BackgroundExports.tsx ↔ Android ui/BackgroundExports.kt.
+        .confirmDialog(
+            "Delete this \(deleting?.kind ?? "export")?",
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            message: deleting?.kind == "import"
+                ? "This removes the import from the list and deletes its uploaded file. Anything already imported stays in your records."
+                : "This deletes the prepared file. Your records in DossierMD aren't affected."
+        ) { if let deleting { delete(deleting) } }
         .sheet(isPresented: Binding(get: { claimMemberId != nil }, set: { if !$0 { claimMemberId = nil } })) {
             if let id = claimMemberId {
                 ClaimSelfDialog(
@@ -213,6 +211,18 @@ struct BackgroundExports: View {
             Button("Cancel", role: .cancel) {}
         } message: { job in
             Text(mobileDataConfirmMessage(sizeBytes: job.byte_size.map { Int64($0) }, verb: "download"))
+        }
+    }
+
+    private func delete(_ job: ExportJobOut) {
+        Task { [repo, familyId] in
+            do {
+                try await boundedFormWrite { try await repo.api.deleteExport(familyId, job.id) }
+                writeError = nil
+            } catch {
+                writeError = friendlyWriteError(error, "Could not delete the export.")
+            }
+            refresh += 1
         }
     }
 

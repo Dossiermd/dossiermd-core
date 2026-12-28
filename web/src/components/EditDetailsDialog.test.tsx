@@ -168,4 +168,13 @@ describe("EditDetailsDialog", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/before the date of birth/);
     expect(save().disabled).toBe(true);
   });
+
+  it("renames a living person whose stored birth and leftover date of passing can't be right", () => {
+    open({ ...impossible, birth_date: null, birth_year: 1850, is_deceased: false, deceased_on: "1920-01-01" });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Rose Ellen" } });
+    expect(save().disabled).toBe(false);
+    fireEvent.click(screen.getByLabelText("Deceased"));
+    fireEvent.click(screen.getByLabelText("Deceased"));
+    expect(save().disabled).toBe(false);
+  });
 });

@@ -598,12 +598,20 @@ struct Me: Codable, Hashable, Identifiable {
     var mfa_enrolled: Bool? = nil
     // Families this person owns whose recovery phrase nobody holds.
     @DefaultEmptyList var recovery_phrase_needed: [String] = []
+    // Families this person owns whose current keys a 72-hour recovery gave to a device.
+    @DefaultEmptyList var keys_released: [KeysReleasedOut] = []
     // When a held password reset takes effect; nil = none waiting.
     var reset_hold_release_at: String? = nil
     // What is waiting: "reset" | "recovery" (a 72-hour recovery) | "recovery_ready" (released,
     // not yet finished). Nil from an older server: a release time alone is a reset hold.
     // Rendered by `holdBanner` (UI/RecoveryEscrow.swift). TWIN: web `MeResponse.reset_hold_kind`.
     var reset_hold_kind: String? = nil
+}
+
+struct KeysReleasedOut: Codable, Hashable {
+    var family_id: String
+    var released_at: String
+    var can_change: Bool
 }
 
 // One row of GET /me/security-activity; the caller's own account events, newest first.
@@ -870,9 +878,13 @@ struct ChangeEmailRequest: Codable, Hashable {
 
 // A password-never-sent account proves its current password without sending it
 // (`Security/OpaqueAccount.swift`). TWIN: Android data/ApiModels.kt, web api.gen.ts.
+/// `preauth_nonce` + `attempt_grant`: a mailed sign-in code's admission. It goes with this step, the
+/// one that waits, never with the form that carries the proof.
 struct OpaqueProofStartIn: Codable, Hashable {
     var ke1: String
     var blinded_element: String? = nil
+    var preauth_nonce: String? = nil
+    var attempt_grant: String? = nil
 }
 
 struct OpaqueProofStartOut: Codable, Hashable {
@@ -1143,6 +1155,8 @@ struct StepUpRequest:Encodable {
 struct StepUpOut:Decodable {let step_up_token:String;let expires_at:String}
 struct StepUpPasskeyBeginRequest:Encodable {let family_id:String;var purpose="bulk_egress"}
 struct StepUpPasskeyBeginOut:Decodable {let handle:String;let options:[String:JSONValue]}
+/// `keys_released`: a recovery had already handed out the family keys. TWIN: Android data/ApiModels.kt.
+struct ResetHoldCancelOut:Decodable {let keys_released:Bool}
 /// Cancel a held reset: exactly one of the password or an older passkey's assertion
 /// (ceremony purpose "reauth"), plus the owner admission (`preauth_nonce` + `attempt_grant`) when a
 /// sign-in code was accepted. TWIN: Android data/ApiModels.kt ResetHoldCancelRequest.
@@ -1371,6 +1385,13 @@ struct DemoVaultBundleOut: Codable, Hashable {
     var priv_vault_private_seed: String? = nil
 }
 
+/// A family this login belongs to whose key no owner has shared with it yet.
+struct PendingFamilyKeyOut: Codable, Hashable {
+    var family_id: String
+    var key_epoch: Int
+    var code: String
+}
+
 struct VaultKeysOut: Codable, Hashable {
     var user_id: String
     var has_secret_key: Bool
@@ -1379,6 +1400,7 @@ struct VaultKeysOut: Codable, Hashable {
     var wrapped_user_keys: String? = nil
     var wrapped_vk_journal: String? = nil
     var family_keys: [FamilyMemberKeyOut]? = nil
+    var pending_family_keys: [PendingFamilyKeyOut]? = nil
     var demo_bundles: [DemoVaultBundleOut]? = nil
     var vault_epoch: [String: JSONValue]
 }

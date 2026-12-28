@@ -292,14 +292,19 @@ function AboutYouPage({ onBack, onDone }: { onBack: (() => void) | null; onDone:
   };
   return (
     <SetupPage step={2} title="About you" intro="Normal ranges and reminders depend on your age and sex."
-      onBack={onBack} error={error}
+      onBack={onBack} error={error ?? (members.isLoadingError ? "Couldn't load your profile details. Try again, or skip this for now." : null)}
       actions={<>
+        {members.isLoadingError && (
+          <Button variant="outline" size="lg" disabled={members.isFetching} onClick={() => void members.refetch()}>
+            {members.isFetching ? "Retrying…" : "Try again"}
+          </Button>
+        )}
         <Button size="lg" disabled={!self || !!problem || saving} onClick={() => void save()}>{saving ? "Saving…" : "Continue"}</Button>
         <Button variant="ghost" disabled={saving} onClick={onDone}>Skip</Button>
       </>}>
       {/* A full date of birth on record already says the year. A half-typed year isn't a mistake yet. */}
       {!self?.birth_date && <Field label="Birth year" htmlFor="setup-year" error={(yearFocused && year.length < 4 ? null : problem) ?? undefined}>
-        <Input id="setup-year" inputMode="numeric" maxLength={4} value={year} disabled={saving}
+        <Input id="setup-year" inputMode="numeric" maxLength={4} placeholder="e.g. 1988" value={year} disabled={saving}
           onFocus={() => setYearFocused(true)} onBlur={() => setYearFocused(false)}
           onChange={(e) => { setTypedYear(e.target.value.replace(/\D/g, "")); setError(null); }} />
       </Field>}

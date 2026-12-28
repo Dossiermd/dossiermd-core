@@ -18,7 +18,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +48,9 @@ import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ModalBottomSheet
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 import java.time.LocalDate
 
 /**
@@ -281,7 +283,7 @@ internal fun QuickDoseSheet(
                 val rows = itemList?.let { quickDoseRows(it, todayIso, taken) }
                 PrivateOmittedLine(listOf("supplements"), subject)
                 when {
-                    state == null -> CenteredLoader()
+                    state == null -> SectionLoading()
                     // A failed read is not "nothing tracked" (read honesty): say so, offer the retry.
                     state.isFailure -> SectionReadError(
                         "${memberName?.let { "$it's" } ?: "The"} medications and supplements couldn't be loaded, so none are listed here.",
@@ -347,12 +349,7 @@ internal fun QuickDoseSheet(
                 // A refused time, a guarded or failed save, or the offline receipt — TalkBack hears it
                 // (web shows these as toasts).
                 failure?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
+                    WriteError(it)
                 } ?: receipt?.takeIf { doseLog.undo.pending != null }?.let {
                     Text(
                         it,

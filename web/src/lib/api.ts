@@ -1911,7 +1911,7 @@ export const api = {
   rescueAccount: (token: string) =>
     request<Schemas["AccountRescueOut"]>("/auth/rescue", { method: "POST", body: { token }, auth: false, retry: false }),
   // Cancelling needs the current password or a passkey made before the reset was requested.
-  cancelResetHold: (body: Schemas["ResetHoldCancelRequest"]) => request<void>("/auth/reset-hold", { method: "DELETE", body }),
+  cancelResetHold: (body: Schemas["ResetHoldCancelRequest"]) => request<Schemas["ResetHoldCancelOut"]>("/auth/reset-hold", { method: "DELETE", body }),
   securityActivity: (params: { limit?: number; before?: string } = {}) => {
     const query = new URLSearchParams();
     if (params.limit !== undefined) query.set("limit", String(params.limit));
@@ -3502,7 +3502,8 @@ export const api = {
     id: string,
     // `dose` records a different dose than the regimen's; `taken_at` an ISO time
     // other than now. Both optional — {} logs the standard dose as-prescribed.
-    body?: { taken_on?: string; source?: string; taken_at?: string; dose?: string },
+    // `reminder_time` and `reminder_on` name the reminder the dose answers.
+    body?: { taken_on?: string; source?: string; taken_at?: string; dose?: string; reminder_time?: string; reminder_on?: string },
     opts?: CreateOptions,
   ) =>
     request<SupplementIntake>(`/families/${seg(familyId)}/supplements/${seg(id)}/log`, {

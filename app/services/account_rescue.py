@@ -264,13 +264,14 @@ async def _cancel_held_reset(
 ) -> AccountRescueOut:
     """The hold only: the secure steps don't run. With no hold left the reset already applied
     or was cancelled, so saying "your password hasn't changed" could be false: the link is dead."""
-    from app.services.password_reset_hold import CANCELLED_BY_LINK, cancel_hold
+    from app.services.password_reset_hold import CANCELLED_BY_LINK, cancel_hold, recovery_released
 
     await session.rollback()
     now = datetime.now(UTC)
     try:
-        await lock_credential_user(session, user_id)
+        user = await lock_credential_user(session, user_id)
         link = await _locked_link(session, link_id, now)
+        released = recovery_released(user)
         # ``cancel_hold`` queues, in this transaction, the end of each recovery-service hold
         # it lets go of: the one the api hold names, and the one a released escrow's staged
         # grant came from; never "every hold of this login".
@@ -289,7 +290,7 @@ async def _cancel_held_reset(
     await send_hold_ends(session, user_id=user_id)
     with contextlib.suppress(Exception):  # realtime is best-effort
         await publish_user_change(redis, user_id, "profile")
-    return AccountRescueOut(outcome="reset_cancelled")
+    return AccountRescueOut(outcome="keys_released" if released else "reset_cancelled")
 
 
 async def _send_reset_link(redis: Any, session: AsyncSession, user_id: UUID) -> None:

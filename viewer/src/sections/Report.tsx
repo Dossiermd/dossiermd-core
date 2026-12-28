@@ -27,7 +27,7 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * Nothing prints on mount or navigation.
  */
 import { ReportView } from "@/components/ReportView";
-import { EmptyState } from "@/components/ui/feedback";
+import { EmptyState, Spinner } from "@/components/ui/feedback";
 import { reportSectionLabel } from "@/lib/report";
 import type { ReportSection } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
@@ -163,7 +163,7 @@ export function Report() {
               type="button"
               disabled={empty}
               onClick={() => setBuilt(true)}
-              className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="min-h-[44px] rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50"
             >
               Build report
             </button>
@@ -243,7 +243,7 @@ function ReportBody({
         onClick={() => {
           if (printable) window.print();
         }}
-        className="inline-flex shrink-0 items-center rounded-xl border border-border px-4 py-2 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50"
+        className="inline-flex min-h-[44px] shrink-0 items-center rounded-xl border border-border bg-card px-4 py-2 text-sm font-semibold transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50"
       >
         <Printer className="mr-2 size-4" aria-hidden="true" /> Print / Save PDF
       </button>
@@ -254,7 +254,8 @@ function ReportBody({
     return (
       <>
         {actions}
-        <Card className="p-6 text-center">
+        <Card role="status" className="p-6 text-center">
+          <Spinner decorative className="mx-auto mb-2 size-5" />
           <p className="text-sm font-medium">Assembling the report…</p>
           <p className="mt-1 text-sm text-muted-foreground">
             {loaded} of {total} part{total === 1 ? "" : "s"} read from this archive.
@@ -268,7 +269,7 @@ function ReportBody({
     <>
       {actions}
       {errors.length > 0 && (
-        <p className="mb-3 text-sm text-muted-foreground print:hidden">
+        <p role="alert" className="mb-3 rounded-lg border border-ochre/40 bg-ochre-tint px-3 py-2 text-sm text-foreground print:hidden">
           {errors.length} part{errors.length === 1 ? "" : "s"} of this archive couldn&rsquo;t be
           read ({errors.join(", ")}), so the report below leaves them out.
         </p>
@@ -280,7 +281,11 @@ function ReportBody({
             {/* Summaries come from the archive's report-scope policy; an older archive has none. */}
             {archivePolicies(boot).status !== "ready" && " Summary unavailable — offline measurement policy is not available for this window."}
           </p>}
-          {sections.includes("measurements") && report.measurement_unavailable_reason && <p>{report.measurement_unavailable_reason}</p>}
+          {sections.includes("measurements") && report.measurement_unavailable_reason && (
+            <p className="mb-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+              {report.measurement_unavailable_reason}
+            </p>
+          )}
           <ReportView
             report={report}
             forPrint
@@ -305,7 +310,7 @@ function Check({
   onChange: () => void;
 }) {
   return (
-    <label className="flex cursor-pointer items-center gap-2 text-sm">
+    <label className="flex min-h-[36px] cursor-pointer items-center gap-2 py-1 text-sm">
       <input
         type="checkbox"
         checked={checked}

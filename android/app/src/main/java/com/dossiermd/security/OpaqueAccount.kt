@@ -43,6 +43,8 @@ object OpaqueAccount {
     /** The account-password fields a re-auth body carries at its top level. */
     val PROVEN_PASSWORD_FIELDS = listOf("password", "current_password")
 
+    private val SPENT_AT_START_FIELDS = listOf("preauth_nonce", "attempt_grant")
+
     /** The current password was wrong: found here, before the protected request was sent. */
     class WrongPasswordException : Exception(WRONG_CURRENT_PASSWORD)
 
@@ -96,6 +98,7 @@ object OpaqueAccount {
     /**
      * [body] with its password replaced by [proof]: the field is sent EMPTY (the schemas that
      * require it accept `""` beside a proof) or, for step-up and cancelling a held reset, left out.
+     * A mailed code's grant is left out too: the start of the proof spent it.
      */
     fun provenBody(body: JsonObject, path: String, proof: Proof): JsonObject {
         val out = body.deepCopy()
@@ -104,6 +107,7 @@ object OpaqueAccount {
             if (!out.has(name)) continue
             if (omit) out.remove(name) else out.add(name, JsonPrimitive(""))
         }
+        SPENT_AT_START_FIELDS.forEach(out::remove)
         out.addProperty("opaque_ceremony_id", proof.ceremonyId)
         out.addProperty("opaque_ke3", proof.ke3)
         return out

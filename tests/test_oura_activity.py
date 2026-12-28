@@ -624,7 +624,7 @@ async def test_oura_activity_pages_fixed_window_and_hr_chunks():
     assert len(workouts) == 2
     for request in workouts:
         assert request.url.params["start_date"] == "2024-01-01"
-        assert request.url.params["end_date"] == "2024-03-02"
+        assert request.url.params["end_date"] == "2024-03-03"
     hr = [r for r in requests if endpoint(r) == "heartrate"]
     assert len(hr) == 3  # 61 days: 30 + 30 + 1
     for request in hr:

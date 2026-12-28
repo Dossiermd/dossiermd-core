@@ -15,9 +15,17 @@ from app.db import get_session
 from app.deps import CurrentUser, get_current_user, get_redis
 from app.models.audit import SECURITY_ACTIVITY_PREDICATE, AuditLog
 from app.models.family import Family, Membership, Role
-from app.models.family_key import FamilyKey
+from app.models.family_key import FamilyKey, FamilyMemberKey
 from app.realtime import publish_user_change
-from app.schemas import ONBOARDING_GOALS, MeResponse, ProfileUpdate, SecurityActivityOut, UnitOut
+from app.schemas import (
+    ONBOARDING_GOALS,
+    KeysReleasedOut,
+    MeResponse,
+    ProfileUpdate,
+    SecurityActivityOut,
+    UnitOut,
+)
+from app.security.rotation import MEMBER_WRAP_LEN
 from app.services import email_verification as ev
 from app.services.email import email_delivery_configured
 from app.services.feature_flags import (
@@ -28,7 +36,7 @@ from app.services.feature_flags import (
 )
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.passkeys import has_passkey
-from app.services.password_reset_hold import hold_kind, hold_release_at
+from app.services.password_reset_hold import hold_kind, hold_release_at, wrap_is_usable
 from app.services.ratelimit import auth_finish, security_store_unavailable
 
 router = APIRouter(tags=["users"])
@@ -45,9 +53,19 @@ async def _me_response(current: CurrentUser, session: AsyncSession) -> MeRespons
                     FamilyKey.id.is_not(None),
                     FamilyKey.recovery_holder_user_id.is_(None),
                 ),
+                FamilyKey.recovery_released_at,
+                FamilyMemberKey,
             )
             .join(Membership, Membership.family_id == Family.id)
             .outerjoin(FamilyKey, FamilyKey.family_id == Family.id)
+            .outerjoin(
+                FamilyMemberKey,
+                and_(
+                    FamilyMemberKey.family_id == Family.id,
+                    FamilyMemberKey.user_id == Membership.user_id,
+                    FamilyMemberKey.key_epoch == FamilyKey.key_epoch,
+                ),
+            )
             .where(Membership.user_id == current.user.id)
         )
     ).all()
@@ -83,11 +101,24 @@ async def _me_response(current: CurrentUser, session: AsyncSession) -> MeRespons
                 role=role,
                 pending_role=pending_role,
             )
-            for f, role, pending_role, _ in rows
+            for f, role, pending_role, _, _, _ in rows
         ],
         recovery_phrase_needed=[]
         if current.user.is_demo
-        else [f.id for f, role, _, unheld in rows if role == Role.owner and unheld],
+        else [f.id for f, role, _, unheld, _, _ in rows if role == Role.owner and unheld],
+        keys_released=[]
+        if current.user.is_demo
+        else [
+            KeysReleasedOut(
+                family_id=f.id,
+                released_at=released_at,
+                can_change=wrap is not None
+                and len(wrap.wrapped_vk) == MEMBER_WRAP_LEN
+                and wrap_is_usable(current.user, wrap),
+            )
+            for f, role, _, _, released_at, wrap in rows
+            if role == Role.owner and released_at is not None
+        ],
     )
 
 

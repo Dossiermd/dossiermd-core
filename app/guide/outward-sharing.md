@@ -17,6 +17,12 @@ link.
   `break_glass_grants` (plus `sealed_approval`) (whose existing `wrapped_share_a`/`wrapped_share_b` hold the v4/v5
   shares). All four tables are excluded from backup and the
   portable archive with written reasons; erasure retires them in `cancel_subject_report_egress`.
+- **Share B in the recovery service** goes when it can no longer be needed: at once after a decline,
+  and otherwise by the daily `end_finished_emergency_holds` job, which asks the service what it
+  still keeps and ends every hold whose request isn't waiting and whose released link can't be
+  replaced any more. So a path that ends access needs no call of its own. A decline is final for that
+  Share B; an ended request is not, and may be made again. The emailed link declines a released
+  request too: the contact keeps the link they have, but can't replace it.
 - **Services:** `app/security/outward_seal.py` (the `DMOS` v1 envelope, password KDF, CEK with the
   flags byte in `info`, the family-key wraps, emergency shares; the server uses only
   `parse_header` and `verify_auth`, the rest is reference + fixture generator

@@ -1,3 +1,4 @@
+import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
@@ -9,7 +10,6 @@ import { useEffect, useState, useId } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -43,6 +43,7 @@ export function SupplementReminderDialog({
   memberName,
   notificationId,
   dueOn,
+  reminderTime,
   open,
   onOpenChange,
 }: {
@@ -56,6 +57,8 @@ export function SupplementReminderDialog({
   notificationId?: string;
   /** The day the reminder is for. */
   dueOn?: string;
+  /** The reminder's own clock time ("HH:MM"). */
+  reminderTime?: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -124,16 +127,18 @@ export function SupplementReminderDialog({
       const typed = zonedIso(takenDate, takenTime);
       return lateDay && dateLeftAlone && Date.parse(typed) > now.getTime() + 3_600_000 ? zonedIso(lateDay, takenTime) : typed;
     };
+    // The server ties the dose to this reminder when it files it on the reminder's day.
+    const answers = reminderTime && dueOn ? { reminder_time: reminderTime, reminder_on: dueOn } : {};
     const capturedBody: { payload: Parameters<typeof api.logSupplement>[2]; target: string; input: boolean } = { payload: adjusted
-          ? { ...(lateDay && (dateLeftAlone || takenDate === lateDay) && { taken_on: lateDay }), dose: dose.trim() || undefined, taken_at: takenAt() }
-          : lateDay ? { taken_on: lateDay } : { taken_at: now.toISOString() }, target: supplementId, input: adjusted };
+          ? { ...(lateDay && (dateLeftAlone || takenDate === lateDay) && { taken_on: lateDay }), dose: dose.trim() || undefined, taken_at: takenAt(), ...answers }
+          : { ...(lateDay ? { taken_on: lateDay } : { taken_at: now.toISOString() }), ...answers }, target: supplementId, input: adjusted };
     log.correct(capturedBody);
     void log.submit(capturedBody);
   }
 
   const nextDueText = supplement ? regimenNextDueLabel(supplement, supplements.isSuccess ? supplement.doses_today : null, new Date()) : null;
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <GuardedDialog open={open} onOpenChange={onOpenChange} writes={[log]}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 [overflow-wrap:anywhere]">
@@ -232,6 +237,6 @@ export function SupplementReminderDialog({
         {/* "Taken as prescribed" is the moment it was tapped: Retry sends that, not a later one. */}
         <FormWriteError id={logErrorId} nothingToCorrect={!adjusting && log.snapshot?.body.input === false} write={log} onRetry={log.retry} onStartNewAfterReview={log.startNewAfterReview} />
       </DialogContent>
-    </Dialog>
+    </GuardedDialog>
   );
 }

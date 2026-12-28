@@ -84,6 +84,33 @@ class OpaquePasswordProofTest {
         neverOnTheWire(password)
     }
 
+    /** A mailed sign-in code lifts the account's wait, so its grant goes with the step that waits
+     *  and never with the form. TWIN: iOS TnoCryptoTwinTests.testTheAccountPasswordIsNeverSent ↔ web
+     *  lib/opaqueAccount.test.ts. */
+    @Test fun aMailedCodesGrantGoesWithTheStartOfTheProof() {
+        server()
+        post(client(), "families/fam-1/leave", """{"password":"$password","preauth_nonce":"nonce-1","attempt_grant":"grant-1"}""")
+        val start = sent("auth/opaque/reauth/start").single()
+        assertEquals("nonce-1", start.get("preauth_nonce").asString)
+        assertEquals("grant-1", start.get("attempt_grant").asString)
+        val leave = sent("families/fam-1/leave").single()
+        assertFalse(leave.has("preauth_nonce") || leave.has("attempt_grant"))
+        // A passkey confirms without a proof, so its request still carries the grant itself.
+        post(client(), "auth/step-up", """{"passkey_handle":"h","preauth_nonce":"nonce-2","attempt_grant":"grant-2"}""")
+        assertEquals("grant-2", sent("auth/step-up").single().get("attempt_grant").asString)
+    }
+
+    @Test fun anEmailChangeSpendsTheGrantOnItsProof() {
+        server()
+        runCatching {
+            kotlinx.coroutines.runBlocking {
+                fake.repository().opaqueEmailChange(email, com.dossiermd.data.ChangeEmailRequest(
+                    "next@example.test", "wrong horse", preauth_nonce = "nonce-1", attempt_grant = "grant-1"))
+            }
+        }
+        assertEquals("grant-1", sent("auth/opaque/reauth/start").single().get("attempt_grant").asString)
+    }
+
     @Test fun aWrongPasswordIsTheServersOwnRefusalAndSendsNothingProtected() {
         server()
         val (code, body) = post(client(), "families/fam-1/leave", """{"password":"wrong horse"}""")

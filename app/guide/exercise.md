@@ -98,6 +98,12 @@ skew) rather than 422-ing the whole sync. Still deferred (tracked as issues):
 rich superset UI, RPE column, device import, profile mirroring, live-session in-progress
 persistence, and an exploratory on-device activity classifier.
 
+**Phone workouts (Health Connect).** `POST .../workout-sessions` with `source: "health_app"` may carry
+`distance_m`, `calories` and `external_id` (Health Connect's record ID). A second copy of an ID answers
+409, so a workout whose totals change or arrive in Health Connect after it was synced keeps the first
+values. A route's own distance wins over `distance_m`. An edit (`WorkoutSessionUpdate`) has none of the
+three, so it keeps what is stored.
+
 **GPS routes / maps (cardio: running/cycling/walking) — built.** A `WorkoutSession` optionally
 carries a **GPS track**: the coordinates are a **Tier-1** encrypted blob (`route_ciphertext`,
 `deferred` so it never loads on the session list; AAD `workout_route:<id>`, distinct from the

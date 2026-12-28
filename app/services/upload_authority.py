@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from fastapi import HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.audit.log import rollback_keeping_key_unwraps
 from app.deps import (
     CurrentUser,
     get_active_device,
@@ -48,7 +49,8 @@ async def release_upload_authority(
     family_id: uuid.UUID,
     member_id: uuid.UUID,
 ) -> UploadAuthority:
-    """Snapshot only scalars, discarding dependency-staged work before a parser wait."""
+    """Snapshot only scalars, discarding dependency-staged work before a parser wait. The log
+    entry of the family key opened to check the person is kept, however the upload ends."""
     token_id = getattr(request.state, "api_key_id", None)
     last_used = None
     if token_id is not None:
@@ -69,7 +71,7 @@ async def release_upload_authority(
         member_id=member_id,
         pat_last_used_at=last_used,
     )
-    await session.rollback()
+    await rollback_keeping_key_unwraps(session)
     if session.in_transaction():
         raise RuntimeError("upload dependency transaction was not released")
     return authority
