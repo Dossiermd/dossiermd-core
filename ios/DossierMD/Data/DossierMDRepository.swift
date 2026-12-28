@@ -2262,6 +2262,7 @@ final class DossierMDRepository: @unchecked Sendable {
         idempotencyKey explicitKey: String? = nil,
         observeSend: Bool = false,
         replaces: String? = nil,
+        takenNow: Bool = false,
         _ attempt: @escaping @Sendable (OfflineQueue.PendingWrite) async throws -> String
     ) async throws -> QuickLogOutcome {
         try Task.checkCancellation()
@@ -2284,7 +2285,7 @@ final class DossierMDRepository: @unchecked Sendable {
         let entry = OfflineQueue.PendingWrite(idempotencyKey: key, kind: kind, familyId: familyId,
             pathSuffix: pathSuffix, bodyJson: bodyJson,
             capturedAtEpochMs: CaptureIdentity.capturedAtEpochMs ?? queue?.retryClock.wallMs() ?? RetryClock.system.wallMs(),
-            method: method, notificationId: CaptureIdentity.notificationId, sourceDocumentId: CaptureIdentity.sourceDocumentId)
+            method: method, notificationId: CaptureIdentity.notificationId, sourceDocumentId: CaptureIdentity.sourceDocumentId, takenNow: takenNow)
         guard tokens.formEpoch() == generation, publication.active else { throw CancellationError() }
         guard let queue else {
             guard try await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline, { try await attempt(entry) }) != nil else { throw URLError(.timedOut) }
@@ -2367,10 +2368,18 @@ final class DossierMDRepository: @unchecked Sendable {
             captured = prepared
         } catch { return nil } // Local storage failure is neither an outage nor a refusal.
         guard current() else { return nil }
+        func send(_ write: OfflineQueue.PendingWrite) async throws -> String {
+            guard let answer = try await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline, { try await attempt(write) }) else { throw URLError(.timedOut) }
+            return answer
+        }
         let id: String
         do {
-            guard let answer = try await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline, { try await attempt(captured) }) else { throw URLError(.timedOut) }
-            id = answer
+            do { id = try await send(captured) } catch let ApiError.futureReading(http, serverMs) {
+                // A reading taken now on a phone whose clock runs fast: sent once more with its time put
+                // right. TWIN: Android quickLog.
+                guard current(), let corrected = try? await queue.putTimeRight(entry.idempotencyKey, serverMs: serverMs) else { throw http }
+                id = try await send(corrected)
+            }
         } catch {
             guard current() else { return nil }
             if OfflinePolicy.isUnreachable(error) {
@@ -2462,13 +2471,14 @@ final class DossierMDRepository: @unchecked Sendable {
 
     /// Log a reading; offline-capturable. Stamps the capture time when the caller left
     /// `measured_at` empty, so an offline reading replays with its capture time. [headless]: see
-    /// `quickLog`.
-    func logMeasurement(_ familyId: String, _ body: MeasurementCreate, headless: Bool = false, frozenBodyJson: String? = nil, confirmOffline: Bool = true, idempotencyKey: String? = nil) async throws -> QuickLogOutcome {
+    /// `quickLog`. [takenNow]: `measured_at` is this phone's clock, not a time someone typed, so it may
+    /// be put right when that clock runs fast (`OfflineQueue.putTimeRight`).
+    func logMeasurement(_ familyId: String, _ body: MeasurementCreate, headless: Bool = false, frozenBodyJson: String? = nil, confirmOffline: Bool = true, idempotencyKey: String? = nil, takenNow: Bool = false) async throws -> QuickLogOutcome {
         var stamped = body
         if stamped.measured_at == nil { stamped.measured_at = nowIso() }
         let create = stamped
-        return try await quickLog(familyId, "measurement", "measurements", create, headless: headless, frozenBodyJson: frozenBodyJson, confirmOffline: confirmOffline, idempotencyKey: idempotencyKey) { [api] captured in
-            return try await api.createMeasurement(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
+        return try await quickLog(familyId, "measurement", "measurements", create, headless: headless, frozenBodyJson: frozenBodyJson, confirmOffline: confirmOffline, idempotencyKey: idempotencyKey, takenNow: takenNow || body.measured_at == nil) { [api] captured in
+            return try await api.createMeasurement(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.sentBodyJson).verifiedId()
         }
     }
 

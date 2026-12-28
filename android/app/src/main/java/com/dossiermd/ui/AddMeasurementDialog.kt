@@ -166,6 +166,8 @@ fun AddMeasurementDialog(
     val capturedNow = LocalDateTime.ofInstant(capturedAt, displayZone())
     var date by rememberSaveable(userId, owner.epoch, familyId, draftMemberId, editing?.id) { mutableStateOf(capturedNow.toLocalDate().toString()) }
     var time by rememberSaveable(userId, owner.epoch, familyId, draftMemberId, editing?.id) { mutableStateOf(capturedNow.toLocalTime().withSecond(0).withNano(0).toString()) }
+    // A time the person picked is never changed; one that is this phone's clock may be put right.
+    var typedTime by rememberSaveable(userId, owner.epoch, familyId, draftMemberId, editing?.id) { mutableStateOf(false) }
     // A create reads its wall time strictly: a DST-gap time is refused and a repeated
     // hour asks which offset; an edit keeps its existing timestamp rules.
     val timeOptions = if (editing == null) measurementTimeOptions(date, time, displayZone()) else emptyList()
@@ -231,7 +233,7 @@ fun AddMeasurementDialog(
             )) {
                 repo!!.logMeasurement(frozen.owner.familyId,
                     AppGson.fromJson(frozen.bodyJson, MeasurementCreate::class.java),
-                    confirmOffline = false, frozenBodyJson = frozen.bodyJson, idempotencyKey = frozen.key)
+                    confirmOffline = false, frozenBodyJson = frozen.bodyJson, idempotencyKey = frozen.key, takenNow = frozen.takenNow)
             }
         }, acknowledged(disposition, attempt))
     }
@@ -249,7 +251,7 @@ fun AddMeasurementDialog(
                 if (previous == null) disposition = chosen
                 savedNote = null
                 send(WriteSnapshot(owner, AppGson.toJson(body),
-                    previous?.key ?: java.util.UUID.randomUUID().toString(), previous?.capturedAtEpochMs ?: clock.wallMs()))
+                    previous?.key ?: java.util.UUID.randomUUID().toString(), previous?.capturedAtEpochMs ?: clock.wallMs(), takenNow = !typedTime))
             }
         }
     }
@@ -481,9 +483,9 @@ fun AddMeasurementDialog(
             onValue2Change = { if (!locked) updateValue2(it) },
             unit = normaliseMeasurementUnit(metric, unit) ?: unit,
             date = date,
-            onDateChange = { if (!locked) date = it },
+            onDateChange = { if (!locked) { date = it; typedTime = true } },
             time = time,
-            onTimeChange = { if (!locked) time = it },
+            onTimeChange = { if (!locked) { time = it; typedTime = true } },
             lastDay = { todayAt(clock.wallMs(), DateFormatPrefs.context) },
             takenError = futureError,
             notes = notes,

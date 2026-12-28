@@ -24,9 +24,11 @@ struct WriteSnapshot: Equatable, Sendable {
     let key: String
     let capturedAtEpochMs: Int64
     let upload: WriteUpload?
-    init(owner: WriteOwner, bodyJson: String, key: String, capturedAtEpochMs: Int64, upload: WriteUpload? = nil) {
+    /// A reading whose time is this phone's clock, not one typed in (`logMeasurement(takenNow:)`).
+    let takenNow: Bool
+    init(owner: WriteOwner, bodyJson: String, key: String, capturedAtEpochMs: Int64, upload: WriteUpload? = nil, takenNow: Bool = false) {
         self.owner = owner; self.bodyJson = bodyJson; self.key = key
-        self.capturedAtEpochMs = capturedAtEpochMs; self.upload = upload
+        self.capturedAtEpochMs = capturedAtEpochMs; self.upload = upload; self.takenNow = takenNow
     }
 }
 extension WriteSnapshot {
@@ -116,7 +118,7 @@ func submitMeasurement(_ repo: DossierMDRepository, _ snapshot: WriteSnapshot, i
         try await CaptureIdentity.$capturedAtEpochMs.withValue(snapshot.capturedAtEpochMs) {
             try await CaptureIdentity.$ownerGeneration.withValue(snapshot.owner.epoch) {
                 let body = try JSONDecoder().decode(MeasurementCreate.self, from: Data(snapshot.bodyJson.utf8))
-                return try await repo.logMeasurement(snapshot.owner.familyId, body, frozenBodyJson: snapshot.bodyJson, confirmOffline: false, idempotencyKey: snapshot.key)
+                return try await repo.logMeasurement(snapshot.owner.familyId, body, frozenBodyJson: snapshot.bodyJson, confirmOffline: false, idempotencyKey: snapshot.key, takenNow: snapshot.takenNow)
             }
         }
     }

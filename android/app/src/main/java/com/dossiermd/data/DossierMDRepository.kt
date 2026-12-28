@@ -2564,6 +2564,7 @@ class DossierMDRepository(
         observeSend: Boolean = false,
         awaitSync: Boolean = false,
         replaces: String? = null,
+        takenNow: Boolean = false,
         attempt: suspend (captured: OfflineQueue.PendingWrite) -> Any,
     ): QuickLogOutcome {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -2587,7 +2588,7 @@ class DossierMDRepository(
             throw kotlinx.coroutines.CancellationException("Capture scope changed")
         val entry = OfflineQueue.PendingWrite(idempotencyKey, kind, familyId, pathSuffix,
             identity?.frozenBodyJson ?: frozenBodyJson ?: gson.toJson(body), identity?.capturedAtEpochMs ?: queue?.retryClock?.wallMs() ?: System.currentTimeMillis(), method = method,
-            notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId)
+            notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId, takenNow = takenNow)
         fun current() = tokens.formEpoch.value == generation && offlineScope() == owner && offlineQueue() === queue && publication.active
         if (!current() || (owner != null && owner.second != familyId)) throw kotlinx.coroutines.CancellationException("Capture owner changed")
         if (queue == null) {
@@ -2641,9 +2642,18 @@ class DossierMDRepository(
                         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                         catch (_: Exception) { return@launch } ?: return@launch
                     if (!current()) return@launch
-                    val answer = try {
-                        kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.WRITE_DEADLINE_MS) { attempt(captured) }
+                    suspend fun send(write: OfflineQueue.PendingWrite) =
+                        kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.WRITE_DEADLINE_MS) { attempt(write) }
                             ?: throw java.io.InterruptedIOException("Write timed out")
+                    val answer = try {
+                        try { send(captured) } catch (refused: retrofit2.HttpException) {
+                            // A reading taken now on a phone whose clock runs fast: sent once more with
+                            // its time put right. TWIN: iOS sendCaptured.
+                            val serverMs = refused.response()?.let { com.dossiermd.data.offline.futureReadingServerMs(it) }
+                            val corrected = if (serverMs == null || !current()) null
+                                else try { queue.putTimeRight(idempotencyKey, serverMs) } catch (_: IOException) { null }
+                            send(corrected ?: throw refused)
+                        }
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
                     } catch (error: Exception) {
                         if (!current()) return@launch
@@ -2739,7 +2749,9 @@ class DossierMDRepository(
      *  passes false because the shell's keyed capture feedback owns its acknowledgement/refusal.
      *  [frozenBodyJson] is the immutable encoded attempt, reused byte-for-byte on retry.
      *  [awaitSync] waits, up to the write deadline, answers SYNCED once the server has it, and throws
-     *  [RefusedForReviewException] when the server refuses it. */
+     *  [RefusedForReviewException] when the server refuses it.
+     *  [takenNow]: `measured_at` is this phone's clock, not a time someone typed, so it may be put
+     *  right when that clock runs fast ([OfflineQueue.putTimeRight]). */
     suspend fun logMeasurement(
         familyId: String,
         body: MeasurementCreate,
@@ -2748,15 +2760,16 @@ class DossierMDRepository(
         frozenBodyJson: String? = null,
         idempotencyKey: String? = null,
         awaitSync: Boolean = false,
+        takenNow: Boolean = body.measured_at == null,
     ): QuickLogOutcome {
         val stamped = if (body.measured_at == null) body.copy(measured_at = nowIso()) else body
         return quickLog(
             familyId, "measurement", "measurements", stamped,
             confirmOffline = confirmOffline, headless = headless, frozenBodyJson = frozenBodyJson,
-            explicitKey = idempotencyKey, awaitSync = awaitSync,
+            explicitKey = idempotencyKey, awaitSync = awaitSync, takenNow = takenNow,
         ) { captured ->
             api.createMeasurement(familyId, captured.idempotencyKey,
-                captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() }
+                captured.sentBodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() }
         }
     }
 

@@ -909,6 +909,9 @@ struct AddMeasurementDialog: View {
     @State private var capturedAt: Date
     @State private var date: String
     @State private var time: String
+    // A time the person picked is never changed; one that is this phone's clock may be put right.
+    @State private var typedTime = false
+    @State private var nowMs: Int64
     @State private var confirmedSoft = false
     @State private var mode: MeasurementEntryMode
     // "Save & add another": frozen with the attempt (set only when none is unresolved).
@@ -987,6 +990,7 @@ struct AddMeasurementDialog: View {
         self._capturedAt = State(initialValue: captured)
         self._date = State(initialValue: isoDate(captured, in: displayZone()))
         self._time = State(initialValue: readingClock(captured))
+        self._nowMs = State(initialValue: (repo?.offlineQueue()?.retryClock ?? .system).wallMs())
     }
 
     private var isBp: Bool { metric == "blood_pressure" || editing?.value2 != nil }
@@ -1019,8 +1023,12 @@ struct AddMeasurementDialog: View {
         if editing != nil { return readingTimestamp(date, time) }
         return createInstant.map { ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: Double($0) / 1000)) }
     }
+    // The server refuses a reading taken in the future. An edit that leaves the stored time alone is
+    // not a new claim about when it was taken. TWIN: Android AddMeasurementDialog `futureError`.
+    private var takenMs: Int64? { timestamp.flatMap { $0 == editing?.measured_at ? nil : measuredMillis($0) } }
+    private var futureError: String? { takenMs.map { $0 > max(nowMs, writeClock.wallMs()) } == true ? MEASUREMENT_FUTURE_TIME : nil }
     private var valid: Bool {
-        v != nil &&
+        v != nil && futureError == nil &&
             (!isBp || (editing != nil && value2.isEmpty) || v2 != nil) && timestamp != nil &&
             (!isOther || !customName.trimmingCharacters(in: .whitespaces).isEmpty)
     }
@@ -1071,7 +1079,7 @@ struct AddMeasurementDialog: View {
         savedNote = nil
         do {
             let frozen = WriteSnapshot(owner: writeOwner, bodyJson: try captureBodyJson(body),
-                key: submit.snapshot?.key ?? submit.key, capturedAtEpochMs: submit.snapshot?.capturedAtEpochMs ?? writeClock.wallMs())
+                key: submit.snapshot?.key ?? submit.key, capturedAtEpochMs: submit.snapshot?.capturedAtEpochMs ?? writeClock.wallMs(), takenNow: !typedTime)
             dispatch(frozen)
         } catch { submit.end(error.localizedDescription) }
     }
@@ -1131,6 +1139,7 @@ struct AddMeasurementDialog: View {
         value = formatDecimalInput(sent.value)
         value2 = sent.value2.map { formatDecimalInput($0) } ?? ""
         notes = sent.notes ?? ""
+        typedTime = !snapshot.takenNow
         return true
     }
 
@@ -1206,16 +1215,17 @@ struct AddMeasurementDialog: View {
                             .accessibilityIdentifier("measurement-entry-unit")
                             .accessibilityHint(draftError?.field == "unit" ? draftError!.message : (submit.error ?? error ?? ""))
                         // The native date control stands in for web's "Now".
-                        DateField("Taken date", value: date) { date = $0 }
+                        DateField("Taken date", value: date,
+                                  max: todayAt(writeClock.wallMs(), context: DateFormatPrefs.context)) { date = $0; typedTime = true }
                             .accessibilityIdentifier("measurement-date")
-                        TimeField("Taken time", value: time) { time = $0; offsetAt = nil }
+                        TimeField("Taken time", value: time) { time = $0; offsetAt = nil; typedTime = true }
                         if editing == nil && generated == nil && timeOptions.count == 2 {
                             // The repeated hour of a clock change: nothing is chosen for the person.
                             ChipRow(options: timeOptions.map { (String($0.instantMs), "\(fmtTime($0.time)) \(utcOffsetLabel($0.offsetMinutes))") },
                                     selected: offsetAt.map(String.init) ?? "") { offsetAt = Int64($0) }
                                 .accessibilityLabel("Time offset")
                         }
-                        if let timeError { WriteErrorText(message: timeError) }
+                        if let message = timeError ?? futureError { WriteErrorText(message: message) }
                         MultilineField("Notes", text: $notes)
                         if let savedNote { Text(savedNote).font(.callout) }
                         if creates {
@@ -1280,6 +1290,15 @@ struct AddMeasurementDialog: View {
             return try await repo.api.measurements(familyId, memberId: memberId, metricType: metric, limit: 1)
         }
         .onChange(of: softKey) { _, _ in confirmedSoft = false }
+        // The refusal of a future time lifts once that time arrives. Short steps, because a sleep does
+        // not count the time a phone spends asleep.
+        .task(id: takenMs) {
+            guard let takenMs else { return }
+            while !Task.isCancelled, takenMs > writeClock.wallMs() {
+                try? await Task.sleep(nanoseconds: UInt64(min(max(takenMs - writeClock.wallMs(), 1), 1_000)) * 1_000_000)
+            }
+            nowMs = writeClock.wallMs()
+        }
         // A different person starts a fresh form — unless that person has a retained attempt, which
         // is restored and reseeds the fields (CreateSubmitStore). A different
         // unit or session erases them. TWIN: Android rememberCreateFormMemory(familyId, memberId, …).
@@ -1288,6 +1307,7 @@ struct AddMeasurementDialog: View {
             capturedAt = Date()
             date = isoDate(capturedAt, in: displayZone())
             time = readingClock(capturedAt)
+            typedTime = false
             metric = lockedMetric ?? defaultMetric
             customName = defaultCustom
             unit = initialUnit ?? rememberedUnit(metric, country)

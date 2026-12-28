@@ -105,6 +105,7 @@ func friendlyWriteError(_ e: Error, _ fallback: String) -> String {
         if let denied = policyDeniedMessage(api.detail) { return denied }
         if status == 403 && body.contains("read-only access") { return VIEW_ONLY_MESSAGE }
         if status == 422, let refusal = measurementRefusalFromBody(body) { return measurementRefusalMessage(refusal) }
+        if status == 422, refusedAsFuture(body) { return READING_CLOCK_AHEAD }
         // Malware-scan rejection on any file-ingest path (twin of the web api.ts remap).
         if body.contains("malware_detected") { return "This file failed a malware scan and was not saved." }
         if body.contains("malware_scanner_unavailable") {
@@ -129,6 +130,7 @@ func friendlyWriteError(_ e: Error, _ fallback: String) -> String {
 func serverDetail(_ body: String) -> String? {
     // Typed measurement refusals also reach durable capture receipts after registry drift.
     if let refusal = measurementRefusalFromBody(body) { return measurementRefusalMessage(refusal) }
+    if refusedAsFuture(body) { return READING_CLOCK_AHEAD }
     guard let data = body.data(using: .utf8),
           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let detail = root["detail"] else { return nil }

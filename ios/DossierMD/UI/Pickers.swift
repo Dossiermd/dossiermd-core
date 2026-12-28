@@ -245,6 +245,9 @@ struct BirthDateField: View {
     var onUnknownChange: (Bool) -> Void = { _ in }
     @State private var precision: String
     @State private var beforeUnknown = ("", "")
+    // The exact date left behind by Year only or Unknown: coming back restores it while its year still stands.
+    @State private var lastExactDate = ""
+    private func restored(_ year: String) -> String { !lastExactDate.isEmpty && lastExactDate.prefix(4) == year ? lastExactDate : "" }
 
     init(
         birthDate: String,
@@ -274,6 +277,7 @@ struct BirthDateField: View {
                 selected: precision
             ) { p in
                 let wasUnknown = precision == "unknown"
+                if precision == "date" && p != "date" { lastExactDate = birthDate }
                 precision = p
                 if p == "unknown" {
                     beforeUnknown = (birthDate, birthYear); onChange("", ""); onUnknownChange(true)
@@ -281,9 +285,11 @@ struct BirthDateField: View {
                     onUnknownChange(false)
                     let (d, y) = beforeUnknown
                     if p == "year" { onChange("", y.isEmpty ? String(d.prefix(4)) : y) }
-                    else { onChange(d, d.isEmpty ? y : String(d.prefix(4))) }
+                    else { onChange(d.isEmpty ? restored(y) : d, d.isEmpty ? y : String(d.prefix(4))) }
                 } else if p == "year" {
                     onChange("", birthYear.isEmpty ? String(birthDate.prefix(4)) : birthYear)
+                } else if birthDate.isEmpty, !restored(birthYear).isEmpty {
+                    onChange(restored(birthYear), birthYear)
                 }
             }
             if precision == "date" {
