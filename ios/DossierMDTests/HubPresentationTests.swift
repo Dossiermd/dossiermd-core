@@ -240,31 +240,37 @@ final class HubPresentationTests: XCTestCase {
 
     // A hub is usually named after its condition; the header must not say the name twice.
     @MainActor func testAHubNamedAfterItsConditionSaysTheNameOnce() async throws {
-        AuthStubURLProtocol.respond { request in
-            let path = request.url!.path
-            let body: String
-            if path.hasSuffix("/hubs/h1") {
-                body = #"{"id":"h1","member_id":"m1","record_id":"r1","title":"Asthma","version":3,"default_window":{"preset":"30d"},"tiles":[]}"#
-            } else if path.hasSuffix("/members/m1") {
-                body = #"{"id":"m1","display_name":"Maya Ellison","is_self":true,"journal_visibility":"private"}"#
-            } else if path.hasSuffix("/records") {
-                body = #"[{"id":"r1","member_id":"m1","record_type":"condition","title":"Asthma"}]"#
-            } else if path.hasSuffix("/hub-data") {
-                body = #"{"window":{"start":"2026-10-01T00:00:00Z","end":"2026-10-16T23:59:59Z"},"tz":"UTC","generated_at":"2026-10-16T12:00:00Z","tiles":[]}"#
-            } else { body = "[]" }
-            return .init(status: 200, contentType: "application/json", body: body)
-        }
         let repo = DossierMDRepository(api: api, tokens: tokens)
-        let host = UIHostingController(rootView: HubScreen(repo: repo, session: try session("owner"), hubId: "h1"))
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 2000))
-        window.rootViewController = host
-        window.makeKeyAndVisible()
-        defer { window.isHidden = true }
-        try await waitFor { self.labels(host.view).contains { $0.localizedCaseInsensitiveContains("Maya Ellison") } }
-        try await waitFor { AuthStubURLProtocol.count(pathSuffix: "/records") > 0 }
-        try await Task.sleep(nanoseconds: 300_000_000)
-        let header = labels(host.view).filter { $0.localizedCaseInsensitiveContains("Asthma") && !$0.contains("More actions") }
-        XCTAssertEqual(header, ["Asthma"])
+        let current = try session("owner")
+        for (condition, eyebrow) in [("Lung condition", "Maya Ellison · Lung condition"), ("Asthma", "Maya Ellison")] {
+            AuthStubURLProtocol.reset()
+            AuthStubURLProtocol.respond { request in
+                let path = request.url!.path
+                let body: String
+                if path.hasSuffix("/hubs/h1") {
+                    body = #"{"id":"h1","member_id":"m1","record_id":"r1","title":"Asthma","version":3,"default_window":{"preset":"30d"},"tiles":[]}"#
+                } else if path.hasSuffix("/members/m1") {
+                    body = #"{"id":"m1","display_name":"Maya Ellison","is_self":true,"journal_visibility":"private"}"#
+                } else if path.hasSuffix("/records") {
+                    body = #"[{"id":"r1","member_id":"m1","record_type":"condition","title":"\#(condition)"}]"#
+                } else if path.hasSuffix("/hub-data") {
+                    body = #"{"window":{"start":"2026-10-01T00:00:00Z","end":"2026-10-16T23:59:59Z"},"tz":"UTC","generated_at":"2026-10-16T12:00:00Z","tiles":[]}"#
+                } else { body = "[]" }
+                return .init(status: 200, contentType: "application/json", body: body)
+            }
+            // The linked condition is read only for the session the app is showing.
+            let host = UIHostingController(rootView: HubScreen(repo: repo, session: current, hubId: "h1")
+                .environment(\.currentFeatureSession, { current }))
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 2000))
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            try await waitFor { AuthStubURLProtocol.count(pathSuffix: "/records") > 0 }
+            try await waitFor { self.labels(host.view).contains(eyebrow) }
+            // Time for the condition's name to arrive and, wrongly, to be added.
+            try await Task.sleep(nanoseconds: 500_000_000)
+            XCTAssertEqual(Set(labels(host.view).filter { $0.hasPrefix("Maya Ellison") }), [eyebrow])
+        }
     }
 
     @MainActor func testOpenDraftSurvivesCapabilityLossWithoutWrites() async throws {
