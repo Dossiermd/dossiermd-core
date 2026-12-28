@@ -159,9 +159,9 @@ internal fun SecurityActivityCard(repo: DossierMDRepository, accountId: String) 
 @Composable
 internal fun KeysReleasedNotice(session: Session) {
     val changeOff = session.flagResolution == FlagResolution.RESOLVED && !session.operatorFlag(FamilyKeyChange.FLAG)
-    for ((familyId, releasedAt) in session.me.keys_released.orEmpty()) SectionCard(tone = Tone.CLAY) {
+    for ((familyId, releasedAt, canChange) in session.me.keys_released.orEmpty()) SectionCard(tone = Tone.CLAY) {
         val family = session.me.units.firstOrNull { it.id == familyId }?.name ?: "your family"
-        Text(keysReleasedNotice(fmtDate(releasedAt), family, familyId == session.activeFamilyId, changeOff))
+        Text(keysReleasedNotice(fmtDate(releasedAt), family, familyId == session.activeFamilyId, canChange, changeOff))
     }
 }
 

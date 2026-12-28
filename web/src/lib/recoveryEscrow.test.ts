@@ -26,7 +26,7 @@ interface Fixture {
   refusals: { status: number; detail: unknown; copy: string | null; outcome: string | null }[];
   pending_release_at: { detail: unknown; release_at: number | null }[];
   start_offered: { server_enabled: boolean; families: { recovery_escrow?: boolean }[]; offered: boolean }[];
-  released_notice: { date: string; family: string; active: boolean; change_off: boolean; text: string }[];
+  released_notice: { date: string; family: string; active: boolean; can_change: boolean; change_off: boolean; text: string }[];
   banner: { kind: string | null; release: string | null; text: string | null; button: string | null }[];
   grant_unseal: { device_seed: string; user_id: string; hold_id: string; grant: string; sealed_grant: string }[];
   bundle_unseal: {
@@ -109,7 +109,7 @@ describe("recoveryEscrow (fixture recovery_escrow_v1)", () => {
 
   it("tells the owner of released keys", () => {
     for (const row of fixture.released_notice) {
-      expect(keysReleasedNotice(row.date, row.family, row.active, row.change_off)).toBe(row.text);
+      expect(keysReleasedNotice(row.date, row.family, row.active, row.can_change, row.change_off)).toBe(row.text);
     }
   });
 

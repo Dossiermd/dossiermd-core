@@ -31,6 +31,7 @@ from app.config import get_settings
 from app.models.audit import AuditAction, AuditLog
 from app.models.family import Membership, Role
 from app.models.family_key import FamilyKey
+from app.models.family_key_change import FamilyKeyChange
 from app.models.password_reset_hold import PasswordResetHold
 from app.models.user import User
 from app.security.opaque import (
@@ -204,7 +205,8 @@ async def test_a_release_hands_only_sealed_data_and_repeats_until_the_reset(clie
     assert finished.status_code == 200, finished.text
     signed_in, _ = await login(client, email=account["email"], password=NEW_PASSWORD)
     assert signed_in.status_code == 200
-    assert await _stamp(account["family_id"]) is not None  # whoever finished it, a device has them
+    # Whoever finished it, a device has the keys. This login has no private keys to change them with.
+    assert await _told(client, signed_in.json()) == [(str(account["family_id"]), False)]
     # Done: the recovery-service hold is deleted outright and the release answers no more.
     assert _hsm_hold(escrow.state, hold_id) is None
     assert (await escrow.release(account, hold_id)).status_code in (404, 409)
@@ -650,10 +652,10 @@ async def test_escrow_holds_expire_with_the_grant_ttl(client, escrow):
 # ---------------------------------------------------------------- the lasting notice
 
 
-async def _told(client, account: dict) -> list[str]:
-    me = await client.get("/me", headers=bearer(account["tokens"]))
+async def _told(client, tokens: dict) -> list[tuple[str, bool]]:
+    me = await client.get("/me", headers=bearer(tokens))
     assert me.status_code == 200, me.text
-    return [row["family_id"] for row in me.json()["keys_released"]]
+    return [(row["family_id"], row["can_change"]) for row in me.json()["keys_released"]]
 
 
 async def _stamp(family_id) -> datetime | None:
@@ -680,7 +682,7 @@ async def test_the_owner_is_told_of_released_keys_through_a_cancel(client, escro
     account = await escrow.make_account("tno-told@example.com")
     other = await escrow.make_account("tno-told-other@example.com")
     _, hold_id = await escrow.start(account)
-    assert await _told(client, account) == []
+    assert await _told(client, account["tokens"]) == []
     escrow.clock[0] += 73 * 3600
     assert (await escrow.release(account, hold_id)).status_code == 200
     first = await _stamp(account["family_id"])
@@ -695,19 +697,19 @@ async def test_the_owner_is_told_of_released_keys_through_a_cancel(client, escro
     assert (await escrow.release(account, hold_id)).status_code == 200
     assert await _stamp(account["family_id"]) == first
 
-    for _ in range(2):  # the cancel ends the reset, not the copy
+    for released in (True, False):  # the cancel ends the reset, not the copy
         reply = await client.request(
             "DELETE",
             "/auth/reset-hold",
             headers=bearer(account["tokens"]),
             json=await reauth_proof(client, account),
         )
-        assert reply.json() == {"keys_released": True}
-        assert await _told(client, account) == [str(account["family_id"])]
-    assert await _told(client, other) == []
+        assert reply.json() == {"keys_released": released}
+        assert await _told(client, account["tokens"]) == [(str(account["family_id"]), True)]
+    assert await _told(client, other["tokens"]) == []
 
     await _set_role(account, Role.member)
-    assert await _told(client, account) == []
+    assert await _told(client, account["tokens"]) == []
 
 
 async def test_keys_changed_during_the_release_are_not_reported(client, escrow, monkeypatch):
@@ -731,3 +733,39 @@ async def test_keys_changed_during_the_release_are_not_reported(client, escrow, 
     monkeypatch.setattr(hsm, "release_hold", release)
     assert (await escrow.release(account, hold_id)).status_code == 200
     assert await _stamp(account["family_id"]) is None
+
+
+async def test_a_repeated_release_returns_only_what_was_recorded(client, escrow):
+    account = await escrow.make_account("tno-told-repeat@example.com")
+    _, hold_id = await escrow.start(account)
+    escrow.clock[0] += 73 * 3600
+    assert (await escrow.release(account, hold_id)).status_code == 200
+    async with appdb.SessionLocal() as db:  # as after a key change, or for a family added since
+        await db.execute(
+            update(FamilyKey)
+            .where(FamilyKey.family_id == account["family_id"])
+            .values(recovery_released_at=None)
+        )
+        await db.commit()
+    assert (await escrow.release(account, hold_id)).status_code == 409
+
+
+async def test_a_release_waits_while_the_keys_change(client, escrow):
+    account = await escrow.make_account("tno-told-busy@example.com")
+    _, hold_id = await escrow.start(account)
+    escrow.clock[0] += 73 * 3600
+    async with appdb.SessionLocal() as db:
+        db.add(
+            FamilyKeyChange(
+                family_id=account["family_id"],
+                attempt_id=uuid.uuid4(),
+                requested_by=account["user_id"],
+                requested_token_version=0,
+                status="running",
+                status_at=datetime.now(UTC),
+                target_epoch=2,
+            )
+        )
+        await db.commit()
+    assert (await escrow.release(account, hold_id)).status_code == 503
+    assert _hsm_hold(escrow.state, hold_id)[1] is None  # nothing counts as released

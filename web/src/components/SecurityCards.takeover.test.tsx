@@ -97,8 +97,8 @@ describe("the reset hold banner", () => {
   });
 
   it("tells the owner of released keys for as long as /me does", () => {
-    mount(<KeysReleasedNotice />, { units: [demoUnit], keys_released: [{ family_id: demoUnit.id, released_at: at }] });
-    expect(screen.getByRole("status").textContent).toBe(keysReleasedNotice(formatDate(at), demoUnit.name, true, false));
+    mount(<KeysReleasedNotice />, { units: [demoUnit], keys_released: [{ family_id: demoUnit.id, released_at: at, can_change: true }] });
+    expect(screen.getByRole("status").textContent).toBe(keysReleasedNotice(formatDate(at), demoUnit.name, true, true, false));
     cleanup();
     mount(<KeysReleasedNotice />);
     expect(screen.queryByRole("status")).toBeNull();

@@ -217,8 +217,8 @@ class AccountTakeoverClientTest {
         compose.onNodeWithText("Confirm").performClick()
         compose.waitForSessionCondition { api.requests.contains("DELETE auth/reset-hold") }
         val releasedAt = "2026-11-09T10:00:00Z"
-        compose.runOnIdle { me = session.me.copy(keys_released = listOf(KeysReleasedOut(session.activeFamilyId, releasedAt))) }
-        compose.awaitText(keysReleasedNotice(fmtDate(releasedAt), session.me.units.first { it.id == session.activeFamilyId }.name, active = true, changeOff = !session.operatorFlag(FamilyKeyChange.FLAG)))
+        compose.runOnIdle { me = session.me.copy(keys_released = listOf(KeysReleasedOut(session.activeFamilyId, releasedAt, can_change = true))) }
+        compose.awaitText(keysReleasedNotice(fmtDate(releasedAt), session.me.units.first { it.id == session.activeFamilyId }.name, active = true, canChange = true, changeOff = !session.operatorFlag(FamilyKeyChange.FLAG)))
         compose.onNodeWithText("Cancel recovery").assertDoesNotExist()
     }
 

@@ -363,11 +363,14 @@ class PasskeyRegisterBeginRequest(OwnerProofRequest):
 class KeysReleasedOut(BaseModel):
     family_id: uuid.UUID
     released_at: datetime.datetime
+    # This login holds the private keys too. One that came back through a 72-hour recovery does
+    # not, and the key change needs them.
+    can_change: bool
 
 
 class ResetHoldCancelOut(BaseModel):
-    """``keys_released``: a 72-hour recovery has given a device keys that a family of this login
-    still uses, so this cancel stopped only the reset."""
+    """``keys_released``: a 72-hour recovery had already given its device the family keys, so
+    this cancel stopped only the reset they were for."""
 
     keys_released: bool
 
@@ -586,7 +589,7 @@ class RescueSharesEndedOut(BaseModel):
 
 class AccountRescueOut(BaseModel):
     outcome: Literal["email_restored", "account_secured", "reset_cancelled", "keys_released"]
-    # ``keys_released``: a reset was cancelled, but a recovery had already released the keys.
+    # ``keys_released``: a reset was cancelled, but its recovery had already released the keys.
     # Absent for these two: that link only cancels a waiting reset.
     shares_ended: RescueSharesEndedOut | None = None
 

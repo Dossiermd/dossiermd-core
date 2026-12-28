@@ -1470,7 +1470,7 @@ the current password or a passkey made before the reset was requested; a session
 newer passkey, is refused. The mailed `reset_hold` link still cancels. No cancel takes back keys a
 72-hour recovery already released: `family_keys.recovery_released_at` records the release (with a
 `recovery_keys_released` audit row), the owners see it on the Security page, and only a key change
-clears it. It cannot be dismissed, because whoever finished the recovery could dismiss it.
+clears it. A backup does not carry it, so a restored family starts without it. It cannot be dismissed, because whoever finished the recovery could dismiss it.
 
 **Export notice.** `security_alerts.notify_export_ordered`. When a full
 copy of a family's data is ordered (`GET /export`, `GET /backup`, `GET /archive`, a

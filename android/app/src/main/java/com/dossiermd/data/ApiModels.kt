@@ -583,7 +583,7 @@ data class Me(
     val reset_hold_kind: String? = null,
 )
 
-data class KeysReleasedOut(val family_id: String, val released_at: String)
+data class KeysReleasedOut(val family_id: String, val released_at: String, val can_change: Boolean)
 
 // One row of GET /me/security-activity; the caller's own account events, newest first.
 data class SecurityActivityOut(

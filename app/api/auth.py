@@ -3077,7 +3077,7 @@ async def cancel_reset_hold(
     # ``cancel_hold`` queues, in this transaction, the durable end of each recovery-service
     # hold it lets go of. Commit the cancel FIRST: a recovery-service outage must never roll
     # it back, or the requester could still release at hour 72 (the rescue link does the same).
-    keys_released = await reset_hold.recovery_released(session, user.id)
+    keys_released = reset_hold.recovery_released(user)
     cancelled = await reset_hold.cancel_hold(
         session, current.user_id, reason=reset_hold.CANCELLED_BY_OWNER
     )

@@ -7,7 +7,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import Select, and_, or_, select
+from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import admit_authenticated
@@ -15,7 +15,7 @@ from app.db import get_session
 from app.deps import CurrentUser, get_current_user, get_redis
 from app.models.audit import SECURITY_ACTIVITY_PREDICATE, AuditLog
 from app.models.family import Family, Membership, Role
-from app.models.family_key import FamilyKey
+from app.models.family_key import FamilyKey, FamilyMemberKey
 from app.realtime import publish_user_change
 from app.schemas import (
     ONBOARDING_GOALS,
@@ -25,6 +25,7 @@ from app.schemas import (
     SecurityActivityOut,
     UnitOut,
 )
+from app.security.rotation import MEMBER_WRAP_LEN
 from app.services import email_verification as ev
 from app.services.email import email_delivery_configured
 from app.services.feature_flags import (
@@ -53,9 +54,18 @@ async def _me_response(current: CurrentUser, session: AsyncSession) -> MeRespons
                     FamilyKey.recovery_holder_user_id.is_(None),
                 ),
                 FamilyKey.recovery_released_at,
+                func.length(FamilyMemberKey.wrapped_vk),
             )
             .join(Membership, Membership.family_id == Family.id)
             .outerjoin(FamilyKey, FamilyKey.family_id == Family.id)
+            .outerjoin(
+                FamilyMemberKey,
+                and_(
+                    FamilyMemberKey.family_id == Family.id,
+                    FamilyMemberKey.user_id == Membership.user_id,
+                    FamilyMemberKey.key_epoch == FamilyKey.key_epoch,
+                ),
+            )
             .where(Membership.user_id == current.user.id)
         )
     ).all()
@@ -91,16 +101,20 @@ async def _me_response(current: CurrentUser, session: AsyncSession) -> MeRespons
                 role=role,
                 pending_role=pending_role,
             )
-            for f, role, pending_role, _, _ in rows
+            for f, role, pending_role, _, _, _ in rows
         ],
         recovery_phrase_needed=[]
         if current.user.is_demo
-        else [f.id for f, role, _, unheld, _ in rows if role == Role.owner and unheld],
+        else [f.id for f, role, _, unheld, _, _ in rows if role == Role.owner and unheld],
         keys_released=[]
         if current.user.is_demo
         else [
-            KeysReleasedOut(family_id=f.id, released_at=released_at)
-            for f, role, _, _, released_at in rows
+            KeysReleasedOut(
+                family_id=f.id,
+                released_at=released_at,
+                can_change=wrap_len == MEMBER_WRAP_LEN,
+            )
+            for f, role, _, _, released_at, wrap_len in rows
             if role == Role.owner and released_at is not None
         ],
     )

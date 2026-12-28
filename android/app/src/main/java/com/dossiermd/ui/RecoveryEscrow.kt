@@ -76,6 +76,7 @@ object RecoveryEscrowCopy {
     const val released_notice = "On {date}, a 72-hour recovery gave a device a copy of {family}'s keys."
     const val released_change = "If that wasn't you, change this family's keys now, on this page. If it was you, changing them is still the safest choice."
     const val released_switch = "Switch to {family} first."
+    const val released_cannot_change = "This login came back through a 72-hour recovery, so it can't change them. Another owner can, or you can after you reset your password with the recovery phrase."
     const val released_change_off = "Changing keys is switched off on this server. Ask the person who runs it."
     const val error_disabled = "72-hour recovery isn't available on this server."
     const val error_refused =
@@ -113,7 +114,7 @@ object RecoveryEscrowCopy {
         "banner_recovery_ready" to banner_recovery_ready, "banner_cancel_reset" to banner_cancel_reset,
         "banner_cancel_recovery" to banner_cancel_recovery, "cancelled_reset" to cancelled_reset,
         "cancelled_recovery" to cancelled_recovery, "cancelled_keys_released" to cancelled_keys_released,
-        "released_notice" to released_notice, "released_change" to released_change, "released_switch" to released_switch, "released_change_off" to released_change_off,
+        "released_notice" to released_notice, "released_change" to released_change, "released_switch" to released_switch, "released_cannot_change" to released_cannot_change, "released_change_off" to released_change_off,
         "error_disabled" to error_disabled,
         "error_refused" to error_refused, "error_unavailable" to error_unavailable,
         "error_pending" to error_pending, "error_key_required" to error_key_required,
@@ -128,10 +129,14 @@ fun withRelease(template: String, release: String): String = template.replaceFir
 
 /** One family whose keys a recovery gave out (`/me` `keys_released`), told until they change.
  *  [active]: it is the family the page's key change acts on. */
-fun keysReleasedNotice(date: String, family: String, active: Boolean, changeOff: Boolean): String = listOfNotNull(
+fun keysReleasedNotice(date: String, family: String, active: Boolean, canChange: Boolean, changeOff: Boolean): String = listOfNotNull(
     RecoveryEscrowCopy.released_notice.replace("{date}", date),
-    if (changeOff) RecoveryEscrowCopy.released_change_off else RecoveryEscrowCopy.released_change,
-    RecoveryEscrowCopy.released_switch.takeUnless { active || changeOff },
+    when {
+        changeOff -> RecoveryEscrowCopy.released_change_off
+        canChange -> RecoveryEscrowCopy.released_change
+        else -> RecoveryEscrowCopy.released_cannot_change
+    },
+    RecoveryEscrowCopy.released_switch.takeUnless { active || changeOff || !canChange },
 ).joinToString(" ") { it.replace("{family}", family) }
 
 /** What the screens do with a refusal (web `RecoveryEscrowOutcome`):

@@ -134,9 +134,9 @@ export function KeysReleasedNotice() {
   const { user } = useAuth();
   const { activeUnit } = useUnit();
   const changeOff = useOperatorFlagOff(KEY_CHANGE_FLAG);
-  return user?.keys_released?.map(({ family_id, released_at }) => (
+  return user?.keys_released?.map(({ family_id, released_at, can_change }) => (
     <p key={family_id} role="status" className="mb-4 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">
-      {keysReleasedNotice(formatDate(released_at), user.units.find((u) => u.id === family_id)?.name ?? "your family", family_id === activeUnit?.id, changeOff)}
+      {keysReleasedNotice(formatDate(released_at), user.units.find((u) => u.id === family_id)?.name ?? "your family", family_id === activeUnit?.id, can_change, changeOff)}
     </p>
   ));
 }

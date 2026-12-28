@@ -17216,6 +17216,8 @@ export interface components {
         };
         /** KeysReleasedOut */
         KeysReleasedOut: {
+            /** Can Change */
+            can_change: boolean;
             /**
              * Family Id
              * Format: uuid
@@ -22950,8 +22952,8 @@ export interface components {
         };
         /**
          * ResetHoldCancelOut
-         * @description ``keys_released``: a 72-hour recovery has given a device keys that a family of this login
-         *     still uses, so this cancel stopped only the reset.
+         * @description ``keys_released``: a 72-hour recovery had already given its device the family keys, so
+         *     this cancel stopped only the reset they were for.
          */
         ResetHoldCancelOut: {
             /** Keys Released */

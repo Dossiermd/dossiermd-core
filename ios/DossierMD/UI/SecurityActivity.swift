@@ -139,6 +139,7 @@ struct KeysReleasedNotice: View {
             date: fmtDate(row.released_at),
             family: session.me.units.first { $0.id == row.family_id }?.name ?? "your family",
             active: row.family_id == session.activeFamilyId,
+            canChange: row.can_change,
             changeOff: session.flagResolution == .resolved && !session.operatorFlag(FamilyKeyChange.FLAG))
     }
 }

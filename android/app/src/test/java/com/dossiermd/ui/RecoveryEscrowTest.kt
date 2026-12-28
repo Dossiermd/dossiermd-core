@@ -154,7 +154,7 @@ class RecoveryEscrowTest {
 
     @Test fun tellsTheOwnerOfReleasedKeys() {
         for (row in rows("released_notice")) {
-            val got = keysReleasedNotice(row.str("date")!!, row.str("family")!!, row["active"].asBoolean, row["change_off"].asBoolean)
+            val got = keysReleasedNotice(row.str("date")!!, row.str("family")!!, row["active"].asBoolean, row["can_change"].asBoolean, row["change_off"].asBoolean)
             assertEquals(row.str("text"), got)
         }
     }

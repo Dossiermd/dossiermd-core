@@ -119,7 +119,8 @@ final class RecoveryEscrowTests: XCTestCase {
             XCTAssertEqual(
                 keysReleasedNotice(
                     date: try XCTUnwrap(row["date"] as? String), family: try XCTUnwrap(row["family"] as? String),
-                    active: try XCTUnwrap(row["active"] as? Bool), changeOff: try XCTUnwrap(row["change_off"] as? Bool)),
+                    active: try XCTUnwrap(row["active"] as? Bool), canChange: try XCTUnwrap(row["can_change"] as? Bool),
+                    changeOff: try XCTUnwrap(row["change_off"] as? Bool)),
                 row["text"] as? String)
         }
     }

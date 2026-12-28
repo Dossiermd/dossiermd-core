@@ -29,13 +29,13 @@ from uuid import UUID, uuid4
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from sqlalchemy import delete, exists, select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import record_audit
 from app.models.api_key import PersonalAccessToken
 from app.models.audit import ActorType, AuditAction
-from app.models.family import Membership, Role
+from app.models.family import Membership
 from app.models.family_key import FamilyKey, FamilyMemberKey
 from app.models.passkey import WebauthnCredential
 from app.models.password_reset_hold import PasswordResetHold
@@ -206,20 +206,10 @@ STAGED_RESET = "reset"
 STAGED_GRANT = "grant"
 
 
-async def recovery_released(session: AsyncSession, user_id: UUID) -> bool:
-    """A recovery gave a device keys that a family this login owns still uses."""
-    return bool(
-        await session.scalar(
-            select(
-                exists().where(
-                    Membership.user_id == user_id,
-                    Membership.role == Role.owner,
-                    FamilyKey.family_id == Membership.family_id,
-                    FamilyKey.recovery_released_at.is_not(None),
-                )
-            )
-        )
-    )
+def recovery_released(user: User) -> bool:
+    """A recovery's keys went out and its reset has not finished; true past the grant's hour."""
+    staged = user.staged_credential
+    return isinstance(staged, dict) and staged.get("kind") == STAGED_GRANT
 
 
 def _grant_hold_id(staged: Any) -> str | None:

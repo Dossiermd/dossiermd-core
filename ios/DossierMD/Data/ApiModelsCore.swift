@@ -611,6 +611,7 @@ struct Me: Codable, Hashable, Identifiable {
 struct KeysReleasedOut: Codable, Hashable {
     var family_id: String
     var released_at: String
+    var can_change: Bool
 }
 
 // One row of GET /me/security-activity; the caller's own account events, newest first.

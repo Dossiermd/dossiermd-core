@@ -2092,6 +2092,8 @@ async def release_recovery_escrow(
         await send_hold_ends(session, user_id=locked_id)
         raise HTTPException(status.HTTP_409_CONFLICT, _RECOVERY_HOLD_CLOSED)
     user_id = user.id
+    # Refused here while the keys change: the recovery service counts a release it answered.
+    await acquire_family_crypto_locks(session, owned)
     epochs = {
         family_id: epoch
         for family_id, epoch in await session.execute(
@@ -2123,6 +2125,14 @@ async def release_recovery_escrow(
         .execution_options(populate_existing=True)
     )
     replay = _replayable_grant(locked, req.hold_id, now) if hold is None else None
+    if replay is not None:  # only what the first release recorded
+        eligible &= set(
+            await session.scalars(
+                select(FamilyKey.family_id).where(
+                    FamilyKey.family_id.in_(eligible), FamilyKey.recovery_released_at.is_not(None)
+                )
+            )
+        )
     if not eligible or (
         replay is None
         and (

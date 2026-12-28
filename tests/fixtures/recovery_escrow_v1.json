@@ -52,6 +52,7 @@
     "released_notice": "On {date}, a 72-hour recovery gave a device a copy of {family}'s keys.",
     "released_change": "If that wasn't you, change this family's keys now, on this page. If it was you, changing them is still the safest choice.",
     "released_switch": "Switch to {family} first.",
+    "released_cannot_change": "This login came back through a 72-hour recovery, so it can't change them. Another owner can, or you can after you reset your password with the recovery phrase.",
     "released_change_off": "Changing keys is switched off on this server. Ask the person who runs it.",
     "error_disabled": "72-hour recovery isn't available on this server.",
     "error_refused": "A 72-hour recovery can't be started with this link. The link may already be used or expired, or recovery isn't switched on for your family. Request a new reset link to try again.",
@@ -418,9 +419,10 @@
     }
   ],
   "released_notice": [
-    {"date": "28/12/2026", "family": "Doe family", "active": true, "change_off": false, "text": "On 28/12/2026, a 72-hour recovery gave a device a copy of Doe family's keys. If that wasn't you, change this family's keys now, on this page. If it was you, changing them is still the safest choice."},
-    {"date": "28/12/2026", "family": "The $& Lees", "active": false, "change_off": false, "text": "On 28/12/2026, a 72-hour recovery gave a device a copy of The $& Lees's keys. If that wasn't you, change this family's keys now, on this page. If it was you, changing them is still the safest choice. Switch to The $& Lees first."},
-    {"date": "28/12/2026", "family": "Doe family", "active": false, "change_off": true, "text": "On 28/12/2026, a 72-hour recovery gave a device a copy of Doe family's keys. Changing keys is switched off on this server. Ask the person who runs it."}
+    {"date": "28/12/2026", "family": "Doe family", "active": true, "can_change": true, "change_off": false, "text": "On 28/12/2026, a 72-hour recovery gave a device a copy of Doe family's keys. If that wasn't you, change this family's keys now, on this page. If it was you, changing them is still the safest choice."},
+    {"date": "28/12/2026", "family": "The $& Lees", "active": false, "can_change": true, "change_off": false, "text": "On 28/12/2026, a 72-hour recovery gave a device a copy of The $& Lees's keys. If that wasn't you, change this family's keys now, on this page. If it was you, changing them is still the safest choice. Switch to The $& Lees first."},
+    {"date": "28/12/2026", "family": "Doe family", "active": false, "can_change": true, "change_off": true, "text": "On 28/12/2026, a 72-hour recovery gave a device a copy of Doe family's keys. Changing keys is switched off on this server. Ask the person who runs it."},
+    {"date": "28/12/2026", "family": "Doe family", "active": false, "can_change": false, "change_off": false, "text": "On 28/12/2026, a 72-hour recovery gave a device a copy of Doe family's keys. This login came back through a 72-hour recovery, so it can't change them. Another owner can, or you can after you reset your password with the recovery phrase."}
   ],
   "banner": [
     {

@@ -71,6 +71,8 @@ export const RECOVERY_ESCROW_COPY = {
   released_notice: "On {date}, a 72-hour recovery gave a device a copy of {family}'s keys.",
   released_change: "If that wasn't you, change this family's keys now, on this page. If it was you, changing them is still the safest choice.",
   released_switch: "Switch to {family} first.",
+  released_cannot_change:
+    "This login came back through a 72-hour recovery, so it can't change them. Another owner can, or you can after you reset your password with the recovery phrase.",
   released_change_off: "Changing keys is switched off on this server. Ask the person who runs it.",
   error_disabled: "72-hour recovery isn't available on this server.",
   error_refused:
@@ -102,12 +104,12 @@ export function withRelease(template: string, release: string): string {
 
 /** One family whose keys a recovery gave out (`/me` `keys_released`), told until they change.
  *  `active`: it is the family the page's key change acts on. */
-export function keysReleasedNotice(date: string, family: string, active: boolean, changeOff: boolean): string {
+export function keysReleasedNotice(date: string, family: string, active: boolean, canChange: boolean, changeOff: boolean): string {
   const copy = RECOVERY_ESCROW_COPY;
   return [
     copy.released_notice.replace("{date}", date),
-    changeOff ? copy.released_change_off : copy.released_change,
-    ...(active || changeOff ? [] : [copy.released_switch]),
+    changeOff ? copy.released_change_off : canChange ? copy.released_change : copy.released_cannot_change,
+    ...(active || changeOff || !canChange ? [] : [copy.released_switch]),
   ].map((sentence) => sentence.replace("{family}", () => family)).join(" ");
 }
 
