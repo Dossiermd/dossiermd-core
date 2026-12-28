@@ -117,6 +117,12 @@ class AddMeasurementFutureTimeTest {
         assertTrue(savedAsTakenNow(open(now)))
     }
 
+    @Test fun aClockChangedWhileTheFormWasOpenPutsNothingRight() {
+        val repo = open(now.minusSeconds(3_600))
+        clock.wall -= 1_800_000
+        assertFalse(savedAsTakenNow(repo))
+    }
+
     @Test fun aPickedTimeIsNeverPutRight() {
         val repo = open(now)
         compose.onNodeWithText("Taken", substring = false).performScrollTo().performClick()

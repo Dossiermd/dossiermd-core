@@ -25,6 +25,7 @@ final class FastClockReadingTests: XCTestCase {
             set { lock.lock(); _now = newValue; lock.unlock() }
         }
         var failAfterRefusal = false
+        var onRefusal: () -> Void = {}
         var refusal = #"{"detail":[{"loc":["body","measured_at"],"msg":"Value error, measured_at cannot be in the future"}]}"#
         var refusalType = "application/json"
 
@@ -40,6 +41,7 @@ final class FastClockReadingTests: XCTestCase {
             let headers = ["Date": format.string(from: Date(timeIntervalSince1970: Double(now) / 1000))]
             if Int64(measured.timeIntervalSince1970 * 1000) > now + 300_000 {
                 if failAfterRefusal { self.now = nil }
+                onRefusal()
                 return .init(status: 422, contentType: refusalType, body: refusal, headers: headers)
             }
             return .init(status: 201, contentType: "application/json", body: #"{"id":"row-1"}"#, headers: headers)
@@ -200,6 +202,17 @@ final class FastClockReadingTests: XCTestCase {
         XCTAssertEqual(row.failureStatus, 422)
     }
 
+    func testAnAnswerReadLongAfterItWasSentIsNotGuessed() async throws {
+        server.onRefusal = { [clock] in clock.wall += 20 * 60_000; clock.mono += 20 * 60_000 }
+        try await repo.offlineQueue()!.enqueue(waiting())
+
+        await ReplayWorker.drain(repo)
+
+        XCTAssertEqual(sent.count, 1)
+        let row = try await stored()
+        XCTAssertEqual(row.failureStatus, 422)
+    }
+
     func testAClockSetBackBeforeTheReadingWasCapturedIsNotGuessed() async throws {
         try await repo.offlineQueue()!.enqueue(waiting(formOpenMs: -1_800_000))
 
@@ -286,14 +299,27 @@ final class FastClockReadingTests: XCTestCase {
         XCTAssertFalse(says(host, MEASUREMENT_FUTURE_TIME))
 
         // Nobody picked the time, so it may be put right.
+        let takenNow = try await savedAsTakenNow(host)
+        XCTAssertTrue(takenNow)
+    }
+
+    @MainActor func testAClockChangedWhileTheFormWasOpenPutsNothingRight() async throws {
+        let host = try await form(takenAt: clock.wall - 3_600_000)
+        defer { host.close() }
+        try await host.waitFor { !self.saveIsOff(host) }
+        clock.wall -= 1_800_000
+        let takenNow = try await savedAsTakenNow(host)
+        XCTAssertFalse(takenNow)
+    }
+
+    @MainActor private func savedAsTakenNow<Content: View>(_ host: DecimalFormHost<Content>) async throws -> Bool {
         try await host.activate("Save")
         let queue = repo.offlineQueue()!
         for _ in 0..<1500 {
             if await !queue.projectionSnapshot().isEmpty { break }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
-        let row = try await stored()
-        XCTAssertTrue(row.takenNow)
+        return try await stored().takenNow
     }
 
     @MainActor func testAnEditThatLeavesTheStoredTimeAloneCanStillBeSaved() async throws {

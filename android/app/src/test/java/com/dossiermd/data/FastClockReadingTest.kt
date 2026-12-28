@@ -54,6 +54,7 @@ class FastClockReadingTest {
     @Volatile private var refusalType = "application/json"
     @Volatile private var failAfterRefusal = false
     @Volatile private var keyGone = false
+    @Volatile private var onRefusal: () -> Unit = {}
 
     @Before fun setup() {
         OfflineState.markOnline()
@@ -66,6 +67,7 @@ class FastClockReadingTest {
                 val answer = MockResponse().setHeader("Date", java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(now.atOffset(java.time.ZoneOffset.UTC)))
                 if (Instant.parse(measured) > now.plusSeconds(300)) {
                     if (failAfterRefusal) serverNow = null
+                    onRefusal()
                     return answer.setResponseCode(422).setHeader("Content-Type", refusalType).setBody(refusal)
                 }
                 return answer.setResponseCode(201).setHeader("Content-Type", "application/json").setBody("""{"id":"row-1"}""")
@@ -191,18 +193,26 @@ class FastClockReadingTest {
         assertEquals(422, stored().failureStatus)
     }
 
-    @Test fun aCorrectedTimeThatCantBeStoredLeavesTheReadingWaiting() = runBlocking {
+    @Test fun aCorrectedTimeThatCantBeStoredLeavesTheRefusalStanding() = runBlocking {
         val entry = waiting()
         val queue = repo.offlineQueue()!!
         queue.enqueue(entry); queue.prepareForSend(entry.idempotencyKey, clock.wall)
-        keyGone = true
+        keyGone = true; queue.dataKey.drop()
 
-        val failure = runCatching { com.dossiermd.data.offline.sendReplayPuttingTimeRight(repo.rawApi, queue, entry) { true } }.exceptionOrNull()
+        val answer = com.dossiermd.data.offline.sendReplayPuttingTimeRight(repo.rawApi, queue, entry) { true }
 
-        assertTrue("$failure", failure is java.io.IOException)
+        assertEquals(422, answer.code())
         assertEquals(1, sent.size)
-        keyGone = false
-        assertTrue(stored().willReplay)
+    }
+
+    @Test fun anAnswerReadLongAfterItWasSentIsNotGuessed() = runBlocking {
+        onRefusal = { clock.wall += 20 * 60_000; clock.mono += 20 * 60_000 }
+        repo.offlineQueue()!!.enqueue(waiting())
+
+        drainOfflineQueue(repo) {}
+
+        assertEquals(1, sent.size)
+        assertEquals(422, stored().failureStatus)
     }
 
     @Test fun aClockSetBackBeforeTheReadingWasCapturedIsNotGuessed() = runBlocking {

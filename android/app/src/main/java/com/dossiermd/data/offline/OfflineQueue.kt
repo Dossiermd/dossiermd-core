@@ -151,7 +151,7 @@ class OfflineQueue(
 
     companion object {
         /** How far two clocks may differ and still tell the same story. TWIN: iOS CLOCK_AGREEMENT_MS. */
-        private const val CLOCK_AGREEMENT_MS = 60_000L
+        internal const val CLOCK_AGREEMENT_MS = 60_000L
         /** The year 10000: a later stamp is not a time anyone captured something. TWIN: iOS UnreadableEntry. */
         private const val LATEST_SHOWN_MS = 253_402_300_800_000L
 
@@ -473,14 +473,17 @@ class OfflineQueue(
         return entry.copy(capturedMonoMs = mono - age)
     }
 
-    /** How long ago [entry] was captured, or null when that can't be shown. The monotonic clock starts
-     *  again when the phone does, so after an app restart it counts only while the wall clock agrees.
-     *  TWIN: iOS provenAge. */
+    /** How old [entry] was when it was sent ([prepareForSend]), or null when that can't be shown. The
+     *  monotonic clock starts again when the phone does, so after an app restart it counts only while
+     *  the wall clock agrees. An answer read long after the send (the app was suspended) shows nothing:
+     *  its `Date` may be from either end of the wait. TWIN: iOS provenAge. */
     private fun provenAge(entry: PendingWrite): Long? {
         val mono = retryClock.monotonicMs()
-        val age = mono - (entry.capturedMonoMs ?: return null)
-        if (mono < 0 || age < 0) return null
-        val agrees = kotlin.math.abs(retryClock.wallMs() - entry.capturedAtEpochMs - age) <= CLOCK_AGREEMENT_MS
+        val captured = entry.capturedMonoMs ?: return null
+        val sent = ageAnchors[entry.idempotencyKey]?.mono ?: return null
+        val age = sent - captured
+        if (sent < 0 || age < 0 || mono - sent !in 0..CLOCK_AGREEMENT_MS) return null
+        val agrees = kotlin.math.abs(retryClock.wallMs() - entry.capturedAtEpochMs - (mono - captured)) <= CLOCK_AGREEMENT_MS
         return age.takeIf { agrees || entry.idempotencyKey in stampedHere }
     }
 

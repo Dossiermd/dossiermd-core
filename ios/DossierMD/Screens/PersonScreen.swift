@@ -911,6 +911,8 @@ struct AddMeasurementDialog: View {
     @State private var time: String
     // A time the person picked is never changed; one that is this phone's clock may be put right.
     @State private var typedTime = false
+    // Nor one whose clock was changed while the form was open: how long that was is then not known.
+    @State private var clockAtOpen: Int64
     @State private var nowMs: Int64
     @State private var confirmedSoft = false
     @State private var mode: MeasurementEntryMode
@@ -990,7 +992,9 @@ struct AddMeasurementDialog: View {
         self._capturedAt = State(initialValue: captured)
         self._date = State(initialValue: isoDate(captured, in: displayZone()))
         self._time = State(initialValue: readingClock(captured))
-        self._nowMs = State(initialValue: (repo?.offlineQueue()?.retryClock ?? .system).wallMs())
+        let clock = repo?.offlineQueue()?.retryClock ?? .system
+        self._nowMs = State(initialValue: clock.wallMs())
+        self._clockAtOpen = State(initialValue: clock.wallMs() - clock.monotonicMs())
     }
 
     private var isBp: Bool { metric == "blood_pressure" || editing?.value2 != nil }
@@ -1027,6 +1031,9 @@ struct AddMeasurementDialog: View {
     // not a new claim about when it was taken. TWIN: Android AddMeasurementDialog `futureError`.
     private var takenMs: Int64? { timestamp.flatMap { $0 == editing?.measured_at ? nil : measuredMillis($0) } }
     private var futureError: String? { takenMs.map { $0 > max(nowMs, writeClock.wallMs()) } == true ? MEASUREMENT_FUTURE_TIME : nil }
+    private var takenNow: Bool {
+        !typedTime && abs(writeClock.wallMs() - writeClock.monotonicMs() - clockAtOpen) <= OfflineQueue.CLOCK_AGREEMENT_MS
+    }
     private var valid: Bool {
         v != nil && futureError == nil &&
             (!isBp || (editing != nil && value2.isEmpty) || v2 != nil) && timestamp != nil &&
@@ -1079,7 +1086,7 @@ struct AddMeasurementDialog: View {
         savedNote = nil
         do {
             let frozen = WriteSnapshot(owner: writeOwner, bodyJson: try captureBodyJson(body),
-                key: submit.snapshot?.key ?? submit.key, capturedAtEpochMs: submit.snapshot?.capturedAtEpochMs ?? writeClock.wallMs(), takenNow: !typedTime)
+                key: submit.snapshot?.key ?? submit.key, capturedAtEpochMs: submit.snapshot?.capturedAtEpochMs ?? writeClock.wallMs(), takenNow: takenNow)
             dispatch(frozen)
         } catch { submit.end(error.localizedDescription) }
     }

@@ -69,8 +69,9 @@ enum ReplayWorker {
             try await api.replayQuickLogReceipt(write.method, write.familyId, write.pathSuffix, write.idempotencyKey, Data(write.sentBodyJson.utf8))
         }
         let answer = try await send(entry)
+        // When it can't be stored the refusal stands: left waiting, the wrong time would be accepted once it is past.
         guard let serverMs = answer.futureServerMs, current(),
-              let corrected = try await queue.putTimeRight(entry.idempotencyKey, serverMs: serverMs) else { return answer }
+              let corrected = try? await queue.putTimeRight(entry.idempotencyKey, serverMs: serverMs) else { return answer }
         return try await send(corrected)
     }
 

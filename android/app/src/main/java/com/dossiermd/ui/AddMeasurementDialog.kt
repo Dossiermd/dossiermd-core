@@ -168,6 +168,9 @@ fun AddMeasurementDialog(
     var time by rememberSaveable(userId, owner.epoch, familyId, draftMemberId, editing?.id) { mutableStateOf(capturedNow.toLocalTime().withSecond(0).withNano(0).toString()) }
     // A time the person picked is never changed; one that is this phone's clock may be put right.
     var typedTime by rememberSaveable(userId, owner.epoch, familyId, draftMemberId, editing?.id) { mutableStateOf(false) }
+    // Nor one whose clock was changed while the form was open: how long that was is then not known.
+    val clockAtOpen = rememberSaveable(userId, owner.epoch, familyId, draftMemberId, editing?.id) { clock.wallMs() - clock.monotonicMs() }
+    fun takenNow() = !typedTime && kotlin.math.abs(clock.wallMs() - clock.monotonicMs() - clockAtOpen) <= com.dossiermd.data.offline.OfflineQueue.CLOCK_AGREEMENT_MS
     // A create reads its wall time strictly: a DST-gap time is refused and a repeated
     // hour asks which offset; an edit keeps its existing timestamp rules.
     val timeOptions = if (editing == null) measurementTimeOptions(date, time, displayZone()) else emptyList()
@@ -251,7 +254,7 @@ fun AddMeasurementDialog(
                 if (previous == null) disposition = chosen
                 savedNote = null
                 send(WriteSnapshot(owner, AppGson.toJson(body),
-                    previous?.key ?: java.util.UUID.randomUUID().toString(), previous?.capturedAtEpochMs ?: clock.wallMs(), takenNow = !typedTime))
+                    previous?.key ?: java.util.UUID.randomUUID().toString(), previous?.capturedAtEpochMs ?: clock.wallMs(), takenNow = takenNow()))
             }
         }
     }

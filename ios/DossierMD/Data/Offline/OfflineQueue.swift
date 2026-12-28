@@ -194,7 +194,7 @@ final class OfflineQueue {
     /// Readings this process stamped, so its monotonic clock has run ever since. TWIN: Android stampedHere.
     private var stampedHere: Set<String> = []
     /// How far two clocks may differ and still tell the same story. TWIN: Android CLOCK_AGREEMENT_MS.
-    private static let CLOCK_AGREEMENT_MS: Int64 = 60_000
+    static let CLOCK_AGREEMENT_MS: Int64 = 60_000
     private var receipts: [String: PendingWrite] = [:]
     /// Ticked doses whose Undo window is still open (`holdNow`): key to when the hold ends by itself,
     /// on the monotonic clock. In memory only, so after the process dies nothing is held and the next
@@ -467,15 +467,16 @@ final class OfflineQueue {
         return next
     }
 
-    /// How long ago `entry` was captured, or nil when that can't be shown. The monotonic clock starts
-    /// again when the phone does, so after an app restart it counts only while the wall clock agrees.
-    /// TWIN: Android provenAge.
+    /// How old `entry` was when it was sent (`prepareForSend`), or nil when that can't be shown. The
+    /// monotonic clock starts again when the phone does, so after an app restart it counts only while
+    /// the wall clock agrees. An answer read long after the send (the app was suspended) shows nothing:
+    /// its `Date` may be from either end of the wait. TWIN: Android provenAge.
     private func provenAge(_ entry: PendingWrite) -> Int64? {
         let mono = retryClock.monotonicMs()
-        guard let captured = entry.capturedMonoMs, mono >= 0, mono >= captured else { return nil }
-        let age = mono - captured
-        let agrees = abs(retryClock.wallMs() - entry.capturedAtEpochMs - age) <= Self.CLOCK_AGREEMENT_MS
-        return agrees || stampedHere.contains(entry.idempotencyKey) ? age : nil
+        guard let captured = entry.capturedMonoMs, let sent = ageAnchors[entry.idempotencyKey]?.mono, sent >= 0, sent >= captured,
+              (0...Self.CLOCK_AGREEMENT_MS).contains(mono - sent) else { return nil }
+        let agrees = abs(retryClock.wallMs() - entry.capturedAtEpochMs - (mono - captured)) <= Self.CLOCK_AGREEMENT_MS
+        return agrees || stampedHere.contains(entry.idempotencyKey) ? sent - captured : nil
     }
 
     // TWIN: Android observeAge. Count the first lease/offline wait, never renew an existing origin.
