@@ -8,12 +8,13 @@ import com.dossiermd.data.MemberDto
  * Screening & prevention planner — catalog + coverage math.
  * TWIN: web `web/src/lib/screening.ts` — keep entries and state logic in lockstep.
  *
- * Privacy design: no Tier-0 screening kind, no server
- * plan endpoint. Matching runs client-side over DECRYPTED events + hereditary risk.
+ * Privacy design: no Tier-0 screening kind, no server plan endpoint. Which screening an event is
+ * (`screening_key`) is sealed with its title, so this runs client-side over DECRYPTED events +
+ * hereditary risk.
  */
 data class ScreeningDef(
     val key: String,
-    /** Also the event title "Schedule it" writes — the match anchor. */
+    /** Also the event title "Schedule it" writes. */
     val label: String,
     val description: String,
     val sex: String?, // "male" | "female" | null
@@ -21,8 +22,6 @@ data class ScreeningDef(
     val maxAge: Int?,
     /** Recall interval; 0 = one-off (AAA). */
     val intervalYears: Int,
-    /** Extra lowercase title substrings that count as this screening. */
-    val aliases: List<String>,
     /** Lowercase hereditary-risk title substrings that suggest starting earlier. */
     val hereditaryTriggers: List<String> = emptyList(),
     /** Only surfaced by a condition hub that names it (e.g. diabetic eye/foot review) — kept out
@@ -34,75 +33,75 @@ val SCREENINGS = listOf(
     ScreeningDef(
         "cervical_smear", "Cervical screening (smear test)",
         "Checks the health of the cervix and prevents cervical cancer.",
-        "female", 25, 64, 3, listOf("smear", "cervical"),
+        "female", 25, 64, 3,
     ),
     ScreeningDef(
         "mammogram", "Breast screening (mammogram)",
         "X-ray check for early signs of breast cancer.",
-        "female", 50, 70, 3, listOf("mammogram", "breast screening"),
+        "female", 50, 70, 3,
         listOf("breast cancer", "brca"),
     ),
     ScreeningDef(
         "bowel_screening", "Bowel cancer screening",
         "A home stool test (FIT) for early signs of bowel cancer.",
-        null, 50, 74, 2, listOf("bowel", "colonoscopy", "colorectal", "fit test"),
+        null, 50, 74, 2,
         listOf("colorectal cancer", "bowel cancer", "colon cancer", "lynch"),
     ),
     ScreeningDef(
         "psa_discussion", "Prostate (PSA) discussion",
         "An informed-choice conversation about PSA testing — not automatic.",
-        "male", 50, null, 2, listOf("psa", "prostate"),
+        "male", 50, null, 2,
         listOf("prostate cancer", "brca"),
     ),
     ScreeningDef(
         "aaa_screen", "AAA screening (abdominal aortic aneurysm)",
         "A one-off ultrasound of the abdominal aorta.",
-        "male", 65, 74, 0, listOf("aaa", "aortic", "aneurysm"),
+        "male", 65, 74, 0,
     ),
     ScreeningDef(
         "dental_check", "Dental check-up",
         "Routine dental examination and recall.",
-        null, 2, null, 1, listOf("dental", "dentist"),
+        null, 2, null, 1,
     ),
     ScreeningDef(
         "eye_test", "Eye test (sight check)",
         "Routine sight test — also spots glaucoma and diabetes changes.",
-        null, 3, null, 2, listOf("eye test", "sight test", "optician", "optometrist"),
+        null, 3, null, 2,
     ),
     ScreeningDef(
         "bp_check", "Blood pressure check",
         "A routine blood-pressure review (NHS Health Check cadence).",
-        null, 40, null, 5, listOf("blood pressure check", "health check"),
+        null, 40, null, 5,
     ),
     // --- Condition-specific annual reviews (surfaced only on the hubs that name them) ---------
     ScreeningDef(
         "diabetic_eye_screening", "Diabetic eye screening (retinopathy)",
         "Annual retinal photography for diabetic retinopathy — separate from a sight test.",
-        null, 0, null, 1, listOf("retinopathy", "diabetic eye", "retinal screening"),
+        null, 0, null, 1,
         conditionOnly = true,
     ),
     ScreeningDef(
         "diabetic_foot_check", "Diabetic foot check",
         "Annual foot exam for sensation and circulation to catch problems early.",
-        null, 0, null, 1, listOf("foot check", "foot assessment", "podiatry", "podiatrist", "monofilament"),
+        null, 0, null, 1,
         conditionOnly = true,
     ),
     ScreeningDef(
         "urine_acr", "Urine ACR (kidney check)",
         "Annual urine albumin:creatinine ratio to monitor for diabetic kidney disease.",
-        null, 0, null, 1, listOf("urine acr", "albumin creatinine", "microalbumin", "acr test", "kidney check"),
+        null, 0, null, 1,
         conditionOnly = true,
     ),
     ScreeningDef(
         "ibd_surveillance_colonoscopy", "IBD surveillance colonoscopy",
         "For Crohn's or colitis affecting the large bowel, usually from 8 years after symptoms began. Your IBD team sets how often.",
-        null, 0, null, 3, listOf("colonoscopy", "chromoendoscopy", "ibd surveillance"),
+        null, 0, null, 3,
         conditionOnly = true,
     ),
     ScreeningDef(
         "bone_density_scan", "Bone density scan (DEXA)",
         "Checks for thinning bones after long or repeated courses of steroids. Your IBD team decides if you need one.",
-        null, 0, null, 0, listOf("dexa", "dxa", "bone density"),
+        null, 0, null, 0,
         conditionOnly = true,
     ),
 )
@@ -154,16 +153,10 @@ private fun screeningAge(member: MemberDto, today: String): Int? {
     return null
 }
 
-private fun matchesDef(title: String, def: ScreeningDef): Boolean {
-    val t = title.lowercase()
-    if (t.contains(def.label.lowercase())) return true
-    return def.aliases.any { t.contains(it) }
-}
-
 private fun addYears(day: String, years: Int): String =
     java.time.LocalDate.parse(day).plusYears(years.toLong()).toString()
 
-/** TWIN: web `screeningPlan`. Someone who has died gets no plan: what they had done is PAST,
+/** TWIN: web `screeningPlan`. An event counts only for the screening chosen on it, never by its title. Someone who has died gets no plan: what they had done is PAST,
  *  everything else NOT_APPLICABLE. */
 fun screeningPlan(
     member: MemberDto,
@@ -178,9 +171,7 @@ fun screeningPlan(
             (def.maxAge == null || age <= def.maxAge) &&
             (def.sex == null || member.sex == def.sex)
 
-        val mine = events.filter {
-            it.event_type in listOf("screening", "test", "appointment") && matchesDef(it.title, def)
-        }
+        val mine = events.filter { it.screening_key == def.key }
         val doneDates = mine
             .filter { it.status == "completed" }
             .map { it.completed_on ?: it.scheduled_for }

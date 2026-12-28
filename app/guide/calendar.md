@@ -3,7 +3,10 @@
 `app/models/schedule.py` (`CalendarEvent`, `Notification`), `app/services/
 schedule.py`, `app/api/schedule.py`. Events are appointments/tests/vaccinations
 with Tier-0 scheduling fields (date, type, status, recurrence) and Tier-1
-encrypted title/notes/location. **Event outcomes**: `EventStatus` is `scheduled`
+encrypted title/notes/location. **Which screening** (`screening_key`, for event type
+`screening` only, a key of `hubs/screening.py`): sealed inside the title's ciphertext with the
+other names (`_encrypt_into`), never a column, because it says what is being checked. The Screening
+page and hub tile count an event only by it, never by its title. **Event outcomes**: `EventStatus` is `scheduled`
 → `completed` (attended) / `cancelled` / `missed` (no-show). `resolve_event`
 (`app/services/schedule.py`) sets the outcome and — for a recurring event —
 spawns the next occurrence **regardless of outcome** (a missed/cancelled

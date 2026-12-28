@@ -191,6 +191,7 @@ fun ScreeningScreen(
                         EventCreate(
                             member_id = memberId,
                             event_type = "screening",
+                            screening_key = def.key,
                             title = def.label,
                             scheduled_for = date,
                             reminder_days_before = 30,

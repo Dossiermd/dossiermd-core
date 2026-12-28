@@ -131,6 +131,7 @@ async def test_assessment_and_screening_adapters_filter_private_events_before_th
 
     from app.models.schedule import CalendarEvent, EventType
     from app.security.envelope import FamilyCipher
+    from app.services.schedule import EventContent, _encrypt_into
     from tests.hub_helpers import add_condition
 
     token, fid, me = await ctx(client, "adp-screening@example.com")
@@ -158,9 +159,9 @@ async def test_assessment_and_screening_adapters_filter_private_events_before_th
                 record_id=record if i < 200 else None,
                 title_ciphertext=b"",
             )
-            event.title_ciphertext = c.cipher.encrypt_str(
-                "Private retinopathy visit" if i < 200 else "Public retinopathy visit",
-                context=event.aad_context("title_ciphertext"),
+            title = "Private retinopathy visit" if i < 200 else "Public retinopathy visit"
+            _encrypt_into(
+                c.cipher, event, EventContent(title, None, None, "diabetic_eye_screening")
             )
             if i < 200:
                 private_blobs.add(event.title_ciphertext)
@@ -516,6 +517,7 @@ async def test_screening_adapter_leaves_out_an_event_whose_file_is_private_by_li
     as in the physician report, although neither the event nor the file carries the flag."""
     from app.models.document import Document, DocumentType, RecordDocumentLink
     from app.models.schedule import CalendarEvent, EventType
+    from app.services.schedule import EventContent, _encrypt_into
     from tests.hub_helpers import add_condition
 
     token, fid, me = await ctx(client, "adp-screening-link@example.com")
@@ -546,8 +548,9 @@ async def test_screening_adapter_leaves_out_an_event_whose_file_is_private_by_li
                 document_id=doc.id if linked else None,
                 title_ciphertext=b"",
             )
-            event.title_ciphertext = c.cipher.encrypt_str(
-                "Retinopathy visit", context=event.aad_context("title_ciphertext")
+            title = "Retinopathy visit"
+            _encrypt_into(
+                c.cipher, event, EventContent(title, None, None, "diabetic_eye_screening")
             )
             c.session.add(event)
         await c.session.commit()

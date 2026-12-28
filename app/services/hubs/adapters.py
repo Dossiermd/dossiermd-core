@@ -24,7 +24,7 @@ from app.models.episode import Episode
 from app.models.measurement import MetricType
 from app.models.nutrition import FoodEntry
 from app.models.record import MedicalRecord
-from app.models.schedule import CalendarEvent
+from app.models.schedule import CalendarEvent, EventType
 from app.models.sleep import SleepEntry
 from app.models.stand_test import StandTest
 from app.schemas import DoseLogOut, EventOut, OrthostaticSummaryOut, TriggerAnalysisOut
@@ -43,7 +43,7 @@ from app.services.condition_pack_catalog import (
 from app.services.history_pages import DerivedHistoryTooLarge, preflight_rows
 from app.services.hubs.context import ResolveContext, TileError, envelope
 from app.services.hubs.glance import egress_event, public_event_filters, regimen_rows
-from app.services.hubs.screening import EVENT_TYPES, SCREENINGS, matches
+from app.services.hubs.screening import SCREENINGS
 from app.services.hubs.series import count_raw, measurement_spec, measurement_summary_for
 from app.services.hubs.windows import Win
 from app.services.nutrition import decrypt_food
@@ -409,7 +409,7 @@ async def screening(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
                 .where(
                     CalendarEvent.family_id == ctx.family_id,
                     CalendarEvent.member_id == ctx.member_id,
-                    CalendarEvent.event_type.in_(EVENT_TYPES),
+                    CalendarEvent.event_type == EventType.screening,
                     *(
                         [
                             *public_event_filters(),
@@ -435,16 +435,14 @@ async def screening(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
             data = decrypt_event(ctx.cipher, e)
         except PRIVATE_UNREADABLE:
             continue
-        if not any(matches(data.title, key) for key in tile.keys):
+        key = data.screening_key
+        if key is None or key not in tile.keys:
             continue
         item = event_out(e, data, zone=ctx.tz.key)
         if ctx.mode == "egress":
-            # One status input per selected screening; never export the source title.
-            events.extend(
-                egress_event(item, SCREENINGS[key][0])
-                for key in dict.fromkeys(tile.keys)
-                if matches(data.title, key)
-            )
+            # Which screening and when; never the source title.
+            shared = egress_event(item, SCREENINGS[key])
+            events.append(shared.model_copy(update={"screening_key": key}))
         else:
             events.append(item)
     return envelope(tile, win, "ok" if events else "empty", events=events)

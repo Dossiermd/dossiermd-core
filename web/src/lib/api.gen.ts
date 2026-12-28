@@ -13048,6 +13048,11 @@ export interface components {
             /** Scheduled Time */
             scheduled_time?: string | null;
             /**
+             * Screening Key
+             * @description For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.
+             */
+            screening_key?: string | null;
+            /**
              * Timezone
              * @description IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.
              */
@@ -13128,6 +13133,11 @@ export interface components {
             scheduled_for: string;
             /** Scheduled Time */
             scheduled_time: string | null;
+            /**
+             * Screening Key
+             * @description For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.
+             */
+            screening_key?: string | null;
             status: components["schemas"]["EventStatus"];
             /** Supplement Id */
             readonly supplement_id?: string | null;
@@ -13195,6 +13205,11 @@ export interface components {
             scheduled_for?: string | null;
             /** Scheduled Time */
             scheduled_time?: string | null;
+            /**
+             * Screening Key
+             * @description For event_type 'screening': which screening of the catalog it is. Only an event with this set counts on the Screening page. Ignored for other types.
+             */
+            screening_key?: string | null;
             status?: components["schemas"]["EventStatus"] | null;
             /**
              * Timezone

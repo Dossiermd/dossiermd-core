@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GENERAL_SCREENINGS, screeningPlan, SCREENINGS } from "./screening";
+import fixture from "../../../tests/fixtures/screening_events_v1.json";
 import type { CalendarEvent, HereditaryRiskItem } from "./types";
 
 // Twin of Android ui/Screening.kt screeningPlan — keep the cases in sync.
@@ -45,9 +46,9 @@ describe("screeningPlan", () => {
     const plan = screeningPlan(
       died,
       [
-        ev({ title: "Mammogram", status: "completed", completed_on: "2015-04-02" }),
-        ev({ title: "Mammogram", scheduled_for: "2027-01-01" }),
-        ev({ title: "Dental check-up", scheduled_for: "2027-01-01" }),
+        ev({ screening_key: "mammogram", title: "Mammogram", status: "completed", completed_on: "2015-04-02" }),
+        ev({ screening_key: "mammogram", title: "Mammogram", scheduled_for: "2027-01-01" }),
+        ev({ screening_key: "dental_check", title: "Dental check-up", scheduled_for: "2027-01-01" }),
       ],
       relative,
       TODAY,
@@ -74,6 +75,7 @@ describe("screeningPlan", () => {
   it("tracks done → next due → overdue from completed events", () => {
     const done = ev({
       title: "Cervical screening (smear test)",
+      screening_key: "cervical_smear",
       status: "completed",
       completed_on: "2024-06-01",
       scheduled_for: "2024-06-01",
@@ -89,8 +91,8 @@ describe("screeningPlan", () => {
     expect(get(later, "cervical_smear").state).toBe("overdue");
   });
 
-  it("counts a future scheduled event as covered, and matches aliases", () => {
-    const booked = ev({ title: "Smear at the surgery", scheduled_for: "2026-08-01" });
+  it("counts a future scheduled event as covered", () => {
+    const booked = ev({ screening_key: "cervical_smear", title: "Smear at the surgery", scheduled_for: "2026-08-01" });
     const plan = screeningPlan(woman52, [booked], [], TODAY);
     expect(get(plan, "cervical_smear").state).toBe("scheduled");
     expect(get(plan, "cervical_smear").scheduledFor).toBe("2026-08-01");
@@ -100,6 +102,7 @@ describe("screeningPlan", () => {
     const man70 = { sex: "male", birth_year: 1956 };
     const done = ev({
       title: "AAA screening (abdominal aortic aneurysm)",
+      screening_key: "aaa_screen",
       status: "completed",
       completed_on: "2022-01-01",
       scheduled_for: "2022-01-01",
@@ -145,26 +148,27 @@ describe("screeningPlan", () => {
     expect(get(plan2, "bowel_screening").hereditaryNote).toBeNull();
   });
 
-  it("catalog sanity: every entry has a match anchor", () => {
-    for (const def of SCREENINGS) expect(def.aliases.length).toBeGreaterThan(0);
+  it.each(fixture.events)("counts $event_type \"$title\" for $counts_for", ({ counts_for, ...event }) => {
+    const done = ev({ ...event, status: "completed", completed_on: "2026-05-01" } as Partial<CalendarEvent>);
+    const plan = screeningPlan(woman52, [done], [], TODAY);
+    expect(plan.filter((p) => p.lastDone).map((p) => p.def.key)).toEqual(counts_for);
   });
 
-  it("IBD reviews are condition-only and mirror the server's labels and aliases", () => {
+  it("IBD reviews are condition-only and mirror the server's labels", () => {
     const ibd = SCREENINGS.filter((d) =>
       ["ibd_surveillance_colonoscopy", "bone_density_scan"].includes(d.key),
     );
-    expect(ibd.map((d) => [d.key, d.label, d.intervalYears, d.aliases])).toEqual([
+    expect(ibd.map((d) => [d.key, d.label, d.intervalYears])).toEqual([
       [
         "ibd_surveillance_colonoscopy",
         "IBD surveillance colonoscopy",
         3,
-        ["colonoscopy", "chromoendoscopy", "ibd surveillance"],
       ],
-      ["bone_density_scan", "Bone density scan (DEXA)", 0, ["dexa", "dxa", "bone density"]],
+      ["bone_density_scan", "Bone density scan (DEXA)", 0],
     ]);
     expect(ibd.every((d) => d.conditionOnly)).toBe(true);
-    // A colonoscopy that was done counts for the IBD review, so it is never asked for twice.
-    const done = ev({ title: "Colonoscopy", scheduled_for: "2025-06-01", status: "completed" });
+    // One recorded as the IBD review counts for it, so it is never asked for twice.
+    const done = ev({ screening_key: "ibd_surveillance_colonoscopy", title: "Colonoscopy", scheduled_for: "2025-06-01", status: "completed" });
     const plan = screeningPlan({ sex: null, birth_year: 1980 }, [done], [], TODAY, ibd);
     expect(plan.find((p) => p.def.key === "ibd_surveillance_colonoscopy")!.lastDone).toBe(
       "2025-06-01",
@@ -195,7 +199,7 @@ describe("screeningPlan", () => {
     it("diabetic eye screening does not collide with the generic eye test", () => {
       // An event titled as the diabetic screening must NOT satisfy the generic eye_test, nor
       // vice-versa — otherwise one booking would silently cover the other.
-      const dEye = ev({ title: "Diabetic eye screening (retinopathy)", scheduled_for: "2026-08-01" });
+      const dEye = ev({ screening_key: "diabetic_eye_screening", title: "Diabetic eye screening (retinopathy)", scheduled_for: "2026-08-01" });
       const generic = screeningPlan({ sex: null, birth_year: 1980 }, [dEye], [], TODAY, GENERAL_SCREENINGS);
       expect(generic.find((p) => p.def.key === "eye_test")!.state).not.toBe("scheduled");
     });

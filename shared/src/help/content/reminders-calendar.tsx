@@ -276,9 +276,16 @@ export const articles: HelpArticle[] = [
           and whether each is <strong>due, overdue, booked, or up to date</strong> based on your
           own calendar history.
         </p>
+        <h2>What counts</h2>
+        <p>
+          Only an event with the type <strong>Screening</strong> and an answer to{" "}
+          <strong>Which screening?</strong> counts. Other appointments never do, whatever their
+          title. To record one you have already had, add it to the calendar with its date, choose
+          the screening, then mark it as attended.
+        </p>
         <h2>Schedule one</h2>
         <p>
-          <strong>Schedule</strong> creates an ordinary calendar event (with a 30-day reminder)
+          <strong>Schedule</strong> creates a calendar event marked as that screening (with a 30-day reminder)
           that repeats on the screening's usual recall interval — completing it rolls the series
           forward like any recurring event.
         </p>

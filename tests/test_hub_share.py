@@ -466,6 +466,7 @@ async def test_share_preview_matches_the_shared_payload(client, monkeypatch):
     from app.models.schedule import CalendarEvent, EventType
     from app.models.supplement import Supplement
     from app.security.envelope import FamilyCipher
+    from app.services.schedule import EventContent, _encrypt_into
     from tests.hub_helpers import resolve_ctx
     from tests.test_hub_analysis import seed_labs
 
@@ -497,9 +498,8 @@ async def test_share_preview_matches_the_shared_payload(client, monkeypatch):
             record_id=private_record,
             title_ciphertext=b"",
         )
-        event.title_ciphertext = c.cipher.encrypt_str(
-            "Private retinopathy visit", context=event.aad_context("title_ciphertext")
-        )
+        title = "Private retinopathy visit"
+        _encrypt_into(c.cipher, event, EventContent(title, None, None, "diabetic_eye_screening"))
         c.session.add(event)
         private_supp = await c.session.get(Supplement, private)
         private_blobs = {private_supp.payload_ciphertext, event.title_ciphertext}
