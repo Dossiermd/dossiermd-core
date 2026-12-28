@@ -13,6 +13,7 @@ import com.dossiermd.data.offline.OfflineReplay
 import com.dossiermd.data.offline.OfflineVault
 import com.dossiermd.data.offline.VaultKey
 import com.dossiermd.health.HealthConnectManager
+import com.dossiermd.notify.OldFilesWorker
 import com.dossiermd.notify.Reminders
 import com.dossiermd.notify.ensureNotificationChannel
 import kotlinx.coroutines.runBlocking
@@ -56,6 +57,7 @@ class DossierMDApp : Application() {
         Reminders.schedule(this)
         // Drain any quick-logs captured offline last session (network-constrained, KEEP).
         OfflineReplay.schedule(this)
+        OldFilesWorker.schedule(this)
     }
 
     /** Switch the active API environment — a preset, or with [customBaseUrl] (an already

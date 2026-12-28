@@ -173,6 +173,36 @@ class WidgetLiveContentTest {
         assertNotNull("the button must open the app", shadowOf(appContext).nextStartedActivity)
     }
 
+    /** The system stores the new options, then sends them to the receiver. */
+    @Test fun aLiveWidgetMovedToTheLockScreenHidesItsDetail() {
+        runBlocking {
+            tokens.setLockScreenDetail(false)
+            tokens.setWidgetSnapshot(WidgetSnapshot(familyId = FAMILY_ID, syncedAt = System.currentTimeMillis(), eventsTotal = 1,
+                events = listOf(com.dossiermd.widget.WidgetItem("Blood test", "", time = "08:00"))).toJson())
+        }
+        compose(com.dossiermd.widget.CalendarWidget())
+        awaitShown("Blood test")
+
+        val manager = android.appwidget.AppWidgetManager.getInstance(appContext)
+        val options = android.os.Bundle().apply {
+            putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY,
+                android.appwidget.AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD)
+        }
+        manager.updateAppWidgetOptions(7, options)
+        var drawnAgain = intArrayOf()
+        object : com.dossiermd.widget.LiveWidgetReceiver() {
+            override val glanceAppWidget = com.dossiermd.widget.CalendarWidget()
+            override fun onUpdate(context: Context, appWidgetManager: android.appwidget.AppWidgetManager, appWidgetIds: IntArray) {
+                drawnAgain = appWidgetIds
+            }
+        }.onAppWidgetOptionsChanged(context, manager, 7, options)
+
+        // A widget whose session has ended gets a new one.
+        org.junit.Assert.assertArrayEquals(intArrayOf(7), drawnAgain)
+        awaitShown("1 appointment coming up")
+        assertFalse(shown(), "Blood test" in shown())
+    }
+
     /** The smallest size draws a time and a title but no date: Monday's test must not stand there on Wednesday. */
     @Test fun theSmallestCalendarWidgetWithholdsAnotherDaysItem() {
         fun store(syncedAt: Long) = runBlocking {

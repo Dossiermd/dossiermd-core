@@ -233,17 +233,22 @@ async def unwritable_copies(
             ).where(Measurement.origin_id.in_(primary_by_id))
         )
     ).all()
+    # Asked once per pair of units: an upload can replace thousands of readings.
+    allowed: dict[tuple[uuid.UUID, ...], bool] = {}
     for mirror in mirrors:
         source = primary_by_id[mirror.origin_id]
-        if not await mirror_destination_allowed(
-            session,
-            source_family_id=source.family_id,
-            source_member_id=source.member_id,
-            destination_family_id=mirror.family_id,
-            destination_member_id=mirror.member_id,
-            acting_user_id=acting_user_id,
-            feature=feature,
-        ):
+        pair = (source.family_id, source.member_id, mirror.family_id, mirror.member_id)
+        if pair not in allowed:
+            allowed[pair] = await mirror_destination_allowed(
+                session,
+                source_family_id=source.family_id,
+                source_member_id=source.member_id,
+                destination_family_id=mirror.family_id,
+                destination_member_id=mirror.member_id,
+                acting_user_id=acting_user_id,
+                feature=feature,
+            )
+        if not allowed[pair]:
             refused[mirror.id] = source.id
     return refused
 

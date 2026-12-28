@@ -591,8 +591,15 @@ async def retire_sealed_for_series(
     """An edit or delete of a reading retires every sealed copy
     that charted that series and was built at or after the reading's time (an older copy
     never showed it). Matched on the series, not the person alone. The caller commits."""
+    # The earliest change of a series matches every copy that a later one does.
+    earliest: dict[tuple[uuid.UUID, Any], datetime.datetime | None] = {}
+    for member_id, metric, changed in changes:
+        at = _aware(changed) if changed is not None else None
+        known = earliest.setdefault((member_id, metric), at)
+        if known is not None and (at is None or at < known):
+            earliest[member_id, metric] = at
     ids: set[uuid.UUID] = set()
-    for member_id, metric, at in changes:
+    for (member_id, metric), at in earliest.items():
         query = (
             select(OutwardSource.blob_id)
             .join(OutwardBlob, OutwardBlob.id == OutwardSource.blob_id)
