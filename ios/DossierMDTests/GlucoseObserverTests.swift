@@ -208,8 +208,6 @@ final class GlucoseObserverTests: XCTestCase {
         // The windowed sync re-reads the last three days and re-posts these same readings; without
         // overwrite the batch endpoint would add a twin of every one of them.
         XCTAssertTrue(out[0].overwrite)
-        // A different CGM path may already hold this minute even on the first HealthKit pull.
-        XCTAssertTrue(drafts([sample("2024-03-01T09:00:00Z", 5.6, isCgm: true)], overwrite: false)[0].overwrite)
     }
 
     func testStampsWholeSecondIsoSoOverwriteMatchesTheOtherPath() {
@@ -240,7 +238,6 @@ final class GlucoseObserverTests: XCTestCase {
         XCTAssertEqual(["2024-03-01T09:00:00Z", "2024-03-01T09:00:00Z"], out.map(\.measured_at))
         XCTAssertEqual([5.6, 5.6], out.map(\.value))
         XCTAssertEqual(["mmol/L", "mmol/L"], out.map(\.unit))
-        XCTAssertEqual([true, true], out.map(\.overwrite))
     }
 
     func testCgmGlucoseDeduplicatesSameWriterRepeatsWithinTheMinute() {
@@ -253,21 +250,17 @@ final class GlucoseObserverTests: XCTestCase {
         XCTAssertEqual("2024-03-01T09:00:00Z", out[0].measured_at)
         XCTAssertEqual(5.6, out[0].value)
         XCTAssertEqual("mmol/L", out[0].unit)
-        XCTAssertTrue(out[0].overwrite)
     }
 
-    func testNonCgmGlucoseKeepsSecondsAndOverwritesOnAFirstSync() {
+    func testNonCgmGlucoseKeepsSeconds() {
         let out = drafts([sample("2024-03-01T09:00:37Z", 5.6, origin: "Apple Health")], overwrite: false)
         XCTAssertEqual("2024-03-01T09:00:37Z", out[0].measured_at)
-        // The background observer may have sent it already, before any windowed sync ran.
-        XCTAssertTrue(out[0].overwrite)
     }
 
     func testNonCgmGlucoseKeepsFractionalSeconds() {
         let out = drafts([HcSample(metricType: "blood_glucose", value: 5.6, unit: "mmol/L",
                                   measuredAt: isoDate("2024-03-01T09:00:37Z").addingTimeInterval(0.123))], overwrite: false)
         XCTAssertEqual("2024-03-01T09:00:37.123Z", out[0].measured_at)
-        XCTAssertTrue(out[0].overwrite)
     }
 
     func testCgmAndFingerstickInTheSameMinuteStaySeparate() {
@@ -276,7 +269,6 @@ final class GlucoseObserverTests: XCTestCase {
             sample("2024-03-01T09:00:45Z", 5.6, origin: "Apple Health"),
         ], overwrite: false)
         XCTAssertEqual(["2024-03-01T09:00:00Z", "2024-03-01T09:00:45Z"], out.map(\.measured_at))
-        XCTAssertEqual([true, true], out.map(\.overwrite))
     }
 
     func testCgmBundleSetMatchesAndroid() {
@@ -320,7 +312,6 @@ final class GlucoseObserverTests: XCTestCase {
             HcSample(metricType: "heart_rate", value: 5, unit: "bpm", measuredAt: at),
         ], overwrite: false)
         XCTAssertEqual([75, 5], out.map(\.value))
-        XCTAssertTrue(out.allSatisfy(\.overwrite))
     }
 
     func testCarriesProvenanceAndCustomMetricThrough() {

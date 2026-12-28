@@ -609,7 +609,7 @@ export function SleepPage() {
                 echo was the page's worst contrast (2.9:1 at 10.5px) as well as its only
                 three-line stat card. */}
             <Stat
-              label="Time to sleep"
+              label="Time to fall asleep"
               value={summary.latency != null ? `${Math.round(summary.latency)} min` : "—"}
             />
             <Stat
@@ -617,7 +617,7 @@ export function SleepPage() {
               value={summary.awakenings != null ? summary.awakenings.toFixed(1) : "—"}
             />
             <Stat
-              label="Avg nocturia"
+              label="Avg times up to pee"
               value={summary.nocturia != null ? summary.nocturia.toFixed(1) : "—"}
             />
             {/* Cumulative shortfall against an 8h night — the one figure that accumulates,
@@ -635,7 +635,7 @@ export function SleepPage() {
             <SectionCard>
               {/* The metric strip gets its OWN row. Sharing a flex row with the title made it
                   a flex item with the default min-width:auto, so it could not shrink, the
-                  overflow-x never engaged, and the fifth chip ("Latency") rendered ~50px
+                  overflow-x never engaged, and the last chip rendered ~50px
                   outside the card — invisible and unclickable, with no chip showing selected
                   while it was active. min-w-0 is what lets the scroller actually scroll. */}
               <div className="mb-3 flex flex-col gap-3">

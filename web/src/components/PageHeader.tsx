@@ -17,7 +17,8 @@ export function PageHeader({
   const heading = useRouteHeading();
   return (
     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div>
+      {/* The actions keep their own width while the title has room; a long description wraps first. */}
+      <div className="sm:grow sm:basis-64">
         {eyebrow && (
           <SectionLabel tone="teal" className="mb-1.5">
             {eyebrow}

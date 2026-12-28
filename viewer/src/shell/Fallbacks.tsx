@@ -101,7 +101,7 @@ export function NotFound({ sections = SECTIONS }: { sections?: SectionDef[] }) {
             <li key={section.id}>
               <Link
                 to={section.path}
-                className="inline-flex rounded-full border border-border px-3 py-1 text-xs font-medium text-foreground hover:bg-accent"
+                className="inline-flex min-h-[36px] items-center rounded-full border border-border px-3 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {section.label}
               </Link>

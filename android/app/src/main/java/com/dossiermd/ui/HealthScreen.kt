@@ -276,7 +276,7 @@ private fun HealthConnectContent(
             if (editable && status?.available == true) TextButton(
                 onClick = { vm.resyncHealth(session, integrationsOwner, onAuthorizationError) },
                 enabled = !vm.syncing && self != null,
-            ) { Text("Re-import (fix duplicated / missing readings)") }
+            ) { Text("Re-import the last year (fix missing readings)") }
             if (fullScreen) {
                 if (editable) ImportFromFileCard(vm, session)
                 OutlinedButton(onClick = onOpenReminders, modifier = Modifier.fillMaxWidth()) { Text("Measurement reminders") }

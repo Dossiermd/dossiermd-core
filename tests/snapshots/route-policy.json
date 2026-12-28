@@ -3186,7 +3186,8 @@
         "app.services.quota.ensure_member_seat",
         "app.services.quota.get_family",
         "app.services.quota.lock_family",
-        "app.tasks.commit_and_run_followups"
+        "app.tasks.commit_and_run_followups",
+        "app.tasks.publish_propagated_families"
       ],
       "endpoint": "app.api.members.create_member",
       "middleware": 0,
@@ -3332,7 +3333,8 @@
         "app.services.claim_grants.revoke_claim_grants_after_age_change",
         "app.services.life_dates.life_date_errors",
         "app.services.schedule.silence_member_reminders",
-        "app.tasks.commit_and_run_followups"
+        "app.tasks.commit_and_run_followups",
+        "app.tasks.publish_propagated_families"
       ],
       "endpoint": "app.api.members.update_member",
       "middleware": 0,
@@ -3672,6 +3674,7 @@
         "app.deps.get_current_user > app.db.get_session",
         "app.deps.require_family_member > app.db.get_session",
         "app.api.records.create_record > app.db.get_session",
+        "app.api.records.create_record > app.deps.get_redis",
         "app.api.records.create_record > app.deps.get_dispatcher"
       ],
       "direct_calls": [
@@ -3682,7 +3685,8 @@
         "app.services.records.create_record",
         "app.services.records.refuse_record_date",
         "app.services.search_index.invalidate",
-        "app.tasks.commit_and_run_followups"
+        "app.tasks.commit_and_run_followups",
+        "app.tasks.publish_propagated_families"
       ],
       "endpoint": "app.api.records.create_record",
       "middleware": 0,
@@ -4337,6 +4341,7 @@
         "decrypt: app.api.measurement.batch_log_measurements > app.api.measurement._refresh_replaced_mirrors > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher",
         "decrypt: app.api.measurement.batch_log_measurements > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.measurement.batch_log_measurements > app.services.measurement.overwrite_chunk_readings > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.measurement.batch_log_measurements > app.services.measurement.stored_already > app.security.boundary.open_family_cipher",
         "decrypt: app.api.measurement.batch_log_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope"
       ],
       "dependencies": [
@@ -4352,6 +4357,7 @@
         "app.api.measurement._bump_source",
         "app.api.measurement._held_copies",
         "app.api.measurement._keep_in_place",
+        "app.api.measurement._may_read_measurements",
         "app.api.measurement._out",
         "app.api.measurement._refresh_replaced_mirrors",
         "app.api.measurement.publish_member_families",
@@ -4383,6 +4389,7 @@
         "app.services.measurement.measurement_writer_source",
         "app.services.measurement.mirror_rollup_keys",
         "app.services.measurement.overwrite_chunk_readings",
+        "app.services.measurement.stored_already",
         "app.services.measurement.stored_custom_name",
         "app.services.measurement.stored_spelling",
         "app.services.profile_sync.copied_instants",
@@ -9568,10 +9575,12 @@
         "app.api.lab.get_biological_age > app.db.get_session"
       ],
       "direct_calls": [
+        "app.api.lab._now",
         "app.schemas.PhenoAgeContributorOut",
         "app.schemas.PhenoAgeOut",
         "app.services.lab.phenoage_for_member",
-        "app.services.members.get_member"
+        "app.services.members.get_member",
+        "app.services.supplement.account_day"
       ],
       "endpoint": "app.api.lab.get_biological_age",
       "middleware": 0,
@@ -13755,6 +13764,7 @@
         "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.api.measurement._refresh_replaced_mirrors > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher",
         "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.services.measurement.overwrite_chunk_readings > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.services.measurement.stored_already > app.security.boundary.open_family_cipher",
         "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope"
       ],
       "dependencies": [

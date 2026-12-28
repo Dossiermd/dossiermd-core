@@ -885,3 +885,35 @@ async def test_archive_exports_the_resolved_flag_not_the_write_time_one(client):
     assert r.status_code == 201
     assert r.json()["exclude_from_processing"] is True
     assert r.json()["results"][0]["flag"] == "abnormal"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("collected_on", "status"), [("2026-03-11", 200), ("2026-03-12", 404)])
+async def test_biological_age_counts_a_lab_dated_the_accounts_today(
+    client, monkeypatch, collected_on, status
+):
+    """At 20:00 UTC it is already tomorrow in Auckland; the server's own date left that lab out."""
+    import app.api.lab as routes
+
+    now = datetime.datetime(2026, 3, 10, 20, tzinfo=datetime.UTC)
+    monkeypatch.setattr(routes, "_now", lambda: now)
+    token, unit_id, self_id = await _ctx(client, "bioage-today@example.com")
+    zone = await client.patch("/me", json={"timezone": "Pacific/Auckland"}, headers=_auth(token))
+    assert zone.status_code == 200, zone.text
+    await _set_birth_date(client, token, unit_id, self_id, "1986-03-01")
+    posted = await client.post(
+        f"/families/{unit_id}/lab-panels",
+        json={
+            "member_id": self_id,
+            "panel_type": "cbc",
+            "panel_name": "Full blood count",
+            "collected_on": collected_on,
+            "results": _PHENOAGE_RESULTS,
+        },
+        headers=_auth(token),
+    )
+    assert posted.status_code == 201, posted.text
+    r = await client.get(
+        f"/families/{unit_id}/members/{self_id}/biological-age", headers=_auth(token)
+    )
+    assert r.status_code == status, r.text

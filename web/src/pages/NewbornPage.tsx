@@ -165,6 +165,7 @@ export function NewbornPage() {
                 </Button>
                 <BottleDialog
                   key={activeMember}
+                  memberName={person?.display_name}
                   open={bottleOpen}
                   onOpenChange={setBottleOpen}
                   write={bottle}
@@ -294,11 +295,13 @@ function StatTile({ label, value }: { label: string; value: string }) {
 
 /** Stays open, with what was typed, until the entry is confirmed as saved. */
 function BottleDialog({
+  memberName,
   open,
   onOpenChange,
   write,
   onLog,
 }: {
+  memberName?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   write: Pick<FormWriteHandle<unknown, unknown>, "phase" | "error" | "busy" | "canRetry" | "failureRevision" | "editsLocked" | "retry" | "startNewAfterReview">;
@@ -339,7 +342,9 @@ function BottleDialog({
         >
           <DialogHeader>
             <DialogTitle>Log a bottle or pumping session</DialogTitle>
-            <DialogDescription>Volume in millilitres.</DialogDescription>
+            <DialogDescription>
+              {memberName ? `For ${memberName}. ` : ""}Volume in millilitres.
+            </DialogDescription>
           </DialogHeader>
           <fieldset disabled={write.editsLocked} className="mt-4 space-y-4">
             <div className="grid grid-cols-2 gap-3">

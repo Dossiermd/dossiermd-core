@@ -80,4 +80,14 @@ final class HealthSyncFigureTests: XCTestCase {
         XCTAssertTrue(healthSyncHasFigure(HealthSyncResult(count: 0, incremental: true, skippedCloud: 5)))
         XCTAssertFalse(healthSyncHasFigure(HealthSyncResult(count: 0, incremental: true)))
     }
+
+    // MARK: - re-import. Twin: Android HealthSyncHeroTest
+
+    func testAReimportThatMissedSomethingSaysSo() {
+        XCTAssertEqual(healthReimportMessage(HealthSyncResult(count: 42, incremental: false)), "Re-imported 42 readings.")
+        XCTAssertEqual(
+            healthReimportMessage(HealthSyncResult(count: 42, incremental: false, sleepFailed: 1, complete: false)),
+            "Re-imported 42 readings (1 sleep session did not upload). Re-import again to get the rest."
+        )
+    }
 }

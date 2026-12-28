@@ -1769,7 +1769,7 @@ class CreateFormWriteRetryTest {
             }, host = { Picked(picker) { DocumentsScreen(vm, session, onOpenCollection = {}) } },
             fill = {
                 tap("Choose a file"); if (collection) { tap("Folder or scan series"); text("Study name (e.g. Brain MRI 2024)", "Fictional scans"); tap("Choose files or a .zip") } else tap("Choose file")
-            }, save = { tap(if (collection) "Upload 1 file(s)" else "Upload") },
+            }, save = { tap(if (collection) "Upload 1 file" else "Upload") },
             locked = { if (collection) locked("Study name (e.g. Brain MRI 2024)", "Fictional scans") else actionLocked("Choose another") })
     }
     private fun mealPhotoCase(declaration: String, call: String, occurrence: Int, camera: Boolean): CreateRetryCase {

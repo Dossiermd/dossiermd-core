@@ -908,8 +908,15 @@ struct DeleteFamilyDialog: View {
                             }
                             .padding(16)
                         } else if previewFailed {
-                            MutedText("Couldn't load what this would remove. Check your connection and try again.")
-                                .padding(16)
+                            VStack(alignment: .leading, spacing: 12) {
+                                MutedText("Couldn't load what this would remove. Check your connection and try again.")
+                                Button("Try again") {
+                                    previewFailed = false
+                                    Task { await loadPreview() }
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                            .padding(16)
                         } else {
                             ProgressView().padding(16)
                         }
@@ -966,7 +973,7 @@ struct FeedbackDialog: View {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 10) {
                         if done {
-                            MutedText("Your feedback was sent to the team. Thank you!")
+                            MutedText("Your feedback was sent to the team. Thank you.")
                         } else {
                             MutedText("Report a bug, suggest an idea, or tell us what's working.")
                             ChipRow(options: categories, selected: category) { category = $0 }
@@ -978,7 +985,7 @@ struct FeedbackDialog: View {
                 }
             }
             .background(Color.brandBackground)
-            .navigationTitle(done ? "Thanks!" : "Send feedback")
+            .navigationTitle(done ? "Thank you" : "Send feedback")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if !done {
