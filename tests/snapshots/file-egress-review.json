@@ -496,7 +496,6 @@
       "POST /families/{family_id}/leave",
       "POST /families/{family_id}/members",
       "POST /families/{family_id}/members/{member_id}/move-out",
-      "POST /families/{family_id}/members/{member_id}/report-links",
       "POST /families/{family_id}/members/{member_id}/report-links/prepare",
       "POST /families/{family_id}/records",
       "POST /families/{family_id}/report-schedules/{schedule_id}/runs/prepare",

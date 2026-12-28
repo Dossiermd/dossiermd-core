@@ -853,6 +853,7 @@ async def test_consent_denied_and_unknown_recipient_share_success_body(
 
     import app.db as db
     from app.models.inbound_mail import InboundAddress
+    from app.security import boundary
     from app.services.inbound_mail import receive
 
     await _flag_on()
@@ -861,7 +862,9 @@ async def test_consent_denied_and_unknown_recipient_share_success_body(
         row = await session.scalar(select(InboundAddress).where(InboundAddress.enabled.is_(True)))
         row.processor_consented_at = None
         await session.commit()
-    monkeypatch.setattr(receive, "open_family_cipher", Mock(side_effect=AssertionError("crypto")))
+    monkeypatch.setattr(
+        boundary, "open_public_family_cipher", Mock(side_effect=AssertionError("crypto"))
+    )
     monkeypatch.setattr(receive, "put_raw", AsyncMock(side_effect=AssertionError("store")))
     denied = await client.post(URL, json=_payload(_raw(address), address), headers=_basic())
     unknown = await client.post(

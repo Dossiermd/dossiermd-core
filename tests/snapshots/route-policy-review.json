@@ -35995,6 +35995,18 @@
             "kind": "service-call",
             "phase": "handler",
             "regression_node": "tests/test_outward_admission_pg.py::test_outward_admission_follows_authority"
+          },
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.outward.prepare_collection_link",
+              "app.api.outward._prepare_document_link",
+              "app.services.private_egress.require_public_sources"
+            ],
+            "callable": "app.services.private_egress.require_public_sources",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_outward_links.py::test_sealed_prepare_refuses_a_private_file"
           }
         ],
         "reason": "ADR-0061 sealed prepare: sealing family and standard-slot grant checks, then the closed per-login link-prepare budget before the family freeze, the stored-file lookup, scan and private-source checks and blob reservation. Nothing is decrypted or parsed on the server; the device fetches and seals the file bytes.",
@@ -36873,6 +36885,18 @@
             "kind": "service-call",
             "phase": "handler",
             "regression_node": "tests/test_outward_admission_pg.py::test_outward_admission_follows_authority"
+          },
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.outward.prepare_document_link",
+              "app.api.outward._prepare_document_link",
+              "app.services.private_egress.require_public_sources"
+            ],
+            "callable": "app.services.private_egress.require_public_sources",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_outward_links.py::test_sealed_prepare_refuses_a_private_file"
           }
         ],
         "reason": "ADR-0061 sealed prepare: sealing family and standard-slot grant checks, then the closed per-login link-prepare budget before the family freeze, the stored-file lookup, scan and private-source checks and blob reservation. Nothing is decrypted or parsed on the server; the device fetches and seals the file bytes.",

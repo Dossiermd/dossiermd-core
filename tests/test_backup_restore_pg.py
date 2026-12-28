@@ -18,7 +18,6 @@ from app.models.family import Family
 from app.models.family_key import FamilyKey
 from app.models.integration import Integration
 from app.models.record import MedicalRecord
-from app.security import opaque
 from app.security.boundary import open_family_cipher
 from tests.crypto_write_cases import PRINCIPAL, EncryptedCell, seed_crypto_family, write_record
 from tests.restore_helpers import backup_bytes, opened_backup, restore_in_scope, unpack_backup
@@ -270,19 +269,14 @@ async def test_late_restore_failure_preserves_caller_and_no_partial_graph(
     assert set(tmp_path.rglob("*")) == before_blobs
 
 
-async def test_existing_family_restore_refuses_before_reconstruction(pg_race, monkeypatch):
+async def test_existing_family_restore_refuses_before_reconstruction(pg_race):
     seed, cells, backup, _, encoded = await prepare_case(pg_race, remove_source=False)
-    from unittest.mock import Mock
-
-    unwrap = Mock(side_effect=AssertionError("existing-family unwrap"))
-    monkeypatch.setattr(opaque, "unwrap_recovery_v4", unwrap)
     async with pg_race.participant("existing-family") as participant:
         with pytest.raises(BackupValidationError, match="^restore_unavailable$"):
             await restore_in_scope(
                 restore_backup_archive, participant.session, encoded, seed.phrase, PRINCIPAL
             )
         await participant.session.commit()
-    unwrap.assert_not_called()
     await assert_recovered(pg_race, seed, cells, backup, restored=False)
 
 

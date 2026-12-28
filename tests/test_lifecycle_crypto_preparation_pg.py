@@ -217,6 +217,8 @@ class KdfCheckpoint:
 
         # A1 imports the synchronous hash into auth before its admitted thread hop.
         for owner in list(sys.modules.values()):
+            if owner is opaque and phase == "recovery":
+                continue  # a device's own wrap, as in a competing key change, never waits here
             if owner is not None and getattr(owner, "__name__", "").startswith(MODULE_PREFIXES):
                 for alias, value in list(vars(owner).items()):
                     if value is original:

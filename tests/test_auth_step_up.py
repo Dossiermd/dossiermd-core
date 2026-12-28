@@ -26,10 +26,12 @@ from app.models.user import User
 from app.security import totp
 from app.security.opaque import b64u_encode, oprf_blind
 from app.security.principal import Principal
+from app.security.recovery import prepare_recovery_wrap
 from app.security.tokens import create_token, decode_token
 from app.services import passkeys
 from scripts.limiter_policy import limiter_registry
 from tests.capability_client import issue_reset_token, reset_password
+from tests.device_transport import family_key_on_a_device
 from tests.session_cases import forget_used_codes, refresh
 from tests.test_devices import DEV_A, DEV_B, PASSWORD, _auth, _register
 from tests.test_reset_enforcement import _release
@@ -418,6 +420,7 @@ async def test_api_token_default_family_uses_membership_creation_order(
     # membership); identical times use the membership id. Keep family order opposite both.
     earlier_family_id = uuid.UUID("ffffffff-ffff-ffff-ffff-ffffffffffff")
     created_at = datetime.datetime(2026, 1, 2, tzinfo=datetime.UTC)
+    prepared = await prepare_recovery_wrap(earlier_family_id)
     async with db.SessionLocal() as session:
         first_membership = (
             await session.execute(select(Membership).where(Membership.user_id == user_id))
@@ -425,6 +428,7 @@ async def test_api_token_default_family_uses_membership_creation_order(
         first_membership.created_at = created_at
         session.add(Family(id=earlier_family_id, name="Earlier membership's unit"))
         await session.flush()
+        session.add(await family_key_on_a_device(prepared, user_id))
         session.add(
             Membership(
                 id=uuid.UUID("00000000-0000-0000-0000-000000000001"),

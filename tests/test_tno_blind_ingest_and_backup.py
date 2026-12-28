@@ -579,7 +579,6 @@ async def test_graduation_wrap_and_kms_free_backup_v3_roundtrip(client):
                     restore_session,
                     admitted,
                     blobs,
-                    None,
                     Principal.user(str(uid)),
                 )
                 assert restored_fid == fid

@@ -327,7 +327,6 @@ async def test_tick_never_opens_the_crypto_boundary(client, open_limits, monkeyp
         return called
 
     monkeypatch.setattr(boundary, "open_family_cipher", spy("open_family_cipher"))
-    monkeypatch.setattr(boundary, "get_kms", spy("get_kms"))
     monkeypatch.setattr(FamilyCipher, "decrypt", spy("decrypt"))
     monkeypatch.setattr(FamilyCipher, "decrypt_str", spy("decrypt_str"))
 

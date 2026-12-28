@@ -552,7 +552,6 @@ REVIEWED_PRIMITIVE_ADOPTERS = {
     "app/security/recovery.py": "cancellation-safe prepared recovery KDF before locks",
     "app/services/invitation_proof.py": "graduation work slot and proof checks",
     "app/api/auth.py": "sign-in/invitation KDF and admission",
-    "app/api/units.py": "recovery-key and invitation admission",
     "app/security/passwords.py": "bounded password KDF wrappers",
     "app/services/moveout.py": "validated source-family transport lease before copy",
     "app/api/admin.py": "operator privileged-action admission",
@@ -574,7 +573,6 @@ REVIEWED_PRIMITIVE_ADOPTERS = {
         "schedule passwords in the family KDF lane; report-work "
         "admission on the review preview and template reviews"
     ),
-    "app/api/members.py": "report-work admission on the reviewed link mint",
     "app/api/outward.py": "ADR-0061: report-work admission on sealed prepare and sealed views",
     "app/api/breakglass.py": (
         "ADR-0061: closed per-login budget on the emergency contact-key read "
@@ -612,11 +610,6 @@ REVIEWED_PRIMITIVE_ADOPTERS = {
     "app/mcp_patient/prompts.py": (
         "Agent MCP: each prompt render charges the search tool's "
         "closed per-grant budget and the closed per-family heavy budget once, before any read"
-    ),
-    "app/security/rotation.py": (
-        "Zero-standing-key custody: build_tno_family_key hands the recovery-phrase Argon2id "
-        "(the v4 wrap of a server-built client-key family) to run_kdf's process lane, off the "
-        "event loop (tests/test_mint_kdf.py)"
     ),
     "app/api/opaque_auth.py": (
         "Phrase-only OPAQUE reset: the start, after its anonymous and per-address admission, "

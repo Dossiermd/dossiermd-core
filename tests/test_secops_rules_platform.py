@@ -11,7 +11,6 @@ from cryptography.exceptions import InvalidTag
 from app import db
 from app.config import get_settings
 from app.models.secops import SecopsAlert, SecopsEvent
-from app.security import boundary
 from app.security.envelope import FamilyCipher, generate_dek
 from app.services.secops import detectors, pseudonym, state
 from app.services.secops.detectors import TickContext, Window
@@ -131,14 +130,6 @@ async def test_key_integrity_is_critical_at_two_families(client):
 
 async def test_key_integrity_stays_high_on_two_rows_of_one_family(client):
     _failed_decrypt(times=2)
-
-    [alert] = await _fired(KEY_INTEGRITY)
-
-    assert alert.severity == "high"
-
-
-async def test_key_integrity_fires_on_a_tampered_key_wrap(client):
-    boundary._report_unwrap_failure(InvalidTag(), uuid4())
 
     [alert] = await _fired(KEY_INTEGRITY)
 

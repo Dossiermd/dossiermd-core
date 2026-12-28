@@ -575,6 +575,47 @@ async def test_sealed_prepare_refuses_a_file_that_is_not_servable(client):
         )
 
 
+async def test_sealed_prepare_refuses_a_private_file(client):
+    """A private document, or a collection holding one, is refused before any copy exists."""
+    from sqlalchemy import update
+
+    from app.models.document import Document
+
+    dev, mid = await device_member(client, "seal-private-file")
+    doc_id = await _upload_doc(dev, mid)
+    path = f"/families/{dev.fid}/collections"
+    created = await dev.client.post(
+        path,
+        data={"member_id": mid, "name": "Study"},
+        files=[("files", ("a.pdf", DOC, "application/pdf"))],
+        headers=dev.headers("POST", path),
+    )
+    assert created.status_code == 201, created.text
+    coll_id = created.json()["id"]
+    files = [uuid.UUID(d["id"]) for d in created.json()["documents"]]
+    targets = (f"documents/{doc_id}", f"collections/{coll_id}")
+
+    async def prepare(target: str) -> int:
+        answer = await dev.post(
+            f"/families/{dev.fid}/{target}/share-links/prepare",
+            {"expires_in_days": 7, "password": False},
+        )
+        return answer.status_code
+
+    async with db.SessionLocal() as session:
+        await session.execute(
+            update(Document)
+            .where(Document.id.in_([uuid.UUID(doc_id), *files]))
+            .values(exclude_from_processing=True)
+        )
+        await session.commit()
+    assert [await prepare(target) for target in targets] == [404, 404]
+    async with db.SessionLocal() as session:
+        assert not list(
+            await session.scalars(select(OutwardBlob.id).where(OutwardBlob.family_id == dev.fid))
+        )
+
+
 async def test_deleting_the_document_clears_its_sealed_copy(client):
     dev, mid = await device_member(client, "seal-del")
     doc_id = await _upload_doc(dev, mid)

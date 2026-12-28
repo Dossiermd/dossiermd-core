@@ -453,8 +453,8 @@ async def test_cli_export_needs_the_recovery_phrase_for_a_device_held_family(
     out = capsys.readouterr()
     assert out.out == ""
     assert out.err == (
-        "error: --recovery-code is required to build an export for a "
-        "Zero-Standing-Key (tno_v3) family.\n"
+        "error: --recovery-code is required to build an export: "
+        "the server does not keep the family's key.\n"
     )
 
 

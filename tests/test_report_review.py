@@ -59,13 +59,13 @@ class Case:
             return await real_kdf(*args, **kwargs)
 
         monkeypatch.setattr(share_link, "hash_share_password_async", counting_kdf)
-        import app.api.members as members_api
+        from app.services import report_schedule
 
         async def sent(**kwargs):
             self.mail.append(kwargs["url"])
             return True
 
-        monkeypatch.setattr(members_api, "send_link_email", sent)
+        monkeypatch.setattr(report_schedule, "send_link_email", sent)
 
     async def setup(self) -> Case:
         created = await self.client.post(
@@ -634,7 +634,6 @@ def test_preview_route_is_reviewed_with_the_closed_report_work_budget():
     }
     assert {ref.call_chain[0] for ref in budget.enforcement} == {
         "app.api.reports.create_report_preview",
-        "app.api.members.create_member_report_link",
         "app.api.reports.create_report_template",
         "app.api.reports.update_report_template",
         "app.api.outward.prepare_report_link",
@@ -643,26 +642,12 @@ def test_preview_route_is_reviewed_with_the_closed_report_work_budget():
     }
 
 
-def test_the_http_mint_reviews_before_the_low_level_constructor():
-    """No ordinary HTTP caller reaches create_report_link without require_review first."""
-    import ast
-    import inspect
-
-    import app.api.members as members_api
-
-    source = inspect.getsource(members_api.create_member_report_link)
-    calls = [
-        node.func.id
-        for node in ast.walk(ast.parse(source.lstrip()))
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-    ]
-    assert "require_review" in calls and "create_report_link" in calls
-    assert source.index("require_review(") < source.index("create_report_link(")
+def test_no_route_reaches_the_low_level_constructor():
+    """No HTTP caller reaches create_report_link: a device seals each share."""
     import pathlib
 
     for path in pathlib.Path("app/api").rglob("*.py"):
-        if path.name != "members.py":
-            assert "create_report_link" not in path.read_text(), path
+        assert "create_report_link" not in path.read_text(), path
 
 
 # --- regressions -------------------------------------------------------------------------
