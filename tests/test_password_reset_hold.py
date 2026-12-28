@@ -384,7 +384,7 @@ async def test_me_shows_the_release_time_and_the_owner_can_cancel(
     before = await account(EMAIL)
     proof = {"current_password": PASSWORD}
     reply = await client.request("DELETE", "/auth/reset-hold", headers=headers, json=proof)
-    assert reply.status_code == 204, reply.text
+    assert reply.status_code == 200, reply.text
     assert await _hold() is None
     assert await _audits(AuditAction.password_reset_hold_cancelled) == 1
     after = await account(EMAIL)
@@ -395,7 +395,7 @@ async def test_me_shows_the_release_time_and_the_owner_can_cancel(
     assert (await client.get("/me", headers=headers)).json()["reset_hold_release_at"] is None
     # Idempotent, and no second audit row.
     again = await client.request("DELETE", "/auth/reset-hold", headers=headers, json=proof)
-    assert again.status_code == 204, again.text
+    assert again.status_code == 200, again.text
     assert await _audits(AuditAction.password_reset_hold_cancelled) == 1
 
 
@@ -516,7 +516,7 @@ async def test_a_passkey_from_before_the_reset_cancels_it(
     await _placed(client, mail)
     _passkey_proves(monkeypatch, older)
     reply = await _cancel(client, _auth(registered["access_token"]), _PASSKEY_PROOF)
-    assert reply.status_code == 204, reply.text
+    assert reply.status_code == 200, reply.text
     assert await _hold() is None
 
 
@@ -572,7 +572,7 @@ async def test_owner_cancel_commits_when_the_recovery_service_is_down(
         reply = await _cancel(client, headers, {"current_password": PASSWORD})
     finally:
         set_recovery_hsm_client_for_tests(prev)
-    assert reply.status_code == 204, reply.text
+    assert reply.status_code == 200, reply.text
     assert await _hold() is None
     after = await account(EMAIL)
     assert after.staged_credential is None

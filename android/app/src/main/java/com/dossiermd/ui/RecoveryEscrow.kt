@@ -72,6 +72,12 @@ object RecoveryEscrowCopy {
     const val banner_cancel_recovery = "Cancel recovery"
     const val cancelled_reset = "Password reset cancelled"
     const val cancelled_recovery = "Recovery cancelled"
+    const val cancelled_keys_released = "Recovery stopped, but the keys were already released"
+    const val released_notice = "On {date}, a 72-hour recovery gave a device a copy of {family}'s keys."
+    const val released_change = "If that wasn't you, change this family's keys now, on this page. If it was you, changing them is still the safest choice."
+    const val released_switch = "Switch to {family} first."
+    const val released_cannot_change = "This login can't change them, because it doesn't have all of the family's keys. Another owner can, or you can after you reset your password with the recovery phrase."
+    const val released_change_off = "Changing keys is switched off on this server. Ask the person who runs it."
     const val error_disabled = "72-hour recovery isn't available on this server."
     const val error_refused =
         "A 72-hour recovery can't be started with this link. The link may already be used or expired, or recovery isn't switched on for your family. Request a new reset link to try again."
@@ -107,7 +113,9 @@ object RecoveryEscrowCopy {
         "banner_reset" to banner_reset, "banner_recovery" to banner_recovery,
         "banner_recovery_ready" to banner_recovery_ready, "banner_cancel_reset" to banner_cancel_reset,
         "banner_cancel_recovery" to banner_cancel_recovery, "cancelled_reset" to cancelled_reset,
-        "cancelled_recovery" to cancelled_recovery, "error_disabled" to error_disabled,
+        "cancelled_recovery" to cancelled_recovery, "cancelled_keys_released" to cancelled_keys_released,
+        "released_notice" to released_notice, "released_change" to released_change, "released_switch" to released_switch, "released_cannot_change" to released_cannot_change, "released_change_off" to released_change_off,
+        "error_disabled" to error_disabled,
         "error_refused" to error_refused, "error_unavailable" to error_unavailable,
         "error_pending" to error_pending, "error_key_required" to error_key_required,
         "error_stale" to error_stale, "error_key_mismatch" to error_key_mismatch,
@@ -118,6 +126,18 @@ object RecoveryEscrowCopy {
 
 /** Fill `{release}` in a copy template. */
 fun withRelease(template: String, release: String): String = template.replaceFirst("{release}", release)
+
+/** One family whose keys a recovery gave out (`/me` `keys_released`), told until they change.
+ *  [active]: it is the family the page's key change acts on. */
+fun keysReleasedNotice(date: String, family: String, active: Boolean, canChange: Boolean, changeOff: Boolean): String = listOfNotNull(
+    RecoveryEscrowCopy.released_notice.replace("{date}", date),
+    when {
+        changeOff -> RecoveryEscrowCopy.released_change_off
+        canChange -> RecoveryEscrowCopy.released_change
+        else -> RecoveryEscrowCopy.released_cannot_change
+    },
+    RecoveryEscrowCopy.released_switch.takeUnless { active || changeOff || !canChange },
+).joinToString(" ") { it.replace("{family}", family) }
 
 /** What the screens do with a refusal (web `RecoveryEscrowOutcome`):
  *  `wait` not ready, keep the request; `retry` nothing changed; `closed` the request is over,

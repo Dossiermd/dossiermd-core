@@ -899,9 +899,8 @@ fun SecurityScreen(
         }
     }
     ScreenColumn("Security", eyebrow = "More · System") {
-        if (session.me.reset_hold_kind != null || session.me.reset_hold_release_at != null) {
-            ResetHoldBanner(vm, session.me.reset_hold_release_at, kind = session.me.reset_hold_kind)
-        }
+        ResetHoldBanner(vm, session.me.reset_hold_release_at, kind = session.me.reset_hold_kind)
+        KeysReleasedNotice(session)
         SignInProtectionCard(repo, offline, onOpenProtection)
         SectionCard("Email address") {
             MutedText(

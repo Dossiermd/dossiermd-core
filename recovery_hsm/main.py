@@ -1137,7 +1137,7 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
         supplied_hash = hashlib.sha256(raw_token).digest()
         with st.lock:
             row = st.conn.execute(
-                "SELECT cancel_token_hash, cancelled_at, released_at "
+                "SELECT cancel_token_hash, cancelled_at, cancel_reason, released_at "
                 "FROM recovery_holds WHERE hold_id = ?",
                 (body.hold_id,),
             ).fetchone()
@@ -1157,6 +1157,12 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
                 logger.info("recovery_hsm.hold_cancelled_public hold_id=%s", body.hold_id)
         if not valid:
             raise refuse()  # outside the lock: the limiter takes it too
+        # Say what the cancel could still stop. After a release it only refuses the reset that
+        # the released keys were for; a hold a newer request replaced stops nothing.
+        if row["released_at"] is not None:
+            return {"status": "already_released"}
+        if row["cancel_reason"] == "superseded":
+            return {"status": "superseded"}
         return {"status": "cancelled"}
 
     @app.post("/holds/{hold_id}/cancel")
@@ -1509,18 +1515,28 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
         supplied_hash = hashlib.sha256(raw_token).digest()
         with st.lock:
             row = st.conn.execute(
-                "SELECT grant_id, cancel_token_hash, vetoed_at, released_at "
+                "SELECT grant_id, cancel_token_hash, requested_at "
                 "FROM breakglass_holds WHERE request_id = ?",
                 (body.request_id.strip().lower(),),
             ).fetchone()
             valid = row is not None and hmac.compare_digest(
                 bytes(row["cancel_token_hash"]), supplied_hash
             )
-            if valid and row["vetoed_at"] is None and row["released_at"] is None:
+            released = False
+            if valid:
+                # The whole grant, also through the link of a request a newer one replaced.
                 st.conn.execute(
                     "UPDATE breakglass_holds SET vetoed_at = ? "
                     "WHERE grant_id = ? AND vetoed_at IS NULL AND released_at IS NULL",
                     (st.now(), row["grant_id"]),
+                )
+                released = (
+                    st.conn.execute(
+                        "SELECT 1 FROM breakglass_holds WHERE grant_id = ? "
+                        "AND requested_at >= ? AND released_at IS NOT NULL",
+                        (row["grant_id"], row["requested_at"]),
+                    ).fetchone()
+                    is not None
                 )
                 st.conn.commit()
                 logger.info(
@@ -1529,7 +1545,7 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
                 )
         if not valid:
             raise refuse()  # outside the lock: the limiter takes it too
-        return {"status": "vetoed"}
+        return {"status": "already_released" if released else "vetoed"}
 
     @app.post("/breakglass/{request_id}/veto")
     def veto_breakglass_hold(
