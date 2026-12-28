@@ -143,7 +143,7 @@ const notes = [med, change].filter(Boolean).join(": ");
   }
 
   return (
-    <GuardedDialog open={open} onOpenChange={onOpenChange} unresolved={save.snapshot !== null}>
+    <GuardedDialog open={open} onOpenChange={onOpenChange} writes={[save]}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Log a dose change</DialogTitle>

@@ -290,7 +290,7 @@ export function AddSleepDialog({
   });
 
   return (
-    <GuardedDialog open={open} onOpenChange={setOpen} unresolved={write.snapshot !== null}>
+    <GuardedDialog open={open} onOpenChange={setOpen} writes={[write]}>
       {(!controlled || trigger) && (
         <DialogTrigger asChild>
           {trigger ?? (

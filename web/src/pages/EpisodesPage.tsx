@@ -480,7 +480,7 @@ function AddEpisodeDialog({ familyId, memberId }: { familyId: string; memberId: 
   return (
     <GuardedDialog
       open={open}
-      unresolved={save.snapshot !== null}
+      writes={[save]}
       onOpenChange={(o) => {
         setOpen(o);
         if (!o && !save.snapshot) reset();

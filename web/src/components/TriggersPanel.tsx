@@ -235,7 +235,7 @@ function CheckinDialog({
   }
 
   return (
-    <GuardedDialog open={open} onOpenChange={onOpenChange} unresolved={save.snapshot !== null}>
+    <GuardedDialog open={open} onOpenChange={onOpenChange} writes={[save]}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Today's check-in</DialogTitle>

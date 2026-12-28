@@ -3,7 +3,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
 import { createDuplicateReview, RegimenDuplicateReview, regimenConflictMessage, SavedRegimenLink, useAskedReview } from "@/components/RegimenDuplicateReview";
 import { useFormWrite } from "@/lib/useFormWrite";
-import { GuardedDialog } from "@/components/LeaveFormDialog";
+import { GuardedDialog, type GuardedWrite } from "@/components/LeaveFormDialog";
 import { outcomeUnknown } from "@/lib/writeOutcome";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Pill, Plus, Search, Sparkles } from "lucide-react";
@@ -401,7 +401,7 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
               }}
               onLeave={close}
               onSubmitDraft={collect}
-            renderContent={(searchTabContent, searchUnresolved) => <CustomTab
+            renderContent={(searchTabContent, searchWrites) => <CustomTab
               familyId={familyId}
               memberId={memberId}
               kind={kind}
@@ -416,8 +416,8 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
               }}
               onLeave={close}
               onSubmitDraft={collect}
-            renderContent={(customTabContent, customUnresolved) => (
-    <GuardedDialog open={open} onOpenChange={(o) => { if (o) setOpen(true); else close(); }} unresolved={searchUnresolved || customUnresolved}>
+            renderContent={(customTabContent, customWrites) => (
+    <GuardedDialog open={open} onOpenChange={(o) => { if (o) setOpen(true); else close(); }} writes={[...searchWrites, ...customWrites]}>
       {!hideTrigger && (
         <DialogTrigger asChild>
           {trigger ?? (
@@ -777,8 +777,7 @@ function SearchTab({
   /** Closes the dialog on the way to an existing entry; what was typed is still here on return. */
   onLeave: () => void;
   onNoResults: (typed: string) => void;
-  /** `unresolved`: this tab holds a save whose answer never arrived. */
-  renderContent: (content: ReactNode, unresolved: boolean) => ReactNode;
+  renderContent: (content: ReactNode, writes: GuardedWrite[]) => ReactNode;
   /** Collect mode: hand the body over instead of adding it. */
   onSubmitDraft?: (body: SupplementCreateBody) => void;
 }) {
@@ -831,8 +830,6 @@ function SearchTab({
       onAdded();
     },
 });
-  // One taken back from the duplicate review stored nothing.
-  const unresolved = !!add.snapshot && add.phase !== "editing";
   const timing = useTimingRefusal(add, regimen.schedule);
   const addButton = useRef<HTMLButtonElement>(null);
   const duplicate = createDuplicateReview(add, (b) => b.payload, (b, payload) => ({ ...b, payload }));
@@ -917,7 +914,7 @@ function SearchTab({
       <RegimenDuplicateReview familyId={familyId} review={duplicate.review} returnFocus={addButton}
         onConfirm={duplicate.confirm} onBack={duplicate.back} onLeave={() => { viewingExisting.current = true; duplicate.back(); onLeave(); }} />
       </>
-    ), unresolved);
+    ), [add]);
   }
 
   return renderContent((
@@ -987,7 +984,7 @@ function SearchTab({
         <CatalogueScopeNote search={results} />
       </div>
     </div>
-  ), unresolved);
+  ), [add]);
 }
 
 function CustomTab({
@@ -1020,8 +1017,7 @@ function CustomTab({
   /** Collect mode: hand the body over instead of adding it. */
   onSubmitDraft?: (body: SupplementCreateBody) => void;
   initialName?: string;
-  /** `unresolved`: this tab holds a save whose answer never arrived. */
-  renderContent: (content: ReactNode, unresolved: boolean) => ReactNode;
+  renderContent: (content: ReactNode, writes: GuardedWrite[]) => ReactNode;
 }) {
   const qc = useQueryClient();
   const [name, setName] = useState(initialName || (draft?.name ?? ""));
@@ -1092,8 +1088,6 @@ function CustomTab({
       toast.success(regimenVocabulary(kind).added); onAdded();
     },
   });
-  // One taken back from the duplicate review stored nothing.
-  const unresolved = !!add.snapshot && add.phase !== "editing";
   const timing = useTimingRefusal(add, regimen.schedule);
   const addButton = useRef<HTMLButtonElement>(null);
   const duplicate = createDuplicateReview(add, (b) => b.payload, (b, payload) => ({ ...b, payload }));
@@ -1281,7 +1275,7 @@ function CustomTab({
     <RegimenDuplicateReview familyId={familyId} review={duplicate.review} returnFocus={addButton}
       onConfirm={duplicate.confirm} onBack={duplicate.back} onLeave={() => { viewingExisting.current = true; duplicate.back(); onLeave(); }} />
     </>
-  ), unresolved);
+  ), [add]);
 }
 
 /** The edit dialog's form: each field as its input holds it. */

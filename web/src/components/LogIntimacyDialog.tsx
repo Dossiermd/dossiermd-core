@@ -78,7 +78,7 @@ export function LogIntimacyDialog({
   }
 
   return (
-    <GuardedDialog open={open} onOpenChange={onOpenChange} unresolved={log.snapshot !== null}>
+    <GuardedDialog open={open} onOpenChange={onOpenChange} writes={[log]}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Log intimacy</DialogTitle>

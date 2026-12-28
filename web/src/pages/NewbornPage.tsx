@@ -320,7 +320,7 @@ function BottleDialog({
     loggedAt.current = null;
   }, [write.phase]);
   return (
-    <GuardedDialog open={open} unresolved={write.snapshot !== null} onOpenChange={(next) => {
+    <GuardedDialog open={open} writes={[write]} onOpenChange={(next) => {
       loggedAt.current = null; // A retry resends its own captured body; anything else is a new feed.
       onOpenChange(next);
     }}>

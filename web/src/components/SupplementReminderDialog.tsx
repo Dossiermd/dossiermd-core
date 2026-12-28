@@ -138,7 +138,7 @@ export function SupplementReminderDialog({
 
   const nextDueText = supplement ? regimenNextDueLabel(supplement, supplements.isSuccess ? supplement.doses_today : null, new Date()) : null;
   return (
-    <GuardedDialog open={open} onOpenChange={onOpenChange} unresolved={log.snapshot !== null}>
+    <GuardedDialog open={open} onOpenChange={onOpenChange} writes={[log]}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 [overflow-wrap:anywhere]">

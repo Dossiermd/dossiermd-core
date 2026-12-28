@@ -173,7 +173,7 @@ function StockDialog({
     void write.submit(body);
   };
   return (
-    <GuardedDialog open={open} onOpenChange={(o) => { if (!o) onClose(); }} unresolved={write.snapshot !== null}>
+    <GuardedDialog open={open} onOpenChange={(o) => { if (!o) onClose(); }} writes={[write]}>
       <DialogContent>
         <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <DialogHeader>

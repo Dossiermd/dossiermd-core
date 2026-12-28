@@ -239,7 +239,7 @@ function LogDoseDialog({ familyId, member }: { familyId: string; member: Member 
   return (
     <GuardedDialog
       open={open}
-      unresolved={save.snapshot !== null}
+      writes={[save]}
       onOpenChange={(o) => {
         setOpen(o);
         if (o && !save.snapshot) reset();

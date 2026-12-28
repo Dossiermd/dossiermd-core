@@ -126,7 +126,7 @@ function StandTestDialog({
   const canSave = Number(supine) > 0 && STAND_MINUTES.some((m) => Number(hrs[m]) > 0);
 
   return (
-    <GuardedDialog open={open} onOpenChange={onOpenChange} unresolved={save.snapshot !== null}>
+    <GuardedDialog open={open} onOpenChange={onOpenChange} writes={[save]}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Active-stand test</DialogTitle>

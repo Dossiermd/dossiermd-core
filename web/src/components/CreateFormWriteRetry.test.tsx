@@ -47,7 +47,7 @@ for (const site of createRetryCases) it(`${site.group}/${site.id} recovers the c
   expect((await screen.findByRole("alert")).textContent).toContain("We couldn't confirm whether this was saved. Your details are still here.");
   expect((within(screen.getByRole("alert").parentElement!).getByRole("button", { name: "Retry" }) as HTMLButtonElement).disabled).toBe(false);
   expect(site.submittedDraft()).toEqual(draft);
-  const form = screen.queryAllByRole("dialog").at(-1);
+  const form = screen.queryAllByRole("dialog").pop();
   if (form && !CLOSES_AT_ONCE.has(site.id)) {
     fireEvent.keyDown(form, { key: "Escape" });
     fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));

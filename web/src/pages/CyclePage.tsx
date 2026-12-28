@@ -709,7 +709,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
           })()}
 
           {/* Day-logger modal (the design's "Log today" dialog) + the calendar below. */}
-          <QuickActionRouteScope><GuardedDialog open={logOpen} onOpenChange={setLogOpen} unresolved={save.snapshot !== null}>
+          <QuickActionRouteScope><GuardedDialog open={logOpen} onOpenChange={setLogOpen} writes={[save]}>
             {/* pb-0: the sticky save footer supplies the bottom inset, so it can sit flush
                 against the dialog edge (a padded parent would cap the sticky range short). */}
             <DialogContent className="pb-0">

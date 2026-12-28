@@ -1,4 +1,4 @@
-import { GuardedDialog } from "@/components/LeaveFormDialog";
+import { GuardedDialog, type GuardedWrite } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
 import { isDefiniteRefusal, useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
@@ -264,10 +264,10 @@ export function AddFoodDialog({
                 setOpen(false);
                 reset();
               }}
-            renderContent={(savedMealsTabContent, savedMealUnresolved) => (
+            renderContent={(savedMealsTabContent, savedMealWrites) => (
     <GuardedDialog
       open={open}
-      unresolved={log.snapshot !== null || logBatch.snapshot !== null || savedMealUnresolved}
+      writes={[log, logBatch, ...savedMealWrites]}
       onOpenChange={(o) => {
         setOpen(o);
         if (o && !log.snapshot && !logBatch.snapshot) reset();
@@ -971,7 +971,7 @@ function SavedMealsTab({
   lockMeal: boolean;
   keyFor: (target: string) => string;
   onLogged: () => void;
-  renderContent: (content: ReactNode, unresolved: boolean) => ReactNode;
+  renderContent: (content: ReactNode, writes: GuardedWrite[]) => ReactNode;
   active: boolean;
 }) {
   const qc = useQueryClient();
@@ -1043,7 +1043,7 @@ function SavedMealsTab({
           qc.invalidateQueries({ queryKey: ["meal-presets", familyId] });
           setCreating(false);
         }}
-      renderContent={(content, saveUnresolved) => renderContent(creating ? content : (
+      renderContent={(content, saveWrites) => renderContent(creating ? content : (
     <div className="mt-3 space-y-3">
       <FormWriteError id={logPresetErrorId} write={logPreset} onRetry={logPreset.retry} onStartNewAfterReview={logPreset.startNewAfterReview} />
       {/* Only while the meal it is about is still listed. */}
@@ -1103,7 +1103,7 @@ function SavedMealsTab({
         )}
       </div>
     </div>
-  ), logPreset.snapshot !== null || (creating && saveUnresolved))} />;
+  ), creating ? [logPreset, ...saveWrites] : [logPreset])} />;
 }
 
 /** Mini-form to save a new meal preset: name, optional "what's in it", a meal selector
@@ -1124,7 +1124,7 @@ function SaveMealForm({
   pending: boolean;
   onCancel: () => void;
   onSaved: () => void;
-  renderContent: (content: ReactNode, unresolved: boolean) => ReactNode;
+  renderContent: (content: ReactNode, writes: GuardedWrite[]) => ReactNode;
 }) {
   const [name, setName] = useState("");
   const [items, setItems] = useState("");
@@ -1224,7 +1224,7 @@ function SaveMealForm({
     </fieldset>
     <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
     </div>
-  ), save.snapshot !== null);
+  ), [save]);
 }
 
 function NutrientSummary({ n }: { n: Nutrients }) {
