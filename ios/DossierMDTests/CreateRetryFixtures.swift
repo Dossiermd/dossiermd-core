@@ -364,7 +364,10 @@ enum CreateRetryFixtures {
             let previous = current() ?? ""
             // Text typed into a field that is not editing reaches the view but never the form's
             // state, and the next render puts the old value back.
-            // Up to 30 s for focus and for the text: the first keyboard of a new app process is slow.
+            // Up to 30 s for focus and for the text. No system keyboard: it can hang on a shared CI
+            // simulator.
+            (field as? UITextField)?.inputView = UIView()
+            (field as? UITextView)?.inputView = UIView()
             for _ in 0..<1500 where !field.isFirstResponder {
                 if field.becomeFirstResponder() { break }
                 try await Task.sleep(nanoseconds: 20_000_000)
