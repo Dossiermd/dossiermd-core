@@ -1144,23 +1144,29 @@ final class ReminderPollTests: XCTestCase {
     }
 
     /// These two zones never share a date, so the device's own zone can match at most one of them.
+    /// The dose is read from the offline queue: the tap answers once it is there, before it is sent,
+    /// and a 503 keeps it there.
     func testATapThatStartsTheAppUsesTheStoredAccountZone() async throws {
+        RepoStubURLProtocol.respond { _ in .init(status: 503, contentType: "text/html", body: "<h1>Service Unavailable</h1>") }
         for zone in ["Pacific/Kiritimati", "Pacific/Pago_Pago"] {
-            RepoStubURLProtocol.reset()
-            RepoStubURLProtocol.respond { _ in .init(status: 201, contentType: "application/json", body: Self.intakeJson) }
-            let key = SymmetricKey(size: .bits256)
-            let vault = OfflineVault(baseDir: directory.appendingPathComponent(UUID().uuidString)) { key }
-            vault.setActiveScope("user-1", "family-1")
-            let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session())
-            let repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
-            var me = Me(id: "user-1", email: "user-1@example.com", display_name: "Fictional person")
-            me.timezone = zone
-            vault.write("user-1", "family-1", VaultDatasets.ME, String(decoding: try JSONEncoder().encode(me), as: UTF8.self))
             let today = isoDate(in: try XCTUnwrap(TimeZone(identifier: zone)))
             for (day, timed) in [(minusDays(today, 1), false), (today, true)] {
-                _ = await Reminders.logTakenAction(repo, familyId: "family-1", supplementId: "s", dueOn: day)
-                let sent = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/supplements/s/log", method: "POST").last)
-                let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: XCTUnwrap(sent.body)) as? [String: Any])
+                let key = SymmetricKey(size: .bits256)
+                let vault = OfflineVault(baseDir: directory.appendingPathComponent(UUID().uuidString)) { key }
+                vault.setActiveScope("user-1", "family-1")
+                let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session())
+                let repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
+                var me = Me(id: "user-1", email: "user-1@example.com", display_name: "Fictional person")
+                me.timezone = zone
+                vault.write("user-1", "family-1", VaultDatasets.ME, String(decoding: try JSONEncoder().encode(me), as: UTF8.self))
+
+                let recorded = await Reminders.logTakenAction(repo, familyId: "family-1", supplementId: "s", dueOn: day)
+
+                XCTAssertTrue(recorded, zone)
+                let queued = await repo.offlineQueue()?.snapshot() ?? []
+                XCTAssertEqual(queued.count, 1, zone)
+                let bodyJson = try XCTUnwrap(queued.first?.bodyJson)
+                let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(bodyJson.utf8)) as? [String: Any])
                 XCTAssertEqual(body["taken_on"] as? String, day, zone)
                 XCTAssertEqual(body["taken_at"] is String, timed, zone)
             }
