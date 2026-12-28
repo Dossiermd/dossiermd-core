@@ -777,12 +777,14 @@ item says what does not work or is simplified and, where there is one, the worka
   that changed in that time keep their old value. Only daily totals, such as steps, and custom
   series of the last three days are corrected, at the phone's next sync with the app unlocked. To
   fix a typed reading, delete it in the unit where you entered it and enter it again. To fix other
-  phone readings, open the unit your phone syncs to and use "Re-import" on the phone's Health
-  screen. Re-import first deletes everything that Health Connect or Apple Health sent to that unit,
-  and its copies in every unit you can edit. It then sends again only what the phone still holds and
-  lets the app read, for at most the last 365 days. Everything else is lost, so make a backup first.
-  On Android, also allow access to past data in Health Connect first, or only about the last 30 days
-  come back.
+  readings from Health Connect or Apple Health, open the unit your phone syncs to and use
+  "Re-import" on the phone's Health screen. Re-import first deletes everything that Health Connect
+  or Apple Health sent to that unit, and its copies in every unit you can edit. It then sends again
+  only what the phone still holds and lets the app read, for at most the last 365 days. Everything
+  else is gone for good, because a backup restores only a whole family, not single readings. On
+  Android, allow access to past data in Health Connect first, or only about the last 30 days come
+  back. Readings from cloud connections, LibreView and imported files, and older screen time, have
+  no such step and stay as they are in that unit.
 - A night or workout from a cloud connection stays deleted once you delete it, including after you
   reconnect. DossierMD keeps the night's date or the provider's workout ID, and nothing else from
   the entry, so it can skip that item. The encrypted backup carries this list; the portable archive
