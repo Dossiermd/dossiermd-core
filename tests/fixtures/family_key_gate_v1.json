@@ -1,0 +1,12 @@
+{
+  "copy": {
+    "waiting_title": "Waiting for a family owner to share access",
+    "waiting_body": "You're signed in, and your account is set up. The records for this family open once an owner or admin shares access with you. They can do that in DossierMD on the web, from Users, under Logins and invitations.",
+    "waiting_still": "Access hasn't been shared yet.",
+    "check_failed": "We couldn't check right now. Try again.",
+    "check_again": "Check again",
+    "unreadable_title": "This family's records can't be opened on this device",
+    "unreadable_body": "The key that was saved for you didn't open. Any other family you belong to still works. Try again with your password. If that doesn't help, ask an owner of this family to change its keys. If you're the only owner, reset your password with your recovery phrase.",
+    "try_again": "Try again"
+  }
+}

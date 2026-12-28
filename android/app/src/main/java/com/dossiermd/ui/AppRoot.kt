@@ -1309,6 +1309,8 @@ private fun MainShellContent(
     var voiceOpen by remember { mutableStateOf(false) }
     var voiceAutoStart by remember { mutableStateOf(false) }
     val editable = canEdit(state.session)
+    // Nothing can be added to a family whose key this login doesn't hold.
+    val canAdd = editable && familyKeyBlock(state.session.activeFamilyId) == null
     val selfId = state.session.selfMemberId
     // Acceptance belongs to the requesting login, and survives the family-keyed route's adoption.
     var familyErasureRequestId by remember(vm.repo, state.session.me.id) { mutableStateOf<String?>(null) }
@@ -1330,7 +1332,7 @@ private fun MainShellContent(
     val shellMemberList = shellMembers?.getOrNull().orEmpty()
     val targetPerson = quickAddPerson(shellMemberList, ActivePerson.memberId, selfId)
     val openQuickAddVoice: ((Boolean) -> Unit)? =
-        if (editable && !state.session.me.is_demo && state.session.flag("voice") && targetPerson != null) ({ autoStart ->
+        if (canAdd && !state.session.me.is_demo && state.session.flag("voice") && targetPerson != null) ({ autoStart ->
             if (quickAddOpen) focusHandoff.handoff()
             quickAddOpen = false
             captureMemberId = targetPerson.id
@@ -1500,7 +1502,8 @@ private fun MainShellContent(
         // Every `when` branch below except the last composes no quick-add consumer.
         val gated = (flag != null && state.session.flagResolution != com.dossiermd.data.FlagResolution.RESOLVED) ||
             !operatorOn || (flag != null && flag in state.session.me.hidden_features) ||
-            !offlineRouteCanRender(route, OfflineState.offline, openedOnline)
+            !offlineRouteCanRender(route, OfflineState.offline, openedOnline) ||
+            familyKeyGated(route, state.session.activeFamilyId)
         // The routed quick-add backstop: a frame after this destination resumes, a launch that
         // nothing took (a gate below composes no consumer) expires instead of stranding Add.
         LaunchedEffect(entry.id, gated) {
@@ -1523,6 +1526,8 @@ private fun MainShellContent(
                     route = route,
                     onRetry = vm::reloadSession,
                 )
+            familyKeyGated(route, state.session.activeFamilyId) ->
+                FamilyKeyGate(vm.repo, state.session.activeFamilyId) { nav.navigate(Dest.Settings.route) }
             else -> Column {
                 FeatureAvailabilityNotice(state.session)
                 Box(Modifier.weight(1f)) { content(entry) }
@@ -1635,7 +1640,7 @@ private fun MainShellContent(
         onSelect = { goTab(it) },
         // A read-only viewer gets no add action at all. The slot stays empty rather than the sheet
         // opening and failing on save, and the four tabs keep their positions under the thumb.
-        onAdd = if (editable) ({ quickAddOpen = true }) else null,
+        onAdd = if (canAdd) ({ quickAddOpen = true }) else null,
         onAddHold = openQuickAddVoice?.let { open -> { open(true) } },
     ) { padding ->
         Column(Modifier.padding(padding)) {
@@ -1649,6 +1654,12 @@ private fun MainShellContent(
         val offlineQueue = remember(vm.repo, state.session.activeFamilyId, state.session.me.id) { vm.repo.offlineQueue() }
         ShellOfflineBanner(offlineQueue, retrying = vm.recovering, onRetry = vm::reloadSession)
         FamilyKeyBanners(vm.repo, state.session, onSecurity = route == Dest.Security.route) { nav.navigate(Dest.Security.route) }
+        LaunchedEffect(state.session.me.id, state.session.activeFamilyId, OfflineState.offline) {
+            val family = state.session.activeFamilyId
+            if (OfflineState.offline || com.dossiermd.security.VaultCustody.heldKeyEpoch(family) != null) return@LaunchedEffect
+            // Read-safe: without an answer each page keeps its own load error.
+            boundedRead { vm.repo.checkFamilyKeys(family) }
+        }
         LaunchedEffect(state.session.me.id, state.session.activeFamilyId) { vm.repo.showPrivateOmitted(state.session) }
         PagePrivateOmittedLine(
             route,
@@ -2851,7 +2862,7 @@ private fun MainShellContent(
         }
     }
 
-        if (quickAddOpen && editable) {
+        if (quickAddOpen && canAdd) {
             QuickAddSheet(
                 session = state.session,
                 onDismiss = { quickAddOpen = false },

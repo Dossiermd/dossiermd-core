@@ -35,6 +35,7 @@ final class ReplayDrainTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        VaultUnlockPrompt.shared.clear()
         tokens.clear()
         AuthStubURLProtocol.reset()
         try? FileManager.default.removeItem(at: directory)

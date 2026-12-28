@@ -24,6 +24,7 @@ import {
 import {
   SERVER_KEY_MISMATCH_MESSAGE,
   VAULT_LOCKED_EVENT,
+  familyKeyState,
   VAULT_RELOAD_SESSION_KEY,
   buildOpaqueRegistrationFinish,
   cacheVaultEpoch,
@@ -426,10 +427,11 @@ describe("vaultCustody", () => {
     );
     expect(unlockedCount).toBe(1);
 
+    await clearVaultCustody();
     const badSig = new Uint8Array(validSig);
     badSig[0] ^= 0xff;
-    await expect(
-      unlockFromVaultKeys(
+    expect(
+      await unlockFromVaultKeys(
         {
           user_id: userId,
           has_secret_key: false,
@@ -452,7 +454,8 @@ describe("vaultCustody", () => {
         },
         new Uint8Array(consumed!),
       ),
-    ).rejects.toThrow(/Invalid family member key signature/);
+    ).toBe(0);
+    expect(familyKeyState(familyId)).toBe("unreadable");
 
     // Fail-closed 0x04 personal diary prose when vault is locked (never downgrades to plaintext,
     // and attaches `{ status: 428, nothingSent: true }` for `useFormWrite`):
@@ -507,8 +510,8 @@ describe("vaultCustody", () => {
     );
 
     // 1. Rejects empty signature:
-    await expect(
-      unlockFromVaultKeys(
+    expect(
+      await unlockFromVaultKeys(
         {
           user_id: userId,
           has_secret_key: false,
@@ -531,11 +534,12 @@ describe("vaultCustody", () => {
         },
         new Uint8Array(muk),
       ),
-    ).rejects.toThrow(/Missing family member key signature/);
+    ).toBe(0);
+    expect(familyKeyState(familyId)).toBe("unreadable");
 
     // 2. Rejects all-zero 64-byte signature (no bypass):
-    await expect(
-      unlockFromVaultKeys(
+    expect(
+      await unlockFromVaultKeys(
         {
           user_id: userId,
           has_secret_key: false,
@@ -558,12 +562,13 @@ describe("vaultCustody", () => {
         },
         new Uint8Array(muk),
       ),
-    ).rejects.toThrow(/Invalid family member key signature/);
+    ).toBe(0);
+    expect(familyKeyState(familyId)).toBe("unreadable");
 
     // 3. Rejects rogue server `signer_pub_user_sign` when self-signed (`!signer_user_id`):
     const rogueSig = await signFmkAad(rogueEdSeed, aad, wrappedVk64);
-    await expect(
-      unlockFromVaultKeys(
+    expect(
+      await unlockFromVaultKeys(
         {
           user_id: userId,
           has_secret_key: false,
@@ -586,7 +591,8 @@ describe("vaultCustody", () => {
         },
         new Uint8Array(muk),
       ),
-    ).rejects.toThrow(/Invalid family member key signature/);
+    ).toBe(0);
+    expect(familyKeyState(familyId)).toBe("unreadable");
 
     // 4. Rejects pub_vault mismatch, accepts pipe-delimited ownEdPub signature with matching pub_vault:
     const pipeSig = b64uEncode(
@@ -596,8 +602,8 @@ describe("vaultCustody", () => {
       ),
     );
     const wrongPvKp = xwingKeygenDerand(new Uint8Array(32).fill(0xee));
-    await expect(
-      unlockFromVaultKeys(
+    expect(
+      await unlockFromVaultKeys(
         {
           user_id: userId,
           has_secret_key: false,
@@ -620,7 +626,8 @@ describe("vaultCustody", () => {
         },
         new Uint8Array(muk),
       ),
-    ).rejects.toThrow(/Vault public key mismatch/);
+    ).toBe(0);
+    expect(familyKeyState(familyId)).toBe("unreadable");
 
     const validPvKp = xwingKeygenDerand(pvSeed);
     expect(

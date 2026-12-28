@@ -13,9 +13,11 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import com.dossiermd.GrantCustodyTest
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.FamilyKeyBlock
 import com.dossiermd.data.FamilyKeyChange
 import com.dossiermd.data.FamilyMemberKeyOut
 import com.dossiermd.data.NotificationOut
+import com.dossiermd.data.PendingFamilyKeyOut
 import com.dossiermd.data.PinLock
 import com.dossiermd.data.TokenPair
 import com.dossiermd.data.TokenStore
@@ -470,6 +472,137 @@ class FamilyKeyChangeTest {
         // Already held: asking again is answered, not refused as "no copy".
         fake.on("auth/vault-keys", gson.toJson(vaultKeys(2)))
         assertTrue(runBlocking { repo.unlockVaultInPlace(family, email, password, null) })
+    }
+
+    private val second = "00000000-0000-4000-8000-0000000000a2"
+
+    /** [vaultKeys] plus a second family's copy, whose signature does not match. */
+    private fun withUnreadableFamily(epoch: Int): VaultKeysOut = vaultKeys(epoch).let { keys ->
+        keys.copy(family_keys = listOf(keys.family_keys!!.single().copy(family_id = second)) + keys.family_keys!!)
+    }
+
+    private fun waiting(vararg families: String) = vaultKeys(1).copy(
+        family_keys = emptyList(), pending_family_keys = families.map { PendingFamilyKeyOut(it, 1, "awaiting_family_key") },
+    )
+
+    private fun gateCopy(): Map<String, String> =
+        sequenceOf(File("../tests/fixtures/family_key_gate_v1.json"), File("../../tests/fixtures/family_key_gate_v1.json"))
+            .first { it.exists() }.readText().let { JsonParser.parseString(it).asJsonObject.getAsJsonObject("copy") }
+            .entrySet().associate { it.key to it.value.asString }
+
+    @Test fun gateCopyMatchesTheSharedFixture() = with(FamilyKeyGateCopy) {
+        assertEquals(gateCopy(), mapOf(
+            "waiting_title" to WAITING_TITLE, "waiting_body" to WAITING_BODY, "waiting_still" to WAITING_STILL,
+            "check_failed" to CHECK_FAILED, "check_again" to CHECK_AGAIN,
+            "unreadable_title" to UNREADABLE_TITLE, "unreadable_body" to UNREADABLE_BODY, "try_again" to TRY_AGAIN,
+        ))
+    }
+
+    /** One family whose copy doesn't open never locks the login out of the others. */
+    @Test fun oneUnreadableCopyLeavesTheOtherFamiliesOpen() {
+        signedIn()
+        assertEquals(1, VaultCustody.unlockFromVaultKeys(withUnreadableFamily(2), account.muk.copyOf(), app))
+        assertEquals(2, VaultCustody.heldKeyEpoch(family))
+        assertNull(VaultCustody.heldKeyEpoch(second))
+        assertNull(VaultUnlockPrompt.blockOf(family))
+        assertEquals(FamilyKeyBlock.UNREADABLE, VaultUnlockPrompt.blockOf(second))
+        assertTrue(familyKeyGated(Dest.Home.route, second))
+        assertFalse(familyKeyGated(Dest.Home.route, family))
+        assertFalse(familyKeyGated(Dest.Security.route, second))
+
+        // A refused read doesn't ask for a password that opens nothing, until its keys change again.
+        VaultUnlockPrompt.raise(second, 2)
+        assertNull(VaultUnlockPrompt.familyId)
+        VaultUnlockPrompt.raise(second, 3)
+        assertEquals(second, VaultUnlockPrompt.familyId)
+        assertNull(VaultUnlockPrompt.blockOf(second))
+
+        VaultCustody.unlockFromVaultKeys(withUnreadableFamily(2), account.muk.copyOf(), app)
+        VaultUnlockPrompt.keepOnly(listOf(family))
+        assertNull(VaultUnlockPrompt.blockOf(second))
+    }
+
+    /** Held keys of the same age stay in use, whatever the server sends beside them. */
+    @Test fun aBadCopyOfKeysAlreadyHeldChangesNothing() {
+        signedIn()
+        val keys = vaultKeys(1)
+        val bad = keys.copy(family_keys = keys.family_keys!!.map { it.copy(signature = null) })
+        assertEquals(0, VaultCustody.unlockFromVaultKeys(bad, account.muk.copyOf(), app))
+        assertEquals(1, VaultCustody.heldKeyEpoch(family))
+        assertNull(VaultUnlockPrompt.blockOf(family))
+    }
+
+    @Test fun aWaitingFamilyIsToldSoAndOpensOnceItIsShared() {
+        signedIn()
+        var settings = 0
+        fake.on("auth/vault-keys", gson.toJson(waiting(second)))
+        runBlocking { repo.checkFamilyKeys(second) }
+        assertEquals(FamilyKeyBlock.WAITING, VaultUnlockPrompt.blockOf(second))
+        assertNull("no password opens a key nobody shared", VaultUnlockPrompt.familyId)
+
+        compose.setContent { FamilyKeyGate(repo, second) { settings++ } }
+        compose.onNodeWithText(FamilyKeyGateCopy.WAITING_BODY).assertExists()
+        compose.onNodeWithText(FamilyKeyGateCopy.CHECK_AGAIN).performClick()
+        shows(FamilyKeyGateCopy.WAITING_STILL)
+        compose.onNodeWithText(Dest.Settings.label).performClick()
+        assertEquals(1, settings)
+
+        fake.on("auth/vault-keys", "{}", statusCode = 503)
+        compose.onNodeWithText(FamilyKeyGateCopy.CHECK_AGAIN).performClick()
+        shows(FamilyKeyGateCopy.CHECK_FAILED)
+
+        fake.on("auth/vault-keys", gson.toJson(withUnreadableFamily(1)))
+        compose.onNodeWithText(FamilyKeyGateCopy.CHECK_AGAIN).performClick()
+        compose.waitUntilShowing(15_000) { VaultUnlockPrompt.open }
+        assertEquals(second, VaultUnlockPrompt.familyId)
+        assertNull(VaultUnlockPrompt.blockOf(second))
+    }
+
+    /** Trying an unreadable copy again asks for the password, says it failed, and leaves no banner. */
+    @Test fun tryingAnUnreadableCopyAgainSaysSoAndLeavesNoBanner() {
+        signedIn()
+        VaultCustody.unlockFromVaultKeys(withUnreadableFamily(1), account.muk.copyOf(), app)
+        fake.on("auth/vault-keys", gson.toJson(withUnreadableFamily(1)))
+        compose.setContent {
+            androidx.compose.foundation.layout.Column {
+                FamilyKeyBanners(repo, keyOwnerSession(second, owner, email, flag = false), onSecurity = false) {}
+                FamilyKeyGate(repo, second) {}
+            }
+        }
+        compose.onNodeWithText(FamilyKeyGateCopy.UNREADABLE_BODY).assertExists()
+        compose.onNodeWithText(FamilyKeyGateCopy.TRY_AGAIN).performClick()
+        compose.waitUntilShowing(15_000) { VaultUnlockPrompt.open }
+        waitUntilGone(KeyChangeCopy.PROMPT_SECRET_KEY)
+        compose.onNodeWithTag("keys.prompt.banner").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).performTextInput(password)
+        compose.onNodeWithText(KeyChangeCopy.PROMPT_ACTION).performClick()
+        compose.waitUntilShowing(15_000) {
+            compose.onAllNodes(androidx.compose.ui.test.hasText(FamilyKeyGateCopy.UNREADABLE_TITLE)).fetchSemanticsNodes().size == 2
+        }
+        compose.onNodeWithText(KeyChangeCopy.PROMPT_LATER).performClick()
+        assertNull(VaultUnlockPrompt.familyId)
+        assertEquals(FamilyKeyBlock.UNREADABLE, VaultUnlockPrompt.blockOf(second))
+        assertEquals(1, VaultCustody.heldKeyEpoch(family))
+    }
+
+    /** A page's reads are refused together: they share one fetch, and none follows once the prompt is up. */
+    @Test fun readsRefusedTogetherAskForTheKeysOnce() {
+        signedIn()
+        val refusal = gson.toJson(mapOf("detail" to mapOf(
+            "code" to "vault_key_epoch_mismatch", "message" to "Vault key epoch mismatch", "family_id" to family,
+            "expected_key_epoch" to 2, "actual_key_epoch" to 1, "vault_epoch" to fixtureGrantEpoch(),
+        )))
+        val pages = listOf("records", "episodes", "collections", "wishes")
+        pages.forEach { fake.on("families/$family/$it", refusal, statusCode = 428) }
+        fun read(page: String) = clients.api.newCall(okhttp3.Request.Builder().url("${fake.baseUrl}families/$family/$page").build()).execute().close()
+        pages.map { kotlin.concurrent.thread { read(it) } }.forEach { it.join() }
+        read(pages.first())
+        assertEquals(1, fake.requests.count { it == "GET auth/vault-keys" })
+        assertEquals(family, VaultUnlockPrompt.familyId)
+    }
+
+    private fun shows(text: String) = compose.waitUntilShowing(15_000) {
+        compose.onAllNodes(androidx.compose.ui.test.hasText(text)).fetchSemanticsNodes().isNotEmpty()
     }
 
     private fun waitUntilGone(text: String) = compose.waitUntilShowing(15_000) {

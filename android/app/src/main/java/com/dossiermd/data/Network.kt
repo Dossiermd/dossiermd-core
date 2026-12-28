@@ -563,17 +563,20 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
      * One `GET auth/vault-keys` for the session that sent [request], then
      * [com.dossiermd.security.VaultCustody.refreshFamilyBundle] for [familyId]. True only when a
      * NEWER bundle is now held (and reaches the server's [expected] epoch when it named one). Any
-     * failure is false: nothing is cleared, no other family's bundle changes. Once per request.
+     * failure is false: nothing is cleared, no other family's bundle changes. Once per request, and
+     * one at a time: a page's reads are refused together, and the first answer serves them all.
      */
-    private fun refreshFamilyKeys(chain: Interceptor.Chain, request: Request, familyId: String, expected: Int?, sent: Int?): Boolean = runCatching {
+    private fun refreshFamilyKeys(chain: Interceptor.Chain, request: Request, familyId: String, expected: Int?, sent: Int?): Boolean = synchronized(keyRefresh) { runCatching {
         fun farEnough(held: Int?) = held != null && (expected == null || held >= expected)
         // [sent] (the server's `actual_key_epoch`) only skips a fetch another request already
         // made: the bundle held now is newer than the one this request was sealed with.
         val already = com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId)
-        if (sent != null && already != null && already > sent) return farEnough(already)
+        if (sent != null && already != null && already > sent) return@runCatching farEnough(already)
+        // The fetch before this one already found that only the password opens them.
+        if (expected != null && VaultUnlockPrompt.knows(familyId, expected)) return@runCatching false
         val path = request.url.encodedPath
         // A new API key or AI assistant connection names its family in the body, not the path.
-        val api = Regex("/(families|me)/").find(path)?.range?.first ?: return false
+        val api = Regex("/(families|me)/").find(path)?.range?.first ?: return@runCatching false
         val keysRequest = request.newBuilder()
             .url(request.url.newBuilder().encodedPath(path.substring(0, api) + "/auth/vault-keys").query(null).build())
             .method("GET", null)
@@ -581,13 +584,15 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
             .removeHeader("Idempotency-Key")
             .build()
         val vaultKeys = chain.proceed(keysRequest).use { answer ->
-            if (!answer.isSuccessful) return false
+            if (!answer.isSuccessful) return@runCatching false
             AppGson.fromJson(answer.body.string(), VaultKeysOut::class.java)
-        } ?: return false
+        } ?: return@runCatching false
         val appLock = runBlocking { tokens.biometricEnabled() || tokens.pinLockEnabled() }
         val held = com.dossiermd.security.VaultCustody.refreshFamilyBundle(vaultKeys, familyId, tokens.appContext, appLock)
         farEnough(held)
-    }.getOrDefault(false)
+    }.getOrDefault(false) }
+
+    private val keyRefresh = Any()
 }
 
 /**

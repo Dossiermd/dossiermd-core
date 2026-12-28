@@ -94,7 +94,11 @@ struct MainShell: View {
     @ObservedObject private var supportRefresh = SupportRefresh.shared
     @ObservedObject private var offlineState = OfflineState.shared
 
+    @ObservedObject private var keyPrompt = VaultUnlockPrompt.shared
+
     private var editable: Bool { canEdit(session) }
+    /// Nothing can be added to a family whose key this login doesn't hold.
+    private var canAdd: Bool { editable && familyKeyBlock(session.activeFamilyId) == nil }
     private var selfId: String? { session.selfMemberId }
     // Solo declutter (UI/Capabilities.swift): a 1-seat unit holding just one person gets
     // "My profile" instead of a People list/tree — the menu relabels the entry and the
@@ -116,7 +120,7 @@ struct MainShell: View {
         return selfId
     }
     private var voiceAvailable: Bool {
-        editable && !session.me.is_demo && session.flag("voice") && quickAddSubject != nil
+        canAdd && !session.me.is_demo && session.flag("voice") && quickAddSubject != nil
     }
 
     /// `launcher`: Add when held; nil from the toolbar mic, whose final close lands on the route heading.
@@ -315,6 +319,12 @@ struct MainShell: View {
             }
         }
         .task(id: "\(session.me.id)|\(session.activeFamilyId)") { await vm.repo.showPrivateOmitted(session) }
+        .task(id: "\(session.me.id)|\(session.activeFamilyId)|\(offlineState.offline)") {
+            guard !offlineState.offline, VaultCustody.heldKeyEpoch(session.activeFamilyId) == nil else { return }
+            // Without an answer each page keeps its own load error.
+            try? await vm.repo.checkFamilyKeys(session.activeFamilyId)
+        }
+        .onChange(of: canAdd) { _, can in if !can { quickAddOpen = false } }
         .observeCaptures(vm.repo, shellCaptures, "\(session.me.id)|\(session.activeFamilyId)")
         // "Saved offline — will sync" confirmation from the repository's quick-log path
         // (the Android application-context Toast equivalent).
@@ -576,7 +586,7 @@ struct MainShell: View {
                         onHome: { goTop(Dest.Me.route) },
                         onFamily: { goTop(Dest.People.route) },
                         // Viewers get no quick-add — the centre "＋" is hidden entirely.
-                        onAdd: editable ? { openQuickAdd() } : nil,
+                        onAdd: canAdd ? { openQuickAdd() } : nil,
                         onSchedule: { goTop(Dest.Calendar.route) },
                         onMe: {
                             if let selfId { navigate("person/\(selfId)") } else { goTop(Dest.People.route) }

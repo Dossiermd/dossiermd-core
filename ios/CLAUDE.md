@@ -339,12 +339,17 @@ a test-bundle resource read by `ClientSignalTests.swift`.
   `familyKeysRefreshed`: at most ONE `GET /auth/vault-keys`, taken through
   `VaultCustody.refreshFamilyBundle` (the unlock function `unlockFromVaultKeys` with `onlyFamily`:
   same pin, epoch, signature and AAD checks; only that family; never a lower key epoch), then ONE
-  re-send with a fresh grant. No fetch when another request already brought the newer bundle. If no
+  re-send with a fresh grant. No fetch when another request already brought the newer bundle, or
+  once the prompt shows that need. `streamRequest` answers the vault codes the same way. If no
   newer bundle is held afterwards, or the re-send gets the same code, `execute` throws
   `VaultKeysChangedError` (`VAULT_KEYS_CHANGED`): never a session end, nothing wiped. The replay
   path keeps its 428 (`replayAwaitsVaultKeys`). **Limit:** the user's private keys are not kept after
   sign-in, and the app has no demo session (`VaultCustody.acceptDemoBundles` stays false), so a
-  member family's rotated wrap needs a sign-in (tracked as an issue). Every unlock, a full sign-in
+  member family's rotated wrap needs the password: `VaultUnlockPrompt` asks for it in place and
+  never ends the session. `unlockFromVaultKeys` opens each family's copy on its own; one that
+  doesn't open, or that an owner still has to share (`pending_family_keys`), is kept as
+  `VaultUnlockPrompt.blockOf`, and `UI/FamilyKeyGate.swift` replaces that family's pages only.
+  Every unlock, a full sign-in
   included, refuses a bundle below the held epoch or below the per-login floor
   (`keyEpochFloorKey` in `UserDefaults`, kept across sign-out).
 

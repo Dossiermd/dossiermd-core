@@ -50,6 +50,7 @@ final class HealthSyncCursorTests: XCTestCase {
     }
 
     override func tearDown() {
+        VaultUnlockPrompt.shared.clear()
         tokens?.clear()
         UserDefaults.standard.removeObject(forKey: "health_first_sync_started")
         RepoStubURLProtocol.reset()

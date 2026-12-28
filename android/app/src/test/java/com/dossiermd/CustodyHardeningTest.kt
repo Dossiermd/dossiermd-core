@@ -669,6 +669,7 @@ class CustodyHardeningTest {
             VaultCustody.clearAll(app)
             VaultCustody.resetPinsForTest(app)
             VaultCustody.acceptDemoBundles = false
+            com.dossiermd.data.VaultUnlockPrompt.clear()
         }
     }
 

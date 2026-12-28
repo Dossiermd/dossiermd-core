@@ -810,6 +810,21 @@ final class DossierMDRepository: @unchecked Sendable {
         return held >= copy.key_epoch
     }
 
+    /// Whether this login can open `familyId`'s records here, asked of the server: one it still has to
+    /// be given is noted for the page (`VaultUnlockPrompt.blockOf`), and a sealed copy newer than what
+    /// is held asks for the password. `asked` = the person pressed the button, so it asks again even
+    /// for a copy that did not open before. TWIN: Android `checkFamilyKeys`.
+    func checkFamilyKeys(_ familyId: String, asked: Bool = false) async throws {
+        let generation = tokens.displayGeneration()
+        let keys = try await rawApi.vaultKeys()
+        try tokens.withSessionGeneration(generation) {
+            VaultUnlockPrompt.shared.note(keys)
+            guard let copy = keys.family_keys?.first(where: { $0.family_id.lowercased() == familyId.lowercased() }),
+                  (VaultCustody.heldKeyEpoch(familyId) ?? 0) < copy.key_epoch else { return }
+            VaultUnlockPrompt.shared.raise(familyId, neededEpoch: copy.key_epoch, asked: asked)
+        }
+    }
+
     /// New family keys are in memory: put them behind the app lock too, and let what waited go on.
     /// A failed seal costs one more password prompt after the next app unlock, nothing else.
     private func keepNewVaultKeys() async {

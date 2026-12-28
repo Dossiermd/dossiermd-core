@@ -1,0 +1,95 @@
+package com.dossiermd.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.FamilyKeyBlock
+import com.dossiermd.data.VaultUnlockPrompt
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/** Copy twins: web `components/FamilyKeyGate.tsx` ↔ iOS `UI/FamilyKeyGate.swift`, pinned by
+ *  tests/fixtures/family_key_gate_v1.json. */
+internal object FamilyKeyGateCopy {
+    const val WAITING_TITLE = "Waiting for a family owner to share access"
+    const val WAITING_BODY = "You're signed in, and your account is set up. The records for this family open once an owner or admin shares access with you. They can do that in DossierMD on the web, from Users, under Logins and invitations."
+    const val WAITING_STILL = "Access hasn't been shared yet."
+    const val CHECK_FAILED = "We couldn't check right now. Try again."
+    const val CHECK_AGAIN = "Check again"
+    const val UNREADABLE_TITLE = "This family's records can't be opened on this device"
+    const val UNREADABLE_BODY = "The key that was saved for you didn't open. Any other family you belong to still works. Try again with your password. If that doesn't help, ask an owner of this family to change its keys. If you're the only owner, reset your password with your recovery phrase."
+    const val TRY_AGAIN = "Try again"
+}
+
+/** Pages that work without the family's records: the menu, and the login's own account. */
+private val OPEN_ROUTES = setOf(
+    MORE_ROUTE, Dest.Settings.route, SETTINGS_ROUTE, Dest.Security.route, Dest.SignInProtection.route,
+    Dest.Devices.route, Dest.Audit.route, Dest.Help.route,
+)
+
+/** Why the pages of [familyId] can only show load errors, or null. Offline the saved copy still shows. */
+internal fun familyKeyBlock(familyId: String): FamilyKeyBlock? =
+    if (OfflineState.offline) null else VaultUnlockPrompt.blockOf(familyId)
+
+internal fun familyKeyGated(route: String, familyId: String): Boolean =
+    route !in OPEN_ROUTES && familyKeyBlock(familyId) != null
+
+/**
+ * In place of a page of a family whose key this login doesn't hold: an owner still has to share it
+ * (no password opens it), or the copy sealed to this login doesn't open. Asking again reads the
+ * server's answer, then the password dialog opens when there is something to open.
+ */
+@Composable
+internal fun FamilyKeyGate(repo: DossierMDRepository, familyId: String, onOpenSettings: () -> Unit) {
+    val unreadable = familyKeyBlock(familyId) == FamilyKeyBlock.UNREADABLE
+    val scope = rememberCoroutineScope()
+    var busy by remember(familyId) { mutableStateOf(false) }
+    var note by remember(familyId) { mutableStateOf("") }
+    ScreenColumn(if (unreadable) FamilyKeyGateCopy.UNREADABLE_TITLE else FamilyKeyGateCopy.WAITING_TITLE) {
+        MutedText(if (unreadable) FamilyKeyGateCopy.UNREADABLE_BODY else FamilyKeyGateCopy.WAITING_BODY)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                enabled = !busy,
+                modifier = Modifier.testTag("keys.gate.check"),
+                onClick = {
+                    busy = true
+                    note = ""
+                    scope.launch {
+                        try {
+                            repo.checkFamilyKeys(familyId, asked = true)
+                            if (familyKeyBlock(familyId) == FamilyKeyBlock.WAITING) note = FamilyKeyGateCopy.WAITING_STILL
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            note = FamilyKeyGateCopy.CHECK_FAILED
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+            ) { Text(if (unreadable) FamilyKeyGateCopy.TRY_AGAIN else FamilyKeyGateCopy.CHECK_AGAIN) }
+            OutlinedButton(onClick = onOpenSettings) { Text(Dest.Settings.label) }
+        }
+        Text(
+            note,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+}

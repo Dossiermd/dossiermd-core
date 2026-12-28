@@ -18,13 +18,17 @@ struct RouteView: View {
 
     @EnvironmentObject var vm: MainViewModel
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var keyPrompt = VaultUnlockPrompt.shared
+    @ObservedObject private var offlineState = OfflineState.shared
 
     var body: some View {
         VStack(spacing: 0) {
             FeatureAvailabilityNotice(session: session)
             // Every flagged page is gated here and only here, whatever opens it (a deep link, a
             // notification, a restored route). A page's flag comes from `routeGateFlag`.
-            if let flag = routeGateFlag(route) {
+            if familyKeyGated(route, session.activeFamilyId) {
+                FamilyKeyGate(repo: vm.repo, familyId: session.activeFamilyId) { navigate(Dest.Settings.route) }
+            } else if let flag = routeGateFlag(route) {
                 RequireFlag(flag, session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
                     routeContent
                 }

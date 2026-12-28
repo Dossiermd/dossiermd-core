@@ -159,23 +159,42 @@ export const FAMILY_KEYS_CHANGED_EVENT = "dm-family-keys-changed";
 /** Families this login belongs to but holds no usable key for (`awaiting_family_key`): family id
  *  → key epoch. Ids and epochs only, never key material. Twin: Android/iOS pending family keys. */
 const pendingFamilyKeys = new Map<string, number>();
+/** Families whose key was shared with this login but could not be opened here (`unlockFromVaultKeys`).
+ *  Lowercase ids only. The login's other families stay open. */
+const unreadableFamilyKeys = new Set<string>();
 
-function publishPendingFamilyKeys(next: Map<string, number>): void {
-  const same = next.size === pendingFamilyKeys.size &&
-    Array.from(next).every(([k, v]) => pendingFamilyKeys.get(k) === v);
+function publishFamilyKeyStates(pending: Map<string, number>, unreadable: Set<string>): void {
+  const same = pending.size === pendingFamilyKeys.size && unreadable.size === unreadableFamilyKeys.size &&
+    Array.from(pending).every(([k, v]) => pendingFamilyKeys.get(k) === v) &&
+    Array.from(unreadable).every((k) => unreadableFamilyKeys.has(k));
   if (same) return;
   pendingFamilyKeys.clear();
-  for (const [k, v] of next) pendingFamilyKeys.set(k, v);
+  for (const [k, v] of pending) pendingFamilyKeys.set(k, v);
+  unreadableFamilyKeys.clear();
+  for (const k of unreadable) unreadableFamilyKeys.add(k);
   if (typeof window !== "undefined") window.dispatchEvent(new Event(FAMILY_KEYS_CHANGED_EVENT));
 }
 
-/** Record what a `GET /auth/vault-keys` answer says about families still waiting for their key. */
-export function notePendingFamilyKeys(vaultKeys: Pick<Schemas["VaultKeysOut"], "pending_family_keys">): void {
+/** Record what a `GET /auth/vault-keys` answer says about families still waiting for their key.
+ *  A family the answer no longer seals a key for is not "unreadable" any more. */
+export function notePendingFamilyKeys(
+  vaultKeys: Pick<Schemas["VaultKeysOut"], "pending_family_keys"> & Partial<Pick<Schemas["VaultKeysOut"], "family_keys">>,
+): void {
   const next = new Map<string, number>();
   for (const p of vaultKeys.pending_family_keys ?? []) {
     if (p.code === "awaiting_family_key") next.set(p.family_id.toLowerCase(), p.key_epoch);
   }
-  publishPendingFamilyKeys(next);
+  const sealed = vaultKeys.family_keys?.map((k) => k.family_id.toLowerCase());
+  const unreadable = Array.from(unreadableFamilyKeys).filter((id) => !next.has(id) && (!sealed || sealed.includes(id)));
+  publishFamilyKeyStates(next, new Set(unreadable));
+}
+
+/** Why `familyId` has no usable key here, or null: `waiting` for an owner to share it, or
+ *  `unreadable`, when the copy sealed to this login does not open. */
+export function familyKeyState(familyId: string | null | undefined): "waiting" | "unreadable" | null {
+  if (!familyId) return null;
+  if (isAwaitingFamilyKey(familyId)) return "waiting";
+  return unreadableFamilyKeys.has(familyId.toLowerCase()) ? "unreadable" : null;
 }
 
 /** Whether `familyId` is waiting for an owner to share its key with this login. A waiting family
@@ -1582,7 +1601,7 @@ export async function ownVaultPublicKey(familyId: string): Promise<Uint8Array | 
 export async function clearVaultCustody(): Promise<void> {
   clearPendingTwofaMuk();
   clearOpaqueSession();
-  publishPendingFamilyKeys(new Map());
+  publishFamilyKeyStates(new Map(), new Set());
   for (const b of fallbackBundles.values()) wipeBundle(b);
   fallbackBundles.clear();
   for (const k of fallbackJournalKeys.values()) zeroizeBytes(k);
@@ -1957,6 +1976,10 @@ export async function sealNewFamilyKeys(params: {
  * A bundle is taken at the epoch its wrap is bound to (`openFamilyKeyWrap` checks the signature
  * and unwraps under `familyKeyWrapAad(family, user, key_epoch)`), and never at an epoch LOWER
  * than the one already held for that family: such a wrap is dropped and the held bundle stays.
+ *
+ * One family whose wrap does not open (or fails any of those checks) never blocks the others:
+ * nothing of it is adopted, and `familyKeyState` answers `unreadable` for it unless a bundle at
+ * that epoch is already held. A failure of the login's OWN keys still fails the whole unlock.
  */
 export async function unlockFromVaultKeys(
   vaultKeys: Schemas["VaultKeysOut"],
@@ -1964,6 +1987,7 @@ export async function unlockFromVaultKeys(
   opts: { onlyFamily?: string } = {},
 ): Promise<number> {
   const unlocked: VaultKeyBundle[] = [];
+  const refused: { familyId: string; keyEpoch: number }[] = [];
   let journalForReload: Uint8Array | null = null;
   const only = opts.onlyFamily?.toLowerCase();
   const wanted = (familyId: string) => !only || familyId.toLowerCase() === only;
@@ -2024,7 +2048,13 @@ export async function unlockFromVaultKeys(
         }
 
         for (const fk of (vaultKeys.family_keys ?? []).filter((k) => wanted(k.family_id))) {
-          const raw = await openFamilyKeyWrap(fk, vaultKeys.user_id, userKp, ownEdPub);
+          let raw: Uint8Array;
+          try {
+            raw = await openFamilyKeyWrap(fk, vaultKeys.user_id, userKp, ownEdPub);
+          } catch {
+            refused.push({ familyId: fk.family_id, keyEpoch: fk.key_epoch });
+            continue;
+          }
           try {
             const dkStandard = raw.slice(0, 32);
             const privVaultSeed = raw.slice(32, 64);
@@ -2077,9 +2107,16 @@ export async function unlockFromVaultKeys(
       const held = await heldKeyEpoch(unlocked[i].familyId);
       const floor = Math.max(held ?? 0, floors[unlocked[i].familyId.toLowerCase()] ?? 0);
       if (!Number.isSafeInteger(unlocked[i].keyEpoch) || unlocked[i].keyEpoch < floor) {
+        refused.push({ familyId: unlocked[i].familyId, keyEpoch: unlocked[i].keyEpoch });
         wipeBundle(unlocked[i]);
         unlocked.splice(i, 1);
       }
+    }
+    const unreadable = new Set(unreadableFamilyKeys);
+    for (const b of unlocked) unreadable.delete(b.familyId.toLowerCase());
+    for (const r of refused) {
+      const held = await heldKeyEpoch(r.familyId);
+      if (held === null || !(held >= r.keyEpoch)) unreadable.add(r.familyId.toLowerCase());
     }
     if (unlocked.length > 0) {
       await storeVaultBundles(unlocked, epoch, { persistReload: false });
@@ -2087,6 +2124,7 @@ export async function unlockFromVaultKeys(
     } else if (epoch) {
       await cacheVaultEpoch(epoch);
     }
+    publishFamilyKeyStates(new Map(pendingFamilyKeys), unreadable);
     // A one-family refresh that opened nothing changes nothing that is held.
     if (unlocked.length > 0 || journalForReload) {
       await persistReloadShare(

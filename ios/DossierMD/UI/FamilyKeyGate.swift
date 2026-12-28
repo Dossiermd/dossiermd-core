@@ -1,0 +1,81 @@
+import SwiftUI
+
+/// Copy twins: web `components/FamilyKeyGate.tsx` ↔ Android `ui/FamilyKeyGate.kt`, pinned by
+/// tests/fixtures/family_key_gate_v1.json.
+enum FamilyKeyGateCopy {
+    static let WAITING_TITLE = "Waiting for a family owner to share access"
+    static let WAITING_BODY = "You're signed in, and your account is set up. The records for this family open once an owner or admin shares access with you. They can do that in DossierMD on the web, from Users, under Logins and invitations."
+    static let WAITING_STILL = "Access hasn't been shared yet."
+    static let CHECK_FAILED = "We couldn't check right now. Try again."
+    static let CHECK_AGAIN = "Check again"
+    static let UNREADABLE_TITLE = "This family's records can't be opened on this device"
+    static let UNREADABLE_BODY = "The key that was saved for you didn't open. Any other family you belong to still works. Try again with your password. If that doesn't help, ask an owner of this family to change its keys. If you're the only owner, reset your password with your recovery phrase."
+    static let TRY_AGAIN = "Try again"
+}
+
+/// Pages that work without the family's records: the login's own account, and help.
+private let familyKeyOpenRoutes: Set<String> = [
+    Dest.Settings.route, Dest.Security.route, Dest.SignInProtection.route,
+    Dest.Audit.route, Dest.Help.route,
+]
+
+/// Why the pages of `familyId` can only show load errors, or nil. Offline the saved copy still shows.
+@MainActor
+func familyKeyBlock(_ familyId: String) -> FamilyKeyBlock? {
+    OfflineState.shared.offline ? nil : VaultUnlockPrompt.shared.blockOf(familyId)
+}
+
+@MainActor
+func familyKeyGated(_ route: String, _ familyId: String) -> Bool {
+    !familyKeyOpenRoutes.contains(parseRoute(route).0) && familyKeyBlock(familyId) != nil
+}
+
+/// In place of a page of a family whose key this login doesn't hold: an owner still has to share it
+/// (no password opens it), or the copy sealed to this login doesn't open. Asking again reads the
+/// server's answer, then the password sheet opens when there is something to open.
+struct FamilyKeyGate: View {
+    let repo: DossierMDRepository
+    let familyId: String
+    let onOpenSettings: () -> Void
+    @ObservedObject private var prompt = VaultUnlockPrompt.shared
+    @State private var busy = false
+    @State private var note = ""
+
+    var body: some View {
+        let unreadable = prompt.blockOf(familyId) == .unreadable
+        ScreenColumn(unreadable ? FamilyKeyGateCopy.UNREADABLE_TITLE : FamilyKeyGateCopy.WAITING_TITLE) {
+            MutedText(unreadable ? FamilyKeyGateCopy.UNREADABLE_BODY : FamilyKeyGateCopy.WAITING_BODY)
+            HStack(spacing: 10) {
+                Button(unreadable ? FamilyKeyGateCopy.TRY_AGAIN : FamilyKeyGateCopy.CHECK_AGAIN, action: check)
+                    .buttonStyle(.brandProminent)
+                    .disabled(busy)
+                    .accessibilityIdentifier("keys.gate.check")
+                Button(Dest.Settings.label, action: onOpenSettings)
+                    .buttonStyle(.bordered)
+            }
+            if !note.isEmpty { Text(note).font(.subheadline) }
+        }
+        .focusDestinationGate()
+        .id(familyId)
+    }
+
+    private func check() {
+        busy = true
+        note = ""
+        Task {
+            defer { busy = false }
+            do {
+                try await repo.checkFamilyKeys(familyId, asked: true)
+                if prompt.blockOf(familyId) == .waiting { say(FamilyKeyGateCopy.WAITING_STILL) }
+            } catch is CancellationError {
+            } catch {
+                say(FamilyKeyGateCopy.CHECK_FAILED)
+            }
+        }
+    }
+
+    private func say(_ text: String) {
+        note = text
+        announce(text)
+    }
+}

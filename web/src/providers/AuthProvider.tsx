@@ -33,11 +33,13 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/feedback";
 import { FormError } from "@/components/ui/form-error";
+import { FAMILY_KEY_UNREADABLE_TITLE } from "@/components/FamilyKeyGate";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import {
   VAULT_LOCKED_EVENT,
   clearVaultCustody,
+  familyKeyState,
   isAwaitingFamilyKey,
   notePendingFamilyKeys,
   restoreVaultCustodyFromReloadShare,
@@ -166,6 +168,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [vaultUnlockBusy, setVaultUnlockBusy] = useState(false);
   const [vaultUnlockError, setVaultUnlockError] = useState<string | null>(null);
   const vaultUnlockOpenRef = useRef(false);
+  /** The family the open prompt was raised for, when the refusal named one. */
+  const vaultUnlockFamily = useRef<string | undefined>(undefined);
   const vaultKeysProbeInFlightRef = useRef(false);
   // Server-key confirmations queue: a second request waits for the first to be answered, so
   // neither prompt overwrites the other and every caller gets its own answer.
@@ -394,8 +398,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!me || me.is_demo || signingOut.current) return;
       // A family still waiting for an owner to share its key is not locked: no password opens
       // it, so no password is asked for (components/FamilyKeyGate.tsx says what is happening).
-      const lockedFamily = (event as CustomEvent<{ family_id?: string } | undefined>).detail?.family_id;
-      if (isAwaitingFamilyKey(lockedFamily)) return;
+      // Neither is one whose key did not open here, until the person asks to try again.
+      const detail = (event as CustomEvent<{ family_id?: string; asked?: boolean } | undefined>).detail;
+      const lockedFamily = detail?.family_id;
+      if (familyKeyState(lockedFamily) && !detail?.asked) return;
+      vaultUnlockFamily.current = lockedFamily;
       if (vaultUnlockOpenRef.current || vaultKeysProbeInFlightRef.current) return;
       vaultUnlockOpenRef.current = true;
       vaultKeysProbeInFlightRef.current = true;
@@ -592,8 +599,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         password: vaultUnlockPassword,
         secretKey: sk,
       });
+      const unreadable = familyKeyState(vaultUnlockFamily.current) === "unreadable";
       resetVaultUnlockModal();
-      toast.success("Vault unlocked");
+      if (unreadable) toast.warning(FAMILY_KEY_UNREADABLE_TITLE);
+      else toast.success("Vault unlocked");
       // Unlocked, but the password check could not be confirmed with the server: say so.
       if (!settled) toast.warning(REAUTH_NOT_SETTLED);
       void qc?.invalidateQueries();

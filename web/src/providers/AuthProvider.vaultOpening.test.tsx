@@ -10,13 +10,15 @@ vi.mock("@simplewebauthn/browser", () => ({ startAuthentication: () => passkey.p
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CapabilityHandle } from "@/bootstrap/capability";
+import { FAMILY_KEY_UNREADABLE_TITLE } from "@/components/FamilyKeyGate";
 import { api, clearTokens, type PendingOpaqueSignup } from "@/lib/api";
 import { browserSession } from "@/lib/browserSession";
 import { access, json } from "@/lib/browserSession.fixtures";
 import { startOpaqueInvitation } from "@/lib/opaqueAccount";
-import { clearVaultCustody, setServerKeyConfirmHandler } from "@/lib/vaultCustody";
+import { VAULT_LOCKED_EVENT, clearVaultCustody, familyKeyState, setServerKeyConfirmHandler } from "@/lib/vaultCustody";
 import * as familyKeyChange from "@/lib/familyKeyChange";
 import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { FakeOpaqueServer, INVITE_HANDLE, MAILED_CODE } from "@/test/opaqueServer";
@@ -226,6 +228,42 @@ describe("a vault that really is locked", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(signedInAs()).toBe("none"));
     pending.mockRestore();
+  });
+
+  it("signs in when one family's key doesn't open, and asks for the password only when told to try again", async () => {
+    await existingAccount();
+    const copy = [...server.families.get(familyOf())!.wraps.values()][0];
+    const good = copy.wrapped_vk;
+    copy.wrapped_vk = "AAAA";
+    open();
+    await act(async () => { await auth.login(EMAIL, PASSWORD); });
+    await waitFor(() => expect(reads).toEqual([false]));
+    await settle();
+    expect(signedInAs()).toBe(server.current);
+    // The read was refused, but the password was typed a moment ago: asking again helps nobody.
+    expect(screen.queryByText(PROMPT)).toBeNull();
+
+    const tryAgain = async () => {
+      act(() => { window.dispatchEvent(new CustomEvent(VAULT_LOCKED_EVENT, { detail: { code: "vault_locked", family_id: familyOf(), asked: true } })); });
+      const dialog = await screen.findByRole("dialog", { name: PROMPT });
+      fireEvent.change(within(dialog).getByLabelText("Password"), { target: { value: PASSWORD } });
+      await act(async () => { fireEvent.submit(within(dialog).getByLabelText("Password").closest("form")!); });
+      await waitFor(() => expect(screen.queryByText(PROMPT)).toBeNull(), { timeout: 5000 });
+    };
+    const success = vi.spyOn(toast, "success"), warning = vi.spyOn(toast, "warning");
+    try {
+      await tryAgain();
+      expect(warning).toHaveBeenCalledWith(FAMILY_KEY_UNREADABLE_TITLE);
+      expect(success).not.toHaveBeenCalled();
+      copy.wrapped_vk = good;
+      await tryAgain();
+      expect(success).toHaveBeenCalledWith("Vault unlocked");
+      expect(warning).toHaveBeenCalledTimes(1);
+      expect(familyKeyState(familyOf())).toBeNull();
+    } finally {
+      success.mockRestore();
+      warning.mockRestore();
+    }
   });
 
   it("gives up the sign-in, and publishes nobody, when the keys cannot be opened", async () => {
