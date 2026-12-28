@@ -259,7 +259,8 @@ async def test_key_unwrap_aggregation_recovers_after_savepoint_rollback(
     assert len(rows) == 1
     assert rows[0].actor_type == ActorType.user
     assert rows[0].actor_id == "caller-rollback"
-    assert rows[0].reason == "1 key unwrap"
+    # The refused batch opened the key too.
+    assert rows[0].reason == "2 key unwraps"
 
 
 async def test_key_unwrap_aggregation_survives_a_replayed_create(db_session) -> None:
