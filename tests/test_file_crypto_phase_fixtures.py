@@ -20,9 +20,9 @@ from app.tasks import InlineDispatcher
 from tests import file_crypto_phase_cases as file_cases
 from tests.crypto_write_cases import PRINCIPAL
 from tests.file_crypto_phase_cases import (
-    run_legacy_parse_job,
     run_parked_document_preparation,
     run_parked_scan,
+    run_queued_parse_job,
     seed_file,
 )
 
@@ -32,15 +32,9 @@ pytestmark = [
 ]
 
 
-@pytest.mark.parametrize("rotate", [False, True])
-async def test_legacy_parse_job_runs_committed_unlocked_preparation(
-    db_session, monkeypatch, rotate
-):
-    result = await run_legacy_parse_job(
-        LocalPreparationHarness(db_session.bind), monkeypatch, rotate=rotate
-    )
-    assert result.status == "parsed"
-    assert result.parser_calls == (2 if rotate else 1)
+async def test_queued_parse_job_runs_committed_unlocked_preparation(db_session, monkeypatch):
+    result = await run_queued_parse_job(LocalPreparationHarness(db_session.bind), monkeypatch)
+    assert result.parser_calls == 1
     assert result.audit_committed_before_prepare
     assert result.current_key_readable
     assert result.parse_audit_count == 1

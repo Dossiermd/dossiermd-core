@@ -65,10 +65,8 @@ No figure exists. These use the most CPU:
   with a small model
 - speech-to-text for voice logging
 - malware scans, if scanning is on
-- the nightly jobs: search reindexing at 03:00, measurement compaction at 03:30 and the chart cache
-  rebuild at 03:45, by the worker container's clock (UTC unless you set a time zone)
 - opening long, dense series, such as a year of glucose readings, because each reading is
-  decrypted
+  decrypted; the first visits after a restore or an import also rebuild the chart cache
 
 ## Building the apps
 

@@ -35,9 +35,9 @@ from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
 from app.services import measurement as svc
 from app.services.hubs.series import count_raw, read_buckets
 from app.services.measurement import ROLLUP_PAYLOAD_VERSION, mark_rollups_stale
-from app.services.measurement_compaction import compact_family
 from app.services.schedule import _encrypt_into, decrypt_event
 from app.tasks import InlineDispatcher
+from tests.compaction_helpers import compact_family
 from tests.hub_helpers import resolve_ctx
 from tests.session_cases import issue_access
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
@@ -263,7 +263,7 @@ async def test_series_that_differ_in_case_have_their_own_charts_and_packed_days(
     settled = datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(days=2)
     async with _db.SessionLocal() as s:
         with with_vault_bundle(fam.bundle):
-            await compact_family(s, fam.fid, mode="on", now=settled)
+            await compact_family(s, fam.fid, now=settled)
         assert len(list(await s.scalars(select(MeasurementChunk)))) == 2
     assert Counter(await fam.stored()) == {
         ("Ketones", 1.0): 1,

@@ -95,7 +95,11 @@ ORCHESTRATION_CASES = (
         ),
     ),
     OrchestrationCase(
-        ("app.services.file_scan._load", "app.services.file_scan.scan_stored_file"),
+        (
+            "app.services.file_scan._load",
+            "app.services.file_scan.scan_stored_file",
+            "app.tasks.HeldKeysDispatcher._scan",
+        ),
         ("row_lock", "scanner", "decompression", "dispatcher"),
         "commit coherent read/audit; scan unlocked; family-first full-revision apply",
         (
@@ -296,7 +300,7 @@ ORCHESTRATION_CASES = (
     ),
     OrchestrationCase(
         (
-            "app.services.measurement_compaction.compact_family",
+            "app.services.measurement_compaction.pack_on_read",
             "app.services.measurement.backfill_rollups",
         ),
         ("batch_commit",),
@@ -425,7 +429,6 @@ ORCHESTRATION_CASES = (
     ),
     OrchestrationCase(
         (
-            "app.worker.main.parse_document_job",
             "app.worker.main.scan_file_job",
             "app.services.ai_queue.process_next_ai_job",
             "app.services.ai_queue.run_ai_job",
@@ -436,8 +439,8 @@ ORCHESTRATION_CASES = (
             "tests/test_ai_queue.py::test_process_next_parses_document",
             "tests/test_ai_queue.py::test_process_next_retries_then_fails",
             "tests/test_file_scan.py::test_worker_job_retries_while_the_scanner_is_unreachable",
-            "tests/test_file_crypto_phase_fixtures.py::test_legacy_parse_job_runs_committed_unlocked_preparation",
-            "tests/test_file_crypto_phases_pg.py::test_legacy_parse_job_releases_crypto_and_target_rows",
+            "tests/test_file_crypto_phase_fixtures.py::test_queued_parse_job_runs_committed_unlocked_preparation",
+            "tests/test_file_crypto_phases_pg.py::test_queued_parse_job_releases_crypto_and_target_rows",
         ),
     ),
     OrchestrationCase(
