@@ -97,6 +97,21 @@ final class HubPresentationTests: XCTestCase {
         }
         XCTAssertEqual(unexpected.map { "\($0.httpMethod ?? "") \($0.url!.path)" }, [])
     }
+
+    // TWIN: Android EmergencyShareControlTest `a person DossierMD says is gone is not shown from the saved copy`.
+    @MainActor func testAPersonDossierMDRefusesIsReplacedByNotFound() async throws {
+        AuthStubURLProtocol.respond { request in
+            let path = request.url!.path
+            if path.hasSuffix("/members/m1") { return .init(status: 404, contentType: "application/json", body: #"{"detail":"Member not found"}"#) }
+            return .init(status: 200, contentType: "application/json", body: path.hasSuffix("/members")
+                ? #"[{"id":"m1","display_name":"Maya Ellison","is_self":true,"journal_visibility":"private"}]"# : path.hasSuffix("/usage") ? "{}" : "[]")
+        }
+        let vm = MainViewModel(repo: DossierMDRepository(api: api, tokens: tokens), startBackgroundWork: false)
+        let labels = await rendered(PersonScreen(vm: vm, session: try session("owner"), memberId: "m1", onBack: {}), awaiting: "Person not found")
+        XCTAssertTrue(labels.contains { $0 == "Back to people" })
+        XCTAssertFalse(labels.contains { $0.contains("Maya Ellison") || $0.contains("Relationships") })
+    }
+
     @MainActor func testIndexUsesPublishedCapabilityIncludingMissingFlagAndViewer() async throws {
         let repo = DossierMDRepository(api: api, tokens: tokens)
         for (role, flags, builds) in [("owner", [String: Bool](), false), ("owner", ["hub_builder": false], false), ("owner", ["hub_builder": true], true), ("viewer", ["hub_builder": true], false)] {

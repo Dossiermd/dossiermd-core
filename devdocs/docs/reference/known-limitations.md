@@ -185,8 +185,9 @@ item says what does not work or is simplified and, where there is one, the worka
 - Year-only and undated records are listed in their own groups after records with an exact day.
   Within one year, an exact day and a year-only record have no defined order. A procedure shows its
   free-text outcome as its status.
-- A records list returns at most 2,000 records. Lists built on it, such as condition filters on
-  documents, do not page beyond that.
+- The phones' saved copy holds the newest 10,000 records of a family, or 8 MB of them. Offline in a family with more,
+  Me and the allergies and medical history screens show the copy and say it may be incomplete, the Android
+  Records page gives no counts of conditions and allergies, and lists to pick a condition from can lack an older one.
 - A single older history entry larger than 8 MiB, or with more than 10,000 child rows, cannot be
   shown in the history pages. The full record is still in the export.
 - The person timeline shows records, events, lab panels, documents and episodes, but not
@@ -219,9 +220,9 @@ item says what does not work or is simplified and, where there is one, the worka
   destination creates an ongoing medication, not one tied to the trip dates.
 - The emergency card can be printed on the web or shared as text from the phones. There is no
   lock-screen or wallet version.
-- Offline, the phones' emergency card shows the last saved copy and its date, without emergency
-  contacts, which are not saved on the phone. In a family with 2,000 or more records it cannot show
-  allergies and conditions offline and says so, because the saved copy may be missing the oldest.
+- Offline, the phones' emergency card shows the last saved copy and its date. In a family with more
+  than 10,000 records, or more than 8 MB of them, it cannot show allergies and conditions offline and
+  says so, because the saved copy is missing the oldest.
 - The pedigree is exported with the browser's print dialog only. Year in review is print only and
   cannot be shared as a doctor link.
 - Six features ship switched off on a new installation: year in review, genetics, insurance,

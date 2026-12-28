@@ -328,10 +328,10 @@ private fun MedicalHistoryContent(
         refresh = refresh,
     ) {
         if (memberId == null) {
-            emptyList()
+            RecordsRead(emptyList(), complete = true)
         } else {
             medicalHistoryOwnedRequest(onAuthorizationError) {
-                repo.api.records(fid, memberId)
+                readRecordsOrSaved(repo.api, fid, memberId)
             }
         }
     }
@@ -400,7 +400,7 @@ private fun MedicalHistoryContent(
         medicalHistoryOwnedRequest(onAuthorizationError) { repo.api.episodeHistory(fid, memberId.orEmpty(), cursor = cursor) }
     }
 
-    val records = recordsState.data.orEmpty().filter { it.member_id == memberId }
+    val records = recordsState.data?.rows.orEmpty().filter { it.member_id == memberId }
     val episodes = episodeHistory.items.orEmpty().filter { it.member_id == memberId }
 
     // Assembled before the list so the body is a single top-level LazyColumn (a decades-long
@@ -498,7 +498,7 @@ private fun MedicalHistoryContent(
     // failed to load got the "Add a condition or diagnosis" wizard over the top of the failure,
     // and the wizard returns @LazyScreenColumn before the `summaryError` branch below could say
     // so. The first run is offered only when nothing in the timeline is in doubt.
-    val recEmpty = recordsState.data?.isEmpty() == true
+    val recEmpty = recordsState.data?.let { it.complete && it.rows.isEmpty() } == true
     val histFirstRun = memberId != null && recEmpty && summaryError == null &&
         onboardingActive(session, "records")
 
@@ -535,6 +535,7 @@ private fun MedicalHistoryContent(
                     )
                 }
             } else {
+                if (recordsState.data?.complete == false) item(key = "records-incomplete") { MutedText(EMERGENCY_INCOMPLETE) }
                 when {
                     summaryError != null -> {
                         item {
@@ -571,7 +572,7 @@ private fun MedicalHistoryContent(
                 // Only resolved-off/hidden labs leave the required sources; pending/error stays incomplete.
                 // Twins: web PersonTimeline; iOS MedicalHistoryScreen.historySources.
                 val labsExcluded = session.flagResolution == FlagResolution.RESOLVED && !session.flag("labs")
-                val allSourcesLanded = recordsState.data != null && eventsState.data != null &&
+                val allSourcesLanded = recordsState.data?.complete == true && eventsState.data != null &&
                     (labsExcluded || labsState.data != null) && immsState.data != null && episodesState.data != null
                 if (timeline.isEmpty() && summary.isEmpty() && allSourcesLanded) {
                     item {

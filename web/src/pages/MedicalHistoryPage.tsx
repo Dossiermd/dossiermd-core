@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
 import { DividedList, Dot, ListRow, SectionCard, type Tone } from "@/components/ui/section";
+import { personRecordsQuery, recordRows } from "@/lib/allRecords";
 import { api } from "@/lib/api";
 import { useMemberRoute } from "@/lib/memberRoute";
 import { useShouldShowSetup } from "@/lib/onboarding";
@@ -188,11 +189,10 @@ export function MedicalHistoryPage() {
 
   // This person's records drive three things: the pinned "Conditions & diagnoses" summary,
   // the first-run setup, and (a web↔Android parity fix) the header add-button this page
-  // previously lacked. Deliberately the SAME query key + fetcher `PersonTimeline` uses, so
+  // previously lacked. Deliberately the SAME query `PersonTimeline` uses, so
   // the summary and the timeline below share one request rather than issuing two.
   const records = useFeatureQuery([], {
-    queryKey: ["records", familyId, activeMember],
-    queryFn: ({ signal }) => api.listRecords(familyId!, { member_id: activeMember }, signal),
+    ...personRecordsQuery(familyId!, activeMember), select: recordRows,
     enabled: !!familyId && !!activeMember,
   });
   const recEmpty = records.isSuccess && (records.data?.length ?? 0) === 0;

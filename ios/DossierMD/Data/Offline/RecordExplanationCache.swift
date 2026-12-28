@@ -88,6 +88,21 @@ final class RecordExplanationCache {
             vault.explanationAuthorizationChanged()
         }
     }
+    /// Everything goes, and an answer on the wire can't come back: the revision outlives the entries.
+    /// An envelope that can't be written is deleted instead. TWIN: Android RecordExplanationCache.forgetAll.
+    func forgetAll(_ user: String, _ family: String) {
+        vault.exclusively {
+            let stamp = vault.scopeStamp()
+            guard stamp.user == user, stamp.family == family else { return }
+            var empty = Envelope()
+            empty.revision = (load(stamp).revision ?? 0) + 1
+            let json = (try? ExplanationJSONCodec.encode(empty)).map { String(decoding: $0, as: UTF8.self) }
+            if json.map({ vault.write(user, family, VaultDatasets.RECORD_EXPLANATIONS, $0) }) != true {
+                vault.remove(user, family, VaultDatasets.RECORD_EXPLANATIONS)
+            }
+        }
+        vault.explanationAuthorizationChanged()
+    }
     func reconcile(_ stamp: OfflineVault.ScopeStamp, _ requested: [String], _ statuses: [CacheStatusOut]) throws {
         let usable = Set(statuses.filter { $0.status == .usable }.map(\.id))
         try removeIds(stamp, requested.filter { !usable.contains($0) })

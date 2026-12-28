@@ -34,7 +34,7 @@ class CachedMeasurementsTest {
     @Test fun returnsStoredSampleAndTimestampWithoutNetworkOrRestamping() = runBlocking {
         write()
         val storedAt = vault.read(account, FAMILY_ID, VaultDatasets.MEASUREMENTS)!!.second
-        val result = api.repository(vault).cachedMeasurements(account, FAMILY_ID)!!
+        val result = api.repository(vault).cachedMeasurements(account, FAMILY_ID, "mem-1")!!
         Assert.assertEquals("reading-1", result.first.single().id)
         Assert.assertEquals(storedAt, result.second)
         Assert.assertEquals(storedAt, vault.read(account, FAMILY_ID, VaultDatasets.MEASUREMENTS)!!.second)
@@ -43,20 +43,26 @@ class CachedMeasurementsTest {
     @Test fun rejectsDifferentAccountOrFamilyEvenWhenOldDatasetExists() = runBlocking {
         write()
         val repo = api.repository(vault)
-        Assert.assertNull(repo.cachedMeasurements("another-account", FAMILY_ID))
-        Assert.assertNull(repo.cachedMeasurements(account, "another-family"))
+        Assert.assertNull(repo.cachedMeasurements("another-account", FAMILY_ID, "mem-1"))
+        Assert.assertNull(repo.cachedMeasurements(account, "another-family", "mem-1"))
         vault.setActiveScope("another-account", FAMILY_ID)
-        Assert.assertNull(repo.cachedMeasurements(account, FAMILY_ID))
+        Assert.assertNull(repo.cachedMeasurements(account, FAMILY_ID, "mem-1"))
+    }
+    @Test fun aRefusedPersonsReadingsAreRefusedNotEmpty() = runBlocking {
+        write()
+        vault.refusedPeople.refuse(account, FAMILY_ID, "mem-1", 403)
+        val error = runCatching { api.repository(vault).cachedMeasurements(account, FAMILY_ID, "mem-1") }.exceptionOrNull()
+        Assert.assertEquals(403, (error as retrofit2.HttpException).code())
     }
     @Test fun missingMalformedAndIncompleteDatasetsAreNotSuccessfulEmptyReads() = runBlocking {
         val repo = api.repository(vault)
-        Assert.assertNull(repo.cachedMeasurements(account, FAMILY_ID))
+        Assert.assertNull(repo.cachedMeasurements(account, FAMILY_ID, "mem-1"))
         for (invalid in listOf("not JSON", "null", "[null]", "[{}]")) {
             write(invalid)
-            Assert.assertNull(repo.cachedMeasurements(account, FAMILY_ID))
+            Assert.assertNull(repo.cachedMeasurements(account, FAMILY_ID, "mem-1"))
         }
         write("[]")
-        Assert.assertTrue(repo.cachedMeasurements(account, FAMILY_ID)!!.first.isEmpty())
+        Assert.assertTrue(repo.cachedMeasurements(account, FAMILY_ID, "mem-1")!!.first.isEmpty())
     }
     @Test fun authenticatedCiphertextFailureIsUnreadableNotEmpty() = runBlocking {
         write()
@@ -64,13 +70,13 @@ class CachedMeasurementsTest {
         val bytes = file.readBytes()
         bytes[bytes.lastIndex] = (bytes.last().toInt() xor 1).toByte()
         file.writeBytes(bytes)
-        val error = runCatching { api.repository(vault).cachedMeasurements(account, FAMILY_ID) }.exceptionOrNull()
+        val error = runCatching { api.repository(vault).cachedMeasurements(account, FAMILY_ID, "mem-1") }.exceptionOrNull()
         Assert.assertTrue("$error", error is com.dossiermd.data.offline.SavedCopyUnreadableException)
     }
     @Test fun identityChangeDuringReadCannotReturnPreviousAccountsSample() = runBlocking {
         write()
         changeScopeDuringRead = true
-        Assert.assertNull(api.repository(vault).cachedMeasurements(account, FAMILY_ID))
+        Assert.assertNull(api.repository(vault).cachedMeasurements(account, FAMILY_ID, "mem-1"))
     }
     @Test fun cacheSnapshotExcludesNextMidnightAndOtherPeople() {
         val win = measurementFetchBounds(TimeRangeSel("custom", "2026-10-16", "2026-10-16"), java.time.ZoneId.of("Asia/Kathmandu"))

@@ -15,10 +15,10 @@ const base = withApp(
     qc.setQueryData(["members", "fam_demo"], demoMembers);
     // The self person's records — the linkable conditions + how a linked id resolves to a name.
     qc.setQueryData(
-      ["records", "fam_demo", "mem_self"],
-      [
+      ["records", "fam_demo", "complete", "mem_self"],
+      { rows: [
         { id: "r_migraine", member_id: "mem_self", record_type: "condition", title: "Migraine", occurred_on: null, occurred_on_approximate: false, ended_on: null, body: null, exclude_from_processing: false, is_hereditary: false, inheritance_pattern: null, code_system: null, code: null, code_display: null, details: null },
-      ],
+      ], privateLeftOut: false },
     );
     // The entries query key includes the browse-window start (default "90d" → localDaysAgo(90)),
     // so seed that exact 4-element key or the query misses the cache and refetches (→ empty).
