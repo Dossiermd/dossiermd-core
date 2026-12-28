@@ -21,7 +21,6 @@ from app.audit.log import record_audit
 from app.models.audit import ActorType, AuditAction
 from app.models.erasure import ErasureRequest, ErasureSideEffect
 from app.models.user import User
-from app.realtime import publish_change
 from app.services.erasure import sweep
 from app.services.erasure.outbox import STUCK_AFTER_ATTEMPTS, backoff, due_side_effects
 from app.services.family_live import publish_each, tree_families
@@ -243,6 +242,9 @@ async def run_due_erasures(
                     notice_email = await session.scalar(
                         select(User.email).where(User.id == req.target_user_id)
                     )
+                if req.target_family_id is not None:
+                    # Before the sweep deletes the links that lead to them.
+                    trees = await tree_families(session, req.target_family_id)
                 async with _beating(claim):
                     finished = await execute_request(session, req)
                 await _hold_claim(session)
@@ -272,10 +274,6 @@ async def run_due_erasures(
                         resource=f"erasure:{req.id}",
                         reason=f"scope={req.scope}",
                     )
-                    if req.scope == "person" and req.options["stays"] != "nothing":
-                        # Their place in the tree is shown again, without their name.
-                        assert req.target_family_id is not None  # noqa: S101 — a person request
-                        trees = await tree_families(session, req.target_family_id)
                     await session.commit()
             except ClaimLostError:
                 await session.rollback()
@@ -323,9 +321,10 @@ async def run_due_erasures(
                     req.next_attempt_at = retry_at
                 await session.commit()
                 continue
-            if trees and req.target_family_id is not None:
-                await publish_change(redis, req.target_family_id, "members")
-                await publish_each(redis, trees, "tree")
+            # The person's place is shown again without their name, or the links to the person or
+            # the family are gone, and the "Linked" badge on the other side with them.
+            for resource in ("members", "links", "tree"):
+                await publish_each(redis, trees, resource)
             if notice_email is not None:
                 from app.services.erasure.login import send_completion_notice
 

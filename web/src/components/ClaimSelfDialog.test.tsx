@@ -112,3 +112,32 @@ it.each([
   fireEvent.click(screen.getByRole("button", { name: "Link my login" }));
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith(copy));
 });
+
+it("keeps a typed code, and finishes a claim, through live refreshes of the person", async () => {
+  vi.mocked(api.getMember).mockResolvedValue(unclaimed);
+  let answer: (m: Member) => void = () => {};
+  vi.mocked(api.claimSelf).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const onOpenChange = vi.fn();
+  render(<QueryClientProvider client={client}><ClaimSelfDialog familyId="fam_1" memberId="mem_target" open onOpenChange={onOpenChange} /></QueryClientProvider>);
+  const field = await screen.findByLabelText("Claim code");
+  fireEvent.change(field, { target: { value: "one-use-code" } });
+
+  // A relative edits someone: the person is read again while the code is being typed.
+  let read: (m: Member) => void = () => {};
+  vi.mocked(api.getMember).mockReturnValueOnce(new Promise((resolve) => { read = resolve; }));
+  void client.invalidateQueries({ queryKey: ["member", "fam_1"] });
+  await waitFor(() => expect(client.isFetching()).toBe(1));
+  expect(screen.getByLabelText("Claim code")).toBe(field);
+  read(unclaimed);
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+
+  // The refresh our own claim causes arrives before its answer.
+  fireEvent.click(screen.getByRole("button", { name: "Link my login" }));
+  vi.mocked(api.getMember).mockResolvedValue({ ...unclaimed, user_id: "claimant" });
+  await client.invalidateQueries({ queryKey: ["member", "fam_1"] });
+  expect(screen.queryByText("That person is already linked to another login.")).toBeNull();
+  answer({ ...unclaimed, user_id: "claimant", is_self: true });
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Your login is now linked to Alex Doe."));
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+});

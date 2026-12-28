@@ -6,15 +6,15 @@ family the confirmed links reach, not only to the family that made the change.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from unittest.mock import AsyncMock
 
 import pytest
 
-from app import db
 from app.models.family import Role
+from app.services import family_live
 from app.services.erasure.engine import run_due_erasures
-from app.services.family_live import tree_families
 from app.tasks import InlineDispatcher
 from tests.record_share_helpers import share_with
 from tests.recording_bus import RecordingBus
@@ -154,15 +154,16 @@ async def test_closing_an_account_tells_connected_families_and_share_recipients(
     assert _committed_before_first_publish(bus.log), bus.log
 
 
-async def test_a_finished_deletion_that_keeps_the_place_refreshes_again(client, bus, monkeypatch):
-    s = await _households(client, bus, "live-place")
+@pytest.mark.parametrize("stays", ["placeholder", "nothing"])
+async def test_a_finished_deletion_refreshes_linked_families_again(client, bus, monkeypatch, stays):
+    s = await _households(client, bus, f"live-place-{stays}")
     monkeypatch.setattr(InlineDispatcher, "wake_erasure", AsyncMock())
-    other, _, _ = await _ctx(client, "live-stays@example.com")
+    other, _, _ = await _ctx(client, f"live-stays-{stays}@example.com")
     await _add_login(client, other, s.b_unit, Role.owner)
     _forget(bus)
     left = await client.post(
         f"/families/{s.b_unit}/leave",
-        json={"password": PASSWORD, "stays": "placeholder", "accept_no_owner": True},
+        json={"password": PASSWORD, "stays": stays, "accept_no_owner": True},
         headers=_auth(s.b_token),
     )
     assert left.status_code in (200, 202), left.text
@@ -170,17 +171,19 @@ async def test_a_finished_deletion_that_keeps_the_place_refreshes_again(client, 
 
     _forget(bus)
     assert await run_due_erasures(redis=bus) == 1
-    assert _told(bus, "tree") == s.all
-    assert _told(bus, "members") == {s.b_unit}
+    for resource in ("tree", "links", "members"):
+        assert _told(bus, resource) == s.all
     assert _committed_before_first_publish(bus.log), bus.log
 
 
-async def test_the_walk_keeps_the_trees_budget(client, bus, monkeypatch):
-    s = await _households(client, bus, "live-budget")
-    monkeypatch.setattr("app.services.family_live.DEFAULT_MAX_UNITS", 2)
-    async with db.SessionLocal() as session:
-        found = await tree_families(session, uuid.UUID(s.a_unit))
-    assert {str(f) for f in found} == {s.a_unit, s.b_unit}
+async def test_a_hanging_redis_holds_the_answer_for_one_timeout(monkeypatch):
+    class Hanging:
+        async def publish(self, *_args):
+            await asyncio.sleep(60)
+
+    monkeypatch.setattr(family_live, "_PUBLISH_TIMEOUT_S", 0.05)
+    async with asyncio.timeout(0.9):  # less than the timeout of one hint
+        await family_live.publish_each(Hanging(), [uuid.uuid4() for _ in range(20)], "tree")
 
 
 async def test_removing_a_login_refreshes_the_familys_people_and_logins(client, bus):

@@ -8,6 +8,7 @@ leaves nothing to follow afterwards.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import uuid
 from collections.abc import Collection
 from typing import Any
@@ -18,13 +19,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.connection import ACTIVE_CONNECTION_STATUSES, ConnectionStatus, UnitConnection
 from app.models.member_link import LinkStatus, MemberLink
 from app.realtime import publish_change
-from app.services.family_tree import DEFAULT_MAX_UNITS
+
+# Far above the connected tree's own budget: each family spends that budget from its own side, so
+# in a large network a family can show people of one that would not show it.
+_MAX_FAMILIES = 500
+_PUBLISH_TIMEOUT_S = 2.0
 
 
 async def tree_families(session: AsyncSession, family_id: uuid.UUID) -> set[uuid.UUID]:
     """The family and every other one whose connected tree can show its people. A family farther
-    away shows blood relatives too, so this follows the same confirmed links, nearest first and
-    within the same budget, as ``assemble_connected_tree``."""
+    away shows blood relatives too, so this follows the same confirmed links as
+    ``assemble_connected_tree``, nearest first."""
     found = {family_id}
     level = [family_id]
     while level:
@@ -38,7 +43,7 @@ async def tree_families(session: AsyncSession, family_id: uuid.UUID) -> set[uuid
             )
         )
         discovered = {fid for sides in rows for fid in sides} - found
-        level = sorted(discovered)[: DEFAULT_MAX_UNITS - len(found)]
+        level = sorted(discovered)[: _MAX_FAMILIES - len(found)]
         found.update(level)
     return found
 
@@ -58,6 +63,9 @@ async def connected_families(session: AsyncSession, family_id: uuid.UUID) -> set
 
 
 async def publish_each(redis: Any, family_ids: Collection[uuid.UUID], resource: str) -> None:
-    """One hint per family, sent together: a Redis that hangs holds the answer for one timeout,
-    not for one per family."""
-    await asyncio.gather(*(publish_change(redis, fid, resource) for fid in family_ids))
+    """One hint per family. A Redis that hangs holds the answer for one timeout, not for one per
+    family."""
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(_PUBLISH_TIMEOUT_S):
+            for family_id in family_ids:
+                await publish_change(redis, family_id, resource)

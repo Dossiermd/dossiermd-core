@@ -914,7 +914,8 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
         {!linked && (
           <>
             {canManage && !m.user_id && <ClaimGrantDialog familyId={activeUnit.id} memberId={m.id} open={actionDialog === "grant"} onOpenChange={changeActionDialog} />}
-            {canClaim && <ClaimSelfDialog familyId={activeUnit.id} memberId={m.id} open={actionDialog === "claim"} onOpenChange={changeActionDialog} />}
+            {/* Stays until it closes itself: a live refresh can show the new login before the claim is answered. */}
+            {(canClaim || actionDialog === "claim") && <ClaimSelfDialog familyId={activeUnit.id} memberId={m.id} open={actionDialog === "claim"} onOpenChange={changeActionDialog} />}
             <UploadDocumentDialog familyId={activeUnit.id} members={[m]} open={actionDialog === "upload"} onOpenChange={changeActionDialog} />
             {flag("reports") && (
               <ReportShareDialog familyId={activeUnit.id} member={m} open={actionDialog === "share"} onOpenChange={changeActionDialog} />
