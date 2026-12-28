@@ -216,8 +216,7 @@ object Reminders {
     }
 
     /** Send the pushed glucose readings that wait, as soon as there is a network. KEEP: a run that is
-     *  sending or waiting to try again takes the new readings with it. The retry wait grows by half a
-     *  minute each time, because the buffer holds only an hour. Expedited work needs a notification
+     *  sending or waiting to try again takes the new readings with it. Expedited work needs a notification
      *  before Android 12, so there it is an ordinary job. */
     fun sendGlucoseNow(context: Context) {
         val work = OneTimeWorkRequestBuilder<GlucoseFlushWorker>()
@@ -407,12 +406,14 @@ class CgmSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
     }
 }
 
-/** Sends the glucose readings that [GlucoseBroadcastReceiver] buffered. */
+/** Sends the glucose readings that [GlucoseBroadcastReceiver] buffered. After [QUICK_RETRIES] the next
+ *  due reading asks again, at most five minutes later: the buffer holds an hour, and WorkManager's
+ *  own wait keeps growing. */
 class GlucoseFlushWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as? DossierMDApp ?: return Result.success()
         return try {
-            if (app.repository.sendBroadcastGlucose()) Result.success() else Result.retry()
+            if (app.repository.sendBroadcastGlucose() || runAttemptCount >= QUICK_RETRIES) Result.success() else Result.retry()
         } catch (_: LoginEndedException) {
             Result.success()
         }

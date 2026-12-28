@@ -3687,8 +3687,11 @@ class DossierMDRepository(
     // Keystore ([CgmCredentialStore]) and never reaches this server. Readings flow through the same
     // /measurements/batch seam as Health Connect. This is the only LibreView live path.
 
-    /** [refused] readings are ones the server will not store; [maxMillis] is the newest one it did. */
-    private data class IngestOutcome(val created: Int, val maxMillis: Long?, val refused: Int = 0)
+    /** [stored] of the readings are on the server, [created] of them new; [maxMillis] is the newest.
+     *  [early] are the minutes it refused only because its clock is behind this phone's. */
+    private data class IngestOutcome(
+        val created: Int, val maxMillis: Long?, val stored: Int = 0, val early: Set<Long> = emptySet(),
+    )
 
     private suspend fun ingestGlucose(
         familyId: String,
@@ -3701,6 +3704,7 @@ class DossierMDRepository(
         val sourceId = ensureCgmSource(familyId, memberId)
         var created = 0
         val stored = mutableListOf<MeasurementCreate>()
+        val early = mutableSetOf<Long>()
         drafts.chunked(2000).forEach { chunk ->
             val receipt = try {
                 // `rawApi`: the broadcast receiver and the CGM worker run with no screen, in a process
@@ -3724,9 +3728,11 @@ class DossierMDRepository(
             created += receipt.measurements.size
             val refused = receipt.rejected.mapTo(HashSet()) { it.index }
             stored += chunk.filterIndexed { i, _ -> i !in refused }
+            receipt.rejected.filter { it.detail.loc == listOf("measured_at") }
+                .mapTo(early) { Instant.parse(chunk[it.index].measured_at).epochSecond / 60L }
         }
         return IngestOutcome(
-            created, stored.maxOfOrNull { Instant.parse(it.measured_at).toEpochMilli() }, drafts.size - stored.size,
+            created, stored.maxOfOrNull { Instant.parse(it.measured_at).toEpochMilli() }, stored.size, early,
         )
     }
 
@@ -3859,9 +3865,13 @@ class DossierMDRepository(
                 tokens.restartCgmBroadcastDebounce(System.currentTimeMillis())
                 return false
             }
-            tokens.clearCgmBroadcastReadings(slice, outcome.refused)
-            tokens.addCgmReadingCount(outcome.created)
-            tokens.setCgmLastSync(DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
+            val done = slice.filterNot { it.minute in outcome.early }
+            tokens.clearCgmBroadcastReadings(target, done, refused = done.size - outcome.stored)
+            if (outcome.stored > 0) {
+                tokens.addCgmReadingCount(outcome.created)
+                tokens.setCgmLastSync(DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
+            }
+            if (outcome.early.isNotEmpty()) return false
         }
     }
 

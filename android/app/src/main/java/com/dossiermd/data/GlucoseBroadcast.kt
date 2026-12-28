@@ -227,19 +227,21 @@ internal data class BufferState(
  * `reading.measuredAt` would make the very first reading of a batch look overdue and collapse this
  * straight back into a POST per reading — the exact thing the buffer exists to prevent.
  *
- * Keeping the newest [BUFFER_MAX] bounds the stored pref if flushes keep failing. A minute that is
- * waiting already is not added again: senders repeat a reading, and the repeats would push real
- * readings out.
+ * Keeping the newest [BUFFER_MAX] bounds the stored pref if flushes keep failing. A minute that waits
+ * already, or was sent ([sentMinutes]), is not added again: senders repeat a reading, and the repeats
+ * would push real readings out. Two apps that push one sensor would store each minute twice, because
+ * the server tells writers apart by their label.
  */
 internal fun bufferReading(
     existing: List<GlucoseReading>,
     existingSince: Long?,
     reading: GlucoseReading,
     receivedAtMillis: Long,
+    sentMinutes: Set<Long> = emptySet(),
 ): BufferState {
     val since = existingSince ?: receivedAtMillis
-    val waiting = existing.any { it.measuredAt.epochSecond / 60L == reading.measuredAt.epochSecond / 60L }
-    val all = if (waiting) existing else existing + reading
+    val known = reading.minute in sentMinutes || existing.any { it.minute == reading.minute }
+    val all = if (known) existing else existing + reading
     val pending = all.takeLast(BUFFER_MAX)
     return BufferState(pending, since, shouldFlush(pending.size, since, receivedAtMillis), all.size - pending.size)
 }
@@ -273,6 +275,9 @@ internal fun remainingAfterFlush(
     val sentKeys = sent.mapTo(HashSet()) { it.measuredAt.toEpochMilli() to it.valueMgdl }
     return existing.filterNot { (it.measuredAt.toEpochMilli() to it.valueMgdl) in sentKeys }
 }
+
+/** The minute the server files a reading under. */
+internal val GlucoseReading.minute: Long get() = measuredAt.epochSecond / 60L
 
 /** Pushed readings that were dropped before they could be saved, and when the latest was dropped. */
 data class DroppedReadings(val count: Int, val latestAtMillis: Long)

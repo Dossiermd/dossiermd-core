@@ -751,6 +751,8 @@ class TokenStore(
     private val cgmBroadcastDropped = intPreferencesKey("cgm_broadcast_dropped")
     private val cgmBroadcastDroppedAt = longPreferencesKey("cgm_broadcast_dropped_at")
     private val cgmBroadcastDropping = booleanPreferencesKey("cgm_broadcast_dropping")
+    // The latest minutes sent, so that a repeat is not sent again (see bufferReading).
+    private val cgmBroadcastSent = stringPreferencesKey("cgm_broadcast_sent")
     // Newest reading already patched into the widget/Wear snapshot, so a re-broadcast of the same
     // value doesn't re-write the snapshot and re-push to the watch (see [cgmGlanceAt]).
     private val cgmGlanceAt = stringPreferencesKey("cgm_glance_at")
@@ -1840,7 +1842,11 @@ class TokenStore(
         remove(cgmBroadcastDropped)
         remove(cgmBroadcastDroppedAt)
         remove(cgmBroadcastDropping)
+        remove(cgmBroadcastSent)
     }
+
+    private fun Preferences.sentMinutes(): List<Long> =
+        this[cgmBroadcastSent].orEmpty().split(',').mapNotNull { it.toLongOrNull() }
 
     private fun MutablePreferences.addDropped(count: Int) {
         if (count <= 0) return
@@ -1880,7 +1886,9 @@ class TokenStore(
                 existingSince = prefs[cgmBroadcastSince]?.toLongOrNull(),
                 reading = reading,
                 receivedAtMillis = receivedAtMillis,
+                sentMinutes = prefs.sentMinutes().toSet(),
             )
+            if (state.pending.isEmpty()) return@editPrefs
             prefs[cgmBroadcastBuffer] = encodeBufferedReadings(state.pending)
             prefs[cgmBroadcastSince] = state.since.toString()
             prefs.addDropped(state.dropped)
@@ -1889,16 +1897,29 @@ class TokenStore(
     }
 
     /**
-     * Flush succeeded — drop the readings it [sent], and only those (see `remainingAfterFlush`).
+     * Flush succeeded — drop the readings it [sent] for [target], and only those (see
+     * `remainingAfterFlush`). Does nothing when the person was changed meanwhile.
      *
      * One transform for the same reason as [appendCgmBroadcastReading]: a reading an overlapping
      * receiver appended during the POST must survive the clear. The debounce marker goes only when
      * the buffer is empty; otherwise it restarts at now. [refused] of them the server will never take.
      */
-    suspend fun clearCgmBroadcastReadings(sent: List<GlucoseReading>, refused: Int = 0) = editPrefs { prefs ->
-        if (refused > 0) prefs.addDropped(refused) else prefs.remove(cgmBroadcastDropping)
-        val remaining = remainingAfterFlush(decodeBufferedReadings(prefs[cgmBroadcastBuffer]), sent)
+    internal suspend fun clearCgmBroadcastReadings(
+        target: BroadcastTarget, sent: List<GlucoseReading>, refused: Int,
+    ) = editPrefs { prefs ->
+        if (prefs[cgmBroadcastFamily] != target.familyId || prefs[cgmBroadcastMember] != target.memberId) return@editPrefs
+        val before = decodeBufferedReadings(prefs[cgmBroadcastBuffer])
+        val remaining = remainingAfterFlush(before, sent)
+        // One that rolled out of the full buffer while it was on its way was counted as lost.
+        val rolledOut = sent.size - (before.size - remaining.size)
+        prefs[cgmBroadcastDropped]?.let {
+            if (it > rolledOut) prefs[cgmBroadcastDropped] = it - rolledOut
+            else { prefs.remove(cgmBroadcastDropped); prefs.remove(cgmBroadcastDroppedAt) }
+        }
+        prefs.addDropped(refused)
+        prefs[cgmBroadcastSent] = (prefs.sentMinutes() + sent.map { it.minute }).takeLast(BUFFER_MAX).joinToString(",")
         if (remaining.isEmpty()) {
+            prefs.remove(cgmBroadcastDropping)
             prefs.remove(cgmBroadcastBuffer)
             prefs.remove(cgmBroadcastSince)
         } else {

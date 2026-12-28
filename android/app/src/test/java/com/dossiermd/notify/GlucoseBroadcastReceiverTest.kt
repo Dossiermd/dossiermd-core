@@ -217,7 +217,7 @@ class GlucoseBroadcastReceiverTest {
         // One reading the server will not take is lost too.
         assertTrue(
             repository { rows ->
-                val bad = if (sent.size == 1) listOf(MeasurementBatchRejectionOut(0, MeasurementRejectionDetail("range"))) else emptyList()
+                val bad = if (sent.size == 3) listOf(MeasurementBatchRejectionOut(0, MeasurementRejectionDetail("range"))) else emptyList()
                 MeasurementBatchOut(emptyList(), skipped_stored = rows.size - bad.size, skipped_invalid = bad.size, rejected = bad)
             }.sendBroadcastGlucose(),
         )
@@ -230,13 +230,81 @@ class GlucoseBroadcastReceiverTest {
     }
 
     @Test
+    fun aReadingAheadOfTheServersClockWaits() = runBlocking {
+        buffer(3)
+        val all = waiting()
+        val repo = repository { rows ->
+            if (sent.size > 1) stores(rows)
+            else {
+                val early = MeasurementRejectionDetail("schema", loc = listOf("measured_at"))
+                MeasurementBatchOut(
+                    emptyList(), skipped_stored = 2, skipped_invalid = 1, rejected = listOf(MeasurementBatchRejectionOut(2, early)),
+                )
+            }
+        }
+        assertFalse(repo.sendBroadcastGlucose())
+        assertEquals(all.drop(2), waiting())
+        assertNull(tokens.cgmBroadcastDropped())
+        assertTrue(repo.sendBroadcastGlucose())
+        assertTrue(waiting().isEmpty())
+    }
+
+    @Test
+    fun readingsFromAClockThatRanFastAreCountedNotSent() = runBlocking {
+        buffer(2, first = System.currentTimeMillis() + 60 * 60_000L)
+        assertTrue(repository(stores).sendBroadcastGlucose())
+        assertTrue(sent.isEmpty())
+        assertEquals(2, tokens.cgmBroadcastDropped()!!.count)
+        assertNull("nothing was synced", tokens.cgmLastSync())
+    }
+
+    @Test
+    fun aMinuteAlreadySentIsNotSentAgainUnderAnotherName() = runBlocking {
+        val repo = repository(stores)
+        val at = System.currentTimeMillis() - 60_000L
+        buffer(1, first = at, app = "Juggluco")
+        repo.sendBroadcastGlucose()
+        buffer(1, first = at, app = "GlucoDataHandler")
+        assertTrue(waiting().isEmpty())
+        val next = tokens.appendCgmBroadcastReading(GlucoseReading(Instant.now(), 120.0), at + 60 * 60_000L)
+        assertFalse("a repeat must not start the debounce clock", next.flush)
+    }
+
+    @Test
+    fun aReadingThatRollsOutWhileItIsSentIsNotLost() = runBlocking {
+        buffer(BUFFER_MAX, first = System.currentTimeMillis() - 2 * 60 * 60_000L)
+        val repo = repository { rows ->
+            if (sent.size == 1) tokens.appendCgmBroadcastReading(GlucoseReading(Instant.now(), 180.0), System.currentTimeMillis())
+            stores(rows)
+        }
+        assertTrue(repo.sendBroadcastGlucose())
+        assertEquals(BUFFER_MAX + 1, sent.flatten().size)
+        assertNull(tokens.cgmBroadcastDropped())
+    }
+
+    @Test
+    fun changingThePersonDuringASendKeepsTheNewPersonsReadings() = runBlocking {
+        val at = System.currentTimeMillis() - 60_000L
+        buffer(1, first = at)
+        val repo = repository { rows ->
+            if (sent.size == 1) {
+                tokens.setCgmBroadcastTarget(FAMILY_ID, "mem-2")
+                buffer(1, first = at)
+            }
+            stores(rows)
+        }
+        assertTrue(repo.sendBroadcastGlucose())
+        assertEquals(listOf("mem-1", "mem-2"), sent.flatten().map { it.member_id })
+    }
+
+    @Test
     fun theSenderIsNamedUnlessLibreViewFilesToTheSamePerson() = runBlocking {
         val repo = repository(stores)
         buffer(1, app = "Juggluco")
         repo.sendBroadcastGlucose()
         tokens.saveCgmConnection("sealed", null, "mem-1", "patient")
         tokens.setCgmSourceId("src-1")
-        buffer(1, app = "Juggluco")
+        buffer(1, first = System.currentTimeMillis() - 5 * 60_000L, app = "Juggluco")
         repo.sendBroadcastGlucose()
         assertEquals(listOf("Juggluco", null), sent.flatten().map { it.source_app })
     }
