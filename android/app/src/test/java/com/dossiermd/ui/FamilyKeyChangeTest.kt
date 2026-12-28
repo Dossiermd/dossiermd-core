@@ -389,6 +389,12 @@ class FamilyKeyChangeTest {
         fake.on("auth/vault-keys", gson.toJson(vaultKeys(2)))
         assertTrue(runCatching { change() }.exceptionOrNull() is FamilyKeyChange.OldKeysException)
         assertEquals(family, VaultUnlockPrompt.familyId)
+
+        // The owner asked, so the dialog opens even for a copy that didn't open before.
+        VaultUnlockPrompt.unreadable(family, 2)
+        VaultUnlockPrompt.later()
+        assertTrue(runCatching { change() }.exceptionOrNull() is FamilyKeyChange.OldKeysException)
+        assertTrue(VaultUnlockPrompt.open)
         assertNull(FamilyKeyChange.pending)
         assertTrue(fake.requests.none { it.contains("reauth/start") })
     }
@@ -508,7 +514,7 @@ class FamilyKeyChangeTest {
         assertEquals(FamilyKeyBlock.UNREADABLE, VaultUnlockPrompt.blockOf(second))
         assertTrue(familyKeyGated(Dest.Home.route, second))
         assertFalse(familyKeyGated(Dest.Home.route, family))
-        assertFalse(familyKeyGated(Dest.Security.route, second))
+        listOf(Dest.Security.route, Dest.Support.route, "support/{ticketId}").forEach { assertFalse(it, familyKeyGated(it, second)) }
 
         // A refused read doesn't ask for a password that opens nothing, until its keys change again.
         VaultUnlockPrompt.raise(second, 2)
@@ -520,6 +526,28 @@ class FamilyKeyChangeTest {
         VaultCustody.unlockFromVaultKeys(withUnreadableFamily(2), account.muk.copyOf(), app)
         VaultUnlockPrompt.keepOnly(listOf(family))
         assertNull(VaultUnlockPrompt.blockOf(second))
+    }
+
+    /** The right password closes the dialog, though another family's copy doesn't open. */
+    @Test fun theDialogDoesNotMoveOnToACopyThatDoesNotOpen() {
+        signedIn()
+        VaultUnlockPrompt.raise(second, 2)
+        VaultUnlockPrompt.raise(family, 2)
+        VaultCustody.unlockFromVaultKeys(withUnreadableFamily(2), account.muk.copyOf(), app)
+        assertFalse(VaultUnlockPrompt.open)
+        assertNull(VaultUnlockPrompt.familyId)
+        assertEquals(FamilyKeyBlock.UNREADABLE, VaultUnlockPrompt.blockOf(second))
+    }
+
+    /** After a restart nothing says that a copy doesn't open, so the page's own check shows the banner only. */
+    @Test fun aPagesOwnCheckOpensNoDialog() {
+        signedIn()
+        fake.on("auth/vault-keys", gson.toJson(withUnreadableFamily(1)))
+        runBlocking { repo.checkFamilyKeys(second) }
+        assertEquals(second, VaultUnlockPrompt.familyId)
+        assertFalse(VaultUnlockPrompt.open)
+        VaultUnlockPrompt.show()
+        assertTrue(VaultUnlockPrompt.open)
     }
 
     /** Held keys of the same age stay in use, whatever the server sends beside them. */

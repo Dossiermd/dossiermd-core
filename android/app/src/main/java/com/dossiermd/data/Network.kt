@@ -492,10 +492,14 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
             if (code == VAULT_KEY_EPOCH_CODE) {
                 // Buffered and closed first, so the refresh can use this call.
                 answer = keysChangedIfEpochMismatch(answer)
-                if (!refreshFamilyKeys(chain, liveRequest, addressedFamilyId, expectedKeyEpoch, actualKeyEpoch)) {
-                    askForPassword(owner, addressedFamilyId, expectedKeyEpoch)
-                    break
+                // One read at a time: a page's reads are refused together, and the first one's answer
+                // (new keys, or the question for the password) serves them all.
+                val refreshed = synchronized(keyRefresh) {
+                    refreshFamilyKeys(chain, liveRequest, addressedFamilyId, expectedKeyEpoch, actualKeyEpoch).also {
+                        if (!it) askForPassword(owner, addressedFamilyId, expectedKeyEpoch)
+                    }
                 }
+                if (!refreshed) break
             }
             scope = VaultGrantScope(
                 includePrivate = scope.includePrivate || code == "vault_private_key_required",
@@ -563,10 +567,9 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
      * One `GET auth/vault-keys` for the session that sent [request], then
      * [com.dossiermd.security.VaultCustody.refreshFamilyBundle] for [familyId]. True only when a
      * NEWER bundle is now held (and reaches the server's [expected] epoch when it named one). Any
-     * failure is false: nothing is cleared, no other family's bundle changes. Once per request, and
-     * one at a time: a page's reads are refused together, and the first answer serves them all.
+     * failure is false: nothing is cleared, no other family's bundle changes. Once per request.
      */
-    private fun refreshFamilyKeys(chain: Interceptor.Chain, request: Request, familyId: String, expected: Int?, sent: Int?): Boolean = synchronized(keyRefresh) { runCatching {
+    private fun refreshFamilyKeys(chain: Interceptor.Chain, request: Request, familyId: String, expected: Int?, sent: Int?): Boolean = runCatching {
         fun farEnough(held: Int?) = held != null && (expected == null || held >= expected)
         // [sent] (the server's `actual_key_epoch`) only skips a fetch another request already
         // made: the bundle held now is newer than the one this request was sealed with.
@@ -590,7 +593,7 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
         val appLock = runBlocking { tokens.biometricEnabled() || tokens.pinLockEnabled() }
         val held = com.dossiermd.security.VaultCustody.refreshFamilyBundle(vaultKeys, familyId, tokens.appContext, appLock)
         farEnough(held)
-    }.getOrDefault(false) }
+    }.getOrDefault(false)
 
     private val keyRefresh = Any()
 }

@@ -821,7 +821,7 @@ final class DossierMDRepository: @unchecked Sendable {
             VaultUnlockPrompt.shared.note(keys)
             guard let copy = keys.family_keys?.first(where: { $0.family_id.lowercased() == familyId.lowercased() }),
                   (VaultCustody.heldKeyEpoch(familyId) ?? 0) < copy.key_epoch else { return }
-            VaultUnlockPrompt.shared.raise(familyId, neededEpoch: copy.key_epoch, asked: asked)
+            VaultUnlockPrompt.shared.raise(familyId, neededEpoch: copy.key_epoch, asked: asked, quietly: !asked)
         }
     }
 
@@ -858,7 +858,7 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         if (VaultCustody.heldKeyEpoch(familyId) ?? 0) < family.key_epoch {
             try tokens.withSessionGeneration(generation) {
-                VaultUnlockPrompt.shared.raise(familyId, neededEpoch: family.key_epoch)
+                VaultUnlockPrompt.shared.raise(familyId, neededEpoch: family.key_epoch, asked: true)
             }
             throw FamilyKeyChange.OldKeysError()
         }

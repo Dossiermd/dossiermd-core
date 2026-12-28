@@ -765,7 +765,8 @@ Twins: `app/services/client_signal.py` ↔ web `lib/clientSignal.ts` ↔ `data/C
 - **One family's key never blocks another's.** `unlockFromVaultKeys` opens each family's copy on
   its own. One that doesn't open, and one an owner still has to share (`pending_family_keys`), is
   kept as `VaultUnlockPrompt.blockOf`; `ui/FamilyKeyGate.kt` then replaces that family's pages and
-  no password is asked for it unless the person taps "Try again".
+  no password is asked for it unless the person taps "Try again". The shell's own check raises the
+  banner only, because after a restart nothing says yet whether a copy opens.
 - **The other vault 428s** (`vault_locked`, `vault_grant_stale`, `vault_private_key_required`,
   `vault_pending_batches`): the interceptor sends the request again with what the code asks for. It
   answers each code once per request and adds the scopes up (`VaultGrantScope`), because an archive

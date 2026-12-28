@@ -37,10 +37,11 @@ internal object FamilyKeyGateCopy {
     const val TRY_AGAIN = "Try again"
 }
 
-/** Pages that work without the family's records: the menu, and the login's own account. */
+/** Pages that work without the family's records: the menu, the login's own account, help and support. */
 private val OPEN_ROUTES = setOf(
     MORE_ROUTE, Dest.Settings.route, SETTINGS_ROUTE, Dest.Security.route, Dest.SignInProtection.route,
     Dest.Devices.route, Dest.Audit.route, Dest.Help.route,
+    Dest.Support.route, "support/{ticketId}",
 )
 
 /** Why the pages of [familyId] can only show load errors, or null. Offline the saved copy still shows. */

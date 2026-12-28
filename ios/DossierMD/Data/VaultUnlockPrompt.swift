@@ -50,7 +50,9 @@ final class VaultUnlockPrompt: ObservableObject, @unchecked Sendable {
     /// The need for `family`'s keys of `epoch` is on screen already: asking the server again adds nothing.
     func knows(_ family: String, epoch: Int) -> Bool { lock.withLock { state.knows(family.lowercased(), epoch) } }
 
-    func raise(_ family: String, neededEpoch: Int, asked: Bool = false) {
+    /// `asked` = the person wants to try, also a copy that did not open before. `quietly` = the
+    /// banner only: after a restart nothing says whether that copy opens.
+    func raise(_ family: String, neededEpoch: Int, asked: Bool = false, quietly: Bool = false) {
         // The owner's phone made the new keys itself and is about to take them up.
         if let own = FamilyKeyChange.shared.pending, !own.done, own.familyId.lowercased() == family.lowercased() { return }
         let id = family.lowercased()
@@ -63,7 +65,7 @@ final class VaultUnlockPrompt: ObservableObject, @unchecked Sendable {
             // First, so the sheet answers for the family that was asked about.
             let need = State.Need(family: id, epoch: max(neededEpoch, state.needed(id) ?? 0))
             state.waiting = [need] + state.waiting.filter { $0.family != id }
-            state.opened = true
+            if !quietly { state.opened = true }
         }
         // The new keys may have come in since the caller looked.
         if let now = VaultCustody.heldKeyEpoch(family) { held(family, epoch: now) }
@@ -94,12 +96,12 @@ final class VaultUnlockPrompt: ObservableObject, @unchecked Sendable {
     }
 
     /// The copy of `family`'s keys of `epoch` that is sealed to this login did not open. The sheet
-    /// that just tried stays, to say so.
+    /// that just tried it stays, to say so; one that answered for another family does not.
     func unreadable(_ family: String, epoch: Int) {
         let id = family.lowercased()
         update { state in
             state.blocked[id] = State.Block(why: .unreadable, epoch: epoch)
-            if !state.opened { state.drop { $0 == id } }
+            if !state.opened || state.waiting.first?.family != id { state.drop { $0 == id } }
         }
     }
 

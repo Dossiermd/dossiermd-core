@@ -1496,15 +1496,16 @@ object VaultCustody {
                         (held == null || it.keyEpoch > held)
                 }
             }
+            if (onlyFamilyId == null) (unlocked - accepted.toSet()).mapTo(refused) { it.familyId to it.keyEpoch }
+            // Before the others are stored, while the dialog still answers for the family it asked about.
+            for ((family, epochRefused) in refused) {
+                if ((heldKeyEpoch(family) ?: 0) < epochRefused) com.dossiermd.data.VaultUnlockPrompt.unreadable(family, epochRefused)
+            }
             if (accepted.isNotEmpty() || (muk != null && onlyFamilyId == null)) {
                 storeBundles(accepted, epoch, context = context, appLockEnabled = appLockEnabled)
                 raiseKeyEpochFloors(vaultKeys.user_id, accepted, context)
             } else if (epoch != null) {
                 cacheEpoch(epoch, context = context)
-            }
-            if (onlyFamilyId == null) (unlocked - accepted.toSet()).mapTo(refused) { it.familyId to it.keyEpoch }
-            for ((family, epochRefused) in refused) {
-                if ((heldKeyEpoch(family) ?: 0) < epochRefused) com.dossiermd.data.VaultUnlockPrompt.unreadable(family, epochRefused)
             }
             unlocked.forEach { wipeBundle(it) }
             return accepted.size

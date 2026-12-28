@@ -22,8 +22,8 @@ export const FAMILY_KEY_UNREADABLE_BODY =
   "The key that was saved for you didn't open. Any other family you belong to still works. Try again with your password. If that doesn't help, ask an owner of this family to change its keys. If you're the only owner, reset your password with your recovery phrase.";
 export const FAMILY_KEY_TRY_AGAIN = "Try again";
 
-// Account pages work without the family's records.
-const OPEN_PATHS = ["/security", "/settings", "/help"];
+// Account, help and support pages work without the family's records.
+const OPEN_PATHS = ["/security", "/settings", "/help", "/support"];
 
 /**
  * A login that belongs to a family but does not hold its key yet (a new member, a key rotated

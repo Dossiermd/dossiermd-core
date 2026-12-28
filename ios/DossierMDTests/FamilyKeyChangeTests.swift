@@ -343,6 +343,14 @@ final class FamilyKeyChangeTests: XCTestCase {
             XCTAssertTrue(error is FamilyKeyChange.OldKeysError)
         }
         XCTAssertEqual(VaultUnlockPrompt.shared.familyId, family)
+
+        // The owner asked, so the sheet opens even for a copy that didn't open before.
+        VaultUnlockPrompt.shared.unreadable(family, epoch: 2)
+        VaultUnlockPrompt.shared.later()
+        do { try await change(); XCTFail("sent with old keys") } catch {
+            XCTAssertTrue(error is FamilyKeyChange.OldKeysError)
+        }
+        XCTAssertTrue(VaultUnlockPrompt.shared.open)
         XCTAssertNil(FamilyKeyChange.shared.pending)
         XCTAssertEqual(RecoveryURLProtocol.count("/auth/opaque/reauth/start"), 0)
     }
@@ -441,6 +449,7 @@ final class FamilyKeyChangeTests: XCTestCase {
         XCTAssertTrue(familyKeyGated("person/member-1", second))
         XCTAssertFalse(familyKeyGated(Dest.Home.route, family))
         XCTAssertFalse(familyKeyGated(Dest.Security.route, second))
+        XCTAssertFalse(familyKeyGated("support/ticket-1", second))
         XCTAssertFalse(familyKeyGated("settings?panel=features", second))
 
         // A refused read doesn't ask for a password that opens nothing, until its keys change again.
@@ -455,6 +464,30 @@ final class FamilyKeyChangeTests: XCTestCase {
         XCTAssertEqual(prompt.blockOf(second), .unreadable)
         prompt.keepOnly([family])
         XCTAssertNil(prompt.blockOf(second))
+    }
+
+    /// The right password closes the sheet, though another family's copy doesn't open.
+    func testTheSheetDoesNotMoveOnToACopyThatDoesNotOpen() throws {
+        try signIn()
+        let prompt = VaultUnlockPrompt.shared
+        prompt.raise(second, neededEpoch: 2)
+        prompt.raise(family, neededEpoch: 2)
+        _ = try VaultCustody.unlockFromVaultKeys(try withUnreadableFamily(2), muk: try unlockKey(), baseURL: Network.baseURL)
+        XCTAssertFalse(prompt.open)
+        XCTAssertNil(prompt.familyId)
+        XCTAssertEqual(prompt.blockOf(second), .unreadable)
+    }
+
+    /// After a restart nothing says that a copy doesn't open, so the page's own check shows the banner only.
+    func testAPagesOwnCheckOpensNoSheet() async throws {
+        try signIn()
+        let prompt = VaultUnlockPrompt.shared
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(body: try json(try withUnreadableFamily(1))))
+        try await fixture.repository.checkFamilyKeys(second)
+        XCTAssertEqual(prompt.familyId, second)
+        XCTAssertFalse(prompt.open)
+        prompt.show()
+        XCTAssertTrue(prompt.open)
     }
 
     /// Held keys of the same age stay in use, whatever the server sends beside them.

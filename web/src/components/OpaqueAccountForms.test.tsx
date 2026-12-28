@@ -290,6 +290,9 @@ describe("waiting for the family key, and the owner sharing it", () => {
       expect(screen.getByRole("heading", { name: FAMILY_KEY_UNREADABLE_TITLE })).toBeTruthy();
       expect(screen.queryByText("family records")).toBeNull();
       expect(await axe.run(view.container, { rules: { "color-contrast": { enabled: false } } })).toMatchObject({ violations: [] });
+      const support = render(<MemoryRouter initialEntries={["/support"]}><FamilyKeyGate familyId={familyId}><p>support page</p></FamilyKeyGate></MemoryRouter>);
+      expect(screen.getByText("support page")).toBeTruthy();
+      support.unmount();
       expect(asked).not.toHaveBeenCalled();
       await user.click(screen.getByRole("button", { name: FAMILY_KEY_TRY_AGAIN }));
       expect(asked).toHaveBeenCalledTimes(1);

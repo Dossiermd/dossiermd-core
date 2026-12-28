@@ -1303,14 +1303,15 @@ enum VaultCustody {
             if onlyFamily == nil { refused.append((b.familyId, b.keyEpoch)) }
             return true
         }
+        // Before the others are stored, while the sheet still answers for the family it asked about.
+        for (family, epoch) in refused where (heldKeyEpoch(family) ?? 0) < epoch {
+            VaultUnlockPrompt.shared.unreadable(family, epoch: epoch)
+        }
         if !unlocked.isEmpty || muk != nil {
             try storeBundles(unlocked, epoch: epoch, appLockEnabled: appLockEnabled, baseURL: baseURL)
             raiseKeyEpochFloors(vaultKeys.user_id, unlocked)
         } else if let epoch {
             cacheEpoch(epoch, baseURL: baseURL)
-        }
-        for (family, epoch) in refused where (heldKeyEpoch(family) ?? 0) < epoch {
-            VaultUnlockPrompt.shared.unreadable(family, epoch: epoch)
         }
         return unlocked.count
     }

@@ -40,8 +40,10 @@ object VaultUnlockPrompt {
 
     private fun id(family: String) = family.lowercase(Locale.ROOT)
 
+    /** [asked] = the person wants to try, also a copy that did not open before. [quietly] = the
+     *  banner only: after a restart nothing says whether that copy opens. */
     @Synchronized
-    fun raise(family: String, neededEpoch: Int, asked: Boolean = false) {
+    fun raise(family: String, neededEpoch: Int, asked: Boolean = false, quietly: Boolean = false) {
         // The owner's phone made the new keys itself and is about to take them up.
         if (FamilyKeyChange.pending?.let { !it.done && id(it.familyId) == id(family) } == true) return
         if (!asked && knows(family, neededEpoch)) return
@@ -49,7 +51,7 @@ object VaultUnlockPrompt {
         if (!asked) blocked = blocked - id(family)
         // First, so the dialog answers for the family that was asked about.
         waiting = mapOf(id(family) to maxOf(neededEpoch, waiting[id(family)] ?: 0)) + (waiting - id(family))
-        open = true
+        if (!quietly) open = true
         // The new keys may have come in since the caller looked.
         com.dossiermd.security.VaultCustody.heldKeyEpoch(family)?.let { held(family, it) }
     }
@@ -74,11 +76,11 @@ object VaultUnlockPrompt {
     }
 
     /** The copy of [family]'s keys of [epoch] that is sealed to this login did not open. The
-     *  dialog that just tried stays, to say so. */
+     *  dialog that just tried it stays, to say so; one that answered for another family does not. */
     @Synchronized
     fun unreadable(family: String, epoch: Int) {
         blocked = blocked + (id(family) to (FamilyKeyBlock.UNREADABLE to epoch))
-        if (!open) drop { it == id(family) }
+        if (!open || familyId != id(family)) drop { it == id(family) }
     }
 
     /** This phone now holds [family]'s keys of [epoch], however it got them. */

@@ -704,8 +704,8 @@ class DossierMDRepository(
     /**
      * Whether this login can open [familyId]'s records here, asked of the server: one it still has to
      * be given is noted for the page ([VaultUnlockPrompt.blockOf]), and a sealed copy newer than what
-     * is held asks for the password. [asked] = the person pressed the button, so it asks again even
-     * for a copy that did not open before. TWIN: iOS `checkFamilyKeys`.
+     * is held asks for the password. [asked] = the person pressed the button, so the dialog opens,
+     * even for a copy that did not open before; the page's own check raises the banner only. TWIN: iOS `checkFamilyKeys`.
      */
     suspend fun checkFamilyKeys(familyId: String, asked: Boolean = false) {
         val generation = tokens.sessionOwnerGeneration()
@@ -714,7 +714,7 @@ class DossierMDRepository(
             VaultUnlockPrompt.note(vk)
             val copy = vk.family_keys.orEmpty().firstOrNull { it.family_id.equals(familyId, ignoreCase = true) }
             val held = com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId) ?: 0
-            if (copy != null && held < copy.key_epoch) VaultUnlockPrompt.raise(familyId, copy.key_epoch, asked)
+            if (copy != null && held < copy.key_epoch) VaultUnlockPrompt.raise(familyId, copy.key_epoch, asked, quietly = !asked)
         }
     }
 
@@ -760,7 +760,7 @@ class DossierMDRepository(
             throw com.dossiermd.security.OpaqueAccount.Refusal("This account also needs its Secret Key to confirm your password.")
         }
         if ((com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId) ?: 0) < family.key_epoch) {
-            tokens.withSessionGeneration(generation) { VaultUnlockPrompt.raise(familyId, family.key_epoch) }
+            tokens.withSessionGeneration(generation) { VaultUnlockPrompt.raise(familyId, family.key_epoch, asked = true) }
             throw FamilyKeyChange.OldKeysException()
         }
         // A family without a 72-hour copy does not gain one here.

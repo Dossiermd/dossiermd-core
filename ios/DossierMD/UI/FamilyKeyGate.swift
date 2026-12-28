@@ -13,10 +13,10 @@ enum FamilyKeyGateCopy {
     static let TRY_AGAIN = "Try again"
 }
 
-/// Pages that work without the family's records: the login's own account, and help.
+/// Pages that work without the family's records: the login's own account, help and support.
 private let familyKeyOpenRoutes: Set<String> = [
     Dest.Settings.route, Dest.Security.route, Dest.SignInProtection.route,
-    Dest.Audit.route, Dest.Help.route,
+    Dest.Audit.route, Dest.Help.route, Dest.Support.route,
 ]
 
 /// Why the pages of `familyId` can only show load errors, or nil. Offline the saved copy still shows.
