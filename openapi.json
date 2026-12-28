@@ -67619,7 +67619,7 @@
             }
           },
           {
-            "description": "Filter by actor: 'people' (co-members) or 'system'.",
+            "description": "Filter by actor: 'people' (members and connected families) or 'system'.",
             "in": "query",
             "name": "actor",
             "required": false,
@@ -67632,7 +67632,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Filter by actor: 'people' (co-members) or 'system'.",
+              "description": "Filter by actor: 'people' (members and connected families) or 'system'.",
               "title": "Actor"
             }
           },

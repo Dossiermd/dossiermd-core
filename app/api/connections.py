@@ -700,6 +700,7 @@ async def revoke_connection(
         session,
         family_a=conn.requester_family_id,
         family_b=conn.addressee_family_id,
+        acting_family_id=family_id,
         actor_user_id=current.user.id,
     )
     # Every consequence, counts only (no names).

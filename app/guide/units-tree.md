@@ -360,7 +360,12 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   (sections/private overwritten with what was minted at release); the grantee's history reads them.
   The owner family's activity log names the people: who asked (`break_glass_request`), who declined
   (`break_glass_veto`) and the admin whose poll or reissue received the link (`break_glass_release`,
-  not written when a grant without keys hands nothing over).
+  not written when a grant without keys hands nothing over). An actor from the other family is stored
+  with `AuditLog.actor_family_id` and labelled "Connected family: X · name" while the two are
+  connected, "Another family · name" afterwards (`app/api/audit.py`).
+  A link follows its receiver: `BreakGlassRequest.received_by_user_id` is set at each release and
+  reissue, and `report_share.current_report_link` checks that login's role and policy at each
+  opening. The person who asked can lose their role without ending somebody else's link.
   The services never publish — the API publishes after commit, to owner AND grantee (the other
   family only while the connection is accepted). Create/edit stay owner/admin, but the covered person's own login (member role
   or higher; viewers only list) can list, veto and delete grants and requests about themselves.

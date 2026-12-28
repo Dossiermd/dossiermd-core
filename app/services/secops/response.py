@@ -33,7 +33,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import String, and_, cast, exists, func, or_, select, true, union, update
+from sqlalchemy import and_, func, or_, select, true, union, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -265,19 +265,6 @@ async def _changed_since(
     return schedules, grants
 
 
-def _received_release(user_id: UUID) -> ColumnElement[bool]:
-    """Whether this login received the request's emergency link: the release's audit row names who
-    received it and holds the link's id."""
-    return exists().where(
-        AuditLog.action == AuditAction.break_glass_release,
-        AuditLog.actor_id == str(user_id),
-        # SQLite keeps a UUID without its hyphens.
-        func.replace(cast(AuditLog.evidence_ids, String), "-", "").contains(
-            func.replace(cast(BreakGlassRequest.released_link_id, String), "-", "")
-        ),
-    )
-
-
 def _planted_all(user_id: UUID, now: datetime) -> tuple[_Planted, ...]:
     revoked = {"revoked_at": now}
     return (
@@ -299,14 +286,14 @@ def _planted_all(user_id: UUID, now: datetime) -> tuple[_Planted, ...]:
                 or_(
                     ProfileShareLink.created_by_user_id == user_id,
                     # An emergency link is minted in the granting family under its grant's
-                    # creator, but handed to the admin who received it: the release's own audit
-                    # row names them, and the person asking may be someone else.
+                    # creator, but handed to the admin who received it, and the person who asked
+                    # may be someone else.
                     ProfileShareLink.id.in_(
                         select(BreakGlassRequest.released_link_id).where(
                             BreakGlassRequest.released_link_id.is_not(None),
                             or_(
                                 BreakGlassRequest.requested_by_user_id == user_id,
-                                _received_release(user_id),
+                                BreakGlassRequest.received_by_user_id == user_id,
                             ),
                         )
                     ),
@@ -477,13 +464,9 @@ async def end_planted(
             if since is not None:
                 changed_schedules, changed_grants = await _changed_since(session, user_id, since)
             kinds = _planted(user_id, now, since, changed_schedules)
-            found = await session.scalars(
-                union(
-                    select(Membership.family_id).where(Membership.user_id == user_id),
-                    *(select(kind.model.family_id).where(kind.live) for kind in kinds),
-                )
+            families = await _families_with_live_rows(
+                session, kinds, select(Membership.family_id).where(Membership.user_id == user_id)
             )
-            families = sorted(set(found), key=str)
             grants = list(
                 await session.scalars(
                     select(BreakGlassGrant.id).where(
@@ -512,18 +495,41 @@ async def end_planted(
             failed = True
             continue
         ended["emergency_grants"] += switched_off
-    for family_id in families:
-        try:
-            async with db.SessionLocal() as session:
-                await acquire_family_crypto_lock(session, family_id, blocking=True)
-                counts = await _end_in_family(session, kinds, family_id, actor, alert_id)
-                await session.commit()
-        except Exception as exc:  # noqa: BLE001 - one family's failure leaves the others ended
-            logger.warning("Secure account: ending planted access failed: %s", type(exc).__name__)
-            failed = True
-            continue
-        ended.update(counts)
+    for look in range(2):
+        if look:
+            # An emergency link lands in the granting family, where the account need not be a
+            # member. A release already under way held the asking family's lock too, so it has
+            # committed by now; a later one is refused with the ended session.
+            try:
+                async with db.SessionLocal() as session:
+                    families = await _families_with_live_rows(session, kinds)
+            except Exception as exc:  # noqa: BLE001 - reported like a failed notice
+                logger.warning("Secure account: second look failed: %s", type(exc).__name__)
+                failed = True
+                break
+        for family_id in families:
+            try:
+                async with db.SessionLocal() as session:
+                    await acquire_family_crypto_lock(session, family_id, blocking=True)
+                    counts = await _end_in_family(session, kinds, family_id, actor, alert_id)
+                    await session.commit()
+            except Exception as exc:  # noqa: BLE001 - one family's failure leaves the others ended
+                logger.warning(
+                    "Secure account: ending planted access failed: %s", type(exc).__name__
+                )
+                failed = True
+                continue
+            ended.update(counts)
     return PlantedEnded(**ended, failed=failed)
+
+
+async def _families_with_live_rows(
+    session: AsyncSession, kinds: tuple[_Planted, ...], *also: Any
+) -> list[UUID]:
+    found = await session.scalars(
+        union(*also, *(select(kind.model.family_id).where(kind.live) for kind in kinds))
+    )
+    return sorted(set(found), key=str)
 
 
 async def _end_in_family(

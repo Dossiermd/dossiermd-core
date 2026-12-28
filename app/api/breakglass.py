@@ -960,9 +960,7 @@ async def list_outgoing_requests(
     # is a pure read: nothing resolves or commits, and a due request stays vetoable.
     if await user_is_admin(session, current.user.id, family_id):
         for req in rows:
-            _, token = await resolve_request(
-                session, req=req, actor_user_id=current.user_id, released=sealed
-            )
+            _, token = await resolve_request(session, req=req, current=current, released=sealed)
             if token is not None:
                 fresh_tokens[req.id] = token
         await session.commit()
@@ -1048,7 +1046,7 @@ async def reissue_break_glass_link(
     await require_sharing_auth(request, current, session, redis, family_id)
     if link.sealing is not None:
         emergency = await reissue_sealed_release(
-            session, req=req, grant=grant, old_link=link, actor_user_id=current.user_id
+            session, req=req, grant=grant, old_link=link, current=current
         )
         await session.commit()
         for fid in (owner_family, family_id):

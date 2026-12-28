@@ -15,9 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import db
 from app.config import get_settings
 from app.models import AuthSession, RefreshCredential, UserDevice
+from app.models.breakglass import BreakGlassRequest
 from app.models.family import Invitation, Role
+from app.models.report import ProfileShareLink
 from app.models.user import User
 from app.security.locks import acquire_family_crypto_lock
+from app.services import breakglass
 from app.services import email_verification as ev
 from app.services import sessions as core
 from app.services.secops import response
@@ -27,6 +30,8 @@ from app.services.share_link import hash_token
 from tests.capability_helpers import open_handle
 from tests.pg_races import Checkpoint
 from tests.test_auth_session_end import _register
+from tests.test_breakglass import _setup
+from tests.test_breakglass_release import _grant, _poll, _request
 from tests.test_secops_response import MemoryRedis, _ended, _family, _plant
 from tests.test_session_enforcement_http import (
     _auth,
@@ -324,3 +329,43 @@ async def test_a_first_plant_racing_the_secure_is_still_ended(pg_client):
         ended = await waiter
     assert (ended.invitations, ended.failed) == (1, False)
     assert await _ended("invitation", invitation.id)
+
+
+@pytest.mark.usefixtures("patient_hsm")
+async def test_an_emergency_link_released_while_the_account_is_secured_is_ended(
+    pg_client, monkeypatch
+):
+    """The link lands in the granting family, where the receiver is not a member. A release that
+    passed its session check before the secure committed still holds the asking family's lock, so
+    securing waits for it there and then finds the link."""
+    tag = f"race-{uuid4().hex}"
+    owner_tok, owner_fid, member_id, asker_tok, _, conn_id = await _setup(pg_client, tag)
+    await _grant(pg_client, owner_tok, owner_fid, member_id, conn_id, delay_hours=0)
+    await _request(pg_client, asker_tok, conn_id, member_id)
+    receiver = await _user_id(f"grantee-{tag}@example.com")
+    gate = Checkpoint()
+    gate.start.set()
+    checked = breakglass.refresh_current_user
+
+    async def pause_after_the_check(session, current):
+        await checked(session, current)
+        await gate.pause()
+
+    monkeypatch.setattr(breakglass, "refresh_current_user", pause_after_the_check)
+
+    release = asyncio.create_task(_poll(pg_client, asker_tok, conn_id))
+    async with asyncio.timeout(60):
+        await gate.arrived.wait()
+        secured = await _secure(receiver)
+        ending = asyncio.create_task(response.after_secure(MemoryRedis(), secured))
+        await _until_blocked(ending)
+        gate.release.set()
+        [released] = await release
+        ended = await ending
+
+    assert released["status"] == "released"
+    assert (ended.report_links, ended.failed) == (1, False)
+    async with db.SessionLocal() as session:
+        request = await session.get(BreakGlassRequest, UUID(released["id"]))
+        link = await session.get(ProfileShareLink, request.released_link_id)
+        assert request.received_by_user_id == receiver and link.revoked_at is not None

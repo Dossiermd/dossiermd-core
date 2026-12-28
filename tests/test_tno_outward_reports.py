@@ -33,6 +33,7 @@ from app import db
 from app.models.report import ProfileShareLink, ReportSchedule
 from app.security.grant_context import EPOCH_STORE
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
+from tests.connection_code_support import current_for
 from tests.report_review_cases import enforced_mode  # noqa: F401
 from tests.test_share_links import DOC
 from tests.test_tno_opaque_auth import _opaque_login_helper, _opaque_register_helper
@@ -329,7 +330,7 @@ async def test_break_glass_never_rebuilds_the_vault_on_the_server(client, monkey
             row = await session.get(BreakGlassRequest, request_id)
             with with_vault_bundle(_bundle(grantee.reg)):
                 released, raw = await resolve_request(
-                    session, req=row, actor_user_id=row.requested_by_user_id
+                    session, req=row, current=await current_for(session, row.requested_by_user_id)
                 )
             await session.commit()
         # The release completes, but there is no sealed copy to hand over and the server

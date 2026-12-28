@@ -16,7 +16,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select, update
 
 from app import db
-from app.audit.log import AUDIT_FIXED_REASON, AuditDetails, record_audit
+from app.audit.log import AUDIT_FIXED_REASON
 from app.config import get_settings
 from app.deps import get_redis
 from app.main import app
@@ -871,21 +871,14 @@ async def test_securing_ends_an_emergency_link_released_to_the_account(client, m
                     requested_by_user_id=(
                         case.user_id if role == "asked" and link is released else None
                     ),
+                    received_by_user_id=(
+                        case.user_id if role == "received" and link is released else None
+                    ),
                     veto_deadline=datetime.now(UTC) - timedelta(hours=1),
                     status="released",
                     released_at=datetime.now(UTC) - timedelta(minutes=5),
                     released_link_id=link.id,
                 )
-            )
-        if role == "received":
-            await record_audit(
-                session,
-                actor_type=ActorType.user,
-                actor_id=str(case.user_id),
-                action=AuditAction.break_glass_release,
-                family_id=grant.family_id,
-                resource=str(grant.member_id),
-                details=AuditDetails(related_ids=(released.id,)),
             )
         await session.commit()
 

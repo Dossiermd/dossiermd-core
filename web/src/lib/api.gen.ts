@@ -38474,7 +38474,7 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Filter to a single AuditAction value. */
                 action?: string | null;
-                /** @description Filter by actor: 'people' (co-members) or 'system'. */
+                /** @description Filter by actor: 'people' (members and connected families) or 'system'. */
                 actor?: string | null;
                 /** @description Substring match (case-insensitive) on action, projected resource UUID or fixed reason. */
                 q?: string | null;

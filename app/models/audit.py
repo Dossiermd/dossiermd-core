@@ -616,6 +616,9 @@ class AuditLog(UUIDPrimaryKey, Timestamps, Base):
         Enum(AuditAction, native_enum=False, create_constraint=False, length=40), index=True
     )
     family_id: Mapped[uuid.UUID | None] = mapped_column(index=True, default=None)
+    # The family the person acted for, when it is not the entry's own. No foreign key: the entry
+    # must still read as an outsider's after that family is erased.
+    actor_family_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     resource: Mapped[str | None] = mapped_column(String(200), default=None)
     # Server-owned bounded template, never a clinical justification.
     reason: Mapped[str | None] = mapped_column(String(500), default=None)

@@ -30,6 +30,7 @@ SAFE_FIELDS = {
     "actor_id",
     "action",
     "family_id",
+    "actor_family_id",
     "resource",
     "reason",
     "ip",

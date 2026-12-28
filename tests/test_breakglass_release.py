@@ -13,7 +13,7 @@ import datetime
 import uuid
 
 import pytest
-from sqlalchemy import delete, event, func, select
+from sqlalchemy import delete, event, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.api.breakglass as breakglass_api
@@ -23,11 +23,13 @@ from app.main import app
 from app.models.audit import AuditAction, AuditLog
 from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
 from app.models.connection import ConnectionStatus, UnitConnection
-from app.models.family import FamilyMember
+from app.models.family import FamilyMember, Membership, Role
 from app.models.report import ProfileShareLink
 from app.models.schedule import Notification
+from app.models.user import User
 from tests.capability_client import report_content
 from tests.capability_helpers import HandleStore, link_token
+from tests.connection_code_support import current_for
 from tests.connection_side import home_family
 from tests.recording_bus import RecordingBus
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
@@ -213,12 +215,16 @@ async def test_emergency_mint_freezes_all_connected_families_before_row_locks(cl
         event.listen(session.sync_session, "do_orm_execute", check_first_row_lock)
         if operation == "reissue":
             out = await breakglass.reissue_sealed_release(
-                session, req=req, grant=grant, old_link=old_link, actor_user_id=actor_id
+                session,
+                req=req,
+                grant=grant,
+                old_link=old_link,
+                current=await current_for(session, actor_id),
             )
         else:
             released = {}
             req, _ = await breakglass.resolve_request(
-                session, req=req, actor_user_id=actor_id, released=released
+                session, req=req, current=await current_for(session, actor_id), released=released
             )
             out = released[req.id]
         assert out.snapshot is not None and req.status == "released"
@@ -265,7 +271,11 @@ async def test_unknown_only_emergency_scope_is_unavailable_not_a_500(client, ope
             actor_id = (await session.get(UnitConnection, uuid.UUID(conn_id))).responded_by_user_id
             with pytest.raises(HTTPException) as refused:
                 await breakglass.reissue_sealed_release(
-                    session, req=req, grant=grant, old_link=old_link, actor_user_id=actor_id
+                    session,
+                    req=req,
+                    grant=grant,
+                    old_link=old_link,
+                    current=await current_for(session, actor_id),
                 )
             assert (refused.value.status_code, refused.value.detail) == (
                 404,
@@ -274,7 +284,7 @@ async def test_unknown_only_emergency_scope_is_unavailable_not_a_500(client, ope
             await session.rollback()
         else:
             req, raw = await breakglass.resolve_request(
-                session, req=req, actor_user_id=req.requested_by_user_id
+                session, req=req, current=await current_for(session, req.requested_by_user_id)
             )
             assert (req.status, raw) == ("cancelled", None)
             await session.commit()
@@ -362,13 +372,14 @@ async def test_the_owner_sees_who_asked_and_who_received_the_report(client, *, m
     assert polled[0]["url"]
     # Reading the list again hands nothing over, so it adds no entry.
     assert (await _poll(client, grantee_tok, conn_id))[0]["url"] is None
-    asked = ("break_glass_request", "grantee-receiver")
-    received = ("break_glass_release", "receiver-co")
+    family = "Connected family: Grantee-Receiver"
+    asked = ("break_glass_request", f"{family} · grantee-receiver")
+    received = ("break_glass_release", f"{family} · receiver-co")
     assert await _activity(client, owner_tok, owner_fid) == [received, asked]
 
     # A replaced link names whoever took it.
     assert (await _reissue(client, grantee_tok, conn_id, polled[0]["id"])).status_code == 200
-    replaced = ("break_glass_release", "grantee-receiver")
+    replaced = ("break_glass_release", f"{family} · grantee-receiver")
     assert await _activity(client, owner_tok, owner_fid) == [replaced, received, asked]
     # Each entry holds the link it handed over, which securing the receiver's account ends.
     async with db.SessionLocal() as session:
@@ -389,9 +400,214 @@ async def test_the_activity_log_names_who_declined_a_request(client):
     )
     assert r.status_code == 200, r.text
     assert await _activity(client, owner_tok, owner_fid) == [
-        ("break_glass_request", "grantee-decliner"),
+        ("break_glass_request", "Connected family: Grantee-Decliner · grantee-decliner"),
         ("break_glass_veto", "owner-decliner"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_the_activity_log_drops_the_family_name_with_the_connection(client):
+    owner_tok, owner_fid, owner_self, grantee_tok, grantee_fid, conn_id = await _setup(
+        client, "outsider"
+    )
+    await _grant(client, owner_tok, owner_fid, owner_self, conn_id, delay_hours=24)
+    await _request(client, grantee_tok, conn_id, owner_self)
+    left = await client.post(
+        f"/connections/{conn_id}/revoke?family_id={grantee_fid}", headers=_auth(grantee_tok)
+    )
+    assert left.status_code == 200, left.text
+
+    async def labels() -> dict[str, str]:
+        r = await client.get(f"/families/{owner_fid}/audit?actor=people", headers=_auth(owner_tok))
+        assert r.status_code == 200, r.text
+        return {row["action"]: row["actor_label"] for row in r.json()}
+
+    shown = await labels()
+    # The other family's admin ended the connection, and with it the emergency grant.
+    assert shown["break_glass_request"] == "Another family · grantee-outsider"
+    assert shown["break_glass_grant_revoke"] == "Another family · grantee-outsider"
+    # This family's own entries stay as they were.
+    assert shown["break_glass_grant"] == "owner-outsider"
+
+    async with db.SessionLocal() as session:
+        asker = uuid.UUID((await client.get("/me", headers=_auth(grantee_tok))).json()["id"])
+        await session.execute(delete(User).where(User.id == asker))
+        await session.commit()
+    assert (await labels())["break_glass_request"] == "Another family"
+
+
+# --- a link follows the admin who received it --------------------------------------------
+
+
+async def _received_by_co_admin(client, tag: str, *, mail) -> dict:
+    """The grantee's owner asks, a second admin's poll receives the link."""
+    owner_tok, owner_fid, owner_self, asker_tok, grantee_fid, conn_id = await _setup(client, tag)
+    co_tok = await _add_co_member(
+        client, asker_tok, grantee_fid, f"{tag}-co@example.com", "admin", mail=mail
+    )
+    ids = [
+        uuid.UUID((await client.get("/me", headers=_auth(tok))).json()["id"])
+        for tok in (asker_tok, co_tok)
+    ]
+    confirmed = await client.post(
+        f"/families/{grantee_fid}/memberships/{ids[1]}/confirm-role", headers=_auth(asker_tok)
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    await _grant(client, owner_tok, owner_fid, owner_self, conn_id, delay_hours=0)
+    req_id = await _request(client, asker_tok, conn_id, owner_self)
+    [polled] = await _poll(client, co_tok, conn_id)
+    assert polled["url"] and await _report_status(client, polled["url"]) == 200
+    return {
+        "asker_tok": asker_tok,
+        "co_tok": co_tok,
+        "asker": ids[0],
+        "receiver": ids[1],
+        "grantee_fid": uuid.UUID(grantee_fid),
+        "conn_id": conn_id,
+        "req_id": req_id,
+        "url": polled["url"],
+    }
+
+
+async def _set_membership(world: dict, who: str, **values) -> None:
+    async with db.SessionLocal() as session:
+        await session.execute(
+            update(Membership)
+            .where(
+                Membership.user_id == world[who],
+                Membership.family_id == world["grantee_fid"],
+            )
+            .values(**values)
+        )
+        await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_link_stops_and_starts_with_its_receivers_role(client, *, mail):
+    world = await _received_by_co_admin(client, "follows", mail=mail)
+    for lost in ({"role": Role.member}, {"role": Role.viewer, "pending_role": Role.admin}):
+        await _set_membership(world, "receiver", **lost)
+        assert await _report_status(client, world["url"]) == 404, lost
+        await _set_membership(world, "receiver", role=Role.admin, pending_role=None)
+        assert await _report_status(client, world["url"]) == 200, lost
+
+    async with db.SessionLocal() as session:
+        await session.execute(
+            delete(Membership).where(
+                Membership.user_id == world["receiver"],
+                Membership.family_id == world["grantee_fid"],
+            )
+        )
+        await session.commit()
+    assert await _report_status(client, world["url"]) == 404
+
+
+@pytest.mark.asyncio
+async def test_a_link_stops_when_its_receivers_login_is_gone(client, *, mail):
+    world = await _received_by_co_admin(client, "gone", mail=mail)
+    async with db.SessionLocal() as session:
+        await session.execute(
+            update(BreakGlassRequest)
+            .where(BreakGlassRequest.id == uuid.UUID(world["req_id"]))
+            .values(received_by_user_id=None)
+        )
+        await session.commit()
+    assert await _report_status(client, world["url"]) == 404
+
+    # Another admin can still replace it, and the new link follows them.
+    replaced = await _reissue(client, world["asker_tok"], world["conn_id"], world["req_id"])
+    assert replaced.status_code == 200, replaced.text
+    assert await _report_status(client, replaced.json()["url"]) == 200
+    await _set_membership(world, "receiver", role=Role.member)
+    assert await _report_status(client, replaced.json()["url"]) == 200
+    await _set_membership(world, "asker", role=Role.member)
+    assert await _report_status(client, replaced.json()["url"]) == 404
+
+
+@pytest.mark.asyncio
+async def test_a_link_outlives_the_role_of_whoever_asked(client, *, mail):
+    world = await _received_by_co_admin(client, "asker", mail=mail)
+    await _set_membership(world, "asker", role=Role.member)
+    assert await _report_status(client, world["url"]) == 200
+
+
+@pytest.mark.asyncio
+async def test_an_admin_who_may_not_receive_leaves_the_request_for_another(
+    client, monkeypatch, *, mail
+):
+    from app.services import breakglass
+
+    owner_tok, owner_fid, owner_self, asker_tok, grantee_fid, conn_id = await _setup(
+        client, "switched-off"
+    )
+    co_tok = await _add_co_member(
+        client, asker_tok, grantee_fid, "switched-co@example.com", "admin", mail=mail
+    )
+    co_id = uuid.UUID((await client.get("/me", headers=_auth(co_tok))).json()["id"])
+    await client.post(
+        f"/families/{grantee_fid}/memberships/{co_id}/confirm-role", headers=_auth(asker_tok)
+    )
+    await _grant(client, owner_tok, owner_fid, owner_self, conn_id, delay_hours=0)
+    req_id = await _request(client, asker_tok, conn_id, owner_self)
+    real = breakglass.break_glass_enabled
+
+    async def off_for_co(session, user_id, family_id):
+        return user_id != co_id and await real(session, user_id, family_id)
+
+    monkeypatch.setattr(breakglass, "break_glass_enabled", off_for_co)
+    async with db.SessionLocal() as session:
+        req, raw = await breakglass.resolve_request(
+            session,
+            req=await session.get(BreakGlassRequest, uuid.UUID(req_id)),
+            current=await current_for(session, co_id),
+        )
+        assert (req.status, raw, req.received_by_user_id) == ("pending", None, None)
+    [polled] = await _poll(client, asker_tok, conn_id)
+    assert polled["status"] == "released" and polled["url"]
+
+
+@pytest.mark.parametrize("operation", ["release", "reissue"])
+async def test_an_ended_session_receives_no_link(client, operation):
+    """Securing an account ends its sessions first. A release that was waiting for the family
+    locks meanwhile must not hand the account a link."""
+    from fastapi import HTTPException
+
+    from app.services import breakglass
+
+    owner_tok, owner_fid, mid, grantee_tok, _, conn_id = await _setup(client, f"ended-{operation}")
+    grant_id = await _grant(client, owner_tok, owner_fid, mid, conn_id, delay_hours=0)
+    req_id = await _request(client, grantee_tok, conn_id, mid)
+    if operation == "reissue":
+        await _poll(client, grantee_tok, conn_id)
+    receiver = uuid.UUID((await client.get("/me", headers=_auth(grantee_tok))).json()["id"])
+    before = await _link_count()
+    async with db.SessionLocal() as session:
+        current = await current_for(session, receiver)
+        req = await session.get(BreakGlassRequest, uuid.UUID(req_id))
+        grant = await session.get(BreakGlassGrant, uuid.UUID(grant_id))
+        old = (
+            await session.get(ProfileShareLink, req.released_link_id)
+            if operation == "reissue"
+            else None
+        )
+        async with db.SessionLocal() as other:
+            await other.execute(
+                update(User).where(User.id == receiver).values(token_version=User.token_version + 1)
+            )
+            await other.commit()
+        with pytest.raises(HTTPException) as refused:
+            if old is not None:
+                await breakglass.reissue_sealed_release(
+                    session, req=req, grant=grant, old_link=old, current=current
+                )
+            else:
+                await breakglass.resolve_request(session, req=req, current=current)
+        assert refused.value.status_code == 401
+        await session.rollback()
+    assert await _link_count() == before
+    async with db.SessionLocal() as session:
+        req = await session.get(BreakGlassRequest, uuid.UUID(req_id))
+        assert req.status == ("released" if operation == "reissue" else "pending")
 
 
 # --- realtime ----------------------------------------------------------------------------
@@ -1266,7 +1482,7 @@ async def test_lazy_release_and_reissue_refuse_pending_subject(
             async with db.SessionLocal() as session:
                 req = await session.get(BreakGlassRequest, uuid.UUID(world["pending"]))
                 resolved, token = await resolve_request(
-                    session, req=req, actor_user_id=req.requested_by_user_id
+                    session, req=req, current=await current_for(session, req.requested_by_user_id)
                 )
                 assert (resolved.status, token) == ("cancelled", None)
                 await session.commit()
