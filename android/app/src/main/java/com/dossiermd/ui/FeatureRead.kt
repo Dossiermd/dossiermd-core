@@ -13,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import com.dossiermd.ui.design.SectionLoading
 
 internal val LocalFeatureAvailabilityRetry = androidx.compose.runtime.compositionLocalOf<(() -> Unit)?> { null }
 
@@ -126,7 +127,7 @@ internal fun FeatureAvailability(session: Session, onRetry: () -> Unit) {
             com.dossiermd.ui.design.TextButton(onClick = onRetry) {
                 androidx.compose.material3.Text("Try again")
             }
-        } else CenteredLoader()
+        } else SectionLoading()
     }
 }
 

@@ -63,6 +63,7 @@ import com.dossiermd.data.shouldConfirmLargeTransfer
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
@@ -351,14 +352,14 @@ internal fun UploadDocumentDialog(
                 FormActionMessage(write.error, onRetry = write.retryAction, failureRevision = write.failureRevision,
                     onStartNewAfterReview = write.startNewAction)
                 pickedLabel?.let { MutedText("Ready to upload: $it") }
-                androidx.compose.material3.OutlinedTextField(
+                OutlinedTextField(
                     value = docName, onValueChange = { docName = it.take(400) }, enabled = !locked,
                     label = { Text("Name (optional)") },
                     supportingText = { Text("For example, Sleep test results. Leave it blank to use the file name.") },
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
                 if (needsPassword) MutedText("This file is password-protected. The password is used once and isn't saved.")
-                androidx.compose.material3.OutlinedTextField(
+                OutlinedTextField(
                     value = password, onValueChange = { password = it }, enabled = !locked,
                     label = { Text("Password") }, placeholder = { Text("Not needed") },
                     supportingText = { Text(pwError ?: "Only if the file itself is protected.") },
@@ -502,7 +503,7 @@ internal fun UploadCollectionDialog(
                 MutedText("Type")
                 ChipRow(DOC_TYPES, type, enabled = !locked) { type = it }
                 DateField("Scan date (optional)", date, enabled = !locked) { date = it }
-                transferError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                transferError?.let { WriteError(it) }
                 FormActionMessage(write.error, onRetry = write.retryAction, failureRevision = write.failureRevision,
                     onStartNewAfterReview = write.startNewAction)
             }

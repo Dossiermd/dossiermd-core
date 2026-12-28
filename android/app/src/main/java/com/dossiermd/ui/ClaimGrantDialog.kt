@@ -12,6 +12,7 @@ import com.dossiermd.data.*
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import org.json.JSONObject
 
 // TWIN: web ClaimGrantDialog.tsx / lib/invites.ts ↔ iOS ClaimGrantDialog.swift.
@@ -148,7 +149,7 @@ fun ClaimGrantDialog(repo: DossierMDRepository, session: Session, familyId: Stri
                         }) { Text(if (write.busy) "Cancelling permissions…" else "Cancel permissions") }
                     } else TextButton(enabled = !write.busy, onClick = { cancel = true }) { Text("Cancel claim permissions") }
                     message?.let { Text(it) }
-                    write.error?.let { Text(if (it == UNCONFIRMED_WRITE_MESSAGE) "Could not create a claim code. Try again." else it, color = MaterialTheme.colorScheme.error) }
+                    write.error?.let { WriteError(if (it == UNCONFIRMED_WRITE_MESSAGE) "Could not create a claim code. Try again." else it) }
                 }
             },
         )

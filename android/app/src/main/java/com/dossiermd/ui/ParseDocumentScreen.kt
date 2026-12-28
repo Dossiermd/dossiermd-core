@@ -15,7 +15,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,6 +54,8 @@ import com.dossiermd.ui.design.SwipeAction
 import com.dossiermd.ui.design.SwipeRow
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
 import com.dossiermd.ui.theme.Tone
 
 @Composable
@@ -118,7 +119,7 @@ private fun ScopedParseDocumentScreen(
                     )
                 }
             } else if (docId != null && selected == null) {
-                CenteredLoader()
+                SectionLoading()
             } else if (docId != null && doc == null) {
                 MutedText("This document couldn't be loaded. Try again.")
                 TextButton(onClick = { refresh++ }) { Text("Try again") }
@@ -135,7 +136,7 @@ private fun ScopedParseDocumentScreen(
         androidx.compose.runtime.key(fid, docId, doc.member_id) { ExtractSection(repo, session, fid, docId, doc.displayName, doc, editable, leave) }
     } else ScreenColumn("Review document", onBack = onBack) {
         when {
-            docId != null && selected == null -> CenteredLoader()
+            docId != null && selected == null -> SectionLoading()
             docId != null && doc == null -> {
                 val missing = (selected?.exceptionOrNull() as? retrofit2.HttpException)?.code() == 404
                 MutedText(if (missing) "This document couldn't be found." else "This document couldn't be loaded. Try again.")
@@ -528,7 +529,7 @@ private fun ExtractSection(
                     resultMessage = panelSavedMessage((review.doc ?: doc)?.extraction_reviewed_at)
                 },
             )
-            labReadError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            labReadError?.let { WriteError(it) }
             labResults?.takeIf { labReview.canCreate && panelReadError == null && it.candidates.isNotEmpty() }?.let { result ->
                 result.candidates.forEach { c -> MutedText("${c.analyte_label}: ${c.value_text ?: formatLabValue(c.analyte, c.value, c.unit)} ${c.unit.orEmpty()}") }
                 if (editable) TextButton(onClick = {
@@ -540,7 +541,7 @@ private fun ExtractSection(
                 }) { Text("Review ${result.candidates.size} lab result${if (result.candidates.size == 1) "" else "s"}") }
             }
             when {
-                running -> CenteredLoader()
+                running -> SectionLoading()
                 notReady && !processingDenied -> {
                     val prepState = preparation.state(preparationScope())
                     val pending = doc?.parse_status == "pending"
@@ -560,7 +561,7 @@ private fun ExtractSection(
                     }
                 }
                 error != null -> {
-                    Text(text = error ?: "", color = MaterialTheme.colorScheme.error)
+                    WriteError(error)
                     if (!processingDenied) TextButton(onClick = { extractionRefresh++ }) { Text("Retry extraction") }
                 }
                 else -> {
@@ -757,7 +758,7 @@ private fun CandidateRow(
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 DecimalField(

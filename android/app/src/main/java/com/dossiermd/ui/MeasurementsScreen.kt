@@ -43,7 +43,6 @@ import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,8 +60,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -79,6 +76,9 @@ import com.dossiermd.data.Session
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.Space
 import com.dossiermd.ui.theme.toneColor
@@ -139,7 +139,7 @@ private fun MeasurementsContent(
 
     if (memberId == null) {
         ScreenColumn("Measurements", eyebrow = "Track · Measurements") {
-            ListState(members, empty = "Add a person first.") { CenteredLoader() }
+            ListState(members, empty = "Add a person first.") { SectionLoading() }
         }
         return
     }
@@ -1700,7 +1700,7 @@ fun EditRangeDialog(
         title = { Text("Reference range · $label") },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                write.error?.let { Text(if (it == VIEW_ONLY_MESSAGE) it else "Could not save reference range. Your changes are still here. Try again.", color = MaterialTheme.colorScheme.error) }
+                write.error?.let { WriteError(if (it == VIEW_ONLY_MESSAGE) it else "Could not save reference range. Your changes are still here. Try again.") }
                 if (memberName.isNotBlank()) MutedText(memberName)
                 if (noteBand != null) {
                     MutedText(RangeCopy.suggestionNote(noteBand, u, noteSource))
@@ -1742,12 +1742,7 @@ fun EditRangeDialog(
                     DecimalGroupHint()
                     // Announced as it appears (web: role="alert").
                     bandError?.takeUnless { it == DECIMAL_HINT }?.let {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        )
+                        WriteError(it)
                     }
                     DecimalField(value = target, label = "Target (optional)", enabled = !saving,
                             onChange = { raw, _ -> target = raw }, error = rangeFieldError(target), showHint = false,
