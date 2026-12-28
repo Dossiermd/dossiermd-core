@@ -171,6 +171,14 @@ final class OfflineResponsivenessTests: XCTestCase {
         try await api.deleteCareProvider("family-1", "a")
         XCTAssertEqual(try saved(), ["member-2"])
         XCTAssertEqual(changed.all, Array(repeating: VaultDatasets.CARE_PROVIDERS, count: 3))
+
+        // The answer to a delete was lost, and the second try says the contact is already gone.
+        MockURLProtocol.enqueue(#"{"detail":"Not found"}"#, status: 404)
+        do {
+            try await api.deleteCareProvider("family-1", "b")
+            XCTFail("a delete that was refused must say so")
+        } catch {}
+        XCTAssertEqual(try saved(), [])
     }
 }
 

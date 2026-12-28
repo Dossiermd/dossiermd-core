@@ -280,20 +280,30 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         try offlineDecoder.decode(RecordsSnapshot.self, from: Data(json.utf8))
     }
 
-    /// Every page live, or a saved copy that holds them all.
+    /// Every page live, or a saved copy that holds them all. Only the first page can be answered from the
+    /// copy; each later one has its own deadline, because a long list on a slow link is not offline.
     override func allRecords(_ familyId: String, memberId: String? = nil) async throws -> [RecordOut] {
-        try await fallback(
-            familyId, VaultDatasets.RECORDS,
-            decode: { json in
-                let copy = try self.savedRecords(json)
-                guard copy.complete else { throw IncompleteSavedCopyError() }
-                return copy.rows.filter { memberId == nil || $0.member_id == memberId }
-            },
-            memberId: memberId
-        ) {
-            try await collectAllRecords(leftOutAnswers: { PrivateOmitted.shared.answers("records", memberId) }, readPage: { limit, offset in
-                try await super.records(familyId, memberId: memberId, limit: limit, offset: offset)
-            })
+        var live = false
+        var saved = false
+        return try await collectAllRecords(
+            leftOutAnswers: { PrivateOmitted.shared.answers("records", memberId) },
+            enough: { _ in saved }
+        ) { limit, offset in
+            if offset > 0 { return try await self.records(familyId, memberId: memberId, limit: limit, offset: offset) }
+            let page: [RecordOut] = try await self.fallback(
+                familyId, VaultDatasets.RECORDS,
+                decode: { json in
+                    let copy = try self.savedRecords(json)
+                    guard copy.complete else { throw IncompleteSavedCopyError() }
+                    return copy.rows.filter { memberId == nil || $0.member_id == memberId }
+                },
+                onCached: { _, _ in saved = true },
+                // Read again after live pages, it is never spliced in from the copy.
+                allowCached: !live,
+                memberId: memberId
+            ) { try await super.records(familyId, memberId: memberId, limit: limit, offset: offset) }
+            live = true
+            return page
         }
     }
 
@@ -322,14 +332,22 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
     }
 
     override func updateCareProvider(_ familyId: String, _ providerId: String, _ body: CareProviderCreate) async throws -> CareProviderOut {
-        let saved = try await super.updateCareProvider(familyId, providerId, body)
+        let saved = try await orGone(familyId, providerId) { try await super.updateCareProvider(familyId, providerId, body) }
         careTeamChanged(familyId, providerId, saved)
         return saved
     }
 
     override func deleteCareProvider(_ familyId: String, _ providerId: String) async throws {
-        try await super.deleteCareProvider(familyId, providerId)
+        try await orGone(familyId, providerId) { try await super.deleteCareProvider(familyId, providerId) }
         careTeamChanged(familyId, providerId, nil)
+    }
+
+    /// Already gone: the answer to an earlier delete was lost, or the contact was deleted elsewhere.
+    private func orGone<T>(_ familyId: String, _ providerId: String, _ write: () async throws -> T) async throws -> T {
+        do { return try await write() } catch {
+            if OfflinePolicy.isApiRejection(error, statusCodes: [404]) { careTeamChanged(familyId, providerId, nil) }
+            throw error
+        }
     }
 
     /// An old phone number is worse than none: the saved copy takes a confirmed change at once, then is

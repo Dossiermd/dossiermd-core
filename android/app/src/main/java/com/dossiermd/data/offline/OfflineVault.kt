@@ -308,14 +308,15 @@ class OfflineVault(
         private set
 
     /** Puts a care contact DossierMD has confirmed in the stored list, or takes it out ([row] null), so
-     *  the old number is gone even if the next refresh never lands. TWIN: iOS OfflineVault.editCareTeam. */
+     *  the old number is gone even if the next refresh never lands. A list that can't be written is deleted. TWIN: iOS OfflineVault.editCareTeam. */
     @Synchronized
     internal fun editCareTeam(userId: String, familyId: String, id: String, row: CareProviderOut?) {
         if (activeScope() != (userId to familyId)) return
         careEdits++
         val (json, syncedAt) = read(userId, familyId, VaultDatasets.CARE_PROVIDERS) ?: return
         val rows = AppGson.fromJson(json, object : TypeToken<List<CareProviderOut>>() {}).filter { it.id != id } + listOfNotNull(row)
-        store(userId, familyId, VaultDatasets.CARE_PROVIDERS, AppGson.toJson(rows), syncedAt)
+        runCatching { store(userId, familyId, VaultDatasets.CARE_PROVIDERS, AppGson.toJson(rows), syncedAt) }
+            .onFailure { remove(userId, familyId, VaultDatasets.CARE_PROVIDERS) }
     }
 
     /**

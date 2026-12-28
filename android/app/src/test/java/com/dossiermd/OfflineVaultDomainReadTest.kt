@@ -8,6 +8,7 @@ import com.dossiermd.data.FoodEntryBatch
 import com.dossiermd.data.FoodEntryOut
 import com.dossiermd.data.NEXT_CURSOR_HEADER
 import com.dossiermd.data.MemberDto
+import com.dossiermd.data.RecordOut
 import com.dossiermd.data.offline.ALL_RECORDS_PAGE
 import com.dossiermd.data.offline.FoodHistoryRead
 import com.dossiermd.data.offline.FoodProjection
@@ -539,5 +540,34 @@ class OfflineVaultDomainReadTest {
         OfflineFallbackApi(liveApi(Unit), vault, changed = { changed += it }).deleteCareProvider("f", "a")
         assertEquals(listOf("b" to "m2"), saved())
         assertEquals(List(3) { VaultDatasets.CARE_PROVIDERS }, changed)
+
+        // The answer to a delete was lost, and the second try says the contact is already gone.
+        val gone = object : ApiService by liveApi(Unit) {
+            override suspend fun deleteCareProvider(familyId: String, providerId: String): Unit =
+                throw retrofit2.HttpException(retrofit2.Response.error<Any>(404, "{}".toResponseBody("application/json".toMediaType())))
+        }
+        assertTrue(runCatching { OfflineFallbackApi(gone, vault).deleteCareProvider("f", "b") }.isFailure)
+        assertEquals(emptyList<Any>(), saved())
+
+        // A change that can't be stored leaves no old number behind.
+        seed(VaultDatasets.CARE_PROVIDERS, "[${provider("a", "m1")}]")
+        val blocked = java.io.File(tmp.root.walkTopDown().first { it.name == "${VaultDatasets.CARE_PROVIDERS}.bin" }.path + ".tmp").apply { mkdirs() }
+        live.updateCareProvider("f", "a", body)
+        assertFalse(vault.hasSnapshot("u", "f", VaultDatasets.CARE_PROVIDERS))
+        assertTrue(blocked.delete())
+    }
+
+    // TWIN: iOS OfflineFallbackDeadlineTests.testALongListOfRecordsOnASlowLinkIsNotOffline.
+    @Test fun aLongListOfRecordsOnASlowLinkIsNotOffline() = kotlinx.coroutines.test.runTest {
+        vault.setActiveScope("u", "f")
+        seed(VaultDatasets.RECORDS, """{"complete":true,"rows":[]}""")
+        val slow = object : ApiService by deadApi() {
+            override suspend fun records(familyId: String, memberId: String?, limit: Int?, offset: Int?): List<RecordOut> {
+                kotlinx.coroutines.delay(5_000)
+                return (offset!! until minOf(offset + limit!!, 4_500)).map { RecordOut(id = "r$it", member_id = "m1", record_type = "note", title = "Note") }
+            }
+        }
+        assertEquals(4_500, OfflineFallbackApi(slow, vault).allRecords("f", "m1").size)
+        assertFalse(OfflineState.offline)
     }
 }

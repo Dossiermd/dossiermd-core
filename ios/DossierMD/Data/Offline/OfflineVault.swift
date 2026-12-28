@@ -253,7 +253,8 @@ final class OfflineVault: @unchecked Sendable {
     var careEdits: Int64 { lock.lock(); defer { lock.unlock() }; return careEditCount }
 
     /// Puts a care contact DossierMD has confirmed in the stored list, or takes it out (`row` nil), so
-    /// the old number is gone even if the next refresh never lands. TWIN: Android OfflineVault.editCareTeam.
+    /// the old number is gone even if the next refresh never lands. A list that can't be written is
+    /// deleted. TWIN: Android OfflineVault.editCareTeam.
     func editCareTeam(_ userId: String, _ familyId: String, _ id: String, _ row: CareProviderOut?) {
         lock.lock()
         defer { lock.unlock() }
@@ -262,7 +263,9 @@ final class OfflineVault: @unchecked Sendable {
         guard let saved = read(userId, familyId, VaultDatasets.CARE_PROVIDERS),
               let stored = try? JSONDecoder().decode([CareProviderOut].self, from: Data(saved.json.utf8)),
               let next = try? JSONEncoder().encode(stored.filter { $0.id != id } + [row].compactMap { $0 }) else { return }
-        store(userId, familyId, VaultDatasets.CARE_PROVIDERS, String(decoding: next, as: UTF8.self), syncedAt: saved.syncedAt)
+        if !store(userId, familyId, VaultDatasets.CARE_PROVIDERS, String(decoding: next, as: UTF8.self), syncedAt: saved.syncedAt) {
+            remove(userId, familyId, VaultDatasets.CARE_PROVIDERS)
+        }
     }
 
     /// The datasets of one (user, family) whose name starts with [prefix], with their `synced_at`
