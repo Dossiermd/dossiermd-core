@@ -608,7 +608,7 @@ async def update_calendar_event(
         reopening or (new_day, new_time) != (event.scheduled_for, event.scheduled_time)
     ):
         # Put back on (or moved within) a day it already has a dose for, the reminder asks for a
-        # new one. The earlier dose stays, no longer tied to it.
+        # new one. The earlier dose stays, tied to an id no reminder has, so it covers no other.
         await session.execute(
             update(SupplementIntake)
             .where(
@@ -616,7 +616,7 @@ async def update_calendar_event(
                 SupplementIntake.reminder_event_id == event.id,
                 SupplementIntake.reminder_on == new_day,
             )
-            .values(reminder_event_id=None, reminder_on=None)
+            .values(reminder_event_id=uuid.uuid4(), reminder_on=None)
         )
     new_type = data.get("event_type", event.event_type)
     type_changes = new_type != event.event_type

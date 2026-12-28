@@ -105,6 +105,9 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertEqual(slots([item(times: ["08:00", "20:00"], today: 1)], reminders: later).first?.day, "2026-12-23")
         let early = item(times: ["08:00", "20:00"], today: 1, extra: ["answered_times": ["20:00"]])
         XCTAssertEqual(slots([early], reminders: later).first?.id, "dose:s:2026-12-22:08:00")
+        // Its reminder was moved after the dose, so the dose covers no other.
+        let gone = item(times: ["08:00", "20:00"], today: 1, extra: ["answered_times": [""]])
+        XCTAssertEqual(slots([gone]).first?.id, "dose:s:2026-12-22:08:00")
         // A Thursday dose moved to Wednesday reminds on Wednesday, then on Thursdays.
         let weekly = item(schedule: ["pattern": "weekdays", "weekdays": [3]])
         let moved = slots([weekly], reminders: [Self.event("s", "2026-12-23", "08:00", unit: "week", weekdays: "3")])

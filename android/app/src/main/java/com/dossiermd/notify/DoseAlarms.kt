@@ -60,7 +60,7 @@ private const val DOSE_LATE_MS = 2 * 60 * 60 * 1000L
 
 /** How many more doses logged on [day] would make the reminder at [time] unnecessary, with [logged]
  *  recorded already; 0 or less when it is covered. [answered]: the times of the reminders some of
- *  those were logged from, each covering its own. The rest use up the day's earliest, after any
+ *  those were logged from, each covering its own; "" for one since moved or gone. The rest use up the day's earliest, after any
  *  slots that have none.
  *  TWIN: server `covered_dose_reminders` (app/services/supplement.py), iOS Notify/DoseNotices.swift. */
 internal fun doseCover(item: SupplementOut, day: String, time: String?, logged: Int, answered: List<String> = emptyList()): Int {
@@ -69,7 +69,8 @@ internal fun doseCover(item: SupplementOut, day: String, time: String?, logged: 
     val times = item.reminder_times.distinct().sorted()
     if (logged >= target || time !in times) return target - logged
     if (time in answered) return 0
-    return (times - answered.toSet()).indexOf(time) + 1 + maxOf(0, target - times.size) - (logged - answered.size)
+    val untimed = maxOf(0, target - times.size - answered.count { it.isEmpty() })
+    return (times - answered.toSet()).indexOf(time) + 1 + untimed - (logged - answered.size)
 }
 
 /** Every timed dose in the 24 hours after [now], earliest first, by the server's own rules: an

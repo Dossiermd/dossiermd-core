@@ -97,6 +97,8 @@ class DoseSlotsTest {
             today(dose("08:00", "20:00").copy(doses_today = 1, answered_times = listOf("20:00"))))
         val thrice = dose("08:00", "14:00", "20:00")
         assertEquals(listOf(1, 0, 2), thrice.reminder_times.map { doseCover(thrice, "2026-10-19", it, 1, listOf("14:00")) })
+        assertEquals("its reminder moved since, so it covers no other", listOf(1, 2, 3),
+            thrice.reminder_times.map { doseCover(thrice, "2026-10-19", it, 1, listOf("")) })
         assertEquals(listOf(0, 0, 1), thrice.reminder_times.map { doseCover(thrice, "2026-10-19", it, 2, listOf("14:00")) })
         fun covers(item: SupplementOut, logged: Int) = item.reminder_times.map { doseCover(item, "2026-10-19", it, logged) }
         val twice = dose("08:00", "20:00")
