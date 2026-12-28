@@ -3529,18 +3529,16 @@ class DossierMDRepository(
             }
         }
         // Import wearable WORKOUTS as real workout-sessions (type/duration/route) — not just
-        // the flat exercise-minutes metric. Dedup mirrors the sleep import: re-syncs skip a
-        // health_app session already recorded for the same day/type/length. Route points ride
-        // the normal create path (server computes the Tier-0 summary + encrypts the track).
+        // the flat exercise-minutes metric. Re-syncs skip a session whose Health Connect ID is on
+        // the record, and one that is there without it ([StoredWorkout]). Route points ride the normal create path
+        // (server computes the Tier-0 summary + encrypts the track).
         val startDay = since.atZone(zone).toLocalDate().toString()
-        fun key(day: String, activity: String, minutes: Long) = "$day|$activity|$minutes"
         var workoutsListed = false
-        var existing: MutableSet<String>? = null
+        var existing: MutableList<StoredWorkout>? = null
         health.readExerciseSessions(since, until, grantedPermissions) { hcWorkouts ->
-            // The ONLY duplicate check a workout has: its create carries no Idempotency-Key and the
-            // server no uniqueness rule. So a lookup that failed is not "none on the server yet" —
-            // read that way, it re-POSTed every run in the window (a held cursor re-reads a whole
-            // year) as a second copy. Send none this time, and keep the window open instead.
+            // The server refuses only a second copy of the same ID. So a lookup that failed is not
+            // "none on the server yet": read that way, it would re-POST workouts that are stored
+            // without one. Send none this time, and keep the window open instead.
             if (!workoutsListed && hcWorkouts.isNotEmpty()) {
                 workoutsListed = true
                 val listed = try {
@@ -3553,18 +3551,21 @@ class DossierMDRepository(
                 }
                 existing = listed
                     ?.map {
+                        val start = runCatching { Instant.parse(it.started_at) }.getOrNull()
                         val mins = it.duration_min?.toLong()
                             ?: runCatching {
-                                java.time.Duration.between(
-                                    Instant.parse(it.started_at), Instant.parse(it.ended_at),
-                                ).toMinutes()
+                                java.time.Duration.between(start, Instant.parse(it.ended_at)).toMinutes()
                             }.getOrDefault(0L)
-                        key(it.performed_on, it.activity_type, mins)
+                        StoredWorkout(
+                            it.external_id, it.activity_type, it.performed_on, start,
+                            end = runCatching { Instant.parse(it.ended_at) }.getOrNull(), minutes = mins,
+                        )
                     }
-                    ?.toMutableSet()
+                    ?.toMutableList()
             }
             val known = existing
-            hcWorkouts.forEach { w ->
+            // Of two copies of one workout the first is stored: let it be the one with the GPS track.
+            hcWorkouts.sortedBy { it.route.isEmpty() }.forEach { w ->
                 val minutes = java.time.Duration.between(w.start, w.end).toMinutes()
                 if (minutes <= 0) return@forEach
                 if (known == null) {
@@ -3573,8 +3574,14 @@ class DossierMDRepository(
                     return@forEach
                 }
                 val day = w.start.atZone(zone).toLocalDate().toString()
-                val k = key(day, w.activityType, minutes)
-                if (k in known) return@forEach
+                val workout = StoredWorkout(w.id.ifEmpty { null }, w.activityType, day, w.start, w.end, minutes)
+                if (known.any { it.id != null && it.id == workout.id || it.overlaps(workout) }) return@forEach
+                // One workout typed in by hand stands for one session, not for each like it that day.
+                val typedIn = known.indexOfFirst { it.isTypedIn(workout) }
+                if (typedIn >= 0) {
+                    known[typedIn] = workout
+                    return@forEach
+                }
                 // Keyed per synced workout, as each night above: a re-send of this request (an auth
                 // refresh) replays its receipt; a later sync skips it by the read above.
                 val idempotencyKey = java.util.UUID.randomUUID().toString()
@@ -3595,11 +3602,15 @@ class DossierMDRepository(
                             route = w.route
                                 .map { RoutePoint(lat = it.lat, lng = it.lng, ele = it.ele, t = it.t.epochSecond.toDouble()) }
                                 .ifEmpty { null },
+                            // Past these the server refuses the whole workout.
+                            distance_m = w.distanceM?.takeIf { it in 0.0..1_000_000.0 },
+                            calories = w.calories?.takeIf { it in 0.0..100_000.0 },
+                            external_id = w.id.ifEmpty { null },
                         ),
                     )
                 }
                 when (upload) {
-                    HealthItemUpload.STORED, HealthItemUpload.ALREADY_STORED -> known += k
+                    HealthItemUpload.STORED, HealthItemUpload.ALREADY_STORED -> known += workout
                     HealthItemUpload.SKIPPED_CLOUD -> skippedCloud++
                     HealthItemUpload.REFUSED -> workoutsFailed++
                     HealthItemUpload.UNSENT -> { workoutsFailed++; unsent++ }
@@ -3642,6 +3653,29 @@ class DossierMDRepository(
             skippedStored = skippedStored,
             heldForKeys = heldForKeys,
         )
+    }
+
+    /** A workout on the record, as far as the Health Connect sync needs it to know it again. */
+    private class StoredWorkout(
+        val id: String?, val activity: String, val day: String,
+        val start: Instant?, end: Instant?, val minutes: Long,
+    ) {
+        // [minutes] can be moving time, which leaves out the pauses.
+        private val end = end ?: start?.plusSeconds(minutes * 60)
+
+        /** One workout recorded twice, by two apps or here and on a watch: one type, and at least
+         *  half of the longer one is in both. */
+        fun overlaps(other: StoredWorkout): Boolean {
+            if (activity != other.activity || start == null || end == null) return false
+            if (other.start == null || other.end == null) return false
+            val shared = java.time.Duration.between(maxOf(start, other.start), minOf(end, other.end)).seconds
+            val longer = maxOf(java.time.Duration.between(start, end), java.time.Duration.between(other.start, other.end))
+            return shared > 0 && shared * 2 >= longer.seconds
+        }
+
+        /** This one was typed in without a start, and has the type, day and length of [other]. */
+        fun isTypedIn(other: StoredWorkout): Boolean = start == null && activity == other.activity &&
+            day == other.day && kotlin.math.abs(minutes - other.minutes) <= 1
     }
 
     /** How one Health Connect sleep session's or workout's POST ended. */
