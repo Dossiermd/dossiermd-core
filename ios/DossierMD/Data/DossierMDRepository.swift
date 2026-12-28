@@ -116,6 +116,8 @@ struct HealthSyncResult {
     var complete: Bool = true
     /// Older or late data is left: a later sync goes on with it.
     var moreToSend: Bool = false
+    /// Why older or late data was left, unless the keys are missing.
+    var failure: Error?
 }
 
 /// One reading or night DossierMD refused, on [day] (or at that instant), and the reason it gave.
@@ -150,6 +152,8 @@ struct HealthCatchUp: Codable, Equatable {
     var days: Set<String> = []
     /// Nights still to send, by the day they end on.
     var nights: Set<String> = []
+    /// The last sync in this unit left nothing.
+    var done = false
 }
 
 /// The local days a sample from [start] to [end] counts for. One that ends at midnight is not in the next day.
@@ -167,8 +171,11 @@ func healthSampleDays(_ start: Date, _ end: Date, calendar: Calendar = .current)
 func healthDayStart(_ day: String) -> Date? {
     let parts = day.split(separator: "-").compactMap { Int($0) }
     guard parts.count == 3 else { return nil }
-    return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
-        .map { Calendar.current.startOfDay(for: $0) }
+    // Not the phone's own calendar, which may count other years.
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .current
+    return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+        .map { calendar.startOfDay(for: $0) }
 }
 
 /// Whether the server can file `row` only with the family's keys. Two kinds of `overwrite` row need
@@ -3248,6 +3255,7 @@ final class DossierMDRepository: @unchecked Sendable {
         var triedNights: Set<String> = []
         /// Those that did not get there and still can.
         var unsentNights: Set<String> = []
+        var failure: Error?
 
         init(familyId: String, memberId: String, sourceId: String, login: Int) {
             self.familyId = familyId
@@ -3372,6 +3380,7 @@ final class DossierMDRepository: @unchecked Sendable {
                 } catch {
                     if Self.isCancellation(error) { throw error }
                     // The last days are sent, and what is left is kept for the next sync.
+                    run.failure = error
                 }
                 // All that the health store holds may be older than the window.
                 if complete, tokens.lastSync() == nil, tokens.healthCatchUp()?.anchors.isEmpty == false {
@@ -3383,7 +3392,7 @@ final class DossierMDRepository: @unchecked Sendable {
             count: run.accepted, incremental: incremental,
             sleepImported: run.sleepImported, sleepFailed: run.sleepFailed, sleepFound: run.sleepFound,
             skippedCloud: run.skippedCloud, skippedStored: run.skippedStored, heldForKeys: run.heldForKeys,
-            refused: run.refused, complete: complete, moreToSend: moreToSend
+            refused: run.refused, complete: complete, moreToSend: moreToSend, failure: run.failure
         )
     }
 
@@ -3398,13 +3407,30 @@ final class DossierMDRepository: @unchecked Sendable {
             ?? HealthCatchUp(familyId: run.familyId, floor: run.until.addingTimeInterval(-365 * 86_400))
         if state.familyId != run.familyId {
             // It goes on when that unit is open again, unless the person has left it.
-            if session.me.units.contains(where: { $0.id == state.familyId }) { return true }
+            if session.me.units.contains(where: { $0.id == state.familyId }) { return state.done }
             state = HealthCatchUp(familyId: run.familyId, floor: run.until.addingTimeInterval(-365 * 86_400))
         }
-        func save() throws { try tokens.withLogin(run.login) { tokens.setHealthCatchUp(state) } }
-        /// Reads on from the type's place until nothing is left or [take] says stop. A type that never gave anything keeps no
-        /// place: the person may allow it later, and then its whole year is new.
-        func page(_ kind: String, limit: Int, _ take: (HealthPage) async throws -> Bool) async throws {
+        state.done = false
+        var kept = state
+        func save() throws {
+            try tokens.withLogin(run.login) { tokens.setHealthCatchUp(state) }
+            kept = state
+        }
+        try save()
+        /// One type that fails must not keep the others away. False when [work] failed. Throws when the rest would fail too.
+        func attempt(_ work: () async throws -> Void) async throws -> Bool {
+            do {
+                try await work()
+                return true
+            } catch {
+                if Self.isCancellation(error) || Self.healthFailureStops(error) { throw error }
+                run.failure = run.failure ?? error
+                return false
+            }
+        }
+        /// Reads on from the type's place until nothing is left or [take] says stop. A type that never gave
+        /// anything keeps no place: the person may allow it later, and then its whole year is new.
+        func read(_ kind: String, limit: Int, _ take: (HealthPage) async throws -> Bool) async throws {
             while true {
                 try Task.checkCancellation()
                 let page = try await health.readAdded(kind, after: state.anchors[kind], since: state.floor, limit: limit)
@@ -3416,11 +3442,14 @@ final class DossierMDRepository: @unchecked Sendable {
 
         // Totals and nights are read whole again, so their samples only name the days.
         for kind in health.totalKinds {
-            try await page(kind, limit: 20_000) { state.days.formUnion($0.days); try save(); return true }
+            _ = try await attempt {
+                try await read(kind, limit: 20_000) { state.days.formUnion($0.days); try save(); return true }
+            }
         }
-        try await page(HEALTH_SLEEP_KIND, limit: 20_000) { state.nights.formUnion($0.days); try save(); return true }
-
-        if let first = state.nights.min().flatMap(healthDayStart), let last = state.nights.max().flatMap(healthDayStart) {
+        _ = try await attempt {
+            try await read(HEALTH_SLEEP_KIND, limit: 20_000) { state.nights.formUnion($0.days); try save(); return true }
+            guard let first = state.nights.min().flatMap(healthDayStart),
+                  let last = state.nights.max().flatMap(healthDayStart) else { return }
             let sessions = try await health.readSleepSessions(
                 since: first.addingTimeInterval(-86_400), until: min(last.addingTimeInterval(2 * 86_400), run.until))
             let named = state.nights
@@ -3429,9 +3458,12 @@ final class DossierMDRepository: @unchecked Sendable {
             try save()
         }
 
-        var waiting: [HcSample] = []
-        /// Send what waits and keep the places read so far. False when the family's keys are missing.
-        func send() async throws -> Bool {
+        let totals = "totals"
+        var totalDays: Set<String> = []
+        var waiting: [String: [HcSample]] = [:]
+        var stuck: Set<String> = []
+        var keysMissing = false
+        func upload(_ samples: [HcSample]) async throws {
             // The window has just sent and counted its own days. They go up again because an app may have
             // written to them meanwhile, but they are no news.
             let windowDay = isoDate(windowSince)
@@ -3439,36 +3471,60 @@ final class DossierMDRepository: @unchecked Sendable {
                 sample.totalDay.map { $0 >= windowDay } ?? (sample.measuredAt >= windowSince)
             }
             for counted in [true, false] {
-                let part = waiting.filter { inWindow($0) != counted }.sorted { $0.measuredAt < $1.measuredAt }
+                let part = samples.filter { inWindow($0) != counted }.sorted { $0.measuredAt < $1.measuredAt }
                 var rows = Self.buildHealthDrafts(samples: part, memberId: run.memberId, overwrite: false)
-                while !rows.isEmpty {
+                while !rows.isEmpty, !keysMissing {
                     let cut = healthUploadCut(rows, max: Self.HEALTH_BATCH)
-                    guard try await uploadHealthRows(
-                        run, Array(rows.prefix(cut)), keyed: true, keepStored: true, counted: counted
-                    ) else { return false }
+                    keysMissing = try await !uploadHealthRows(
+                        run, Array(rows.prefix(cut)), keyed: true, keepStored: true, counted: counted)
                     rows.removeFirst(cut)
                 }
             }
-            waiting = []
-            try save()
-            return true
         }
-        if let first = state.days.min().flatMap(healthDayStart), let last = state.days.max().flatMap(healthDayStart) {
-            let totals = try await health.readDayTotals(since: first, until: min(last.addingTimeInterval(2 * 86_400), run.until))
-            waiting = totals.filter { $0.totalDay.map(state.days.contains) == true }
-            // Saved with the totals, by send().
+        /// Send what waits, all types together, and keep the places read so far. If that fails, each type goes
+        /// alone, and the one that fails again keeps its old place.
+        func send() async throws {
+            var rest = waiting
+            waiting = [:]
+            if rest.count > 1, try await attempt({ try await upload(rest.values.flatMap { $0 }) }) { rest = [:] }
+            for (kind, samples) in rest where !keysMissing {
+                if try await attempt({ try await upload(samples) }) { continue }
+                stuck.insert(kind)
+                state.anchors[kind] = kept.anchors[kind]
+                if kind == totals { state.days = totalDays }
+            }
+            if !keysMissing { try save() }
+        }
+        _ = try await attempt {
+            guard let first = state.days.min().flatMap(healthDayStart),
+                  let last = state.days.max().flatMap(healthDayStart) else { return }
+            let named = state.days
+            waiting[totals] = try await health.readDayTotals(since: first, until: min(last.addingTimeInterval(2 * 86_400), run.until))
+                .filter { $0.totalDay.map(named.contains) == true }
+            // Crossed off once they are sent.
+            totalDays = named
             state.days = []
         }
-        var sent = true
-        for kind in health.readingKinds where sent {
-            try await page(kind, limit: Self.HEALTH_BATCH) {
-                waiting += $0.samples
-                if waiting.count >= Self.HEALTH_BATCH { sent = try await send() }
-                return sent
+        for kind in health.readingKinds where !keysMissing {
+            _ = try await attempt {
+                try await read(kind, limit: Self.HEALTH_BATCH) {
+                    waiting[kind, default: []] += $0.samples
+                    if waiting.values.reduce(0, { $0 + $1.count }) >= Self.HEALTH_BATCH { try await send() }
+                    return !keysMissing && !stuck.contains(kind)
+                }
             }
         }
-        if sent { sent = try await send() }
-        return sent && state.nights.isEmpty
+        if !keysMissing { try await send() }
+        if keysMissing || run.failure != nil || !state.nights.isEmpty { return false }
+        state.done = true
+        try save()
+        return true
+    }
+
+    /// The server cannot be reached or takes nothing now, so every other upload would fail too. Twin: Android `HealthRun.failed`.
+    private static func healthFailureStops(_ error: Error) -> Bool {
+        OfflinePolicy.isTransportFailure(error)
+            || [401, 403, 404, 408, 428, 429, 502, 503, 504].contains((error as? ApiError)?.status ?? 0)
     }
 
     /// Upload one batch. False when it waits for the family's keys. An upload that is not [counted] only

@@ -2983,8 +2983,10 @@ final class MainViewModel: ObservableObject {
                 if Task.isCancelled { return }
                 if healthSyncHasFigure(r) {
                     syncMessage = "Synced \(healthSyncFigure(r)) from Apple Health." + healthMoreNote(r) + healthRefusedNote(r)
+                } else if let failure = r.failure {
+                    syncMessage = friendlyWriteError(failure, "Sync failed.")
                 } else if let nothingNew = healthSyncNothingNew(r) {
-                    syncMessage = nothingNew + healthMoreNote(r) + healthRefusedNote(r)
+                    syncMessage = nothingNew + healthMoreNote(r)
                 } else {
                     syncMessage = "Apple Health has no data yet for the selected types. " +
                         "In the Health app, check that your devices and apps are writing data, " +
@@ -3159,7 +3161,7 @@ func healthMoreNote(_ result: HealthSyncResult) -> String {
 /// `healthSyncHasFigure`.
 func healthSyncHasFigure(_ result: HealthSyncResult) -> Bool {
     result.count > 0 || result.sleepImported > 0 || result.sleepFailed > 0 || result.skippedCloud > 0 ||
-        result.heldForKeys > 0
+        result.heldForKeys > 0 || !result.refused.isEmpty
 }
 
 /// What a sync with no figure says, or nil when it found no data at all. Rows already in the record

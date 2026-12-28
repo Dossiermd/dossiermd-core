@@ -157,6 +157,11 @@ final class HealthCatchUpTests: XCTestCase {
         XCTAssertFalse(elsewhere.moreToSend)
         XCTAssertTrue(try sent().isEmpty)
         XCTAssertEqual(tokens.healthCatchUp()?.familyId, "family-1")
+
+        respond { _ in Self.json(502, "{}") }
+        _ = try await repo.syncHealth(session())
+        let cutShort = try await repo.syncHealth(session(family: "family-2"))
+        XCTAssertTrue(cutShort.moreToSend, "the first unit still waits for the rest")
         tokens.clear()
         XCTAssertNil(tokens.healthCatchUp(), "the next person starts anew")
     }
@@ -187,8 +192,35 @@ final class HealthCatchUpTests: XCTestCase {
         let result = try await repo.syncHealth(session())
 
         XCTAssertTrue(result.complete && result.moreToSend)
+        XCTAssertNotNil(result.failure)
         XCTAssertTrue(try sent().isEmpty)
         XCTAssertNil(tokens.healthCatchUp()?.anchors["weight"])
+    }
+
+    /// The server fails on one type only. The others are sent, and that one keeps its place for the next sync.
+    func testOneFailingTypeDoesNotHoldBackTheOthers() async throws {
+        health.pages["steps"] = [HealthPage(days: [isoDate(Self.day(40))])]
+        health.totals = [total(40)]
+        health.pages["weight"] = [weights(1...3)]
+        for failing in ["steps", "weight"] {
+            tokens.setHealthCatchUp(HealthCatchUp(familyId: "family-1", floor: Self.day(300)))
+            RepoStubURLProtocol.reset()
+            respond { $0.measurements.contains { $0.metric_type == failing } ? Self.json(500, "{}") : nil }
+
+            let result = try await repo.syncHealth(session())
+
+            XCTAssertTrue(result.moreToSend, failing)
+            XCTAssertEqual(try sent().count, 3, failing)
+            let state = try XCTUnwrap(tokens.healthCatchUp())
+            XCTAssertEqual(state.days.isEmpty, failing != "steps")
+            XCTAssertEqual(state.anchors["weight"] == nil, failing == "weight")
+        }
+    }
+
+    func testADayIsFoundWhateverCalendarThePhoneUses() {
+        let noon = Self.day(40)
+        XCTAssertEqual(healthDayStart(isoDate(noon)), Calendar.current.startOfDay(for: noon))
+        XCTAssertNil(healthDayStart("soon"))
     }
 
     func testAReImportLeavesThePlaces() async throws {

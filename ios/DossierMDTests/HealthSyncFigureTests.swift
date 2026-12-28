@@ -77,6 +77,8 @@ final class HealthSyncFigureTests: XCTestCase {
         let named = (1...3).map { "Weight on \(fmtDate("2026-09-0\($0)")): must be between 0.2 and 500" }
         XCTAssertEqual(healthRefusedNote(result), " Not accepted: \(named.joined(separator: "; ")); and 1 more.")
         XCTAssertEqual(healthMoreNote(result), " Older data is still to come with the next sync.")
+        XCTAssertTrue(healthSyncHasFigure(HealthSyncResult(count: 0, incremental: false, refused: items)),
+                      "a refused reading is not \"no data\"")
         XCTAssertTrue(healthReimportMessage(result).hasSuffix(healthRefusedNote(result)))
     }
 

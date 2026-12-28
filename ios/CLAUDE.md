@@ -255,6 +255,13 @@ Twin: Android `data/DossierMDRepository.kt` / `security/VaultCustody.kt`, web `l
   apart with `keyless: false`, and a 428 there holds them (`HealthSyncResult.heldForKeys`) and the
   cursor until a sync that has the keys. "Re-import" sends every row that way, and so does the first sync after a sign-in, with `keep_stored`: the server leaves out what it has, so the person's corrections stay. A HealthKit query that failed (`healthReadResult`) also holds the cursor. The sync sends while it reads (`readSamples(emit:)`, a week of one type at a time), because a year does not fit in memory; `healthUploadCut` keeps the readings of one moment in one upload. One sync runs at a time (`healthSyncLease`). Any other background write (sleep entries, health sources) goes keyless without the marker,
   is refused, and waits for a foreground sync.
+- **Apple Health in two steps.** `syncHealthNow` sends the last days first (14 on a first sync, 3 later),
+  and then the app, never a background run, sends what was written since the last look (`catchUpHealth`):
+  at first the whole year, later what an app wrote late. Each type has its own HealthKit anchor in
+  `TokenStore.healthCatchUp`, saved only once everything before it is sent, so a sync that is cut short or
+  cancelled ("Cancel sync") goes on there. A type that gave nothing yet keeps no anchor, so one the person
+  allows later gets its whole year. Those rows go up with keys and `keep_stored`; a late sample of a total or
+  of sleep only names its day (`HealthCatchUp.days`/`nights`), which is then read whole. "Re-import" touches no anchor.
 - **Journal prose.** `journalSealAuthor` is the one rule for which journal is sealed: the person's own,
   shared or not (only `UI/JournalShare.swift` sends its words readable, after a yes on this device);
   `DossierMDRepository.sealedJournalBody` seals for the family and person like the screen does; a
