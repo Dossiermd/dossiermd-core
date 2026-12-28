@@ -139,7 +139,6 @@ class CycleWriteRetryTest {
         compose.awaitText(JournalUnreadableCopy.DAMAGED)
         compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
         compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Written again")
-        compose.capture("cycle-day-damaged")
         compose.onNodeWithText(JournalUnreadableCopy.REPLACE_CONFIRM).performScrollTo().performClick()
         compose.awaitText(JournalUnreadableCopy.REPLACE_TITLE)
         Assert.assertEquals(0, writes("POST", "cycle-logs").size)
