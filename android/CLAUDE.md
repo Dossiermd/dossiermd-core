@@ -767,6 +767,9 @@ Twins: `app/services/client_signal.py` ↔ web `lib/clientSignal.ts` ↔ `data/C
   kept as `VaultUnlockPrompt.blockOf`; `ui/FamilyKeyGate.kt` then replaces that family's pages and
   no password is asked for it unless the person taps "Try again". The shell's own check raises the
   banner only, because after a restart nothing says yet whether a copy opens.
+  `loadSession` in the foreground takes a vault 428 on the family's people as `Session.selfLocked`
+  (the person is unknown), so sign-in still opens the app; the shell reads the session again once
+  the key is here.
 - **The other vault 428s** (`vault_locked`, `vault_grant_stale`, `vault_private_key_required`,
   `vault_pending_batches`): the interceptor sends the request again with what the code asks for. It
   answers each code once per request and adds the scopes up (`VaultGrantScope`), because an archive

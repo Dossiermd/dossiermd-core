@@ -629,6 +629,64 @@ class FamilyKeyChangeTest {
         assertEquals(family, VaultUnlockPrompt.familyId)
     }
 
+    private fun meIn(id: String) = """{"id":"$owner","email":"$email","display_name":"Robert","units":[{"id":"$id","name":"Family","is_personal":true,"role":"owner"}]}"""
+
+    private fun refusal(code: String) = gson.toJson(mapOf("detail" to mapOf(
+        "code" to code, "message" to "m", "family_id" to family, "expected_key_epoch" to 2, "actual_key_epoch" to 1,
+        "vault_epoch" to fixtureGrantEpoch(),
+    )))
+
+    /** A sign-in or cold start still opens the app when the family's people can't be read without its key. */
+    @Test fun aFamilyWithoutItsKeyStillOpensTheApp() {
+        signedIn()
+        fake.on("me", meIn(second)).on("feature-flags", "{}").on("families/$second/usage", "{}")
+            .on("families/$second/members", refusal("vault_locked"), statusCode = 428)
+        val session = runBlocking { repo.loadSession(refreshVault = false) }
+        assertTrue(session.selfLocked)
+        assertNull(session.selfMemberId)
+        assertEquals("owner", session.role)
+        // A background check has no page to say why: it stops, as before.
+        assertTrue(runBlocking { runCatching { repo.loadSession(refreshVault = false, background = true) } }.isFailure)
+        // Any other refusal is still a failed read.
+        fake.on("families/$second/members", refusal("another_code"), statusCode = 428)
+        assertTrue(runBlocking { runCatching { repo.loadSession(refreshVault = false) } }.isFailure)
+        fake.on("families/$second/members", "{}", statusCode = 500)
+        assertTrue(runBlocking { runCatching { repo.loadSession(refreshVault = false) } }.isFailure)
+    }
+
+    /** The keys changed while the app was closed: it opens, and reads the person once the new keys are here. */
+    @Test fun thePersonIsReadOnceTheNewKeysAreHere() {
+        fake.on("me", meIn(family)).on("feature-flags", "{}").on("families/$family/usage", "{}")
+        val vm = compose.loggedInTestViewModel(repo, keyOwnerSession(family, owner, email, flag = false))
+        signedIn()
+        fake.on("families/$family/members", refusal("vault_key_epoch_mismatch"), statusCode = 428)
+            .on("auth/vault-keys", gson.toJson(vaultKeys(2)))
+        val opened = runBlocking { repo.loadSession(refreshVault = false) }
+        assertTrue(opened.selfLocked)
+        assertEquals(family, VaultUnlockPrompt.familyId)
+        compose.publishTestSession(vm, opened)
+        fun live() = (vm.auth as AuthState.LoggedIn).session
+        try {
+            compose.runOnIdle { vm.onAppForegrounded() }
+            compose.setContent { (vm.auth as? AuthState.LoggedIn)?.let { MainShell(vm, it, foregroundServices = false) } }
+            compose.waitForIdle()
+            assertTrue(live().selfLocked)
+            fake.on("families/$family/members", """[{"id":"mem-1","display_name":"Robert","is_self":true}]""")
+            assertEquals(1, VaultCustody.unlockFromVaultKeys(vaultKeys(2), account.muk.copyOf(), app))
+            compose.waitUntilShowing(20_000) { !live().selfLocked }
+            assertEquals("mem-1", live().selfMemberId)
+
+            // Changed again while the app is open: the person it already knows stays.
+            fake.on("families/$family/members", refusal("vault_locked"), statusCode = 428)
+            compose.runOnIdle { vm.reloadSession() }
+            compose.waitUntilShowing(20_000) { live().selfLocked }
+            assertEquals("mem-1", live().selfMemberId)
+        } finally {
+            vm.onAppBackgrounded()
+            ActivePerson.clear()
+        }
+    }
+
     private fun shows(text: String) = compose.waitUntilShowing(15_000) {
         compose.onAllNodes(androidx.compose.ui.test.hasText(text)).fetchSemanticsNodes().isNotEmpty()
     }

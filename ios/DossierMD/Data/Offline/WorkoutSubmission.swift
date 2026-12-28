@@ -232,3 +232,10 @@ func replayAwaitsVaultKeys(_ status: Int, _ body: String?) -> Bool {
           let code = detail["code"] as? String else { return false }
     return VAULT_KEY_REFUSAL_CODES.contains(code)
 }
+
+/// The same answer to a read.
+func awaitsVaultKeys(_ error: Error) -> Bool {
+    if error is VaultKeysChangedError { return true }
+    guard let refused = error as? ApiError else { return false }
+    return replayAwaitsVaultKeys(refused.status, refused.body)
+}

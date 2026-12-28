@@ -315,7 +315,13 @@ final class MainViewModel: ObservableObject {
     }
 
     @discardableResult
-    private func adoptReminderSession(_ session: Session, onReadFailure: ((String) -> Void)? = nil) async -> Bool {
+    private func adoptReminderSession(_ loaded: Session, onReadFailure: ((String) -> Void)? = nil) async -> Bool {
+        var session = loaded
+        // A read without the family's key doesn't say which person this login is; the open session does.
+        if loaded.selfLocked, case .LoggedIn(let previous) = auth,
+           previous.me.id == loaded.me.id, previous.activeFamilyId == loaded.activeFamilyId {
+            session.selfMemberId = previous.selfMemberId
+        }
         if repo.tokens.requiresRefreshSignIn() { showRefreshSignIn(); return false }
         let publication = repo.tokens.reminderPublication
         guard let identity = repo.tokens.reminderAdoptionIdentity() else { return false }

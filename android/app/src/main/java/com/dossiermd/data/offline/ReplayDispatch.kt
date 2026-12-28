@@ -97,3 +97,7 @@ internal fun replayAwaitsVaultKeys(status: Int, body: String?): Boolean {
     }.getOrNull()
     return code in VAULT_KEY_REFUSAL_CODES
 }
+
+/** The same answer to a read. */
+internal fun awaitsVaultKeys(refused: retrofit2.HttpException): Boolean =
+    refused.code() == 428 && com.dossiermd.ui.httpDetailCode(refused) in VAULT_KEY_REFUSAL_CODES

@@ -549,6 +549,60 @@ final class FamilyKeyChangeTests: XCTestCase {
         XCTAssertEqual(VaultCustody.heldKeyEpoch(family), 1)
     }
 
+    private func refusal(_ code: String) -> String {
+        #"{"detail":{"code":"\#(code)","message":"m","family_id":"\#(family)","expected_key_epoch":2,"actual_key_epoch":1}}"#
+    }
+
+    /// A sign-in or cold start still opens the app when the family's people can't be read without its key.
+    func testAFamilyWithoutItsKeyStillOpensTheApp() async throws {
+        try signIn()
+        RecoveryURLProtocol.route("/me", .init(body: RecoveryURLProtocol.me("Robert").replacingOccurrences(of: "family-1", with: second)))
+        RecoveryURLProtocol.route("/families/\(second)/members", .init(status: 428, body: refusal("vault_locked")))
+        let session = try await fixture.repository.loadSession(refreshVault: false, applyPreferences: false)
+        XCTAssertTrue(session.selfLocked)
+        XCTAssertNil(session.selfMemberId)
+        XCTAssertEqual(session.role, "owner")
+        // A background check has no page to say why: it stops, as before.
+        let background = try? await fixture.repository.loadSession(refreshVault: false, applyPreferences: false, background: true)
+        XCTAssertNil(background)
+        // Any other refusal is still a failed read.
+        for reply in [RecoveryURLProtocol.Reply(status: 428, body: refusal("another_code")), .init(status: 500, body: "{}")] {
+            RecoveryURLProtocol.route("/families/\(second)/members", reply)
+            let failed = try? await fixture.repository.loadSession(refreshVault: false, applyPreferences: false)
+            XCTAssertNil(failed)
+        }
+    }
+
+    /// The keys changed while the app was closed: it opens, and a read with the new keys names the person.
+    @MainActor func testThePersonIsReadOnceTheNewKeysAreHere() async throws {
+        try signIn()
+        OfflineState.shared.markOnline()
+        RecoveryURLProtocol.route("/me", .init(body: RecoveryURLProtocol.me("Robert").replacingOccurrences(of: "family-1", with: family)))
+        RecoveryURLProtocol.route("/families/\(family)/members", .init(status: 428, body: refusal("vault_key_epoch_mismatch")))
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(body: try json(try vaultKeys(2))))
+        let vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        defer { vm.onAppBackgrounded() }
+        func live() -> Session? {
+            if case .LoggedIn(let session) = vm.auth { return session }
+            return nil
+        }
+        try await wait("the app to open") { live() != nil }
+        XCTAssertEqual(live()?.selfLocked, true)
+        XCTAssertEqual(VaultUnlockPrompt.shared.familyId, family)
+
+        RecoveryURLProtocol.route("/families/\(family)/members", .init(body: #"[{"id":"mem-1","display_name":"Robert","is_self":true}]"#))
+        XCTAssertEqual(try VaultCustody.unlockFromVaultKeys(try vaultKeys(2), muk: try unlockKey(), baseURL: Network.baseURL), 1)
+        vm.onAppForegrounded(); vm.reloadSession()
+        try await wait("the person") { live()?.selfLocked == false }
+        XCTAssertEqual(live()?.selfMemberId, "mem-1")
+
+        // Changed again while the app is open: the person it already knows stays.
+        RecoveryURLProtocol.route("/families/\(family)/members", .init(status: 428, body: refusal("vault_locked")))
+        vm.reloadSession()
+        try await wait("the locked read") { live()?.selfLocked == true }
+        XCTAssertEqual(live()?.selfMemberId, "mem-1")
+    }
+
     /// Once the prompt is up, another refused read doesn't ask the server for the keys again.
     func testARefusedReadAsksForTheKeysOnce() async throws {
         try signIn()

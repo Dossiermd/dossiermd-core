@@ -12,6 +12,7 @@ import com.dossiermd.data.offline.SavedCopyUnreadableException
 import com.dossiermd.data.offline.VaultDatasets
 import com.dossiermd.data.offline.VaultKey
 import com.dossiermd.data.offline.VaultSync
+import com.dossiermd.data.offline.awaitsVaultKeys
 import com.dossiermd.health.HealthConnectManager
 import com.dossiermd.health.ScreenTimeManager
 import java.io.IOException
@@ -60,6 +61,9 @@ data class Session(
     // but never admits a new write. sessionEpoch is the accepted login generation.
     val featureFlagsError: Boolean = false,
     val sessionEpoch: Long = 0,
+    /** The server can't name the family's people without its key, so [selfMemberId] is not known yet.
+     *  The shell reads the session again once the key is here. */
+    val selfLocked: Boolean = false,
 ) {
     // A feature shows iff the operator flag resolves on AND the user hasn't
     // personally hidden it (Settings → Menu features). Twin: web useFeatureFlags composition.
@@ -1527,7 +1531,15 @@ class DossierMDRepository(
         }
         val unit = me.units.firstOrNull { it.id == preferredFamilyId }
             ?: me.units.firstOrNull { it.is_personal } ?: me.units.first()
-        val self = bounded("members") { rawApi.members(unit.id) }.firstOrNull { it.is_self }
+        // A family whose key this phone doesn't hold opens too: its pages say why ([VaultUnlockPrompt]),
+        // and other families, Settings and Help stay in reach. TWIN: iOS `loadSession`.
+        val members = try {
+            bounded("members") { rawApi.members(unit.id) }
+        } catch (refused: retrofit2.HttpException) {
+            if (background || !awaitsVaultKeys(refused)) throw refused
+            null
+        }
+        val self = members?.firstOrNull { it.is_self }
         requireCurrent()
         val flags = bounded("featureFlags") { rawApi.featureFlags(unit.id) }
         requireCurrent()
@@ -1553,7 +1565,7 @@ class DossierMDRepository(
         // A cancelled or replaced owner must not schedule a replay or a sweep below.
         currentCoroutineContext().ensureActive()
         requireCurrent()
-        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value)
+        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value, selfLocked = members == null)
         // The claimed queue has entries waiting, and this session is what the replay was missing.
         if (held == HeldVault.RESUMED) runCatching { scheduleSessionReplay() }
         // Keep the offline snapshot fresh (background, throttled). Only while this login lasts: a

@@ -324,6 +324,10 @@ struct MainShell: View {
             // Without an answer each page keeps its own load error.
             try? await vm.repo.checkFamilyKeys(session.activeFamilyId)
         }
+        .task(id: "\(session.selfLocked)|\(session.activeFamilyId)|\(keyPrompt.knows(session.activeFamilyId, epoch: 1))") {
+            if session.selfLocked, !keyPrompt.knows(session.activeFamilyId, epoch: 1),
+               VaultCustody.heldKeyEpoch(session.activeFamilyId) != nil { vm.reloadSession() }
+        }
         .onChange(of: canAdd) { _, can in if !can { quickAddOpen = false } }
         .observeCaptures(vm.repo, shellCaptures, "\(session.me.id)|\(session.activeFamilyId)")
         // "Saved offline — will sync" confirmation from the repository's quick-log path

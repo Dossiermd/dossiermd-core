@@ -349,8 +349,9 @@ a test-bundle resource read by `ClientSignalTests.swift`.
   never ends the session. `unlockFromVaultKeys` opens each family's copy on its own; one that
   doesn't open, or that an owner still has to share (`pending_family_keys`), is kept as
   `VaultUnlockPrompt.blockOf`, and `UI/FamilyKeyGate.swift` replaces that family's pages only.
-  Every unlock, a full sign-in
-  included, refuses a bundle below the held epoch or below the per-login floor
+  `loadSession` in the foreground takes a vault 428 on the family's people as `Session.selfLocked`
+  (the person is unknown), so sign-in still opens the app; the shell reads the session again once
+  the key is here. Every unlock, a full sign-in included, refuses a bundle below the held epoch or below the per-login floor
   (`keyEpochFloorKey` in `UserDefaults`, kept across sign-out).
 
 ## Offline write queue: "cannot open" is never "empty"

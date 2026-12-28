@@ -14,7 +14,7 @@ enum FlagResolution: Equatable { case pending, error, resolved }
 struct Session {
     let me: Me
     let activeFamilyId: String
-    let selfMemberId: String?
+    var selfMemberId: String?
     var featureFlags: [String: Bool] = [:]
     var role: String = "member"
     // Unit seat usage for the solo declutter (UI/Capabilities.swift). Nullable + defaulted:
@@ -26,6 +26,9 @@ struct Session {
     // data; new writes wait for success. The epoch is the accepted login generation.
     var featureFlagsError = false
     var sessionEpoch = 0
+    /// The server can't name the family's people without its key, so `selfMemberId` is not known yet.
+    /// The shell reads the session again once the key is here.
+    var selfLocked = false
 
     /// A feature shows iff the operator flag resolves on AND the user hasn't
     /// personally hidden it (Settings → Menu features). Twin: web useFeatureFlags composition.
@@ -1138,8 +1141,16 @@ final class DossierMDRepository: @unchecked Sendable {
             ?? me.units.first(where: { $0.is_personal }) ?? me.units.first else {
             throw RepositoryError("account has no family")
         }
-        let selfMember = try await bounded { [rawApi] in try await rawApi.members(unit.id) }
-            .first(where: { $0.is_self })
+        // A family whose key this phone doesn't hold opens too: its pages say why (`VaultUnlockPrompt`),
+        // and other families, Settings and Help stay in reach. TWIN: Android `loadSession`.
+        let members: [MemberDto]?
+        do {
+            members = try await bounded { [rawApi] in try await rawApi.members(unit.id) }
+        } catch {
+            guard !background, awaitsVaultKeys(error) else { throw error }
+            members = nil
+        }
+        let selfMember = members?.first(where: { $0.is_self })
         try requireCurrent()
         let flags = try await bounded { [rawApi] in try await rawApi.featureFlags(unit.id) }
         try requireCurrent()
@@ -1173,7 +1184,7 @@ final class DossierMDRepository: @unchecked Sendable {
             featureFlags: flags,
             role: unit.role ?? "member",
             usage: usage,
-            flagResolution: .resolved, sessionEpoch: tokens.formEpoch()
+            flagResolution: .resolved, sessionEpoch: tokens.formEpoch(), selfLocked: members == nil
         )
         // The claimed entries go out now. Idempotency keys are user-scoped server-side, so an entry
         // that did land before the session expired is answered with its original receipt.

@@ -1660,6 +1660,11 @@ private fun MainShellContent(
             // Read-safe: without an answer each page keeps its own load error.
             boundedRead { vm.repo.checkFamilyKeys(family) }
         }
+        val needsKeys = com.dossiermd.data.VaultUnlockPrompt.knows(state.session.activeFamilyId, 1)
+        LaunchedEffect(state.session.selfLocked, state.session.activeFamilyId, needsKeys) {
+            if (state.session.selfLocked && !needsKeys &&
+                com.dossiermd.security.VaultCustody.heldKeyEpoch(state.session.activeFamilyId) != null) vm.reloadSession()
+        }
         LaunchedEffect(state.session.me.id, state.session.activeFamilyId) { vm.repo.showPrivateOmitted(state.session) }
         PagePrivateOmittedLine(
             route,
