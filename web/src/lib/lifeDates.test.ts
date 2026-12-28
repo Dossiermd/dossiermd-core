@@ -127,11 +127,11 @@ describe("deceasedMinFor", () => {
 });
 
 describe("birthYearProblem", () => {
-  it.each(["", "1850", "1990", "2026"])("accepts %j", (year) => {
+  it.each(["", "1906", "1990", "2026"])("accepts %j", (year) => {
     expect(birthYearProblem(year, TODAY)).toBeNull();
   });
-  it.each(["199", "1849", "19900", "1e3", "-1990"])("asks for a whole year instead of %j", (year) => {
-    expect(birthYearProblem(year, TODAY)).toBe("Enter a year from 1850 on, like 1990.");
+  it.each(["199", "1905", "19900", "1e3", "-1990"])("asks for a whole year instead of %j", (year) => {
+    expect(birthYearProblem(year, TODAY)).toBe("Enter a year from 1906 on, like 1990.");
   });
   it("refuses a future year", () => {
     expect(birthYearProblem("2027", TODAY)).toBe(FUTURE_BIRTH_YEAR);

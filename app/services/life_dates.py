@@ -16,8 +16,6 @@ from typing import Any
 LIFE_DATE_FIELDS = frozenset(
     {"birth_year", "birth_date", "is_deceased", "deceased_on", "deceased_on_approximate"}
 )
-
-
 MAX_LIVING_AGE_YEARS = 120
 
 
@@ -48,13 +46,10 @@ def life_date_errors(
         errors.append(("birth_year", "Birth year can't be in the future."))
     if birth_date is not None and birth_date > latest:
         errors.append(("birth_date", "Date of birth can't be in the future."))
+    # The caller's local date may also still be behind UTC: judge the age on the earliest one.
+    oldest_year = (latest - datetime.timedelta(days=2)).year - MAX_LIVING_AGE_YEARS
     born = birth_year if birth_date is None else birth_date.year
-    if (
-        not impossible_only
-        and not is_deceased
-        and born is not None
-        and born < latest.year - MAX_LIVING_AGE_YEARS
-    ):
+    if not impossible_only and not is_deceased and born is not None and born < oldest_year:
         errors.append(
             (
                 "birth_year" if birth_date is None else "birth_date",

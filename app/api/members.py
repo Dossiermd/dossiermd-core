@@ -532,6 +532,7 @@ async def update_member(
     if not member.is_deceased and LIFE_DATE_FIELDS & data.keys():
         # A living person has no date of passing.
         member.deceased_on, member.deceased_on_approximate = None, False
+        dates_changed -= {"deceased_on", "deceased_on_approximate"}
     # Validate the MERGED dates (what the row will hold), and only when a date field
     # changed: a legacy row with an impossible date stays renameable. A raise rolls back.
     if dates_changed:

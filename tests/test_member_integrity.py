@@ -20,7 +20,11 @@ from app.deps import get_dispatcher
 from app.main import app
 from app.models.family import FamilyMember
 from app.models.relationship import MemberRelationship, RelationType
-from app.services.life_dates import drop_impossible_life_dates
+from app.services.life_dates import (
+    LIFE_DATE_FIELDS,
+    drop_impossible_life_dates,
+    life_date_errors,
+)
 from app.services.tree import (
     ANCESTRY_LOOP,
     FULL_SIBLINGS_CLASH,
@@ -387,10 +391,18 @@ async def test_life_dates_already_stored_never_block_a_rename(client):
     async with _db.SessionLocal() as session:
         row = await session.get(FamilyMember, uuid.UUID(mid))
         row.birth_year = 1850
+        row.deceased_on, row.deceased_on_approximate = datetime.date(1920, 1, 1), True
         await session.commit()
     for body in (
         {"display_name": "One"},
-        {"display_name": "Two", "birth_year": 1850, "birth_date": None, "is_deceased": False},
+        {
+            "display_name": "Two",
+            "birth_year": 1850,
+            "birth_date": None,
+            "is_deceased": False,
+            "deceased_on": None,
+            "deceased_on_approximate": False,
+        },
     ):
         resp = await client.patch(
             f"/families/{unit}/members/{mid}", json=body, headers=_auth(token)
@@ -420,6 +432,26 @@ async def test_life_dates_store_no_date_of_passing_for_a_living_person(client):
     )
     assert resp.status_code == 200, resp.text
     assert await stored(mid) == (None, False)
+
+
+def test_life_dates_allow_age_120_on_the_last_day_of_the_year(monkeypatch):
+    """The slack for callers ahead of UTC must not move the age limit a year early."""
+
+    class NewYearsEve(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 31, 12, tzinfo=tz)
+
+    monkeypatch.setattr(datetime, "datetime", NewYearsEve)
+    living = {
+        "birth_date": None,
+        "is_deceased": False,
+        "deceased_on": None,
+        "deceased_on_approximate": False,
+        "changed": LIFE_DATE_FIELDS,
+    }
+    assert life_date_errors(birth_year=1906, **living) == []
+    assert life_date_errors(birth_year=1905, **living) != []
 
 
 def test_life_dates_of_an_imported_ancestor_are_kept():
