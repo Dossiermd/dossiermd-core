@@ -4,7 +4,7 @@ import XCTest
 @testable import DossierMD
 
 @MainActor private final class ReminderOwner: ObservableObject {
-    @Published var session = Session(me: Me(id: "user-1", email: "fixture@example.com", display_name: "Maya", units: []), activeFamilyId: "family-1", selfMemberId: "mem-1", role: "owner")
+    @Published var session = Session(me: Me(id: "user-1", email: "fixture@example.com", display_name: "Maya"), activeFamilyId: "family-1", selfMemberId: "mem-1", role: "owner")
     @Published var unlocked = true
     @Published var linked = true
 }

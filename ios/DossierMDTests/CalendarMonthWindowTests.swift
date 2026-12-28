@@ -39,7 +39,7 @@ import XCTest
                 : path.hasSuffix("/usage") ? #"{"hide_past_reminders":true}"# : "[]"
             return .init(status: 200, contentType: "application/json", body: body)
         }
-        let session = Session(me: Me(id: "user-1", email: "fixture@example.com", display_name: "Maya", units: []),
+        let session = Session(me: Me(id: "user-1", email: "fixture@example.com", display_name: "Maya"),
                               activeFamilyId: "family-1", selfMemberId: "mem-1", role: "owner")
         let host = DecimalFormHost(CalendarScreen(
             repo: DossierMDRepository(api: api, rawApi: api, tokens: tokens), session: session,
