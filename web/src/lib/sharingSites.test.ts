@@ -6,11 +6,13 @@ import { api } from "./api";
 import { establishSession } from "./browserSession.apiTestSupport";
 
 /** Every web adapter for a route the server gates on sharing proof. The contract test below
- *  fails when a gated route has neither an adapter here nor an entry in NOT_ON_WEB. */
-const ADAPTERS: Record<string, { route: string; call: (stepUp: string) => Promise<unknown> }> = {
-  createShareLink: { route: "post /families/{family_id}/documents/{document_id}/share-links", call: (stepUp) => api.createShareLink("f", "d", { expires_in_days: 7 }, { stepUp }) },
-  createCollectionShareLink: { route: "post /families/{family_id}/collections/{collection_id}/share-links", call: (stepUp) => api.createCollectionShareLink("f", "c", { expires_in_days: 7 }, { stepUp }) },
-  createReportLink: { route: "post /families/{family_id}/members/{member_id}/report-links", call: (stepUp) => api.createReportLink("f", "m", { sections: [], expires_in_days: 7 }, { stepUp }) },
+ *  fails when a gated route has neither an adapter here nor an entry in NOT_ON_WEB. `via` names
+ *  the lib/outwardFlows.ts function that prepares, seals and activates: only it calls the adapter,
+ *  and its own callers are the ones that must be wrapped. */
+const ADAPTERS: Record<string, { route: string; via?: string; call: (stepUp: string) => Promise<unknown> }> = {
+  prepareDocumentLink: { route: "post /families/{family_id}/documents/{document_id}/share-links/prepare", via: "sealDocumentLink", call: (stepUp) => api.prepareDocumentLink("f", "d", { expires_in_days: 7, password: true }, { stepUp }) },
+  prepareCollectionLink: { route: "post /families/{family_id}/collections/{collection_id}/share-links/prepare", via: "sealDocumentLink", call: (stepUp) => api.prepareCollectionLink("f", "c", { expires_in_days: 7, password: true }, { stepUp }) },
+  prepareReportLink: { route: "post /families/{family_id}/members/{member_id}/report-links/prepare", via: "sealReportLink", call: (stepUp) => api.prepareReportLink("f", "m", { sections: [], expires_in_days: 7 } as never, { stepUp }) },
   createIntakeLink: { route: "post /families/{family_id}/members/{member_id}/intake-links", call: (stepUp) => api.createIntakeLink("f", "m", { expires_in_days: 7 } as never, { stepUp }) },
   createReportSchedule: { route: "post /families/{family_id}/report-schedules", call: (stepUp) => api.createReportSchedule("f", {} as never, { stepUp }) },
   inviteMember: { route: "post /units/{family_id}/invitations", call: (stepUp) => api.inviteMember("f", { email: "a@b.c" }, { stepUp }) },
@@ -98,7 +100,13 @@ describe("sharing proof inventory", () => {
     .map((file) => [file, readFileSync(file, "utf8")] as const);
 
   it.each(Object.keys(ADAPTERS))("%s is only ever called through withSharingAuth, passing its receipt", (adapter) => {
-    const pattern = new RegExp(`(?<!typeof )\\bapi\\.${adapter}\\b`, "g");
+    const { via } = ADAPTERS[adapter];
+    const direct = `(?<!typeof )\\bapi\\.${adapter}\\b`;
+    if (via) {
+      const callers = sources.filter(([, source]) => new RegExp(direct).test(source)).map(([file]) => file);
+      expect(callers).toEqual([join("src", "lib", "outwardFlows.ts")]);
+    }
+    const pattern = new RegExp(via ? `(?<!function )\\b${via}(?=\\()` : direct, "g");
     const calls = sources.flatMap(([file, source]) => {
       const ranges = wrappedRanges(source);
       return [...source.matchAll(pattern)].map((match) => {

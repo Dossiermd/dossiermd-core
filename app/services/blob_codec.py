@@ -66,56 +66,16 @@ def compress_blob(raw: bytes) -> bytes:
     return packed if len(packed) < len(raw) else raw
 
 
-class BlobTooLargeError(ValueError):
-    """A bounded read produced (or would produce) more bytes than its caller allows."""
-
-
-def _bounded_decompress(frame: bytes, limit: int) -> bytes:
-    # Stream-read at most limit + 1 bytes: a frame header's declared content size is
-    # never trusted to pass (or fail) the ceiling on its own.
-    reader = zstandard.ZstdDecompressor().stream_reader(frame, read_across_frames=True)
-    chunks: list[bytes] = []
-    remaining = limit + 1
-    with reader:
-        while remaining > 0:
-            chunk = reader.read(min(remaining, 1024 * 1024))
-            if not chunk:
-                break
-            chunks.append(chunk)
-            remaining -= len(chunk)
-    data = b"".join(chunks)
-    if len(data) > limit:
-        raise BlobTooLargeError("decompressed blob exceeds its bound")
-    return data
-
-
-def decompress_blob(data: bytes, *, max_output_bytes: int | None = None) -> bytes:
+def decompress_blob(data: bytes) -> bytes:
     """Reverse :func:`compress_blob`: the plaintext just produced by ``FamilyCipher.decrypt``.
 
     A blob without the magic prefix (legacy data, or content that wasn't compressed) is
     returned unchanged. A magic-prefixed blob is zstd-decompressed under a hard size bound;
     if that fails (an impossibly-rare magic collision on non-zstd bytes), the original bytes
     are returned so the read still yields the true content.
-
-    ``max_output_bytes`` (public capability reads) bounds BOTH a raw blob's length and the
-    actual decompressed output, raising :class:`BlobTooLargeError` on excess. A size-limit
-    failure never falls through to the magic-collision fallback.
     """
-    if max_output_bytes is not None and max_output_bytes < 0:
-        raise ValueError("max_output_bytes must not be negative")
     if not data.startswith(_MAGIC):
-        if max_output_bytes is not None and len(data) > max_output_bytes:
-            raise BlobTooLargeError("blob exceeds its bound")
         return data
-    if max_output_bytes is not None:
-        try:
-            return _bounded_decompress(
-                data[len(_MAGIC) :], min(max_output_bytes, _MAX_DECOMPRESSED)
-            )
-        except zstandard.ZstdError:
-            if len(data) > max_output_bytes:
-                raise BlobTooLargeError("blob exceeds its bound") from None
-            return data
     try:
         return zstandard.ZstdDecompressor().decompress(
             data[len(_MAGIC) :], max_output_size=_MAX_DECOMPRESSED
@@ -124,4 +84,4 @@ def decompress_blob(data: bytes, *, max_output_bytes: int | None = None) -> byte
         return data
 
 
-__all__ = ["BlobTooLargeError", "compress_blob", "decompress_blob"]
+__all__ = ["compress_blob", "decompress_blob"]

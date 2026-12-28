@@ -594,7 +594,9 @@ twins. Read `data/TokenStore.kt` before changing any of it.
   durable same-login owner once, or persists the sign-in-required flag. It never applies automatic
   expiry/wipe. `beginReauthentication` uses checked `retainForReauthentication`: write `held.json`,
   remove `active.json`, then retire queue instances and clear auth. Marker failure preserves the
-  original queue/key/credentials and shows Retry. It never calls `hold()` as a fallback. Existing
+  original queue/key/credentials and shows Retry. It never calls `hold()` as a fallback. A
+  background write can make the scope active again before the old guard is retired, so it is held
+  once more after that. Existing
   same-user/different-user `/me` reconciliation and cancelled-sign-in rules still apply.
 - **Reserved cleanup:** vault IO runs outside the token monitor. Detach old publication guards
   under the owner fence, cancel them off-lock, and clear credentials only after scoped cleanup
@@ -695,8 +697,10 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   wrong password throws `StrictModeProofException` before the change is sent. The card's copy
   lives in the same file and is the web card's (`StrictModeToggleTest` reads
   `web/src/components/SecurityCards.tsx`).
-- **Journal prose.** `journalSealAuthor` is the one rule for which journal is sealed. The screen
-  and `repo.saveJournalEntry` bind the family and the entry id. A dictated note leaves as the
+- **Journal prose.** `journalSealAuthor` is the one rule for which journal is sealed: the person's own,
+  shared or not. Only `ui/JournalShare.kt` sends its words readable, after a yes on this phone. The screen
+  and `repo.saveJournalEntry` seal for the family and the person, which stand inside the seal; words from another journal keep their
+  seal until they change (`JournalDraft.sealed`) and are never shared. A dictated note leaves as the
   day's WHOLE sealed prose (`sealDictatedNotes`: a live read of the day, opened, the note added),
   because the server replaces sealed prose; with no key or an unreadable day it is refused.
 - **Tests sign in through `ui/OpaqueSignInFixture.kt`** (`FakeApi.onOpaqueSignIn`, a real OPAQUE

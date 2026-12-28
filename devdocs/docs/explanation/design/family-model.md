@@ -170,7 +170,8 @@ the clients hide or disable write controls for them through one shared gate per 
 Roles control the family's shared records. A person's daily journal has its own rule: it is
 private to its author by default, and even the family's owner cannot read it through the apps
 unless the author shares it with the family. The written text of a claimed
-person's entry is encrypted by their own app under a key the server never holds
+person's entry is encrypted by their own app under a key the server never holds, until the author
+shares the journal and their app saves the words again for the family
 ([data tiers](../security/data-tiers.md)).
 :::
 
@@ -194,7 +195,10 @@ of an accepted connection:
 
 - A **member link** ([`MemberLink`](gh:app/models/member_link.py)) is a two-sided assertion that
   "the Mum I track" is "the `is_self` person in my mother's family". It lets two family trees
-  join into one logical tree without either side handing over a key.
+  join into one logical tree without either side handing over a key. The offering family's person
+  is named to the other family by a copy of that one name, sealed to its public key
+  ([ADR-0090](/adr/0090-linked-names-sealed-for-the-other-family)). The other family says which of
+  its own people that is.
 - A **shared record** ([`SharedRecord`](gh:app/models/share.py)) is encrypted under a fresh
   content key, and that content key is wrapped twice: once under the owner's family key and once
   under the recipient's. The recipient reads it with their own key. Revoking the share removes the
@@ -284,7 +288,9 @@ budget of 50 households. What a family sees of that combined tree is decided by 
 `visible_logical_ids`. The families it is directly linked with are shown in full. A household
 reached only through another link shows only the people the degree walk places within four
 degrees of the person the tree is drawn from. Farther families are never named, and their ids
-never reach a client. A tree node carries only identity and demographics, never a medical fact.
+never reach a client. From the moment a family asks to delete a person, the tree it gives connected
+families leaves its record of that person out, even while the deletion is waiting. A family that holds its own keys has names only its devices can open, so its
+people appear in another family's tree without a name, as "Relative from" that family. A tree node carries only identity and demographics, never a medical fact.
 
 Hereditary auto-share follows the same tree. A record flagged hereditary is shared with a
 connected family only when the sharing policy allows it, the connection is accepted, the member

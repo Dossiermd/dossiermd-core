@@ -558,6 +558,7 @@ async def move_out_member(
                 proposer_user_id=bridge_proposer_user_id,
                 proposer_member_id=new_self.id if self_move else member_id,
                 suggested_member_id=member_id if self_move else new_self.id,
+                proposer_member_name=display_name,
             )
         except HTTPException as exc:
             raise MoveOutError(409, "Connection request unavailable. Please try again.") from exc

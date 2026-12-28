@@ -381,13 +381,13 @@ TABLE_POLICIES: dict[str, Policy] = {
     # --- public / invite / claim capabilities -----------------------------------------
     "document_share_links": _P(
         "invalidate",
-        frozenset({"token", "password_hash"}),
+        frozenset({"token"}),
         "share links revoked",
         _revoke_at("document_share_links"),
     ),
     "profile_share_links": _P(
         "invalidate",
-        frozenset({"token", "password_hash"}),
+        frozenset({"token"}),
         "report/hub/break-glass links revoked",
         _revoke_at("profile_share_links"),
     ),
@@ -446,9 +446,15 @@ TABLE_POLICIES: dict[str, Policy] = {
     ),
     "member_links": _P(
         "invalidate",
-        frozenset(),
+        frozenset({"a_name_ciphertext", "b_name_ciphertext"}),
         "person links removed",
-        _set_values("member_links", _status_in("pending", "confirmed"), status="removed"),
+        _set_values(
+            "member_links",
+            _status_in("pending", "confirmed"),
+            status="removed",
+            a_name_ciphertext=None,
+            b_name_ciphertext=None,
+        ),
     ),
     "break_glass_grants": _P(
         "invalidate",
@@ -524,7 +530,7 @@ TABLE_POLICIES: dict[str, Policy] = {
     # --- jobs, schedules and outboxes -------------------------------------------------
     "report_schedules": _P(
         "invalidate",
-        frozenset({"password_hash", "wrapped_schedule_key"}),
+        frozenset({"wrapped_schedule_key"}),
         "report schedules paused (they mail capability links); a sealed schedule's key "
         "is cleared so the owner's device must reseal it",
         _set_values(

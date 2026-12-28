@@ -498,7 +498,7 @@ function TakeAssessmentBody({
           <DialogDescription>{def.instructions}</DialogDescription>
         </DialogHeader>
         <p className="mt-2 text-xs font-medium tabular-nums text-muted-foreground">
-          {answeredCount} of {def.questions.length} answered
+          For {memberName} · {answeredCount} of {def.questions.length} answered
         </p>
       </div>
 
@@ -586,6 +586,7 @@ function TakeAssessmentBody({
               <AssessmentFlagCallout
                 className="mt-3"
                 flags={flags.filter((f) => f.question_id === q.id)}
+                category={def.category}
                 resources={crisis}
               />
             </div>
@@ -593,24 +594,24 @@ function TakeAssessmentBody({
           </div>
         ))}
 
-        {/* A severe total still brings up where to get help, unless a crisis answer already
-            shows it above. */}
+        {/* A severe total still brings up where to get help, where that fits, unless a crisis answer
+            already shows it above. The band's advice is announced too. */}
         <div aria-live="polite" className="!mt-0">
           {!flags.some((f) => f.crisis) && (
             <AssessmentFlagCallout
               className="mt-5"
               flags={[]}
               bandSeverity={band?.severity}
+              category={def.category}
               resources={crisis}
             />
           )}
+          {complete && band?.advice && (
+            <p className="mt-5 rounded-md border border-primary/30 bg-primary/5 p-3 text-sm text-muted-foreground">
+              {band.advice}
+            </p>
+          )}
         </div>
-
-        {complete && band?.advice && (
-          <p className="rounded-md border border-primary/30 bg-primary/5 p-3 text-sm text-muted-foreground">
-            {band.advice}
-          </p>
-        )}
 
         <Field label="Date" htmlFor="assessment-date">
           <Input

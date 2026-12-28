@@ -88,7 +88,6 @@ async def test_reservation_collision_preserves_family_lock_until_replay_commits(
                     "template_id": created["template_id"],
                     "recipient_email": "changed-retry@example.com",
                     "cadence": "monthly",
-                    "shows_password": True,
                 },
             )
         ) as replay:
@@ -120,7 +119,6 @@ async def test_reservation_collision_preserves_family_lock_until_replay_commits(
     assert replayed.json()["id"] == created["id"]
     assert replayed.json()["recipient_email"] == created["recipient_email"]
     assert replayed.json()["cadence"] == created["cadence"]
-    assert replayed.json()["password"] != created["password"]
     async with db.SessionLocal() as session:
         schedule = await session.get(ReportSchedule, uuid.UUID(created["id"]))
         assert not schedule.active and schedule.last_status == ACCESS_PAUSED_STATUS

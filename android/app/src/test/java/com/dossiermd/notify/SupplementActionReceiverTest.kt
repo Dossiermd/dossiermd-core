@@ -413,12 +413,14 @@ class SupplementActionReceiverTest {
         val today = java.time.LocalDate.now()
         val days = listOf(today.minusDays(1), today, today.plusDays(1)).map { it.toString() }
         days.forEachIndexed { i, day ->
-            deliver(contextWithApp(repo), intent(notifId = 760 + i).putExtra(SupplementActionReceiver.EXTRA_DUE_ON, day))
+            deliver(contextWithApp(repo), intent(notifId = 760 + i).putExtra(SupplementActionReceiver.EXTRA_DUE_ON, day)
+                .putExtra(SupplementActionReceiver.EXTRA_REMINDER_TIME, "08:00"))
                 .get(10, java.util.concurrent.TimeUnit.SECONDS)
         }
         val filed = runBlockingWithTimeout { repo.offlineQueue()!!.snapshot() }
             .map { com.google.gson.Gson().fromJson(it.bodyJson, com.dossiermd.data.SupplementIntakeCreate::class.java) }
         assertEquals(listOf(days[0], days[1], null), filed.map { it.taken_on })
+        assertEquals("the reminder it answers", days.map { "08:00" to it }, filed.map { it.reminder_time to it.reminder_on })
         assertEquals("yesterday's time is not known", listOf(false, true, true), filed.map { it.taken_at != null })
     }
 

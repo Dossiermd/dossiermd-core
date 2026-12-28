@@ -2669,8 +2669,8 @@ final class MainViewModel: ObservableObject {
             }
             // Web's toast reads "Document uploaded & encrypted — checking it now".
             message = docs.contains { $0.scan_status == "pending" }
-                ? "Uploaded \(docs.count) file(s) — checking it now"
-                : "Uploaded \(docs.count) file(s)."
+                ? "Uploaded \(docs.count) file\(docs.count == 1 ? "" : "s") — checking it now"
+                : "Uploaded \(docs.count) file\(docs.count == 1 ? "" : "s")."
             return .Success(count: docs.count)
         } catch {
             if error is CancellationError {
@@ -2723,7 +2723,7 @@ final class MainViewModel: ObservableObject {
                 message = Self.unconfirmedWriteMessage
                 return uploadTimedOut()
             }
-            message = "Uploaded \"\(collection.name)\" — \(collection.document_count) file(s)."
+            message = "Uploaded \"\(collection.name)\" — \(collection.document_count) file\(collection.document_count == 1 ? "" : "s")."
             return .Success(count: collection.document_count)
         } catch {
             if error is CancellationError {

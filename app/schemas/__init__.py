@@ -1840,11 +1840,6 @@ class CapabilityEmptyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class CapabilityDocumentContentRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    download: bool = False
-
-
 class CapabilitySealedDocumentRequest(BaseModel):
     """Which file of a sealed collection (0 for a single document)."""
 
@@ -1969,11 +1964,6 @@ class MemberLinkPropose(BaseModel):
     member_id: uuid.UUID = Field(
         description="One of YOUR unit's members, to be linked to a person in the connected unit."
     )
-    suggested_member_id: uuid.UUID | None = Field(
-        default=None,
-        description="Optional: the likely matching person in the OTHER unit, pre-filling "
-        "the confirmer's choice. They still confirm (or change it).",
-    )
 
 
 class MemberLinkConfirm(BaseModel):
@@ -1989,27 +1979,18 @@ class MemberLinkOut(BaseModel):
     status: LinkStatus
     a_family_id: uuid.UUID
     a_member_id: uuid.UUID
-    a_member_name: str = ""  # resolved display name (Tier-0)
+    # Null when the reading family can't read the name: show a stand-in, never a blank. A pending
+    # link names the other family's person to owners and admins only.
+    a_member_name: str | None = None
+    # Beside the name while the link is pending, so two people of one name can be told apart.
+    a_member_birth_year: int | None = None
     b_family_id: uuid.UUID
     b_member_id: uuid.UUID | None
     b_member_name: str | None = None
-    # Proposer's suggested counterpart in the other unit (pre-fills confirm).
+    # Set when a move-out offered the link: which of the confirmer's people it is about. Only
+    # the confirming family sees it.
     suggested_member_id: uuid.UUID | None = None
     suggested_member_name: str | None = None
-
-
-class LinkCandidateOut(BaseModel):
-    """A member of the *other* connected unit, offered (Tier-0 only) so the
-    proposer can pick / suggest who to link to. Deliberately leaner than
-    FamilyMemberOut — no cross-tenant login/photo leakage."""
-
-    model_config = ConfigDict(from_attributes=True)
-    id: uuid.UUID
-    display_name: str
-    sex: BiologicalSex | None
-    birth_year: int | None
-    is_deceased: bool
-    is_self: bool
 
 
 class NewMemberRelationship(BaseModel):
@@ -2235,7 +2216,9 @@ class TreeRepresentation(BaseModel):
 
 class ConnectedTreeNode(BaseModel):
     logical_id: uuid.UUID
-    display_name: str
+    # Null for another family's person whose name only that family can read: clients say which
+    # family they belong to instead.
+    display_name: str | None
     sex: BiologicalSex | None
     birth_year: int | None
     is_deceased: bool
@@ -2725,26 +2708,10 @@ class EmergencyReleaseOut(BaseModel):
     snapshot: EmergencySnapshotLink | None = None
 
 
-class ShareLinkCreate(BaseModel):
-    expires_in_days: int = Field(default=14, ge=1, le=365)
-    # A password is generated and required at the viewer by default (double protection).
-    password_protect: bool = True
-    # If set, the link (and password, when protected) is emailed to this address.
-    recipient_email: NormalizedEmail | None = None
-
-
 class ShareLinkOut(BaseModel):
     id: uuid.UUID
-    # token/url are only present at creation — we store a hash, so listed links
-    # can't reproduce the URL (copy it when you create the link).
-    token: str | None = None
-    url: str | None = None
-    # The generated password, returned ONCE at creation (only its hash is stored).
-    password: str | None = None
-    # Whether this link requires a password at the viewer (true for listed protected links).
+    # Whether this link requires a password at the viewer.
     password_protected: bool = False
-    # Whether the link was emailed to a recipient on creation.
-    emailed: bool = False
     expires_at: datetime.datetime
     created_at: datetime.datetime
     last_accessed_at: datetime.datetime | None
@@ -2755,21 +2722,17 @@ class ShareLinkOut(BaseModel):
 
 class ShareLinkMeta(BaseModel):
     """Public, no-PHI metadata for a share link — lets the viewer page show a gate
-    before pulling the file. The filename is shown (the holder already has the link)."""
+    before pulling the file. The file's name rides inside the sealed copy."""
 
     kind: str  # "document" | "collection"
-    filename: str | None = None
-    display_name: str | None = None
-    content_type: str | None = None
     requires_password: bool = False
     expires_at: datetime.datetime
-    # A device-sealed link (ADR-0061): its bytes come from POST /capabilities/document/sealed
-    # and open only with the link key in the URL fragment (and the password when protected).
-    sealed: bool = False
+    # The bytes (ADR-0061) come from POST /capabilities/document/sealed and open only with the
+    # link key in the URL fragment (and the password when protected).
     as_of: datetime.datetime | None = None
     kdf: OutwardKdfOut | None = None
     needs_link_key: bool = False
-    # A sealed collection: how many files (index 0..files-1 on the sealed route).
+    # A collection: how many files (index 0..files-1 on the sealed route).
     files: int | None = None
 
 
@@ -2965,31 +2928,10 @@ def _link_label(value: str | None) -> str | None:
     return label
 
 
-class ReportShareCreate(ReportPreviewRequest):
-    # A password is generated and required at the viewer by default (double protection).
-    password_protect: bool = True
-    # If set, the link (and password, when protected) is emailed to this address.
-    recipient_email: NormalizedEmail | None = None
-    # The receipt from POST …/report-preview for exactly this scope. Without a
-    # current one the mint answers 409 report_review_required; a changed report, 409
-    # report_changed. Never put it in a URL.
-    review_token: str | None = Field(default=None, min_length=1, max_length=REPORT_REVIEW_TOKEN_MAX)
-    # Optional owner label, shown only in management lists.
-    label: str | None = Field(default=None, max_length=200)
-
-    _label = field_validator("label")(_link_label)
-
-
 class ReportShareLinkOut(BaseModel):
     hub_ref: str | None = None
     id: uuid.UUID
-    # token/url only present at creation (the token is stored hashed).
-    token: str | None = None
-    url: str | None = None
-    # The generated password, returned ONCE at creation (only its hash is stored).
-    password: str | None = None
     password_protected: bool = False
-    emailed: bool = False
     sections: list[str]
     member_id: uuid.UUID
     expires_at: datetime.datetime
@@ -3011,9 +2953,8 @@ class ReportShareMeta(BaseModel):
 
     requires_password: bool = False
     expires_at: datetime.datetime
-    # A device-sealed copy (ADR-0061): fetched from POST /capabilities/report/sealed, opened
-    # in the browser with the fragment key and/or the password (KDF parameters here).
-    sealed: bool = False
+    # The sealed copy (ADR-0061) is fetched from POST /capabilities/report/sealed and opened in
+    # the browser with the fragment key and/or the password (KDF parameters here).
     as_of: datetime.datetime | None = None
     kdf: OutwardKdfOut | None = None
     needs_link_key: bool = False
@@ -3127,8 +3068,6 @@ class ReportScheduleCreate(BaseModel):
     # itself never rides the email.
     recipient_email: NormalizedEmail
     cadence: Literal["weekly", "fortnightly", "monthly"]
-    # Older clients discard the create response; pause rather than lose the password.
-    shows_password: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -3166,18 +3105,8 @@ class ReportScheduleOut(BaseModel):
     last_run_at: datetime.datetime | None = None
     last_status: str = ""
     created_at: datetime.datetime
-    # A device-sealed schedule, and the "as of" time of its prepared run (if any).
-    sealed: bool = False
+    # The "as of" time of its prepared run (if any).
     prepared_as_of: datetime.datetime | None = None
-
-
-class ReportScheduleCreated(ReportScheduleOut):
-    # Returned only at creation/retry; null when created paused by an older client.
-    password: str | None
-
-
-class ReportSchedulePasswordOut(BaseModel):
-    password: str
 
 
 class ReportRecordItem(BaseModel):
@@ -4167,11 +4096,8 @@ class BreakGlassRequestOut(BaseModel):
     veto_deadline: datetime.datetime
     released_at: datetime.datetime | None = None
     created_at: datetime.datetime
-    # The emergency report link — only returned to the GRANTEE on their own resolve, once
-    # released. The raw token is never stored; this URL carries it once.
-    url: str | None = None
-    # A device-held family's release (ADR-0061): the wrapped shares and the sealed copy's
-    # token, returned to the grantee on the resolve that releases (or reissues) it.
+    # The release (ADR-0061): the wrapped shares and the sealed copy's token, returned to the
+    # grantee once, on the resolve that releases (or reissues) it.
     emergency: EmergencyReleaseOut | None = None
 
 
@@ -4744,6 +4670,21 @@ class AssessmentCreate(BaseModel):
     taken_on: datetime.date
     answers: dict[str, int]  # {question_id: chosen option value}
     notes: str | None = Field(default=None, max_length=2000)
+    recorded_at: AwareDatetime | None = Field(
+        default=None,
+        description=(
+            "Only when putting a deleted assessment back: its original `created_at`, so it keeps "
+            "its place among the results of its day. Leave it out for a new one. A time in the "
+            "future counts as now."
+        ),
+    )
+
+    @field_validator("recorded_at")
+    @classmethod
+    def _plausible_recorded_at(cls, value: datetime.datetime | None) -> datetime.datetime | None:
+        if value is not None and not 1900 <= value.year < 9999:
+            raise ValueError("recorded_at is out of range")
+        return value
 
 
 class AssessmentUpdate(BaseModel):
@@ -5038,6 +4979,34 @@ class JournalVisibilityUpdate(BaseModel):
 class JournalVisibilityOut(BaseModel):
     member_id: uuid.UUID
     journal_visibility: JournalVisibility
+
+
+class JournalWordsItem(BaseModel):
+    """One entry's words in their other form: exactly one of the two fields."""
+
+    id: uuid.UUID
+    expected_updated_at: datetime.datetime
+    # A sealed entry can hold up to 16 KiB, which the server could not see when it was saved.
+    text: ClinicalText | None = Field(default=None, min_length=1)
+    encrypted_text: str | None = Field(default=None, min_length=1, max_length=24_000)
+
+    @model_validator(mode="after")
+    def _one_form(self) -> JournalWordsItem:
+        if (self.text is None) == (self.encrypted_text is None):
+            raise ValueError("send either text or encrypted_text")
+        return self
+
+
+class JournalWordsUpdate(BaseModel):
+    """The author's device saves the words of its own entries again: plain while the journal is
+    shared with the family, sealed while it is private."""
+
+    entries: list[JournalWordsItem] = Field(min_length=1, max_length=25)
+
+
+class JournalWordsOut(BaseModel):
+    # Entries left as they were: changed since they were read, or already in that form.
+    skipped_ids: list[uuid.UUID]
 
 
 class SleepDataUnreadableOut(BaseModel):
@@ -5775,7 +5744,7 @@ class WorkoutRouteOut(BaseModel):
     points: list[RoutePoint] = Field(default_factory=list)
 
 
-class WorkoutSessionCreate(BaseModel):
+class WorkoutSessionUpdate(BaseModel):
     member_id: uuid.UUID
     performed_on: datetime.date
     activity_type: str = Field(default="strength_training", max_length=PROTOCOL_TEXT_MAX)
@@ -5798,6 +5767,21 @@ class WorkoutSessionCreate(BaseModel):
     # Optional GPS track (running/cycling/walking). The server computes the Tier-0 summary
     # (distance/elevation/moving-time/breaks) and stores the points Tier-1 encrypted.
     route: list[RoutePoint] | None = Field(default=None, max_length=100000)
+
+
+class WorkoutSessionCreate(WorkoutSessionUpdate):
+    # What a phone's health store says about the workout as a whole, and its ID there. Create
+    # only: an edit does not send them, and keeps what is stored.
+    distance_m: float | None = Field(default=None, ge=0, le=1_000_000)
+    calories: float | None = Field(default=None, ge=0, le=100_000)
+    external_id: str | None = Field(default=None, min_length=1, max_length=120)
+
+    @model_validator(mode="after")
+    def _health_store_only(self) -> WorkoutSessionCreate:
+        given = (self.distance_m, self.calories, self.external_id)
+        if self.source != "health_app" and any(v is not None for v in given):
+            raise ValueError("distance_m, calories and external_id need source health_app")
+        return self
 
 
 class WorkoutSessionOut(BaseModel):
@@ -6467,6 +6451,8 @@ class SupplementOut(SupplementOutBase):
     # The first day the current schedule set the doses; null = since the start. Adherence leaves
     # earlier days out, because an older schedule set their doses.
     schedule_from: datetime.date | None = None
+    # The clock time of today's reminder that a dose in ``doses_today`` was logged from, per dose.
+    answered_times: list[str] = Field(default_factory=list)
 
 
 class SupplementIntakeOut(BaseModel):
@@ -6499,6 +6485,11 @@ class SupplementIntakeCreate(BaseModel):
     # Optional overrides for "taken with different parameters" (e.g. from a reminder).
     taken_at: DoseTime | None = None  # actual time taken
     dose: str | None = Field(default=None, max_length=120)  # actual dose if it differed
+    # The reminder this dose answers: its clock time ("HH:MM") and its day, by default the day the
+    # dose is filed on. That reminder then stops, instead of the day's earliest. One that doesn't
+    # exist, or is for another day than the dose, is ignored.
+    reminder_time: str | None = Field(default=None, max_length=PROTOCOL_TEXT_MAX)
+    reminder_on: datetime.date | None = None
 
 
 class SupplementCatalogItemOut(BaseModel):

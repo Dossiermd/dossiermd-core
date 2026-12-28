@@ -21,6 +21,7 @@ import {
   measurementSoftPrompt,
 } from "@/components/MeasurementReadingFields";
 import type { CaptureDraft } from "@/lib/measurementSummary";
+import { DeceasedNotice } from "@/components/DeceasedNotice";
 import { MeasurementUnitField } from "@/components/MeasurementUnitField";
 import { MemberSelect } from "@/components/MemberSelect";
 import { Button } from "@/components/ui/button";
@@ -669,6 +670,7 @@ export function AddMeasurementDialog({
       {members && (
         <MemberSelect id="ms-member" members={members} value={subject.id} onChange={setSubjectId} />
       )}
+      <DeceasedNotice person={subject} />
       <Field label="Measurement" htmlFor="ms-metric">
         <Select id="ms-metric" value={metric} onChange={(e) => onMetricChange(e.target.value as MetricType)}>
           {METRICS.map((m) => (

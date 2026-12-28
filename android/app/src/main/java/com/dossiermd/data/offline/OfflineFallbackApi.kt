@@ -31,6 +31,10 @@ import com.dossiermd.data.NewbornLogOut
 import com.dossiermd.data.NotificationOut
 import com.dossiermd.data.PregnancyLogOut
 import com.dossiermd.data.PregnancyOut
+import com.dossiermd.data.InboxFileRequest
+import com.dossiermd.data.InboxFileResult
+import com.dossiermd.data.RecordCreate
+import com.dossiermd.data.SupplementCreate
 import com.dossiermd.data.RecordOut
 import com.dossiermd.data.SleepEntryOut
 import com.dossiermd.data.StandTestOut
@@ -331,38 +335,81 @@ class OfflineFallbackApi(
     ) { delegate.careProviders(familyId, memberId, limit, cursor) }
 
     override suspend fun createCareProvider(familyId: String, body: CareProviderCreate, idempotencyKey: String?): CareProviderOut =
-        delegate.createCareProvider(familyId, body, idempotencyKey).also { careTeamChanged(familyId, it.id, it) }
+        delegate.createCareProvider(familyId, body, idempotencyKey).also { rowChanged(familyId, VaultDatasets.CARE_PROVIDERS, it.id, it) }
 
     override suspend fun createCareProvider(familyId: String, body: RequestBody, idempotencyKey: String?): CareProviderOut =
-        delegate.createCareProvider(familyId, body, idempotencyKey).also { careTeamChanged(familyId, it.id, it) }
+        delegate.createCareProvider(familyId, body, idempotencyKey).also { rowChanged(familyId, VaultDatasets.CARE_PROVIDERS, it.id, it) }
 
     override suspend fun updateCareProvider(familyId: String, providerId: String, body: CareProviderCreate): CareProviderOut =
-        delegate.updateCareProvider(familyId, providerId, body).also { careTeamChanged(familyId, providerId, it) }
+        delegate.updateCareProvider(familyId, providerId, body).also { rowChanged(familyId, VaultDatasets.CARE_PROVIDERS, providerId, it) }
 
-    override suspend fun deleteCareProvider(familyId: String, providerId: String) {
-        try {
-            delegate.deleteCareProvider(familyId, providerId)
-        } catch (error: HttpException) {
-            // Already gone: the answer to an earlier delete was lost, or it was deleted elsewhere.
-            if (OfflinePolicy.isApiRejection(error, setOf(404))) careTeamChanged(familyId, providerId, null)
-            throw error
-        }
-        careTeamChanged(familyId, providerId, null)
-    }
+    override suspend fun deleteCareProvider(familyId: String, providerId: String) =
+        rowDeleted(familyId, VaultDatasets.CARE_PROVIDERS, providerId) { delegate.deleteCareProvider(familyId, providerId) }
 
-    /** An old phone number is worse than none: the saved copy takes a confirmed change at once, then is
-     *  read again. The change stands whatever happens here. */
-    private suspend fun careTeamChanged(familyId: String, id: String, row: CareProviderOut?) {
+    /** An old phone number, allergy or dose is worse than none: the saved copy takes a confirmed change at
+     *  once, then is read again. The change stands whatever happens here. */
+    private suspend fun rowChanged(familyId: String, dataset: String, id: String, row: Any?) {
         withContext(NonCancellable + Dispatchers.IO) {
             runCatching {
                 val userId = vault.activeScope()?.takeIf { it.second == familyId }?.first ?: return@runCatching
                 val epoch = publication()
-                val write = { vault.editCareTeam(userId, familyId, id, row) }
+                val write = { vault.editRows(userId, familyId, dataset, id, row) }
                 if (epoch == null) write() else epoch.publish(write)
             }
+            // In here too: the screen may be gone by now, and the change still has to be read again.
+            changed(dataset)
         }
-        changed(VaultDatasets.CARE_PROVIDERS)
     }
+
+    private suspend fun rowDeleted(familyId: String, dataset: String, id: String, delete: suspend () -> Unit) {
+        try {
+            delete()
+        } catch (error: HttpException) {
+            // Already gone: the answer to an earlier delete was lost, or it was deleted elsewhere.
+            if (OfflinePolicy.isApiRejection(error, setOf(404))) rowChanged(familyId, dataset, id, null)
+            throw error
+        }
+        rowChanged(familyId, dataset, id, null)
+    }
+
+    override suspend fun createRecord(familyId: String, body: RecordCreate, idempotencyKey: String?): RecordOut =
+        delegate.createRecord(familyId, body, idempotencyKey).also { rowChanged(familyId, VaultDatasets.RECORDS, it.id, it) }
+
+    override suspend fun createRecord(familyId: String, body: RequestBody, idempotencyKey: String?): RecordOut =
+        delegate.createRecord(familyId, body, idempotencyKey).also { rowChanged(familyId, VaultDatasets.RECORDS, it.id, it) }
+
+    override suspend fun updateRecord(familyId: String, recordId: String, body: RequestBody): RecordOut =
+        delegate.updateRecord(familyId, recordId, body).also { rowChanged(familyId, VaultDatasets.RECORDS, recordId, it) }
+
+    override suspend fun deleteRecord(familyId: String, recordId: String) =
+        rowDeleted(familyId, VaultDatasets.RECORDS, recordId) { delegate.deleteRecord(familyId, recordId) }
+
+    override suspend fun addSupplement(familyId: String, body: SupplementCreate, idempotencyKey: String?): SupplementOut =
+        delegate.addSupplement(familyId, body, idempotencyKey).also { rowChanged(familyId, VaultDatasets.SUPPLEMENTS, it.id, it) }
+
+    override suspend fun addSupplement(familyId: String, body: RequestBody, idempotencyKey: String?): SupplementOut =
+        delegate.addSupplement(familyId, body, idempotencyKey).also { rowChanged(familyId, VaultDatasets.SUPPLEMENTS, it.id, it) }
+
+    override suspend fun updateSupplement(familyId: String, supplementId: String, body: RequestBody, idempotencyKey: String?): SupplementOut =
+        delegate.updateSupplement(familyId, supplementId, body, idempotencyKey).also { rowChanged(familyId, VaultDatasets.SUPPLEMENTS, supplementId, it) }
+
+    override suspend fun deleteSupplement(familyId: String, supplementId: String) =
+        rowDeleted(familyId, VaultDatasets.SUPPLEMENTS, supplementId) { delegate.deleteSupplement(familyId, supplementId) }
+
+    override suspend fun recordSupplyStock(familyId: String, supplementId: String, body: RequestBody, idempotencyKey: String?): SupplementOut =
+        delegate.recordSupplyStock(familyId, supplementId, body, idempotencyKey).also { rowChanged(familyId, VaultDatasets.SUPPLEMENTS, supplementId, it) }
+
+    override suspend fun deleteSupplyStock(familyId: String, supplementId: String, eventId: String): SupplementOut =
+        delegate.deleteSupplyStock(familyId, supplementId, eventId).also { rowChanged(familyId, VaultDatasets.SUPPLEMENTS, supplementId, it) }
+
+    /** An email can be filed with new or changed medications. The answer names them but does not hold them. */
+    override suspend fun fileInboxItem(familyId: String, itemId: String, body: InboxFileRequest): InboxFileResult =
+        delegate.fileInboxItem(familyId, itemId, body).also {
+            if (!it.supplement_ids.isNullOrEmpty()) {
+                vault.noteEdit(VaultDatasets.SUPPLEMENTS)
+                changed(VaultDatasets.SUPPLEMENTS)
+            }
+        }
 
     override suspend fun supplements(
         familyId: String,
@@ -799,7 +846,7 @@ class OfflineFallbackApi(
         memberId = memberId,
         filter = { list -> list.filter { it.member_id == memberId && inWindow(it.entry_date, start, end) } },
     ) { delegate.journalEntries(familyId, memberId, start, end) }
-        .map { com.dossiermd.security.VaultCustody.decryptJournalEntry(it) }
+        .map { com.dossiermd.security.VaultCustody.decryptJournalEntry(it, familyId, memberId) }
 
     override suspend fun cycleLogs(
         familyId: String,

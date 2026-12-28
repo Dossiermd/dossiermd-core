@@ -496,19 +496,17 @@ def capability_link(purpose: CapabilityLanding, token: str) -> str:
 OUTWARD_SHARE_SUBJECT = "A health report has been shared with you"
 
 
-def outward_share_intro(
-    sender: str | None, expires_at: datetime.datetime, *, password: bool
-) -> str:
-    """The one body for every outward share email: it names neither the person
-    nor the report or file, which are health information in a mailbox and relay we do not
-    control (and which the server cannot read in a device-held family). ``sender`` is the
+def outward_share_intro(sender: str | None, expires_at: datetime.datetime) -> str:
+    """The body of a scheduled report email, the only email that carries a share link. It names
+    neither the person nor the report, which are health information in a mailbox and relay we
+    do not control (and which the server cannot read). ``sender`` is the
     login's plain display name, ``Someone`` when blank."""
     who = (sender or "").strip() or "Someone"
     day = expires_at.astimezone(datetime.UTC) if expires_at.tzinfo else expires_at
     when = f"{day.day} {day.strftime('%B %Y')}"
-    proof = " and enter the password you were given" if password else ""
     return (
-        f"{who} has shared a health report with you through DossierMD. Open the link{proof}. "
+        f"{who} has shared a health report with you through DossierMD. Open the link "
+        "and enter the password you were given. "
         f"The link stops working on {when}."
     )
 

@@ -475,6 +475,18 @@ def test_lowercase_country_code_resolves():
     assert qcatalog.crisis_resources_for("gb")["country"] == "GB"
 
 
+def test_every_severe_band_carries_its_own_advice():
+    """The apps show it with the result; most severe totals get no crisis lines."""
+    severe = {
+        key: band.advice
+        for key, q in qcatalog.CATALOG.items()
+        for band in q.bands
+        if band.severity == "severe"
+    }
+    assert "mrc" in severe
+    assert all(severe.values()), severe
+
+
 def test_crisis_prose_removed_from_band_advice():
     """No band may tell the user to "contact a crisis line" any more — the resources
     component carries the means, so the instruction never ships without it."""
@@ -843,6 +855,73 @@ async def test_assessment_list_has_a_default_limit(client):
         assert len(all_rows) == 7
     finally:
         assessments_api.DEFAULT_LIST_LIMIT = original
+
+
+async def test_same_day_takes_list_the_last_recorded_first(client):
+    """A warning shows for the latest take, so the order within a day has to be defined."""
+    from app.models.assessment import Assessment
+
+    token, unit, me = await _ctx(client, "assess-same-day@example.com")
+    ids = []
+    for value in (0, 1):
+        r = await client.post(
+            f"/families/{unit}/assessments",
+            json={
+                "member_id": me,
+                "questionnaire_key": "phq9",
+                "taken_on": "2026-06-01",
+                "answers": {q.id: value for q in qcatalog.get("phq9").questions},
+            },
+            headers=_auth(token),
+        )
+        assert r.status_code == 201, r.text
+        ids.append(r.json()["id"])
+
+    noon = datetime.datetime(2026, 6, 1, 12, tzinfo=datetime.UTC)
+    # Both ways round, so neither insertion order nor id order can pass by luck.
+    for newest_first in (ids, ids[::-1]):
+        async with db.SessionLocal() as s:
+            for hours, assessment_id in enumerate(newest_first):
+                row = await s.get(Assessment, uuid.UUID(assessment_id))
+                row.created_at = noon - datetime.timedelta(hours=hours)
+            await s.commit()
+        listed = await client.get(f"/families/{unit}/assessments", headers=_auth(token))
+        assert [a["id"] for a in listed.json()] == newest_first
+
+
+@pytest.mark.asyncio
+async def test_a_restored_take_keeps_its_place_among_the_takes_of_its_day(client):
+    token, unit, me = await _ctx(client, "assess-restore@example.com")
+    url = f"/families/{unit}/assessments"
+
+    async def post(value, **extra):
+        body = {
+            "member_id": me,
+            "questionnaire_key": "phq9",
+            "taken_on": "2026-06-01",
+            "answers": {q.id: value for q in qcatalog.get("phq9").questions},
+        } | extra
+        return await client.post(url, json=body, headers=_auth(token))
+
+    async def take(value, **extra):
+        r = await post(value, **extra)
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    older = await take(0, recorded_at="2026-06-01T09:00:00Z")
+    newer = await take(3, recorded_at="2026-06-01T10:00:00Z")
+    deleted = await client.delete(f"{url}/{older['id']}", headers=_auth(token))
+    assert deleted.status_code == 204
+    restored = await take(0, recorded_at=older["created_at"])
+    listed = (await client.get(url, headers=_auth(token))).json()
+    assert [a["id"] for a in listed] == [newer["id"], restored["id"]]
+
+    # A time in the future can't hold the first place for good.
+    ahead = await take(1, recorded_at="2999-01-01T00:00:00Z")
+    assert datetime.datetime.fromisoformat(ahead["created_at"]).year < 2999
+    # Nor can one that doesn't fit a time in UTC reach the database.
+    for extreme in ("0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-12:00"):
+        assert (await post(1, recorded_at=extreme)).status_code == 422
 
 
 def test_unavailable_definition_stays_readable_but_is_not_available_for_new():

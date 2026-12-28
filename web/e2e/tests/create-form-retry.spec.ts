@@ -134,7 +134,7 @@ test("uploading a study again after a lost answer keeps one collection", async (
     name: `slice-${slice}.txt`, mimeType: "text/plain", buffer: Buffer.from(`Fictional slice ${slice}`),
   })));
   await dialog.getByLabel("Study name").fill("Fictional MRI");
-  await saveLoseRetry(dialog, dialog.getByRole("button", { name: "Upload 2 file(s)", exact: true }), lost);
+  await saveLoseRetry(dialog, dialog.getByRole("button", { name: "Upload 2 files", exact: true }), lost);
   await expect(dialog).toBeHidden();
   const collections = await list(request, user, "collections");
   expect(collections).toHaveLength(1);

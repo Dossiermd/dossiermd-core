@@ -109,7 +109,7 @@ fun SettingsScreen(
     }
     val selected = settingsSectionForArg(panel)
     if (selected == null) {
-        val unitName = session.me.units.find { it.id == session.activeFamilyId }?.name ?: "Your unit"
+        val unitName = session.me.units.find { it.id == session.activeFamilyId }?.name ?: "Your family"
         val host = Uri.parse(ApiEnvironment.baseUrl).host ?: "Connected server"
         ScreenColumn("Settings", intro = "$unitName · $host", titleVariant = ScreenTitleVariant.PROMINENT,
             footer = { TextButton(onClick = signOut, modifier = Modifier.fillMaxWidth()) {

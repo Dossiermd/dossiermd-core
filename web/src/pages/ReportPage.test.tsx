@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchUrl } from "@/test/fetchUrl";
 import { dropCapability, landReady } from "@/test/capability";
+import { sealedReport } from "@/test/sealedReport";
 import { ReportPage } from "./ReportPage";
 
 vi.mock("@/components/ReportView", () => ({
@@ -19,25 +20,25 @@ function respond(status: number, body: unknown, headers: Record<string, string> 
 
 const BUSY = () => respond(503, { detail: { code: "kdf_busy", message: "Security checks are busy. Try again in 1 second." } }, { "Retry-After": "1" });
 
-async function mount(meta: () => Response, read: (password: string | null) => Response) {
+async function mount(path: string, meta: () => Response, read: (proof: string | null) => Response) {
   const calls = { meta: 0, read: [] as Array<string | null> };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    const path = fetchUrl(input).pathname;
+    const url = fetchUrl(input).pathname;
     const headers = new Headers(init?.headers);
     // A public read never carries a session.
     expect(headers.get("Authorization")).toBeNull();
-    if (path.endsWith("/capabilities/report/meta")) {
+    if (url.endsWith("/capabilities/report/meta")) {
       calls.meta += 1;
       return meta();
     }
-    if (path.endsWith("/capabilities/report/content")) {
-      const password = headers.get("X-Share-Password");
-      calls.read.push(password);
-      return read(password);
+    if (url.endsWith("/capabilities/report/sealed")) {
+      const proof = headers.get("X-Share-Auth");
+      calls.read.push(proof);
+      return read(proof);
     }
     return new Promise<Response>(() => {});
   });
-  const { cleanPath } = await landReady("/report#token=tok_1");
+  const { cleanPath } = await landReady(path);
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={[cleanPath]}>
@@ -58,29 +59,33 @@ afterEach(() => {
 
 describe("public report admission retries", () => {
   it("protectedReportRetriesSamePasswordAfterAdmissionDeadline", async () => {
+    const sealed = await sealedReport(REPORT, "ABCD-EFGH-JKMN");
     let reads = 0;
     const calls = await mount(
-      () => respond(200, { requires_password: true, expires_at: REPORT.expires_at }),
-      () => (++reads === 1 ? BUSY() : respond(200, REPORT)),
+      sealed.path,
+      () => respond(200, sealed.meta),
+      () => (++reads === 1 ? BUSY() : sealed.response()),
     );
-    fireEvent.change(await screen.findByLabelText(/password/i), { target: { value: "ABC-DEF-GHJ" } });
+    fireEvent.change(await screen.findByLabelText(/password/i), { target: { value: "ABCD-EFGH-JKMN" } });
     fireEvent.submit(screen.getByLabelText(/password/i).closest("form")!);
-    expect(await screen.findByText("This is busy. Try again in 1 second.")).toBeTruthy();
+    expect(await screen.findByText("This is busy. Try again in 1 second.", undefined, { timeout: 30_000 })).toBeTruthy();
     expect((screen.getByRole("button", { name: "Try again" }) as HTMLButtonElement).disabled).toBe(true);
     await waitFor(() => expect((screen.getByRole("button", { name: "Try again" }) as HTMLButtonElement).disabled).toBe(false), { timeout: 3000 });
-    expect(calls.read).toEqual(["ABC-DEF-GHJ"]); // expiry alone never calls
+    expect(calls.read).toEqual([sealed.auth]); // expiry alone never calls
     const retry = screen.getByRole("button", { name: "Try again" });
     fireEvent.click(retry);
     fireEvent.click(retry);
-    expect(await screen.findByText("REPORT BODY Jane Doe")).toBeTruthy();
-    expect(calls.read).toEqual(["ABC-DEF-GHJ", "ABC-DEF-GHJ"]);
-  });
+    expect(await screen.findByText("REPORT BODY Jane Doe", undefined, { timeout: 30_000 })).toBeTruthy();
+    expect(calls.read).toEqual([sealed.auth, sealed.auth]);
+  }, 60_000);
 
   it("metadataBusyHasAnExplicitDeadlineRetry", async () => {
+    const sealed = await sealedReport(REPORT);
     let metas = 0;
     const calls = await mount(
-      () => (++metas === 1 ? BUSY() : respond(200, { requires_password: false, expires_at: REPORT.expires_at })),
-      () => respond(200, REPORT),
+      sealed.path,
+      () => (++metas === 1 ? BUSY() : respond(200, sealed.meta)),
+      sealed.response,
     );
     expect(await screen.findByText("This is busy. Try again in 1 second.")).toBeTruthy();
     await waitFor(() => expect((screen.getByRole("button", { name: "Try again" }) as HTMLButtonElement).disabled).toBe(false), { timeout: 3000 });
@@ -91,11 +96,15 @@ describe("public report admission retries", () => {
   });
 
   it("an unknown 503 keeps the generic error and offers no busy wait", async () => {
-    await mount(
-      () => respond(200, { requires_password: false, expires_at: REPORT.expires_at }),
+    const sealed = await sealedReport(REPORT);
+    const calls = await mount(
+      sealed.path,
+      () => respond(200, sealed.meta),
       () => respond(503, { detail: { code: "something_else", message: "No." } }),
     );
-    await waitFor(() => expect(screen.queryByText(/REPORT BODY/)).toBeNull());
+    expect(await screen.findByText("Couldn't load this report")).toBeTruthy();
+    expect(calls.read).toHaveLength(1);
+    expect(screen.queryByText(/REPORT BODY/)).toBeNull();
     expect(screen.queryByText(/This is busy/)).toBeNull();
   });
 });

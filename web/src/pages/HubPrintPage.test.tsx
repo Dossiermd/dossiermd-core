@@ -167,9 +167,9 @@ describe("HubPrintPage (what you print = what you'd share)", () => {
     // The journal tile is not on the page…
     expect(screen.queryByRole("group", { name: "Mood" })).toBeNull();
     // …but the OWNER is told on screen (print:hidden), never on paper.
-    const note = screen.getByText("Left out of the shared view").closest(".print\\:hidden");
+    const note = screen.getByText("Left out of the printout").closest(".print\\:hidden");
     expect(note).not.toBeNull();
-    expect(screen.getByText("Mood — Journals are never shared")).toBeTruthy();
+    expect(screen.getByText("Mood — Journals are never printed")).toBeTruthy();
     await waitFor(() => expect(window.print).toHaveBeenCalledTimes(1), { timeout: 2000 });
   });
 

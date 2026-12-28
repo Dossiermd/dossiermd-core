@@ -255,7 +255,7 @@ export const EditingKeepsAQualitativeResult: Story = {
   // Hydration was the root cause — what the dialog never reads, the wholesale PATCH destroys.
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: /edit panel/i }));
+    await userEvent.click(await canvas.findByRole("button", { name: /^edit .+\(/i }));
     // The dialog is portalled, so it lives outside canvasElement.
     const dialog = within(await within(document.body).findByRole("dialog"));
     // The text result is loaded into an editable field, not dropped on the floor...

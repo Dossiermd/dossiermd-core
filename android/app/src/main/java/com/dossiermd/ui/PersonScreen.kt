@@ -513,7 +513,7 @@ fun PersonScreen(
             DoctorSharingFlow(
                 repo = repo,
                 session = session,
-                preset = DoctorSharingPreset(memberId, null, emptyList(), null, null),
+                preset = DoctorSharingPreset(memberId, null, emptyList(), null),
                 onDismiss = { shareReportOpen = false },
                 onReadFailure = onDocumentReadFailure,
             )
@@ -1344,7 +1344,7 @@ private fun PersonHealthSections(
     if (meds) DosesSection(repo, fid, memberId, editable, memberName = memberName)
 
     if (profile) {
-    AssessmentsPersonSection(repo = repo, fid = fid, memberId = memberId, editable = editable)
+    if (!session.knownOff("assessments")) AssessmentsPersonSection(repo = repo, fid = fid, memberId = memberId, editable = editable)
 
     SocialHistorySection(repo, fid, memberId, editable)
 
@@ -1749,14 +1749,14 @@ private fun CaregiverSection(
             )
         }
 
-        // Latest function screen per instrument the catalog offers (sorted so the newest
-        // taken_on wins). TWIN: web caregiverScreens.
+        // Latest function screen per instrument the catalog offers (the list is newest-first,
+        // two takes of one day included). TWIN: web caregiverScreens.
         val screens = zipKnown(catalog.readFact(), assessments.readFact()) { offered, taken ->
             val instruments = caregiverScreens(offered.questionnaires)
             val screenKeys = instruments.map { it.first }
             val latest = taken
                 .filter { it.questionnaire_key in screenKeys }
-                .sortedBy { it.taken_on }
+                .distinctBy { it.questionnaire_key }
                 .associateBy { it.questionnaire_key }
             instruments.mapNotNull { (key, label) -> latest[key]?.let { label to it } }
         }
@@ -2731,6 +2731,12 @@ fun MeasurementChart(
         // TWIN: web MeasurementChart.tsx / iOS MeasurementChart.swift.
         val bucketGap = when (grain) { Grain.DAY -> 129_600_000L; Grain.HOUR -> 5_400_000L; else -> null }
         val gapThreshold = chartGapThreshold(ts, breakGapMs ?: bucketGap)
+        // Marks are sized in dp: raw pixels are a third of the size on a phone's dense screen.
+        val lineW = (if (discrete) 2.dp else 3.dp).toPx()
+        val markR = 5.dp.toPx()
+        val selectedR = 7.dp.toPx()
+        val edgeW = 5.dp.toPx()
+        val edgeH = 9.dp.toPx()
         // Bucketed series: shade each bucket's EXACT min–max behind the mean line, so a wide
         // window shows every excursion the mean smooths away. One ribbon PER CONTIGUOUS RUN
         // (bandRuns, same gap threshold as the line): a ribbon drawn straight across a gap would
@@ -2909,7 +2915,7 @@ fun MeasurementChart(
                     if (prev2 == null || t - prev2!! > gapThreshold) path2.moveTo(x, y) else path2.lineTo(x, y)
                     prev2 = t
                 }
-                drawPath(path2, color = axisColor, style = Stroke(width = if (discrete) 2f else 3f))
+                drawPath(path2, color = axisColor, style = Stroke(width = lineW))
             }
             // Soft area fill under the line (the editorial chart, matching web MeasurementChart)
             // — replaced by the bucket ribbon above when the series is bucketed.
@@ -2934,32 +2940,21 @@ fun MeasurementChart(
                 }
             }
             // A discrete series gets a thin connector: it shows order, not a trajectory.
-            drawPath(path, color = lineColor, style = Stroke(width = if (discrete) 2f else 3f))
+            drawPath(path, color = lineColor, style = Stroke(width = lineW))
             // Every reading is its own event, so every reading gets a marker — and on a sparse
-            // chart the one to four markers ARE the data.
-            if (markAll) {
-                pts.forEach { p ->
-                    drawCircle(
-                        lineColor,
-                        radius = 5f,
-                        center = androidx.compose.ui.geometry.Offset(
-                            px(measuredMillis(p.measured_at)),
-                            py(p.value),
-                        ),
-                    )
-                }
-                // A BP reading is two points: without its own marker a single reading drew only
-                // the systolic dot. Twin: web / iOS.
-                if (paired) {
-                    pts.forEach { p ->
-                        p.value2?.let { v2 ->
-                            drawCircle(
-                                axisColor,
-                                radius = 5f,
-                                center = androidx.compose.ui.geometry.Offset(px(measuredMillis(p.measured_at)), py(v2)),
-                            )
-                        }
-                    }
+            // chart the one to four markers ARE the data. Otherwise the latest gets one (the
+            // editorial look; tap selection still highlights any point), and so does a reading
+            // with a gap on both sides: no line reaches it, so without a marker it is not drawn
+            // at all. A BP reading is two points, and the second needs its own.
+            val marked = if (markAll) pts.indices.toList() else (isolatedPoints(ts, gapThreshold) + pts.lastIndex).distinct()
+            marked.forEach { i ->
+                drawCircle(lineColor, radius = markR, center = androidx.compose.ui.geometry.Offset(px(ts[i]), py(pts[i].value)))
+            }
+            if (paired) {
+                val seconds = pts.mapNotNull { p -> p.value2?.let { measuredMillis(p.measured_at) to it } }
+                val marked2 = if (markAll) seconds.indices.toList() else isolatedPoints(seconds.map { it.first }, gapThreshold)
+                marked2.forEach { i ->
+                    drawCircle(axisColor, radius = markR, center = androidx.compose.ui.geometry.Offset(px(seconds[i].first), py(seconds[i].second)))
                 }
             }
             // Trailing 7-day moving average overlay (smooths day-to-day noise).
@@ -2977,17 +2972,7 @@ fun MeasurementChart(
                 drawPath(
                     trend,
                     color = trendColor,
-                    style = Stroke(width = 3f, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(12f, 8f))),
-                )
-            }
-            // Only the latest point gets a marker (the editorial look) — tap selection still
-            // highlights any point below. Skipped when every reading is already marked above, so
-            // the newest is drawn once (as web and iOS do).
-            if (!markAll) pts.lastOrNull()?.let { p ->
-                drawCircle(
-                    lineColor,
-                    radius = 5f,
-                    center = androidx.compose.ui.geometry.Offset(px(measuredMillis(p.measured_at)), py(p.value)),
+                    style = Stroke(width = 3.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(12.dp.toPx(), 8.dp.toPx()))),
                 )
             }
         }
@@ -3002,12 +2987,12 @@ fun MeasurementChart(
                 val tri = Path().apply {
                     if (v > max) {
                         moveTo(x, topPadPx)
-                        lineTo(x - 5f, topPadPx + 9f)
-                        lineTo(x + 5f, topPadPx + 9f)
+                        lineTo(x - edgeW, topPadPx + edgeH)
+                        lineTo(x + edgeW, topPadPx + edgeH)
                     } else {
                         moveTo(x, plotBottom)
-                        lineTo(x - 5f, plotBottom - 9f)
-                        lineTo(x + 5f, plotBottom - 9f)
+                        lineTo(x - edgeW, plotBottom - edgeH)
+                        lineTo(x + edgeW, plotBottom - edgeH)
                     }
                     close()
                 }
@@ -3025,7 +3010,7 @@ fun MeasurementChart(
         selected?.let { pts.getOrNull(it) }?.let { p ->
             drawCircle(
                 lineColor,
-                radius = 7f,
+                radius = selectedR,
                 center = androidx.compose.ui.geometry.Offset(
                     px(measuredMillis(p.measured_at)), pyc(p.value),
                 ),
@@ -3033,7 +3018,7 @@ fun MeasurementChart(
             p.value2?.takeIf { paired }?.let { v2 ->
                 drawCircle(
                     axisColor,
-                    radius = 7f,
+                    radius = selectedR,
                     center = androidx.compose.ui.geometry.Offset(px(measuredMillis(p.measured_at)), pyc(v2)),
                 )
             }
@@ -3204,6 +3189,12 @@ internal fun appliesSparseDomain(count: Int, domain: ChartDomain?): Boolean =
  *  MeasurementChart `markEvery`. */
 internal fun markEveryReading(discrete: Boolean, sparse: Boolean, ranged: Boolean = false): Boolean =
     discrete || sparse || ranged
+
+/** The points of [times] (ascending) with no neighbour within [gap] on either side: the line,
+ *  which breaks at every gap, draws nothing through them. Twin: iOS and web `isolatedPoints`. */
+internal fun isolatedPoints(times: List<Long>, gap: Long): List<Int> = times.indices.filter { i ->
+    (i == 0 || times[i] - times[i - 1] > gap) && (i == times.lastIndex || times[i + 1] - times[i] > gap)
+}
 
 /** One reading's own range as the chart draws it: a whisker at [t]. */
 internal data class ChartPointRange(val id: String, val t: Long, val low: Double?, val high: Double?)
@@ -3646,10 +3637,10 @@ private fun GiveLoginAccessDialog(
 // The share picker, review and delivery live in the ONE DoctorSharingFlow (DoctorSharingFlow.kt).
 
 /** The show-once URL + password of a just-minted report link — copy or OS-share. Rendered by the
- *  canonical DoctorSharingFlow for person, document and hub shares (one concept, one component). The token is
+ *  canonical DoctorSharingFlow for person and document shares (one concept, one component). The token is
  *  hashed at rest and the password exists once, so this is the only time either is shown. */
 @Composable
-internal fun CreatedReportLink(link: ReportLinkOut, chooserTitle: String) {
+internal fun CreatedReportLink(link: com.dossiermd.data.OutwardShares.SealedLink, chooserTitle: String) {
     val context = LocalContext.current
     fun copy(label: String, value: String, toast: String, sensitive: Boolean = false) {
         copyShareText(context, label, value, sensitive = sensitive)
@@ -3662,21 +3653,17 @@ internal fun CreatedReportLink(link: ReportLinkOut, chooserTitle: String) {
         }
         runCatching { context.startActivity(android.content.Intent.createChooser(send, chooserTitle)) }
     }
-    link.url?.let { url ->
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        MutedText(
-            "New link — copy or share it now. For security it's shown only once; " +
-                "if lost, revoke it and create a new one." +
-                if (link.emailed) " A copy was emailed to the recipient." else "",
-        )
-        RowItem(
-            title = url,
-            subtitle = "Tap to copy link",
-            onClick = { copy("report link", url, "Link copied", sensitive = true) },
-        )
-        TextButton(onClick = { shareUrl(url) }) { Text("Share") }
-    }
-    if (link.emailed && link.password_protected) MutedText(SHARE_PASSWORD_EMAIL_NOTE)
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    MutedText(
+        "New link — copy or share it now. For security it's shown only once; " +
+            "if lost, revoke it and create a new one.",
+    )
+    RowItem(
+        title = link.url,
+        subtitle = "Tap to copy link",
+        onClick = { copy("report link", link.url, "Link copied", sensitive = true) },
+    )
+    TextButton(onClick = { shareUrl(link.url) }) { Text("Share") }
     link.password?.let { pw ->
         RowItem(
             title = pw,

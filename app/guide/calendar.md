@@ -10,6 +10,10 @@ spawns the next occurrence **regardless of outcome** (a missed/cancelled
 occurrence still rolls the series forward). `POST …/events/{id}/resolve
 {status, scheduled_for}` is the one endpoint; `scheduled_for` is required and names the
 occurrence the person answered for. `missed` is a native-enum value.
+**Private events:** an event is private by its own flag or through a private source it is linked to.
+`effective_private` answers that for one event and `public_event_filters` for a list. Every write of
+an event's text passes the answer to `_encrypt_into`, which picks the key. The own flag stays as it
+is, so an event whose record becomes public again is public too.
 **Resolve under a lost response:** a resolve takes the row with `lock_event`
 (`SELECT … FOR UPDATE` + `populate_existing`, so the lock re-reads the row the request
 already loaded). A living reminder is one row that moves on, so only the named date decides:
@@ -18,9 +22,12 @@ on its current open date it logs and rolls; on a date of its recurrence it has a
 day's doses are already recorded, and nothing rolls.
 The dose records which occurrence it answered (`supplement_intakes.reminder_event_id` +
 `reminder_on`, unique together in a family; no foreign key, because a schedule edit re-creates the events),
-so a repeat without a key can neither log twice nor touch the next occurrence. Editing the
-reminder back onto a logged date is a new dose and detaches the old one. Any other date, and
-any date but its own for an appointment, is a 409 with nothing stored. The two columns ride
+so a repeat without a key can neither log twice nor touch the next occurrence. A dose logged from the
+notice ties itself to the occurrence too, so completing the reminder afterwards logs nothing more. Editing the
+reminder back onto a logged date, or to another time on it, is a new dose when it is completed
+(the edit clears the old dose's `reminder_on`), but the day's logged doses still keep it off the notification list. Any other date, and
+any date but its own for an appointment, is a 409 `event_moved` with nothing stored; every
+client shows its sentence with a Refresh button (`EVENT_MOVED`, `shared/TWINS.md`). The two columns ride
 the backup; the portable archive leaves them out, because an import re-creates the reminders.
 The endpoint takes an `Idempotency-Key` (form kind `event_resolve`): a replay answers 200 with
 the current `EventOut`, and a key replayed on a DIFFERENT living reminder or a

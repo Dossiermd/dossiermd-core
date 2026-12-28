@@ -42,6 +42,7 @@ import com.dossiermd.notify.ReminderScope
 import com.dossiermd.notify.ReminderRetirement
 import com.dossiermd.notify.resumeReminderPolling
 import com.dossiermd.notify.Reminders
+import com.dossiermd.ui.design.plural
 import com.dossiermd.ui.design.UndoQueue
 import com.dossiermd.ui.theme.ThemeMode
 import kotlinx.coroutines.CancellationException
@@ -659,7 +660,7 @@ class MainViewModel(
             }
         }
         restoreJob = viewModelScope.launch { restore() }
-        viewModelScope.launch(Dispatchers.IO) { LocalPhi.clearImports(getApplication()) }
+        viewModelScope.launch(Dispatchers.IO) { LocalPhi.clearLeftBehind(getApplication()) }
         clearOldFiles()
         viewModelScope.launch {
             themeMode = runCatching { repo.tokens.themeMode()?.let { ThemeMode.valueOf(it) } }
@@ -2977,9 +2978,9 @@ class MainViewModel(
                 } else {
                     // Web's toast reads "Document uploaded & encrypted — checking it now".
                     message = if (docs.any { it.scan_status == "pending" }) {
-                        "Uploaded ${docs.size} file(s) — checking it now"
+                        "Uploaded ${plural(docs.size, "file")} — checking it now"
                     } else {
-                        "Uploaded ${docs.size} file(s)."
+                        "Uploaded ${plural(docs.size, "file")}."
                     }
                     UploadOutcome.Success(docs.size)
                 }
@@ -3037,7 +3038,7 @@ class MainViewModel(
                 if (study == null) {
                     uploadTimedOut().also { message = it.message }
                 } else {
-                    message = "Uploaded \"${study.name}\" — ${study.document_count} file(s)."
+                    message = "Uploaded \"${study.name}\" — ${plural(study.document_count, "file")}."
                     UploadOutcome.Success(study.document_count)
                 }
             },

@@ -279,13 +279,12 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
             "x-graduation-key" not in request.headers
         ):
             request.headers["x-graduation-key"] = key
+        for own_work in (self._share, self._read_as_recipient):
+            if (done := await own_work(request)) is not None:
+                return done
         answer = await self._as_a_ceremony(request)
         if answer is None:
             answer = await self._send_sealed(request)
-        if answer.status_code == 409:
-            answer = await self._share(request, answer) or answer
-        if request.url.path.startswith("/capabilities/"):
-            return await self._as_recipient(request, answer)
         device = self._device(request)
         if device is not None and request.url.path.endswith("/journal-entries"):
             return await self._journal(request, answer, device)
@@ -313,7 +312,7 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         if answer.status_code == 200:
             await answer.aread()
             self.links[answer.json()["handle"]] = link
-        return await self._as_recipient(request, answer)
+        return await self._opened(request, answer)
 
     async def _journal(
         self, request: httpx.Request, answer: httpx.Response, device: Device
@@ -327,6 +326,7 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
                 body["text"].strip(),
                 author_user_id=device.user_id,
                 entry_date_iso=body["entry_date"],
+                place=(request.url.path.split("/families/")[1].split("/")[0], body["member_id"]),
             )
             headers = {
                 k: v

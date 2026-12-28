@@ -84,11 +84,10 @@ class SecretClipboardCallsitesTest {
     // ADR-0061: a share link is the capability (a sealed one carries its key in the fragment), so
     // the link is marked sensitive like the password (`copyShareLink`, SharePasswordsTest).
     @Test fun sharedReportLinkMarksSecretAndItsLinkSensitive() {
-        val link = com.google.gson.Gson().fromJson(
-            """{"id":"link","url":"https://example.test/shared-report","password":"shared-secret","password_protected":true,"max_uses":1,"expires_at":"2026-12-01","created_at":"2026-10-11"}""",
-            com.dossiermd.data.ReportLinkOut::class.java,
+        val link = com.dossiermd.data.OutwardShares.SealedLink(
+            "link", "https://example.test/shared-report", "shared-secret", expiresAt = "2026-12-01", asOf = "2026-10-11",
         )
-        compose.renderScreen { androidx.compose.foundation.layout.Column { CreatedReportLink(link, chooserTitle = "Share hub link") } }
+        compose.renderScreen { androidx.compose.foundation.layout.Column { CreatedReportLink(link, chooserTitle = "Share report link") } }
         compose.onNodeWithText("shared-secret").performClick()
         assertClip("shared-secret", sensitive = true)
         compose.onNodeWithText("https://example.test/shared-report").performClick()
@@ -98,10 +97,7 @@ class SecretClipboardCallsitesTest {
     @Config(qualifiers = "w360dp-h800dp")
     @Test fun createdReportLinkIsShownInFullAtPhoneWidth() {
         val url = "https://app.example.test/share#token=" + "a1B2c3D4".repeat(12)
-        val link = com.google.gson.Gson().fromJson(
-            """{"id":"link","url":"$url","password_protected":false,"expires_at":"2026-12-01","created_at":"2026-10-11"}""",
-            com.dossiermd.data.ReportLinkOut::class.java,
-        )
+        val link = com.dossiermd.data.OutwardShares.SealedLink("link", url, null, expiresAt = "2026-12-01", asOf = "2026-10-11")
         compose.renderScreen { androidx.compose.foundation.layout.Column { CreatedReportLink(link, chooserTitle = "Share report link") } }
         val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         compose.onNodeWithText(url, useUnmergedTree = true)
@@ -112,15 +108,12 @@ class SecretClipboardCallsitesTest {
         assertEquals(url.length, layout.getLineEnd(layout.lineCount - 1))
     }
 
-    // The person, document and hub shares are ONE DoctorSharingFlow; its show-once result
-    // is the shared CreatedReportLink (pinned above), and neither former owner keeps a copy.
+    // The person and document shares are ONE DoctorSharingFlow; its show-once result
+    // is the shared CreatedReportLink (pinned above), and the person page keeps no copy.
     @Test fun doctorSharingFlowUsesTheSharedReportLinkClipboardPolicy() {
         val source = java.io.File("src/main/java/com/dossiermd/ui/DoctorSharingFlow.kt").readText()
-        assertTrue(source.contains("CreatedReportLink(link, chooserTitle = if (hubOnly) \"Share hub link\" else \"Share report link\")"))
+        assertTrue(source.contains("CreatedReportLink(it, chooserTitle = \"Share report link\")"))
         assertFalse(source.contains("setPrimaryClip"))
-        val hub = java.io.File("src/main/java/com/dossiermd/ui/HubShare.kt").readText()
-        assertFalse(hub.contains("CreatedReportLink("))
-        assertFalse(hub.contains("setPrimaryClip"))
         val person = java.io.File("src/main/java/com/dossiermd/ui/PersonScreen.kt").readText()
         assertFalse(person.contains("CreatedReportLink(it"))
         assertFalse(person.contains("fun ReportLinkDialog("))

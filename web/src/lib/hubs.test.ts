@@ -354,7 +354,6 @@ describe("hub copy", () => {
       moveUp: "Move up",
       moveDown: "Move down",
       size: "Size",
-      share: "Share",
       print: "Print",
       newHub: "New hub",
       startFromTemplate: "Start from a template",
@@ -365,10 +364,10 @@ describe("hub copy", () => {
       conflictTitle: "Someone else changed this hub",
       loadTheirs: "Load theirs",
       keepMine: "Keep mine",
-      leftOutHeading: "Left out of the shared view",
-      dropJournal: "Journals are never shared",
+      leftOutHeading: "Left out of the printout",
+      dropJournal: "Journals are never printed",
       dropPrivateItem: "Marked private",
-      blockedShare: "This hub contains information from a private condition and cannot be shared.",
+      blockedShare: "This hub contains information from a private condition and cannot be printed.",
       offline: "Editing needs a connection.",
       ownWindow: "Own window",
       editTile: "Edit tile",
@@ -446,7 +445,7 @@ describe("hub copy", () => {
       archiveEmpty: "No saved dashboards in this archive.",
     });
     expect(DROP_REASON_COPY).toEqual({
-      journal: "Journals are never shared",
+      journal: "Journals are never printed",
       private_item: "Marked private",
     });
     expect(lagSentence("mood")).toBe("Each day is paired with the next day's mood.");

@@ -787,21 +787,8 @@ RETIRED_COSTS: Mapping[OperationKey, frozenset[str]] = {
     OperationKey("POST", "/auth/close-account"): frozenset({"kdf"}),
     OperationKey("POST", "/auth/passkeys/register/begin"): frozenset({"kdf"}),
     OperationKey("POST", "/me/api-tokens"): frozenset({"kdf"}),
-    # The server hashed a share password, built the report and mailed the link. The device now seals
-    # every shared file, so these refuse, and a schedule has no password on the server.
-    OperationKey(
-        "POST", "/families/{family_id}/collections/{collection_id}/share-links"
-    ): frozenset({"kdf", "email"}),
-    OperationKey("POST", "/families/{family_id}/documents/{document_id}/share-links"): frozenset(
-        {"kdf", "email"}
-    ),
-    OperationKey("POST", "/families/{family_id}/members/{member_id}/report-links"): frozenset(
-        {"decrypt", "kdf", "email"}
-    ),
+    # The server hashed the schedule's password. The device now makes it.
     OperationKey("POST", "/families/{family_id}/report-schedules"): frozenset({"kdf"}),
-    OperationKey(
-        "POST", "/families/{family_id}/report-schedules/{schedule_id}/password"
-    ): frozenset({"kdf"}),
 }
 
 

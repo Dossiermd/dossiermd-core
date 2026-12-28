@@ -66,9 +66,9 @@ class BreakGlassNewLinkTest {
 
     // --- What a row offers ------------------------------------------------------------------
 
-    private fun req(status: String, url: String? = null, emergency: EmergencyReleaseOut? = null) = BreakGlassRequestOut(
+    private fun req(status: String, emergency: EmergencyReleaseOut? = null) = BreakGlassRequestOut(
         id = "r", grant_id = "g", member_id = "m", status = status, veto_deadline = "2026-12-06T00:00:00Z",
-        created_at = "2026-12-05T00:00:00Z", url = url, emergency = emergency,
+        created_at = "2026-12-05T00:00:00Z", emergency = emergency,
     )
 
     @Test fun aRowOffersOnlyWhatIsTrueOfItsRequest() {
@@ -80,12 +80,9 @@ class BreakGlassNewLinkTest {
             breakGlassRow(r, known, admin, now)
         for (admin in listOf(true, false)) {
             assertEquals(BreakGlassRow.UNKNOWN, row(null, admin, known = false))
-            assertEquals(BreakGlassRow.OPEN, row(req("released", url = "https://x.test/report#token=t"), admin))
             assertEquals(BreakGlassRow.OPEN, row(req("released", emergency = sealed), admin))
             assertEquals(BreakGlassRow.NO_COPY, row(req("released", emergency = sealed.copy(snapshot = null)), admin))
             assertEquals(BreakGlassRow.LINK_LOST, row(req("released"), admin))
-            // A link that is not https is no link.
-            assertEquals(BreakGlassRow.LINK_LOST, row(req("released", url = "http://x.test/report"), admin))
             assertEquals(BreakGlassRow.PENDING, row(req("pending"), admin))
         }
         assertEquals(BreakGlassRow.PENDING, row(req("pending"), admin = true, now = after))
@@ -96,15 +93,13 @@ class BreakGlassNewLinkTest {
 
     @Test fun aReplacedLinkIsNeverPutBackByTheListOnScreen() {
         val kept = mutableMapOf<String, BreakGlassRequestOut>()
-        val list = listOf(req("released", url = OLD))
-        assertEquals(OLD, keepReleases(kept, list).single().url)
-        kept["r"] = req("released", url = FRESH)
-        repeat(2) { assertEquals(FRESH, keepReleases(kept, list).single().url) }
-        // The same for a sealed release, and a later read carries neither.
         fun sealed(token: String) = req("released", emergency = EmergencyReleaseOut("r", "fam", 2, "AA", "BB",
             EmergencySnapshotLink(token, "2026-12-05T00:00:00Z", "2026-12-12T00:00:00Z")))
+        val list = listOf(sealed("old"))
+        assertEquals("old", keepReleases(kept, list).single().emergency?.snapshot?.token)
         kept["r"] = sealed("fresh")
-        assertEquals("fresh", keepReleases(kept, listOf(sealed("old"))).single().emergency?.snapshot?.token)
+        repeat(2) { assertEquals("fresh", keepReleases(kept, list).single().emergency?.snapshot?.token) }
+        // A later read carries none.
         assertEquals("fresh", keepReleases(kept, listOf(req("released"))).single().emergency?.snapshot?.token)
     }
 
@@ -341,16 +336,20 @@ class BreakGlassNewLinkTest {
         const val GRANTS = "connections/conn-1/break-glass-grants"
         const val REQUESTS = "connections/conn-1/break-glass"
         const val NEW_LINK = "$REQUESTS/req-1/reissue"
-        const val OLD = "https://example.test/report#token=old"
-        const val FRESH = "https://example.test/report#token=fresh"
+        const val OLD = "old"
+        const val FRESH = "fresh"
         val CONNECTION = ConnectionOut("conn-1", "accepted", "outgoing", other_family_id = "fam-2", other_family_name = "The Nolans")
 
         fun grant(member: String, name: String) = """{"id":"grant-$member","member_id":"$member","member_name":"$name",""" +
             """"connection_id":"conn-1","sections":[],"delay_hours":24,"include_private":false,"link_expires_days":7,"active":true}"""
 
-        fun request(id: String, member: String, name: String, url: String? = null, status: String = "released") =
+        /** A request row; [token] is the released sealed copy's link token, null when none is held. */
+        fun request(id: String, member: String, name: String, token: String? = null, status: String = "released") =
             """{"id":"$id","grant_id":"grant-$member","member_id":"$member","member_name":"$name","status":"$status",""" +
                 """"veto_deadline":"2026-09-24T09:00:00Z","released_at":"2026-09-24T09:00:00Z","created_at":"2026-09-23T09:00:00Z"""" +
-                (url?.let { ""","url":"$it"""" } ?: "") + "}"
+                (token?.let {
+                    ""","emergency":{"request_id":"$id","owner_family_id":"fam-2","epoch":2,"wrapped_share_a":"AA","wrapped_share_b_release":"BB",""" +
+                        """"snapshot":{"token":"$it","as_of":"2026-09-24T09:00:00Z","expires_at":"2026-10-01T09:00:00Z"}}"""
+                } ?: "") + "}"
     }
 }

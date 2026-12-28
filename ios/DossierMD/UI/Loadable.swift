@@ -119,6 +119,7 @@ private struct RecoveryLoadModifier<T, ID: Equatable>: ViewModifier {
     let operation: () async throws -> T
     @ObservedObject private var offline = OfflineState.shared
     @State private var previousKey: RecoveryLoadKey<ID>?
+    @State private var openList = OpenList()
 
     func body(content: Content) -> some View {
         let key = RecoveryLoadKey(id: id, recoveryVersion: offline.recoveryVersion)
@@ -127,9 +128,14 @@ private struct RecoveryLoadModifier<T, ID: Equatable>: ViewModifier {
             if previousKey?.id != id { state.wrappedValue = .loading }
             previousKey = key
             // nil: the view left (or the key moved on) — keep whatever state we had.
-            await LoadState<T>.tracked(operation, into: { state.wrappedValue = $0 },
-                                       inFlight: { inFlight?.wrappedValue = $0 })
+            let begun = PrivateOmitted.shared.begin(openList)
+            await LoadState<T>.tracked(operation, into: {
+                state.wrappedValue = $0
+                PrivateOmitted.shared.answered(openList, begun)
+            }, inFlight: { inFlight?.wrappedValue = $0 })
         }
+        .onAppear { PrivateOmitted.shared.cover(openList, false) }
+        .onDisappear { PrivateOmitted.shared.cover(openList, true) }
     }
 }
 
@@ -205,6 +211,7 @@ private struct FeatureLoadModifier<T, ID: Equatable>: ViewModifier {
     @ObservedObject private var offline = OfflineState.shared
     @State private var ticket = UUID()
     @State private var previousKey: FeatureLoadKey<ID>?
+    @State private var openList = OpenList()
     func body(content: Content) -> some View {
         let current = suppliedCurrentSession ?? acceptedSession
         let key = FeatureLoadKey(id: id, scope: session?.featureReadKey(flags) ?? "unavailable", recovery: offline.recoveryVersion)
@@ -214,18 +221,28 @@ private struct FeatureLoadModifier<T, ID: Equatable>: ViewModifier {
             if previousKey?.scope != key.scope || previousKey?.id != id { state.wrappedValue = .loading }
             previousKey = key
             guard let session, session.permitsCurrentRead(flags, currentSession: current) else {
-                state.wrappedValue = .loading; inFlight?.wrappedValue = false; return
+                state.wrappedValue = .loading; inFlight?.wrappedValue = false
+                PrivateOmitted.shared.answered(openList, PrivateOmitted.shared.begin(openList))
+                return
             }
             inFlight?.wrappedValue = true
+            let begun = PrivateOmitted.shared.begin(openList)
             let settled = await LoadState<T>.bounded {
                 try await MainActor.run { try session.assertCurrentRead(flags, currentSession: current) }
                 return try await operation()
             }
             guard ticket == request, session.permitsCurrentRead(flags, currentSession: current) else { return }
             inFlight?.wrappedValue = false
-            if let settled { state.wrappedValue = settled }
+            if let settled {
+                state.wrappedValue = settled
+                PrivateOmitted.shared.answered(openList, begun)
+            }
         }
-        .onDisappear { ticket = UUID() }
+        .onAppear { PrivateOmitted.shared.cover(openList, false) }
+        .onDisappear {
+            ticket = UUID()
+            PrivateOmitted.shared.cover(openList, true)
+        }
     }
 }
 

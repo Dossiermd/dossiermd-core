@@ -346,20 +346,6 @@ export function parseHubWindowKey(key: string | null | undefined): HubWindow | n
   return m ? selToHubWindow({ preset: "custom", start: m[1], end: m[2] }) : null;
 }
 
-/** `window_days` for a hub link (`null` = the hub's SAVED window, All included;
- *  otherwise 7–365 trailing days). The saved window is always sent as null so the server uses
- *  it exactly. A custom range is sent as its LENGTH — a link carries no fixed dates — and "All"
- *  on a hub saved at another window can't be said in days, so it falls back to the saved one
- *  (the share dialog says which window the link will show). */
-export function shareWindowDays(w: HubWindow, saved: HubWindow): number | null {
-  if (hubWindowKey(w) === hubWindowKey(saved)) return null;
-  if (w.preset) return HUB_WINDOW_PRESETS.find((p) => p.key === w.preset)?.days ?? null;
-  if (!w.start || !w.end) return null;
-  const days =
-    Math.round((Date.parse(`${w.end}T12:00:00Z`) - Date.parse(`${w.start}T12:00:00Z`)) / 86_400_000) + 1;
-  return Math.min(365, Math.max(7, days));
-}
-
 // --- ids, links, favourites -----------------------------------------------------------------
 
 const VIRTUAL_ID = /^r:([0-9a-fA-F-]{36}):(\d+)$/;

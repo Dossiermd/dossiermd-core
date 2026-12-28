@@ -387,6 +387,51 @@ async def test_a_verdict_clears_the_interruption_count(scanning_pending, monkeyp
     assert redis.store == {_counter_key(doc_id): 1}
 
 
+@pytest.mark.parametrize("change", ["replace", "remove"])
+async def test_a_new_photo_starts_with_no_interruptions(
+    scanning_pending, app_session, monkeypatch, change
+):
+    """The count is kept per person, so a replaced or removed photo must take it along."""
+    from app.deps import get_redis
+    from app.main import app
+
+    token, unit, member_id = await _pending_photo(scanning_pending)
+    redis = FakeRedis()
+    drops = file_scan.SCAN_INTERRUPT_MAX_TRIES - 1
+
+    async def interrupted():
+        return await file_scan.scan_stored_file(
+            app_session,
+            "member_photo",
+            member_id,
+            scanner=ScriptedScanner("interrupted"),
+            dispatcher=RecordingDispatcher(),
+            redis=redis,
+        )
+
+    for _ in range(drops):
+        assert await interrupted() == "unreachable"
+    key = f"scan_interrupt:member_photo:{member_id}"
+    assert redis.store[key] == drops
+
+    monkeypatch.setitem(app.dependency_overrides, get_redis, lambda: redis)
+    path = f"/families/{unit}/members/{member_id}/photo"
+    if change == "remove":
+        r = await scanning_pending.delete(path, headers=_auth(token))
+        assert r.status_code == 204, r.text
+        assert key not in redis.store
+        return
+    photo = (CORPUS / "control.png").read_bytes()
+    r = await scanning_pending.put(
+        path, files={"file": ("avatar.png", photo, "image/png")}, headers=_auth(token)
+    )
+    assert r.status_code == 200, r.text
+    assert key not in redis.store
+    await _set(FamilyMember, member_id, photo_scan_status=ScanStatus.pending)
+    assert await interrupted() == "unreachable"
+    assert redis.store[key] == 1
+
+
 async def test_the_inline_path_never_counts_an_interruption_as_a_limit(
     scanning_pending, app_session
 ):

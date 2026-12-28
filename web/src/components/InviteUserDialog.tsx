@@ -21,7 +21,7 @@ import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
-import { roleLabel } from "@/lib/roles";
+import { INVITE_ACCESS_NOTE, membershipAccessSummary, roleLabel } from "@/lib/roles";
 import type { Invitation, Role } from "@/lib/types";
 
 const NEW_PERSON = "__new__";
@@ -62,7 +62,7 @@ export function InviteUserDialog({
     queryFn: () => api.listMembers(familyId),
     enabled: open,
   });
-  const claimable = (members.data ?? []).filter((m) => !m.user_id && !m.linked_unit_name);
+  const claimable = (members.data ?? []).filter((m) => !m.user_id && !m.linked_unit_name && !m.is_deceased);
   const addingNew = person === NEW_PERSON;
 
   const write = useFormWrite<Parameters<typeof api.inviteMember>[1], Invitation>({
@@ -197,7 +197,7 @@ export function InviteUserDialog({
                   onChange={(e) => setEmail(e.target.value)}
                 />
               </Field>
-              <Field label="Role" htmlFor="iu-role" hint="Admins can manage users and settings.">
+              <Field label="Role" htmlFor="iu-role" hint={membershipAccessSummary(role)}>
                 <Select id="iu-role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
                   <option value="viewer">{roleLabel("viewer")}</option>
                   <option value="member">{roleLabel("member")}</option>
@@ -205,6 +205,9 @@ export function InviteUserDialog({
                   {canGrantOwner && <option value="owner">{roleLabel("owner")}</option>}
                 </Select>
               </Field>
+              <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                {INVITE_ACCESS_NOTE}
+              </p>
               </fieldset>
               <FormWriteError id="invite-write-error" write={write} onRetry={write.retry} />
               {write.snapshot && !write.canRetry && !write.busy && <>

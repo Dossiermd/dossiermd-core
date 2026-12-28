@@ -9,6 +9,7 @@ import datetime
 import io
 import json
 import time
+import uuid
 import zipfile
 from collections import Counter
 
@@ -19,7 +20,7 @@ from sqlalchemy import select, update
 import app.db as _db
 from app.export.portable import build_portable_archive, import_portable_archive
 from app.models.clinical_data_repair import ClinicalDataRepairState
-from app.models.family import Membership, Role
+from app.models.family import FamilyMember, Membership, Role
 from app.models.measurement import (
     Measurement,
     MeasurementChunk,
@@ -28,14 +29,18 @@ from app.models.measurement import (
     MetricType,
 )
 from app.models.schedule import CalendarEvent, EventStatus
-from app.security.boundary import open_family_cipher
+from app.security.boundary import _fold_vault_batches_with_cipher, open_family_cipher
 from app.security.grant_context import EPOCH_STORE, with_vault_bundle
 from app.security.principal import Principal
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
 from app.services import measurement as svc
 from app.services.hubs.series import count_raw, read_buckets
 from app.services.measurement import ROLLUP_PAYLOAD_VERSION, mark_rollups_stale
-from app.services.schedule import _encrypt_into, decrypt_event
+from app.services.schedule import (
+    _encrypt_into,
+    decrypt_event,
+    generate_due_reminders,
+)
 from app.tasks import InlineDispatcher
 from tests.compaction_helpers import compact_family
 from tests.hub_helpers import resolve_ctx
@@ -106,10 +111,19 @@ class Fam:
             "measured_at": at,
         } | extra
 
+    async def bell(self) -> list[str]:
+        """The series names of the reminders the bell shows."""
+        async with _db.SessionLocal() as s:
+            today = datetime.datetime.now(tz=datetime.UTC).date()
+            await generate_due_reminders(s, self.fid, today, Principal.worker("test"))
+            await s.commit()
+        shown = await self.send("GET", "notifications")
+        return [n["custom_metric"] for n in shown if n["kind"] == "reminder"]
+
     async def log(self, name, value=1.0, at=AT, **extra):
         return await self.send("POST", "measurements", json=self.reading(name, value, at, **extra))
 
-    async def remind(self, name, **extra):
+    async def remind(self, name, bundle=None, **extra):
         today = datetime.datetime.now(tz=datetime.UTC).date()
         return await self.send(
             "POST",
@@ -123,6 +137,7 @@ class Fam:
                 "custom_metric": name,
             }
             | extra,
+            bundle=bundle,
         )
 
     async def batch(self, *readings, keyed=True, source="manual"):
@@ -351,7 +366,7 @@ async def test_a_private_reminder_neither_blocks_a_typed_name_nor_lends_it_its_o
                 event = await s.scalar(select(CalendarEvent))
                 content = decrypt_event(cipher, event)
                 event.exclude_from_processing = True
-                _encrypt_into(cipher, event, content, raw_custom_metric="ketones")
+                _encrypt_into(cipher, event, content, private=True, raw_custom_metric="ketones")
         await s.commit()
     assert (await fam.log("Ketones", 1.0))["custom_metric"] == "Ketones"
 
@@ -370,7 +385,7 @@ async def test_a_reminder_linked_to_a_private_record_does_not_block_a_typed_name
         },
         **full,
     )
-    event = await fam.remind("ketones", record_id=record["id"])
+    event = await fam.remind("ketones", record_id=record["id"], bundle=full["bundle"])
     await fam.send("PATCH", f"events/{event['id']}", json={"title": "Measure it"}, **full)
     assert (await fam.log("Water", 1.0))["custom_metric"] == "Water"
 
@@ -389,6 +404,131 @@ async def test_a_typed_reading_meets_a_reminder_whose_series_a_device_spelled_ot
         assert await svc.satisfied_measurement_days(s, due, fam.fid) == due
     [shown] = await fam.send("GET", "events")
     assert (shown["custom_metric"], shown["title"]) == ("Ketones", event["title"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("keyed", [True, False])
+async def test_a_device_reading_in_other_letters_clears_a_reminder(fam, keyed):
+    now = datetime.datetime.now(tz=datetime.UTC).isoformat()
+    event = await fam.remind("ketones")
+    await fam.remind("Water")
+    assert sorted(await fam.bell()) == ["Water", "ketones"]
+    await fam.batch(fam.reading("Ketones", 1.0, now), source="device", keyed=keyed)
+    if not keyed:
+        await fam.stored()  # a read with the family's keys names the reading
+    assert await fam.bell() == ["Water"]
+    shown = {e["id"]: e for e in await fam.send("GET", "events")}
+    assert shown[event["id"]]["custom_metric"] == "Ketones"
+    assert shown[event["id"]]["title"] == event["title"]
+
+
+@pytest.mark.asyncio
+async def test_a_reminder_follows_the_newest_reading_of_its_series(fam):
+    now = datetime.datetime.now(tz=datetime.UTC)
+    await fam.remind("ketones")
+
+    async def send(name, days_ago):
+        at = (now - datetime.timedelta(days=days_ago)).isoformat()
+        await fam.batch(fam.reading(name, 1.0, at), source="device")
+        [shown] = await fam.send("GET", "events")
+        return shown["custom_metric"]
+
+    assert await send("Ketones", 3) == "Ketones"
+    assert await send("KETONES", 900) == "Ketones"  # old history doesn't take the reminder along
+    assert await send("KETONES", 2) == "KETONES"
+    assert await fam.bell() == ["KETONES"]
+    assert await send("Ketones", 0) == "Ketones"
+    assert await fam.bell() == []
+
+
+@pytest.mark.asyncio
+async def test_old_history_does_not_outrank_packed_readings(fam):
+    await fam.remind("Ketones")
+    hours = [f"2026-06-01T{hour:02}:00:00Z" for hour in range(24)]
+    await fam.batch(*(fam.reading("Ketones", 1.0, at) for at in hours), source="device")
+    settled = datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(days=2)
+    async with _db.SessionLocal() as s:
+        with with_vault_bundle(fam.bundle):
+            await compact_family(s, fam.fid, now=settled)
+        assert list(await s.scalars(select(Measurement))) == []
+    await fam.batch(fam.reading("KETONES", 1.0, "2024-01-01T10:00:00Z"), source="device")
+    [shown] = await fam.send("GET", "events")
+    assert shown["custom_metric"] == "Ketones"
+
+
+@pytest.mark.asyncio
+async def test_a_respelled_reminder_keeps_an_edit_saved_meanwhile(fam):
+    """A read loads its events, waits for the family's lock, and only then opens the readings
+    that were stored without keys."""
+    event = await fam.remind("ketones")
+    await fam.batch(fam.reading("Ketones", 1.0), keyed=False, source="device")
+    async with _db.SessionLocal() as s:
+        stale = await s.scalar(select(CalendarEvent))
+        await s.commit()  # sessions keep what they loaded
+        await fam.send(
+            "PATCH",
+            f"events/{event['id']}",
+            json={"title": "Edited"},
+            bundle=fam.keys(seed=False),
+        )
+        with with_vault_bundle(fam.bundle):
+            async with open_family_cipher(s, fam.fid, Principal.worker("t"), reason="t") as cipher:
+                await _fold_vault_batches_with_cipher(s, fam.fid, cipher)
+        await s.commit()
+        assert stale.id == uuid.UUID(event["id"])
+    [shown] = await fam.send("GET", "events")
+    assert (shown["custom_metric"], shown["title"]) == ("Ketones", "Edited")
+
+
+@pytest.mark.asyncio
+async def test_open_screens_hear_of_a_respelled_reminder(fam, monkeypatch):
+    heard = []
+
+    async def publish(_redis, _family_id, resource):
+        heard.append(resource)
+
+    monkeypatch.setattr("app.api.measurement.publish_change", publish)
+    monkeypatch.setattr("app.realtime.publish_change", publish)
+    await fam.remind("ketones")
+    await fam.batch(fam.reading("Water", 1.0), source="device")
+    assert heard == ["measurements"]
+    await fam.batch(fam.reading("Ketones", 1.0), source="device")
+    assert heard[1:] == ["measurements", "events", "notifications"]
+
+
+@pytest.mark.asyncio
+async def test_a_device_reading_leaves_a_private_reminder_alone(fam):
+    await fam.remind("ketones")
+    async with _db.SessionLocal() as s:
+        with with_vault_bundle(fam.keys(private=True)):
+            async with open_family_cipher(s, fam.fid, Principal.worker("t"), reason="t") as cipher:
+                event = await s.scalar(select(CalendarEvent))
+                content = decrypt_event(cipher, event)
+                event.exclude_from_processing = True
+                _encrypt_into(cipher, event, content, private=True, raw_custom_metric="ketones")
+        await s.commit()
+        before = event.title_ciphertext
+    await fam.batch(fam.reading("Ketones", 1.0), source="device")
+    async with _db.SessionLocal() as s:
+        assert await s.scalar(select(CalendarEvent.title_ciphertext)) == before
+
+
+@pytest.mark.asyncio
+async def test_history_copied_to_another_family_keeps_its_series_names(fam):
+    await fam.log("Ketones", 1.0)
+    await fam.batch(fam.reading("Water", 2.0), source="device")
+    other = await Fam.seed(fam.client, "other-family@example.com")
+    async with _db.SessionLocal() as s:
+        s.add(Membership(user_id=fam.uid, family_id=other.fid, role=Role.owner))
+        await s.execute(
+            update(FamilyMember).where(FamilyMember.id == other.mid).values(user_id=fam.uid)
+        )
+        await s.commit()
+    assert (await fam.send("POST", "profile-sync"))["mirrored"] == 2
+    async with _db.SessionLocal() as s:
+        copies = select(Measurement.custom_metric).where(Measurement.family_id == other.fid)
+        assert set(await s.scalars(copies)) == {"h1:v3blind"}  # the name is only in the sealed text
+    assert await other.stored() == [("Ketones", 1.0), ("Water", 2.0)]
 
 
 @pytest.mark.asyncio
@@ -440,7 +580,13 @@ async def test_a_hub_reads_the_packed_buckets_of_a_sealed_series(fam):
 @pytest.mark.asyncio
 async def test_an_archive_import_gives_a_reminder_the_spelling_of_its_readings(fam):
     await fam.remind("ketones")
+    async with _db.SessionLocal() as s:  # not open while the reading arrives, or it is respelled
+        await s.execute(update(CalendarEvent).values(status=EventStatus.cancelled))
+        await s.commit()
     await fam.batch(fam.reading("Ketones", 1.0), source="device")
+    async with _db.SessionLocal() as s:
+        await s.execute(update(CalendarEvent).values(status=EventStatus.scheduled))
+        await s.commit()
     principal = Principal.user(str(fam.uid))
     async with _db.SessionLocal() as s:
         with with_vault_bundle(fam.bundle):
@@ -623,7 +769,7 @@ async def test_days_with_a_reading_in_no_named_series_are_not_certified(fam, mon
         fam.reading("Ketones", 2.0, "2026-06-05T10:00:00Z"), keyed=False, source="device"
     )
 
-    async def no_fold(*args):
+    async def no_fold(*args, **options):
         return 0
 
     monkeypatch.setattr("app.security.boundary._fold_vault_batches_with_cipher", no_fold)

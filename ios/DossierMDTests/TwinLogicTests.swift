@@ -621,7 +621,6 @@ final class TwinLogicTests: XCTestCase {
     // ↔ Android TwinLogicTest.kt ↔ web SharePasswordEmail.test.tsx
     func testSharePasswordsLeaveEmail() {
         XCTAssertEqual(SHARE_PASSWORD_EMAIL_NOTE, "The email does not include the password. Copy it now — it is shown only once. Give it to the recipient another way, such as a text or a call.")
-        XCTAssertEqual(SCHEDULE_PASSWORD_NOTE, "Copy this password now — it is shown only once. Each future link from this schedule uses it. Emails do not include it; give it to the recipient another way, such as a text or a call. Already-sent links keep their previous password until they expire or you revoke them.")
     }
 
     func testRegimenClassErrorsRetainEveryExisting422DetailShape() throws {
@@ -4041,10 +4040,24 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     }
 
     func testCrisisResourcesTriggerRule() {
-        XCTAssertTrue(needsCrisisResources(anyCrisisFlag: true, bandSeverity: "none"))
-        XCTAssertTrue(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "severe"))
-        XCTAssertFalse(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "high"))
-        XCTAssertFalse(needsCrisisResources(anyCrisisFlag: false, bandSeverity: nil))
+        XCTAssertTrue(needsCrisisResources(anyCrisisFlag: true, bandSeverity: "none", category: "respiratory"))
+        XCTAssertTrue(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "severe", category: "mental_health"))
+        XCTAssertTrue(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "severe", category: "substance_use"))
+        XCTAssertFalse(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "severe", category: "respiratory"))
+        XCTAssertTrue(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "severe", category: nil))
+        XCTAssertFalse(needsCrisisResources(anyCrisisFlag: false, bandSeverity: "high", category: "mental_health"))
+        XCTAssertFalse(needsCrisisResources(anyCrisisFlag: false, bandSeverity: nil, category: "mental_health"))
+    }
+
+    func testSevereAdviceComesFromASevereBandOnly() {
+        var def = phq9Def()
+        def.bands = [
+            QuestionnaireBandOut(min: 1, max: 4, label: "Grade 4", severity: "high", advice: "Not this"),
+            QuestionnaireBandOut(min: 5, max: 5, label: "Grade 5", severity: "severe", advice: "See your doctor promptly."),
+        ]
+        XCTAssertEqual(severeAdvice(def, 5), "See your doctor promptly.")
+        XCTAssertNil(severeAdvice(def, 4))
+        XCTAssertNil(severeAdvice(nil, 5))
     }
 
     // --- assessments: picker grouping + filtering ----------------------------------
@@ -6594,7 +6607,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual("Move up", HubCopy.MOVE_UP)
         XCTAssertEqual("Move down", HubCopy.MOVE_DOWN)
         XCTAssertEqual("Size", HubCopy.SIZE)
-        XCTAssertEqual("Share", HubCopy.SHARE)
         XCTAssertEqual("Print", HubCopy.PRINT)
         XCTAssertEqual("New hub", HubCopy.NEW_HUB)
         XCTAssertEqual("Start from a template", HubCopy.START_FROM_TEMPLATE)
@@ -6605,13 +6617,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual("Someone else changed this hub", HubCopy.CONFLICT_TITLE)
         XCTAssertEqual("Load theirs", HubCopy.LOAD_THEIRS)
         XCTAssertEqual("Keep mine", HubCopy.KEEP_MINE)
-        XCTAssertEqual("Left out of the shared view", HubCopy.LEFT_OUT)
-        XCTAssertEqual("Journals are never shared", HubCopy.DROP_JOURNAL)
-        XCTAssertEqual("Marked private", HubCopy.DROP_PRIVATE)
-        XCTAssertEqual(
-            "This hub contains information from a private condition and cannot be shared.",
-            HubCopy.SHARE_BLOCKED
-        )
         XCTAssertEqual("Editing needs a connection.", HubCopy.OFFLINE)
         XCTAssertEqual("Own window", HubCopy.OWN_WINDOW)
         XCTAssertEqual("Edit tile", HubCopy.EDIT_TILE)
@@ -6674,17 +6679,17 @@ extension TwinLogicTests {
             value: convertLabValue("hba1c", 62, "mmol/mol", "%"),
             unit: "%", ref_low: 4.05, ref_high: 6.45, flag: "critical_low")
         let before = result
-        XCTAssertEqual(labValue(result, "en-GB"), "7.8 % ‼")
+        XCTAssertEqual(labValue(result, "en-GB"), "7.8 %")
         let format: (Double) -> String = { formatLabValue("hba1c", $0, "%", locale: "en-GB") }
         XCTAssertEqual(bandCaptions("reference range", (4.05, 6.45), nil, false, " %", format), ["reference range 4.1–6.5 %"])
         XCTAssertTrue(chartDescription(.day, false, 2, nil, false, 7.8229801445694935, 8.05, nil, format).contains("range 7.8–8.1"))
         XCTAssertEqual(result, before)
         result.value = 62; result.unit = "mmol/mol"
-        XCTAssertEqual(labValue(result, "en-GB"), "62 mmol/mol ‼")
+        XCTAssertEqual(labValue(result, "en-GB"), "62 mmol/mol")
         result.value = nil; result.value_text = "Not detected <0.004"; result.unit = nil
-        XCTAssertEqual(labValue(result, "en-GB"), "Not detected <0.004 ‼")
+        XCTAssertEqual(labValue(result, "en-GB"), "Not detected <0.004")
         result.value = 0; result.unit = "%"
-        XCTAssertEqual(labValue(result, "en-GB"), "0.0 % ‼")
+        XCTAssertEqual(labValue(result, "en-GB"), "0.0 %")
     }
 
     func testHubResolvedCapabilityAndPresentation() {

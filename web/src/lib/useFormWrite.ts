@@ -89,6 +89,14 @@ export function uploadRefusalCode(failure: unknown): string | null {
 const RETRY_HORIZON_MS = 6 * 86_400_000;
 const UNKNOWN = "We couldn't confirm whether this was saved. Your details are still here.";
 const SPENT = "This attempt can't be retried. Check your saved history before starting a new entry.";
+/** The server's 409 `event_moved`: the event now has another date, so its answer was not taken.
+ * TWIN: Android ui/FormWriteState.kt / iOS UI/WriteSubmit.swift `EVENT_MOVED`
+ * (tests/fixtures/event_moved_v1.json). */
+export const EVENT_MOVED = "This event has moved to another date, so nothing was saved. Refresh to see it.";
+export function isEventMoved(failure: unknown): boolean {
+  return failure instanceof ApiError && failure.isApiResponse && failure.status === 409
+    && (failure.detail as { code?: unknown } | null | undefined)?.code === "event_moved";
+}
 const EXPIRED = "This attempt is too old to retry safely. Check your saved history before starting a new entry.";
 const realClock: WriteClock = { wallMs: () => Date.now(), monotonicMs: () => performance.now() };
 
@@ -325,7 +333,10 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       // reaching the review proves that no attempt under the key stored anything, a lost one
       // included. TWIN: Android FormWriteState / iOS CreateSubmit.end.
       const duplicate = isDuplicateRefusal(failure);
-      if (duplicate) s.uncertain = false;
+      // The server reads its receipt before it checks the date, so a moved event also proves that
+      // nothing was stored under this key.
+      const moved = isEventMoved(failure);
+      if (duplicate || moved) s.uncertain = false;
       const correctable = status === 422 || proofNeeded || quota || duplicate || failure instanceof LocalWriteRefusal || !!latest.current.correctable?.(failure);
       s.correctable = correctable && !s.uncertain;
       const guidance = spent ? latest.current.reviewCopy?.spent ?? SPENT : s.uncertain ? UNKNOWN : status === 422
@@ -335,7 +346,7 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       const explanation = s.uncertain ? null
         : failure instanceof LocalWriteRefusal || failure instanceof PartialWriteRefusal ? failure.message
           : latest.current.failureMessage?.(failure);
-      const error = proofNeeded && !s.uncertain ? (failure as Error).message
+      const error = moved ? EVENT_MOVED : proofNeeded && !s.uncertain ? (failure as Error).message
         : (quota || duplicate) && !s.uncertain ? explanation ?? (failure as Error).message
           // What the form itself names as correctable needs no "please retry" after it.
           : explanation && status === 409 && correctable ? explanation

@@ -377,7 +377,7 @@ describe("a shared hub on the report", () => {
     );
     expect(screen.getByRole("heading", { name: "Diabetes" })).toBeTruthy();
     expect(screen.getByText("Walk after dinner.")).toBeTruthy();
-    expect(screen.queryByText("Left out of the shared view")).toBeNull();
+    expect(screen.queryByText("Left out of the printout")).toBeNull();
   });
 });
 

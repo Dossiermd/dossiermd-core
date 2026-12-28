@@ -497,7 +497,7 @@ import SwiftUI
         ], group: "exercise_uploads", endpoint: "/collections",
             response: #"{"id":"collection-1","member_id":"m","name":"Fixture collection","document_type":"other","document_count":1,"size_bytes":24,"created_at":"2026-10-20T12:00:00Z"}"#,
             prepare: [.tap("Upload collection / study"), .tap("Choose files or a .zip"), .file("fixture.txt", Data("Fictional collection · café".utf8))],
-            fill: [.text("Study name (e.g. Brain MRI 2024)", "Fixture collection")], submit: "Upload 1 file(s)", view: { documents($0) }),
+            fill: [.text("Study name (e.g. Brain MRI 2024)", "Fixture collection")], submit: "Upload 1 file", view: { documents($0) }),
         Spec(ids: [
             "ios:ios/DossierMD/Screens/ParseDocumentScreen.swift:ExtractSection:logMeasurement:2",
         ], group: "exercise_uploads", endpoint: "/measurements", response: marker, responseStatus: 200,

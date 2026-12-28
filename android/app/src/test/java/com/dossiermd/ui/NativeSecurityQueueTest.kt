@@ -23,13 +23,13 @@ class NativeSecurityQueueTest {
             val schedule = ReportScheduleOut("s", "t", "mem-1", "Report", "recipient@example.test", "monthly",
                 next_run_at = "2026-10-12", created_at = "2026-10-12")
             val api = object : ApiService by base.rawApi {
-                override suspend fun createReportSchedule(familyId: String, body: ReportScheduleCreate, idempotencyKey: String?, stepUpToken: String?): ReportScheduleCreated {
+                override suspend fun createReportSchedule(familyId: String, body: ReportScheduleCreate, idempotencyKey: String?, stepUpToken: String?): ReportScheduleOut {
                     calls++
-                    return ReportScheduleCreated(schedule, "password")
+                    return schedule
                 }
-                override suspend fun replaceReportSchedulePassword(familyId: String, scheduleId: String): ReportSchedulePasswordOut {
+                override suspend fun updateReportSchedule(familyId: String, scheduleId: String, body: ReportScheduleUpdate): ReportScheduleOut {
                     calls++
-                    return ReportSchedulePasswordOut("password")
+                    return schedule
                 }
                 override suspend fun createApiToken(body: ApiTokenCreate): ApiTokenOut {
                     calls++

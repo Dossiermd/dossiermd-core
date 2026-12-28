@@ -65,7 +65,7 @@ async def test_propose_and_confirm_link(client):
     brother = await _member(client, a_token, a_unit, "Brother")
 
     proposal = await client.post(
-        f"/connections/{conn_id}/links",
+        f"/families/{a_unit}/connections/{conn_id}/links",
         json={"member_id": brother},
         headers=_auth(a_token),
     )
@@ -75,18 +75,21 @@ async def test_propose_and_confirm_link(client):
     assert link["b_member_id"] is None
 
     confirmed = await client.post(
-        f"/links/{link['id']}/confirm",
+        f"/families/{b_unit}/links/{link['id']}/confirm",
         json={"member_id": b_self},
         headers=_auth(b_token),
     )
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["status"] == "confirmed"
     assert confirmed.json()["b_member_id"] == b_self
-    # The server can't read a name that a family's own key seals, so it sends it empty.
-    assert confirmed.json()["a_member_name"] == confirmed.json()["b_member_name"] == ""
+    # Both members' display names are resolved for the UI.
+    assert confirmed.json()["a_member_name"] == "Brother"
+    assert confirmed.json()["b_member_name"] == "bob"  # Bob's self person
 
-    listed = (await client.get(f"/connections/{conn_id}/links", headers=_auth(a_token))).json()
-    assert [row["id"] for row in listed] == [link["id"]]
+    listed = (
+        await client.get(f"/families/{a_unit}/connections/{conn_id}/links", headers=_auth(a_token))
+    ).json()
+    assert listed[0]["a_member_name"] == "Brother" and listed[0]["b_member_name"] == "bob"
 
 
 @pytest.mark.asyncio
@@ -103,7 +106,7 @@ async def test_link_requires_accepted_connection(client):
     ).json()
     brother = await _member(client, a_token, a_unit, "Brother")
     resp = await client.post(
-        f"/connections/{conn['id']}/links",
+        f"/families/{a_unit}/connections/{conn['id']}/links",
         json={"member_id": brother},
         headers=_auth(a_token),
     )
@@ -119,14 +122,14 @@ async def test_only_other_unit_can_confirm(client):
     brother = await _member(client, a_token, a_unit, "Brother")
     link = (
         await client.post(
-            f"/connections/{conn_id}/links",
+            f"/families/{a_unit}/connections/{conn_id}/links",
             json={"member_id": brother},
             headers=_auth(a_token),
         )
     ).json()
     # The proposer (Eli) cannot confirm; only the other unit can.
     resp = await client.post(
-        f"/links/{link['id']}/confirm",
+        f"/families/{a_unit}/links/{link['id']}/confirm",
         json={"member_id": brother},
         headers=_auth(a_token),
     )
@@ -141,14 +144,14 @@ async def test_confirm_member_must_belong_to_other_unit(client):
     brother = await _member(client, a_token, a_unit, "Brother")
     link = (
         await client.post(
-            f"/connections/{conn_id}/links",
+            f"/families/{a_unit}/connections/{conn_id}/links",
             json={"member_id": brother},
             headers=_auth(a_token),
         )
     ).json()
     # Bob tries to confirm using a member id that isn't in his unit.
     resp = await client.post(
-        f"/links/{link['id']}/confirm",
+        f"/families/{b_unit}/links/{link['id']}/confirm",
         json={"member_id": a_self},
         headers=_auth(b_token),
     )
@@ -163,7 +166,7 @@ async def test_remove_link_frees_member_to_relink(client):
     brother = await _member(client, a_token, a_unit, "Brother")
     link = (
         await client.post(
-            f"/connections/{conn_id}/links",
+            f"/families/{a_unit}/connections/{conn_id}/links",
             json={"member_id": brother},
             headers=_auth(a_token),
         )
@@ -171,19 +174,21 @@ async def test_remove_link_frees_member_to_relink(client):
 
     # A second proposal for the same member is blocked while active.
     dup = await client.post(
-        f"/connections/{conn_id}/links",
+        f"/families/{a_unit}/connections/{conn_id}/links",
         json={"member_id": brother},
         headers=_auth(a_token),
     )
     assert dup.status_code == 409
 
-    removed = await client.post(f"/links/{link['id']}/remove", headers=_auth(b_token))
+    removed = await client.post(
+        f"/families/{b_unit}/links/{link['id']}/remove", headers=_auth(b_token)
+    )
     assert removed.status_code == 200
     assert removed.json()["status"] == "removed"
 
     # After removal the member can be proposed again.
     again = await client.post(
-        f"/connections/{conn_id}/links",
+        f"/families/{a_unit}/connections/{conn_id}/links",
         json={"member_id": brother},
         headers=_auth(a_token),
     )
@@ -195,7 +200,7 @@ async def test_remove_link_frees_member_to_relink(client):
 async def test_foreign_bridge_mutations_do_not_reveal_ceremony_state(client, action):
     a, af, am = await _ctx(client, "foreign-bridge-a@example.com")
     b, bf, bm = await _ctx(client, "foreign-bridge-b@example.com")
-    foreign, _, own = await _ctx(client, "foreign-bridge-outsider@example.com")
+    foreign, ff, own = await _ctx(client, "foreign-bridge-outsider@example.com")
     created = await client.post(
         f"/units/{af}/connections", headers=_auth(a), json={"target_family_id": bf}
     )
@@ -203,19 +208,23 @@ async def test_foreign_bridge_mutations_do_not_reveal_ceremony_state(client, act
     cid = created.json()["id"]
     if action == "propose":
         response = await client.post(
-            f"/connections/{cid}/links", headers=_auth(foreign), json={"member_id": own}
+            f"/families/{ff}/connections/{cid}/links",
+            headers=_auth(foreign),
+            json={"member_id": own},
         )
     else:
         assert (
             await client.post(f"/connections/{cid}/accept", headers=_auth(b))
         ).status_code == 200
         proposal = await client.post(
-            f"/connections/{cid}/links", headers=_auth(a), json={"member_id": am}
+            f"/families/{af}/connections/{cid}/links", headers=_auth(a), json={"member_id": am}
         )
         lid = proposal.json()["id"]
-        assert (await client.post(f"/links/{lid}/remove", headers=_auth(a))).status_code == 200
+        assert (
+            await client.post(f"/families/{af}/links/{lid}/remove", headers=_auth(a))
+        ).status_code == 200
         response = await client.post(
-            f"/links/{lid}/confirm", headers=_auth(foreign), json={"member_id": bm}
+            f"/families/{ff}/links/{lid}/confirm", headers=_auth(foreign), json={"member_id": bm}
         )
     assert response.status_code == 404, response.text
 
@@ -287,10 +296,152 @@ async def test_two_concurrent_proposals_for_one_person_make_one_link(pg_client):
 
     async def propose():
         return await pg_client.post(
-            f"/connections/{conn_id}/links", json={"member_id": a_self}, headers=_auth(a_token)
+            f"/families/{a_unit}/connections/{conn_id}/links",
+            json={"member_id": a_self},
+            headers=_auth(a_token),
         )
 
     answers = await asyncio.wait_for(asyncio.gather(propose(), propose()), timeout=20)
     assert sorted(r.status_code for r in answers) == [201, 409], [r.text for r in answers]
-    listed = (await pg_client.get(f"/connections/{conn_id}/links", headers=_auth(a_token))).json()
+    listed = (
+        await pg_client.get(
+            f"/families/{a_unit}/connections/{conn_id}/links", headers=_auth(a_token)
+        )
+    ).json()
     assert [link["status"] for link in listed] == ["pending"]
+
+
+@pytest.mark.asyncio
+async def test_only_admins_see_who_an_unanswered_offer_is_about(client):
+    import uuid
+
+    from app import db
+    from app.models.family import Membership, Role
+
+    a_token, a_unit, _ = await _ctx(client, "offer-a@example.com")
+    b_token, b_unit, b_self = await _ctx(client, "offer-b@example.com")
+    viewer, _, _ = await _ctx(client, "offer-viewer@example.com")
+    viewer_id = (await client.get("/me", headers=_auth(viewer))).json()["id"]
+    async with db.SessionLocal() as session:
+        session.add(
+            Membership(user_id=uuid.UUID(viewer_id), family_id=uuid.UUID(b_unit), role=Role.viewer)
+        )
+        await session.commit()
+    conn_id = await _connect(client, a_token, a_unit, b_token, b_unit)
+    brother = await _member(client, a_token, a_unit, "Brother")
+    link = await client.post(
+        f"/families/{a_unit}/connections/{conn_id}/links",
+        json={"member_id": brother},
+        headers=_auth(a_token),
+    )
+
+    async def seen() -> tuple:
+        [row] = (
+            await client.get(
+                f"/families/{b_unit}/connections/{conn_id}/links", headers=_auth(viewer)
+            )
+        ).json()
+        return row["status"], row["a_member_name"], row["a_member_birth_year"]
+
+    assert await seen() == ("pending", None, None)
+    confirmed = await client.post(
+        f"/families/{b_unit}/links/{link.json()['id']}/confirm",
+        json={"member_id": b_self},
+        headers=_auth(b_token),
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert await seen() == ("confirmed", "Brother", None)
+
+
+@pytest.mark.asyncio
+async def test_a_dismissed_offer_shows_nobody_who_it_was_about(client):
+    a_token, a_unit, _ = await _ctx(client, "gone-a@example.com")
+    b_token, b_unit, _ = await _ctx(client, "gone-b@example.com")
+    conn_id = await _connect(client, a_token, a_unit, b_token, b_unit)
+    person = await client.post(
+        f"/families/{a_unit}/members",
+        json={"display_name": "Brother", "birth_year": 1980},
+        headers=_auth(a_token),
+    )
+    link = await client.post(
+        f"/families/{a_unit}/connections/{conn_id}/links",
+        json={"member_id": person.json()["id"]},
+        headers=_auth(a_token),
+    )
+    listed = f"/families/{b_unit}/connections/{conn_id}/links"
+    [row] = (await client.get(listed, headers=_auth(b_token))).json()
+    assert (row["a_member_name"], row["a_member_birth_year"]) == ("Brother", 1980)
+    gone = await client.post(
+        f"/families/{b_unit}/links/{link.json()['id']}/remove", headers=_auth(b_token)
+    )
+    assert gone.status_code == 200, gone.text
+    for row in (gone.json(), *(await client.get(listed, headers=_auth(b_token))).json()):
+        assert row["status"] == "removed"
+        assert (row["a_member_name"], row["a_member_birth_year"]) == (None, None)
+
+
+@pytest.mark.foundation_redis
+@pytest.mark.asyncio
+async def test_link_routes_have_their_own_budgets(client, real_auth_redis):
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from app import db
+    from app.deps import get_redis
+    from app.main import app
+    from app.models.family import Membership
+    from app.services.ratelimit import CONNECTION_POLICIES, auth_key
+
+    app.dependency_overrides[get_redis] = lambda: real_auth_redis
+    a_token, a_unit, a_self = await _ctx(client, "limit-a@example.com")
+    b_token, b_unit, b_self = await _ctx(client, "limit-b@example.com")
+    conn_id = await _connect(client, a_token, a_unit, b_token, b_unit)
+    path = f"/families/{a_unit}/connections/{conn_id}/links"
+    async with db.SessionLocal() as session:
+        users = {
+            unit: await session.scalar(
+                select(Membership.user_id).where(Membership.family_id == UUID(unit))
+            )
+            for unit in (a_unit, b_unit)
+        }
+
+    def counter(purpose: str, unit: str) -> tuple[str, int]:
+        [(id, source, cap, _)] = CONNECTION_POLICIES[purpose]
+        owner = users[unit] if source == "user" else unit
+        return "auth:v1:connection:" + auth_key(id, str(owner)), cap
+
+    link_id = (await client.post(path, json={"member_id": a_self}, headers=_auth(a_token))).json()[
+        "id"
+    ]
+    confirm = f"/families/{b_unit}/links/{link_id}/confirm"
+    remove = f"/families/{a_unit}/links/{link_id}/remove"
+
+    # Someone outside the family never spends its budget, nor reaches their own.
+    offered, _ = counter("link_offer", a_unit)
+    before = await real_auth_redis.get(offered)
+    for method, url, body in (
+        ("POST", path, {"member_id": a_self}),
+        ("GET", path, None),
+        ("POST", remove, None),
+    ):
+        foreign = await client.request(method, url, json=body, headers=_auth(b_token))
+        assert foreign.status_code in (403, 404)
+    assert await real_auth_redis.get(offered) == before
+    for purpose in ("links_read", "link_answer"):
+        assert await real_auth_redis.get(counter(purpose, b_unit)[0]) is None
+
+    for purpose, unit, token, method, url, body in (
+        ("link_offer", a_unit, a_token, "POST", path, {"member_id": a_self}),
+        ("links_read", a_unit, a_token, "GET", path, None),
+        ("link_answer", b_unit, b_token, "POST", confirm, {"member_id": b_self}),
+        ("link_answer", a_unit, a_token, "POST", remove, None),
+    ):
+        key, cap = counter(purpose, unit)
+        await real_auth_redis.set(key, cap, ex=60)
+        refused = await client.request(method, url, json=body, headers=_auth(token))
+        assert refused.status_code == 429, refused.text
+        assert int(await real_auth_redis.get(key)) == cap
+        await real_auth_redis.delete(key)
+    [link] = (await client.get(path, headers=_auth(a_token))).json()
+    assert link["status"] == "pending"

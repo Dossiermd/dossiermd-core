@@ -98,8 +98,8 @@ export const articles: HelpArticle[] = [
         <p>
           Once it's running, the reminder appears on your calendar and pops up in the bell when it's
           due. Logging the thing it's about — a reading, a supplement dose — never resolves or advances
-          the reminder itself: that day's reminder clears on its own once the day's reading (or all of
-          the day's doses) is logged, and the reminder moves on to its next due day by itself, so
+          the reminder itself: a reading clears that day's reminder, each dose clears that day's
+          earliest one, and the reminder moves on to its next due day by itself, so
           you rarely have to dismiss anything by hand. A custom reminder has nothing to log, so mark
           it done yourself.
         </p>
@@ -237,8 +237,8 @@ export const articles: HelpArticle[] = [
         </p>
         <p>
           Supplement and measurement reminders are different: logging a dose or reading never resolves
-          or advances them. Each one moves on to its next due day by itself, and a day's reminder
-          clears once that day's reading — or all of that day's doses — is logged. See{" "}
+          or advances them. Each one moves on to its next due day by itself. A reading clears that
+          day's reminder, and each dose clears that day's earliest one. See{" "}
           <HelpLink to="/help/notifications">notifications and the bell</HelpLink>.
         </p>
         <ActionRow>

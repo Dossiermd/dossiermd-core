@@ -132,13 +132,13 @@ async def test_default_client_honours_denied_capability_admission(client, memory
     store.deny = True
     try:
         content = await client.post(
-            "/capabilities/report/content", json={}, headers={"X-Capability-Handle": handle}
+            "/capabilities/report/sealed", json={}, headers={"X-Capability-Handle": handle}
         )
         assert content.status_code in (429, 503), content.text
         assert "retry-after" in content.headers
     finally:
         store.deny = False
     content = await client.post(
-        "/capabilities/report/content", json={}, headers={"X-Capability-Handle": handle}
+        "/capabilities/report/sealed", json={}, headers={"X-Capability-Handle": handle}
     )
     assert content.status_code == 200, content.text

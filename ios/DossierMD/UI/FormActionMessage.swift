@@ -29,8 +29,12 @@ struct FormActionMessage: View {
                         .onChange(of: blockedReason) { _, message in announce(message) }
                 }
                 if let onRetry { Button(retryLabel, action: onRetry).disabled(!retryEnabled).frame(minHeight: 44) }
-                if onStartNewAfterReview != nil {
-                    Button("Start a new entry") { reviewingNewEntry = true }.frame(minHeight: 44)
+                if let onStartNewAfterReview {
+                    // A moved event saved nothing, so there is no history to check: the reset reads it again.
+                    let moved = error == EVENT_MOVED
+                    Button(moved ? "Refresh" : "Start a new entry") {
+                        if moved { onStartNewAfterReview() } else { reviewingNewEntry = true }
+                    }.frame(minHeight: 44)
                 }
             }
             .confirmationDialog("Start a new entry?", isPresented: $reviewingNewEntry, titleVisibility: .visible) {

@@ -152,19 +152,19 @@ export const SLEEP_METRICS: SleepMetric[] = [
   },
   {
     key: "nocturia",
-    label: "Nocturia",
+    label: "Times up to pee",
     unit: "",
     extract: (e) => e.nocturia,
     toChart: identity,
-    axisLabel: "Nocturia (count)",
+    axisLabel: "Times up to pee (count)",
   },
   {
     key: "latency",
-    label: "Latency",
+    label: "Time to fall asleep",
     unit: "min",
     extract: (e) => e.latency_min,
     toChart: identity,
-    axisLabel: "Time to sleep (minutes)",
+    axisLabel: "Time to fall asleep (minutes)",
   },
 ];
 

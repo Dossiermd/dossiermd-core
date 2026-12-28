@@ -104,19 +104,6 @@ final class ReportAvailabilityTests: XCTestCase {
     @MainActor func testHubWritesPreserveReportRefusalsAsTypedFailures() async throws {
         let api = fixture.repository.api
         let update = HubUpdate(version: 1, title: "T", default_window: HubWindow(preset: "90d"), tiles: [])
-        for (status, code) in cases {
-            RecoveryURLProtocol.route("/report-links", refusal(status, code))
-            do {
-                _ = try await mintHubShare(api, "family-1", "member-1", "hub-1", windowDays: nil, expiresInDays: 14,
-                                           passwordProtect: true, recipientEmail: nil, reviewToken: "fixture-review")
-                XCTFail("mint \(status) must throw")
-            } catch let error as ApiError {
-                XCTAssertEqual(error.status, status)
-                let refused = reportRefusal(error)
-                XCTAssertEqual(refused?.message, reportAvailabilityMessage(status, code, publicLink: false))
-                XCTAssertEqual(refused?.retryAfterSeconds, code == nil ? nil : 7)
-            }
-        }
         for (status, code) in cases.dropFirst(2) {
             RecoveryURLProtocol.route("/hubs/hub-1", refusal(status, code))
             do {
@@ -126,16 +113,6 @@ final class ReportAvailabilityTests: XCTestCase {
                 XCTAssertTrue(isRestoreRefusal(error))
             }
         }
-        // Controls: another JSON 503 and an HTML 503 stay Offline; a private 409 stays Blocked.
-        RecoveryURLProtocol.route("/report-links", .init(status: 503, body: #"{"detail":{"code":"other"}}"#))
-        let other = try await mintHubShare(api, "family-1", "member-1", "hub-1", windowDays: nil, expiresInDays: 14, passwordProtect: true, recipientEmail: nil, reviewToken: "fixture-review")
-        XCTAssertEqual(other, .Offline)
-        RecoveryURLProtocol.route("/report-links", .init(status: 503, contentType: "text/html", body: "Down"))
-        let html = try await mintHubShare(api, "family-1", "member-1", "hub-1", windowDays: nil, expiresInDays: 14, passwordProtect: true, recipientEmail: nil, reviewToken: "fixture-review")
-        XCTAssertEqual(html, .Offline)
-        RecoveryURLProtocol.route("/report-links", .init(status: 409, body: #"{"detail":{"code":"private_source"}}"#))
-        let blocked = try await mintHubShare(api, "family-1", "member-1", "hub-1", windowDays: nil, expiresInDays: 14, passwordProtect: true, recipientEmail: nil, reviewToken: "fixture-review")
-        XCTAssertEqual(blocked, .Blocked)
     }
 
     // MARK: the real dialogs
@@ -155,27 +132,11 @@ final class ReportAvailabilityTests: XCTestCase {
         RecoveryURLProtocol.requests().filter { $0.httpMethod == "POST" && ($0.url?.path ?? "").hasSuffix("/report-links") }.count
     }
 
-    /// URLSession hands a protocol the body as a stream, not `httpBody`.
-    private func bodyOf(_ r: URLRequest) -> Data {
-        if let b = r.httpBody { return b }
-        guard let stream = r.httpBodyStream else { return Data() }
-        stream.open(); defer { stream.close() }
-        var data = Data()
-        var buf = [UInt8](repeating: 0, count: 4096)
-        while stream.hasBytesAvailable {
-            let n = stream.read(&buf, maxLength: buf.count)
-            if n <= 0 { break }
-            data.append(buf, count: n)
-        }
-        return data
-    }
-
     private func previewPosts() -> Int {
         RecoveryURLProtocol.requests().filter { $0.httpMethod == "POST" && ($0.url?.path ?? "").hasSuffix("/report-preview") }.count
     }
 
-    // Both former dialogs are now the ONE DoctorSharingFlow (person preset, and the hub
-    // adapter HubShareDialog(repo, session, hub, window, onDismiss)). Person → Continue → Review
+    // The one DoctorSharingFlow, here with a person preset. Person → Continue → Review
     // issues ONLY POST report-preview; Continue to delivery stays disabled under the hold.
     @MainActor private func loggedInSession() throws -> Session {
         guard case .LoggedIn(let session) = vm.auth else {
@@ -195,7 +156,7 @@ final class ReportAvailabilityTests: XCTestCase {
         let session = try loggedInSession()
         let host = DecimalFormHost(AnyView(DoctorSharingFlow(
             repo: fixture.repository, session: session,
-            preset: DoctorSharingPreset(memberId: "member-1", sections: ["records"], conditionIds: [], windowDays: nil, hubRef: nil),
+            preset: DoctorSharingPreset(memberId: "member-1", sections: ["records"], conditionIds: [], windowDays: nil),
             onDismiss: {}
         )))
         defer { host.close() }
@@ -211,40 +172,6 @@ final class ReportAvailabilityTests: XCTestCase {
         XCTAssertEqual(linkPosts(), 0)
         XCTAssertFalse(credentialsVisible(host))
         XCTAssertEqual(try fixture.tokens.accessToken(), "access")
-        if case .LoggedIn = vm.auth {} else { XCTFail("a review must not end the session") }
-    }
-
-    @MainActor func testHubShareReviewIsHeldAndNeverMints() async throws {
-        let hubJson = #"{"id":"hub-1","member_id":"member-1","title":"Health","version":1,"inherited_private":false,"default_window":{"preset":"90d"}}"#
-        let hub = try JSONDecoder().decode(HubOut.self, from: Data(hubJson.utf8))
-        RecoveryURLProtocol.reset()
-        RecoveryURLProtocol.route("/families/family-1/members", .init(body: roster))
-        RecoveryURLProtocol.route("/hubs/hub-1", .init(body: hubJson))
-        RecoveryURLProtocol.route("/hubs/hub-1/share-preview", .init(body: #"{"blocked":false,"included":[],"dropped":[],"tiles":[]}"#))
-        RecoveryURLProtocol.route("/members/member-1/report-links", .init(body: "[]"))
-        RecoveryURLProtocol.route("/members/member-1/report-preview", .init(body: reviewed))
-        let session = try loggedInSession()
-        let host = DecimalFormHost(AnyView(HubShareDialog(repo: fixture.repository, session: session, hub: hub,
-            window: TimeRangeSel(preset: "90d"), onDismiss: {})))
-        defer { host.close() }
-        try await host.activate(DoctorSharingCopy.CONTINUE)
-        try await host.waitFor { host.accessibleObjects.contains {
-            $0.accessibilityLabel == ReportReviewCopy.REVIEW_ACTION && !$0.accessibilityTraits.contains(.notEnabled)
-        } }
-        try await host.activate(ReportReviewCopy.REVIEW_ACTION)
-        try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel == ReportReviewCopy.NATIVE_RENDERER_HOLD } }
-        XCTAssertTrue(host.accessibleObjects.contains {
-            $0.accessibilityLabel == DoctorSharingCopy.CONTINUE_TO_DELIVERY && $0.accessibilityTraits.contains(.notEnabled)
-        })
-        XCTAssertEqual(previewPosts(), 1)
-        XCTAssertEqual(linkPosts(), 0)
-        // The review never shows the private-condition copy.
-        XCTAssertFalse(host.accessibleObjects.contains { $0.accessibilityLabel == HubCopy.SHARE_BLOCKED })
-        let body = try XCTUnwrap(RecoveryURLProtocol.requests().first { ($0.url?.path ?? "").hasSuffix("/report-preview") })
-        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: bodyOf(body)) as? [String: Any])
-        XCTAssertEqual(sent["hub_ref"] as? String, "hub-1")
-        XCTAssertEqual(sent["sections"] as? [String], [])
-        XCTAssertTrue(sent["window_days"] == nil || sent["window_days"] is NSNull)
         if case .LoggedIn = vm.auth {} else { XCTFail("a review must not end the session") }
     }
 }

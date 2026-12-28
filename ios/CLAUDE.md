@@ -40,7 +40,10 @@ into both targets (and the test target). Two structural differences from Android
 draw, so charts are real vector `Canvas` paths rather than bitmaps; and WidgetKit's **accessory
 families** (`.accessoryCircular`/`.accessoryRectangular`/`.accessoryInline`) cover the lock screen
 *and* Apple Watch complications, so there is no separate watchOS target. Interactive taps are
-`AppIntent`s that run in the EXTENSION, which cannot reach the repository — so they queue into
+`AppIntent`s. The water tap runs in the EXTENSION, which cannot reach the repository; the dose tick
+(`LogDoseIntent`, a `LiveActivityIntent`) runs in the app's process, so that it can take the dose's
+waiting reminder down at once (`Reminders.widgetDoseTapped`). That can launch the app, so a launch keeps a
+lock timeout that is still running (`WidgetRefresh.setLockStateOnLaunch`). Both queue into
 `WidgetActionQueue` and the app sends them through the same wrappers on its next run (a tap is
 optimistic; the widget shows the bump immediately). `WidgetRefresh.clear()` fires on logout and
 duress, the twin of Android's `clearWidgets`.
@@ -80,10 +83,12 @@ Degraded-network rules (twin: Android `widget/WidgetRefresh.kt`, same rules):
   and the offline queue. It leaves the App Group (`WidgetActionQueue.remove`) only on `.SYNCED` /
   `.CAPTURED` / `.SAVED_OFFLINE`, on DossierMD's own JSON 4xx (`isRefused`: not 401/408/429, not an
   appliance's non-JSON page; toasts `WATER_NOT_LOGGED` / `DOSE_NOT_LOGGED`), or when the user discards
-  it. Anything else, an undecodable 2xx included, stays queued for the next run. A tap whose send
+  it. The drain waits for a captured tap's verdict (`awaitSync`, twin: Android), so an accepted one is
+  rebuilt from the server at once; a refused one (`RefusedForReviewError`) stays in the offline queue
+  for review and its figures are withheld (`withholdFigures`) until the rebuild. Anything else, an undecodable 2xx included, stays queued for the next run. A tap whose send
   was answered without a verdict (a sign-in page, a proxy's page, a 5xx), or that could not be saved on
   the device, `STUCK_AFTER` (3) times is shown in the shell (`StuckWidgetTapsNotice`).
-- **Drain and rebuild.** Overlapping refreshes share one drain. Only a tap just handed to the offline
+- **Drain and rebuild.** Overlapping refreshes share one drain. Only a tap left waiting in the offline
   queue, a lock or a session change skips the rebuild; a tap still held is counted into the rebuilt
   figures (`withHeldTaps`), in the same transaction as the write. A refresh never publishes over a
   later one's figures (`isNewer`), and a tap saved during its reads keeps the larger of the two counts
@@ -96,7 +101,7 @@ Degraded-network rules (twin: Android `widget/WidgetRefresh.kt`, same rules):
 - **Where things live.** `PendingWidgetAction`/`WidgetActionQueue` live in
   `DossierMDWidgetsShared/WidgetActionQueue.swift` and `withDoseLogged` in
   `DossierMDWidgetsShared/WidgetSnapshot.swift` (both compiled into the app, the extension and the
-  tests); `DossierMDWidgets/WidgetIntents.swift` is extension-only. The next-item clock is the
+  tests), as is `LogDoseIntent.swift`; `DossierMDWidgets/WidgetIntents.swift` is extension-only. The next-item clock is the
   account zone's wall clock (`WidgetRefresh.clock`).
 
 ## App lock and session end
@@ -182,7 +187,9 @@ neutral copy neutral. A dose still waiting for its time keeps its sound and bann
   owner once, or persists sign-in-required. The explicit `beginReauthentication` action calls
   checked `retainForReauthentication`: write held marker, remove active marker, then invalidate
   queues and clear auth. Marker failure keeps credentials, ciphertext, key and usable queue
-  instances for Retry; it never falls back to destructive `hold()`. Existing same-/different-user
+  instances for Retry; it never falls back to destructive `hold()`. A background write
+  can make the scope active again before the old guard is retired, so it is held once more after
+  that. Existing same-/different-user
   `/me` reconciliation and cancelled-sign-in retention stay binding.
 - **Reserved refusal cleanup.** Verified expiry holds before credential removal; other verified
   refusals retain the existing wipe policy. Vault IO runs outside the token monitor. Detach old
@@ -248,8 +255,9 @@ Twin: Android `data/DossierMDRepository.kt` / `security/VaultCustody.kt`, web `l
   apart with `keyless: false`, and a 428 there holds them (`HealthSyncResult.heldForKeys`) and the
   cursor until a sync that has the keys. "Re-import" sends every row that way, and so does the first sync after a sign-in, with `keep_stored`: the server leaves out what it has, so the person's corrections stay. A HealthKit query that failed (`healthReadResult`) also holds the cursor. The sync sends while it reads (`readSamples(emit:)`, a week of one type at a time), because a year does not fit in memory; `healthUploadCut` keeps the readings of one moment in one upload. One sync runs at a time (`healthSyncLease`). Any other background write (sleep entries, health sources) goes keyless without the marker,
   is refused, and waits for a foreground sync.
-- **Journal prose.** `journalSealAuthor` is the one rule for which journal is sealed;
-  `DossierMDRepository.sealedJournalBody` binds the family and entry id like the screen does; a
+- **Journal prose.** `journalSealAuthor` is the one rule for which journal is sealed: the person's own,
+  shared or not (only `UI/JournalShare.swift` sends its words readable, after a yes on this device);
+  `DossierMDRepository.sealedJournalBody` seals for the family and person like the screen does; a
   dictated note for a sealed journal leaves as the day's WHOLE sealed prose
   (`sealDictatedNotes`, UI/VoiceCard.swift: a live `rawApi` read of the day, opened, the note
   added after a blank line), because the server replaces sealed prose; with no key it is refused
