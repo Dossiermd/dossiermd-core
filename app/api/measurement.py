@@ -1080,7 +1080,10 @@ async def batch_log_measurements(
         m.id: m
         for draft_id, rows in matches.items()
         for m in rows
-        if draft_id not in held_drafts and m.id not in held_ids and m.id not in edited
+        if m.id not in held_ids
+        and m.id not in edited
+        # Beside a held total, one left behind for the same day would add to the day's sum.
+        and (draft_id not in held_drafts or (m.left_at and m.total_day))
     }
     if unwritable:
         await leave_copies(

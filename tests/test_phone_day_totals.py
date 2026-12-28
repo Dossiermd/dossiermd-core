@@ -299,6 +299,19 @@ async def test_a_reading_sent_to_both_units_is_not_copied_back_beside_a_copy_lef
     assert await _listed(client, token, b, b_self) == [70, 70]  # the copy left, and the new one
 
 
+async def test_a_total_sent_to_both_units_replaces_the_one_left(client):
+    token, a, a_self, b = await _two_units(client, "left-total-both@example.com")
+    b_self = await _self_in(client, token, b)
+    [mine] = await _send(client, token, a, total(a_self, 800, MORNING))
+    await _role_in(b, Role.viewer)
+    await _delete_reading(client, token, a, a_self, mine["id"])
+    await _role_in(b, Role.owner)
+    await _send(client, token, a, total(a_self, 9000, NOON))
+    await _send(client, token, b, total(b_self, 9000, NOON))
+    assert await _listed(client, token, b, b_self) == [9000]
+    assert await _listed(client, token, a, a_self) == [9000]
+
+
 @pytest.mark.parametrize("both", [False, True])
 async def test_two_readings_of_one_moment_both_stay(client, both):
     token, a, a_self, b = await _two_units(client, f"left-pair-{both}@example.com")
