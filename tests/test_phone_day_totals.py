@@ -477,15 +477,30 @@ async def test_reimporting_brings_a_unit_up_to_date_after_a_read_only_time(clien
     token, a, a_self, b = await _two_units(client, "after-read-only@example.com")
     b_self = await _self_in(client, token, b)
     heart = reading(a_self, value=61, overwrite=True)
+    gone = reading(a_self, value=55, measured_at=ago(300).isoformat())  # no longer on the phone
     [first] = await _send(client, token, a, total(a_self, 800, MORNING))
     await _role_in(b, Role.viewer)
-    await _send(client, token, a, total(a_self, 9000, NOON), heart)
+    await _send(client, token, a, total(a_self, 9000, NOON), heart, gone)
     await _role_in(b, Role.owner)
     assert await _listed(client, token, b, b_self) == [800]
+    r = await client.get(
+        f"/families/{a}/measurements/export.csv",
+        headers=await proof_headers(client, _auth(token), a),
+    )
+    assert r.status_code == 200, r.text
     await _reimport(client, token, a, a_self, first["id"])
     await _send(client, token, a, total(a_self, 9000, NOON), heart)
-    assert await _listed(client, token, a, a_self) == [61, 9000]
-    assert await _listed(client, token, b, b_self) == [61, 9000]
+    for unit, member in ((a, a_self), (b, b_self)):
+        assert await _listed(client, token, unit, member) == [61, 9000]
+    r = await client.post(
+        f"/families/{a}/measurements/import",
+        files={"file": ("measurements.csv", r.content, "text/csv")},
+        data={"member_id": a_self, "format": "csv"},
+        headers=_auth(token),
+    )
+    assert (r.json()["created"], r.json()["duplicates"]) == (1, 2), r.text
+    for unit, member in ((a, a_self), (b, b_self)):
+        assert await _listed(client, token, unit, member) == [55, 61, 9000]
 
 
 async def test_typing_a_reading_again_brings_a_unit_up_to_date_after_a_read_only_time(client):
