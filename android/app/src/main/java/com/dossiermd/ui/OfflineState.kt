@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,6 +32,7 @@ import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.QueueOpen
 import com.dossiermd.ui.design.ListReadError
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneColor
 import com.dossiermd.ui.theme.toneTint

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -22,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.liveRegion
+import com.dossiermd.ui.design.TextButton
 
 // TWIN: iOS UI/PendingCaptures.swift.
 internal const val CAPTURE_RECEIPT = "Saved — will sync"
@@ -228,7 +228,7 @@ internal fun RefusedCaptureReceipt(
         MutedText(write.failureBody?.let(::serverDetail)
             ?: "DossierMD refused to save this $noun. Your copy is still on this device.")
         if (reviewLabel != null && onReview != null) {
-            androidx.compose.material3.TextButton(onClick = onReview) { androidx.compose.material3.Text(reviewLabel) }
+            com.dossiermd.ui.design.TextButton(onClick = onReview) { androidx.compose.material3.Text(reviewLabel) }
         }
         RefusedEntryActions(repo.offlineQueue(), write.idempotencyKey, write.failureStatus, noun)
     }

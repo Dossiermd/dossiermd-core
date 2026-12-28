@@ -8,12 +8,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.UsageOut
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.tabular
 

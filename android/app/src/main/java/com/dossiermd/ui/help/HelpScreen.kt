@@ -23,17 +23,14 @@ import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Warning
-import androidx.compose.material3.TextButton
 import com.dossiermd.ui.design.RecordListBody
 import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RowTrail
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,7 +55,10 @@ import com.dossiermd.ui.EmptyState
 import com.dossiermd.ui.MutedText
 import com.dossiermd.ui.ScreenColumn
 import com.dossiermd.ui.SectionCard
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ListDetailLayout
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.isTwoPane
 import com.dossiermd.ui.theme.successColor
 

@@ -4,8 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
@@ -61,8 +59,10 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.SearchHit
 import com.dossiermd.data.operatorFlagValue
 import com.dossiermd.data.Session
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.StatusTagPlacement
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneColor
 import com.dossiermd.ui.theme.toneTint

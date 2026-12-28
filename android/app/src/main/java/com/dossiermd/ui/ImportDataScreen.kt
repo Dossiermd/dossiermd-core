@@ -14,11 +14,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -36,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import com.dossiermd.data.Session
 import com.dossiermd.ui.design.*
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.PillShape
 import com.dossiermd.ui.theme.Space
 import java.time.Instant

@@ -578,7 +578,7 @@ export function LabsPage() {
         actions={
           person && catalog.data ? (
             <WriteGate>
-              <AddLabPanelDialog familyId={familyId} member={person} catalog={catalog.data} />
+              <AddLabPanelDialog familyId={familyId} member={person} catalog={catalog.data} primary />
             </WriteGate>
           ) : undefined
         }

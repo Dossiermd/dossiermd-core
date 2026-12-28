@@ -344,7 +344,7 @@ class AssessmentWriteRetryTest {
         compose.renderScreen { AssessmentsScreen(repo, testSession()) }
         compose.awaitText("History (1)")
         compose.onNodeWithText("History (1)").performScrollTo().performClick()
-        compose.onNodeWithText("tap to delete", substring = true).performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Delete assessment of", substring = true).performScrollTo().performClick()
         compose.awaitText("Delete assessment?")
         compose.onNodeWithText("Delete", substring = false).performClick()
         compose.awaitText("Could not delete assessment. Try again.")

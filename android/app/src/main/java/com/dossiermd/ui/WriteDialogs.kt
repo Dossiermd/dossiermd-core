@@ -19,7 +19,6 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.EditorDialog
@@ -29,7 +28,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,7 +51,9 @@ import com.dossiermd.data.MemberDto
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.RecordCreate
 import com.dossiermd.data.RecordOut
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.StatusTag
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -823,7 +823,7 @@ internal fun AddRecordDialog(
         confirmButton = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FormActionMessage(write?.error ?: error, blockedReason, onRetry = onRetry?.takeIf { write?.canRetry == true }, retryEnabled = write?.canRetry == true, failureRevision = write?.failureRevision ?: 0, onStartNewAfterReview = if (write?.phase == WritePhase.PARKED) ({ write.startNewAfterReview() }) else null)
-                androidx.compose.material3.Button(
+                com.dossiermd.ui.design.Button(
                     modifier = Modifier.fillMaxWidth(),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
                     enabled = coreOwner.allowed && session.activeFamilyId == familyId && valid && !locked && blockedReason == null && heldMatch == null && !codingChoiceRequired,

@@ -99,6 +99,7 @@ export function AllergiesPage() {
                 member={person}
                 defaultType="allergy"
                 allowedTypes={["allergy", "intolerance"]}
+                primary
               />
             </WriteGate>
           )

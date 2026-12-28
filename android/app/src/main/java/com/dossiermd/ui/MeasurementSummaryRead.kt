@@ -1,10 +1,10 @@
 package com.dossiermd.ui
 
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.MeasurementOut
 

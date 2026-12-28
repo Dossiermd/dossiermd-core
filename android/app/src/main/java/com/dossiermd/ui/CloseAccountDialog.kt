@@ -15,6 +15,8 @@ import com.dossiermd.data.SharedFamilyChoice
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 
 /** Membership identity ignores names, counts and ordering, as in web SettingsPage.closeMembership. */
 private fun closeMembership(preview: ClosePreviewOut): Any =

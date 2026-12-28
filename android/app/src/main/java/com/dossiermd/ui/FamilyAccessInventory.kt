@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,7 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -29,6 +30,7 @@ import com.dossiermd.data.MembershipOut
 import com.dossiermd.data.MembershipUpdate
 import com.dossiermd.data.Session
 import com.dossiermd.ui.design.*
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Tone
 
 /*
@@ -194,14 +196,14 @@ private fun FamilyAccessInventoryContent(
             }?.onFailure {
                 SectionReadError(INVITATIONS_READ_ERROR, onRetry = { invitationRetry++ }, heading = INVITATIONS_READ_HEADING)
             }
-            ExpandSection("Manage access", open = manageOpen, onOpenChange = { manageOpen = it }) {
+            ExpandSection("Manage access", open = manageOpen, onOpenChange = { manageOpen = it }, alignStart = true) {
                 // Read-safe: the inventory above shows the failure.
                 RecordListBody(listOf(RecordSection("Change access", memberships?.getOrNull().orEmpty().filter { !it.is_self && canManageMembership(session.role, it.role) }.map { member ->
                     RecordRow(member.display_name, roleLabel(member.role), RowTrail.Chevron, { actWrite.clear(); editing = member })
                 })))
             }
         }
-        TextButton(onClick = onOpenHelp) { Text("Learn more about members, logins & invites") }
+        TextButton(onClick = onOpenHelp, contentPadding = PaddingValues(0.dp), shape = RectangleShape) { Text("Learn more about members, logins & invites") }
     }
 
     resent?.let { invitation ->

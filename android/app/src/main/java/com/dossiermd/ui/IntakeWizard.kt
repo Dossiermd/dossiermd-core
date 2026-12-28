@@ -24,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.Button
 import com.dossiermd.ui.design.Dialog
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ListReadLoading
@@ -37,11 +36,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +79,9 @@ import com.dossiermd.data.IntakeProcedureAnswer
 import com.dossiermd.data.IntakeScreenerAnswer
 import com.dossiermd.data.IntakeSubmissionSummaryOut
 import com.dossiermd.data.QuestionnaireDefOut
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 import kotlinx.coroutines.launch
 
 /**

@@ -1,14 +1,14 @@
 package com.dossiermd.ui
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.SigninLinkExchangeRequest
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.DossierTextField
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout

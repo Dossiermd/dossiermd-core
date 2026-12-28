@@ -247,6 +247,7 @@ struct MeasurementsScreen: View {
     @StateObject private var rangeSheet = FocusPresentation()
     // The reading's save in flight, and the error shown inside the shared form.
     @State private var deleteReading: MeasurementOut? = nil
+    @State private var confirmDeleteNote: MeasurementAnnotationOut? = nil
     @State private var showTrend = false
     // The window selector owns the fetched range (server-side windowing) — reset per member
     // (Kotlin `remember(memberId)`).
@@ -1071,6 +1072,18 @@ struct MeasurementsScreen: View {
         } message: { m in
             Text(deleteReadingPrompt(m))
         }
+        .confirmDialog(
+            "Delete chart note?",
+            isPresented: Binding(get: { confirmDeleteNote != nil }, set: { if !$0 { confirmDeleteNote = nil } }),
+            message: "This removes the note from the chart. This can't be undone.",
+            confirmLabel: "Delete"
+        ) {
+            if let a = confirmDeleteNote {
+                actions.run("note|\(a.id)", "Could not delete chart note. Try again.", deleting: true) {
+                    try await vm.repo.api.deleteAnnotation(fid, a.id)
+                } onDone: { refresh += 1 }
+            }
+        }
     }
 
     // MARK: - Pieces
@@ -1285,8 +1298,12 @@ struct MeasurementsScreen: View {
                         ForEach(shown, id: \.id) { m in
                             RowItem(
                                 title: m.display(),
-                                subtitle: recentReadingLine(m) + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : "") + (editable ? " · tap to delete" : ""),
-                                onClick: !editable ? nil : { deleteReading = m }
+                                subtitle: recentReadingLine(m) + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : ""),
+                                trailing: {
+                                    if editable {
+                                        RowDeleteButton(description: "Delete \(m.display()) of \(fmtInstant(measuredMillis(m.measured_at)))") { deleteReading = m }
+                                    }
+                                }
                             )
                             .below {
                                 if let id = m.document_id {
@@ -1378,11 +1395,11 @@ struct MeasurementsScreen: View {
                 ForEach(Array(matches.prefix(noteVisible)), id: \.id) { a in
                     RowItem(
                         title: a.note,
-                        subtitle: fmtDate(a.at) + (editable ? " · tap to delete" : ""),
-                        onClick: !editable ? nil : {
-                            actions.run("note|\(a.id)", "Could not delete chart note. Try again.", deleting: true) {
-                                try await vm.repo.api.deleteAnnotation(fid, a.id)
-                            } onDone: { refresh += 1 }
+                        subtitle: fmtDate(a.at),
+                        trailing: {
+                            if editable {
+                                RowDeleteButton(description: "Delete note of \(fmtDate(a.at))") { confirmDeleteNote = a }
+                            }
                         }
                     )
                 }
@@ -1589,7 +1606,7 @@ struct MeasurementSparklines: View {
                 Text(tile.label)
                     .font(.caption)
                     .foregroundStyle(Color.brandMutedFg)
-                    .lineLimit(1)
+                    .lineLimit(2, reservesSpace: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let onToggleFavorite {
                     Button {

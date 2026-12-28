@@ -13,10 +13,8 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -148,7 +146,7 @@ fun ConfirmDialog(
                         )
                     } else {
                         ButtonDefaults.buttonColors()
-                    },
+                    }.readableWhenDisabled(),
                 ) {
                     Text(if (busy) "$confirmLabel…" else confirmLabel)
                 }
