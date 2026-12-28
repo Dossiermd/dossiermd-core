@@ -349,7 +349,7 @@ async def import_workout_route(
     """Import a GPS route file (GPX, TCX or FIT) as a cardio workout — distance/elevation/moving-
     time/breaks are computed server-side; the coordinates are stored Tier-1 encrypted. No
     external geo calls."""
-    await get_member(session, family_id, member_id, named=False)
+    await _require_family_member(session, family_id, member_id)
     await _require_route_feature(session, family_id, current)
     authority = await release_upload_authority(
         session, request, current, family_id=family_id, member_id=member_id

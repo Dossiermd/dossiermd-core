@@ -319,7 +319,7 @@ async def upload_document(
                 detail="Use a name of 400 characters or fewer.",
             )
     with session.no_autoflush:
-        await get_member(session, family_id, member_id, named=False)
+        await get_member(session, family_id, member_id)
 
     authority = await release_upload_authority(
         session, request, current, family_id=family_id, member_id=member_id
@@ -527,7 +527,7 @@ async def upload_collection(
     single-document upload for those.
     """
     with session.no_autoflush:
-        await get_member(session, family_id, member_id, named=False)
+        await get_member(session, family_id, member_id)
 
     authority = await release_upload_authority(
         session, request, current, family_id=family_id, member_id=member_id

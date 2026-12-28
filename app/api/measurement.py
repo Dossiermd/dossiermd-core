@@ -2778,7 +2778,7 @@ async def import_measurements(
     # as app/api/integrations.py:90,147,175: a disabled integration looks absent.
     if not await integration_enabled_for(session, "file_import", current.user, family_id=family_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, _FILE_IMPORT_DISABLED)
-    await get_member(session, family_id, member_id, named=False)
+    await _require_member(session, family_id, member_id)
     if fmt not in HEALTH_FORMATS:
         raise HTTPException(
             422, "unsupported format (supported: " + ", ".join(HEALTH_FORMATS) + ")"
@@ -3047,7 +3047,7 @@ async def preview_measurement_import(
     # 404-means-hidden and would show an error toast on a 403.
     if not await integration_enabled_for(session, "file_import", current.user, family_id=family_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, _FILE_IMPORT_DISABLED)
-    await get_member(session, family_id, member_id, named=False)
+    await _require_member(session, family_id, member_id)
 
     if format is not None and format not in HEALTH_FORMATS:
         raise HTTPException(
