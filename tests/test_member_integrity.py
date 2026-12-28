@@ -20,6 +20,7 @@ from app.deps import get_dispatcher
 from app.main import app
 from app.models.family import FamilyMember
 from app.models.relationship import MemberRelationship, RelationType
+from app.services.life_dates import drop_impossible_life_dates
 from app.services.tree import (
     ANCESTRY_LOOP,
     FULL_SIBLINGS_CLASH,
@@ -350,6 +351,88 @@ async def test_unrelated_patch_on_legacy_invalid_row_succeeds(client):
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["display_name"] == "Renamed"
+
+
+TOO_OLD = (
+    "This person would be over 120 years old. Mark them as deceased or correct when they were born."
+)
+
+
+@pytest.mark.asyncio
+async def test_life_dates_question_a_living_person_born_too_long_ago(client):
+    token, unit, _ = await _context(client, "h1n@example.com")
+    for field, value in (("birth_year", 1850), ("birth_date", "1850-06-01")):
+        resp = await client.post(
+            f"/families/{unit}/members",
+            json={"display_name": "Ancestor", field: value},
+            headers=_auth(token),
+        )
+        _assert_422(resp, field, TOO_OLD)
+    # Deceased, or 120 this year: both fine.
+    ancestor = await _add(client, token, unit, birth_year=1850, is_deceased=True)
+    await _add(client, token, unit, birth_year=_utc_today().year - 120)
+    resp = await client.patch(
+        f"/families/{unit}/members/{ancestor}", json={"is_deceased": False}, headers=_auth(token)
+    )
+    _assert_422(resp, "birth_year", TOO_OLD)
+
+
+@pytest.mark.asyncio
+async def test_life_dates_already_stored_never_block_a_rename(client):
+    """The phones send the unchanged dates with every edit."""
+    import app.db as _db
+
+    token, unit, _ = await _context(client, "h1o@example.com")
+    mid = await _add(client, token, unit)
+    async with _db.SessionLocal() as session:
+        row = await session.get(FamilyMember, uuid.UUID(mid))
+        row.birth_year = 1850
+        await session.commit()
+    for body in (
+        {"display_name": "One"},
+        {"display_name": "Two", "birth_year": 1850, "birth_date": None, "is_deceased": False},
+    ):
+        resp = await client.patch(
+            f"/families/{unit}/members/{mid}", json=body, headers=_auth(token)
+        )
+        assert resp.status_code == 200, resp.text
+    resp = await client.patch(
+        f"/families/{unit}/members/{mid}", json={"birth_year": 1851}, headers=_auth(token)
+    )
+    _assert_422(resp, "birth_year", TOO_OLD)
+
+
+@pytest.mark.asyncio
+async def test_life_dates_store_no_date_of_passing_for_a_living_person(client):
+    token, unit, _ = await _context(client, "h1p@example.com")
+    died = {"deceased_on": "2000-01-01", "deceased_on_approximate": True}
+
+    async def stored(mid: str) -> tuple:
+        got = (await client.get(f"/families/{unit}/members/{mid}", headers=_auth(token))).json()
+        return got["deceased_on"], got["deceased_on_approximate"]
+
+    mid = await _add(client, token, unit, birth_year=1950, is_deceased=False, **died)
+    assert await stored(mid) == (None, False)
+    mid = await _add(client, token, unit, birth_year=1950, is_deceased=True, **died)
+    assert await stored(mid) == ("2000-01-01", True)
+    resp = await client.patch(
+        f"/families/{unit}/members/{mid}", json={"is_deceased": False}, headers=_auth(token)
+    )
+    assert resp.status_code == 200, resp.text
+    assert await stored(mid) == (None, False)
+
+
+def test_life_dates_of_an_imported_ancestor_are_kept():
+    """The year is right and only the death is missing, so an import must not lose it."""
+    dates = {
+        "birth_year": 1850,
+        "birth_date": None,
+        "is_deceased": False,
+        "deceased_on": None,
+        "deceased_on_approximate": False,
+    }
+    assert drop_impossible_life_dates(dates) == 0
+    assert dates["birth_year"] == 1850
 
 
 # --- ancestry cycles --------------------------------------------------------------

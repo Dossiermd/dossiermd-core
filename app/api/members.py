@@ -135,7 +135,12 @@ from app.services.tree import (
     shared_parent_edges,
     splits_full_siblings,
 )
-from app.tasks import TaskDispatcher, commit_and_run_followups, wake_erasure_safely
+from app.tasks import (
+    TaskDispatcher,
+    commit_and_run_followups,
+    publish_propagated_families,
+    wake_erasure_safely,
+)
 
 router = APIRouter(prefix="/families/{family_id}", tags=["members"])
 
@@ -269,6 +274,9 @@ async def create_member(
     )
     if errors:
         raise HTTPException(422, detail=errors)  # int literal: the constant was renamed
+    if not req.is_deceased:
+        # A living person has no date of passing.
+        req.deceased_on, req.deceased_on_approximate = None, False
     # A form's retry after a lost response answers with the person the first attempt
     # created. Looked up BEFORE the seat check: that attempt may have taken the last seat, and
     # its retry would otherwise be refused for the person it is asking about. Nothing else
@@ -364,6 +372,7 @@ async def create_member(
     await commit_and_run_followups(session)
     await publish_change(redis, family_id, "members")
     await publish_change(redis, family_id, "tree")
+    await publish_propagated_families(redis, session)
     if rel is not None:
         await publish_change(redis, family_id, "relationships")
     if created_record:
@@ -510,6 +519,8 @@ async def update_member(
     if data.get("sleep_target_min") == 0:
         data["sleep_target_min"] = None  # 0 = back to the 8-hour default
     new_display_name = data.pop("display_name", None)
+    # The phones send the dates with every edit, so only a new value counts as a change.
+    dates_changed = {f for f in LIFE_DATE_FIELDS & data.keys() if data[f] != getattr(member, f)}
     for field, value in data.items():
         setattr(member, field, value)
     if new_display_name is not None:
@@ -518,16 +529,19 @@ async def update_member(
             await persist_and_mask_member_name(session, tc, member, str(new_display_name))
         finally:
             tc.close()
-    # Validate the MERGED dates (what the row will hold), and only when a date field was
-    # sent: a legacy row with an impossible date stays renameable. A raise rolls back.
-    if LIFE_DATE_FIELDS & data.keys():
+    if not member.is_deceased and LIFE_DATE_FIELDS & data.keys():
+        # A living person has no date of passing.
+        member.deceased_on, member.deceased_on_approximate = None, False
+    # Validate the MERGED dates (what the row will hold), and only when a date field
+    # changed: a legacy row with an impossible date stays renameable. A raise rolls back.
+    if dates_changed:
         errors = life_date_errors(
             birth_year=member.birth_year,
             birth_date=member.birth_date,
             is_deceased=member.is_deceased,
             deceased_on=member.deceased_on,
             deceased_on_approximate=member.deceased_on_approximate,
-            changed=set(data.keys()),
+            changed=dates_changed,
         )
         if errors:
             raise HTTPException(422, detail=errors)  # int literal: the constant was renamed
@@ -561,6 +575,7 @@ async def update_member(
     await commit_and_run_followups(session)
     await publish_change(redis, family_id, "members")
     await publish_change(redis, family_id, "tree")
+    await publish_propagated_families(redis, session)
     if created_record:
         await publish_change(redis, family_id, "records")
     if silenced:

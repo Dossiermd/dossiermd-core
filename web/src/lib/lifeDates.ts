@@ -15,6 +15,8 @@ export interface LifeDatesProblem {
   message: string;
 }
 
+const MAX_LIVING_AGE_YEARS = 120;
+
 export function lifeDatesProblem(v: {
   birthDate: string;
   birthYear: string;
@@ -29,6 +31,18 @@ export function lifeDatesProblem(v: {
   }
   if (v.birthDate && v.birthDate > v.today) {
     return { field: "birth_date", message: "Date of birth can't be in the future." };
+  }
+  // Only a whole typed year: "19" (or a date field's "0019") on the way to "1990" is not one yet.
+  const born = v.birthDate ? v.birthDate.slice(0, 4) : v.birthYear;
+  if (
+    !v.deceased &&
+    /^[1-9]\d{3}$/.test(born) &&
+    Number(born) < Number(v.today.slice(0, 4)) - MAX_LIVING_AGE_YEARS
+  ) {
+    return {
+      field: v.birthDate ? "birth_date" : "birth_year",
+      message: `This person would be over ${MAX_LIVING_AGE_YEARS} years old. Mark them as deceased or correct when they were born.`,
+    };
   }
   // Death checks only for someone marked deceased: a stale date of passing left on a person
   // marked alive again must never block an edit.

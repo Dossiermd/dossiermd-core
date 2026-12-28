@@ -804,7 +804,7 @@ async def phenoage_for_member(
     member_id: uuid.UUID,
     principal: Principal,
     *,
-    as_of: datetime.date | None = None,
+    today: datetime.date,
 ) -> phenoage.PhenoAgeResult | None:
     """Biological age from the member's most recent bloodwork, or None.
 
@@ -818,13 +818,15 @@ async def phenoage_for_member(
     age coefficient is 0.0804/year, so a mid-year approximation moves the estimate by well
     under a month.
 
+    ``today`` is the day on the reader's account: a lab dated today there counts, even when the
+    server's date is still a day behind.
+
     Only the nine PhenoAge analytes are read, and only within the freshness window: this
     opens the crypto boundary ONCE for the whole set, like `analyte_series` does.
     """
     member = await session.get(FamilyMember, member_id)
     if member is None or member.family_id != family_id:
         return None
-    today = as_of or datetime.date.today()
     if member.birth_date is not None:
         age_years = (today - member.birth_date).days / 365.25
     elif member.birth_year is not None:

@@ -191,6 +191,7 @@ export function EditDetailsDialog({
             <BirthDateField
               birthDate={birthDate}
               birthYear={birthYear}
+              deceased={deceased}
               allowUnknown={allowUnknownBirth}
               unknown={allowUnknownBirth && !member.birth_date && !member.birth_year}
               onChange={(v) => {
@@ -273,7 +274,7 @@ export function EditDetailsDialog({
                 )}
               </>
             )}
-            {/* BirthDateField already announces a future birth year inline (it does whenever
+            {/* BirthDateField already announces a wrong birth year inline (it does whenever
                 no exact date backs the year) — don't say it twice. */}
             <FormError
               message={
