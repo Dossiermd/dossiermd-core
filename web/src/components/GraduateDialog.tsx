@@ -116,7 +116,7 @@ export function GraduateDialog({ familyId, member }: { familyId: string; member:
                   onChange={(e) => setEmail(e.target.value)}
                 />
               </Field>
-              <RetentionChooser value={retention} onChange={setRetention} />
+              <RetentionChooser value={retention} onChange={setRetention} handover />
               <label
                 htmlFor="graduate-keep-connected"
                 className="flex items-start justify-between gap-4 rounded-lg border p-4"

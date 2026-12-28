@@ -83,6 +83,9 @@ describe("GraduateDialog", () => {
     expect(screen.getByText(/You'll get a link to send Robin Doe/)).toBeTruthy();
     expect(screen.queryByText(/server|configured/)).toBeNull();
     expect(screen.getByRole("button", { name: "Create invite" })).toBeTruthy();
+    // The move-out promise doesn't hold for a link.
+    expect(screen.queryByText(/Their journal always moves with them/)).toBeNull();
+    expect(screen.getByText(/A link can't move a journal or anything else kept private/)).toBeTruthy();
   });
 
   it("shows the link-scope notice while keep-connected is on, and removes it when switched off", () => {

@@ -34,11 +34,14 @@ export function RetentionChooser<T extends string = Retention>({
   value,
   onChange,
   options,
+  handover = false,
   disabled = false,
 }: {
   value: T;
   onChange: (v: T) => void;
   options?: readonly { value: T; label: string; hint?: string }[];
+  /** A handover by link, which can't carry anything private: no journal moves with it. */
+  handover?: boolean;
   disabled?: boolean;
 }) {
   const id = useId();
@@ -69,8 +72,9 @@ export function RetentionChooser<T extends string = Retention>({
           their diary". */}
       {!options && (
         <p className="text-sm text-muted-foreground">
-          Their journal always moves with them and stays private to them — this family can't open
-          it afterwards.
+          {handover
+            ? "A link can't move a journal or anything else kept private. If there is any, no link is made and you'll see why."
+            : "Their journal always moves with them and stays private to them — this family can't open it afterwards."}
         </p>
       )}
       {!options && value !== "full_copy" && (
