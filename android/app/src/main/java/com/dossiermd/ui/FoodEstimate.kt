@@ -119,13 +119,12 @@ internal fun EstimateTab(
     // Held so granting consent can re-run the request that triggered the 409.
     var retryAfterConsent by remember { mutableStateOf(false) }
 
-    // The description when the photo's estimate failed. Text typed after that is used instead of the photo,
-    // because every failure message offers it as the way on.
-    var textAtFailure by remember { mutableStateOf<String?>(null) }
+    // Once the photo's estimate failed, a description is used instead: the way on that the messages offer.
+    var photoFailed by remember { mutableStateOf(false) }
 
     /** Web and iOS delete it too. A failure is silent: the server removes an unused photo within a day or so. */
     fun discardPhoto() {
-        textAtFailure = null
+        photoFailed = false
         val id = photoId ?: return
         onDiscardPhoto()
         if (id == sentPhotoId.value) return
@@ -138,7 +137,7 @@ internal fun EstimateTab(
     fun estimate() {
         val text = description.trim()
         // The server takes one of the two, and the photo wins. TWIN: iOS requestEstimate.
-        val photo = photoId.takeUnless { textAtFailure != null && text.isNotEmpty() && text != textAtFailure }
+        val photo = photoId.takeUnless { photoFailed && text.isNotEmpty() }
         scope.launch {
             busy = true
             message = null
@@ -164,7 +163,6 @@ internal fun EstimateTab(
                     }
                 },
                 onFailure = { e ->
-                    if (photo != null) textAtFailure = text
                     val http = e as? retrofit2.HttpException
                     // Read-safe: an error body, not a read; blank falls back to the general message.
                     val body = runCatching { http?.response()?.errorBody()?.string() }.getOrNull().orEmpty()
@@ -172,7 +170,9 @@ internal fun EstimateTab(
                         consentOpen = true
                     } else {
                         message = estimateErrorMessage(http?.code(), body)
-                        if (photo != null && http?.code() == 422) discardPhoto() // unreadable, so of no use
+                        // Unreadable or no longer on the server, so of no use for the meal either.
+                        if (photo != null && http?.code() in setOf(404, 422)) discardPhoto()
+                        else if (photo != null) photoFailed = true
                     }
                 },
             )
@@ -346,9 +346,10 @@ internal fun EstimateTab(
     FormActionMessage(error = write.error, onRetry = write.retryAction,
         failureRevision = write.failureRevision, onStartNewAfterReview = write.startNewAction)
 
+    fun declineConsent() { consentOpen = false; photoFailed = true }
     if (consentOpen) {
         AlertDialog(
-            onDismissRequest = { consentOpen = false },
+            onDismissRequest = ::declineConsent,
             confirmButton = {
                 TextButton(onClick = {
                     consentOpen = false
@@ -362,7 +363,7 @@ internal fun EstimateTab(
                     }
                 }) { Text("Allow and continue") }
             },
-            dismissButton = { TextButton(onClick = { consentOpen = false }) { Text("Not now") } },
+            dismissButton = { TextButton(onClick = ::declineConsent) { Text("Not now") } },
             title = { Text("Send this photo for analysis?") },
             text = {
                 Text(

@@ -49,6 +49,8 @@ class CapturedFilesTest {
     private var uploads = 0
     private var deleteStatus = 204
     private var estimateStatus = 200
+    private val estimateErrors = mapOf(404 to "meal photo not found", 409 to "ai_photo_consent_required",
+        422 to "image_unreadable", 503 to "photo estimation is unavailable")
 
     private var open by mutableStateOf(true)
     private var photoId by mutableStateOf<String?>(null)
@@ -67,7 +69,7 @@ class CapturedFilesTest {
         }
         api.onMethodResponse("$base/food-estimate", "POST") { request ->
             estimated.add(request.body.readUtf8())
-            if (estimateStatus != 200) json("""{"detail":"${if (estimateStatus == 422) "image_unreadable" else "photo estimation is unavailable"}"}""", estimateStatus) else
+            if (estimateStatus != 200) json("""{"detail":"${estimateErrors[estimateStatus]}"}""", estimateStatus) else
             json("""{"items":[{"name":"Fictional porridge","serving_unit":"g","quantity":1,"nutrients":{"calories":320},"source":"photo_estimate","confidence":0.8}],"ai_disclosure":"Check these fictional estimates."}""")
         }
     }
@@ -155,27 +157,56 @@ class CapturedFilesTest {
         assertTrue(body["meal_photo_id"]?.isJsonNull ?: true)
     }
 
-    /** The AI service may only be busy, so the photo stays for another try, until a description is typed. */
-    @Test fun aFailedEstimateKeepsThePhotoButUsesTextTypedAfterIt() {
+    private fun describe(text: String) = compose
+        .onNode(hasText("Describe your meal", substring = false) and hasSetTextAction()).performTextReplacement(text)
+
+    /** Taps Estimate and returns what was sent. */
+    private fun estimate(): com.google.gson.JsonObject {
+        val before = estimated.size
+        compose.onNodeWithText("Estimate", substring = false).performClick()
+        await { estimated.size == before + 1 }
+        compose.settleFakeApi()
+        return JsonParser.parseString(estimated.last()).asJsonObject
+    }
+
+    private fun assertSentText(sent: com.google.gson.JsonObject) {
+        assertEquals("Fictional porridge", sent["description"].asString)
+        assertTrue(sent["meal_photo_id"]?.isJsonNull ?: true)
+    }
+
+    /** The AI service may only be busy, so the photo stays for another try. A description, typed before or
+     *  after, is the other way on. */
+    @Test fun aFailedEstimateKeepsThePhotoButUsesTheText() {
         photoId = "photo-1"
         estimateStatus = 503
         showEstimate()
-        fun estimate(count: Int) {
-            compose.onNodeWithText("Estimate", substring = false).performClick()
-            await { estimated.size == count }
-            compose.settleFakeApi()
-        }
-        fun sent() = JsonParser.parseString(estimated.last()).asJsonObject
-        estimate(1)
-        estimate(2)
-        assertEquals("photo-1", sent()["meal_photo_id"].asString)
+        estimate()
+        assertEquals("photo-1", estimate()["meal_photo_id"].asString)
 
-        compose.onNode(hasText("Describe your meal", substring = false) and hasSetTextAction()).performTextReplacement("Fictional porridge")
-        estimate(3)
-        assertEquals("Fictional porridge", sent()["description"].asString)
-        assertTrue(sent()["meal_photo_id"]?.isJsonNull ?: true)
+        describe("Fictional porridge")
+        assertSentText(estimate())
+        assertSentText(estimate())
         assertEquals("photo-1", photoId)
         assertEquals(emptyList<String>(), deleted.toList())
+    }
+
+    /** The server's clean-up took it, so a meal saved with it would be refused. */
+    @Test fun aPhotoNoLongerOnTheServerIsDropped() {
+        photoId = "photo-1"
+        estimateStatus = 404
+        showEstimate()
+        estimate()
+        await { photoId == null }
+    }
+
+    @Test fun refusingToSendThePhotoLeavesTheText() {
+        photoId = "photo-1"
+        estimateStatus = 409
+        showEstimate()
+        describe("Fictional porridge")
+        assertEquals("photo-1", estimate()["meal_photo_id"].asString)
+        compose.onNodeWithText("Not now").performClick()
+        assertSentText(estimate())
     }
 
     @Test fun startingOverDropsThePhotoAsWell() {
