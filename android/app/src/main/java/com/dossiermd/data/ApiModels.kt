@@ -6372,6 +6372,12 @@ data class DemoVaultBundleOut(
     val priv_vault_private_seed: String? = null,
 )
 
+data class PendingFamilyKeyOut(
+    val family_id: String,
+    val key_epoch: Int,
+    val code: String,
+)
+
 data class VaultKeysOut(
     val user_id: String,
     val has_secret_key: Boolean,
@@ -6380,6 +6386,8 @@ data class VaultKeysOut(
     val wrapped_user_keys: String? = null,
     val wrapped_vk_journal: String? = null,
     val family_keys: List<FamilyMemberKeyOut>? = null,
+    /** Families whose key an owner still has to share with this login. */
+    val pending_family_keys: List<PendingFamilyKeyOut>? = null,
     val demo_bundles: List<DemoVaultBundleOut>? = null,
     val vault_epoch: Map<String, Any?>,
 )

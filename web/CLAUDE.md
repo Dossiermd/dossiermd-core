@@ -456,7 +456,8 @@ Twin: iOS `Security/VaultCustody.swift` / `App/MainViewModel.swift`, Android
     a password.
   - **Waiting for a family key is a state, not an error.** `pending_family_keys` from
     vault-keys is kept in `vaultCustody` (`isAwaitingFamilyKey`), `components/FamilyKeyGate.tsx`
-    replaces the shell's pages with the notice, and the unlock prompt is not raised for it. An
+    replaces the shell's pages with the notice, and the unlock prompt is not raised for it. The
+    same gate names a family whose sealed copy didn't open; every other family still unlocks. An
     owner/admin shares the key from the Logins inventory (`ShareFamilyKeyDialog`): named person,
     explicit click, never automatic.
   - **Email change** rebuilds the OPAQUE record under the new address in the same proof

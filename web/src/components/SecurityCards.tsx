@@ -1340,7 +1340,7 @@ export function ZeroKnowledgeCustodyCard() {
         if (!tier1) {
           window.dispatchEvent(
             new CustomEvent(VAULT_LOCKED_EVENT, {
-              detail: { code: "vault_locked", family_id: activeUnit.id },
+              detail: { code: "vault_locked", family_id: activeUnit.id, asked: true },
             }),
           );
           throw new Error(STRICT_RECOVERY_LOCKED);
