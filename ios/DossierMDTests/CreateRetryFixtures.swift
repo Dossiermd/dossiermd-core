@@ -359,6 +359,10 @@ enum CreateRetryFixtures {
                 return false
             }
             try await wait("editable text field \(label)") { editable(input(label)) }
+            // Some forms focus a field as they open. Put that keyboard away before typing.
+            window.endEditing(true)
+            try await Task.sleep(nanoseconds: 100_000_000)
+            try await wait("editable text field \(label)") { editable(input(label)) }
             let field = try XCTUnwrap(input(label), id)
             func current() -> String? { (field as? UITextField)?.text ?? (field as? UITextView)?.text }
             let previous = current() ?? ""
