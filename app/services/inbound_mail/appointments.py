@@ -241,14 +241,6 @@ async def _match_one(
         # Automated processing never reads, nor proposes changes to, a private event.
         *public_event_filters(),
     )
-    if proposal.kind == "cancel":
-        # Each visit of a series is its own event, and the next one keeps the invite's UID.
-        candidates = candidates.where(
-            or_(
-                CalendarEvent.recurrence_interval.is_(None),
-                CalendarEvent.scheduled_for == proposal.date,
-            )
-        )
     if proposal.uid_hash:
         by_uid = (
             await session.execute(
@@ -258,10 +250,25 @@ async def _match_one(
             )
         ).scalar_one_or_none()
         if by_uid is not None:
+            if (
+                proposal.kind == "cancel"
+                and by_uid.recurrence_interval is not None
+                and by_uid.scheduled_for != proposal.date
+            ):
+                # Each visit of a series is its own event and keeps the invite's UID, so this is
+                # another visit than the email names. No other event may stand in for it.
+                return proposal
             kind: ProposalKind = "reschedule" if proposal.kind == "new" else proposal.kind
             return dataclasses.replace(proposal, kind=kind, match_event_id=by_uid.id)
     if proposal.kind == "new":
         return proposal
+    if proposal.kind == "cancel":
+        candidates = candidates.where(
+            or_(
+                CalendarEvent.recurrence_interval.is_(None),
+                CalendarEvent.scheduled_for == proposal.date,
+            )
+        )
     rows = (await session.execute(candidates)).scalars()
     wanted = _words(proposal.title, proposal.location, proposal.clinician)
     best: CalendarEvent | None = None

@@ -507,6 +507,26 @@ async def test_a_cancellation_matches_only_its_own_visit_of_a_series(client):
     assert (same.match_event_id, other.match_event_id) == (eid, None)
     assert moved.match_event_id == eid
 
+    # A UID that names the series never falls back to a look-alike one-off appointment.
+    from app.models.schedule import CalendarEvent
+
+    look_alike = await _event(client, token, fid, self_id, "2026-10-20", "Physio session", "Clinic")
+    uid_hash = "a" * 64
+    import app.db as _db
+
+    async with _db.SessionLocal() as session:
+        (await session.get(CalendarEvent, eid)).external_uid_hash = uid_hash
+        await session.commit()
+    [named, unnamed] = await _match(
+        fid,
+        self_id,
+        [
+            _p("cancel", "2026-10-07", uid_hash=uid_hash, **words),
+            _p("cancel", "2026-10-07", **words),
+        ],
+    )
+    assert (named.match_event_id, unnamed.match_event_id) == (None, look_alike)
+
 
 @pytest.mark.asyncio
 async def test_shared_words_match_a_moved_appointment(client):

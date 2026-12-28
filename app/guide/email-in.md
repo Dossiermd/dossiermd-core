@@ -188,6 +188,7 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
     A cancel goes through `resolve_event`, as in the calendar, so a repeating appointment goes on
     with its next visit. It applies only to the visit on the email's date: `match_events` proposes
     no other visit of a series, and filing one is a 409 (`OTHER_VISIT`) with nothing filed.
+    A filing that updates and cancels the same event is a 422 (`MOVED_AND_CANCELLED`).
   - **Records**:
     - Contract: `InboxFileRequest` gains `new_appointments`, `claims`, `expenses` and `medications`
       (≤ `MAX_FILED_RECORDS` = 10 each), whose entries nest the canonical create/update schemas (a

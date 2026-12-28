@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime
 import uuid
+from email import message_from_bytes, policy
 
 import pytest
 from sqlalchemy import select, update
@@ -24,12 +25,13 @@ from app.models.family import Family
 from app.models.inbound_mail import InboundStatus
 from app.models.schedule import CalendarEvent, EventStatus
 from app.services.decrypt import detect_protected_kind
-from app.services.inbound_mail.filing import OTHER_VISIT
+from app.services.inbound_mail.filing import MOVED_AND_CANCELLED, OTHER_VISIT
 from tests.inbound_mail_fixtures import (
     forward_as_attachment_nested,
     forward_with_text_attachment,
     ics_cancel,
     ics_request,
+    ics_text,
     password_pdf_forward,
 )
 from tests.inbound_mail_helpers import (
@@ -325,6 +327,34 @@ async def test_a_cancellation_cancels_the_matched_event(client, monkeypatch):
     async with _db.SessionLocal() as session:
         event = await session.get(CalendarEvent, uuid.UUID(event_id))
     assert event.status == EventStatus.cancelled
+
+
+@pytest.mark.asyncio
+async def test_one_filing_cannot_move_and_cancel_the_same_appointment(client, monkeypatch):
+    mail = message_from_bytes(ics_request(sender=SENDER, uid=UID), policy=policy.default)
+    second = ics_text(method="CANCEL", uid="other@x", dtstart="20261021T093000", tzid=None)
+    mail.add_attachment(second, maintype="text", subtype="calendar", filename="second.ics")
+    ctx, msg = await _ready(client, monkeypatch, "file-both@example.com", mail.as_bytes())
+    proposals = (await _detail(client, ctx, msg))["proposals"]
+    assert len(proposals) == 2
+    created = await client.post(
+        f"/families/{ctx.unit_id}/events",
+        json={"member_id": ctx.self_id, "scheduled_for": "2026-10-14", "title": "Review"},
+        headers=auth(ctx.token),
+    )
+    target = created.json()["id"]
+    resp = await _file(
+        client,
+        ctx,
+        msg,
+        appointments=[
+            {"proposal_id": p["proposal_id"], "action": action, "event_id": target}
+            for p, action in zip(proposals, ("update", "cancel"), strict=True)
+        ],
+    )
+    assert (resp.status_code, resp.json()["detail"]) == (422, MOVED_AND_CANCELLED)
+    [event] = await _events(client, ctx)
+    assert (event["scheduled_for"], event["status"]) == ("2026-10-14", "scheduled")
 
 
 async def _file_cancellation(client, ctx, event_id):

@@ -118,6 +118,7 @@ OTHER_VISIT = (
     "This email cancels a visit on another day of a repeating appointment. "
     "Skip it here and check the calendar."
 )
+MOVED_AND_CANCELLED = "This email both changes and cancels one appointment. Skip one of the two."
 NOTHING_TO_CHANGE = "Nothing to change"
 LISTED_TWICE = "That record is listed twice."
 NOT_FILED = "That file isn't being filed."
@@ -440,6 +441,11 @@ async def file_item(
     private = msg.is_private or await creation_private(
         session, family_id=family_id, explicit=req.private
     )
+    updated, cancelled = (
+        {a.event_id for _p, a in wanted if a.action == kind} for kind in ("update", "cancel")
+    )
+    if (updated & cancelled) - {None}:  # applied to one row, the cancellation would hit the new date
+        raise HTTPException(422, MOVED_AND_CANCELLED)
     if private and any(a.action in {"add", "update"} for _p, a in wanted):
         raise HTTPException(422, "A private item can't add or change appointments.")
     if private and req.has_records():
