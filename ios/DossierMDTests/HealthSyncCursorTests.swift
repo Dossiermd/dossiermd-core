@@ -359,6 +359,19 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertEqual(tokens.lastSync(), "2026-09-01T00:00:00Z")
     }
 
+    /// A full year needs the keys, which a background run never sends: it leaves the first sync to the app.
+    func testABackgroundRunLeavesTheFirstSyncToTheApp() async throws {
+        health.samples = [Self.reading]
+        RepoStubURLProtocol.respond(Self.server())
+
+        let result = try await ApiService.$backgroundWrite.withValue(true) { try await repo.syncHealth(session()) }
+
+        XCTAssertFalse(result.complete)
+        XCTAssertEqual(health.partsRead, 0)
+        XCTAssertTrue(sentBatches().isEmpty)
+        XCTAssertNil(tokens.lastSync())
+    }
+
     /// A night already on the record (the server's 409) is neither new nor failed.
     func testANightAlreadyOnTheRecordStillAdvancesTheCursor() async throws {
         health.samples = [Self.reading]
@@ -604,6 +617,119 @@ final class HealthSyncCursorTests: XCTestCase {
         let read = try await repo.syncHealth(session())
         XCTAssertTrue(read.complete)
         XCTAssertNotEqual(tokens.lastSync(), cursor)
+    }
+
+    private func heartRates(_ values: [(second: Int, value: Double)]) -> [HcSample] {
+        let start = Date(timeIntervalSince1970: 1_790_000_000)
+        return values.map {
+            HcSample(metricType: "heart_rate", value: $0.value, unit: "bpm",
+                     measuredAt: start.addingTimeInterval(Double($0.second)), originApp: "Apple Watch")
+        }
+    }
+
+    /// A year of heart rate does not fit in memory: each batch leaves before the rest is read.
+    func testALongHistoryIsSentWhileItIsRead() async throws {
+        health.samples = heartRates((0..<10_000).map { ($0, 60) })
+        health.partSize = 1000
+        var partsReadAtEachBatch: [Int] = []
+        let serve = Self.server()
+        RepoStubURLProtocol.respond { [health] request in
+            if request.url?.path.hasSuffix("/measurements/batch") == true {
+                partsReadAtEachBatch.append(health!.partsRead)
+            }
+            return serve(request)
+        }
+
+        let result = try await repo.syncHealth(session())
+
+        XCTAssertEqual(partsReadAtEachBatch, [3, 5, 7, 9, 10])
+        XCTAssertEqual(sentBatches().map(\.metrics.count), [2000, 2000, 2000, 2000, 2000])
+        XCTAssertTrue(result.complete)
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    /// The upload broke halfway: nothing more is read, and the next sync sends the whole window again.
+    func testAFailedUploadEndsTheReadAndKeepsTheCursor() async throws {
+        health.samples = heartRates((0..<10_000).map { ($0, 60) })
+        health.partSize = 1000
+        let good = Self.server()
+        let bad = Self.server(batch: 502)
+        RepoStubURLProtocol.respond { [health] request in
+            health!.partsRead > 3 ? bad(request) : good(request)
+        }
+        do {
+            _ = try await repo.syncHealth(session())
+            XCTFail("a failed batch must fail the sync")
+        } catch {}
+        XCTAssertEqual(health.partsRead, 5)
+        XCTAssertNil(tokens.lastSync())
+    }
+
+    /// Two values of one reading go up together, in their order: the server lets the later one win.
+    func testACorrectionTravelsWithTheReadingItCorrects() async throws {
+        health.samples = heartRates((0..<2000).map { ($0, 60) } + [(1999, 90), (2000, 60)])
+        health.partSize = 2000
+        RepoStubURLProtocol.respond(Self.server())
+
+        _ = try await repo.syncHealth(session())
+
+        let sent = try RepoStubURLProtocol.requests(pathSuffix: "/measurements/batch").map {
+            try JSONDecoder().decode(MeasurementBatch.self, from: XCTUnwrap($0.body)).measurements
+        }
+        XCTAssertEqual(sent.map(\.count), [1999, 3])
+        XCTAssertEqual(sent.last?.map(\.value), [60, 90, 60])
+    }
+
+    /// Two syncs of a first year would send it twice, so the later one waits. A sign-out ends the wait.
+    func testOneHealthSyncAtATime() async throws {
+        health.samples = [Self.reading]
+        RepoStubURLProtocol.respond(Self.server())
+        let session = self.session()
+        var second: Task<HealthSyncResult, Error>?
+        var signedOut: Task<HealthSyncResult, Error>?
+        var ended: Result<HealthSyncResult, Error>?
+        health.duringRead = { [repo] in
+            second = Task { try await repo!.syncHealth(session) }
+            signedOut = Task { try await repo!.syncHealth(session) }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            signedOut?.cancel()
+            ended = await signedOut?.result
+        }
+
+        let first = try await repo.syncHealth(session)
+        let next = try await XCTUnwrap(second).value
+
+        XCTAssertThrowsError(try XCTUnwrap(ended).get(), "a cancelled sync does not wait for its turn")
+        XCTAssertFalse(first.incremental)
+        XCTAssertTrue(next.incremental, "the second sync starts after the first one ended")
+        XCTAssertFalse(health.overlapped)
+        XCTAssertEqual(sentBatches().count, 2)
+    }
+
+    func testAnUploadNeverSplitsTheReadingsOfOneMoment() {
+        func rows(_ seconds: Int...) -> [MeasurementCreate] {
+            DossierMDRepository.buildHealthDrafts(
+                samples: heartRates(seconds.enumerated().map { ($0.element, Double(60 + $0.offset)) }),
+                memberId: "m", overwrite: false)
+        }
+        XCTAssertEqual(healthUploadCut(rows(1, 2, 3), max: 3), 3)
+        XCTAssertEqual(healthUploadCut(rows(1, 2, 3, 4), max: 3), 3)
+        XCTAssertEqual(healthUploadCut(rows(1, 2, 2, 2), max: 3), 1)
+        XCTAssertEqual(healthUploadCut(rows(1, 1, 1, 1), max: 3), 3, "one moment alone is more than an upload")
+    }
+
+    func testReadSlicesCoverTheWindowOnceAndCutOnWholeMinutes() {
+        let since = Date(timeIntervalSince1970: 1_790_000_000.5)
+        let until = since.addingTimeInterval(365 * 86_400)
+        let slices = healthReadSlices(since: since, until: until)
+        XCTAssertEqual(slices.first?.start, since)
+        XCTAssertEqual(slices.last?.end, until)
+        XCTAssertTrue((53...54).contains(slices.count))
+        for (a, b) in zip(slices, slices.dropFirst()) {
+            XCTAssertEqual(a.end, b.start)
+            XCTAssertEqual(a.end.timeIntervalSince1970.truncatingRemainder(dividingBy: 60), 0)
+        }
+        XCTAssertTrue(healthReadSlices(since: since, until: since).isEmpty)
     }
 
     /// HealthKit does not say which types were refused, so a type without access still counts as read.
@@ -1009,6 +1135,12 @@ private final class PostCounter { var count = 0 }
 /// The device health store, as the sync reads it.
 private final class FakeHealthStore: HealthSyncing {
     var samples: [HcSample] = []
+    var partSize = 10_000
+    private(set) var partsRead = 0
+    private(set) var overlapped = false
+    private var reading = false
+    /// Runs once, while the first read is under way.
+    var duringRead: (() async -> Void)?
     var complete = true
     var sleepFailure: Error?
     var sleep: [HcSleepSession] = []
@@ -1016,7 +1148,20 @@ private final class FakeHealthStore: HealthSyncing {
 
     func hasAllPermissions() async -> Bool { true }
     func hasCyclePermissions() async -> Bool { true }
-    func readSamples(since: Date, until: Date) async throws -> (samples: [HcSample], complete: Bool) { (samples, complete) }
+    func readSamples(since: Date, until: Date, emit: ([HcSample]) async throws -> Void) async throws -> Bool {
+        if reading { overlapped = true }
+        reading = true
+        defer { reading = false }
+        if let work = duringRead {
+            duringRead = nil
+            await work()
+        }
+        for start in stride(from: 0, to: samples.count, by: partSize) {
+            partsRead += 1
+            try await emit(Array(samples[start..<min(start + partSize, samples.count)]))
+        }
+        return complete
+    }
     func readSleepSessions(since: Date, until: Date) async throws -> [HcSleepSession] {
         if let sleepFailure { throw sleepFailure }
         return sleep
