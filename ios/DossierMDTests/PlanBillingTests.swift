@@ -15,7 +15,7 @@ import SwiftUI
         let tokens = TokenStore()
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         let vm = MainViewModel(repo: DossierMDRepository(api: api, tokens: tokens), startBackgroundWork: false)
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"synthetic@example.com","display_name":"Alex","country":"GB"}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"synthetic@example.com","display_name":"Alex","units":[],"country":"GB"}"#.utf8))
         let session = Session(me: me, activeFamilyId: "family", selfMemberId: nil, role: "owner", flagResolution: .resolved)
         return DecimalFormHost(settings ? AnyView(SettingsScreen(vm: vm, session: session, initialPanel: "plan")) : AnyView(PlanLimitsScreen(vm: vm, session: session)))
     }

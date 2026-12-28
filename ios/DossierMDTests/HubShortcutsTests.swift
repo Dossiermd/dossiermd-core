@@ -167,7 +167,7 @@ final class HubShortcutsTests: XCTestCase {
     }
 
     @MainActor func testAliasPublicationCannotCrossFamilyOrSessionTeardown() throws {
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"u@example.com","display_name":"Test"}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"u@example.com","display_name":"Test","units":[]}"#.utf8))
         let session = Session(me: me, activeFamilyId: "f", selfMemberId: nil, flagResolution: .resolved)
         let favorites = HubShortcutFavorites()
         _ = favorites.sync(session)
@@ -185,7 +185,7 @@ final class HubShortcutsTests: XCTestCase {
     }
 
     @MainActor func testStaleSessionCannotReplaceAConfirmedPinReceipt() throws {
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"u@example.com","display_name":"Test"}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"u@example.com","display_name":"Test","units":[]}"#.utf8))
         let session = Session(me: me, activeFamilyId: "f", selfMemberId: nil, flagResolution: .resolved)
         let favorites = HubShortcutFavorites()
         XCTAssertFalse(favorites.sync(session))
@@ -200,7 +200,7 @@ final class HubShortcutsTests: XCTestCase {
     }
 
     @MainActor func testTeardownRejectsAnInFlightProfileReceipt() throws {
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"u@example.com","display_name":"Test"}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"u@example.com","display_name":"Test","units":[]}"#.utf8))
         let session = Session(me: me, activeFamilyId: "f", selfMemberId: nil, flagResolution: .resolved)
         let favorites = HubShortcutFavorites()
         _ = favorites.sync(session)
