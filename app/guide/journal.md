@@ -70,7 +70,7 @@ it after the author agreed on that device, and finish what is left when the jour
 (`web/src/lib/journalWords.ts` ↔ `ui/JournalShare.kt` ↔ `UI/JournalShare.swift`); never send
 readable words because the server says `family`. **The family and person are inside the seal**
 (`encryptJournalProse`, form v5): only words sealed for this journal are ever sent readable
-(`journalWrittenHere` ↔ `writtenIn`). An entry from an import, a move or an older version opens but
+(`journalWrittenHere` ↔ `writtenIn`). An entry from an import or a move opens but
 is not shared until its author changes the words. So never seal unchanged words again: send the
 `encrypted_text` back as it came (`sealedAsWritten` ↔ `JournalDraft.sealed`), and refuse a voice note
 for such a day.

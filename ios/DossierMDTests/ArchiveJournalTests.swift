@@ -5,7 +5,6 @@ import XCTest
 /// `archiveJournal.test.ts`, Android `ArchiveJournalTest.kt`.
 final class ArchiveJournalTests: XCTestCase {
     private struct Fixture: Decodable {
-        let family_id: String
         let user_id: String
         let vk_journal: Data
         let zip: Data
@@ -27,7 +26,7 @@ final class ArchiveJournalTests: XCTestCase {
 
     private func add(_ zip: Data, userId: String? = nil) throws -> (zip: Data, unopened: Int?) {
         var file = zip
-        let unopened = try addJournalWords(&file, familyId: fixture.family_id, userId: userId ?? fixture.user_id)
+        let unopened = try addJournalWords(&file, userId: userId ?? fixture.user_id)
         return (file, unopened)
     }
 
@@ -103,7 +102,7 @@ final class ArchiveJournalTests: XCTestCase {
         for passphrase in ["", "correct horse"] {
             var file: Data = fixture.zip
             _ = try await finishArchive(
-                &file, familyId: fixture.family_id, userId: fixture.user_id, passphrase: passphrase.isEmpty ? nil : passphrase
+                &file, userId: fixture.user_id, passphrase: passphrase.isEmpty ? nil : passphrase
             )
             try await archiveForImport(&file, passphrase: passphrase)
             for (old, new) in zip(before, try members(file)) {
@@ -181,11 +180,11 @@ final class ArchiveJournalTests: XCTestCase {
     func testAFinishedArchiveHoldsTheWordsAndIsProtectedWithAPassphrase() async throws {
         let words = Data("Walked by the lake.".utf8)
         var plain: Data = fixture.zip
-        let note = try await finishArchive(&plain, familyId: fixture.family_id, userId: fixture.user_id, passphrase: nil)
+        let note = try await finishArchive(&plain, userId: fixture.user_id, passphrase: nil)
         XCTAssertNotNil(plain.range(of: words))
         XCTAssertEqual(journalWordsNote(fixture.unopened), note)
         var sealed: Data = fixture.zip
-        _ = try await finishArchive(&sealed, familyId: fixture.family_id, userId: fixture.user_id, passphrase: "correct horse")
+        _ = try await finishArchive(&sealed, userId: fixture.user_id, passphrase: "correct horse")
         XCTAssertTrue(sealed.starts(with: Data("DMARC1\0\0".utf8)))
         XCTAssertNil(sealed.range(of: words))
     }

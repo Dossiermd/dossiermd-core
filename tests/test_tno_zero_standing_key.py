@@ -119,6 +119,7 @@ async def test_strict_tno_pauses_schedules_revokes_oauth_mcp_and_enrolls_34_char
         "Secret diary prose written before 34-char Secret Key activation.",
         author_user_id=str(uid),
         entry_date_iso="2026-11-30",
+        place=(fid, "person"),
     )
 
     # Seed an active ReportSchedule + an active hosted OAuth McpGrant + a manual McpGrant

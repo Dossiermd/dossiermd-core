@@ -747,11 +747,10 @@ def test_golden_vectors_v1_match_byte_for_byte():
         _det_nonce=bytes.fromhex(jv4["entry_nonce"]),
     )
     assert enc_j == jv4["encrypted_text"]
-    for sealed in (enc_j, jv4["sealed_without_place"]):
-        opened = decrypt_journal_prose(
-            vk_j, sealed, author_user_id=jv4["user_id"], entry_date_iso=jv4["entry_date"]
-        )
-        assert opened == jv4["plaintext"]
+    opened = decrypt_journal_prose(
+        vk_j, enc_j, author_user_id=jv4["user_id"], entry_date_iso=jv4["entry_date"]
+    )
+    assert opened == jv4["plaintext"]
     # Cross-day or cross-user swap fails AEAD verification!
     with pytest.raises(InvalidTag):
         decrypt_journal_prose(

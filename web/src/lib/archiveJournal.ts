@@ -149,14 +149,13 @@ const unchangeable = (error: unknown) => {
 /** The archive with the person's own journal words in it. Other people's entries stay as they are. */
 export async function addJournalWords(
   zip: Blob,
-  familyId: string,
   userId: string,
 ): Promise<{ blob: Blob; unopened: UnopenedEntries }> {
   let unopened = 0;
   try {
     const blob = await rewriteJournal(zip, async (row) => {
       if (!ownSealed(row, userId)) return null;
-      const text = await decryptClientJournalText(userId, row.entry_date, row.encrypted_text as string, { familyId, entryId: row.id });
+      const text = await decryptClientJournalText(userId, row.entry_date, row.encrypted_text as string);
       if (text === null) unopened++;
       return text;
     });

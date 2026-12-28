@@ -1008,13 +1008,11 @@ object VaultCustody {
         authorUserId: String,
         entryDateIso: String,
         encryptedTextB64: String,
-        familyId: String? = null,
-        entryId: String? = null,
     ): TnoCrypto.OpenedJournal? {
         if (authorUserId.isBlank() || encryptedTextB64.isBlank()) return null
         val vk = synchronized(lock) { journalKeys[authorUserId.lowercase(Locale.ROOT)]?.copyOf() } ?: return null
         return try {
-            TnoCrypto.decryptJournalProse(vk, encryptedTextB64, authorUserId, entryDateIso, familyId = familyId, entryId = entryId)
+            TnoCrypto.decryptJournalProse(vk, encryptedTextB64, authorUserId, entryDateIso)
         } catch (_: Exception) {
             null
         } finally {
@@ -1026,9 +1024,7 @@ object VaultCustody {
         authorUserId: String,
         entryDateIso: String,
         encryptedTextB64: String,
-        familyId: String? = null,
-        entryId: String? = null,
-    ): String? = openJournalText(authorUserId, entryDateIso, encryptedTextB64, familyId, entryId)?.text
+    ): String? = openJournalText(authorUserId, entryDateIso, encryptedTextB64)?.text
 
     /** [entry] with its words, and whether they were sealed for the journal of [memberId] in
      *  [familyId], the one it was asked for. */
@@ -1036,7 +1032,7 @@ object VaultCustody {
         if (entry.text.isNotEmpty() || entry.encrypted_text.isNullOrBlank() || entry.author_user_id.isNullOrBlank()) {
             return entry
         }
-        val opened = openJournalText(entry.author_user_id, entry.entry_date, entry.encrypted_text, familyId, entry.id) ?: return entry
+        val opened = openJournalText(entry.author_user_id, entry.entry_date, entry.encrypted_text) ?: return entry
         return entry.copy(text = opened.text, words_from_here = opened.writtenIn(familyId, memberId))
     }
 

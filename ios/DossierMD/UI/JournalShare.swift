@@ -32,12 +32,12 @@ enum JournalShareCopy {
 enum JournalElsewhereCopy {
     static func notShared(_ count: Int, _ latest: String) -> String {
         count == 1
-            ? "Your entry for \(latest) came from another journal or an older version of the app, so its words aren't shared. "
+            ? "Your entry for \(latest) came from another journal, so its words aren't shared. "
                 + "To share them, open the entry, change the words and save it."
-            : "\(count) entries, the latest for \(latest), came from another journal or an older version of the app, so their words aren't shared. "
+            : "\(count) entries, the latest for \(latest), came from another journal, so their words aren't shared. "
                 + "To share one, open the entry, change the words and save it."
     }
-    static let DICTATED = "The entry saved for this day came from another journal or an older version of the app, so your note wasn't added. "
+    static let DICTATED = "The entry saved for this day came from another journal, so your note wasn't added. "
         + "Open the entry in your journal and add it there."
 }
 

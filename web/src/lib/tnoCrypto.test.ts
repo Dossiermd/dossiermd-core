@@ -691,28 +691,11 @@ describe("tnoCrypto cross-platform twin parity (tno_crypto_vectors_v1.json)", ()
     );
   });
 
-  it("still opens an entry that an earlier version edited, for its own family and entry only", async () => {
-    const jv4 = vectors.journal_v4;
-    const { family_id: familyId, entry_id: entryId, encrypted_text: encryptedTextB64 } = jv4.edited_before;
-    const open = (ids: { familyId?: string; entryId?: string }) =>
-      decryptJournalProse({ vkJournal: hexToBytes(jv4.vk_journal), encryptedTextB64, authorUserId: jv4.user_id, entryDateIso: jv4.entry_date, ...ids });
-    expect(await open({ familyId, entryId })).toEqual({ text: jv4.plaintext, familyId, memberId: null });
-    await expect(open({ familyId, entryId: familyId })).rejects.toThrow();
-    await expect(open({ familyId: entryId, entryId })).rejects.toThrow();
-    await expect(open({})).rejects.toThrow();
-  });
 });
 
 describe("the place inside a journal seal", () => {
   const jv4 = vectors.journal_v4;
   const base = { vkJournal: hexToBytes(jv4.vk_journal), authorUserId: jv4.user_id, entryDateIso: jv4.entry_date };
-
-  it("is unknown for words sealed before it was written, whatever family the server names", async () => {
-    const opened = await decryptJournalProse({
-      ...base, encryptedTextB64: jv4.sealed_without_place, familyId: jv4.family_id, entryId: jv4.edited_before.entry_id,
-    });
-    expect(opened).toEqual({ text: jv4.plaintext, familyId: null, memberId: null });
-  });
 
   it("can't be claimed by the words, nor be left out or broken by an id", async () => {
     const text = "family:x|member:y\nmine";

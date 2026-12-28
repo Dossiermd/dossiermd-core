@@ -113,9 +113,9 @@ class ZeroKnowledgeClientTest {
         // The same key and day-bound authenticated data a typed first save of that day uses.
         assertEquals(
             "felt dizzy after lunch",
-            VaultCustody.decryptJournalText(userId, day, requireNotNull(sealed.encrypted_text), familyId = familyId),
+            VaultCustody.decryptJournalText(userId, day, requireNotNull(sealed.encrypted_text)),
         )
-        assertNull(VaultCustody.decryptJournalText(userId, "2026-12-01", requireNotNull(sealed.encrypted_text), familyId = familyId))
+        assertNull(VaultCustody.decryptJournalText(userId, "2026-12-01", requireNotNull(sealed.encrypted_text)))
         // The server files it under the day it was sealed for; mood and tags carry no prose.
         assertEquals(at, sealed.occurred_at)
         assertEquals(3, sealed.mood)

@@ -70,7 +70,13 @@ class World:
 
 
 def sealed(words=WORDS, author=None):
-    return encrypt_journal_prose(VK, words, author_user_id=author, entry_date_iso=DAY.isoformat())
+    return encrypt_journal_prose(
+        VK,
+        words,
+        author_user_id=author,
+        entry_date_iso=DAY.isoformat(),
+        place=("family", "person"),
+    )
 
 
 @pytest.fixture

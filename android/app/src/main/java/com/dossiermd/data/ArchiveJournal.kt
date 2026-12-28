@@ -110,13 +110,13 @@ private fun unchangeable(e: Exception) =
 
 /** Puts the person's own journal words in the archive in [file]. Other people's entries stay as they
  *  are. Returns what [journalWordsNote] takes. */
-fun addJournalWords(file: File, familyId: String, userId: String): Int? {
+fun addJournalWords(file: File, userId: String): Int? {
     var unopened = 0
     try {
         rewriteJournal(file) { row ->
             if (!ownSealed(row, userId)) return@rewriteJournal null
-            val (id, day, sealed) = listOf("id", "entry_date", "encrypted_text").map(row::text)
-            val text = VaultCustody.decryptJournalText(userId, day, sealed, familyId = familyId, entryId = id)
+            val (day, sealed) = listOf("entry_date", "encrypted_text").map(row::text)
+            val text = VaultCustody.decryptJournalText(userId, day, sealed)
             if (text == null) unopened++
             text
         }

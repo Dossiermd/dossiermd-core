@@ -36,7 +36,9 @@ async def test_voice_journal_keeps_and_accepts_sealed_prose(client):
     uid = (await client.get("/me", headers=_auth(token))).json()["id"]
     day = datetime.date.today().isoformat()
     key = bytes([0x94]) * 32
-    sealed = encrypt_journal_prose(key, "Morning walk.", author_user_id=uid, entry_date_iso=day)
+    sealed = encrypt_journal_prose(
+        key, "Morning walk.", author_user_id=uid, entry_date_iso=day, place=(fid, me)
+    )
 
     put = await client.put(
         f"/families/{fid}/journal-entries",
@@ -71,7 +73,11 @@ async def test_voice_journal_keeps_and_accepts_sealed_prose(client):
 
     # The client seals the merged prose itself and sends it; it replaces the day's sealed text.
     resealed = encrypt_journal_prose(
-        key, "Morning walk.\n\nBusy afternoon.", author_user_id=uid, entry_date_iso=day
+        key,
+        "Morning walk.\n\nBusy afternoon.",
+        author_user_id=uid,
+        entry_date_iso=day,
+        place=(fid, me),
     )
     resp = await _apply(
         client,

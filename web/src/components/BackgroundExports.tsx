@@ -87,7 +87,7 @@ function BackgroundExportsContent({ familyId }: { familyId: string }) {
         if (action.kind !== "job") return;
         const download = await api.downloadExportJob(action.familyId, action.jobId, {stepUpToken});
         const { blob, unopened } = job.kind === "archive" && user
-          ? await addJournalWords(download.blob, action.familyId, user.id)
+          ? await addJournalWords(download.blob, user.id)
           : { blob: download.blob, unopened: 0 };
         publishRecentDownload({ ...download, blob }, valid, action.jobId, "zip");
         const note = journalWordsNote(unopened);
