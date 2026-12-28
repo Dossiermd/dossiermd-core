@@ -142,9 +142,9 @@ class EmergencyShareControlTest {
     @Test fun `an unchecked care team setting is said, and never reads as no contacts section`() {
         api.on("$base/records", peanuts)
         api.on("$base/supplements", salbutamol)
-        openProfile(testSession(featureFlags = emptyMap(), flagResolution = com.dossiermd.data.FlagResolution.ERROR))
+        openProfile(testSession(featureFlags = emptyMap(), flagResolution = com.dossiermd.data.FlagResolution.ERROR),
+            landmark = "this person's emergency contacts")
 
-        compose.awaitText("this person's emergency contacts")
         compose.onNodeWithText("No emergency contact recorded").assertDoesNotExist()
     }
 
