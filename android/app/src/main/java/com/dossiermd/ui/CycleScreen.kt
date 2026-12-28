@@ -75,6 +75,7 @@ import com.dossiermd.data.CycleLogCreate
 import com.dossiermd.data.CycleLogOut
 import com.dossiermd.data.CyclePreferenceOut
 import com.dossiermd.data.CyclePreferenceUpdate
+import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.EventCreate
 import com.dossiermd.data.EventOut
 import com.dossiermd.data.MeasurementOut

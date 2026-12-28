@@ -360,6 +360,8 @@ async def list_cycle_logs(
                 if cipher.has_private_key:
                     raise  # a private day while its key is locked is left out
             except Exception as exc:
+                if entry.exclude_from_processing and not cipher.has_private_key:
+                    continue  # the same: damage in its header hides which key it is under
                 # Listed without its content, so nobody takes it for a day with nothing logged.
                 reason = unreadable_reason(cipher, entry.payload_ciphertext, exc)
                 if reason is None:

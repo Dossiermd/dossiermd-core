@@ -90,7 +90,7 @@ it("lists a damaged day on the Intimacy page, the only day it can delete", async
     {intimacyRoutes}
   </MemoryRouter></FeatureFlagProvider></QueryClientProvider>);
   fireEvent.click(await screen.findByRole("button", { name: "Delete entry" }));
-  fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete day" }));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete day" }));
   await waitFor(() => expect(del).toHaveBeenCalledWith("f1", { id: "c2", updated_at: damaged.updated_at }));
 });
 
