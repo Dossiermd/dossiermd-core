@@ -820,7 +820,13 @@ item says what does not work or is simplified and, where there is one, the worka
 - When a phone syncs in the background, or a cloud connection pulls without a member's device,
   new readings are added but a corrected value for a reading already stored is not applied. The
   correction lands at the next sync made while the app is open. A cloud correction that arrives
-  only in background pulls, for a day the connection has already passed, can be missed.
+  only in background pulls, for a day the connection has already passed, can be missed. This
+  includes a night's figures, such as heart rate variability, that the provider reported while you
+  were still asleep.
+- A cloud connection's figure for today, when it arrives before 10:00 UTC, has the time of that sync
+  until the next sync after 10:00 UTC. Until then, charts that group by UTC day can show it on the
+  day before in places far ahead of UTC, such as New Zealand. If you have connected the same
+  wearable in two families, today's figure can also be listed twice until then.
 
 ## Mobile apps and offline use
 

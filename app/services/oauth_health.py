@@ -2615,15 +2615,17 @@ async def _fetch_polar(
     result = _PolarFetch(samples=[], failures=[])
     for start, end in _date_chunks(since, until, 28):
         params = {"from": start.isoformat(), "to": end.isoformat()}
+
+        def skin_temperature(body: object, first: datetime.date = start) -> list[ImportedSample]:
+            # The answer without dates (below) reaches back before the days this sync asks for.
+            samples = map_polar_sleep_skin_temperature(body)
+            return [s for s in samples if s.measured_at.date() >= first]
+
         for name, path, mapper in [
             ("continuous-heart-rate", "users/continuous-heart-rate", map_polar_continuous_hr),
             ("spo2", "users/biosensing/spo2", map_polar_spo2),
             ("body-temperature", "users/biosensing/bodytemperature", map_polar_body_temperature),
-            (
-                "sleep-skin-temperature",
-                "users/biosensing/skintemperature",
-                map_polar_sleep_skin_temperature,
-            ),
+            ("sleep-skin-temperature", "users/biosensing/skintemperature", skin_temperature),
         ]:
             await _isolate_subfetch(
                 result.samples,

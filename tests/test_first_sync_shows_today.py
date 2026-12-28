@@ -88,15 +88,15 @@ async def test_a_morning_sync_stores_today_then_moves_it_to_its_stamp(
     assert await _ledger(integ_id) == 2
 
 
-async def test_a_correction_before_the_stamp_replaces_the_figure(client, monkeypatch):
+async def test_a_correction_before_the_stamp_keeps_the_figures_time(client, monkeypatch):
+    """So that it stays on the UTC day whose summary counts it, here the day before."""
     reg, integ_id = await _oura(client, monkeypatch, "today-corrected@example.com")
     _clock(monkeypatch, AUCKLAND)
     await _pull(integ_id, [_hrv(41), _skin(-0.2)])
-    later = AUCKLAND + datetime.timedelta(hours=1)
-    _clock(monkeypatch, later)
+    _clock(monkeypatch, AUCKLAND + datetime.timedelta(hours=6))  # past midnight UTC
     counts = await _pull(integ_id, [_hrv(44), _skin(-0.1)], _bundle(reg))
     assert (counts.created, counts.updated) == (0, 2)
-    assert [_at(m) for m in await _rows(reg["family_id"])] == [later, later]
+    assert [(_at(m), m.total_day) for m in await _rows(reg["family_id"])] == [(AUCKLAND, DAY)] * 2
 
 
 async def test_only_a_figure_whose_day_has_begun_is_let_in(client, monkeypatch):
@@ -143,6 +143,25 @@ async def test_a_figure_the_person_moved_stays_where_they_put_it(client, monkeyp
         async with _appdb.SessionLocal() as session:
             (row,) = (await session.scalars(select(Measurement))).all()
         assert (str(row.id), _at(row)) == (reading["id"], put_at)
+
+
+async def test_a_note_written_before_the_move_survives_it(client, monkeypatch):
+    token, unit, _, integration_id = await _connected(client, "today-note@example.com")
+    _clock(monkeypatch, AUCKLAND)
+    await put(integration_id, [_hrv(41)])
+    (reading,) = await listed(client, token, unit)
+    noted = await client.patch(
+        f"/families/{unit}/measurements/{reading['id']}",
+        headers=_auth(token),
+        json={"notes": "bad night"},
+    )
+    assert noted.status_code == 200, noted.text
+
+    _clock(monkeypatch, AT)
+    assert (await put(integration_id, [_hrv(44)])).updated == 1
+    (after,) = await listed(client, token, unit)
+    assert (after["value"], after["notes"]) == (44, "bad night")
+    assert after["measured_at"].startswith("2026-11-18T10:00:00")
 
 
 async def test_the_copy_in_another_family_moves_with_it(client, monkeypatch):

@@ -2316,6 +2316,25 @@ def assert_activity_requests(calls, paths, point_calls):
     assert len(calls) == len(point_calls) + 2
 
 
+async def test_polar_skin_temperature_keeps_only_the_days_of_the_sync():
+    """Without dates Polar answers with 28 nights: an older one would come back once deleted."""
+
+    def handler(request):
+        if not request.url.path.endswith("/skintemperature"):
+            return httpx.Response(204)
+        nights = ["2026-01-08", "2026-01-29", "2026-02-02"]
+        return httpx.Response(
+            200, json=[{"sleep_date": d, "deviation_from_baseline_celsius": 0.1} for d in nights]
+        )
+
+    until = datetime.datetime(2026, 2, 1, 19, tzinfo=datetime.UTC)  # 2 February in Auckland
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        since = until - datetime.timedelta(days=3)
+        result = await oh.fetch_readings(client, "polar", "AT", since, until)
+    days = [s.measured_at.date().isoformat() for s in result.samples]
+    assert days == ["2026-01-29", "2026-02-02"]
+
+
 @pytest.mark.parametrize("empty_status", [200, 204])
 async def test_polar_empty_reads_are_complete_and_bounded(empty_status):
     calls = []

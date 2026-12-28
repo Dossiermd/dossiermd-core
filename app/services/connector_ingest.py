@@ -737,11 +737,18 @@ async def _persist_batch(
                 del desired[key]
                 created -= 1
                 unchanged += 1
+    # A figure corrected before its stamp keeps the time it was first stored at, so the reading
+    # never leaves the UTC day whose summary counts it.
+    placed = {
+        key: (_utc(raw_by_key[key].measured_at), raw_by_key[key].total_day)
+        if key in raw_by_key
+        else _placed(sample, now)
+        for key, sample in desired.items()
+    }
     replacing = [raw_by_key[key] for key in desired if key in raw_by_key]
     for row in replacing:
         await session.delete(row)
     await session.flush()
-    placed = {key: _placed(sample, now) for key, sample in desired.items()}
     drafts = [
         MeasurementDraft(
             member_id=integration.member_id,
