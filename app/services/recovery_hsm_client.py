@@ -393,6 +393,17 @@ class RecoveryHsmClient:
             )
             resp.raise_for_status()
 
+    async def end_breakglass_grant(self, *, grant_id: UUID) -> None:
+        """The same for every request of the grant that was neither released nor declined."""
+        if not self._active():
+            return
+        async with self._client() as client:
+            resp = await client.post(
+                f"{self._base_url()}/breakglass/grants/{_path_uuid(grant_id, 'grant_id')}/end",
+                headers=self._headers(),
+            )
+            resp.raise_for_status()
+
     async def veto_breakglass_grant(self, *, grant_id: UUID) -> bool:
         if not self._active():
             return False

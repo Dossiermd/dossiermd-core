@@ -177,15 +177,9 @@ async def create_request(
         if owner_user is None:
             raise emergency_unavailable()
         hsm = get_recovery_hsm_client()
-        cancelled = await session.scalar(
-            select(BreakGlassRequest.id)
-            .where(BreakGlassRequest.grant_id == grant.id, BreakGlassRequest.status == "cancelled")
-            .order_by(BreakGlassRequest.created_at.desc())
-            .limit(1)
-        )
-        if cancelled is not None:
-            # A timer that outlived its cancelled request (a key change) would block this one.
-            await hsm.end_breakglass_hold(request_id=cancelled)
+        # No request of this grant waits (the lookup above, under its lock), so a timer still open
+        # belongs to one that was cancelled or never saved. It would block this one.
+        await hsm.end_breakglass_grant(grant_id=grant.id)
         await hsm.start_breakglass_hold(
             request_id=req.id,
             grant_id=grant.id,

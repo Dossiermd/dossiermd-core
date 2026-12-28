@@ -763,6 +763,7 @@ async def test_a_hostile_identifier_never_reaches_the_recovery_service(hostile: 
         lambda: client.veto_breakglass_hold(request_id=hostile),  # type: ignore[arg-type]
         lambda: client.veto_breakglass_grant(grant_id=hostile),  # type: ignore[arg-type]
         lambda: client.end_breakglass_hold(request_id=hostile),  # type: ignore[arg-type]
+        lambda: client.end_breakglass_grant(grant_id=hostile),  # type: ignore[arg-type]
         lambda: client.release_breakglass_share_b(request_id=hostile, grant_id=good),  # type: ignore[arg-type]
         lambda: client.release_breakglass_share_b(request_id=good, grant_id=hostile),  # type: ignore[arg-type]
     ]

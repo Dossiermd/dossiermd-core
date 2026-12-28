@@ -97,8 +97,15 @@ async def test_an_old_decline_does_not_stop_a_newer_request(client, hsm):  # noq
     assert row["status"] == "released"
 
 
-@pytest.mark.parametrize("ending", ["never saved", "cancelled", "cancelled, not yet cleared"])
-async def test_a_request_that_ended_without_a_decline_can_be_made_again(client, hsm, ending):  # noqa: F811
+@pytest.mark.parametrize("cleared", [True, False])
+@pytest.mark.parametrize("ending", ["never saved", "cancelled"])
+async def test_a_request_that_ended_without_a_decline_can_be_made_again(
+    client,
+    hsm,  # noqa: F811
+    ending,
+    cleared,
+):
+    """Also before the daily job has cleared what the first one left."""
     owner, contact = await _pair(client)
     await owner.grant(delay_hours=24)
     first = uuid.UUID((await _ask(owner, contact)).json()["id"])
@@ -108,7 +115,7 @@ async def test_a_request_that_ended_without_a_decline_can_be_made_again(client, 
     else:
         await _write(update(BreakGlassRequest).where(mine).values(status="cancelled"))
     assert await _kept(hsm) == [str(first)]
-    if ending != "cancelled, not yet cleared":
+    if cleared:
         assert await end_finished_emergency_holds({}) == 1
     again = await _ask(owner, contact)
     assert again.status_code == 201, again.text

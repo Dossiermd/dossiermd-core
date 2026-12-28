@@ -1572,19 +1572,29 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
             ).fetchall()
         return {"request_ids": [row["request_id"] for row in rows]}
 
-    @app.post("/breakglass/{request_id}/end")
-    def end_breakglass_hold(
-        request_id: str, st: RecoveryHsmState = Depends(_auth)
-    ) -> dict[str, bool]:
+    def end_holds(st: RecoveryHsmState, condition: str, value: str) -> dict[str, bool]:
         """The access is over and nobody declined it: the share goes, and the same share may be
         timed again for a new request."""
-        rid = str(_parse_uuid(request_id, "request_id")).lower()
         with st.lock:
-            ended = _drop_breakglass_shares(st, "request_id = ?", rid)
+            ended = _drop_breakglass_shares(st, condition, value)
             st.conn.commit()
             if ended:
                 st.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         return {"ended": bool(ended)}
+
+    @app.post("/breakglass/{request_id}/end")
+    def end_breakglass_hold(
+        request_id: str, st: RecoveryHsmState = Depends(_auth)
+    ) -> dict[str, bool]:
+        rid = str(_parse_uuid(request_id, "request_id")).lower()
+        return end_holds(st, "request_id = ?", rid)
+
+    @app.post("/breakglass/grants/{grant_id}/end")
+    def end_breakglass_by_grant(
+        grant_id: str, st: RecoveryHsmState = Depends(_auth)
+    ) -> dict[str, bool]:
+        gid = str(_parse_uuid(grant_id, "grant_id")).lower()
+        return end_holds(st, "grant_id = ? AND vetoed_at IS NULL AND released_at IS NULL", gid)
 
     @app.post("/breakglass/{request_id}/veto")
     def veto_breakglass_hold(
