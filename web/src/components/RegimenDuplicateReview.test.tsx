@@ -250,7 +250,7 @@ describe("starting a stopped medication again", () => {
     await within(dialog).findByText("For Sam Rivera");
     await user.click(within(dialog).getByRole("button", { name: "Start taking again" }));
     await waitFor(() => expect(mocked.updateSupplement).toHaveBeenCalledTimes(2));
-    await user.click(await screen.findByRole("button", { name: "Save changes" }));
+    await user.click(await screen.findByRole("button", { name: "Retry" }));
     await waitFor(() => expect(mocked.updateSupplement).toHaveBeenCalledTimes(3));
     const [, lost, again] = mocked.updateSupplement.mock.calls;
     expect(again.slice(2)).toEqual(lost.slice(2));

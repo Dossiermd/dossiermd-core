@@ -310,7 +310,7 @@ describe("ImmunizationsPage", () => {
   });
 
   it("a422KeepsTheBookingKey", async () => {
-    api.createEvent.mockRejectedValueOnce(new ApiError(422, "date invalid")).mockResolvedValue({ id: "e1" });
+    api.createEvent.mockRejectedValueOnce(new ApiError(422, "date invalid", undefined, true)).mockResolvedValue({ id: "e1" });
     renderPage(<ImmunizationsPage />);
     const form = await openBooking();
     fireEvent.submit(form);

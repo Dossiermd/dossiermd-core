@@ -76,16 +76,17 @@ internal fun isDefiniteUploadRefusal(e: Throwable?): Boolean =
 
 private val PARSER_REFUSAL_CODES = setOf("parser_busy", "parser_unavailable")
 
-/** Whether a keyed write that failed may be stored all the same: no answer, a server fault, or a page with
- *  a refusal's status that isn't DossierMD's own JSON (a proxy's says nothing about the write).
+/** Whether a keyed write that failed may be stored all the same: no answer, a server fault, or a
+ *  refusal that isn't DossierMD's own JSON (a proxy's page says nothing about the write). Except a
+ *  413, which refuses the body unread, and a 428, which is asked before anything is stored.
  *  TWIN: web lib/idempotency.ts `createOutcomeUnknown` / iOS UI/WriteSubmit.swift `keyedOutcomeUnknown`. */
 internal fun keyedOutcomeUnknown(failure: Throwable): Boolean {
     if (failure is com.dossiermd.data.offline.CaptureStorageException || failure is com.dossiermd.data.offline.KnownOfflineException ||
         failure is LocalWriteRefusal || failure is PartialWriteRefusal) return false
     val http = failure as? retrofit2.HttpException ?: return true
-    return OfflinePolicy.isUnreachable(failure) || (http.code() in REFUSAL_PAGES && !OfflinePolicy.isApiRejection(failure, REFUSAL_PAGES))
+    return OfflinePolicy.isUnreachable(failure) ||
+        (http.code() != 413 && http.code() != 428 && !OfflinePolicy.isApiRejection(failure, setOf(http.code())))
 }
-private val REFUSAL_PAGES = setOf(404, 409, 422)
 
 /** Android saved-instance counterpart of Swift CreateSubmit held with the editor's @State.
  * Only values are saved: the new composition binds its own scope, callbacks and owner check. */

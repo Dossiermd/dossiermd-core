@@ -410,7 +410,7 @@ describe("LogDoseDialog idempotency", () => {
   // the next press would log it twice (8 units of insulin, twice).
   it.each([429, 408, 422, 403])("aRetryAfterA%sKeepsTheDoseKey", async (status) => {
     vi.mocked(api.createDose)
-      .mockRejectedValueOnce(new ApiError(status, "Try again later"))
+      .mockRejectedValueOnce(new ApiError(status, "Try again later", undefined, status === 422))
       .mockResolvedValue({ id: "d1" } as never);
     renderUi(<DosesCard familyId="f1" member={member} />);
     await open();
@@ -589,7 +589,7 @@ describe("RelationshipsCard create key", () => {
     const bob = { id: "m2", display_name: "Bob" } as Member;
     vi.mocked(api.listMembers).mockResolvedValue([member, bob]);
     vi.mocked(api.createRelationship)
-      .mockRejectedValueOnce(new ApiError(422, "bad"))
+      .mockRejectedValueOnce(new ApiError(422, "bad", undefined, true))
       .mockResolvedValue({ id: "e1" } as never);
     renderUi(<RelationshipsCard familyId="f1" member={member} />);
     const person = await screen.findByRole("combobox", { name: "Person" });

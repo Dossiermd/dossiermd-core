@@ -108,10 +108,12 @@ export function dropsCreateKey(err: unknown): boolean {
 }
 
 /**
- * Whether a failed create may still have saved: no usable answer (`outcomeUnknown`), or a
- * 404/409/422 page that did not come from DossierMD. TWIN: Android `FormWriteState.kt` `gatewayAnswer`.
+ * Whether a failed create may still have saved: no usable answer (`outcomeUnknown`), or a refusal
+ * that isn't DossierMD's own JSON (a proxy's page says nothing about the write). Except a 413, which
+ * refuses the body unread, and a 428, which is asked before anything is stored.
+ * TWIN: Android `FormWriteState.kt` / iOS `WriteSubmit.swift` `keyedOutcomeUnknown`.
  */
 export function createOutcomeUnknown(err: unknown): boolean {
   const { status, isApiResponse } = (err ?? {}) as { status?: unknown; isApiResponse?: unknown };
-  return outcomeUnknown(err) || ((status === 404 || status === 409 || status === 422) && isApiResponse !== true);
+  return outcomeUnknown(err) || (typeof status === "number" && status >= 400 && status !== 413 && status !== 428 && isApiResponse !== true);
 }

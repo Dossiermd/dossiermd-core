@@ -34,9 +34,12 @@ describe("newIdempotencyKey", () => {
 
 // TWIN: Android TwinLogicTest / iOS WriteSubmitTests.
 describe("createOutcomeUnknown", () => {
-  it.each([404, 409, 422])("a %s page that is not DossierMD's own leaves the outcome unknown", (status) => {
+  it.each([400, 403, 404, 408, 409, 422, 429])("a %s page that is not DossierMD's own leaves the outcome unknown", (status) => {
     expect(createOutcomeUnknown({ status })).toBe(true);
     expect(createOutcomeUnknown({ status, isApiResponse: true })).toBe(false);
+  });
+  it.each([413, 428])("a %s stored nothing, whoever answered it", (status) => {
+    expect(createOutcomeUnknown({ status })).toBe(false);
   });
 });
 

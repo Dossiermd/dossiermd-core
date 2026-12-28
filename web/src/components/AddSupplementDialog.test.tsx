@@ -896,7 +896,7 @@ describe("the edit's Idempotency-Key", () => {
       </QueryClientProvider>
     );
     const view = render(ui(open));
-    return { ...view, reopen: () => { view.rerender(ui(false)); view.rerender(ui(true)); } };
+    return { ...view, queryClient, reopen: () => { view.rerender(ui(false)); view.rerender(ui(true)); } };
   }
 
   const UNKNOWN = "We couldn't confirm whether this was saved. Your details are still here.";
@@ -942,13 +942,47 @@ describe("the edit's Idempotency-Key", () => {
     const user = userEvent.setup();
     state.updateSupplement.mockRejectedValueOnce(new Error("response lost"));
     const close = vi.fn();
-    renderEditDialog(true, close);
+    const { queryClient } = renderEditDialog(true, close);
+    const reread = vi.spyOn(queryClient, "invalidateQueries");
     await loseSave(user);
+    expect(reread).not.toHaveBeenCalled();
     await user.keyboard("{Escape}");
     expect(await screen.findByText("This save hasn't been confirmed. Leave this form?")).toBeTruthy();
     expect(close).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Leave form" }));
     expect(close).toHaveBeenCalledWith(false);
+    // The edit may be saved, so the page reads the item again.
+    expect(reread).toHaveBeenCalledWith({ queryKey: ["supplements", "family-1", "person-1"] });
+  });
+
+  it("a Retry that DossierMD can't replay says how to see what was saved", async () => {
+    const user = userEvent.setup();
+    state.updateSupplement.mockRejectedValueOnce(new Error("response lost"))
+      .mockRejectedValueOnce(new ApiError(409, "Your family access changed. Please try again.", undefined, true));
+    renderEditDialog();
+    await loseSave(user);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("This save can't be sent again.")).toBeTruthy();
+    expect(screen.getByText("To see what was saved, close this form and open it again.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it.each([
+    ["a lost answer", () => new Error("response lost"), "We couldn't confirm whether your changes to Metformin were saved. Check it before changing it again."],
+    ["a refusal", () => new ApiError(422, "No", undefined, true), "Your changes to Metformin weren't saved."],
+  ])("%s after the page has gone is still reported, and the item is read again", async (_name, failure, message) => {
+    const user = userEvent.setup();
+    let fail!: (e: unknown) => void;
+    state.updateSupplement.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    const { queryClient, unmount } = renderEditDialog();
+    const reread = vi.spyOn(queryClient, "invalidateQueries");
+    const error = vi.spyOn(toast, "error");
+    await user.click(save());
+    await waitFor(() => expect(state.updateSupplement).toHaveBeenCalledTimes(1));
+    unmount();
+    fail(failure());
+    await waitFor(() => expect(error).toHaveBeenCalledWith(message));
+    expect(reread).toHaveBeenCalledWith({ queryKey: ["supplements", "family-1", "person-1"] });
   });
 
   it("a success ends the attempt: the next Save, even unchanged, has a new key", async () => {

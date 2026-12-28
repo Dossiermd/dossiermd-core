@@ -8403,10 +8403,11 @@ WORKOUT_SECONDS_VECTORS_V1_END */
             with(okhttp3.ResponseBody.Companion) {
                 (if (type == "text/html") "<html></html>" else """{"detail":"No"}""").toResponseBody(with(okhttp3.MediaType.Companion) { type.toMediaType() })
             }))
-        for (status in listOf(404, 409, 422)) {
+        for (status in listOf(400, 403, 404, 408, 409, 422, 429)) {
             assertTrue(com.dossiermd.ui.keyedOutcomeUnknown(http(status, "text/html")))
             org.junit.Assert.assertFalse(com.dossiermd.ui.keyedOutcomeUnknown(http(status, "application/json")))
         }
+        for (status in listOf(413, 428)) org.junit.Assert.assertFalse(com.dossiermd.ui.keyedOutcomeUnknown(http(status, "text/html")))
         assertTrue(com.dossiermd.ui.keyedOutcomeUnknown(java.io.IOException("lost")))
         assertTrue(com.dossiermd.ui.keyedOutcomeUnknown(http(504, "text/html")))
         org.junit.Assert.assertFalse(com.dossiermd.ui.keyedOutcomeUnknown(com.dossiermd.data.offline.KnownOfflineException()))

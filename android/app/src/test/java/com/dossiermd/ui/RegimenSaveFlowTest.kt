@@ -285,6 +285,8 @@ class RegimenSaveFlowTest {
     private fun editKeys() = api.requestIdempotencyKeys.filter { it.first == itemPath }.map { it.second }
     private fun rawEdits() = api.requestBodies.filter { it.first == "PATCH" && it.second == itemPath }.map { it.third }
 
+    private fun listReads() = api.requestBodies.count { it.first == "GET" && it.second == "$base/supplements" }
+
     private fun openEdit() {
         compose.onNode(hasText("All regimens", substring = false) and hasClickAction()).performClick()
         compose.onNode(hasText("Test medicine") and isSelectable()).performClick()
@@ -370,8 +372,11 @@ class RegimenSaveFlowTest {
         assertEquals(editKeys()[0], editKeys()[1])
         androidx.test.espresso.Espresso.pressBack()
         compose.awaitText("This save hasn't been confirmed. Leave this form?")
+        val reads = listReads()
         compose.onNode(hasText("Leave form") and hasClickAction()).performClick()
         awaitEditClosed()
+        // The edit may be saved, so the list is read again.
+        compose.waitUntil(10_000) { listReads() > reads }
     }
 
     @Test fun aRefusedEditStoredNothingSoItsResendIsANewAttempt() {

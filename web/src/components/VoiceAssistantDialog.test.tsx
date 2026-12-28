@@ -467,7 +467,7 @@ describe("VoiceAssistantDialog", () => {
 
   it("a refused apply shows its reason and leaves the card for retry", async () => {
     serve(async () => json(INTENT));
-    vi.mocked(api.applyVoiceBatch).mockRejectedValue(new ApiError(422, "bad"));
+    vi.mocked(api.applyVoiceBatch).mockRejectedValue(new ApiError(422, "bad", undefined, true));
     mount();
     await reviewTyped();
     fireEvent.click(confirmButton());

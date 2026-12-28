@@ -431,13 +431,17 @@ final class WriteSubmitTests: XCTestCase {
     /// A proxy's page with a refusal's status says nothing about the write; DossierMD's own JSON does.
     /// TWIN: Android TwinLogicTest / web idempotency.test.ts.
     func testARefusalPageThatIsNotDossierMDsLeavesTheOutcomeUnknown() {
-        for status in [404, 409, 422] {
+        for status in [400, 403, 404, 408, 409, 422, 429] {
             XCTAssertTrue(keyedOutcomeUnknown(ApiError.http(status: status, body: "<html></html>", contentType: "text/html")))
             XCTAssertFalse(keyedOutcomeUnknown(ApiError.http(status: status, body: #"{"detail":"No"}"#, contentType: "application/json")))
+        }
+        for status in [413, 428] {
+            XCTAssertFalse(keyedOutcomeUnknown(ApiError.http(status: status, body: "<html></html>", contentType: "text/html")))
         }
         XCTAssertTrue(keyedOutcomeUnknown(URLError(.timedOut)))
         XCTAssertTrue(keyedOutcomeUnknown(ApiError.http(status: 504, body: "", contentType: "text/html")))
         XCTAssertFalse(keyedOutcomeUnknown(KnownOfflineError()))
+        XCTAssertFalse(keyedOutcomeUnknown(VaultKeysChangedError()))
     }
 
     func testKeepPrivateAfterSeed() {

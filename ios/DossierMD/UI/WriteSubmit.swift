@@ -256,16 +256,17 @@ func formWriteCheckCurrent(_ repo: DossierMDRepository) throws {
     else { throw CancellationError() }
 }
 
-/// Whether a keyed write that failed may be stored all the same: no answer, a server fault, or a page
-/// with a refusal's status that isn't DossierMD's own JSON (a proxy's says nothing about the write).
+/// Whether a keyed write that failed may be stored all the same: no answer, a server fault, or a
+/// refusal that isn't DossierMD's own JSON (a proxy's page says nothing about the write). Except a 413,
+/// which refuses the body unread, and a 428, which is asked before anything is stored.
 /// TWIN: web lib/idempotency.ts `createOutcomeUnknown` / Android ui/FormWriteState.kt `keyedOutcomeUnknown`.
 func keyedOutcomeUnknown(_ failure: Error) -> Bool {
     if failure is CaptureStorageError || failure is KnownOfflineError || failure is LocalWriteRefusal
-        || failure is PartialWriteRefusal { return false }
+        // The server refused the request for its old keys before it stored anything.
+        || failure is PartialWriteRefusal || failure is VaultKeysChangedError { return false }
     guard let api = failure as? ApiError else { return true }
-    let refusalPages: Set<Int> = [404, 409, 422]
-    return OfflinePolicy.isUnreachable(failure)
-        || (refusalPages.contains(api.status) && !OfflinePolicy.isApiRejection(failure, statusCodes: refusalPages))
+    return OfflinePolicy.isUnreachable(failure) 
+        || (api.status != 413 && api.status != 428 && !OfflinePolicy.isApiRejection(failure, statusCodes: [api.status]))
 }
 
 /// The key of a "Save to my foods / supplements" catalogue parent for the next save:

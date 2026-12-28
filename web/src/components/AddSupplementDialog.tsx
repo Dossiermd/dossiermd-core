@@ -42,7 +42,7 @@ import {
   setRemind,
   SLOT_LABELS,
 } from "@/lib/doseSchedule";
-import { newIdempotencyKey } from "@/lib/idempotency";
+import { createOutcomeUnknown, newIdempotencyKey } from "@/lib/idempotency";
 import { nextCatalogParentKey } from "@/lib/catalogParent";
 import { MICRONUTRIENT_KEYS, NUTRIENT_LABELS, NUTRIENT_UNITS } from "@/lib/nutrition";
 import { confirmingDuplicate, COURSE_DAYS_REQUIRED, courseStart, type DuplicateReview, duplicateReview, parseCourseDays, REGIMEN_DOSE_PROMPT, sendRegimen } from "@/lib/regimenCreation";
@@ -1425,12 +1425,36 @@ function EditSupplementDialog({
   // Any refusal of DossierMD's own stored nothing, and the form can be edited again.
   // TWIN: Android ui/SupplementsScreen.kt RegimenEditor / iOS RegimenSubmitState.submitEdit.
   const errorId = useId();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  // The attempt that went unanswered at least once: a later refusal doesn't prove it saved nothing.
+  const unanswered = useRef<string | null>(null);
   const write = useFormWrite<{ payload: SupplementWriteBody & SupplementUpdateBody }, unknown>({
     owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId, subjectId: memberId, endpoint: `supplements/${supplement.id}` },
-    send: async ({ owner, body: sent, key }) => ({
-      outcome: "confirmed",
-      result: await sendRegimen(sent.payload, (b) => api.updateSupplement(owner.familyId, supplement.id, b, { idempotencyKey: key })),
-    }),
+    send: async ({ owner, body: sent, key }) => {
+      try {
+        return {
+          outcome: "confirmed",
+          result: await sendRegimen(sent.payload, (b) => api.updateSupplement(owner.familyId, supplement.id, b, { idempotencyKey: key })),
+        };
+      } catch (failure) {
+        if (createOutcomeUnknown(failure)) unanswered.current = key;
+        // The dialog went with its page while this was on the wire: nobody is left to show the
+        // error, so say it here (never to whoever signed in since).
+        if (!mounted.current && owner.epoch === sessionEpoch()) {
+          toast.error(unanswered.current === key
+            ? `We couldn't confirm whether your changes to ${supplement.name} were saved. Check it before changing it again.`
+            : `Your changes to ${supplement.name} weren't saved.`);
+        }
+        throw failure;
+      } finally {
+        if (!mounted.current && owner.epoch === sessionEpoch()) onSaved();
+      }
+    },
+    reviewCopy: { spent: "This save can't be sent again.", expired: "This save is too old to send again." },
     correctable: (failure) => failure instanceof ApiError && failure.isApiResponse && failure.status < 500,
     failureMessage: (failure) => refusalMessage(failure) ?? (failure instanceof ApiError && failure.isApiResponse ? failure.message : null),
     onAcknowledged: () => {
@@ -1470,7 +1494,11 @@ function EditSupplementDialog({
   const scheduleBlock = scheduleSaveProblem(regimen.schedule, baseline);
 
   return (
-    <GuardedDialog open={open} onOpenChange={setOpen} writes={[write]}>
+    <GuardedDialog open={open} onOpenChange={(next) => {
+      // Left without an answer: the edit may be saved, so the page reads the item again.
+      if (!next && write.unconfirmed) onSaved();
+      setOpen(next);
+    }} writes={[write]}>
       {!hideTrigger && (
         <DialogTrigger asChild>
           {trigger ?? (
@@ -1603,7 +1631,9 @@ function EditSupplementDialog({
               Save changes
             </Button>
           </fieldset>
-          {!review && <FormWriteError id={errorId} write={write} onRetry={write.retry} />}
+          {!review && <FormWriteError id={errorId} write={write} onRetry={write.retry}
+            recoveryHint={write.unconfirmed ? "To see what was saved, close this form and open it again."
+              : "Nothing was saved. Your changes stay here while this form is open."} />}
         </form>
         <RegimenDuplicateReview familyId={familyId} review={review} restart returnFocus={saveButton}
           onConfirm={(confirmed) => submit(withReview(confirmed))}

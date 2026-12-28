@@ -1108,7 +1108,7 @@ struct EditSupplementDialog: View {
     /// Awaits the real write; throws its failure (a refusal keeps the form open). The key is this
     /// Save's `Idempotency-Key` (`RegimenSubmitState.submitEdit`): send it with the PATCH.
     let onSave: (SupplementUpdate, _ idempotencyKey: String) async throws -> Void
-    /// Only the confirmed-success branch calls this; `onDismiss` stays explicit cancellation.
+    /// The edit is saved, or was left without an answer and may be; `onDismiss` stays explicit cancellation.
     let onSaved: () -> Void
     let onDeactivate: () -> Void
     let onDelete: () -> Void
@@ -1219,7 +1219,8 @@ struct EditSupplementDialog: View {
             onDismiss: {
                 guard !submitState.busy else { return }
                 submitState.retire()
-                onDismiss()
+                // Left without an answer: the edit may be saved, so the host reads the list again.
+                if lost == nil { onDismiss() } else { onSaved() }
             },
             onSave: {
                 guard valid else { return }

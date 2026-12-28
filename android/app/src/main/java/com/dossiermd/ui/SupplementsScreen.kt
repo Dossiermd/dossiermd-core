@@ -3347,7 +3347,8 @@ internal fun RegimenEditor(
         busy = editWrite.busy,
         error = if (lostEdit != null) KEYED_WRITE_UNKNOWN else editWrite.error,
         onRetry = lostEdit?.let { (_, sent) -> { saveEdit(sent) } },
-        onDismiss = { if (!editWrite.busy) onDismiss() },
+        // Left without an answer: the edit may be saved, so the host reads the list again.
+        onDismiss = { if (!editWrite.busy) { if (lostEdit != null) onSaved() else onDismiss() } },
         timingRefusal = editRefusal.takeIf { lostEdit == null },
         onTimingRefusalResolved = { editRefusal = null },
         onSave = { body -> saveEdit(okio.Buffer().also(body::writeTo).readUtf8()) },
