@@ -29,6 +29,7 @@ import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.allKnown
 import com.dossiermd.ui.design.orThrow
 import com.dossiermd.ui.design.readFact
+import com.dossiermd.ui.design.SectionLoading
 import com.dossiermd.ui.theme.Tone
 
 /**
@@ -67,7 +68,7 @@ fun YearReviewScreen(
 
     if (memberId == null) {
         ScreenColumn("Year in review", eyebrow = "More · Data") {
-            ListState(members, empty = "Add a person first.") { CenteredLoader() }
+            ListState(members, empty = "Add a person first.") { SectionLoading() }
         }
         return
     }
@@ -114,7 +115,7 @@ fun YearReviewScreen(
             )
         ) {
             ReadFact.Pending -> {
-                CenteredLoader()
+                SectionLoading()
                 return@ScreenColumn
             }
             is ReadFact.Unavailable -> {

@@ -62,6 +62,7 @@ import com.dossiermd.ui.design.ScreenFooter
 import com.dossiermd.ui.design.ScreenHeader
 import com.dossiermd.ui.design.ScreenTitleVariant
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Space
 
 /**
@@ -354,12 +355,7 @@ fun FeatureOffPage(
                 )
                 error?.let {
                     androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
-                    Text(
-                        it,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                        textAlign = TextAlign.Center,
-                    )
+                    WriteError(it)
                 }
                 androidx.compose.foundation.layout.Spacer(Modifier.height(18.dp))
                 Button(onClick = onRestore, enabled = !saving, modifier = Modifier.fillMaxWidth()) {

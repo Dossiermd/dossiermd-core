@@ -842,6 +842,32 @@ async def test_veto_stands_when_the_grant_is_deleted_right_after_it(client, bus,
         assert await session.get(BreakGlassGrant, grant_id) is None  # the race really happened
 
 
+@pytest.mark.asyncio
+async def test_a_veto_that_loses_to_a_release_says_released(client, monkeypatch):
+    """The link went out between the handler's read and the veto: never report it stopped."""
+    owner_tok, owner_fid, owner_self, grantee_tok, _, conn_id = await _setup(client, "veto-late")
+    await _grant(client, owner_tok, owner_fid, owner_self, conn_id, delay_hours=24)
+    req_id = await _request(client, grantee_tok, conn_id, owner_self)
+    real_veto = breakglass_api.veto_request
+
+    async def _released_first(session, **kw):
+        async with db.SessionLocal() as other:
+            await other.execute(
+                update(BreakGlassRequest)
+                .where(BreakGlassRequest.id == uuid.UUID(req_id))
+                .values(status="released")
+            )
+            await other.commit()
+        await real_veto(session, **kw)
+
+    monkeypatch.setattr(breakglass_api, "veto_request", _released_first)
+    r = await client.post(
+        f"/families/{owner_fid}/break-glass-requests/{req_id}/veto", headers=_auth(owner_tok)
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "released"
+
+
 # --- reissue -----------------------------------------------------------------------------
 
 

@@ -437,6 +437,7 @@ async def delete_hub(
             records = await condition_records(session, cipher, family_id, view.member_id)
             rec = next(r for r in records if r.id == view.record_id)
             template = next(t for t in templates_for(rec) if t.key == view.payload.template_key)
+            view.row.inherited_private = True
             encrypt_payload(cipher, view.row, template_payload(template, rec))
             view.row.customized = False
             view.row.hidden = False

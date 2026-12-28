@@ -54,6 +54,7 @@ import com.dossiermd.data.RecordOut
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay

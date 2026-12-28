@@ -51,6 +51,7 @@ class AuditAction(str, enum.Enum):
     password_reset_held = "password_reset_held"  # noqa: S105 - audit action label
     password_reset_hold_released = "password_reset_hold_released"  # noqa: S105 - audit label
     password_reset_hold_cancelled = "password_reset_hold_cancelled"  # noqa: S105 - audit label
+    recovery_keys_released = "recovery_keys_released"
     account_rescued = "account_rescued"
     security_hold_refused = "security_hold_refused"
     security_alert = "security_alert"
@@ -403,6 +404,7 @@ _SECURITY_ACTIONS: frozenset[AuditAction] = frozenset(
         AuditAction.password_reset_held,
         AuditAction.password_reset_hold_released,
         AuditAction.password_reset_hold_cancelled,
+        AuditAction.recovery_keys_released,
         AuditAction.account_rescued,
         AuditAction.security_hold_refused,
         AuditAction.security_alert,

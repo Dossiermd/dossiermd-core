@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.Instant
@@ -38,12 +39,15 @@ internal data class ListReadSkeletonSection(
     val trailing: Boolean = false,
 )
 
+/** On every skeleton: a screenshot waits until none is left. */
+internal const val READ_LOADING_TAG = "read.loading"
+
 @Composable
 internal fun ListReadLoading(
     label: String,
     sections: List<ListReadSkeletonSection> = List(2) { ListReadSkeletonSection() },
 ) {
-    Column(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = label }, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = label; testTag = READ_LOADING_TAG }, verticalArrangement = Arrangement.spacedBy(18.dp)) {
         sections.forEach { section ->
             Box(Modifier.width(120.dp).height(12.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp)))
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -67,6 +71,11 @@ internal fun ListReadLoading(
         }
     }
 }
+
+/** One section, or a page of one list, that is still being read. */
+@Composable
+internal fun SectionLoading(label: String = "Loading") =
+    ListReadLoading(label, sections = listOf(ListReadSkeletonSection(rows = 3, leading = false)))
 
 /**
  * The one empty-read archetype: a muted 52dp tile, a serif title, an optional sentence, and up to

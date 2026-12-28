@@ -1156,6 +1156,14 @@
   },
   {
     "path": "app/api/opaque_auth.py",
+    "function": "release_recovery_escrow",
+    "action": "AuditAction.recovery_keys_released",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/opaque_auth.py",
     "function": "opaque_change_password_finish.replace_locked",
     "action": "AuditAction.password_change",
     "arguments": {},

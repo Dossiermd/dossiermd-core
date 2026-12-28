@@ -22,6 +22,7 @@ import com.dossiermd.ui.design.*
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.CardShape
 import com.dossiermd.ui.theme.PillShape
 import com.dossiermd.ui.theme.Space
@@ -510,7 +511,7 @@ private fun SharingProtectedContent(
                 onReload = { overviewRefresh++ },
             )
             if (ending == null && pending.isEmpty()) {
-                actionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                actionError?.let { WriteError(it) }
             }
             LinksNotKeptNotice(notKept)
             // 3. Logins and invitations — the same canonical rows and mutations as Users.
@@ -597,7 +598,7 @@ private fun SharingProtectedContent(
                             "Future access through these links or shares will stop. Existing downloaded copies remain outside this control. Connected families are unchanged."
                         },
                     )
-                    actionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    actionError?.let { WriteError(it) }
                 }
             },
             confirmButton = {
@@ -651,7 +652,7 @@ private fun SharingProtectedContent(
                 Column {
                     Text("This removes the selected closed sharing history from this view.")
                     if (OfflineState.offline) MutedText("Connect to clear sharing history.")
-                    actionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    actionError?.let { WriteError(it) }
                 }
             },
             confirmButton = {
@@ -1072,7 +1073,7 @@ private fun SharingPolicyCard(
             animateLoadingTransition = true,
         ) { policy ->
             SectionCard("Automatic family sharing") {
-                failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                failure?.let { WriteError(it) }
                 MutedText(
                     "When you log a hereditary condition, optionally share it (and send a gentle " +
                         "heads-up) to close relatives in connected families.",

@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it } from "vitest";
 import { clearRescueToken } from "@/bootstrap/capability";
+import { RECOVERY_TOO_LATE } from "@/lib/recoveryEscrow";
 import { api, ApiError, clearTokens, hasSession, NetworkError } from "@/lib/api";
 import { establishSession } from "@/lib/browserSession.apiTestSupport";
 import { landOn } from "@/test/capability";
@@ -43,6 +44,7 @@ it.each([
   ["email_restored", "Your email is back and everyone has been signed out. Check it for a link to set a new password."],
   ["account_secured", "Everyone has been signed out. Check your email for a link to set a new password."],
   ["reset_cancelled", "The password reset was cancelled. Your password hasn't changed."],
+  ["keys_released", RECOVERY_TOO_LATE.body],
 ] as const)("shows the %s outcome", async (outcome, copy) => {
   vi.spyOn(api, "rescueAccount").mockResolvedValue({ outcome });
   open();
