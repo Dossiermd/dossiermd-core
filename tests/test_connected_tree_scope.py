@@ -25,7 +25,6 @@ from app.models.connection import ConnectionStatus, UnitConnection
 from app.models.family import Family, FamilyMember
 from app.models.member_link import LinkStatus, MemberLink
 from app.models.user import User
-from app.services import family_tree
 from app.services.family_tree import assemble_connected_tree
 from tests.account_acceptance import valid_acceptance
 
@@ -426,22 +425,21 @@ async def test_disconnect_keeps_the_household_of_a_linked_person_being_deleted(c
     assert names.count("BobBrother") == names.count("BobStepmum") == 1
 
 
-async def test_deleting_a_person_refreshes_the_connected_familys_tree(client, monkeypatch):
-    s = await _three_households(client, "leaving-live")
-    told = []
-
-    async def publish(_redis, family_id, resource):
-        told.append((str(family_id), resource))
-
-    monkeypatch.setattr(family_tree, "publish_change", publish)
-    answer = await client.request(
-        "DELETE",
-        f"/families/{s.b_unit}/members/{s.stepmum}",
-        json={"password": "correct horse battery staple"},
-        headers=_auth(s.b_token),
+async def test_a_farther_household_does_not_show_whom_a_linked_one_is_deleting(client):
+    """Bob's household records his partner, who has her own household C. Once Bob's deletes her,
+    only C records her, and C shows Ann blood relatives only."""
+    s = await _three_households(client, "leaving-far", confirm_bc=False)
+    removed = await client.post(
+        f"/families/{s.b_unit}/links/{s.bc_link}/remove", headers=_auth(s.b_token)
     )
-    assert answer.status_code == 202, answer.text
-    assert (s.a_unit, "tree") in told and (s.c_unit, "tree") in told
+    assert removed.status_code == 200, removed.text
+    link = await _propose(client, s.bc, s.b_token, s.stepmum)
+    await _confirm(client, link, s.c_token, s.carl)
+    assert _node_with((await _tree(client, s.a_token, s.a_unit)).json(), s.b_unit, s.stepmum)
+    await _ask_to_delete(FamilyMember, s.stepmum)
+
+    names = _names((await _tree(client, s.a_token, s.a_unit)).json())
+    assert names == {s.ann_name, "AnnDad", "AnnsPartner", "BobBrother"}
 
 
 async def test_a_household_being_deleted_is_not_shown(client):

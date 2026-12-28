@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict, namedtuple
-from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from sqlalchemy import or_, select
@@ -35,7 +34,6 @@ from app.models.connection import ConnectionStatus, UnitConnection
 from app.models.family import Family, FamilyMember
 from app.models.member_link import LinkStatus, MemberLink
 from app.models.relationship import MemberRelationship
-from app.realtime import publish_change
 from app.services.tree import DEFAULT_MAX_DEGREE, classify_relations, compute_tree
 
 DEFAULT_MAX_UNITS = 50
@@ -89,32 +87,6 @@ class AssembledTree:
     # Other households' people whose deletion is waiting. They still hold the tree together,
     # because a deletion may keep a person's place in it, but they are never SHOWN.
     leaving: set[uuid.UUID] = field(default_factory=set)
-
-
-async def connected_families(session: AsyncSession, family_id: uuid.UUID) -> set[uuid.UUID]:
-    conns = await session.scalars(
-        select(UnitConnection).where(
-            UnitConnection.status == ConnectionStatus.accepted,
-            or_(
-                UnitConnection.requester_family_id == family_id,
-                UnitConnection.addressee_family_id == family_id,
-            ),
-        )
-    )
-    return {c.other_family(family_id) for c in conns}
-
-
-async def publish_connected_trees(
-    redis, session: AsyncSession, family_ids: Iterable[uuid.UUID]
-) -> None:
-    """Refresh the open trees of the families connected to these ones: they no longer show a
-    person, or a whole family, that is being deleted. Call it after the commit and before the
-    deletion can run, because deleting a family deletes its connections."""
-    others: set[uuid.UUID] = set()
-    for family_id in family_ids:
-        others |= await connected_families(session, family_id)
-    for other in others:
-        await publish_change(redis, other, "tree")
 
 
 async def own_person(
@@ -301,9 +273,11 @@ def visible_logical_ids(tree: AssembledTree) -> set[uuid.UUID]:
     The blood-relative ceiling is ``DEFAULT_MAX_DEGREE`` whatever ``max_degree`` the
     request asked for, so a client can't widen this boundary.
 
-    Someone recorded only by other households that are deleting them is not shown."""
+    Another household's record of someone it is deleting shows nobody."""
     shown = {lid for lid, d in tree.degrees.items() if d <= DEFAULT_MAX_DEGREE}
     shown.update(
-        tree.logical_of[mid] for mid, m in tree.members.items() if m.family_id in tree.direct_units
+        tree.logical_of[mid]
+        for mid, m in tree.members.items()
+        if m.family_id in tree.direct_units and mid not in tree.leaving
     )
     return shown & group_representations(tree).keys()

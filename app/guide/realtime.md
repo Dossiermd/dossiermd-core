@@ -56,8 +56,6 @@ Two complementary mechanisms, each the right tool for its case:
   from request input. A change that touches two families publishes to BOTH: disconnect
   (`connections`, `links`, `tree`, `notifications`, `shares`, `break-glass` and `members` — the
   last because it clears the other family's "linked" badge and may copy preserved people),
-  asking to delete a person or a family (`tree` to every connected family, through
-  `publish_connected_trees`, before the deletion is woken),
   record share revoke (the `shares`
   resource, to owner + recipient), the worker's `propagate_record_job` (`shares` to the record's
   family + each new recipient, `notifications` to each family holding a first-degree nudge), and

@@ -20,17 +20,18 @@ from __future__ import annotations
 import datetime
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import record_audit
 from app.models.audit import AuditAction
+from app.models.connection import ConnectionStatus, UnitConnection
 from app.models.policy import SharingPolicy
 from app.models.record import MedicalRecord
 from app.models.schedule import Notification
 from app.models.share import SharedRecord
 from app.security.principal import Principal
-from app.services.family_tree import assemble_connected_tree, connected_families
+from app.services.family_tree import assemble_connected_tree
 from app.services.feature_flags import PolicyAction, PolicyActor, evaluate_target_policy
 from app.services.first_read import get_or_create_row
 from app.services.private_egress import SourceRef, lock_source_egress_families, sources_eligible
@@ -39,6 +40,21 @@ from app.services.sharing import share_record
 
 async def get_or_create_policy(session: AsyncSession, family_id: uuid.UUID) -> SharingPolicy:
     return await get_or_create_row(session, SharingPolicy, "family_id", family_id=family_id)
+
+
+async def _connected_units(session: AsyncSession, family_id: uuid.UUID) -> set[uuid.UUID]:
+    conns = (
+        await session.execute(
+            select(UnitConnection).where(
+                UnitConnection.status == ConnectionStatus.accepted,
+                or_(
+                    UnitConnection.requester_family_id == family_id,
+                    UnitConnection.addressee_family_id == family_id,
+                ),
+            )
+        )
+    ).scalars()
+    return {c.other_family(family_id) for c in conns}
 
 
 async def _current_source(
@@ -86,7 +102,7 @@ async def notify_first_degree_relatives(
     if current is None or not current.is_hereditary:
         return 0
     record = current
-    connected = await connected_families(session, record.family_id)
+    connected = await _connected_units(session, record.family_id)
     if not connected:
         return 0
     # Degree 1 only — parents/children/siblings of the record's subject.
@@ -160,7 +176,7 @@ async def propagate_record(
     if policy.only_hereditary and not record.is_hereditary:
         return []
 
-    connected = await connected_families(session, record.family_id)
+    connected = await _connected_units(session, record.family_id)
     if not connected:
         return []
 

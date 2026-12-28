@@ -58,7 +58,6 @@ from app.models.auth_session import (
 )
 from app.models.device import UserDevice
 from app.models.email_challenge import EmailChallenge
-from app.models.erasure import ErasureRequest
 from app.models.family import FamilyMember, Invitation, InvitationStatus, Membership
 from app.models.passkey import WebauthnCredential
 from app.models.password_reset_hold import PasswordResetHold
@@ -188,7 +187,6 @@ from app.services.factors import (
     consume_factor,
     pending_live,
 )
-from app.services.family_tree import publish_connected_trees
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.invitations import (
     apply_acceptance,
@@ -1883,7 +1881,6 @@ async def _complete_invite_graduation(
         )
     _emit_first_session(request, user.id)
     await dispatch_move_out_scans(session, prepared, dispatcher)
-    await publish_connected_trees(redis, session, [invitation.family_id])
     await wake_erasure_safely(dispatcher)
     for fid in (invitation.family_id, outcome.new_family_id):
         for resource in ("members", "tree", "connections", "links", "notifications"):
@@ -3524,12 +3521,6 @@ async def close_account(
         ) from None
     await session.commit()
     await auth_links.invalidate_auth_links(redis, email=link_email, credential_epoch=link_epoch)
-    cut_families = await session.scalars(
-        select(ErasureRequest.target_family_id).where(
-            ErasureRequest.parent_id == parent.id, ErasureRequest.target_family_id.is_not(None)
-        )
-    )
-    await publish_connected_trees(redis, session, set(cut_families))
     await wake_erasure_safely(dispatcher)
     return CloseAccountResponse(
         closed=True,
