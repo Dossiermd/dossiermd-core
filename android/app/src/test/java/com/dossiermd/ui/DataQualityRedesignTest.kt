@@ -63,6 +63,18 @@ class DataQualityRedesignTest {
         compose.onNodeWithText("12 · today").assertIsDisplayed()
         compose.capture("data-quality-large-freshness")
     }
+    @Test fun freshnessTagsStaleRowsAndSaysWhenAnEntryHasNoDate() {
+        api.on("families/$FAMILY_ID/data-quality", """{"members":[{"member_id":"mem-1","missing_demographics":[],"domains":{
+          "labs":{"count":3},"sleep":{"count":4,"last":"2026-05-24"},"documents":{"count":12,"last":"2026-08-24"}}}]}""")
+        open()
+        compose.awaitText("Freshness by person")
+        // The tag keeps the row's own wording rather than drawing it in capitals.
+        compose.onNodeWithText("3 · no date").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("4 · 3 mo ago").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("12 · today").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("never", substring = true).assertDoesNotExist()
+        compose.capture("data-quality-freshness")
+    }
     @Test fun clearOnlyDescribesChecksActuallyPerformed() {
         api.on("families/$FAMILY_ID/data-quality", """{"members":[{"member_id":"mem-1","missing_demographics":[],"domains":{"documents":{"count":12}}}]}""")
         open()

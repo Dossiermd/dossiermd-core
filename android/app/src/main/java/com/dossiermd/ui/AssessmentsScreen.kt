@@ -234,7 +234,7 @@ private fun ScopedAssessmentsScreen(
     }
 
     ScreenColumn("Assessments", eyebrow = "Track · Assessments",
-        intro = "Standardized screening questionnaires. Screening aids, not diagnoses.") {
+        intro = "Standardised screening questionnaires. Screening aids, not diagnoses.") {
         notice?.let { Text(it, modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }) }
         if (membersState?.isFailure == true) {
             ReadFactSection(membersState.readFact(), "people", onRetry = { refresh++ }) { }
@@ -277,7 +277,7 @@ private fun ScopedAssessmentsScreen(
         if (loadedHistory.isEmpty()) {
             BlurredPreview(
                 title = "No assessments yet",
-                description = "Take a standardized questionnaire — your scores and trends appear like the preview behind this.",
+                description = "Take a standardised questionnaire — your scores and trends appear like the preview behind this.",
                 sample = SampleKind.LIST,
             )
         } else {

@@ -448,7 +448,20 @@ class ApiService: @unchecked Sendable {
         guard (200 ..< 300).contains(response.statusCode) else {
             throw authHTTPError(response, data, nowEpochSeconds: tokens.authRetryNow())
         }
+        notePrivateOmitted(request, rawPath, response)
         return (data, response)
+    }
+
+    /// Whether this read left private entries out, for the line its page shows.
+    private func notePrivateOmitted(_ request: URLRequest, _ rawPath: String, _ response: HTTPURLResponse) {
+        let hubId = rawPath.hasSuffix("/hub-data")
+            ? request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["hub_id"] as? String
+            : nil
+        guard request.httpMethod == "GET" || hubId != nil else { return }
+        PrivateOmitted.shared.note(
+            rawPath + (request.url?.query.map { "?\($0)" } ?? ""),
+            omitted: response.value(forHTTPHeaderField: PRIVATE_OMITTED_HEADER) == "1", hubId: hubId
+        )
     }
 
     /// The keyed re-sends after a 428 vault code. Each code is answered once, and the scopes they

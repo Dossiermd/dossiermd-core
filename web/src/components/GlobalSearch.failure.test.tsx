@@ -8,6 +8,7 @@ import { PageHeader } from "./PageHeader";
 import { RouteFocusScope } from "@/test/RouteFocusScope";
 import { api, ApiError, NetworkError, SESSION_ENDED_EVENT } from "@/lib/api";
 import { NAV_GROUPS } from "@/lib/nav";
+import { clearPrivateOmitted, notePrivateOmitted, PRIVATE_OMITTED_MESSAGE } from "@/lib/privateOmitted";
 import type { SearchHit, SearchResults, Supplement } from "@/lib/types";
 
 const identity = { user: "user-1", family: "family-1", self: "p1", person: "p1", hidden: [] as string[], off: [] as string[] };
@@ -22,7 +23,8 @@ vi.mock("@/lib/featureFlags", () => ({
   useFeatureFlags: () => (key: string) => !identity.off.includes(key) && !identity.hidden.includes(key),
   useOperatorFlag: () => (key: string) => !identity.off.includes(key),
 }));
-vi.mock("@/components/QuickActions", () => ({ useQuickActions: () => () => {} }));
+const quick = vi.hoisted(() => ({ loading: false, open: vi.fn(() => false) }));
+vi.mock("@/components/QuickActions", () => ({ useQuickActions: () => quick.open, useQuickActionLoading: () => () => quick.loading }));
 
 const found: SearchResults = {
   hits: [{ id: "person-2", kind: "member", title: "Alice Smith" }],
@@ -64,7 +66,37 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("shows a quick action as not ready while the people load, and runs it after", async () => {
+  vi.spyOn(api, "search").mockReturnValue(new Promise(() => {}));
+  quick.loading = true;
+  const { rerender } = openPaletteAndType("log a dose");
+  // The query has narrowed the list to this one row, so Enter means it.
+  await waitFor(() => expect(screen.queryByRole("button", { name: /Log a reading/ })).toBeNull());
+  const row = screen.getByRole("button", { name: /Log a dose/ }) as HTMLButtonElement;
+  expect(row.disabled).toBe(true);
+  expect(row.textContent).toContain("Loading people…");
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "Search or jump to" }), { key: "Enter" });
+  expect(quick.open).not.toHaveBeenCalled();
+  quick.loading = false;
+  rerender();
+  fireEvent.click(screen.getByRole("button", { name: /Log a dose/ }));
+  expect(quick.open).toHaveBeenCalledOnce();
+});
+
 describe("GlobalSearch when the search read fails", () => {
+  it("says that private entries were left out of the answer", async () => {
+    vi.spyOn(api, "search").mockImplementation(async () => {
+      notePrivateOmitted("/families/family-1/search?q=zzqx", true);
+      return { ...found, hits: [] };
+    });
+    try {
+      openPaletteAndType("zzqx");
+      expect(await screen.findByText(PRIVATE_OMITTED_MESSAGE)).toBeTruthy();
+    } finally {
+      clearPrivateOmitted();
+    }
+  });
+
   it("aFailedSearchIsNotRenderedAsNoMatches", async () => {
     const search = vi
       .spyOn(api, "search")

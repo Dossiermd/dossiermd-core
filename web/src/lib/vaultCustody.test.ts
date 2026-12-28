@@ -1076,6 +1076,14 @@ describe("vaultCustody", () => {
     expect(bytesToHex(openedBoth.keysBytes)).toBe(
       bytesToHex(concatBytes(dkStandard, dkPrivate, privVaultSeed, privVaultPrivateSeed)),
     );
+
+    // After a 72-hour recovery the device holds the standard key alone, and says so.
+    await clearVaultCustody();
+    await storeVaultBundles([{ familyId, keyEpoch: 1, dkStandard }], epoch);
+    const without = await vaultGrantHeaderForRequest(path, "GET", token, null, { includePrivate: true });
+    const openedWithout = await openGrantPlaintext(without!, "GET", path, token);
+    expect(openedWithout.flags).toBe(0x08);
+    expect(bytesToHex(openedWithout.keysBytes)).toBe(bytesToHex(dkStandard));
   });
 
   it("accepts a backup issuer or recovery pin, and refuses every recovery key for a pinned host that names none", async () => {

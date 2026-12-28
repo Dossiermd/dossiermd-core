@@ -216,7 +216,9 @@ uses the key the caller supplied: the request's `X-Vault-Grant` header, the wrap
 personal access token or connector token, or a worker job's ticket. With none, it raises a 428 with
 a code the client acts on: `vault_locked`, `vault_grant_stale`, `vault_key_epoch_mismatch`,
 `vault_private_key_required` when the work needs the key for private items, or
-`vault_pending_batches` when it needs the seed that opens entries stored without a key.
+`vault_pending_batches` when it needs the seed that opens entries stored without a key. A device
+that holds no private key says so inside its grant, and lists then leave private entries out; the
+answer carries `X-Vault-Private-Omitted: 1`.
 
 Code that must write with no key present, such as Email in or a connector sync, does not use
 this boundary to read. It encrypts to the family's public key, and the next keyed request folds

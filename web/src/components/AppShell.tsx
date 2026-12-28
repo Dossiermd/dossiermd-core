@@ -35,6 +35,7 @@ import { DisclaimerGate } from "@/components/DisclaimerGate";
 import { useSettingsDraftGuard } from "@/components/settings/SettingsDraftGuard";
 import { FamilyKeyChangeBanner } from "@/components/FamilyKeyChangeCard";
 import { useSignOutConfirm } from "@/components/SignOutConfirm";
+import { PagePrivateOmittedLine } from "@/components/PrivateOmittedLine";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { WelcomeSetupProvider } from "@/components/WelcomeSetup";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -45,7 +46,7 @@ import { focusFirstAvailable } from "@dossiermd/shared/ui/focus";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { NotificationsBell } from "@/components/NotificationsBell";
-import { QuickActionsProvider, useQuickActions, type QuickAction } from "@/components/QuickActions";
+import { QuickActionsProvider, useQuickActionLoading, useQuickActions, type QuickAction } from "@/components/QuickActions";
 import { VoiceAssistantDialog } from "@/components/VoiceAssistantDialog";
 import { Button } from "@/components/ui/button";
 import { LoadError, PageSkeleton } from "@/components/ui/feedback";
@@ -508,6 +509,7 @@ function QuickAdd() {
   const handingOff = useRef(false);
   const flag = useFeatureFlags();
   const openAction = useQuickActions();
+  const loading = useQuickActionLoading();
 
   const actions: { key: QuickAction; label: string; icon: typeof Plus; flag?: string }[] = [
     { key: "measurement", label: "Log a reading", icon: Activity },
@@ -532,12 +534,12 @@ function QuickAdd() {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56" onCloseAutoFocus={event => { if (handingOff.current) event.preventDefault(); }}>
-        <DropdownMenuLabel>Quick add</DropdownMenuLabel>
+        <DropdownMenuLabel>{loading("dose") ? "Loading people…" : "Quick add"}</DropdownMenuLabel>
         <DropdownMenuSeparator />
         {actions
           .filter((a) => !a.flag || flag(a.flag))
           .map((a) => (
-            <DropdownMenuItem key={a.key} onSelect={() => { handingOff.current = openAction(a.key, launcher); }}>
+            <DropdownMenuItem key={a.key} disabled={loading(a.key)} className={loading(a.key) ? "opacity-50" : undefined} onSelect={() => { handingOff.current = openAction(a.key, launcher); }}>
               <a.icon /> {a.label}
             </DropdownMenuItem>
           ))}
@@ -1109,6 +1111,7 @@ function AppShellContent({ children }: { children?: ReactNode }) {
               className="mb-4"
             />
           )}
+          <PagePrivateOmittedLine />
           {/* Keyed by route so navigating away clears a crashed page. */}
           <ErrorBoundary key={pathname}>
             <FamilyKeyGate familyId={familyId}><Suspense fallback={<PageSkeleton />}>{children ?? <Outlet />}</Suspense></FamilyKeyGate>

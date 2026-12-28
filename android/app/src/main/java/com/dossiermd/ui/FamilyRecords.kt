@@ -11,30 +11,39 @@ import kotlinx.coroutines.ensureActive
 /** Reads pages until a short one. Any page that fails fails the whole read, so a part of the list is
  *  never handed out as all of it. Each page starts on the last row of the one before: when that row has
  *  moved, a deletion may have pushed another out of sight, and the read starts again. The caller bounds
- *  the traversal with one deadline. */
+ *  the traversal with one deadline. A page that left private entries out, so that
+ *  [leftOutAnswers] rose, can be short, or empty, without being the last, and may lack that row: then the
+ *  page before is read once more, and a row on it that is new means the rows moved. */
 internal suspend fun collectAllRecords(
     pageSize: Int,
     owner: FeatureReadOwner? = null,
+    leftOutAnswers: () -> Int = { 0 },
     readPage: suspend (limit: Int, offset: Int) -> List<RecordOut>,
 ): List<RecordOut> {
     val records = linkedMapOf<String, RecordOut>()
     var offset = 0
     var restarts = 0
+    var shortBefore = false
     while (true) {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         owner?.assertCurrent()
+        val answers = leftOutAnswers()
         val page = readPage(pageSize, offset)
+        val short = leftOutAnswers() != answers
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         owner?.assertCurrent()
-        if (offset > 0 && page.firstOrNull()?.id !in records) {
+        val joins = offset == 0 || (page.isNotEmpty() && page.first().id in records)
+        page.forEach { records[it.id] = it }
+        if (!joins && (!(short || shortBefore) || readPage(pageSize, offset - (pageSize - 1)).any { it.id !in records })) {
             if (++restarts > 2) throw java.io.IOException("Records changed while they were being read")
             records.clear()
             offset = 0
+            shortBefore = false
             continue
         }
-        page.forEach { records[it.id] = it }
-        if (page.size < pageSize) return records.values.toList()
-        offset += page.size - 1
+        if (page.size < pageSize && !short) return records.values.toList()
+        offset += pageSize - 1
+        shortBefore = short
     }
 }
 
@@ -42,13 +51,13 @@ internal suspend fun collectAllRecords(
 internal suspend fun readFamilyRecords(repo: com.dossiermd.data.DossierMDRepository, familyId: String, owner: FeatureReadOwner? = null): List<RecordOut> =
     if (OfflineState.shortCircuit) throw java.io.IOException("Complete family records are unavailable offline") else
     kotlinx.coroutines.withTimeout(com.dossiermd.data.offline.OfflinePolicy.READ_DEADLINE_MS) {
-        collectAllRecords(500, owner) { limit, offset -> repo.rawApi.records(familyId, limit = limit, offset = offset) }
+        collectAllRecords(500, owner, { PrivateOmitted.answers("records", null) }) { limit, offset -> repo.rawApi.records(familyId, limit = limit, offset = offset) }
     }
 
 /** Every record of one person; a saved copy answers only when it is sure to hold them all
  *  ([com.dossiermd.data.offline.IncompleteSavedCopyException]). */
 internal suspend fun readPersonRecords(api: ApiService, familyId: String, memberId: String): List<RecordOut> =
-    collectAllRecords(ALL_RECORDS_PAGE) { limit, offset -> api.records(familyId, memberId, limit, offset) }
+    collectAllRecords(ALL_RECORDS_PAGE, leftOutAnswers = { PrivateOmitted.answers("records", memberId) }) { limit, offset -> api.records(familyId, memberId, limit, offset) }
 
 /** The same, or the saved copy that may have lost its oldest rows, for a screen that claims no absence. */
 internal suspend fun readPersonRecordsOrSaved(api: ApiService, familyId: String, memberId: String): List<RecordOut> =

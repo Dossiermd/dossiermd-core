@@ -340,7 +340,9 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   anyone else's poll is a pure read (`url` null; the request stays vetoable). A lost link is
   replaced by `POST /connections/{cid}/break-glass/{request_id}/reissue` (owner/admin,
   rate-limited, audited): same scope and the SAME `expires_at`, no new veto window, the
-  previous link revoked; 409 once the connection, grant or link is gone or expired. Disconnect
+  previous link revoked; the one 404 once the connection, grant or link is gone or expired. That
+  404 does not mean the old link is dead (a sealed copy still opens after its owner made new
+  keys), so clients keep a held link on a refusal and offer a new request beside it. Disconnect
   severs every grant between the pair; a grant whose connection is no longer accepted is FROZEN —
   `PATCH …/break-glass-grants/{id}` accepts only `active=false` (anything else → 409 "this
   connection has ended — emergency access can only be switched off"), so the ex-family's request

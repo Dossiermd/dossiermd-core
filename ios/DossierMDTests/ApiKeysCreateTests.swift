@@ -303,7 +303,7 @@ final class ApiKeysCreateTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [RepoStubURLProtocol.self]
         let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "http://localhost/")! })
-        let repo = DossierMDRepository(api: api, tokens: tokens)
+        let repo = DossierMDRepository(api: api.provingPasswords(), tokens: tokens)
         for (status, body, unknown, factor, success) in [
             (503, "{}", true, false, false),
             (201, #"{"id":"key-1","name":"Home dashboard","family_id":"active-family","scopes":[],"read_only":true,"last_four":"1234","created_at":"2026-10-12"}"#, true, false, false),

@@ -18,6 +18,7 @@ struct RecordDocumentLinksPanel: View {
 
     @State private var links: LoadState<RecordDocumentsOut> = .loading
     @State private var retry = 0
+    @ObservedObject private var omitted = PrivateOmitted.shared
 
     var body: some View {
         if session.flag("documents") {
@@ -31,7 +32,9 @@ struct RecordDocumentLinksPanel: View {
                     Button("Try again") { OfflineState.shared.retry(); retry += 1 }
                 case .loaded(let value):
                     let documents = visibleRecordDocuments(value.documents, value.collections)
-                    if value.collections.isEmpty && documents.isEmpty {
+                    let resource = [linkedDocumentsOf(recordId)]
+                    PrivateOmittedLine(resources: resource, memberId: nil)
+                    if value.collections.isEmpty && documents.isEmpty && !omitted.has(resource, nil) {
                         MutedText(NO_LINKED_DOCUMENTS)
                     }
                     ForEach(value.collections) { c in

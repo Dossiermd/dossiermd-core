@@ -714,7 +714,8 @@ private struct ThisWeekCard: View {
     }
 
     private func sizeLine(_ info: WeekInfo) -> String {
-        var line = "About the size of a \(info.size)"
+        let article = info.size.first.map { "aeiouAEIOU".contains($0) } == true ? "an" : "a"
+        var line = "About the size of \(article) \(info.size)"
         if let cm = info.lengthCm { line += " · ~\(tidyNumberText(cm)) cm" }
         if let w = info.weightG {
             line += w >= 1000

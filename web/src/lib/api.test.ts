@@ -66,6 +66,7 @@ import {
   storeVaultBundles,
 } from "@/lib/vaultCustody";
 import { signinAbandoned } from "@/lib/api";
+import { hasPrivateOmitted, PRIVATE_OMITTED_HEADER } from "./privateOmitted";
 
 const BASE = "/api";
 
@@ -1153,6 +1154,17 @@ describe("history pages and catalogue scope ride the response headers", () => {
     expect((err as ApiError).status).toBe(422);
     expect(renderHook(() => useOffline()).result.current).toBe(false);
   });
+});
+
+it("remembers a list that came back without its private entries, until it comes back whole", async () => {
+  const short = resp(200, []);
+  short.headers.set(PRIVATE_OMITTED_HEADER, "1");
+  fetchMock.mockResolvedValueOnce(short);
+  await api.listLabPanels("fam", "m1");
+  expect(hasPrivateOmitted(["lab-panels"], "m1")).toBe(true);
+  fetchMock.mockResolvedValueOnce(resp(200, []));
+  await api.listLabPanels("fam", "m1");
+  expect(hasPrivateOmitted(["lab-panels"], "m1")).toBe(false);
 });
 
 describe("catalogue searches take the caller's signal", () => {

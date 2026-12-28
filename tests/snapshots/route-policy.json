@@ -6572,6 +6572,7 @@
         "app.deps.require_flag",
         "app.realtime.publish_change",
         "app.security.boundary.open_family_cipher",
+        "app.security.envelope.PrivateSlotUnavailableError",
         "app.services.feature_flags.PolicyAction",
         "app.services.hubs.store.condition_records",
         "app.services.hubs.store.encrypt_payload",
@@ -7461,7 +7462,8 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.cycle.log_cycle > app.services.cycle.log_cycle_day > app.security.boundary.open_family_cipher"
+        "decrypt: app.api.cycle.log_cycle > app.services.cycle.log_cycle_day > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.cycle.log_cycle > app.services.cycle.log_cycle_day > app.services.cycle._get_or_create_day > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.cycle.log_cycle > app.deps.require_flag.<locals>._dep(key='cycle')",
@@ -7480,6 +7482,7 @@
       "direct_calls": [
         "app.api.cycle._conflict",
         "app.api.cycle._out",
+        "app.api.cycle._private",
         "app.deps.require_flag",
         "app.realtime.publish_change",
         "app.services.cycle.log_cycle_day",
@@ -7496,7 +7499,8 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.cycle.patch_cycle > app.services.cycle.merge_cycle_day > app.security.boundary.open_family_cipher"
+        "decrypt: app.api.cycle.patch_cycle > app.services.cycle.merge_cycle_day > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.cycle.patch_cycle > app.services.cycle.merge_cycle_day > app.services.cycle._get_or_create_day > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.cycle.patch_cycle > app.deps.require_flag.<locals>._dep(key='cycle')",
@@ -7513,6 +7517,7 @@
       "direct_calls": [
         "app.api.cycle._conflict",
         "app.api.cycle._out",
+        "app.api.cycle._private",
         "app.deps.require_flag",
         "app.realtime.publish_change",
         "app.services.cycle.merge_cycle_day",
@@ -7527,7 +7532,8 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.cycle.log_intimacy > app.services.cycle.set_sexual_activity > app.services.cycle.merge_cycle_day > app.security.boundary.open_family_cipher"
+        "decrypt: app.api.cycle.log_intimacy > app.services.cycle.set_sexual_activity > app.services.cycle.merge_cycle_day > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.cycle.log_intimacy > app.services.cycle.set_sexual_activity > app.services.cycle.merge_cycle_day > app.services.cycle._get_or_create_day > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.cycle.log_intimacy > app.deps.require_flag.<locals>._dep(key='intimacy_log')",
@@ -7545,6 +7551,7 @@
       ],
       "direct_calls": [
         "app.api.cycle._out",
+        "app.api.cycle._private",
         "app.deps.require_flag",
         "app.realtime.publish_change",
         "app.services.cycle.satisfied_cycle_days",
@@ -7746,8 +7753,8 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.pregnancy.patch_preg > app.services.pregnancy.read_pregnancy_note > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.pregnancy.patch_preg > app.services.pregnancy.update_pregnancy > app.security.boundary.open_family_cipher"
+        "decrypt: app.api.pregnancy.patch_preg > app.services.pregnancy.update_pregnancy > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.pregnancy.patch_preg > app.services.pregnancy.update_pregnancy > app.services.pregnancy.read_pregnancy_note > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.pregnancy.patch_preg > app.deps.require_flag.<locals>._dep(key='pregnancy')",
@@ -9595,6 +9602,7 @@
       "direct_calls": [
         "app.api.lab._panel_out",
         "app.realtime.publish_change",
+        "app.security.envelope.PrivateSlotUnavailableError",
         "app.security.locks.acquire_family_crypto_lock",
         "app.services.lab.PanelContent",
         "app.services.lab.ResultInput",

@@ -8,6 +8,7 @@ import type { Me } from "@/lib/types";
 import { ResolvedFlagFixture } from "@/test/ResolvedFlagFixture";
 import { RouteFocusFallback, RouteFocusProvider } from "./RouteFocus";
 import { useLaunchSetup, WelcomeSetupProvider } from "./WelcomeSetup";
+import { clearPrivateOmitted, notePrivateOmitted } from "@/lib/privateOmitted";
 
 // TWIN: the cases mirror Android OnboardingActualShellTest.kt.
 
@@ -170,6 +171,12 @@ describe("when setup opens by itself", () => {
     auth.me = { ...NEW, ...over };
     show(); await neverOpens();
     expect(api.listRecords).not.toHaveBeenCalled();
+  });
+
+  it("not while a private entry this device can't open was left out", async () => {
+    notePrivateOmitted("/families/f1/records?limit=1", true);
+    show(); await neverOpens();
+    clearPrivateOmitted();
   });
 
   it("not for a viewer", async () => { show({ role: "viewer" }); await neverOpens(); });

@@ -129,6 +129,8 @@ final class NextLoginTests: XCTestCase {
     }
 
     func testASecondStepStillReachesTheUnlockAfterItsSaveClearedTheKeys() async throws {
+        answer(during: "/auth/vault-keys")
+
         do {
             _ = try await repo.passkeyFactorComplete(challenge: "challenge", handle: "handle", credential: [:])
             XCTFail("a failed unlock opened a session")

@@ -368,6 +368,13 @@ async def update_panel(
 
     await acquire_family_crypto_lock(session, panel.family_id, blocking=True)
     await session.refresh(panel)
+    if panel.exclude_from_processing:
+        # An edit replaces what is stored, so a private panel is opened first: without its key
+        # nothing here may overwrite it or make it public.
+        async with open_family_cipher(
+            session, panel.family_id, principal, reason="edit lab panel"
+        ) as cipher:
+            decrypt_panel(cipher, panel, hydrate_orm=False)
     from app.services.private_egress import SourceRef as EgressSource
     from app.services.private_egress import source_inherits_private
 

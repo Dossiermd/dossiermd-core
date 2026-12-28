@@ -173,6 +173,12 @@ data class WidgetSnapshot(
      * marker (`refreshWidget`). Phone-only: never part of the Wear payload.
      */
     val localDoses: Map<String, Long>? = null,
+    /** This phone lacks the private key and the medications it read were short of the private ones
+     *  ([com.dossiermd.ui.PrivateOmitted]): there is then no tally ([doses], [adherencePct]), which
+     *  would call a day done that isn't. Phone-only, like [eventsLeftOut]: the watch just gets no tally. */
+    val medsLeftOut: Boolean = false,
+    /** The same for the events: an empty list then says so, not that nothing is due. */
+    val eventsLeftOut: Boolean = false,
 ) {
     /** Old cached rows have no privacy bit: omit regimen labels until the neutral builder rebuilds. */
     fun withSafeLabels(): WidgetSnapshot = if (safeLabelVersion >= SAFE_REGIMEN_LABEL_VERSION) this else copy(
@@ -231,6 +237,8 @@ data class WidgetSnapshot(
         localDoses?.takeIf { it.isNotEmpty() }?.let { doses ->
             o.put("localDoses", JSONObject().apply { doses.forEach { (id, at) -> put(id, at) } })
         }
+        if (medsLeftOut) o.put("medsLeftOut", true)
+        if (eventsLeftOut) o.put("eventsLeftOut", true)
         readiness?.let {
             o.put(
                 "readiness",
@@ -417,6 +425,8 @@ data class WidgetSnapshot(
                     },
                     adherence = doubles("adherence"),
                     adherencePct = if (o.has("adherencePct")) o.optInt("adherencePct") else null,
+                    medsLeftOut = o.optBoolean("medsLeftOut"),
+                    eventsLeftOut = o.optBoolean("eventsLeftOut"),
                 )
             }.getOrDefault(WidgetSnapshot()).withSafeLabels()
         }

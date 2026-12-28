@@ -302,13 +302,15 @@ internal fun screeningRecordSections(plan: List<ScreeningStatus>, onOpen: (Scree
                     listOfNotNull(p.lastDone?.let { "Last ${fmtDate(it)}" },
                         p.nextDue?.let { "Next ${fmtDate(it)}" }, p.scheduledFor?.let { "Booked ${fmtDate(it)}" })
                         .joinToString(" · ").ifBlank { p.def.description },
-                    RowTrail.Tag(screeningStateLabel(p.state), when (p.state) {
-                        ScreeningState.OVERDUE -> Tone.CLAY
-                        ScreeningState.DUE -> Tone.OCHRE
-                        ScreeningState.DONE -> Tone.SAGE
-                        // Nothing recorded carries no urgency — never clay or ochre.
-                        ScreeningState.NO_RECORD -> Tone.MUTED
-                        else -> Tone.MUTED
-                    }), onClick = { onOpen(p) })
+                    if (p.state == ScreeningState.NO_RECORD) {
+                        RowTrail.Chevron
+                    } else {
+                        RowTrail.Tag(screeningStateLabel(p.state), when (p.state) {
+                            ScreeningState.OVERDUE -> Tone.CLAY
+                            ScreeningState.DUE -> Tone.OCHRE
+                            ScreeningState.DONE -> Tone.SAGE
+                            else -> Tone.MUTED
+                        })
+                    }, onClick = { onOpen(p) })
             })
         }

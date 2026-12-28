@@ -138,6 +138,25 @@ class TnoCryptoTwinTest {
         )
         assertEquals(vg.get("header_value").asString, sealed)
 
+        // A device that holds no private key says so (flags & 0x08).
+        val withoutPrivateKey = TnoCrypto.sealVaultGrant(
+            epoch = epoch,
+            bundle = TnoCrypto.VaultKeyBundle(
+                familyId = vg.get("family_id").asString,
+                keyEpoch = vg.get("key_epoch").asInt,
+                dkStandard = TnoCrypto.hexToBytes(vg.get("dk_standard").asString),
+                privVaultSeed = TnoCrypto.hexToBytes(vg.get("priv_vault_seed").asString),
+                noPrivateKey = true,
+            ),
+            bearerToken = vg.get("bearer_token").asString,
+            method = vg.get("method").asString,
+            path = vg.get("path").asString,
+            timestamp = vg.get("timestamp").asLong,
+            detEseed = TnoCrypto.hexToBytes(vg.get("grant_eseed").asString),
+            detNonce = TnoCrypto.hexToBytes(vg.get("grant_nonce").asString),
+        )
+        assertEquals(vg.get("no_private_key_header_value").asString, withoutPrivateKey)
+
         // 4. Envelope v2.1, v3 & blind index
         val env = root.getAsJsonObject("envelope")
         val ptStd = TnoCrypto.decryptEnvelopeV21(

@@ -73,7 +73,7 @@ import UIKit
             return .init(status: 404, contentType: "application/json", body: "{}")
         }
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
-        let vm = MainViewModel(repo: DossierMDRepository(api: api, tokens: tokens), startBackgroundWork: false)
+        let vm = MainViewModel(repo: DossierMDRepository(api: api.provingPasswords(), tokens: tokens), startBackgroundWork: false)
         let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"synthetic@example.com","display_name":"Alex","country":"GB"}"#.utf8))
         let session = Session(me: me, activeFamilyId: "family", selfMemberId: nil, role: "owner", usage: usage, flagResolution: .resolved)
         let host = DecimalFormHost(

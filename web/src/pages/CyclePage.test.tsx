@@ -252,6 +252,28 @@ it("sends the revision it read, and reviews a day another device changed", async
   } finally { save.mockRestore(); vi.useRealTimers(); }
 });
 
+it("keeps what was typed when the day holds a private entry this device can't open", async () => {
+  vi.mocked(api.unitUsage).mockResolvedValue({ default_private: false } as never);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-10-16T12:00:00Z"));
+  const { ApiError } = await import("@/lib/api");
+  const save = vi.spyOn(api, "logCycle").mockRejectedValue(new ApiError(409, "x", { code: "cycle_day_private", message: "x" }, true));
+  try {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    for (const [key, value] of [["members", [{ id: "m1", is_self: true, sex: "female", display_name: "Maya" }]], ["cycle", []], ["pregnancies", []], ["cycle-preference", {}], ["usage", {}], ["events", []]] as const) client.setQueryData(key === "members" || key === "usage" ? [key, "f1"] : [key, "f1", "m1"], value);
+    render(<QueryClientProvider client={client}><MemoryRouter><CyclePage /></MemoryRouter></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Log today" }));
+    const keepPrivate = screen.getByRole("checkbox", { name: /Keep this day private/ }) as HTMLInputElement;
+    await waitFor(() => expect(keepPrivate.disabled).toBe(false));
+    fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "mine" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save entry" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("This day already has a private entry, and this device doesn't have the key for it.");
+    const notes = screen.getByLabelText("Notes") as HTMLTextAreaElement;
+    expect(notes.value).toBe("mine");
+    expect(notes.matches(":disabled")).toBe(false);
+  } finally { save.mockRestore(); vi.useRealTimers(); }
+});
+
 
 it("edits after a save against the revision that save returned, before any refetch", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });

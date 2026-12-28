@@ -80,6 +80,7 @@ from app.schemas.foreground import FOREGROUND_KDF_RESPONSES, FOREGROUND_ZIP_RESP
 from app.schemas.quota import QuotaRefusalOut
 from app.schemas.recent_auth import SHARING_RESPONSES
 from app.security.boundary import open_family_cipher
+from app.security.envelope import PrivateSlotUnavailableError
 from app.security.tno_metadata import (
     REDACTED_FILENAME,
     hydrate_document_names,
@@ -162,8 +163,11 @@ async def _get_document(
     document = await session.get(Document, document_id, populate_existing=True)
     if document is None or document.family_id != family_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")
-    if document.filename_ciphertext:
-        await hydrate_document_names(session, family_id, [document])
+    if document.filename_ciphertext and not await hydrate_document_names(
+        session, family_id, [document]
+    ):
+        # One file, not a list that leaves it out: never answer with its stand-in name.
+        raise PrivateSlotUnavailableError("this private file's name can't be opened")
     return document
 
 
@@ -769,7 +773,7 @@ async def _collection_detail(
         ).scalars()
     )
     if docs:
-        await hydrate_document_names(session, family_id, docs)
+        docs = await hydrate_document_names(session, family_id, docs)
         docs.sort(key=lambda d: (d.filename, d.created_at))
     links = await _links_by_document(session, [d.id for d in docs])
     clinks = await _links_by_collection(session, [collection_id])
@@ -994,7 +998,7 @@ async def read_documents(
 
     documents = list((await session.execute(stmt)).scalars())
     if documents:
-        await hydrate_document_names(session, family_id, documents)
+        documents = await hydrate_document_names(session, family_id, documents)
     links = await _links_by_document(session, [d.id for d in documents])
     return [_to_out(d, links.get(d.id, [])) for d in documents]
 
@@ -1984,7 +1988,7 @@ async def link_collection_record(
         ).scalars()
     )
     if docs:
-        await hydrate_document_names(session, family_id, docs)
+        docs = await hydrate_document_names(session, family_id, docs)
         docs.sort(key=lambda d: (d.filename, d.created_at))
     dlinks = await _links_by_document(session, [d.id for d in docs])
     clinks = await _links_by_collection(session, [collection_id])
@@ -2053,7 +2057,7 @@ async def _record_documents(session: AsyncSession, record: MedicalRecord) -> lis
         ).scalars()
     )
     if documents:
-        await hydrate_document_names(session, record.family_id, documents)
+        documents = await hydrate_document_names(session, record.family_id, documents)
     links = await _links_by_document(session, [d.id for d in documents])
     return [_to_out(d, links.get(d.id, [])) for d in documents]
 

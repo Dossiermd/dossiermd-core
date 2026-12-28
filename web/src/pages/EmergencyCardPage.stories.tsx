@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { expect, within } from "storybook/test";
-import { allRecordsQuery } from "@/lib/allRecords";
+import { personRecordsQuery } from "@/lib/allRecords";
 import { completeHistoryOf } from "@/lib/historyPage";
 import { demoMembers, pageParameters, withApp } from "../../.storybook/withApp";
 import { EmergencyCardPage } from "./EmergencyCardPage";
@@ -10,6 +10,8 @@ const record = (id: string, over: object) => ({
   id, member_id: robin.id, body: null, details: null, ended_on: null, exclude_from_processing: false, ...over,
 });
 
+const noted = (rows: unknown[]) => ({ rows, privateLeftOut: false });
+
 const meta = {
   title: "Pages/EmergencyCard",
   component: EmergencyCardPage,
@@ -17,18 +19,18 @@ const meta = {
   decorators: [
     withApp((qc) => {
       qc.setQueryData(["members", "fam_demo"], [...demoMembers.slice(0, 2), robin]);
-      qc.setQueryData(allRecordsQuery("fam_demo", robin.id).queryKey, [
+      qc.setQueryData(personRecordsQuery("fam_demo", robin.id).queryKey, noted([
         record("rec_1", {
           record_type: "allergy", title: "Peanuts", body: "Carries an adrenaline auto-injector.",
           details: { severity: "life-threatening", reaction: "Anaphylaxis" },
         }),
         record("rec_2", { record_type: "allergy", title: "Amoxicillin", ended_on: "2025-02-01", details: { severity: "mild", reaction: "Rash" } }),
         record("rec_3", { record_type: "condition", title: "Asthma", exclude_from_processing: true }),
-      ] as never);
-      qc.setQueryData(["supplements", "fam_demo", robin.id, "medication"], [{
+      ]) as never);
+      qc.setQueryData(["supplements", "fam_demo", robin.id, "medication", "noted"], noted([{
         id: "med_1", member_id: robin.id, kind: "medication", name: "Salbutamol inhaler", active: true, course_complete: false,
         frequency: "as_needed", dose: 2, dose_unit: "puffs", schedule: null, reminder_times: [], exclude_from_processing: false,
-      }] as never);
+      }]) as never);
       qc.setQueryData(["care-providers", "fam_demo", "member", robin.id], completeHistoryOf([{
         id: "prov_1", member_id: robin.id, name: "Rosa Doe", phone: "+44 20 7946 0123", contact_relationship: "Aunt",
         roles: ["emergency_contact"], record_ids: [],
