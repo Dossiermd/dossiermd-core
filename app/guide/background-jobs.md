@@ -42,7 +42,9 @@ than making the host blind.
   (add a kind + `run_ai_job` dispatch), not a bare ARQ job.
 - **`app/rag/indexer.py`** — canonical audited-processing example: runs as a
   `worker` principal, opens the crypto boundary, decrypts Tier-1 content, embeds
-  **locally**, stores embedding next to re-encrypted chunk. Skips Tier-2.
+  **locally**, stores embedding next to re-encrypted chunk. Skips Tier-2. The assistant's
+  request calls `refresh_records` first, so a record added or edited by hand is in the
+  next answer without a background job.
 - **`app/rag/embeddings.py`** — `Embedder` interface; default `StubEmbedder` is
   a deterministic placeholder (no model download, no network). Replace with a
   real *local* model; do not route PHI to an external API unless

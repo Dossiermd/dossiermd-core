@@ -11,16 +11,23 @@ same ``content_version`` *and* after the item's last update is skipped outright 
 no delete, no decrypt, no re-embed — so the nightly cron does work proportional
 to what changed, not to the family's whole history. ``full=True`` forces the old
 rebuild-everything behaviour.
+
+A family's keys reach the server only with a request or a job's ticket, so the assistant also
+calls :func:`refresh_records` inside each question: a record added or edited since the last
+index is indexed before the question is answered.
 """
 
 from __future__ import annotations
 
 import datetime
 import json
+import logging
 import uuid
+from collections.abc import Sequence
 from itertools import batched
 from typing import cast
 
+from cryptography.exceptions import InvalidTag
 from sqlalchemy import case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
@@ -30,10 +37,10 @@ from app.models.audit import ActorType, AuditAction
 from app.models.document import Document
 from app.models.embedding import DocumentChunk, RecordChunk, vector_context
 from app.models.record import MedicalRecord
-from app.rag.embeddings import get_embedder
+from app.rag.embeddings import EmbeddingUnavailable, get_embedder
 from app.rag.vecmath import pack_vector
 from app.security.boundary import open_family_cipher
-from app.security.envelope import FamilyCipher
+from app.security.envelope import PRIVATE_UNREADABLE, FamilyCipher
 from app.security.field_aad import field_aad
 from app.security.principal import Principal
 from app.services.private_egress import (
@@ -43,7 +50,12 @@ from app.services.private_egress import (
     source_predicate,
 )
 
+logger = logging.getLogger(__name__)
+
 WORKER_NAME = "rag-indexer"
+
+#: Records indexed per step of :func:`refresh_records`; each step is saved on its own.
+REFRESH_BATCH = 100
 
 
 def _chunk(text: str, size: int = 800) -> list[str]:
@@ -155,22 +167,66 @@ def _record_text(cipher: FamilyCipher, record: MedicalRecord) -> str:
     )
 
 
-async def reindex_family(session: AsyncSession, family_id: uuid.UUID, *, full: bool = False) -> int:
+def _readable_record_text(cipher: FamilyCipher, record: MedicalRecord) -> str | None:
+    """The text to index, or None for a record these keys can't open: it is left out, and the
+    family's other records are still indexed."""
+    try:
+        return _record_text(cipher, record)
+    except (*PRIVATE_UNREADABLE, InvalidTag) as exc:
+        logger.warning("record not indexed record=%s error=%s", record.id, type(exc).__name__)
+        return None
+
+
+async def refresh_records(session: AsyncSession, family_id: uuid.UUID) -> None:
+    """Index the records added or edited since the family was last indexed, newest first.
+
+    Runs inside the assistant's request, which carries the family's keys. Every content edit
+    bumps ``content_version``. Commits; the caller holds no lock and has nothing pending. If the
+    embedding service is down the question goes on without these records, as retrieval does."""
+    current = select(RecordChunk.id).where(
+        RecordChunk.record_id == MedicalRecord.id,
+        RecordChunk.content_version == MedicalRecord.content_version,
+        RecordChunk.embedder_id == get_embedder().identifier,
+    )
+    stale = list(
+        await session.scalars(
+            select(MedicalRecord.id)
+            .where(source_predicate("medical_records", family_id=family_id), ~current.exists())
+            .order_by(MedicalRecord.updated_at.desc())
+        )
+    )
+    await session.commit()
+    try:
+        for batch in batched(stale, REFRESH_BATCH):
+            await reindex_family(session, family_id, record_ids=batch)
+            await session.commit()
+    except EmbeddingUnavailable:
+        logger.warning("records not refreshed for a question: embedding service unavailable")
+        await session.rollback()
+
+
+async def reindex_family(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    *,
+    full: bool = False,
+    record_ids: Sequence[uuid.UUID] | None = None,
+) -> int:
     """(Re)build chunks for all processable records in a family. Returns count of
-    chunks written. Incremental unless ``full=True`` (unchanged items are skipped)."""
+    chunks written. Incremental unless ``full=True`` (unchanged items are skipped).
+    ``record_ids`` narrows the run to those records and leaves documents alone."""
     principal = Principal.worker(WORKER_NAME)
     embedder = get_embedder()
 
     await lock_source_egress_families(session, family_id=family_id, sources=())
     sources: list[SourceRef] = []
-    for model in (MedicalRecord, Document):
-        rows = (
-            await session.execute(
-                select(model.id, model.member_id).where(
-                    source_predicate(model.__tablename__, family_id=family_id)
-                )
-            )
-        ).all()
+    for model in (MedicalRecord, Document) if record_ids is None else (MedicalRecord,):
+        roots = select(model.id, model.member_id).where(
+            source_predicate(model.__tablename__, family_id=family_id)
+        )
+        if record_ids is not None:
+            roots = roots.where(model.id.in_(record_ids))
+        rows = (await session.execute(roots)).all()
         sources.extend(
             await eligible_processing_sources(
                 session,
@@ -245,12 +301,14 @@ async def reindex_family(session: AsyncSession, family_id: uuid.UUID, *, full: b
     record_count, changed_count, doc_count = len(records), len(changed_records), len(doc_rows)
     if changed_records or doc_rows:
         async with open_family_cipher(
-            session, family_id, principal, reason="scheduled RAG source snapshot", for_write=False
+            session, family_id, principal, reason="RAG source snapshot", for_write=False
         ) as cipher:
             for record in changed_records:
-                prepared_sources.append(
-                    ("record", record.id, record.content_version, _record_text(cipher, record))
-                )
+                record_text = _readable_record_text(cipher, record)
+                if record_text is not None:
+                    prepared_sources.append(
+                        ("record", record.id, record.content_version, record_text)
+                    )
             for doc_id, version, text_ct in doc_rows:
                 if text_ct is not None:
                     prepared_sources.append(
@@ -364,7 +422,7 @@ async def reindex_family(session: AsyncSession, family_id: uuid.UUID, *, full: b
     )
     if current_prepared and get_embedder().identifier == active_embedder_id:
         async with open_family_cipher(
-            session, family_id, principal, reason="scheduled RAG reindex"
+            session, family_id, principal, reason="RAG reindex"
         ) as cipher:
             for kind, source_id, version, text, pieces, vectors in current_prepared:
                 source = current_sources.get((kind, source_id))
@@ -375,7 +433,7 @@ async def reindex_family(session: AsyncSession, family_id: uuid.UUID, *, full: b
                 ):
                     continue
                 if isinstance(source, MedicalRecord):
-                    current_text = _record_text(cipher, source)
+                    current_text = _readable_record_text(cipher, source)
                 else:
                     text_ct = document_texts.get(source_id)
                     if text_ct is None:

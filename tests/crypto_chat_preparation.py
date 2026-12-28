@@ -8,11 +8,13 @@ from sqlalchemy import delete, func, select, update
 from app.api import assistant
 from app.models.assistant import AssistantMessage, AssistantThread
 from app.models.audit import AuditAction, AuditLog
+from app.models.embedding import RecordChunk
 from app.models.family import FamilyMember, Membership
 from app.models.family_key import FamilyKey
 from app.models.record import MedicalRecord
 from app.models.user import User
 from app.rag.embeddings import StubEmbedder
+from app.rag.indexer import refresh_records
 from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from tests.crypto_write_cases import PRINCIPAL
@@ -85,8 +87,7 @@ async def _run_parked_chat(harness, *, endpoint, existing_thread, change, phase)
     source_id = account.cells[0].row_id
     dependency_id = source_id
     if phase == "model":
-        # The seeded condition is reachable only through vector retrieval, and nothing here
-        # indexes it. An allergy is read by the structured snapshot, so the in-flight
+        # The seeded condition is reachable only through vector retrieval. An allergy is read by the structured snapshot, so the in-flight
         # reservation has a real source dependency to commit before inference.
         from app.models.record import RecordType
         from app.services.records import create_record
@@ -168,6 +169,14 @@ async def _run_parked_chat(harness, *, endpoint, existing_thread, change, phase)
         )
         return unwraps, threads, messages
 
+    # The question also indexes records changed since the last one, in its own transactions
+    # before the parked phase. Do that work here, so the counts show the parked phase alone.
+    async with pg.observer() as indexing:
+        await refresh_records(indexing, seed.family_id)
+        assert await indexing.scalar(
+            select(func.count()).select_from(RecordChunk).where(RecordChunk.record_id == source_id)
+        )
+        await indexing.commit()
     async with pg.observer() as before:
         before_counts = await counts(before)
         old_epoch = await before.scalar(
