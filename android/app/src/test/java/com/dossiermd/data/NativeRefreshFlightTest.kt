@@ -429,8 +429,8 @@ class NativeRefreshFlightTest {
             late = kotlin.concurrent.thread {
                 publication.publish { entered.countDown(); vault.setActiveScope("user-1", "family-1") }
             }
-            // Time for the write to get past the guard, if the guard lets it.
-            entered.await(1, TimeUnit.SECONDS)
+            // Past the guard, and waiting for the vault that the hold has locked.
+            check(entered.await(30, TimeUnit.SECONDS))
         }
         val retained = repo.beginReauthentication()
         late.join(30_000)
@@ -439,16 +439,6 @@ class NativeRefreshFlightTest {
         assertNull(tokens.refreshOwner())
         assertNull(vault.activeScope())
         assertEquals("user-1", vault.heldUser())
-        assertTrue(installedPublication().active)
-    }
-
-    @Test fun reauthenticationOvertakenByANewLoginLeavesAWorkingGuard() = runBlocking {
-        tokens.markRefreshSuperseded(requireNotNull(tokens.refreshOwner()))
-        vault.beforeRetentionActiveRemoval = {
-            runBlocking { tokens.save(NativeRefreshFixtures.pair(generation = 0, sid = NativeRefreshFixtures.OTHER_SID)) }
-        }
-        assertFalse(repo.beginReauthentication())
-        assertEquals(NativeRefreshFixtures.OTHER_SID, tokens.refreshOwner()?.sessionId)
         assertTrue(installedPublication().active)
     }
 

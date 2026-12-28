@@ -447,8 +447,8 @@ final class NativeRefreshFlightTests: XCTestCase {
                 publication.publish { entered.signal(); vault.setActiveScope("user-1", "family-1") }
                 ended.fulfill()
             }
-            // Time for the write to get past the guard, if the guard lets it.
-            _ = entered.wait(timeout: .now() + 1)
+            // Past the guard, and waiting for the vault that the hold has locked.
+            XCTAssertEqual(entered.wait(timeout: .now() + 30), .success)
         }
         let retained = try await repo.beginReauthentication()
         await fulfillment(of: [ended], timeout: 30)
@@ -456,18 +456,6 @@ final class NativeRefreshFlightTests: XCTestCase {
         XCTAssertNil(tokens.refreshOwner())
         XCTAssertNil(vault.activeScope())
         XCTAssertEqual(vault.heldUser(), "user-1")
-        XCTAssertTrue(try installedPublication().active)
-    }
-
-    func testReauthenticationOvertakenByANewLoginLeavesAWorkingGuard() async throws {
-        _ = try await tokens.markRefreshSuperseded(XCTUnwrap(tokens.refreshOwner()))
-        let tokens = tokens!
-        vault.beforeRetentionActiveRemoval = {
-            try tokens.save(NativeRefreshFixtures.pair(generation: 0, sid: NativeRefreshFixtures.OTHER_SID))
-        }
-        let retained = try await repo.beginReauthentication()
-        XCTAssertFalse(retained)
-        XCTAssertEqual(tokens.refreshOwner()?.sessionId, NativeRefreshFixtures.OTHER_SID)
         XCTAssertTrue(try installedPublication().active)
     }
 

@@ -1801,30 +1801,25 @@ class DossierMDRepository(
     suspend fun beginReauthentication(leaveUnkept: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         val owner = tokens.refreshOwner() ?: return@withContext false
         val reservation = tokens.reserveReauthentication(owner) ?: return@withContext false
-        val publication = synchronized(vaultSweepLock) { vaultPublication }
-        var retained = vault == null
         try {
-            var retainedStamp: OfflineVault.ScopeStamp? = null
-            // Hold and retire the guard in one step: a background write landing between the two would
-            // make the scope active again, and this ending would then be refused.
-            // TWIN: iOS beginReauthentication.
-            if (vault != null) publication.publish {
+            val publication = synchronized(vaultSweepLock) { vaultPublication }
+            fun retain(): Boolean {
+                if (vault == null) return true
+                var retained = false
                 val stamp = vault.scopeStamp()
                 vault.withReservedScope(stamp, { reservation.active }) {
                     retained = vault.retainForReauthentication(stamp, leaveUnkept)
-                    if (retained) retainedStamp = vault.scopeStamp()
                 }
-                if (retained) publication.cancel()
+                return retained
             }
-            if (!retained || !reservation.active) return@withContext false
+            if (!retain() || !reservation.active) return@withContext false
             // The marker is durable. Retire only this owner's publications, then remove auth.
-            if (!endReservedVaultSession(reservation, retainedStamp, publication) {}) return@withContext false
+            if (!endReservedVaultSession(reservation, null, publication) {}) return@withContext false
+            // A background write that was already on its way can have made the scope active again. Its
+            // guard is retired now, so holding once more is final. TWIN: iOS beginReauthentication.
+            if (vault?.activeScope() != null && !retain()) return@withContext false
             tokens.finishEnding(reservation)
-        } finally {
-            // An ending given up after the hold must not leave later vault writes behind a retired guard.
-            if (retained) synchronized(vaultSweepLock) { if (vaultPublication === publication) vaultPublication = VaultRefreshGuard() }
-            tokens.releaseEnding(reservation)
-        }
+        } finally { tokens.releaseEnding(reservation) }
     }
 
     internal var onReservedPublicationDetached: () -> Unit = {}
