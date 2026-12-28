@@ -1689,7 +1689,7 @@ private fun LoadGauge(ratio: Double?, building: Boolean) {
         else -> ochre
     }
     val desc = if (r != null) {
-        "Acute to chronic training load ${"%.2f".format(r)} — $status. Optimal band 0.8 to 1.3."
+        "This week's training load is ${"%.2f".format(r)} times your 4-week average — $status. Optimal band 0.8 to 1.3."
     } else {
         "Training load: building your baseline"
     }
@@ -1700,11 +1700,11 @@ private fun LoadGauge(ratio: Double?, building: Boolean) {
         val enlarged = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.6f
         val verdict = if(r == null) "Building baseline" else "${"%.2f".format(r)} · $status"
         if(enlarged) {
-            Text("ACUTE : CHRONIC LOAD", color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp,
+            Text("LOAD VS 4-WEEK AVERAGE", color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp,
                 lineHeight = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
             Text(verdict, color = Color.White, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
         } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.cardGap), verticalAlignment = Alignment.Bottom) {
-            Text("ACUTE : CHRONIC LOAD", color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp,
+            Text("LOAD VS 4-WEEK AVERAGE", color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp,
                 lineHeight = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, modifier = Modifier.weight(1f))
             Text(verdict, color = Color.White, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
         }

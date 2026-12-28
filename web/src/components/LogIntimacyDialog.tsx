@@ -83,7 +83,7 @@ export function LogIntimacyDialog({
         <DialogHeader>
           <DialogTitle>Log intimacy</DialogTitle>
           <DialogDescription>
-            Record sexual activity for a day. Saved in Intimacy, and never included in reports or
+            For {member.display_name}. Record sexual activity for a day. Saved in Intimacy, and never included in reports or
             shares.
           </DialogDescription>
         </DialogHeader>

@@ -1,3 +1,4 @@
+import { livingFirst } from "@/components/MemberChip";
 import { Select } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import type { Member } from "@/lib/types";
@@ -31,9 +32,10 @@ export function MemberSelect({
             {placeholder}
           </option>
         )}
-        {members.map((m) => (
+        {livingFirst(members).map((m) => (
           <option key={m.id} value={m.id}>
             {m.display_name}
+            {m.is_deceased ? " (deceased)" : ""}
           </option>
         ))}
       </Select>

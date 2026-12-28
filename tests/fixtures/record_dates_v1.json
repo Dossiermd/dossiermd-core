@@ -41,7 +41,7 @@
     "family_history": {"titleExample": "e.g. Family history of asthma", "dateLabel": "Recorded date", "statusFallback": "Family history"},
     "medication": {"titleExample": "e.g. Amoxicillin", "dateLabel": "Started", "statusFallback": "Current"},
     "lab_result": {"titleExample": "e.g. Blood count", "dateLabel": "Test date", "statusFallback": "Test result"},
-    "immunization": {"titleExample": "e.g. Flu vaccination", "dateLabel": "Given", "statusFallback": "Immunization"}
+    "immunization": {"titleExample": "e.g. Flu vaccination", "dateLabel": "Given", "statusFallback": "Immunisation"}
   },
   "statuses": {
     "today": "2026-10-25",
@@ -63,7 +63,7 @@
       {"record": {"record_type": "medication"}, "status": "Current"},
       {"record": {"record_type": "medication", "ended_on": "2026-03-29"}, "status": "Ended"},
       {"record": {"record_type": "lab_result"}, "status": "Test result"},
-      {"record": {"record_type": "immunization"}, "status": "Immunization"}
+      {"record": {"record_type": "immunization"}, "status": "Immunisation"}
     ]
   },
   "coding_after_title_edit": [

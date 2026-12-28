@@ -281,7 +281,7 @@ export function ShareLinkDialog({
                     <p role="alert" className="mb-2 text-destructive">{COLLECTION_CHANGED}</p>
                   )}
                   {collectionFiles.isError ? (
-                    <p className="text-destructive">{FILES_LIST_FAILED}</p>
+                    <p role="alert" className="text-destructive">{FILES_LIST_FAILED}</p>
                   ) : !collectionFiles.data ? (
                     <p role="status" className="text-muted-foreground">{FILES_CHECKING}</p>
                   ) : collectionFiles.data.length === 0 ? (
