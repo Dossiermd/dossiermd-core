@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { AuthLayout } from "@/components/AuthLayout";
 import { CapabilityStatus } from "@/components/CapabilityStatus";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { LoadError, Spinner } from "@/components/ui/feedback";
 import { api } from "@/lib/api";
 import { isCapabilityUnavailable } from "@/lib/capabilityTransport";
@@ -29,14 +30,25 @@ export function ConfirmSenderPage() {
         title="Address confirmed"
         subtitle="Email from this address will now be read straight away."
       >
-        {null}
+        <div className="space-y-3 text-center text-sm">
+          <Link to="/inbox" className={buttonVariants({ className: "w-full" })}>
+            Go to inbox
+          </Link>
+        </div>
       </AuthLayout>
     );
   }
   if (state === "expired") {
     return (
-      <AuthLayout title={EXPIRED} subtitle="">
-        {null}
+      <AuthLayout
+        title={EXPIRED}
+        subtitle="You can send a fresh confirmation link from your email-in settings."
+      >
+        <div className="space-y-3 text-center text-sm">
+          <Link to="/settings#email-in" className={buttonVariants({ variant: "outline", className: "w-full" })}>
+            Manage email-in settings
+          </Link>
+        </div>
       </AuthLayout>
     );
   }

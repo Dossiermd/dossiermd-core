@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
 from app.api.uploads import read_capped, reject_oversized_body, scan_uploads_if_warm
-from app.audit.log import record_audit
+from app.audit.log import record_audit, rollback_keeping_key_unwraps
 from app.config import get_settings
 from app.db import get_session
 from app.deps import (
@@ -2913,7 +2913,7 @@ async def import_measurements(
                     cipher=cipher,
                 )
         except ImportDedupWindowTooLarge:
-            await session.rollback()
+            await rollback_keeping_key_unwraps(session)
             raise _import_dedup_refusal() from None
     if truncated:
         summary.append(f"only the first {MAX_IMPORT_ROWS} readings were imported")
@@ -3095,7 +3095,7 @@ async def preview_measurement_import(
                 now=now,
             )
     except ImportDedupWindowTooLarge:
-        await session.rollback()
+        await rollback_keeping_key_unwraps(session)
         raise _import_dedup_refusal() from None
     await record_audit(
         session,
@@ -3185,7 +3185,7 @@ async def commit_measurement_import(
     except ImportDedupWindowTooLarge:
         # Before the generic handler: the run stays pending with its counts and staged
         # bytes (the rollback undoes nothing but this attempt), never a failed save.
-        await session.rollback()
+        await rollback_keeping_key_unwraps(session)
         raise _import_dedup_refusal() from None
     except Exception:
         # A run left `pending` after a write error would keep offering a Commit button that

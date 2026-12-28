@@ -9,6 +9,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Pill, Plus, Search, Sparkles } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useId } from "react";
 import { toast } from "sonner";
+import { DeceasedNotice } from "@/components/DeceasedNotice";
 import { DecimalInput } from "@/components/DecimalInput";
 import { doseDraft, type DoseDraft, doseOf, RegimenDoseFields } from "@/components/RegimenDoseFields";
 import { DoseScheduleEditor } from "@/components/DoseScheduleEditor";
@@ -57,7 +58,7 @@ import {
   regimenVocabulary,
   SUPPLEMENT_CLASSES,
 } from "@/lib/supplements";
-import type { Nutrients, Supplement, SupplementCatalogItem } from "@/lib/types";
+import type { Member, Nutrients, Supplement, SupplementCatalogItem } from "@/lib/types";
 import { CatalogueScopeNote, CatalogueSearchNotice, useCatalogueSearch } from "@/lib/useCatalogueSearch";
 import { useKeepPrivateDefault } from "@/lib/useKeepPrivateDefault";
 import { addDaysIso, formatDecimalInput, parseNumber, today as todayIso } from "@/lib/utils";
@@ -259,6 +260,8 @@ const draftRegimen = (draft: SupplementDraft | undefined): RegimenState => {
 type AddSupplementDialogProps = {
   familyId: string;
   memberId: string;
+  /** Who it is for: named in the heading, with a notice when they are marked deceased. */
+  person?: Pick<Member, "display_name" | "is_deceased">;
   kind?: "supplement" | "medication";
   trigger?: ReactNode;
   /** Optional controlled-open — lets a help-center "Add a supplement" action open this
@@ -297,6 +300,7 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
   const {
     familyId,
     memberId,
+    person,
     kind = "supplement",
     trigger,
     open: controlledOpen,
@@ -357,6 +361,7 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
       <EditSupplementDialog
         familyId={familyId}
         memberId={memberId}
+        person={person}
         supplement={props.supplement}
         open={open}
         setOpen={setOpen}
@@ -426,10 +431,12 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
         <DialogHeader>
           <DialogTitle>{regimenVocabulary(kind).add}</DialogTitle>
           <DialogDescription>
+            {person ? `For ${person.display_name}. ` : ""}
             {/* A reopened draft offers no search. */}
             {reopened ? "Details are encrypted." : `Search common ${noun}s or enter your own. Details are encrypted.`}
           </DialogDescription>
         </DialogHeader>
+        <DeceasedNotice person={person} />
 
         {reopened ? (
           customTabContent
@@ -1399,6 +1406,7 @@ export function supplementAsEdited(s: Supplement): Supplement {
 function EditSupplementDialog({
   familyId,
   memberId,
+  person,
   supplement,
   open,
   setOpen,
@@ -1409,6 +1417,8 @@ function EditSupplementDialog({
 }: {
   familyId: string;
   memberId: string;
+  /** Who it is for: named in the heading, with a notice when they are marked deceased. */
+  person?: Pick<Member, "display_name" | "is_deceased">;
   supplement: Supplement;
   open: boolean;
   setOpen: (o: boolean) => void;
@@ -1539,8 +1549,11 @@ function EditSupplementDialog({
         >
           <DialogHeader>
             <DialogTitle>Edit {kind}</DialogTitle>
-            <DialogDescription>Update the details of this {kind}.</DialogDescription>
+            <DialogDescription>
+              {person ? `For ${person.display_name}. ` : ""}Update the details of this {kind}.
+            </DialogDescription>
           </DialogHeader>
+          <DeceasedNotice person={person} />
           <div className="mt-4 space-y-3">
             <Field label="Name" htmlFor="es-name">
               <Input id="es-name" value={name} onChange={(e) => set("name")(e.target.value)} />

@@ -3,7 +3,7 @@ import { UnitContext } from "@/providers/UnitProvider";
 import { demoMe, demoUnit } from "../../.storybook/withApp";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
@@ -60,6 +60,7 @@ describe("BackgroundExports deletion", () => {
     vi.stubGlobal("fetch", fetcher);
     renderWith([job({ status })]);
     await userEvent.click(await screen.findByRole("button", { name: "Delete export" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith(
       "We couldn't delete this export yet; please try again shortly.",
     ));
@@ -71,6 +72,7 @@ describe("BackgroundExports deletion", () => {
     expect(retry.hasAttribute("disabled")).toBe(false);
     vi.mocked(api.listExports).mockResolvedValue([]);
     await userEvent.click(retry);
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Delete export" })).toBeNull());
     expect(fetcher).toHaveBeenCalledTimes(2);
     for (const [url, options] of fetcher.mock.calls) {
@@ -89,6 +91,7 @@ describe("BackgroundExports deletion", () => {
     })));
     renderWith([job({})]);
     await userEvent.click(await screen.findByRole("button", { name: "Delete export" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith("Could not delete the export."));
     expect(screen.getByRole("button", { name: "Delete export" })).toBeTruthy();
     expect(toast.success).not.toHaveBeenCalled();

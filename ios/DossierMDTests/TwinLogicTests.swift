@@ -6703,17 +6703,17 @@ extension TwinLogicTests {
             value: convertLabValue("hba1c", 62, "mmol/mol", "%"),
             unit: "%", ref_low: 4.05, ref_high: 6.45, flag: "critical_low")
         let before = result
-        XCTAssertEqual(labValue(result, "en-GB"), "7.8 % ‼")
+        XCTAssertEqual(labValue(result, "en-GB"), "7.8 %")
         let format: (Double) -> String = { formatLabValue("hba1c", $0, "%", locale: "en-GB") }
         XCTAssertEqual(bandCaptions("reference range", (4.05, 6.45), nil, false, " %", format), ["reference range 4.1–6.5 %"])
         XCTAssertTrue(chartDescription(.day, false, 2, nil, false, 7.8229801445694935, 8.05, nil, format).contains("range 7.8–8.1"))
         XCTAssertEqual(result, before)
         result.value = 62; result.unit = "mmol/mol"
-        XCTAssertEqual(labValue(result, "en-GB"), "62 mmol/mol ‼")
+        XCTAssertEqual(labValue(result, "en-GB"), "62 mmol/mol")
         result.value = nil; result.value_text = "Not detected <0.004"; result.unit = nil
-        XCTAssertEqual(labValue(result, "en-GB"), "Not detected <0.004 ‼")
+        XCTAssertEqual(labValue(result, "en-GB"), "Not detected <0.004")
         result.value = 0; result.unit = "%"
-        XCTAssertEqual(labValue(result, "en-GB"), "0.0 % ‼")
+        XCTAssertEqual(labValue(result, "en-GB"), "0.0 %")
     }
 
     func testHubResolvedCapabilityAndPresentation() {

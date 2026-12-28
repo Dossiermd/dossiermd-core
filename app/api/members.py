@@ -94,6 +94,7 @@ from app.services.family_tree import (
     visible_logical_ids,
 )
 from app.services.file_safety import SIGNATURE_BYTES, classify_file
+from app.services.file_scan import forget_interruptions
 from app.services.hereditary import compute_hereditary_risk
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.life_dates import LIFE_DATE_FIELDS, life_date_errors
@@ -739,6 +740,8 @@ async def upload_member_photo(
     if member.photo_scan_status is ScanStatus.pending:
         await dispatcher.scan_file(session, "member_photo", member.id, scanner=scanner)
     await commit_and_run_followups(session)
+    # The count belongs to the photo this one replaced.
+    await forget_interruptions(redis, "member_photo", member_id)
     await publish_change(redis, family_id, "members")
     return _member_out(member, current.user.id)
 
@@ -791,6 +794,7 @@ async def delete_member_photo(
         return
     await clear_member_photo(session, member, current.principal)
     await commit_and_run_followups(session)
+    await forget_interruptions(redis, "member_photo", member_id)
     await publish_change(redis, family_id, "members")
 
 

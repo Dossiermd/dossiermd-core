@@ -526,7 +526,8 @@ item says what does not work or is simplified and, where there is one, the worka
 - Only the Classes view has its own feature flag. Overview, Strength, Cardio and Sport follow the
   single exercise flag.
 - Health Connect sync on Android writes a daily exercise-minutes reading beside imported workout
-  sessions, so the same activity appears in both places.
+  sessions, so the same activity appears in both places. A workout keeps the
+  values it was first stored with, also when its source app changes them or adds the distance later.
 - The Exercise hub's wearables card shows only measurements already synced. It is not a
   connection, and there is no distance tile.
 

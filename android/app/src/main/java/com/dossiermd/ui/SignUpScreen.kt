@@ -5,7 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -19,9 +20,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -33,6 +36,7 @@ import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.TextButton
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -196,6 +200,13 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                 shape = RoundedCornerShape(12.dp),
                 colors = authButtonColors(),
             ) { Text(retries.label("confirm", "Continue", retryNow), style = MaterialTheme.typography.titleMedium) }
+            // A code that never arrives can be asked for again. TWIN: web EmailCodeStep, iOS SignUpScreen.
+            LaunchedEffect(resent) {
+                if (resent) {
+                    delay(30_000)
+                    resent = false
+                }
+            }
             TextButton(enabled = !busy && !resent, onClick = {
                 busy = true
                 scope.launch {
@@ -226,7 +237,7 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
             terms0.signup_closed_message != null ->
                 Text(terms0.signup_closed_message, modifier = Modifier.testTag("signup.closed"))
             !signInPage -> {
-                DossierTextField(name, label = "Your name", onChange = { name = it }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                DossierTextField(name, label = "Your name", onChange = { name = it }, enabled = !busy, contentType = ContentType.PersonFullName, modifier = Modifier.fillMaxWidth())
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     DossierTextField(space, label = "What should we call your space?", onChange = { space = it }, enabled = !busy, modifier = Modifier.fillMaxWidth())
                     MutedText("e.g. your surname or “The Marshalls”. You can add more later.")
@@ -241,10 +252,10 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
             }
             else -> {
                 DossierTextField(email, label = "Email", onChange = { email = it }, enabled = !busy,
-                    keyboardType = KeyboardType.Email, modifier = Modifier.fillMaxWidth())
+                    keyboardType = KeyboardType.Email, contentType = ContentType.EmailAddress, modifier = Modifier.fillMaxWidth())
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     DossierTextField(password, label = "Password", onChange = { password = it; passwordIssue = null }, enabled = !busy,
-                        password = true, modifier = Modifier.fillMaxWidth())
+                        password = true, keyboardType = KeyboardType.Password, contentType = ContentType.NewPassword, modifier = Modifier.fillMaxWidth())
                     Text(passwordIssue ?: AuthMessages.PASSWORD_HINT, style = MaterialTheme.typography.bodySmall,
                         color = if (passwordIssue != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -306,8 +317,14 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
 
 @Composable
 private fun AcceptanceRow(statement: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Checkbox(checked = checked, onCheckedChange = onChange, enabled = enabled, modifier = Modifier.offset(x = (-12).dp))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange),
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled, modifier = Modifier.padding(end = 12.dp))
         Text(statement, style = MaterialTheme.typography.bodyMedium)
     }
 }

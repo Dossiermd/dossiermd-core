@@ -424,3 +424,11 @@ export function bucketToPoint(d: MeasurementDaily, cumulative = false, within?: 
     bucketTotal: total,
   };
 }
+
+/** The points of `times` (ascending) with no neighbour within `gap` on either side: the line,
+ *  which breaks at every gap, draws nothing through them. Twin: Android and iOS `isolatedPoints`. */
+export function isolatedPoints(times: number[], gap: number): number[] {
+  return times.flatMap((t, i) =>
+    (i === 0 || t - times[i - 1] > gap) && (i === times.length - 1 || times[i + 1] - t > gap) ? [i] : [],
+  );
+}

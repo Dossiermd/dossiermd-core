@@ -237,6 +237,7 @@ struct LabPanelRow: View {
     var memberName: String? = nil
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let labelOf = analyteLabeler(catalog)
@@ -276,15 +277,28 @@ struct LabPanelRow: View {
                     ].compactMap { $0 }.joined(separator: " · ")
                 )
                 ForEach(panel.results) { res in
-                    HStack {
-                        Text(labelOf(res.analyte)).font(.subheadline)
-                        Spacer(minLength: 0)
-                        Text(labValue(res))
-                            .font(.subheadline)
-                            .foregroundStyle(flagColor(res.flag))
-                            .fontWeight(res.flag == "normal" ? .regular : .semibold)
+                    let value = Text(labValue(res))
+                        .font(.subheadline)
+                        .fontWeight(res.flag == "normal" ? .regular : .semibold)
+                    let tag = labFlagTone(res.flag).map {
+                        Pill(text: flagLabel(res.flag), tone: $0, foreground: Color.brandForeground)
                     }
-                    .padding(.top, 4)
+                    if typeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(labelOf(res.analyte)).font(.subheadline)
+                            value
+                            tag
+                        }
+                        .padding(.top, 4)
+                    } else {
+                        HStack(spacing: 8) {
+                            Text(labelOf(res.analyte)).font(.subheadline)
+                            Spacer(minLength: 0)
+                            value
+                            tag
+                        }
+                        .padding(.top, 4)
+                    }
                 }
                 if let notes = panel.notes, !notes.isEmpty { MutedText(notes) }
             }
@@ -304,27 +318,19 @@ private func analyteLabeler(_ catalog: LabCatalog?) -> (String) -> String {
     return { key in byKey[key] ?? humanizeAnalyte(key) }
 }
 
-// TWIN: Android LabsScreen.kt labValue / LabPanelDetail.kt labResultNumber.
+// TWIN: Android LabsScreen.kt labValueText / LabPanelDetail.kt labResultNumber.
 func labValue(_ res: LabResultOut, _ locale: String? = nil) -> String {
     let v = res.value.map { formatLabValue(res.analyte, $0, res.unit, locale: locale) } ?? res.value_text ?? "—"
     let unit = res.unit.map { " \($0)" } ?? ""
-    let flag: String
-    switch res.flag {
-    case "low": flag = " ↓"
-    case "high": flag = " ↑"
-    case "critical", "critical_low", "critical_high": flag = " ‼"
-    case "abnormal": flag = " !"
-    default: flag = ""
-    }
-    return "\(v)\(unit)\(flag)"
+    return "\(v)\(unit)"
 }
 
-private func flagColor(_ flag: String) -> Color {
+/// The tag's tone, or nil for a result that needs no tag. TWIN: Android LabsScreen.kt `labFlagTone`.
+private func labFlagTone(_ flag: String) -> Tone? {
     switch flag {
-    case "critical", "critical_low", "critical_high", "high", "low", "abnormal":
-        return Color.brandDestructive
-    default:
-        return Color.brandForeground
+    case "critical", "critical_low", "critical_high": return .CLAY
+    case "high", "low", "abnormal": return .OCHRE
+    default: return nil
     }
 }
 

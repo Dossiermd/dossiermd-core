@@ -1299,10 +1299,10 @@ fun FeedbackDialog(repo: DossierMDRepository, page: String?, onDismiss: () -> Un
             }
         },
         dismissButton = { if (!done) TextButton(onClick = onDismiss) { Text("Cancel") } },
-        title = { Text(if (done) "Thanks!" else "Send feedback") },
+        title = { Text(if (done) "Thank you" else "Send feedback") },
         text = {
             if (done) {
-                MutedText("Your feedback was sent to the team. Thank you!")
+                MutedText("Your feedback was sent to the team. Thank you.")
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     MutedText("Report a bug, suggest an idea, or tell us what's working.")

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import type { UnitUsage, ExportJob } from "@/lib/types";
@@ -300,6 +300,7 @@ it("deleting a prepared export uses the existing mutation without a bulk-egress 
   renderYourData(portabilityStates[3], [readyJob("archive")]);
   fireEvent.click(screen.getByText("Taking too long? Prepare it in the background"));
   fireEvent.click(await screen.findByRole("button", { name: "Delete export" }));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(requests).toHaveLength(1));
   expect(requests[0].method).toBe("DELETE");
   expect(new Headers(requests[0].headers).has("X-Step-Up-Token")).toBe(false);

@@ -135,6 +135,7 @@ private struct SharingAccessContent: View {
     @State private var refresh = 0
     @State private var overview: LoadState<SharesOverview> = .loading
     @State private var pending: ShareOverviewItem?
+    @State private var confirmingClear = false
     let tokenGeneration: Int?
     // The connection as it was when its dialog opened: what the person confirms is what is sent.
     @State private var ending: ConnectionOut?
@@ -214,14 +215,20 @@ private struct SharingAccessContent: View {
                                 .fontWeight(.semibold)
                             Spacer(minLength: 0)
                             if manageable {
-                                Button("Clear all") {
+                                Button("Clear all") { confirmingClear = true }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(Color.brandPrimary)
+                                .disabled(offlineState.offline)
+                                .confirmDialog(
+                                    "Clear all past shares?",
+                                    isPresented: $confirmingClear,
+                                    message: "This removes expired and revoked shares from your history list. Active shares aren't affected.",
+                                    confirmLabel: "Clear all"
+                                ) {
                                     actions.run("clear", "Couldn't clear history.", deleting: true) {
                                         try await repo.api.clearShareHistory(familyId)
                                     } onDone: { refresh += 1 }
                                 }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(Color.brandPrimary)
-                                .disabled(offlineState.offline)
                             }
                         }
                         .padding(.top, 8)
