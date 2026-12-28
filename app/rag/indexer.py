@@ -19,6 +19,7 @@ index is indexed before the question is answered.
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import json
 import logging
@@ -37,7 +38,7 @@ from app.models.audit import ActorType, AuditAction
 from app.models.document import Document
 from app.models.embedding import DocumentChunk, RecordChunk, vector_context
 from app.models.record import MedicalRecord
-from app.rag.embeddings import EMBED_BATCH, EmbeddingUnavailable, get_embedder
+from app.rag.embeddings import EmbeddingUnavailable, get_embedder
 from app.rag.vecmath import pack_vector
 from app.security.boundary import open_family_cipher
 from app.security.envelope import PRIVATE_UNREADABLE, FamilyCipher
@@ -54,8 +55,10 @@ logger = logging.getLogger(__name__)
 
 WORKER_NAME = "rag-indexer"
 
-#: Records one question indexes itself (:func:`refresh_records`), about one embedding call.
-REFRESH_LIMIT = EMBED_BATCH
+#: What one question indexes itself (:func:`refresh_records`): this many records, embedded within
+#: this many seconds. The apps give up on a question that has not started to answer in 30 s.
+REFRESH_LIMIT = 64
+REFRESH_EMBED_SECONDS = 10.0
 
 
 def _chunk(text: str, size: int = 800) -> list[str]:
@@ -179,12 +182,13 @@ def _readable_record_text(cipher: FamilyCipher, record: MedicalRecord) -> str | 
 
 async def refresh_records(session: AsyncSession, family_id: uuid.UUID) -> bool:
     """Index the newest records added or edited since the family was last indexed. True when
-    some are left for a background job.
+    there was more than one question can index, for the caller to queue as a job.
 
     Runs inside the assistant's request, which carries the family's keys, so it is bounded: a
     whole family (after an import or a key change) would outlast the request. Every content
     edit bumps ``content_version``. Commits; the caller holds no lock and has nothing pending.
-    If embedding fails the question goes on without these records, as retrieval does."""
+    If the embedding service fails the question goes on without these records, as retrieval
+    does, and the next one tries again."""
     current = select(RecordChunk.id).where(
         RecordChunk.record_id == MedicalRecord.id,
         RecordChunk.content_version == MedicalRecord.content_version,
@@ -204,10 +208,13 @@ async def refresh_records(session: AsyncSession, family_id: uuid.UUID) -> bool:
     try:
         await reindex_family(session, family_id, record_ids=stale[:REFRESH_LIMIT])
         await session.commit()
+    except TimeoutError:
+        await session.rollback()
+        return True
     except EmbeddingUnavailable:
         logger.warning("records not refreshed for a question: embedding failed")
         await session.rollback()
-        return True
+        return False
     return len(stale) > REFRESH_LIMIT
 
 
@@ -349,7 +356,8 @@ async def reindex_family(
             continue
         pieces_by_source = [_chunk(item[3]) for item in admitted]
         pieces_flat = [piece for pieces in pieces_by_source for piece in pieces]
-        vectors = await embedder.aembed_many(pieces_flat)
+        async with asyncio.timeout(None if record_ids is None else REFRESH_EMBED_SECONDS):
+            vectors = await embedder.aembed_many(pieces_flat)
         if len(vectors) != len(pieces_flat):
             raise EmbeddingUnavailable("embedding batch size mismatch")
         offset = 0

@@ -97,7 +97,7 @@ rules follow.
   at all, so they leave every family as it is. A question to the assistant therefore
   [indexes the records added or edited since the last one](gh:app/rag/indexer.py#refresh_records)
   itself, with the keys it carries, before it is answered. It takes the 64 newest and queues a
-  reindex with a ticket for the rest. Measurement compaction never
+  reindex with a ticket when there are more, or when embedding them takes over 10 seconds. Measurement compaction never
   takes a ticket: a chart read [packs the old days](../design/measurements.md#compaction-packing-old-device-history)
   with its own keys instead.
 - **Jobs that only add data need no key.** A connector sync and the Email in pipeline encrypt

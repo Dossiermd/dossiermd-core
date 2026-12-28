@@ -6,6 +6,7 @@ records' search chunks up to date before it is answered.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from unittest.mock import AsyncMock
 
@@ -141,6 +142,16 @@ async def test_more_records_than_one_question_indexes_go_to_a_job_with_the_stand
     await _ask(client, token, unit)
     assert len(await _chunk_ids(unit)) == 3
     assert len(queued) == 1  # nothing was left over, so no second job
+
+    async def slow(_self, _pieces):
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(indexer, "REFRESH_EMBED_SECONDS", 0.01)
+    monkeypatch.setattr(StubEmbedder, "aembed_many", slow)
+    await _record(client, token, unit, member, title="Synthetic late condition")
+    await _ask(client, token, unit)
+    assert len(await _chunk_ids(unit)) == 3
+    assert len(queued) == 2  # too slow for a question, so the job indexes it
 
 
 @pytest.mark.parametrize("failure", ["unavailable", "short answer"])
