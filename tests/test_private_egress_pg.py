@@ -1086,7 +1086,7 @@ async def test_delayed_breakglass_release_rechecks_committed_grant_revocation(
     from app.services.breakglass import resolve_request
     from tests.test_breakglass import _setup
 
-    owner, family, member, recipient, _, connection = await _setup(pg_client, uuid.uuid4().hex)
+    owner, family, member, recipient, other, connection = await _setup(pg_client, uuid.uuid4().hex)
     headers = {"Authorization": f"Bearer {owner}"}
     grant = await pg_client.post(
         f"/families/{family}/break-glass-grants",
@@ -1100,7 +1100,7 @@ async def test_delayed_breakglass_release_rechecks_committed_grant_revocation(
     )
     assert grant.status_code == 201, grant.text
     request = await pg_client.post(
-        f"/connections/{connection}/break-glass",
+        f"/connections/{connection}/break-glass?family_id={other}",
         headers={"Authorization": f"Bearer {recipient}"},
         json={"member_id": member},
     )
@@ -1114,7 +1114,9 @@ async def test_delayed_breakglass_release_rechecks_committed_grant_revocation(
     async def release():
         async with db.SessionLocal() as session:
             row = await session.get(BreakGlassRequest, request_id)
-            current, token = await resolve_request(session, req=row)
+            current, token = await resolve_request(
+                session, req=row, actor_user_id=row.requested_by_user_id
+            )
             link_id = current.released_link_id
             await session.commit()
             return token, link_id
@@ -1132,7 +1134,9 @@ async def test_delayed_breakglass_release_rechecks_committed_grant_revocation(
             stale = await session.get(BreakGlassRequest, request_id)
             await session.commit()
             await revoke()
-            _, token = await resolve_request(session, req=stale)
+            _, token = await resolve_request(
+                session, req=stale, actor_user_id=stale.requested_by_user_id
+            )
             await session.commit()
             link_id = None
     else:

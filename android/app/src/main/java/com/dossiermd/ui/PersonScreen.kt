@@ -765,6 +765,9 @@ private fun EmergencyCardSection(
         savedCopy = if (saved.isEmpty()) null
         else EmergencySavedCopy(if (null in saved) null else saved.filterNotNull().min().let { fmtInstant(it, formats) }),
         recordsIncomplete = (recordsFact as? ReadFact.Unavailable)?.error is com.dossiermd.data.offline.IncompleteSavedCopyException,
+        // What the shown rows were read with, or what a read since then said.
+        privateLeftOut = listOf(records, medications).any { it?.getOrNull()?.observation?.privateLeftOut == true } ||
+            PrivateOmitted.has(listOf("records", "supplements"), person.id),
     )
     val context = androidx.compose.ui.platform.LocalContext.current
     val retryAvailability = LocalFeatureAvailabilityRetry.current
@@ -931,7 +934,7 @@ private fun PersonHealthSections(
     // The emergency card must have every record; the other cards share that read. Where only a saved
     // copy that may be incomplete is left, they still show it and the emergency card does not.
     val allRecords = if (profile) {
-        featureLoad(session, emptyList(), memberId to recRefresh) { withReadObservation { readPersonRecords(repo.api, fid, memberId) } }.value
+        featureLoad(session, emptyList(), memberId to recRefresh) { withReadObservation("records", memberId) { readPersonRecords(repo.api, fid, memberId) } }.value
     } else {
         null
     }
@@ -975,7 +978,7 @@ private fun PersonHealthSections(
     val observedMedications =
         if (meds || profile) {
             load(Triple(memberId, medsRefresh, SupplementsRefresh.version)) {
-                withReadObservation { repo.api.supplements(fid, memberId, kind = "medication") }
+                withReadObservation("supplements", memberId) { repo.api.supplements(fid, memberId, kind = "medication") }
             }.value
         } else {
             null
@@ -1107,11 +1110,12 @@ private fun PersonHealthSections(
             }
             // A failed read here used to say "None recorded." about ALLERGIES — the one empty state
             // in the app that can get someone hurt, and the one that must never be guessed.
-            ListState(records, empty = "None recorded.", onRetry = { recRefresh++ }) { list ->
+            val none = noAllergiesText(memberId)
+            ListState(records, empty = none, onRetry = { recRefresh++ }) { list ->
                 val allergies = list.filter { it.record_type in listOf("allergy", "intolerance") && it.ended_on == null }
                     .sortedByDescending { allergySeverityRank(it.details?.get("severity")) }
                 if (allergies.isEmpty()) {
-                    MutedText("None recorded.")
+                    MutedText(none)
                 } else {
                     allergies.forEach { r ->
                         UnderstandRecordAction(understand?.let { { it(com.dossiermd.data.SourceRef(r.id, com.dossiermd.data.SourceKind.record)) } })

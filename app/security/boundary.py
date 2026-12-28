@@ -51,7 +51,7 @@ from app.audit.log import record_audit
 from app.config import get_settings
 from app.extensions import demo_enabled
 from app.models.audit import ActorType, AuditAction
-from app.models.family import FamilyMember, Membership, Role
+from app.models.family import FamilyMember, Invitation, InvitationStatus, Membership, Role
 from app.models.family_key import FamilyKey, FamilyMemberKey, VaultBatch
 from app.security import recovery
 from app.security.envelope import (
@@ -59,17 +59,20 @@ from app.security.envelope import (
     SLOT_PRIVATE,
     SLOT_STANDARD,
     FamilyCipher,
+    LockedPrivateEpochError,
     PrivateSlotUnavailableError,
     PublicFamilyCipher,
     _CipherLease,
     decapsulate_batch_dek,
     envelope_version,
     generate_dek,
+    open_graduation_batch_dek,
 )
 from app.security.field_aad import field_aad
 from app.security.grant_context import (
     ensure_vault_bundle_checked,
     is_grant_header_request,
+    note_private_omitted,
     resolve_vault_bundle_for_family,
     vault_key_epoch_mismatch_exception,
     vault_keys_not_recorded_exception,
@@ -90,7 +93,7 @@ from app.security.locks import (
 from app.security.principal import Principal
 from app.security.rls import grant_session_rls_family
 from app.security.vault_grant import VaultKeyBundle
-from app.security.xwing import XWING_PK_LEN, XWingKeyPair, xwing_keygen_derand
+from app.security.xwing import XWING_PK_LEN, XWingKeyPair, xwing_keygen, xwing_keygen_derand
 
 logger = logging.getLogger("app.security.boundary")
 
@@ -716,6 +719,61 @@ async def reissue_recovery_phrase(
         return phrase
 
 
+# Never a key slot (1 standard, 2 private, 4 journal), so this MAC can't pass as a family key's.
+_GRADUATION_MAC_SLOT = 3
+
+
+async def mint_graduation_key(family_id: uuid.UUID, *, key_epoch: int) -> tuple[bytes, bytearray]:
+    """A new link's own key: ``Invitation.graduation_key`` (the public key and the server MAC
+    over it) and the seed, which goes only into the link's sealed bundle."""
+    keypair = xwing_keygen()
+    try:
+        pub, seed = keypair.public_key, bytearray(keypair.seed)
+    finally:
+        keypair.zeroize()
+    mac = await compute_pub_vault_mac(
+        family_id, key_epoch=key_epoch, slot=_GRADUATION_MAC_SLOT, pub_vault=pub
+    )
+    return pub + mac, seed
+
+
+async def _graduation_pub(
+    session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID, *, key_epoch: int
+) -> bytes | None:
+    """The key of the person's pending graduation link. Without this copy, entries stored after
+    the link was made would block the handover until someone with the family's keys reads them.
+
+    A key that fails its MAC (not made by this server for this family) is not used, and
+    the entry is still stored: the handover then waits, as for any entry the link can't open."""
+    with session.no_autoflush:
+        stored = await session.scalar(
+            select(Invitation.graduation_key).where(
+                Invitation.family_id == family_id,
+                Invitation.member_id == member_id,
+                Invitation.kind == "graduation",
+                Invitation.status == InvitationStatus.pending,
+                Invitation.expires_at > datetime.datetime.now(datetime.UTC),
+                Invitation.wrapped_graduation_bundle.is_not(None),
+                Invitation.graduation_key.is_not(None),
+            )
+        )
+    if stored is None:
+        return None
+    pub, mac = stored[:XWING_PK_LEN], stored[XWING_PK_LEN:]
+    try:
+        await verify_pub_vault_mac(
+            family_id,
+            key_epoch=key_epoch,
+            slot=_GRADUATION_MAC_SLOT,
+            pub_vault=pub,
+            stored_sig=mac,
+        )
+    except PermissionError:
+        logger.warning("graduation key refused: bad authenticity tag family=%s", family_id)
+        return None
+    return pub
+
+
 @asynccontextmanager
 async def open_public_family_cipher(
     session: AsyncSession,
@@ -789,10 +847,16 @@ async def open_public_family_cipher(
         stored_sig=target_sig,
     )
     await grant_session_rls_family(session, family_id)
+    graduation_pub = None
+    if member_id is not None and slot == SLOT_STANDARD and not outsider:
+        graduation_pub = await _graduation_pub(
+            session, family_id, member_id, key_epoch=row.key_epoch
+        )
     pub_cipher = PublicFamilyCipher.open_batch(
         family_id=str(family_id),
         pub_vault=target_pub,
         slot=slot,
+        graduation_pub=graduation_pub,
     )
     batch = VaultBatch(
         id=pub_cipher.batch_id,
@@ -801,6 +865,7 @@ async def open_public_family_cipher(
         slot=slot,
         kem_capsule=pub_cipher.kem_ciphertext,
         commit_tag=pub_cipher.commit_tag,
+        graduation_wrap=pub_cipher.graduation_wrap,
         outsider=outsider,
     )
     session.add(batch)
@@ -836,7 +901,10 @@ class _TnoFamilyCipher(FamilyCipher):
         priv_vault_seed: bytearray | None = None,
         priv_vault_private_seed: bytearray | None = None,
         pending_batches: dict[bytes, tuple[uuid.UUID, int, bytes, bytes]] | None = None,
+        graduation_seed: bytearray | None = None,
+        graduation_wraps: dict[bytes, tuple[bytes, bytes]] | None = None,
         can_retry_private: bool = False,
+        no_private_key: bool = False,
     ) -> None:
         super().__init__(
             family_id=family_id,
@@ -852,9 +920,15 @@ class _TnoFamilyCipher(FamilyCipher):
         self._pending_batches: dict[bytes, tuple[uuid.UUID, int, bytes, bytes]] = (
             pending_batches if pending_batches is not None else {}
         )
+        self._graduation_seed = graduation_seed
+        self._graduation_wraps = graduation_wraps if graduation_wraps is not None else {}
         self._std_kp: XWingKeyPair | None = None
         self._priv_kp: XWingKeyPair | None = None
+        # Whether a private row this cipher cannot open is worth asking the device about. A
+        # device that says it holds no private key gets the plain error instead, which every
+        # list answers by leaving the row out.
         self._can_retry_private = can_retry_private
+        self._no_private_key = no_private_key
         self.batch_unwrap_errors = 0
 
     def close(self) -> None:
@@ -864,6 +938,10 @@ class _TnoFamilyCipher(FamilyCipher):
         if self._priv_vault_private_seed is not None:
             self._priv_vault_private_seed[:] = b"\x00" * len(self._priv_vault_private_seed)
             self._priv_vault_private_seed = None
+        if self._graduation_seed is not None:
+            self._graduation_seed[:] = b"\x00" * len(self._graduation_seed)
+            self._graduation_seed = None
+        self._graduation_wraps.clear()
         if self._std_kp is not None:
             self._std_kp.zeroize()
             self._std_kp = None
@@ -881,7 +959,41 @@ class _TnoFamilyCipher(FamilyCipher):
                 raise vault_private_key_required_exception(
                     family_id=uuid.UUID(self.family_id)
                 ) from None
+            if self._no_private_key:
+                note_private_omitted()
             raise
+        except LockedPrivateEpochError:
+            note_private_omitted()
+            raise
+
+    def _load_graduation_batch(self, batch_id_bytes: bytes) -> bool:
+        """Open a batch through its copy sealed to this graduation link, if it has one."""
+        wrap = self._graduation_wraps.pop(batch_id_bytes, None)
+        if wrap is None or self._graduation_seed is None:
+            return False
+        batch_id = uuid.UUID(bytes=batch_id_bytes)
+        graduation_wrap, commit_tag = wrap
+        keypair = xwing_keygen_derand(bytes(self._graduation_seed))
+        try:
+            bdek = open_graduation_batch_dek(
+                graduation_wrap=graduation_wrap,
+                commit_tag=commit_tag,
+                keypair=keypair,
+                family_id=self.family_id,
+                batch_id=batch_id,
+            )
+        except Exception as exc:  # noqa: BLE001 — sealed to an older link, or tampered with
+            logger.warning(
+                "graduation batch unwrap failed family=%s batch=%s error=%s",
+                self.family_id,
+                batch_id,
+                type(exc).__name__,
+            )
+            return False
+        finally:
+            keypair.zeroize()
+        self.register_batch_dek(batch_id, bdek, slot=SLOT_STANDARD)
+        return True
 
     def _ensure_batch_loaded(self, batch_id_bytes: bytes, slot: int) -> None:
         global BATCH_UNWRAP_ERROR_COUNT
@@ -890,8 +1002,12 @@ class _TnoFamilyCipher(FamilyCipher):
         if slot == SLOT_PRIVATE and self._dk_private is None:
             if self._can_retry_private:
                 raise vault_private_key_required_exception(family_id=uuid.UUID(self.family_id))
+            if self._no_private_key:
+                note_private_omitted()
             raise PrivateSlotUnavailableError("DK_Private is not granted in this context")
         if slot == SLOT_STANDARD and self._priv_vault_seed is None:
+            if self._load_graduation_batch(batch_id_bytes):
+                return
             raise vault_pending_batches_exception(
                 family_id=uuid.UUID(self.family_id), slot=SLOT_STANDARD
             )
@@ -991,6 +1107,17 @@ async def build_tno_family_cipher(
             ).all()
         for bid, b_slot, kem_capsule, commit_tag in rows:
             pending[bid.bytes] = (bid, b_slot, kem_capsule, commit_tag)
+    graduation_wraps: dict[bytes, tuple[bytes, bytes]] = {}
+    if bundle.graduation_seed is not None:
+        with session.no_autoflush:
+            wraps = await session.execute(
+                select(VaultBatch.id, VaultBatch.graduation_wrap, VaultBatch.commit_tag).where(
+                    VaultBatch.family_id == family_id,
+                    VaultBatch.slot == SLOT_STANDARD,
+                    VaultBatch.graduation_wrap.is_not(None),
+                )
+            )
+        graduation_wraps = {bid.bytes: (wrap, tag) for bid, wrap, tag in wraps if wrap}
 
     return _TnoFamilyCipher(
         family_id=str(family_id),
@@ -1009,7 +1136,12 @@ async def build_tno_family_cipher(
             else None
         ),
         pending_batches=pending,
-        can_retry_private=is_grant_header_request(),
+        graduation_seed=(
+            bytearray(bundle.graduation_seed) if bundle.graduation_seed is not None else None
+        ),
+        graduation_wraps=graduation_wraps,
+        can_retry_private=is_grant_header_request() and not bundle.no_private_key,
+        no_private_key=bundle.no_private_key,
     )
 
 
@@ -1083,7 +1215,8 @@ async def _acquire_family_cipher(
     """Lock, resolve the key, bind the lease and write the ``key_unwrap`` audit row.
 
     The one implementation behind :func:`open_family_cipher` and
-    :func:`open_family_cipher_unscoped`. Returns ``(cipher, can_retry_private)``; the caller
+    :func:`open_family_cipher_unscoped`. Returns ``(cipher, from_device)``, the second telling
+    whether a device sent the keys (so an error may ask it for one more); the caller
     owns ``cipher.close()``. ``take_lock=False`` is the unscoped opener's only (see there).
     """
     if audit_session is not None and (
@@ -1132,7 +1265,7 @@ async def _acquire_family_cipher(
         for_write,
     )
 
-    can_retry_private = False
+    from_device = False
     should_inline_fold = False
     if row.custody_mode == CUSTODY_TNO_V3:
         from fastapi import HTTPException
@@ -1163,12 +1296,12 @@ async def _acquire_family_cipher(
             cipher = tno_cipher
             if for_write:
                 _record_write_epoch(session, family_id, row.key_epoch)
-            can_retry_private = tno_cipher._can_retry_private
+            from_device = is_grant_header_request()
             # Folding rewrites rows, so it needs the exclusive lock, not just a write lease.
             should_inline_fold = (
                 for_write
                 and family_id in session.info.get(_HELD, {})
-                and can_retry_private
+                and from_device
                 and tno_cipher._priv_vault_seed is not None
                 and _has_foldable_batch(tno_cipher)
             )
@@ -1220,13 +1353,13 @@ async def _acquire_family_cipher(
                 await _fold_vault_batches_with_cipher(session, family_id, cipher)
     except PrivateSlotUnavailableError:
         _release_family_cipher(session, cipher)
-        if can_retry_private:
+        if from_device:
             raise vault_private_key_required_exception(family_id=family_id) from None
         raise
     except BaseException:
         _release_family_cipher(session, cipher)
         raise
-    return cipher, can_retry_private
+    return cipher, from_device
 
 
 async def _fold_for_read(session: AsyncSession, family_id: uuid.UUID, cipher: FamilyCipher) -> None:
@@ -1394,7 +1527,7 @@ async def open_family_cipher(
     require_private: bool = False,
 ) -> AsyncIterator[FamilyCipher]:
     """Unwrap or resolve a family cipher for the duration of the block, with an audit trail."""
-    cipher, can_retry_private = await _acquire_family_cipher(
+    cipher, from_device = await _acquire_family_cipher(
         session,
         family_id,
         principal,
@@ -1406,7 +1539,7 @@ async def open_family_cipher(
     try:
         yield cipher
     except PrivateSlotUnavailableError:
-        if can_retry_private:
+        if from_device:
             raise vault_private_key_required_exception(family_id=family_id) from None
         raise
     finally:

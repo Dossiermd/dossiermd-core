@@ -871,6 +871,8 @@ export interface VaultKeyBundle {
   dkPrivate?: Uint8Array | null;
   privVaultSeed?: Uint8Array | null;
   privVaultPrivateSeed?: Uint8Array | null;
+  /** The device holds no private key at all, as opposed to not sending it yet. */
+  noPrivateKey?: boolean;
 }
 
 export function uuidToBytes(id: string): Uint8Array {
@@ -964,6 +966,7 @@ export async function sealVaultGrant(params: {
     flags |= 0x04;
     parts.push(params.bundle.privVaultPrivateSeed);
   }
+  if (params.bundle.noPrivateKey) flags |= 0x08;
   const header = concatBytes(
     new Uint8Array([1]),
     uuidToBytes(params.bundle.familyId),

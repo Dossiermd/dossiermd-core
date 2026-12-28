@@ -41,7 +41,7 @@ class RecordRedesignTest {
         // not an AlertDialog of raw "severity: severe" strings.
         compose.onNodeWithText("Peanuts").performClick()
         compose.shows("Carry prescribed medication")
-        compose.shows("SEVERITY")
+        compose.shows("Severity")
         compose.shows("Severe")
         compose.shows("Edit")
         compose.capture("allergy-details-redesign")

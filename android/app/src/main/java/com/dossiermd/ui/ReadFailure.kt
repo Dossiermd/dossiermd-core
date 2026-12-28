@@ -62,8 +62,12 @@ internal class ReadObservation : AbstractCoroutineContextElement(Key) {
     private val lock = Any()
     private var savedFailure: ReadFailure? = null
     private var savedAt: Long? = null
+    private var leftOut = false
     val failure: ReadFailure? get() = synchronized(lock) { savedFailure }
     val syncedAt: Long? get() = synchronized(lock) { savedAt }
+    /** Private entries are missing from what was read ([PrivateOmitted]). */
+    val privateLeftOut: Boolean get() = synchronized(lock) { leftOut }
+    fun recordPrivateLeftOut() = synchronized(lock) { leftOut = true }
     fun record(failure: ReadFailure, syncedAt: Long? = null) = synchronized(lock) {
         savedFailure = failure
         savedAt = syncedAt
@@ -75,6 +79,14 @@ internal data class ObservedRead<T>(val value: T, val observation: ReadObservati
 internal suspend fun <T> withReadObservation(block: suspend () -> T): ObservedRead<T> {
     val observation = ReadObservation()
     return withContext(observation) { ObservedRead(block(), observation) }
+}
+
+/** The same for one person's [resource], which can lack private entries. */
+internal suspend fun <T> withReadObservation(resource: String, memberId: String, block: suspend () -> T): ObservedRead<T> {
+    val before = PrivateOmitted.answers(resource, memberId)
+    return withReadObservation(block).also {
+        if (PrivateOmitted.answers(resource, memberId) != before) it.observation.recordPrivateLeftOut()
+    }
 }
 
 // Fixed copy twins: web/src/lib/readState.ts ↔ iOS UI/ReadFailure.swift.

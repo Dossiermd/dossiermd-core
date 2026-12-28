@@ -252,7 +252,7 @@ Code running in the API means an attacker executing code inside the API process,
 
 <Yield rows="t1 t2 files index" verdict="partial">
 
-Code running in the API reads what the keys that reach it open: the key each member's request carries, the keys inside a personal access or connector token being used, and the tickets of queued jobs, each valid up to 30 minutes. A request can also be answered with `428 vault_private_key_required`, which makes a member's app send the private key. A family nobody uses while the attacker holds the API stays sealed. After the compromise, `revoke-active-tno-window` revokes tokens and escrow for the families opened in the window; keys already copied stay copied ([Operator command line](../../reference/cli.md)).
+Code running in the API reads what the keys that reach it open: the key each member's request carries, the keys inside a personal access or connector token being used, and the tickets of queued jobs, each valid up to 30 minutes. A request can also be answered with `428 vault_private_key_required`, which makes a member's app send the private key. A family nobody uses while the attacker holds the API stays sealed. After the compromise, `revoke-active-tno-window` revokes tokens, graduation links and escrow for the families opened in the window; keys already copied stay copied ([Operator command line](../../reference/cli.md)).
 
 </Yield>
 

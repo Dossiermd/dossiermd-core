@@ -33,6 +33,27 @@ describe("collectAllRecords", () => {
     expect(ids).toEqual(all.map((r) => r.id));
   });
 
+  it("reads on past a page that is short because private entries were left out", async () => {
+    // Every other row is private, the row two pages share included, and the last page is short.
+    const isPrivate = (r: MedicalRecord) => Number.parseInt(r.id.slice(1), 10) % 2 === 1;
+    const all = rows(2 * ALL_RECORDS_PAGE + 5);
+    const at = (offset: number) => all.slice(offset, offset + ALL_RECORDS_PAGE);
+    let leftOut = 0;
+    const read = async (_limit: number, offset: number) => {
+      if (at(offset).some(isPrivate)) leftOut++;
+      return at(offset).filter((r) => !isPrivate(r));
+    };
+    expect(await collectAllRecords(read, undefined, () => leftOut)).toEqual(all.filter((r) => !isPrivate(r)));
+
+    // The row the two pages share is private, and two rows are deleted before the second page.
+    let calls = 0;
+    const deleting = async (limit: number, offset: number) => {
+      if (calls++ === 1) all.splice(0, 2);
+      return read(limit, offset);
+    };
+    expect(await collectAllRecords(deleting, undefined, () => leftOut)).toEqual(all.filter((r) => !isPrivate(r)));
+  });
+
   it("fails when the list never holds still", async () => {
     let next = 0;
     const read = async (limit: number) => Array.from({ length: limit }, () => ({ id: `n${next++}` }) as MedicalRecord);

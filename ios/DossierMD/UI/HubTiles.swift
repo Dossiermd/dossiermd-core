@@ -205,10 +205,13 @@ struct HubTileView: View {
             HubAssessmentsBody(ctx: ctx, questionnaireKey: tile.questionnaire_key ?? "")
         case "documents":
             HubDocumentsBody(ctx: ctx)
+            if ctx.recordId != nil { PrivateOmittedLine(resources: ["documents"], memberId: ctx.memberId) }
         case "screening":
             HubScreeningBody(ctx: ctx, keys: tile.keys ?? [])
+            PrivateOmittedLine(resources: ["events"], memberId: ctx.memberId)
         case "medications":
             HubMedicationsBody(ctx: ctx, ids: tile.supplement_ids ?? [])
+            PrivateOmittedLine(resources: ["supplements"], memberId: ctx.memberId)
         default:
             MutedText("This tile needs a newer version of the app.")
         }

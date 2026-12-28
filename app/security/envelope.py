@@ -117,6 +117,10 @@ class LockedPrivateEpochError(PermissionError):
     """Raised when a pre-recovery ``SLOT_PRIVATE`` epoch key was unescrowed and is unavailable."""
 
 
+# A private entry the keys at hand cannot open, for either reason: readers leave it out.
+PRIVATE_UNREADABLE = (PrivateSlotUnavailableError, LockedPrivateEpochError)
+
+
 @dataclass
 class _CipherLease:
     session: Any = field(repr=False)
@@ -185,7 +189,43 @@ def decapsulate_batch_dek(
     slot: int = SLOT_STANDARD,
 ) -> bytearray:
     """Decapsulate a ``vault_batches`` row and verify its HKDF key-commitment tag."""
-    shared_secret = xwing_decaps(kem_ciphertext, keypair)
+    return _open_batch_dek(
+        xwing_decaps(kem_ciphertext, keypair),
+        commit_tag=commit_tag,
+        family_id=family_id,
+        batch_id=batch_id,
+        slot=slot,
+    )
+
+
+def _graduation_wrap_aad(family_id: str, batch_id: uuid.UUID, slot: int) -> bytes:
+    return f"dm-graduation-batch-v1|{family_id}|{slot}|{batch_id}".encode("ascii")
+
+
+def open_graduation_batch_dek(
+    *,
+    graduation_wrap: bytes,
+    commit_tag: bytes,
+    keypair: XWingKeyPair,
+    family_id: str,
+    batch_id: uuid.UUID,
+    slot: int = SLOT_STANDARD,
+) -> bytearray:
+    """Open a batch through its copy sealed to a graduation link (``graduation_wrap``)."""
+    return _open_batch_dek(
+        unwrap_key_from_xwing(
+            keypair, graduation_wrap, aad=_graduation_wrap_aad(family_id, batch_id, slot)
+        ),
+        commit_tag=commit_tag,
+        family_id=family_id,
+        batch_id=batch_id,
+        slot=slot,
+    )
+
+
+def _open_batch_dek(
+    shared_secret: bytes, *, commit_tag: bytes, family_id: str, batch_id: uuid.UUID, slot: int
+) -> bytearray:
     batch_dek, expected_commit = derive_batch_keys(
         shared_secret, family_id=family_id, batch_id=batch_id, slot=slot
     )
@@ -208,6 +248,7 @@ class PublicFamilyCipher:
     commit_tag: bytes
     slot: int = SLOT_STANDARD
     strict_versioned: bool = True
+    graduation_wrap: bytes | None = None
     _batch_dek: bytearray = field(repr=False, default_factory=bytearray)
     _closed: bool = field(default=False, init=False, repr=False)
 
@@ -223,7 +264,9 @@ class PublicFamilyCipher:
         pub_vault: bytes,
         slot: int = SLOT_STANDARD,
         batch_id: uuid.UUID | None = None,
+        graduation_pub: bytes | None = None,
     ) -> PublicFamilyCipher:
+        """``graduation_pub``: seal the batch to a pending graduation link's key as well."""
         bid = batch_id or uuid.uuid4()
         kem_ct, ss = xwing_encaps(pub_vault)
         batch_dek, commit_tag = derive_batch_keys(ss, family_id=family_id, batch_id=bid, slot=slot)
@@ -233,6 +276,13 @@ class PublicFamilyCipher:
             kem_ciphertext=kem_ct,
             commit_tag=commit_tag,
             slot=slot,
+            graduation_wrap=(
+                wrap_key_to_xwing(
+                    graduation_pub, ss, aad=_graduation_wrap_aad(family_id, bid, slot)
+                )
+                if graduation_pub is not None
+                else None
+            ),
             _batch_dek=bytearray(batch_dek),
         )
 
@@ -292,6 +342,9 @@ class FamilyCipher:
     _batch_deks: dict[bytes, tuple[int, bytearray]] = field(default_factory=dict, repr=False)
     strict_versioned: bool = False
     _closed: bool = field(default=False, init=False, repr=False)
+    # On a device's request: a missing private key asks the device for it (428) instead of
+    # raising the error a list answers by leaving the row out.
+    _can_retry_private: bool = field(default=False, init=False, repr=False)
 
     @property
     def has_private_key(self) -> bool:

@@ -287,16 +287,25 @@ def hydrate_document_names_with_cipher(cipher: FamilyCipher, doc: Document) -> N
     set_committed_value(doc, "display_name", raw.get("display_name"))
 
 
-def hydrate_documents_with_cipher(cipher: FamilyCipher, docs: Iterable[Document]) -> None:
-    """Restore each file's name in memory; one this reader can't open keeps its stand-in."""
+def hydrate_documents_with_cipher(cipher: FamilyCipher, docs: Iterable[Document]) -> list[Document]:
+    """Restore each file's name in memory. Returns the files without the private ones this
+    reader has no key for, which keep their stand-in name; a list shows only what is returned.
+
+    A file sealed to an older private key stays, under its stand-in name: the reader holds the
+    current private key, and could otherwise never open or delete it."""
+    readable = []
     for doc in docs:
-        with contextlib.suppress(PrivateSlotUnavailableError, LockedPrivateEpochError, KeyError):
-            hydrate_document_names_with_cipher(cipher, doc)
+        with contextlib.suppress(PrivateSlotUnavailableError):
+            with contextlib.suppress(LockedPrivateEpochError, KeyError):
+                hydrate_document_names_with_cipher(cipher, doc)
+            readable.append(doc)
+    return readable
 
 
 async def hydrate_document_names(
     session: AsyncSession, family_id: uuid.UUID, docs: Iterable[Document]
-) -> None:
+) -> list[Document]:
+    """:func:`hydrate_documents_with_cipher` for a caller without an open cipher."""
     from app.models.document import ScanStatus
     from app.security.envelope import PrivateSlotUnavailableError
     from app.security.worker_ticket import (
@@ -319,10 +328,10 @@ async def hydrate_document_names(
         except WorkerEpochUnavailable:
             pending_scans = []
     if not encrypted and not pending_scans:
-        return
+        return doc_list
     cipher = await open_tno_grant_cipher(session, family_id)
     try:
-        hydrate_documents_with_cipher(cipher, encrypted)
+        readable = hydrate_documents_with_cipher(cipher, doc_list)
         for d in pending_scans:
             assert d.wrapped_file_dek is not None  # noqa: S101
             with contextlib.suppress(PrivateSlotUnavailableError, KeyError):
@@ -331,6 +340,7 @@ async def hydrate_document_names(
                     family_id=family_id, file_id=d.id, kind="document", file_dek=fdek
                 )
                 await stash_scan_ticket(None, "document", d.id, ticket)
+        return readable
     finally:
         cipher.close()
 

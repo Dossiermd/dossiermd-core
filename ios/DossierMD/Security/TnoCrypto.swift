@@ -1271,6 +1271,8 @@ enum TnoCrypto {
         let dkPrivate: Data?
         let privVaultSeed: Data?
         let privVaultPrivateSeed: Data?
+        /// The device holds no private key at all, as opposed to not sending it yet.
+        var noPrivateKey: Bool? = nil
     }
 
     static func verifyGrantEpoch(
@@ -1322,6 +1324,7 @@ enum TnoCrypto {
         if let priv = bundle.dkPrivate { flags |= 0x01; payload += priv }
         if let pv = bundle.privVaultSeed { flags |= 0x02; payload += pv }
         if let pvp = bundle.privVaultPrivateSeed { flags |= 0x04; payload += pvp }
+        if bundle.noPrivateKey == true { flags |= 0x08 }
         let header = Data([1]) + (try uuidToBytes(bundle.familyId)) + u16be(bundle.keyEpoch) + Data([flags])
         let ct = try aesGcmEncrypt(key: aeadKey, nonce: nonce, plaintext: header + payload, aad: aad)
         return b64uEncode(Data([1]) + Data(epoch.kid.utf8) + u64be(timestamp) + kemCt + nonce + ct)

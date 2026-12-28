@@ -26,6 +26,7 @@ function card(vector: (typeof vectors.cases)[number]) {
       : read(vector.contacts, { items: vectors.contacts, complete: vector.contacts !== "partial" }),
     savedCopy: vector.saved_copy,
     recordsIncomplete: vector.records === "incomplete",
+    privateLeftOut: vector.private_left_out,
   };
   return buildEmergencyCard(person, sources, format);
 }

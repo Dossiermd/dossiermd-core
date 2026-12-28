@@ -322,6 +322,11 @@ def _is_closed_family_read(request) -> bool:
     )
 
 
+def _is_graduation_invite(request) -> bool:
+    """Making a graduation link spends a closed family budget."""
+    return request.method == "POST" and request.url.path.endswith("/graduation-invite")
+
+
 def _is_supply_stock(request) -> bool:
     """A medication's stock history read, refill/count and entry removal charge the closed
     per-family supply budget (``…/supplements/{id}/stock[/{event_id}]``)."""
@@ -535,6 +540,7 @@ def _functional_invitation_store(request: Request):
         or _is_report_work(request)
         or _is_supply_stock(request)
         or _is_journal_words(request)
+        or _is_graduation_invite(request)
         or _is_outward_admission(request)
     ):
         return _functional_stores["invitation"]
@@ -729,6 +735,7 @@ async def pg_client(configured_parser_client, memory_auth_policy):
             or _is_report_work(request)
             or _is_supply_stock(request)
             or _is_journal_words(request)
+            or _is_graduation_invite(request)
             or _is_outward_admission(request)
             or request.url.path.endswith(("/claim-grants", "/claim-self"))
             or request.url.path == "/auth/close-account"

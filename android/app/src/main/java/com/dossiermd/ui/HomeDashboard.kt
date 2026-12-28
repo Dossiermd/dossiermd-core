@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -302,13 +303,18 @@ internal fun HomeSparkline(values: List<Double>, tone: Tone, modifier: Modifier 
         val low = minOf(values.min(), band?.first ?: values.min(), buckets.filter { it.metric_type != "steps" }.mapNotNull { it.min }.minOrNull() ?: values.min())
         val high = maxOf(values.max(), band?.second ?: values.max(), buckets.filter { it.metric_type != "steps" }.mapNotNull { it.max }.maxOrNull() ?: values.max())
         val span = (high - low).coerceAtLeast(1.0)
+        val inset = 4.dp.toPx()
+        val plotW = (size.width - inset).coerceAtLeast(1f)
+        fun x(index: Int) = index.toFloat() / (values.size - 1) * plotW
+        fun y(value: Double) = (size.height - 8.dp.toPx()) * (1 - (value - low) / span).toFloat() + 4.dp.toPx()
         if (band != null) {
-            val top = size.height * (1 - ((band.second ?: high) - low) / span).toFloat()
-            val bottom = size.height * (1 - ((band.first ?: low) - low) / span).toFloat()
-            drawRect(color.copy(alpha = 0.12f), Offset(0f, top), Size(size.width, (bottom - top).coerceAtLeast(0f)))
+            val top = y(band.second ?: high)
+            val bottom = y(band.first ?: low)
+            drawRect(color.copy(alpha = 0.12f), Offset(0f, top), Size(plotW, (bottom - top).coerceAtLeast(0f)))
         }
-        fun y(value: Double) = (size.height - 4.dp.toPx()) * (1 - (value - low) / span).toFloat() + 2.dp.toPx()
         values.zipWithNext().forEachIndexed { index, (a, b) ->
+            val x1 = x(index)
+            val x2 = x(index + 1)
             if (buckets.isNotEmpty()) {
                 val left = buckets[index]; val right = buckets[index + 1]
                 if (LocalDate.parse(left.day).plusDays(1).toString() != right.day) return@forEachIndexed
@@ -317,21 +323,16 @@ internal fun HomeSparkline(values: List<Double>, tone: Tone, modifier: Modifier 
                     val leftMax = left.max ?: return@forEachIndexed
                     val rightMin = right.min ?: return@forEachIndexed
                     val rightMax = right.max ?: return@forEachIndexed
-                    val x1 = index.toFloat() / (values.size - 1) * size.width
-                    val x2 = (index + 1f) / (values.size - 1) * size.width
                     drawPath(Path().apply {
                         moveTo(x1, y(leftMin)); lineTo(x1, y(leftMax)); lineTo(x2, y(rightMax)); lineTo(x2, y(rightMin)); close()
                     }, color.copy(alpha = 0.12f))
                 }
             }
-            val x1 = index.toFloat() / (values.size - 1) * size.width
-            val x2 = (index + 1f) / (values.size - 1) * size.width
             drawPath(Path().apply {
                 moveTo(x1, size.height); lineTo(x1, y(a)); lineTo(x2, y(b)); lineTo(x2, size.height); close()
             }, color.copy(alpha = 0.07f))
-            drawLine(color, Offset(index.toFloat() / (values.size - 1) * size.width, (size.height - 4.dp.toPx()) * (1 - (a - low) / span).toFloat() + 2.dp.toPx()),
-                Offset((index + 1f) / (values.size - 1) * size.width, (size.height - 4.dp.toPx()) * (1 - (b - low) / span).toFloat() + 2.dp.toPx()), strokeWidth = 2.dp.toPx())
+            drawLine(color, Offset(x1, y(a)), Offset(x2, y(b)), strokeWidth = 2.dp.toPx())
         }
-        drawCircle(color, radius = 3.dp.toPx(), center = Offset(size.width, y(values.last())), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+        drawCircle(color, radius = 3.dp.toPx(), center = Offset(plotW, y(values.last())), style = Stroke(1.dp.toPx()))
     }
 }

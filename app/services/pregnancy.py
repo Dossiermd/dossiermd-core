@@ -83,6 +83,9 @@ async def update_pregnancy(
     principal: Principal,
 ) -> Pregnancy:
     prev_private = bool(pregnancy.exclude_from_processing)
+    if prev_private and "notes" in fields and pregnancy.notes_ciphertext:
+        # A new note replaces the stored one: without the private key it may not.
+        await read_pregnancy_note(session, pregnancy, principal=principal)
     for key in ("due_date", "last_period_date", "active", "ended_on"):
         if key in fields:
             setattr(pregnancy, key, fields[key])

@@ -2553,9 +2553,13 @@ fun IntimacyDialog(
         val superseded = refused
         write.runKeyed(write.snapshotFor(repo, familyId, memberId, "intimacy-log", body),
             write = { frozen ->
-                captured = captureWithReceipt { replaceReviewed(repo, superseded) {
-                    repo.logIntimacy(frozen.owner.familyId, frozen.decoded<IntimacyLogCreate>(), idempotencyKey = frozen.key)
-                } }
+                try {
+                    captured = captureWithReceipt { replaceReviewed(repo, superseded) {
+                        repo.logIntimacy(frozen.owner.familyId, frozen.decoded<IntimacyLogCreate>(), idempotencyKey = frozen.key)
+                    } }
+                } catch (e: retrofit2.HttpException) {
+                    throw if (isCycleDayPrivate(e)) LocalWriteRefusal(CYCLE_DAY_PRIVATE) else e
+                }
                 captured!!.outcome
             },
             onSuccess = {

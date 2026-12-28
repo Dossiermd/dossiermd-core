@@ -285,6 +285,7 @@ export async function handleRequest(msg: VaultWorkerRequest): Promise<unknown> {
         // The private ingest seed never rides without the private key.
         privVaultPrivateSeed:
           msg.includeBlindSeeds && msg.includePrivate ? (bundle.privVaultPrivateSeed ?? null) : null,
+        noPrivateKey: !bundle.dkPrivate,
       };
       const baseSec = msg.nowSec ?? Math.floor(Date.now() / 1000);
       const timestamp = Math.max(0, baseSec + state.clockSkewSec);

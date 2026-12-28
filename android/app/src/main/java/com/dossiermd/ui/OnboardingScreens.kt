@@ -94,11 +94,11 @@ object WelcomeWizard {
  * TWIN: web `WelcomeSetupProvider` ↔ iOS `opensWelcomeSetup`.
  */
 @Composable
-internal fun OpenWelcomeSetupWhenNew(session: Session, answers: List<List<Any>?>, members: List<MemberDto>?) {
+internal fun OpenWelcomeSetupWhenNew(session: Session, answers: List<List<Any>?>, members: List<MemberDto>?, holdsPrivate: Boolean = false) {
     val me = session.me
     if (me.disclaimer_acknowledged_at == null || !WelcomeWizard.mayBeDue(session)) return
     if (members == null || answers.any { it == null }) return
-    val inUse = members.size > 1 || answers.any { !it.isNullOrEmpty() }
+    val inUse = holdsPrivate || members.size > 1 || answers.any { !it.isNullOrEmpty() }
     LaunchedEffect(me.id, inUse) { if (inUse) WelcomeWizard.markInUse(me) else WelcomeWizard.open(me) }
 }
 

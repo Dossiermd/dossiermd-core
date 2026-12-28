@@ -192,8 +192,8 @@ class CreateIdempotencyHeaderTest {
         createReportTemplate("fam-1", com.google.gson.Gson().fromJson("""{"member_id":"m","name":"W2B report","sections":[]}""", ReportTemplateCreate::class.java), it)
     }
 
-    @Test fun w2b_copyRoutine() = assertKeyed("/connections/fam-1/copy-routine") {
-        copyRoutine("fam-1", com.google.gson.Gson().fromJson("""{"routine_id":"r"}""", RoutineCopy::class.java), it)
+    @Test fun w2b_copyRoutine() = assertKeyed("/connections/conn-1/copy-routine?family_id=fam-1") {
+        copyRoutine("conn-1", "fam-1", com.google.gson.Gson().fromJson("""{"routine_id":"r"}""", RoutineCopy::class.java), it)
     }
 
 }

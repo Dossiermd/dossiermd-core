@@ -67621,6 +67621,18 @@
             }
           },
           {
+            "description": "The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404.",
+            "in": "query",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "description": "The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404.",
+              "format": "uuid",
+              "title": "Family Id",
+              "type": "string"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -67672,6 +67684,18 @@
             "schema": {
               "format": "uuid",
               "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404.",
+            "in": "query",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "description": "The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404.",
+              "format": "uuid",
+              "title": "Family Id",
               "type": "string"
             }
           },
@@ -67740,6 +67764,18 @@
             }
           },
           {
+            "description": "The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404.",
+            "in": "query",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "description": "The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404.",
+              "format": "uuid",
+              "title": "Family Id",
+              "type": "string"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -67804,6 +67840,18 @@
             "schema": {
               "format": "uuid",
               "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404.",
+            "in": "query",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "description": "The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404.",
+              "format": "uuid",
+              "title": "Family Id",
               "type": "string"
             }
           },
@@ -67916,7 +67964,7 @@
     },
     "/connections/{connection_id}/copy-routine": {
       "post": {
-        "description": "Copy a connected unit's shared routine into the caller's family (a fresh, owned copy).",
+        "description": "Copy a connected unit's shared routine into ``family_id`` (a fresh, owned copy).",
         "operationId": "copy_shared_routine_connections__connection_id__copy_routine_post",
         "parameters": [
           {
@@ -67926,6 +67974,18 @@
             "schema": {
               "format": "uuid",
               "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404.",
+            "in": "query",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "description": "The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404.",
+              "format": "uuid",
+              "title": "Family Id",
               "type": "string"
             }
           },
@@ -68302,7 +68362,7 @@
     },
     "/connections/{connection_id}/shared-routines": {
       "get": {
-        "description": "The *other* connected unit's routines that they've opted to share (Tier-0), so the\ncaller can copy one into their own family.",
+        "description": "The *other* connected unit's routines that they've opted to share (Tier-0), so the\ncaller can copy one into ``family_id``.",
         "operationId": "list_shared_routines_connections__connection_id__shared_routines_get",
         "parameters": [
           {
@@ -68312,6 +68372,18 @@
             "schema": {
               "format": "uuid",
               "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404.",
+            "in": "query",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "description": "The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404.",
+              "format": "uuid",
+              "title": "Family Id",
               "type": "string"
             }
           },

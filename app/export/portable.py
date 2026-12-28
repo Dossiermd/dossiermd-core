@@ -131,6 +131,7 @@ from app.security.envelope import (
     LockedPrivateEpochError,
     PrivateSlotUnavailableError,
 )
+from app.security.grant_context import is_grant_header_request
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.security.rls import grant_session_rls_family
@@ -1079,9 +1080,10 @@ async def _collect(
             hydrate_member_names_with_cipher,
         )
 
-        if export_actor.export_mode == "transport":
-            # The original may be erased once this copy lands: a private item these keys can't
-            # open stops the move, where any other archive leaves it out.
+        if export_actor.export_mode == "transport" or is_grant_header_request():
+            # The original may be erased once this copy lands, and a device's own archive must
+            # be whole: a private item these keys can't open stops both, where an archive made
+            # with an API key leaves it out.
             cipher._can_retry_private = True
 
         for m in members:

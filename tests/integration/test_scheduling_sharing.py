@@ -307,7 +307,7 @@ async def test_break_glass_grant_request_release(client):
     assert grant.status_code == 201, grant.text
 
     req = await client.post(
-        f"/connections/{conn_id}/break-glass",
+        f"/connections/{conn_id}/break-glass?family_id={grantee.family_id}",
         json={"member_id": owner.self_member_id, "reason": "hospitalised"},
         headers=grantee.h,
     )
@@ -315,7 +315,11 @@ async def test_break_glass_grant_request_release(client):
     assert req.json()["status"] == "pending"
 
     # The grantee polls: the zero-hour window has elapsed → released with a report URL.
-    outgoing = (await client.get(f"/connections/{conn_id}/break-glass", headers=grantee.h)).json()
+    outgoing = (
+        await client.get(
+            f"/connections/{conn_id}/break-glass?family_id={grantee.family_id}", headers=grantee.h
+        )
+    ).json()
     assert outgoing[0]["status"] == "released"
     # The capability rides the URL fragment (never sent to a server), not a path segment.
     assert outgoing[0]["url"] and "/report#token=" in outgoing[0]["url"]

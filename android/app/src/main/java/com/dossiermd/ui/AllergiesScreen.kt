@@ -31,11 +31,18 @@ import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RetainedDataBanner
 import com.dossiermd.ui.design.RowTrail
+import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.isTwoPane
 import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.CancellationException
 
 private fun isEmergency(sev: String?) = sev == "severe" || sev == "life-threatening"
+
+private fun severityTone(sev: String?) = when {
+    isEmergency(sev) -> Tone.CLAY
+    sev == "moderate" -> Tone.OCHRE
+    else -> Tone.MUTED
+}
 
 // Sort key: most severe first. Shared with the person-page Allergies section.
 // Twin: web lib/allergies.ts allergySeverityRank.
@@ -75,6 +82,10 @@ fun allergyPatternLabel(p: String?): String? =
  * allergy/intolerance records with life-threatening ones surfaced in an emergency banner;
  * add/edit reuses the canonical [AddRecordDialog].
  */
+/** What a person's empty allergy list says. TWIN: iOS `noAllergiesText`. */
+internal fun noAllergiesText(memberId: String): String =
+    if (PrivateOmitted.has(listOf("records"), memberId)) PRIVATE_NONE_SHOWN else "None recorded."
+
 @Composable
 fun AllergiesScreen(repo: DossierMDRepository, session: Session, preselectMemberId: String? = null) {
     val editable = canEdit(session)
@@ -350,9 +361,11 @@ private fun AllergiesPersonContent(
                         ) { refresh++ }
                     }
                     if (shown.isEmpty()) {
+                        val privateLeftOut = PrivateOmitted.has(listOf("records"), null)
                         BlurredPreview(
-                            title = "No known allergies or intolerances",
-                            description = "Record an allergy or intolerance so it's on hand for you and your clinicians.",
+                            title = if (privateLeftOut) "No allergies or intolerances shown" else "No known allergies or intolerances",
+                            description = if (privateLeftOut) "Private entries are left out, so there may be one that isn't on this page."
+                            else "Record an allergy or intolerance so it's on hand for you and your clinicians.",
                             sample = SampleKind.LIST,
                         )
                     } else {
@@ -495,11 +508,7 @@ private fun AllergiesPersonContent(
 @Composable
 private fun AllergyDetailRow(label: String, value: String) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            label.uppercase(),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        SectionLabel(label)
         Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }
@@ -511,8 +520,11 @@ private fun AllergyDetailBody(record: RecordOut) {
             codedTermLabel(record.code_system, record.code, record.code_display)?.let {
                 MutedText(it)
             }
-            record.details?.get("severity")?.takeIf { it.isNotBlank() }?.let {
-                AllergyDetailRow("Severity", severityLabel(it) ?: allergyFieldLabel(it))
+            record.details?.get("severity")?.takeIf { it.isNotBlank() }?.let { severity ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SectionLabel("Severity")
+                    StatusTag(severityLabel(severity) ?: allergyFieldLabel(severity), severityTone(severity))
+                }
             }
             record.details?.get("reaction")?.takeIf { it.isNotBlank() }?.let {
                 AllergyDetailRow("Reaction", it)
@@ -566,7 +578,7 @@ internal fun allergyRecordSections(
                 treatment,
                 r.ended_on?.let { "Resolved ${fmtDate(it)}" }).joinToString(" · ").ifBlank { if (r.record_type == "allergy") "Allergy" else "Intolerance" },
             if (r.ended_on != null) RowTrail.Plain("Resolved") else severityLabel(severity)?.let {
-                RowTrail.Tag(it, when { isEmergency(severity) -> Tone.CLAY; severity == "moderate" -> Tone.OCHRE; else -> Tone.MUTED })
+                RowTrail.Tag(it, severityTone(severity))
             }, onClick = { onOpen(r) }, selected = if (selectionEnabled) selectedId == r.id else null)
     }
     return buildList {

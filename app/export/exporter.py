@@ -30,6 +30,7 @@ from app.models.record import MedicalRecord
 from app.models.relationship import MemberRelationship
 from app.security.boundary import open_family_cipher
 from app.security.envelope import FamilyCipher, PrivateSlotUnavailableError
+from app.security.grant_context import is_grant_header_request
 from app.security.principal import Principal
 from app.security.tno_metadata import (
     hydrate_document_names_with_cipher,
@@ -114,6 +115,10 @@ async def _collect(
     async with open_family_cipher(
         session, family_id, principal, reason="user data export", for_write=False
     ) as cipher:
+        # A device asked for this file, so it must be whole: a private entry the device has no
+        # key for stops the export (428) instead of being left out in silence.
+        if is_grant_header_request():
+            cipher._can_retry_private = True
         # A self-keyed family keeps names only as ciphertext; the columns hold placeholders.
         for m in members:
             hydrate_member_names_with_cipher(cipher, m)

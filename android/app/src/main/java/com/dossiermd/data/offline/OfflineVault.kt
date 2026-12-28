@@ -39,6 +39,8 @@ object VaultDatasets {
     const val FOOD_ENTRIES = "food_entries"
     const val CONDITION_PACK_CATALOG = "condition_pack_catalog"
     const val RECORD_EXPLANATIONS = "record_explanations"
+    // Which of these copies left private entries out ([com.dossiermd.ui.PrivateOmitted]).
+    const val PRIVATE_OMITTED = "private_omitted"
 
     // DIY hubs: one file per person's list / per layout / per hub and preset window. Distinct
     // prefixes so no id can make one name collide with another; ids pass through [safeSegment]

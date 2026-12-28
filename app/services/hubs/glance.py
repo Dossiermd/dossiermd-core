@@ -4,6 +4,7 @@ non-ok status. ``RESOLVERS`` is read by ``resolve.py``."""
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import uuid
 from dataclasses import dataclass
@@ -32,6 +33,7 @@ from app.schemas.hubs import (
     TileResult,
 )
 from app.schemas.measurement_summary import ResolvedRangeOut, SeriesSummaryOut
+from app.security.envelope import PRIVATE_UNREADABLE
 from app.security.tno_metadata import (
     custom_metric_values_with_cipher,
     hydrate_custom_metric_with_cipher,
@@ -244,11 +246,12 @@ async def regimen_rows(
     intakes: list[SupplementIntakeOut] = []
     for r in rows:
         out = SupplementIntakeOut.model_validate(r)
-        out.dose = (
-            ctx.cipher.decrypt(r.dose_ciphertext, context=r.aad_context("dose_ciphertext")).decode()
-            if r.dose_ciphertext
-            else None
-        )
+        out.dose = None
+        if r.dose_ciphertext:
+            with contextlib.suppress(*PRIVATE_UNREADABLE):
+                out.dose = ctx.cipher.decrypt(
+                    r.dose_ciphertext, context=r.aad_context("dose_ciphertext")
+                ).decode()
         intakes.append(out)
     return supps, intakes
 
@@ -744,7 +747,10 @@ async def resolve_mood(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
     ctx.budget.charge(len(rows))
     points = []
     for r in rows:
-        p = decrypt_journal(ctx.cipher, r)  # text is read by the decrypt and dropped here
+        try:
+            p = decrypt_journal(ctx.cipher, r)  # text is read by the decrypt and dropped here
+        except PRIVATE_UNREADABLE:
+            continue
         points.append(
             MoodPoint(entry_date=r.entry_date, mood=p.get("mood"), tags=list(p.get("tags") or []))
         )
@@ -823,7 +829,10 @@ async def resolve_appointments(ctx: ResolveContext, tile: Any, win: Win) -> Tile
         ).scalars()
     )
     ctx.budget.charge(len(rows))
-    events = [event_out(e, decrypt_event(ctx.cipher, e), zone=ctx.tz.key) for e in rows]
+    events = []
+    for e in rows:
+        with contextlib.suppress(*PRIVATE_UNREADABLE):
+            events.append(event_out(e, decrypt_event(ctx.cipher, e), zone=ctx.tz.key))
     if ctx.mode == "egress":
         events = [egress_event(e) for e in events]
     return envelope(tile, fwd, "ok" if events else "empty", events=events)

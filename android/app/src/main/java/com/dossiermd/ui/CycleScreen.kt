@@ -944,6 +944,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                         } catch (_: com.dossiermd.data.offline.UnsentEntryGone) {
                             throw LocalWriteRefusal(CYCLE_DAY_BEING_SENT)
                         } catch (e: retrofit2.HttpException) {
+                            if (isCycleDayPrivate(e)) throw LocalWriteRefusal(CYCLE_DAY_PRIVATE)
                             if (!isCycleDayConflict(e)) throw e
                             // Nothing was stored: show the saved day again for review (not the
                             // refused capture), under the same key.
@@ -1373,11 +1374,17 @@ internal fun isSentCycleDay(day: CycleLogOut, sent: CycleLogCreate): Boolean {
 
 internal const val CYCLE_DAY_CONFLICT = "This day changed on another device. Review it before saving."
 internal const val CYCLE_DAY_DELETE_CONFLICT = "This day changed on another device. Review it before deleting."
-internal fun isCycleDayConflict(e: Throwable): Boolean {
+/** 409 `cycle_day_private`: the day was left out of what this phone reads, so the editor showed it
+ *  as empty. Nothing was stored and another try can't help; the editor keeps what was typed.
+ *  TWIN (copy byte-identical): web `lib/cycle.ts` / iOS `CYCLE_DAY_PRIVATE`, and the server's message. */
+internal const val CYCLE_DAY_PRIVATE = "This day already has a private entry, and this device doesn't have the key for it."
+private fun isCycleDayRefusal(e: Throwable, code: String): Boolean {
     val http = e as? retrofit2.HttpException ?: return false
     return com.dossiermd.data.offline.OfflinePolicy.isApiRejection(http, setOf(409)) &&
-        httpDetailCode(http) == "cycle_day_conflict"
+        httpDetailCode(http) == code
 }
+internal fun isCycleDayConflict(e: Throwable): Boolean = isCycleDayRefusal(e, "cycle_day_conflict")
+internal fun isCycleDayPrivate(e: Throwable): Boolean = isCycleDayRefusal(e, "cycle_day_private")
 
 // Twin: ios/DossierMD/Screens/CycleScreen.swift. New days can queue; existing-day edits need a connection.
 internal fun cycleDaySubmitAllowed(existing: Boolean, offline: Boolean): Boolean = !existing || !offline

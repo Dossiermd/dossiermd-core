@@ -17,7 +17,6 @@ final class VaultSweepLifecycleTests: XCTestCase {
     private var keys: KeyAsks!
     private var vault: OfflineVault!
     private var repo: DossierMDRepository!
-    private var urlSession: URLSession!
 
     override func setUp() async throws {
         RepoStubURLProtocol.reset()
@@ -29,15 +28,14 @@ final class VaultSweepLifecycleTests: XCTestCase {
         self.keys = keys
         vault = OfflineVault(baseDir: directory) { keys.key() }
         vault.setActiveScope("user-1", "family-1")
-        urlSession = RepoStubURLProtocol.session()
-        let api = ApiService(tokens: tokens, session: urlSession)
+        let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session())
         repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
     }
 
     override func tearDown() async throws {
         // End a sweep the test left running, or its requests are counted in the next test.
         repo?.wipeOfflineVault()
-        for task in await urlSession?.allTasks ?? [] { task.cancel() }
+        await RepoStubURLProtocol.cancelAll()
         tokens?.clear()
         RepoStubURLProtocol.reset()
         await MainActor.run { OfflineState.shared.markOnline() }
@@ -62,6 +60,8 @@ final class VaultSweepLifecycleTests: XCTestCase {
     }
 
     private func meRequests() -> Int { RepoStubURLProtocol.requests(pathSuffix: "/me").count }
+
+    private func requestedPaths() -> [String] { RepoStubURLProtocol.requests.map { $0.request.url?.path ?? "" } }
 
     private func snapshotFiles() -> [String] {
         let walker = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)
@@ -227,10 +227,10 @@ final class VaultSweepLifecycleTests: XCTestCase {
         try await waitUntil("the sweep never asked for /me") { self.meRequests() == 1 }
 
         repo.wipeOfflineVault()
-        let requestsAtWipe = RepoStubURLProtocol.requests.count
+        let requestsAtWipe = requestedPaths()
         try await Task.sleep(nanoseconds: 1_500_000_000)
 
-        XCTAssertEqual(RepoStubURLProtocol.requests.count, requestsAtWipe, "the sweep kept fetching after the sign-out")
+        XCTAssertEqual(requestedPaths(), requestsAtWipe, "the sweep kept fetching after the sign-out")
         XCTAssertEqual(RepoStubURLProtocol.aborted(pathSuffix: "/me"), 1,
                        "the request in flight was left to run for an account that had signed out")
     }
@@ -254,13 +254,13 @@ final class VaultSweepLifecycleTests: XCTestCase {
         try await waitUntil("the sweep never asked for /me") { gate.isPending }
 
         repo.wipeOfflineVault()
-        let requestsAtWipe = RepoStubURLProtocol.requests.count
+        let requestsAtWipe = requestedPaths()
         let asksAtWipe = keys.asks
         gate.release()
         await sweep.value
 
         XCTAssertTrue(recovery.active, "the point: the caller's own guard never stopped this sweep")
-        XCTAssertEqual(RepoStubURLProtocol.requests.count, requestsAtWipe, "the sweep kept fetching after the sign-out")
+        XCTAssertEqual(requestedPaths(), requestsAtWipe, "the sweep kept fetching after the sign-out")
         XCTAssertEqual(snapshotFiles(), [])
         XCTAssertEqual(keys.asks, asksAtWipe)
     }

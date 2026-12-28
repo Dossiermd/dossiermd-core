@@ -2580,6 +2580,9 @@
       "operation": "POST /units/{family_id}/invitations"
     },
     {
+      "cost_evidence": [
+        "decrypt: app.api.units.invite_member_to_graduate > app.security.boundary.fold_pending_batches_for_read > app.security.boundary.open_family_cipher"
+      ],
       "dependencies": [
         "app.api.units.invite_member_to_graduate > app.deps.require_locked_family_admin",
         "app.deps.require_locked_family_admin > app.deps.require_locked_family_access",
@@ -2593,13 +2596,17 @@
       "direct_calls": [
         "app.api.units._invitation_out",
         "app.api.units._prove_sharing_then_lock",
+        "app.api.units._require_entry_keys",
         "app.api.units._send_invite_email",
         "app.audit.log.record_audit",
         "app.models.family.Invitation",
+        "app.security.boundary.fold_pending_batches_for_read",
+        "app.security.boundary.mint_graduation_key",
         "app.security.capability_wrap.seal_graduation_bundle",
         "app.security.grant_context.resolve_vault_bundle_for_family",
         "app.security.tno_metadata.is_tno_v3_family",
         "app.services.account_acceptance.require_adult_account",
+        "app.services.cost_admission.admit_graduation_invite",
         "app.services.journal.journal_claim_blocked",
         "app.services.members.get_member",
         "app.services.moveout.scope_graduation_bundle",
@@ -3427,7 +3434,8 @@
         "app.api.links.list_shared_routines > app.db.get_session"
       ],
       "direct_calls": [
-        "app.api.links._connection_sides"
+        "app.api.links._accepted_connection",
+        "app.services.connection_authority.require_connection_side"
       ],
       "endpoint": "app.api.links.list_shared_routines",
       "middleware": 0,
@@ -3441,10 +3449,10 @@
         "app.api.links.copy_shared_routine > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.links._connection_sides",
-        "app.deps.user_can_write",
+        "app.api.links._accepted_connection",
         "app.realtime.publish_change",
         "app.services.connection_authority.lock_connection_sides",
+        "app.services.connection_authority.require_connection_side",
         "app.services.exercise.create_routine",
         "app.services.feature_flags.PolicyAction",
         "app.services.feature_flags.PolicyActor",
@@ -7013,6 +7021,7 @@
         "app.deps.require_flag",
         "app.realtime.publish_change",
         "app.security.boundary.open_family_cipher",
+        "app.security.envelope.PrivateSlotUnavailableError",
         "app.services.feature_flags.PolicyAction",
         "app.services.hubs.store.condition_records",
         "app.services.hubs.store.encrypt_payload",
@@ -7362,8 +7371,8 @@
         "app.api.breakglass.list_available_grants > app.db.get_session"
       ],
       "direct_calls": [
-        "app.api.breakglass._caller_family_on_connection",
         "app.api.breakglass._grant_out",
+        "app.services.connection_authority.require_connection_side",
         "app.services.erasure.guard.pending_erasure_predicate"
       ],
       "endpoint": "app.api.breakglass.list_available_grants",
@@ -7378,15 +7387,14 @@
         "app.api.breakglass.request_break_glass > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.breakglass._caller_family_on_connection",
         "app.api.breakglass._request_out",
         "app.api.breakglass._require_break_glass",
-        "app.deps.user_is_admin",
         "app.realtime.publish_change",
         "app.services.breakglass.active_grant_for",
         "app.services.breakglass.break_glass_enabled",
         "app.services.breakglass.create_request",
         "app.services.breakglass.emergency_unavailable",
+        "app.services.connection_authority.require_connection_side",
         "app.services.members.require_member_present"
       ],
       "endpoint": "app.api.breakglass.request_break_glass",
@@ -7401,12 +7409,12 @@
         "app.api.breakglass.list_outgoing_requests > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.breakglass._caller_family_on_connection",
         "app.api.breakglass._request_out",
         "app.api.breakglass._require_break_glass",
         "app.deps.user_is_admin",
         "app.realtime.publish_change",
         "app.services.breakglass.resolve_request",
+        "app.services.connection_authority.require_connection_side",
         "app.services.email.capability_link"
       ],
       "endpoint": "app.api.breakglass.list_outgoing_requests",
@@ -7421,15 +7429,14 @@
         "app.api.breakglass.reissue_break_glass_link > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.breakglass._caller_family_on_connection",
         "app.api.breakglass._request_out",
         "app.api.breakglass._require_break_glass",
-        "app.deps.user_is_admin",
         "app.realtime.publish_change",
         "app.services.breakglass.break_glass_enabled",
         "app.services.breakglass.emergency_unavailable",
         "app.services.breakglass.reissue_release",
         "app.services.breakglass.reissue_sealed_release",
+        "app.services.connection_authority.require_connection_side",
         "app.services.email.capability_link",
         "app.services.ratelimit.rate_limit",
         "app.services.recent_auth.require_sharing_auth"
@@ -7915,7 +7922,8 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.cycle.log_cycle > app.services.cycle.log_cycle_day > app.security.boundary.open_family_cipher"
+        "decrypt: app.api.cycle.log_cycle > app.services.cycle.log_cycle_day > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.cycle.log_cycle > app.services.cycle.log_cycle_day > app.services.cycle._get_or_create_day > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.cycle.log_cycle > app.deps.require_flag.<locals>._dep(key='cycle')",
@@ -7934,6 +7942,7 @@
       "direct_calls": [
         "app.api.cycle._conflict",
         "app.api.cycle._out",
+        "app.api.cycle._private",
         "app.deps.require_flag",
         "app.realtime.publish_change",
         "app.services.cycle.log_cycle_day",
@@ -7950,7 +7959,8 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.cycle.patch_cycle > app.services.cycle.merge_cycle_day > app.security.boundary.open_family_cipher"
+        "decrypt: app.api.cycle.patch_cycle > app.services.cycle.merge_cycle_day > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.cycle.patch_cycle > app.services.cycle.merge_cycle_day > app.services.cycle._get_or_create_day > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.cycle.patch_cycle > app.deps.require_flag.<locals>._dep(key='cycle')",
@@ -7967,6 +7977,7 @@
       "direct_calls": [
         "app.api.cycle._conflict",
         "app.api.cycle._out",
+        "app.api.cycle._private",
         "app.deps.require_flag",
         "app.realtime.publish_change",
         "app.services.cycle.merge_cycle_day",
@@ -7981,7 +7992,8 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.cycle.log_intimacy > app.services.cycle.set_sexual_activity > app.services.cycle.merge_cycle_day > app.security.boundary.open_family_cipher"
+        "decrypt: app.api.cycle.log_intimacy > app.services.cycle.set_sexual_activity > app.services.cycle.merge_cycle_day > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.cycle.log_intimacy > app.services.cycle.set_sexual_activity > app.services.cycle.merge_cycle_day > app.services.cycle._get_or_create_day > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.cycle.log_intimacy > app.deps.require_flag.<locals>._dep(key='intimacy_log')",
@@ -7999,6 +8011,7 @@
       ],
       "direct_calls": [
         "app.api.cycle._out",
+        "app.api.cycle._private",
         "app.deps.require_flag",
         "app.realtime.publish_change",
         "app.services.cycle.satisfied_cycle_days",
@@ -8200,8 +8213,8 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.pregnancy.patch_preg > app.services.pregnancy.read_pregnancy_note > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.pregnancy.patch_preg > app.services.pregnancy.update_pregnancy > app.security.boundary.open_family_cipher"
+        "decrypt: app.api.pregnancy.patch_preg > app.services.pregnancy.update_pregnancy > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.pregnancy.patch_preg > app.services.pregnancy.update_pregnancy > app.services.pregnancy.read_pregnancy_note > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.pregnancy.patch_preg > app.deps.require_flag.<locals>._dep(key='pregnancy')",
@@ -10048,6 +10061,7 @@
       "direct_calls": [
         "app.api.lab._panel_out",
         "app.realtime.publish_change",
+        "app.security.envelope.PrivateSlotUnavailableError",
         "app.security.locks.acquire_family_crypto_lock",
         "app.services.lab.PanelContent",
         "app.services.lab.ResultInput",

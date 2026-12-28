@@ -17,6 +17,7 @@
  */
 import { ALLERGY_SEVERITY, allergySeverityRank, isAllergyRecord } from "./allergies";
 import { describeSchedule, scheduleOf } from "./doseSchedule";
+import { PRIVATE_NONE_SHOWN, PRIVATE_OMITTED_MESSAGE } from "./privateOmitted";
 import { mapReadState, type ReadState } from "./readState";
 import type { Schemas } from "./schema";
 import { doseLabel } from "./supplements";
@@ -89,6 +90,8 @@ export interface EmergencySources {
   /** Set when any part comes from an earlier read: its formatted time, or null when unknown. */
   savedCopy?: { at: string | null } | null;
   recordsIncomplete?: boolean;
+  /** This device has no key for some private entries, so the lists lack them. */
+  privateLeftOut?: boolean;
 }
 
 /** One line of free text: control characters, line breaks and runs of spaces become one space, and
@@ -195,19 +198,22 @@ export function buildEmergencyCard(
       ? `Saved copy — ${sources.savedCopy.at}` : "Saved copy — check for updates in DossierMD");
   }
   if (sources.recordsIncomplete) provenance.push(EMERGENCY_INCOMPLETE);
+  if (sources.privateLeftOut) provenance.push(PRIVATE_OMITTED_MESSAGE);
 
+  // With private entries missing, an empty list proves nothing.
+  const none = sources.privateLeftOut ? PRIVATE_NONE_SHOWN : NONE_RECORDED;
   const sections: EmergencySection[] = [
     {
       key: "allergies", title: "Allergies", subject: "this person's allergies", read: allergies,
-      empty: allergies.state === "known" && allergies.value.resolved.length
-        ? "No current allergies recorded" : NONE_RECORDED,
+      empty: !sources.privateLeftOut && allergies.state === "known" && allergies.value.resolved.length
+        ? "No current allergies recorded" : none,
     },
     ...(sources.contacts ? [{
       key: "contacts" as const, title: "Emergency contacts", subject: "this person's emergency contacts",
       empty: "No emergency contact recorded", read: contactFacts(sources.contacts),
     }] : []),
-    { key: "conditions", title: "Conditions", subject: "this person's conditions", empty: NONE_RECORDED, read: conditions },
-    { key: "medications", title: "Current medications", subject: "this person's medications", empty: NONE_RECORDED, read: medications },
+    { key: "conditions", title: "Conditions", subject: "this person's conditions", empty: none, read: conditions },
+    { key: "medications", title: "Current medications", subject: "this person's medications", empty: none, read: medications },
   ];
 
   return {

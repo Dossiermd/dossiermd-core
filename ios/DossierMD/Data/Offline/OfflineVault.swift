@@ -44,6 +44,8 @@ enum VaultDatasets {
     static let NOTIFICATIONS = "notifications"
     static let FOOD_ENTRIES = "food_entries"
     static let RECORD_EXPLANATIONS = "record_explanations"
+    /// Which of these copies left private entries out (`PrivateOmitted`).
+    static let PRIVATE_OMITTED = "private_omitted"
     static let CONDITION_PACK_CATALOG = "condition_pack_catalog"
 
     // DIY hubs: one file per person's list / per layout / per hub and preset window. Distinct
@@ -634,6 +636,12 @@ final class OfflineVault: @unchecked Sendable {
         queuesLock.lock(); defer { queuesLock.unlock() }
         generation += 1
     }
+    /// Several reads and writes as one step.
+    func exclusively<T>(_ body: () -> T) -> T {
+        lock.lock(); defer { lock.unlock() }
+        return body()
+    }
+
     func withScope<T>(_ stamp: ScopeStamp, _ body: () throws -> T) throws -> T {
         lock.lock(); defer { lock.unlock() }
         guard scopeStamp() == stamp else { throw CancellationError() }
