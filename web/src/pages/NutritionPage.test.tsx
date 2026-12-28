@@ -193,6 +193,7 @@ describe("NutritionPage water log → Undo", () => {
     fireEvent.click(button("+200 ml"));
     await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
     expect(create.mock.calls[2][1].measured_at).toBe(new Date(serverNow).toISOString());
+    expect(create.mock.calls[2][2]?.idempotencyKey).toBe(create.mock.calls[1][2]?.idempotencyKey);
   });
 });
 

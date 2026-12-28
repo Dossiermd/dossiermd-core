@@ -1,4 +1,4 @@
-import { ApiError, api } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import { effectiveTimeZone, isoDateInZone, zonedIso } from "@/lib/utils";
 
 // TWIN: Android data/offline/ReadingClock.kt ↔ iOS Data/Offline/ReadingClock.swift.
@@ -11,8 +11,6 @@ export const refusedAsFuture = (failure: unknown): failure is ApiError =>
   failure instanceof ApiError && failure.status === 422 && failure.isApiResponse && Array.isArray(failure.detail)
   && failure.detail.some((d: { loc?: unknown[] }) => d.loc?.length === 2 && d.loc[0] === "body" && d.loc[1] === "measured_at");
 
-type Create = typeof api.createMeasurement;
-
 /**
  * Sends a log that belongs to a day rather than a moment (water, a self-rated scale:
  * `hydrationMeasuredAt`). Refused as future because this device's clock runs fast, it is sent once
@@ -21,9 +19,9 @@ type Create = typeof api.createMeasurement;
  */
 export function dayLogSender() {
   const putRight = new Map<string, string>();
-  return async (familyId: string, body: Parameters<Create>[1], key: string): ReturnType<Create> => {
+  return async <B extends { measured_at?: string | null }, R>(body: B, key: string, create: (body: B) => Promise<R>): Promise<R> => {
     const from = body.measured_at as string, log = `${key} ${from}`;
-    const send = () => api.createMeasurement(familyId, { ...body, measured_at: putRight.get(log) ?? from }, { idempotencyKey: key });
+    const send = () => create({ ...body, measured_at: putRight.get(log) ?? from });
     return send().catch((failure) => {
       if (!refusedAsFuture(failure) || !failure.serverTimeMs || putRight.has(log)) throw failure;
       const zone = effectiveTimeZone() || "UTC";

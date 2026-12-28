@@ -819,7 +819,7 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
     owner: writeOwner,
     send: async ({ owner, body, key }) => ({ outcome: "confirmed", result: await ownWrite(qc, owner.familyId, "measurements", () => body.existingId
       ? api.updateMeasurement(owner.familyId, body.existingId, { value: body.payload.value })
-      : sendDayLog(owner.familyId, body.payload, key), (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(owner)) }),
+      : sendDayLog(body.payload, key, (sent) => api.createMeasurement(owner.familyId, sent, { idempotencyKey: key })), (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(owner)) }),
     failureMessage: (failure) => (refusedAsFuture(failure) ? CLOCK_AHEAD : null),
     onAcknowledged: async (_ack, snapshot) => {
       setRefreshing(true);
