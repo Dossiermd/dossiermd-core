@@ -196,13 +196,7 @@ final class HealthKitManager: HealthSyncing {
         // --- exercise, sent as a custom (`other`) series. ---
         // Sleep is not a reading: a night goes up once, as a sleep entry (`readSleepSessions`).
         let workouts = await read(&failed, { try await fetchWorkouts(since, until) })
-        try await emit(workouts.map { w in
-            let app = w.sourceRevision.source.bundleIdentifier
-            return HcSample(
-                metricType: "other", value: w.duration / 60.0, unit: "min", measuredAt: w.endDate,
-                customMetric: "exercise", originApp: healthConnectOriginLabel(app)
-            )
-        })
+        try await emit(workouts.map(Self.workoutSample))
 
         // --- per-sample vitals (first-class + custom `other` series). ---
         for m in Self.quantityMaps {
@@ -217,19 +211,121 @@ final class HealthKitManager: HealthSyncing {
                     break
                 }
                 // Sorted again: a CGM reading moved to its minute may now belong before a fingerstick.
-                try await emit(rows.map { s -> HcSample in
-                    let app = s.sourceRevision.source.bundleIdentifier
-                    let cgm = m.type == .bloodGlucose && isCgmGlucoseOrigin(app)
-                    return HcSample(
-                        metricType: m.metric, value: s.quantity.doubleValue(for: m.unit) * m.scale, unit: m.unitLabel,
-                        measuredAt: cgm ? Self.glucoseMinute(s.startDate) : s.startDate,
-                        customMetric: m.custom, originApp: healthConnectOriginLabel(app), isCgm: cgm
-                    )
-                }.sorted { $0.measuredAt < $1.measuredAt })
+                try await emit(rows.map { Self.quantitySample(m, $0) }.sorted { $0.measuredAt < $1.measuredAt })
             }
         }
 
         return !failed
+    }
+
+    private static func workoutSample(_ w: HKWorkout) -> HcSample {
+        HcSample(
+            metricType: "other", value: w.duration / 60.0, unit: "min", measuredAt: w.endDate,
+            customMetric: "exercise", originApp: healthConnectOriginLabel(w.sourceRevision.source.bundleIdentifier)
+        )
+    }
+
+    private static func quantitySample(_ m: QMap, _ s: HKQuantitySample) -> HcSample {
+        let app = s.sourceRevision.source.bundleIdentifier
+        let cgm = m.type == .bloodGlucose && isCgmGlucoseOrigin(app)
+        return HcSample(
+            metricType: m.metric, value: s.quantity.doubleValue(for: m.unit) * m.scale, unit: m.unitLabel,
+            measuredAt: cgm ? glucoseMinute(s.startDate) : s.startDate,
+            customMetric: m.custom, originApp: healthConnectOriginLabel(app), isCgm: cgm
+        )
+    }
+
+    private static func bloodPressureSample(_ c: HKCorrelation) -> HcSample? {
+        guard let sysType = HKQuantityType.quantityType(forIdentifier: .bloodPressureSystolic),
+              let diaType = HKQuantityType.quantityType(forIdentifier: .bloodPressureDiastolic),
+              let sys = c.objects(for: sysType).first as? HKQuantitySample,
+              let dia = c.objects(for: diaType).first as? HKQuantitySample else { return nil }
+        let mmHg = HKUnit.millimeterOfMercury()
+        return HcSample(
+            metricType: "blood_pressure",
+            value: sys.quantity.doubleValue(for: mmHg),
+            value2: dia.quantity.doubleValue(for: mmHg),
+            unit: "mmHg", measuredAt: c.startDate,
+            originApp: healthConnectOriginLabel(c.sourceRevision.source.bundleIdentifier)
+        )
+    }
+
+    // MARK: - readAdded (what was written since the last look)
+
+    private static let bloodPressureKind = "blood_pressure"
+    private static let workoutKind = "workout"
+
+    /// Heart rate last, as in `quantityMaps`: by far the most readings.
+    var readingKinds: [String] { [Self.bloodPressureKind, Self.workoutKind] + Self.quantityMaps.map(\.type.rawValue) }
+
+    let totalKinds: [String] = [
+        HKQuantityTypeIdentifier.stepCount, .distanceWalkingRunning, .activeEnergyBurned, .basalEnergyBurned,
+        .flightsClimbed, .dietaryWater,
+    ].map(\.rawValue)
+
+    func readAdded(_ kind: String, after anchor: Data?, since floor: Date, limit: Int) async throws -> HealthPage {
+        guard HKHealthStore.isHealthDataAvailable() else { return HealthPage() }
+        let type: HKSampleType?
+        switch kind {
+        case Self.bloodPressureKind: type = HKCorrelationType.correlationType(forIdentifier: .bloodPressure)
+        case Self.workoutKind: type = .workoutType()
+        case HEALTH_SLEEP_KIND: type = HKCategoryType.categoryType(forIdentifier: .sleepAnalysis)
+        default: type = HKQuantityType.quantityType(forIdentifier: HKQuantityTypeIdentifier(rawValue: kind))
+        }
+        guard let type else { return HealthPage() }
+        guard let (rows, next) = try await fetchAdded(type, after: anchor.flatMap(decodeQueryAnchor), since: floor, limit: limit)
+        else { return HealthPage() }
+        var page = HealthPage(anchor: next)
+        if kind == HEALTH_SLEEP_KIND {
+            // A night is filed under the day it ends on: the day of its last stage, which for a stage
+            // before midnight is the day after.
+            for row in rows { page.days.formUnion([isoDate(row.endDate), isoDate(row.endDate.addingTimeInterval(86_400))]) }
+        } else if totalKinds.contains(kind) {
+            for row in rows { page.days.formUnion(healthSampleDays(row.startDate, row.endDate)) }
+        } else {
+            page.samples = rows.compactMap { row in
+                if let workout = row as? HKWorkout { return Self.workoutSample(workout) }
+                if let pressure = row as? HKCorrelation { return Self.bloodPressureSample(pressure) }
+                guard let quantity = row as? HKQuantitySample,
+                      let map = Self.quantityMaps.first(where: { $0.type.rawValue == kind }) else { return nil }
+                return Self.quantitySample(map, quantity)
+            }
+        }
+        return page
+    }
+
+    /// The next [limit] samples in the order they were written, and the place after them. Nil when there
+    /// are none. Deletions only move the place: what the person removes here stays in DossierMD.
+    private func fetchAdded(
+        _ type: HKSampleType, after anchor: HKQueryAnchor?, since floor: Date, limit: Int
+    ) async throws -> ([HKSample], Data)? {
+        try await withCheckedThrowingContinuation { cont in
+            let pred = HKQuery.predicateForSamples(withStart: floor, end: nil, options: .strictStartDate)
+            let query = HKAnchoredObjectQuery(type: type, predicate: pred, anchor: anchor, limit: limit) { _, samples, deleted, next, error in
+                switch healthReadResult(samples, error) {
+                case let .failure(error): cont.resume(throwing: error)
+                case let .success(rows):
+                    if rows.isEmpty, deleted?.isEmpty != false {
+                        cont.resume(returning: nil)
+                    } else if let place = next.flatMap(encodeQueryAnchor) {
+                        cont.resume(returning: (rows, place))
+                    } else {
+                        // Without a place to go on from, the same page would come again for ever.
+                        cont.resume(throwing: HKError(.errorInvalidArgument))
+                    }
+                }
+            }
+            store.execute(query)
+        }
+    }
+
+    func readDayTotals(since: Date, until: Date) async throws -> [HcSample] {
+        guard HKHealthStore.isHealthDataAvailable() else { return [] }
+        var failed = false
+        let totals = await dailyTotalSamples(since, until, &failed)
+        // Taken for no totals, the days would be crossed off unsent.
+        if failed { throw HKError(.errorDatabaseInaccessible) }
+        return totals
     }
 
     /// One type's rows, or none and [failed] set.
@@ -293,25 +389,9 @@ final class HealthKitManager: HealthSyncing {
     }
 
     private func bloodPressureSamples(_ since: Date, _ until: Date, _ failed: inout Bool) async -> [HcSample] {
-        guard let bpType = HKCorrelationType.correlationType(forIdentifier: .bloodPressure),
-              let sysType = HKQuantityType.quantityType(forIdentifier: .bloodPressureSystolic),
-              let diaType = HKQuantityType.quantityType(forIdentifier: .bloodPressureDiastolic) else { return [] }
-        let mmHg = HKUnit.millimeterOfMercury()
-        var out: [HcSample] = []
+        guard let bpType = HKCorrelationType.correlationType(forIdentifier: .bloodPressure) else { return [] }
         let correlations = await read(&failed, { try await fetchCorrelations(bpType, since, until) })
-        for c in correlations.sorted(by: { $0.startDate < $1.startDate }) {
-            guard let sys = c.objects(for: sysType).first as? HKQuantitySample,
-                  let dia = c.objects(for: diaType).first as? HKQuantitySample else { continue }
-            let app = c.sourceRevision.source.bundleIdentifier
-            out.append(HcSample(
-                metricType: "blood_pressure",
-                value: sys.quantity.doubleValue(for: mmHg),
-                value2: dia.quantity.doubleValue(for: mmHg),
-                unit: "mmHg", measuredAt: c.startDate,
-                originApp: healthConnectOriginLabel(app)
-            ))
-        }
-        return out
+        return correlations.sorted { $0.startDate < $1.startDate }.compactMap(Self.bloodPressureSample)
     }
 
     // MARK: - readSleepSessions
@@ -552,18 +632,7 @@ final class HealthKitManager: HealthSyncing {
     /// `doubleValue(for:)` against our mmol/L HKUnit is the explicit conversion — the sample's own
     /// unit is never assumed.
     static func glucoseSample(_ s: HKQuantitySample) -> HcSample? {
-        guard let m = quantityMaps.first(where: { $0.type == .bloodGlucose }) else { return nil }
-        let app = s.sourceRevision.source.bundleIdentifier
-        let cgm = isCgmGlucoseOrigin(app)
-        return HcSample(
-            metricType: m.metric,
-            value: s.quantity.doubleValue(for: m.unit) * m.scale,
-            unit: m.unitLabel,
-            measuredAt: cgm ? glucoseMinute(s.startDate) : s.startDate,
-            customMetric: m.custom,
-            originApp: healthConnectOriginLabel(app),
-            isCgm: cgm
-        )
+        quantityMaps.first { $0.type == .bloodGlucose }.map { quantitySample($0, s) }
     }
 
     /// Twin: Android Health Connect / buildGlucoseDrafts truncate CGM times to the minute.

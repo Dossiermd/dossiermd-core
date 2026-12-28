@@ -68,6 +68,18 @@ final class HealthSyncFigureTests: XCTestCase {
         XCTAssertNil(healthSyncNothingNew(HealthSyncResult(count: 0, incremental: false)))
     }
 
+    /// Twin vectors: Android `HealthSyncHeroTest`.
+    func testRefusedItemsAndOlderDataAreNamed() {
+        XCTAssertEqual(healthRefusedNote(HealthSyncResult(count: 1, incremental: true)), "")
+        XCTAssertEqual(healthMoreNote(HealthSyncResult(count: 1, incremental: true)), "")
+        let items = (1...4).map { RefusedHealthItem(what: "Weight", day: "2026-09-0\($0)", reason: "must be between 0.2 and 500.") }
+        let result = HealthSyncResult(count: 1, incremental: true, refused: items, moreToSend: true)
+        let named = (1...3).map { "Weight on \(fmtDate("2026-09-0\($0)")): must be between 0.2 and 500" }
+        XCTAssertEqual(healthRefusedNote(result), " Not accepted: \(named.joined(separator: "; ")); and 1 more.")
+        XCTAssertEqual(healthMoreNote(result), " Older data is still to come with the next sync.")
+        XCTAssertTrue(healthReimportMessage(result).hasSuffix(healthRefusedNote(result)))
+    }
+
     func testCloudSkipsAreNamedNotCountedAsMissing() {
         XCTAssertEqual(
             healthSyncFigure(HealthSyncResult(count: 42, incremental: true, skippedCloud: 258)),

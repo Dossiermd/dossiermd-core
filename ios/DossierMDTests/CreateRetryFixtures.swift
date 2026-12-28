@@ -17,6 +17,10 @@ enum CreateRetryFixtures {
         func readCycleDays(since: Date, until: Date) async throws -> [HcCycleDay] {
             [HcCycleDay(date: "2026-10-20", flow: "light", bbt: 36.5)]
         }
+        let readingKinds: [String] = []
+        let totalKinds: [String] = []
+        func readAdded(_ kind: String, after anchor: Data?, since floor: Date, limit: Int) async throws -> HealthPage { HealthPage() }
+        func readDayTotals(since: Date, until: Date) async throws -> [HcSample] { [] }
     }
     /// Every document picker a spec dismissed (see the `.file` action).
     @MainActor static var retainedPickers: [UIDocumentPickerViewController] = []
