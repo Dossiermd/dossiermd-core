@@ -3007,11 +3007,10 @@ final class MainViewModel: ObservableObject {
             do {
                 let r = try await repo.resyncHealthFromScratch(session)
                 if Task.isCancelled { return }
-                syncMessage = "Re-imported \(healthSyncFigure(r))."
+                syncMessage = healthReimportMessage(r)
             } catch {
                 if Task.isCancelled { return }
                 syncMessage = friendlyWriteError(error, "Re-import failed.")
-                    + (repo.healthReimportUnit() != nil ? REIMPORT_CONTINUES : "")
             }
         }
     }
@@ -3124,6 +3123,11 @@ func healthSyncFigure(_ result: HealthSyncResult) -> String {
         clauses.append("\(result.heldForKeys) waiting until your encryption keys are unlocked")
     }
     return clauses.isEmpty ? synced : "\(synced) (\(clauses.joined(separator: "; ")))"
+}
+
+/// What a "Re-import" says. No later sync finishes one that missed something. Twin: Android `healthReimportMessage`.
+func healthReimportMessage(_ result: HealthSyncResult) -> String {
+    "Re-imported \(healthSyncFigure(result))." + (result.complete ? "" : " Re-import again to get the rest.")
 }
 
 /// True when a sync has something for ``healthSyncFigure(_:)`` to report. Keyed on the reading

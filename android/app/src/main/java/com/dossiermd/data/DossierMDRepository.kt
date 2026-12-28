@@ -142,6 +142,8 @@ data class HealthSyncResult(
      *  holds none right now ([needsVaultKeysToReplace]). Not offered, so not in [submitted]; they
      *  hold the cursor, and the next sync that has the keys sends them. */
     val heldForKeys: Int = 0,
+    /** False when a part could not be read, or did not reach the server and still can. */
+    val complete: Boolean = true,
 )
 
 /**
@@ -3239,28 +3241,18 @@ class DossierMDRepository(
      *  is true when we'd synced before, so a zero count means "no NEW data" rather
      *  than "Health Connect is empty". */
     /** Send the last year again ("Re-import"), each reading in place of the one already stored. Nothing is
-     *  deleted first: readings the phone no longer holds, or that are older than a year, stay. */
+     *  deleted first: readings the phone no longer holds, or that are older than a year, stay. One run only:
+     *  if it is cut short, the person asks again. A later sync that finished it would undo their corrections. */
     suspend fun resyncHealthFromScratch(session: Session): HealthSyncResult =
-        tokens.duringLogin {
-            healthSyncLock.withLock {
-                // Resolved first: with no connection nothing starts, and no later sync replaces anything.
-                ensureSource(session.activeFamilyId, session.selfMemberId ?: error("no personal record to sync into"))
-                // The cursor stays: if the read is cut short, later syncs go on from it, as before the re-import.
-                tokens.setHealthReimportUnit(session.activeFamilyId)
-                syncHealthNow(session)
-            }
-        }
+        tokens.duringLogin { healthSyncLock.withLock { syncHealthNow(session, reimport = true) } }
 
-    /** One sync at a time: the app and its background worker, both on a first sync, would store the same year twice,
-     *  and a sync that ends during a re-import would set the cursor again, so the year would not be sent. */
+    /** One sync at a time: the app and its background worker, both on a first sync, would store the same year twice. */
     private val healthSyncLock = kotlinx.coroutines.sync.Mutex()
 
-    /** [background]: a worker's run, which may hold no keys, leaves an unfinished re-import to the app on screen
-     *  and sends the new readings as always. */
-    suspend fun syncHealth(session: Session, background: Boolean = false): HealthSyncResult =
-        tokens.duringLogin { healthSyncLock.withLock { syncHealthNow(session, background) } }
+    suspend fun syncHealth(session: Session): HealthSyncResult =
+        tokens.duringLogin { healthSyncLock.withLock { syncHealthNow(session) } }
 
-    private suspend fun syncHealthNow(session: Session, background: Boolean = false): HealthSyncResult {
+    private suspend fun syncHealthNow(session: Session, reimport: Boolean = false): HealthSyncResult {
         val memberId = session.selfMemberId ?: error("no personal record to sync into")
         val familyId = session.activeFamilyId
         val sourceId = ensureSource(familyId, memberId)
@@ -3268,8 +3260,7 @@ class DossierMDRepository(
         // First sync (or after a reset): look back a full year so existing history is
         // pulled, not just data created since install. Then incremental from the cursor.
         val lastSyncIso = tokens.lastSync()
-        val reimporting = !background && tokens.healthReimportUnit() == familyId
-        val cursor = lastSyncIso?.takeUnless { reimporting }?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        val cursor = lastSyncIso?.takeUnless { reimport }?.let { runCatching { Instant.parse(it) }.getOrNull() }
         val incremental = cursor != null
         // True when a previous FIRST sync began sending and never reached the cursor advance —
         // i.e. an unknown prefix of the window is already on the server. See the `overwrite` note.
@@ -3390,7 +3381,7 @@ class DossierMDRepository(
                     // the server replaces only the same phone writer (health_app and device count as
                     // one source family, keyed by source_app), preserving other apps' and manual
                     // readings at the same timestamp.
-                    overwrite = incremental || firstSyncResumed || reimporting || (it.metricType == "blood_glucose" && it.isCgm) ||
+                    overwrite = incremental || firstSyncResumed || reimport || (it.metricType == "blood_glucose" && it.isCgm) ||
                         (series(it) to it.measuredAt) in duplicateKeys ||
                         newest[series(it)]?.let { last -> it.measuredAt <= last } == true,
                 )
@@ -3400,13 +3391,12 @@ class DossierMDRepository(
             found += rows.size
             // A re-import goes up with the keys: without them the server keeps a stored reading as it is,
             // and does not find one that came from an archive.
-            rows.forEach { (if (reimporting || needsVaultKeysToReplace(it)) keyedRows else keylessRows) += it }
+            rows.forEach { (if (reimport || needsVaultKeysToReplace(it)) keyedRows else keylessRows) += it }
             sendKeyless(HEALTH_BATCH)
             sendKeyed(HEALTH_BATCH)
         }
         sendKeyless(1)
         sendKeyed(1)
-        if (reimporting && found > 0 && heldForKeys == 0) tokens.setHealthReimportUnit(null)
         // Sleep sessions and workouts go up one POST per item, and each can fail on its own. Every
         // failure used to vanish into runCatching, and the cursor then advanced on the measurements
         // alone — BACKFILL_LOOKBACK_DAYS behind it, a night that failed a week ago was never re-read.
@@ -3601,6 +3591,7 @@ class DossierMDRepository(
             skippedCloud = skippedCloud + readingsSkippedCloud,
             skippedStored = skippedStored,
             heldForKeys = heldForKeys,
+            complete = readComplete && unsent == 0 && heldForKeys == 0,
         )
     }
 

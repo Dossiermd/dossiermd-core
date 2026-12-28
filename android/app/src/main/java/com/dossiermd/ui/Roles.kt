@@ -58,8 +58,6 @@ const val VIEW_ONLY_MESSAGE = "You have view-only access to this family"
  *  never claims the draft is gone — the editor keeps it (FormWriteState). */
 internal const val APP_LOCKED_WRITE_MESSAGE = "The app locked before this was sent. Your details are still here. Try again."
 const val OFFLINE_WRITE_MESSAGE = "You're offline and this needs a connection. Your details are still here."
-/** After a failed "Re-import" that had begun: the readings it did not reach go up later. Twin: iOS UI/Roles.swift. */
-internal const val REIMPORT_CONTINUES = " The re-import continues the next time you open the app."
 
 // Twins: web/src/components/BackgroundExports.tsx ↔ ios/DossierMD/UI/Roles.swift.
 const val EXPORT_DELETE_RETRY_MESSAGE = "We couldn't delete this export yet; please try again shortly."

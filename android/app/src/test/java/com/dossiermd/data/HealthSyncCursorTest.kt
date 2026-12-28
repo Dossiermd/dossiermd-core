@@ -191,44 +191,24 @@ class HealthSyncCursorTest {
         assertNotNull(repo.tokens.lastSync())
     }
 
-    /** Without the keys the readings wait on the phone. The next sync on screen, in the same unit, sends the whole
-     *  year. Until then a worker sends the last days as always, and another unit's readings are not replaced. */
-    @Test fun aReimportWithoutTheKeysIsFinishedOnScreen() = runBlocking {
-        repo.syncHealth(session)
-        keyedBatchFailure = httpError(428)
-        val held = repo.resyncHealthFromScratch(session)
-        assertFalse(held.incremental)
-        assertTrue(held.heldForKeys > 0)
-        keyedBatchFailure = null
-        assertTrue(repo.syncHealth(session, background = true).incremental)
-        assertTrue(repo.syncHealth(session.copy(activeFamilyId = "fam-other")).incremental)
-        val before = batches.size
-        assertFalse(repo.syncHealth(session).incremental)
-        assertTrue(batches.drop(before).flatMap { it.measurements }.all { it.overwrite })
-        assertTrue(batchMarkers.drop(before).all { it.isEmpty() })
-        assertTrue(repo.syncHealth(session).incremental)
-    }
-
-    /** A night that failed, or a record type that could not be read, does not keep the re-import open: the next
-     *  sync must not undo a correction made since. */
-    @Test fun aReimportEndsWithItsReadings() = runBlocking {
+    /** A re-import that missed something says so and ends there: a later sync that finished it would undo a
+     *  correction made since. The cursor stays, so no reading in between is lost. */
+    @Test fun aReimportThatMissedSomethingIsNotFinishedByLaterSyncs() = runBlocking {
         val cursor = Instant.now().minus(Duration.ofDays(1)).toString()
-        repo.tokens.setLastSync(cursor)
-        sleepFailure = httpError(503)
-        assertFalse(repo.resyncHealthFromScratch(session).incremental)
-        assertEquals(cursor, repo.tokens.lastSync())
-        assertTrue(repo.syncHealth(session).incremental)
-    }
-
-    /** With no source to be found nothing starts, so no later sync replaces anything. */
-    @Test fun aReimportThatCannotStartLeavesNothingBehind() = runBlocking {
-        val cursor = Instant.now().minus(Duration.ofDays(1)).toString()
-        repo.tokens.setLastSync(cursor)
-        repo.tokens.clearHealthSourceId()
-        sourceLookupFailure = httpError(503)
-        assertTrue(runCatching { repo.resyncHealthFromScratch(session) }.isFailure)
-        assertNull(repo.tokens.healthReimportUnit())
-        assertEquals(cursor, repo.tokens.lastSync())
+        for (step in listOf("keys", "sleep", "read", "upload")) {
+            repo.tokens.setLastSync(cursor)
+            keyedBatchFailure = httpError(428).takeIf { step == "keys" }
+            sleepFailure = httpError(503).takeIf { step == "sleep" }
+            heartRateReadFailure = IllegalStateException("busy").takeIf { step == "read" }
+            batchFailure = httpError(502).takeIf { step == "upload" }
+            val outcome = runCatching { repo.resyncHealthFromScratch(session) }
+            assertEquals(step, step != "upload", outcome.isSuccess)
+            outcome.onSuccess { assertFalse(step, it.complete); assertFalse(step, it.incremental) }
+            assertEquals(step, cursor, repo.tokens.lastSync())
+            keyedBatchFailure = null; sleepFailure = null; heartRateReadFailure = null; batchFailure = null
+            val next = repo.syncHealth(session)
+            assertTrue(step, next.incremental && next.complete)
+        }
     }
 
     @Test fun sleepUploadUsesIndependentAsleepStages() = runBlocking {

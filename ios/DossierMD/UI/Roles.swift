@@ -41,8 +41,6 @@ let VIEW_ONLY_MESSAGE = "You have view-only access to this family"
 /// What every form says when the write could not reach the server at all. Plain, and it never
 /// claims the draft is gone — the form keeps it. Twin: Android ui/Roles.kt `OFFLINE_WRITE_MESSAGE`.
 let OFFLINE_WRITE_MESSAGE = "You're offline and this needs a connection. Your details are still here."
-/// After a failed "Re-import" that had begun: the readings it did not reach go up later. Twin: Android ui/Roles.kt.
-let REIMPORT_CONTINUES = " The re-import continues the next time you open the app."
 /// The app lock came before the request was sent ([isAppLocked]). Twin: Android ui/Roles.kt.
 let APP_LOCKED_WRITE_MESSAGE = "The app locked before this was sent. Your details are still here. Try again."
 

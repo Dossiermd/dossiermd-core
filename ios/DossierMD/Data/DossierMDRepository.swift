@@ -104,6 +104,8 @@ struct HealthSyncResult {
     /// holds none right now (`needsVaultKeysToReplace`). They hold the cursor, and the next sync
     /// that has the keys sends them.
     var heldForKeys: Int = 0
+    /// False when a part did not reach the server and still can.
+    var complete: Bool = true
 }
 
 /// Whether the server can file `row` only with the family's keys. Two kinds of `overwrite` row need
@@ -443,10 +445,6 @@ final class DossierMDRepository: @unchecked Sendable {
     // Set while a FIRST health-store sync (no cursor yet) has begun sending and not yet advanced the
     // cursor — see syncHealth. The Android key string.
     private static let HEALTH_FIRST_SYNC_STARTED = "health_first_sync_started"
-    // The unit a "Re-import" was asked for in, until its readings are sent: only then does a year go up
-    // with the family's keys to replace the stored readings. A sign-in that finds its old source, or a
-    // later sync that only a night holds open, must not undo the person's corrections. The Android key string.
-    private static let HEALTH_REIMPORT_UNIT = "health_reimport_unit"
 
     private static let isoInstant: ISO8601DateFormatter = {
         let fmt = ISO8601DateFormatter()
@@ -3076,29 +3074,18 @@ final class DossierMDRepository: @unchecked Sendable {
     }
 
     /// Send the last year again ("Re-import"), each reading in place of the one already stored. Nothing is
-    /// deleted first: readings the phone no longer holds, or that are older than a year, stay.
-    /// TWIN: Android `resyncHealthFromScratch`.
+    /// deleted first: readings the phone no longer holds, or that are older than a year, stay. One run
+    /// only: if it is cut short, the person asks again. A later sync that finished it would undo their
+    /// corrections. TWIN: Android `resyncHealthFromScratch`.
     func resyncHealthFromScratch(_ session: Session) async throws -> HealthSyncResult {
-        guard let memberId = session.selfMemberId else {
-            throw RepositoryError("no personal record to sync into")
-        }
-        let login = tokens.loginGeneration()
-        // Resolved first: with no connection nothing starts, and no later sync replaces anything.
-        _ = try await ensureSource(session.activeFamilyId, memberId, login)
-        try tokens.withLogin(login) {
-            // The cursor stays: if the read is cut short, later syncs go on from it, as before the re-import.
-            UserDefaults.standard.set(session.activeFamilyId, forKey: Self.HEALTH_REIMPORT_UNIT)
-        }
-        return try await syncHealth(session, login: login)
+        try await syncHealth(session, reimport: true)
     }
-
-    func healthReimportUnit() -> String? { UserDefaults.standard.string(forKey: Self.HEALTH_REIMPORT_UNIT) }
 
     /// Read the health store since the last sync and push to the encrypted record via
     /// the batch endpoint (stamped with our registered source). [HealthSyncResult.incremental]
     /// is true when we'd synced before, so a zero count means "no NEW data" rather
     /// than "the health store is empty".
-    func syncHealth(_ session: Session, login: Int? = nil) async throws -> HealthSyncResult {
+    func syncHealth(_ session: Session, login: Int? = nil, reimport: Bool = false) async throws -> HealthSyncResult {
         guard let memberId = session.selfMemberId else {
             throw RepositoryError("no personal record to sync into")
         }
@@ -3111,10 +3098,7 @@ final class DossierMDRepository: @unchecked Sendable {
         // First sync (or after a reset): look back a full year so existing history is
         // pulled, not just data created since install. Then incremental from the cursor.
         let lastSyncIso = tokens.lastSync()
-        // A background run holds no keys: it leaves an unfinished re-import to the app on screen and
-        // sends the new readings as always.
-        let reimporting = !ApiService.backgroundWrite && healthReimportUnit() == familyId
-        let cursor = reimporting ? nil : lastSyncIso.flatMap { Self.parseInstant($0) }
+        let cursor = reimport ? nil : lastSyncIso.flatMap { Self.parseInstant($0) }
         let incremental = cursor != nil
         // True when a previous FIRST sync began sending and never reached the cursor advance — i.e.
         // an unknown prefix of the window is already on the server. See the `overwrite` note below.
@@ -3140,7 +3124,7 @@ final class DossierMDRepository: @unchecked Sendable {
         // still inserts unique non-glucose rows directly; resumed pulls, glucose and conflicting keys
         // use per-row dedup. Twin: Android `healthFirstSyncStarted`.
         let measurements = Self.buildHealthDrafts(
-            samples: samples, memberId: memberId, overwrite: incremental || firstSyncResumed || reimporting
+            samples: samples, memberId: memberId, overwrite: incremental || firstSyncResumed || reimport
         )
         if !incremental && !measurements.isEmpty {
             try tokens.withLogin(login) {
@@ -3157,7 +3141,7 @@ final class DossierMDRepository: @unchecked Sendable {
         // phone and hold the cursor. TWIN: Android syncHealth sendKeyless / sendKeyed.
         // A re-import goes up with the keys: without them the server keeps a stored reading as it is,
         // and does not find one that came from an archive.
-        let keyedRow = { (row: MeasurementCreate) in reimporting || needsVaultKeysToReplace(row) }
+        let keyedRow = { (row: MeasurementCreate) in reimport || needsVaultKeysToReplace(row) }
         let uploads = measurements.filter { !keyedRow($0) }.chunked(2000).map { ($0, false) }
             + measurements.filter(keyedRow).chunked(2000).map { ($0, true) }
         for (chunk, keyed) in uploads {
@@ -3185,10 +3169,6 @@ final class DossierMDRepository: @unchecked Sendable {
                 if (error as? ApiError)?.status == 404 { try? tokens.withLogin(login) { tokens.clearHealthSourceId() } }
                 throw error
             }
-        }
-        // No readings at all can also mean that the phone was locked.
-        if reimporting, !measurements.isEmpty, heldForKeys == 0 {
-            try tokens.withLogin(login) { UserDefaults.standard.removeObject(forKey: Self.HEALTH_REIMPORT_UNIT) }
         }
         // Sleep sessions go up one POST per night, and each can fail on its own. Every failure used
         // to vanish into `try?`, and the cursor then advanced on the readings alone — with only
@@ -3300,7 +3280,8 @@ final class DossierMDRepository: @unchecked Sendable {
         return HealthSyncResult(
             count: accepted, incremental: incremental,
             sleepImported: sleepImported, sleepFailed: sleepFailed, sleepFound: !sessions.isEmpty,
-            skippedCloud: skippedCloud, skippedStored: skippedStored, heldForKeys: heldForKeys
+            skippedCloud: skippedCloud, skippedStored: skippedStored, heldForKeys: heldForKeys,
+            complete: unsent == 0 && heldForKeys == 0
         )
     }
 

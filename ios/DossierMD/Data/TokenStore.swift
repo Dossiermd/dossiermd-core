@@ -1434,7 +1434,6 @@ final class TokenStore: @unchecked Sendable {
             // DossierMDRepository.HEALTH_FIRST_SYNC_STARTED (private there); Android clears it with
             // the DataStore, and a leftover sent the next account's first sync down the resume path.
             "health_first_sync_started",
-            "health_reimport_unit",
         ] {
             defaults.removeObject(forKey: key)
         }
