@@ -669,69 +669,15 @@ describe("tnoCrypto cross-platform twin parity (tno_crypto_vectors_v1.json)", ()
     );
   });
 
-  it("binds entry_id and version in 0x04 journal AAD and rejects swapped entry_id or family_id", async () => {
-    const vkJournal = new Uint8Array(32).fill(0x5c);
-    const authorUserId = "99999999-8888-7777-6666-555555555555";
-    const familyId = "11111111-2222-3333-4444-555555555555";
-    const otherFamilyId = "22222222-3333-4444-5555-666666666666";
-    const entryIdA = "aaaaaaaa-1111-2222-3333-444444444444";
-    const entryIdB = "bbbbbbbb-1111-2222-3333-444444444444";
-
-    const sealed = await encryptJournalProse({
-      vkJournal,
-      text: "Private diary prose bound to entry_id.",
-      authorUserId,
-      entryDateIso: "2026-11-30",
-      familyId,
-      entryId: entryIdA,
-    });
-    expect(b64uDecode(sealed)[0]).toBe(0x04);
-
-    // Matching familyId + entryId decrypts cleanly:
-    expect(
-      await decryptJournalProse({
-        vkJournal,
-        encryptedTextB64: sealed,
-        authorUserId,
-        entryDateIso: "2026-11-30",
-        familyId,
-        entryId: entryIdA,
-      }),
-    ).toBe("Private diary prose bound to entry_id.");
-
-    // Swapping entry_id MUST fail decryption:
-    await expect(
-      decryptJournalProse({
-        vkJournal,
-        encryptedTextB64: sealed,
-        authorUserId,
-        entryDateIso: "2026-11-30",
-        familyId,
-        entryId: entryIdB,
-      }),
-    ).rejects.toThrow();
-
-    // Swapping family_id MUST fail decryption:
-    await expect(
-      decryptJournalProse({
-        vkJournal,
-        encryptedTextB64: sealed,
-        authorUserId,
-        entryDateIso: "2026-11-30",
-        familyId: otherFamilyId,
-        entryId: entryIdA,
-      }),
-    ).rejects.toThrow();
-
-    // Omitting entry_id MUST fail decryption of a v2 entry_id-bound ciphertext:
-    await expect(
-      decryptJournalProse({
-        vkJournal,
-        encryptedTextB64: sealed,
-        authorUserId,
-        entryDateIso: "2026-11-30",
-      }),
-    ).rejects.toThrow();
+  it("still opens an entry that an earlier version edited, for its own family and entry only", async () => {
+    const jv4 = vectors.journal_v4;
+    const { family_id: familyId, entry_id: entryId, encrypted_text: encryptedTextB64 } = jv4.edited_before;
+    const open = (ids: { familyId?: string; entryId?: string }) =>
+      decryptJournalProse({ vkJournal: hexToBytes(jv4.vk_journal), encryptedTextB64, authorUserId: jv4.user_id, entryDateIso: jv4.entry_date, ...ids });
+    expect(await open({ familyId, entryId })).toBe(jv4.plaintext);
+    await expect(open({ familyId, entryId: familyId })).rejects.toThrow();
+    await expect(open({ familyId: entryId, entryId })).rejects.toThrow();
+    await expect(open({})).rejects.toThrow();
   });
 });
 

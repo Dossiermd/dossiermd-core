@@ -538,6 +538,9 @@ item says what does not work or is simplified and, where there is one, the worka
 - Cloud connections import main sleep only. Naps, rest periods and deleted sleep periods are left
   out; if a day has several long sleeps, the longest wins.
 - A cloud night never replaces a night from the phone.
+- In a family that holds its own keys, a journal entry that was edited with version 0.2.0 or
+  earlier can be read only in the family where it was edited. Open and save it once with a newer
+  version before you move it to another family or export it for an import.
 - In a legacy family, journal privacy is an access rule on top of the family key, not separate
   encryption. Anyone with the family recovery phrase can read a private journal by restoring a
   backup. The app says so. In a zero-standing-key family the written text of an entry by a

@@ -221,7 +221,8 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
 - **Client-only diary prose (`0x04`, `VK_Journal`):** Claimed personal diary text is sealed on
   the client under `VK_Journal` with user- and date-bound AAD (`0x04`). The AAD stops a sealed
   text being moved to another author or day; it does not stop the server replaying an OLDER
-  sealed text for the same author and day, which the client cannot detect. The server rejects
+  sealed text for the same author and day, which the client cannot detect. The family and the entry
+  id are left out on purpose, because an import or a move changes both. The server rejects
   plaintext diary text for `tno_v3` accounts and never receives `VK_Journal`; 72-hour recovery
   does not restore sealed diary prose. In a portable archive the server includes the sealed text
   only. The author's app opens it after the download and writes the words into the file on the

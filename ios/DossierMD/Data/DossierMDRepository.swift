@@ -2251,7 +2251,6 @@ final class DossierMDRepository: @unchecked Sendable {
         method: String = "POST", headless: Bool = false, frozenBodyJson: String? = nil, confirmOffline: Bool = true,
         idempotencyKey explicitKey: String? = nil,
         observeSend: Bool = false,
-        sealedEntryId: String? = nil,
         replaces: String? = nil,
         _ attempt: @escaping @Sendable (OfflineQueue.PendingWrite) async throws -> String
     ) async throws -> QuickLogOutcome {
@@ -2275,8 +2274,7 @@ final class DossierMDRepository: @unchecked Sendable {
         let entry = OfflineQueue.PendingWrite(idempotencyKey: key, kind: kind, familyId: familyId,
             pathSuffix: pathSuffix, bodyJson: bodyJson,
             capturedAtEpochMs: CaptureIdentity.capturedAtEpochMs ?? queue?.retryClock.wallMs() ?? RetryClock.system.wallMs(),
-            method: method, notificationId: CaptureIdentity.notificationId, sourceDocumentId: CaptureIdentity.sourceDocumentId,
-            sealedEntryId: sealedEntryId)
+            method: method, notificationId: CaptureIdentity.notificationId, sourceDocumentId: CaptureIdentity.sourceDocumentId)
         guard tokens.formEpoch() == generation, publication.active else { throw CancellationError() }
         guard let queue else {
             guard try await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline, { try await attempt(entry) }) != nil else { throw URLError(.timedOut) }
@@ -2551,20 +2549,18 @@ final class DossierMDRepository: @unchecked Sendable {
     }
 
     /// The body a journal save puts on the wire: prose still in plain is sealed with the author's
-    /// journal key, bound to the SAME authenticated data the journal screen binds (the family and,
-    /// once the day has one, the entry id — `JournalScreen.save`), and `text` is emptied. A body
-    /// that is already sealed, has no prose, or has no author to seal for goes unchanged. Throws
+    /// journal key, and `text` is emptied. A body that is already sealed, has no prose,
+    /// or has no author to seal for goes unchanged. Throws
     /// when the key is unavailable: plain prose is never sent in its place.
     /// TWIN: Android DossierMDRepository.kt saveJournalEntry.
     static func sealedJournalBody(
-        _ body: JournalEntryUpsert, familyId: String, authorUserId: String?, entryId: String?
+        _ body: JournalEntryUpsert, authorUserId: String?
     ) throws -> JournalEntryUpsert {
         guard let uid = authorUserId, !uid.isEmpty, !body.text.isEmpty, (body.encrypted_text ?? "").isEmpty else {
             return body
         }
         guard let sealed = VaultCustody.encryptJournalText(
-            authorUserId: uid, entryDateIso: body.entry_date, plaintext: body.text,
-            familyId: familyId, entryId: entryId
+            authorUserId: uid, entryDateIso: body.entry_date, plaintext: body.text
         ) else {
             throw TnoCryptoError.invalidInput("Private diary encryption key is locked")
         }
@@ -2589,12 +2585,10 @@ final class DossierMDRepository: @unchecked Sendable {
         _ familyId: String,
         _ body: JournalEntryUpsert,
         idempotencyKey: String? = nil,
-        sealAuthorUserId: String? = nil,
-        sealEntryId: String? = nil
+        sealAuthorUserId: String? = nil
     ) async throws -> QuickLogOutcome {
-        let wireBody = try Self.sealedJournalBody(body, familyId: familyId, authorUserId: sealAuthorUserId, entryId: sealEntryId)
-        return try await quickLog(familyId, "journal_entry", "journal-entries", wireBody, method: "PUT", idempotencyKey: idempotencyKey,
-            sealedEntryId: (wireBody.encrypted_text ?? "").isEmpty ? nil : sealEntryId) { [api] captured in
+        let wireBody = try Self.sealedJournalBody(body, authorUserId: sealAuthorUserId)
+        return try await quickLog(familyId, "journal_entry", "journal-entries", wireBody, method: "PUT", idempotencyKey: idempotencyKey) { [api] captured in
             return try await api.upsertJournalEntry(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
         }
     }

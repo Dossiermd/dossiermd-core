@@ -2809,7 +2809,7 @@ export const api = {
       /** The person agreed to replace a saved entry that can't be opened. */
       replace_unreadable?: boolean;
     },
-    opts?: CreateOptions & { sealAuthorUserId?: string | null; entryId?: string | null },
+    opts?: CreateOptions & { sealAuthorUserId?: string | null },
   ) => {
     let wireBody = body;
     if (opts?.sealAuthorUserId && body.text && !body.encrypted_text) {
@@ -2817,7 +2817,6 @@ export const api = {
         opts.sealAuthorUserId,
         body.entry_date,
         body.text,
-        { familyId, entryId: opts.entryId },
       );
       wireBody = { ...body, text: "", encrypted_text: sealed };
     }
@@ -4482,7 +4481,7 @@ export interface VoiceJournalSeal {
 }
 
 /** A day a dictated note is added to: its text so far, and the saved entry it was built on. */
-type SealedDay = { text: string; entryId: string | null; revision: string | null };
+type SealedDay = { text: string; revision: string | null };
 
 /** The calendar day the server files a voice journal action under (`_apply_one`: the confirmed
  *  instant in the request's zone). The sealed prose is bound to that day. */
@@ -4536,15 +4535,12 @@ async function sealVoiceJournalAction(
       throw Object.assign(new Error(JOURNAL_UNREADABLE_COPY.refused), { nothingSent: true });
     // Sealed prose this browser could not open: appending would overwrite it.
     if (stored?.encrypted_text && !stored.text) throw journalKeyLockedError();
-    before = { text: (stored?.text ?? "").trim(), entryId: stored?.id ?? null, revision: stored?.updated_at ?? null };
+    before = { text: (stored?.text ?? "").trim(), revision: stored?.updated_at ?? null };
   }
   const whole = before.text ? `${before.text}\n\n${spoken}` : spoken;
   const tooLong = clinicalTextError(whole);
   if (tooLong) throw Object.assign(new Error(tooLong), { nothingSent: true });
-  const sealed = await requireClientJournalCiphertext(author, day, whole, {
-    familyId,
-    entryId: before.entryId,
-  });
+  const sealed = await requireClientJournalCiphertext(author, day, whole);
   sealedDays.set(dayKey, { ...before, text: whole });
   const wire: Schemas["VoiceApplyRequest"] = {
     ...action,

@@ -1378,6 +1378,9 @@ export async function deriveFallbackVkJournal(
   );
 }
 
+/** What every save is sealed for: the author and the day, so the words still open after an import or a
+ *  move, which give the entry a new id in another family. [entryId] is only for opening an entry that
+ *  an earlier version edited. TWIN: Android/iOS `TnoCrypto`; server `envelope.py` `_journal_v4_aad`. */
 function journalV4Aad(params: {
   authorUserId: string;
   entryDateIso: string;
@@ -1399,8 +1402,6 @@ export async function encryptJournalProse(params: {
   text: string;
   authorUserId: string;
   entryDateIso: string;
-  familyId?: string | null;
-  entryId?: string | null;
   detNonce?: Uint8Array;
 }): Promise<string> {
   if (params.vkJournal.length !== 32) throw new Error("vkJournal must be 32 bytes");
