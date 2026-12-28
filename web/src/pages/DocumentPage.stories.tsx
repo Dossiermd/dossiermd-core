@@ -36,7 +36,7 @@ const meta = {
           tags: [],
         });
         qc.setQueryData(["members", "fam_demo"], demoMembers);
-        qc.setQueryData(["records", "fam_demo"], []);
+        qc.setQueryData(["records", "fam_demo", "complete", "all"], []);
       },
       { route: "/documents/doc_1", routePath: "/documents/:documentId" },
     ),

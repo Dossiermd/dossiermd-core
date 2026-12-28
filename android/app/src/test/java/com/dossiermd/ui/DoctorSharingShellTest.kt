@@ -9,6 +9,7 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.UnitDto
 import com.dossiermd.ui.theme.ThemeMode
 import com.google.gson.JsonParser
+import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -59,6 +60,7 @@ class DoctorSharingShellTest {
     @After fun cleanup() {
         OfflineState.markOnline()
         ActivePerson.memberId = null
+        PrivateOmitted.clear()
         api.stop()
     }
 
@@ -141,7 +143,12 @@ class DoctorSharingShellTest {
 
     // --- the document caller ----------------------------------------------------------------
 
-    @Test fun documentCallerUsesTheCanonicalFlowAndKeepsItsConditionFilter() {
+    @Test fun documentCallerUsesTheCanonicalFlowAndKeepsItsConditionFilter() = documentCaller()
+
+    // A dropped pick would make the share the whole profile.
+    @Test fun aReadWithoutItsPrivateEntriesKeepsThePickedConditionInTheShare() = documentCaller(privateLeftOut = true)
+
+    private fun documentCaller(privateLeftOut: Boolean = false) {
         val session = testSession()
         val vm = compose.loggedInTestViewModel(api.repository(), session)
         try {
@@ -153,6 +160,10 @@ class DoctorSharingShellTest {
             compose.onNodeWithText("Docs", substring = false).performClick()
             compose.awaitText("Condition A")
             compose.onNodeWithText("Condition A", substring = false).performScrollTo().performClick()
+            if (privateLeftOut) api.onMethodResponse("$BASE/records", "GET") { request ->
+                PrivateOmitted.note(request.path!!, omitted = true)
+                MockResponse().setHeader("Content-Type", "application/json").setBody("[]")
+            }
             compose.onNodeWithText("Share these with a physician", substring = false).performScrollTo().performClick()
             compose.onAllNodesWithTag("doctor.flow").assertCountEquals(1)
             awaitPersonContinue()

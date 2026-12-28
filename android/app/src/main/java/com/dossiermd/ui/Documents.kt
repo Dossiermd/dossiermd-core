@@ -574,8 +574,9 @@ private fun DocumentsContent(
     var sortKey by remember(fid) { mutableStateOf("document_date:newest") }
     val sortBy = sortKey.substringBefore(":")
     val sortDir = sortKey.substringAfter(":")
-    // Multi-select of condition record ids; empty = all. Filters by linked_record_ids.
-    var conditionIds by remember(fid) { mutableStateOf<Set<String>>(emptySet()) }
+    // Multi-select of condition record ids; empty = all. Filters by linked_record_ids. One person's
+    // picks never filter another's documents.
+    var conditionIds by remember(fid, memberId) { mutableStateOf<Set<String>>(emptySet()) }
     var tagFilter by remember(fid) { mutableStateOf("") } // "" = all folders/tags
 
     val twoPane = isTwoPane()
@@ -604,7 +605,7 @@ private fun DocumentsContent(
     // Scoped to the addressed person, so chips never offer another person's conditions.
     var recordsRetry by remember(fid) { mutableStateOf(0) }
     val records by key(fid, memberId) { featureLoad(session, emptyList(), listOf(fid, memberId, uploadState.message, recordsRetry)) {
-        documentsOwnedRequest({ onAuthorizationError(it) }) { repo.api.records(fid, memberId.ifBlank { null }) }
+        documentsOwnedRequest({ onAuthorizationError(it) }) { readRecordsOrSaved(repo.api, fid, memberId.ifBlank { null }) }
     } }
     // A filter changes the query identity and clears old-person/query data synchronously.
     // Upload/delete/link receipts and explicit retries retain the last settled slice while reading.
@@ -643,7 +644,7 @@ private fun DocumentsContent(
     ScanPolling(listedDocs?.any { it.scan_status == "pending" && it.file_available } == true) { refresh++ }
     val names = members?.getOrNull()?.associate { it.id to it.display_name } ?: emptyMap()
     // Read-safe: options for the condition filter, which shows its own failure.
-    val recordList = records?.getOrNull().orEmpty()
+    val recordList = records?.getOrNull()?.rows.orEmpty()
     val inboxEnabled = editable && session.flag("email_in")
     var inboxRetry by remember { mutableStateOf(0) }
     val inboxCounts by featureLoad(session, listOf("email_in"), listOf(repo, session.me.id, fid, inboxEnabled, inboxRetry, InboxRefresh.version)) {
@@ -660,7 +661,7 @@ private fun DocumentsContent(
 
     // Twin: web DocumentsPage — the stored selection only filters while still offered.
     val conditionOptions = documentConditionOptions(recordList, names, memberId.ifBlank { null })
-    val effectiveConditions = validConditionSelection(conditionIds, conditionOptions)
+    val effectiveConditions = keptConditionSelection(conditionIds, records, conditionOptions)
     fun matchesCondition(linked: List<String>): Boolean =
         effectiveConditions.isEmpty() || linked.any { it in effectiveConditions }
 
@@ -859,7 +860,7 @@ private fun DocumentsContent(
                     MutedText("Could not load condition filters. Try again.")
                     TextButton(onClick = { OfflineState.retry(); recordsRetry++ }) { Text("Try again") }
                 }
-                if (conditionOptions.isNotEmpty()) {
+                if (conditionOptions.isNotEmpty() || effectiveConditions.isNotEmpty()) {
                     MutedText("Conditions")
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1216,7 +1217,7 @@ private fun ScopedCollectionDetailScreen(
     var ownerRefresh by remember(fid, collectionId) { mutableStateOf(0) }
     val ownerRecords by key(fid, c?.member_id) {
         featureLoad(session, emptyList(), listOf(fid, c?.member_id, ownerRefresh), identity = listOf(fid, c?.member_id)) {
-            c?.member_id?.let { owner -> documentsOwnedRequest(onReadFailure) { repo.api.records(fid, owner) } }.orEmpty()
+            c?.member_id?.let { owner -> documentsOwnedRequest(onReadFailure) { readRecordsOrSaved(repo.api, fid, owner) } } ?: RecordsRead(emptyList(), complete = true)
         }
     }
     val missing = (detail?.exceptionOrNull() as? retrofit2.HttpException)?.code() == 404
@@ -1255,7 +1256,7 @@ private fun ScopedCollectionDetailScreen(
                 linkedIds = c.linked_record_ids,
                 memberId = c.member_id,
                 memberName = seriesMembers?.getOrNull()?.firstOrNull { it.id == c.member_id }?.display_name,
-                records = ownerRecords,
+                records = ownerRecords?.map { it.rows },
                 onRetry = { ownerRefresh++ },
                 onOpen = onOpenLinkedRecord,
                 action = if (canEdit(session) && ownerRecords?.isSuccess == true) {
@@ -1294,7 +1295,8 @@ private fun ScopedCollectionDetailScreen(
             document = null,
             collection = c,
             // Read-safe: choices for linking; saved links are untouched.
-            records = ownerRecords?.getOrNull().orEmpty(),
+            records = ownerRecords?.getOrNull()?.rows.orEmpty(),
+            recordsComplete = ownerRecords?.getOrNull()?.complete != false,
             onDismiss = { linkOpen = false },
             onChanged = { refresh++; ownerRefresh++; DocumentsRefresh.bump() },
             onReadFailure = onReadFailure,
@@ -1394,7 +1396,7 @@ private fun ScopedDocumentDetailScreen(
     } }
     var recordsRetry by remember(fid, documentId) { mutableStateOf(0) }
     val records by key(fid) { featureLoad(session, emptyList(), listOf(fid, recordsRetry), identity = fid) {
-        documentsOwnedRequest(onReadFailure) { repo.api.records(fid) }
+        documentsOwnedRequest(onReadFailure) { readRecordsOrSaved(repo.api, fid, null) }
     } }
     val members by key(fid) { featureLoad(session, emptyList(),fid) {
         documentsOwnedRequest(onReadFailure) { repo.api.members(fid) }
@@ -1476,7 +1478,7 @@ private fun ScopedDocumentDetailScreen(
             }
             else -> {
                 // Read-safe: titles for linked conditions.
-                val recs = records?.getOrNull().orEmpty()
+                val recs = records?.getOrNull()?.rows.orEmpty()
                 val names = members?.getOrNull()?.associate { it.id to it.display_name } ?: emptyMap()
                 actionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 scanGateHint(gate, d.file_available)?.let { MutedText(it) }
@@ -1493,7 +1495,7 @@ private fun ScopedDocumentDetailScreen(
                     linkedIds = d.linked_record_ids,
                     memberId = d.member_id,
                     memberName = names[d.member_id],
-                    records = records,
+                    records = records?.map { it.rows },
                     onRetry = { recordsRetry++ },
                     onOpen = onOpenLinkedRecord,
                 )
@@ -1580,6 +1582,7 @@ private fun ScopedDocumentDetailScreen(
                         onUnderstand = understand?.let { { it(com.dossiermd.data.SourceRef(d.id, com.dossiermd.data.SourceKind.document)) } },
                         who = names[d.member_id],
                         records = recs,
+                        recordsComplete = records?.getOrNull()?.complete != false,
                         editable = editable,
                         labExtraction = session.flag("lab_extraction"),
                         imagingViewer = session.flag("imaging_viewer"),
@@ -1654,6 +1657,7 @@ fun DocumentRow(
     doc: DocumentOut,
     who: String? = null,
     records: List<RecordOut> = emptyList(),
+    recordsComplete: Boolean = true,
     editable: Boolean = true,
     showDivider: Boolean = true,
     // Feature flags (plan-tiered on hosted; default true = today's behaviour). lab_extraction
@@ -1908,6 +1912,7 @@ fun DocumentRow(
             familyId = familyId,
             document = doc,
             records = records,
+            recordsComplete = recordsComplete,
             onDismiss = { linkOpen = false },
             onChanged = onChanged,
             onReadFailure = onReadFailure,
@@ -1979,6 +1984,8 @@ fun LinkRecordDialog(
     onChanged: () -> Unit = {},
     onReadFailure: (Throwable) -> Unit = {},
     collection: CollectionDetailOut? = null,
+    // False for a saved copy that may lack some of the records: then nothing is said to be missing.
+    recordsComplete: Boolean = true,
 ) {
     require((document == null) != (collection == null)) { "link exactly one document or collection" }
     val targetId = document?.id ?: collection!!.id
@@ -2056,6 +2063,7 @@ fun LinkRecordDialog(
                             )
                         }
                     }
+                    !recordsComplete -> MutedText(EMERGENCY_INCOMPLETE)
                     memberRecords.isEmpty() ->
                         MutedText("No records for this person yet — add one on their page first.")
                     else -> MutedText("All of this person's records are linked.")

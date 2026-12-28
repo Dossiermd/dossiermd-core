@@ -172,7 +172,8 @@ private struct DoctorSharingFlowBody: View {
     @State private var cycleAck = false
     @State private var conditionIds: Set<String>
     @State private var expiryDays = "14"
-    @State private var records: LoadState<[RecordOut]> = .loading
+    @State private var records: LoadState<RecordsRead> = .loading
+    @State private var recordsRetry = 0
     // Share (held natively until row 3)
     @State private var delivery: DoctorDelivery = .link
     @State private var passwordProtect = true
@@ -215,11 +216,10 @@ private struct DoctorSharingFlowBody: View {
     /// The pick, valid only while in the current roster.
     private var memberId: String? { roster.contains { $0.id == picked } ? picked : nil }
     private var member: MemberDto? { roster.first { $0.id == memberId } }
-    private var conditions: [RecordOut] { (records.value ?? []).filter { $0.record_type == "condition" } }
+    private var conditions: [RecordOut] { (records.value?.rows ?? []).filter { $0.record_type == "condition" } }
     /// A preset condition that is not this person's condition is never sent.
     private var effectiveConditions: Set<String> {
-        guard records.value != nil else { return conditionIds }
-        return conditionIds.filter { id in conditions.contains { $0.id == id } }
+        keptConditionSelection(conditionIds, records: records, conditions.map { ConditionOption(id: $0.id, label: $0.title) })
     }
     private var expiry: Int { min(max(Int(expiryDays) ?? 14, 1), 365) }
     private var sendable: [String] { sendableReportSections(selected, available) }
@@ -304,9 +304,12 @@ private struct DoctorSharingFlowBody: View {
         .loadTask(id: "\(fid)|\(membersRetry)", into: $members) {
             try await owned { try await repo.api.members(fid) }
         }
-        .loadTask(id: "\(fid)|\(memberId ?? "")", into: $records) {
-            guard let memberId else { return [] }
-            return try await owned { try await repo.api.records(fid, memberId: memberId) }
+        .loadTask(id: "\(fid)|\(memberId ?? "")|\(recordsRetry)", into: $records) {
+            guard let memberId else { return RecordsRead(rows: [], complete: true, observation: ReadObservation()) }
+            return try await owned {
+                let read = try await withReadObservation("records", memberId) { try await repo.api.allRecords(fid, memberId: memberId) }
+                return RecordsRead(rows: read.value, complete: true, observation: read.observation)
+            }
         }
         .loadTask(id: "\(fid)|\(memberId ?? "")|\(linksRefresh)|\(sharingRefresh.version)", into: $links) {
             guard let memberId else { return [] }
@@ -395,6 +398,10 @@ private struct DoctorSharingFlowBody: View {
             }
         }
         if cycleIncluded { cycleAcknowledgment }
+        // Without the list there is no way to share less, so its absence is said.
+        if records.error != nil {
+            SectionReadError("this person's conditions") { retryRead { recordsRetry += 1 } }
+        }
         if !conditions.isEmpty {
             MutedText("Limit to conditions (optional)")
             MutedText(

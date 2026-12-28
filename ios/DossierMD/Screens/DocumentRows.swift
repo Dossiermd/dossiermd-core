@@ -15,6 +15,7 @@ struct DocumentRow: View {
     var explanationSession: Session? = nil
     var who: String? = nil
     var records: [RecordOut] = []
+    var recordsComplete: Bool = true
     var editable: Bool = true // false (viewer) hides the share/link/re-parse actions
     // Plan-tiered feature flags (absent key = enabled), resolved by the caller via
     // Session.flag(). `lab_extraction` gates the "reading(s) found" hint + the re-parse
@@ -91,6 +92,7 @@ struct DocumentRow: View {
                     familyId: familyId,
                     document: doc,
                     records: records,
+                    recordsComplete: recordsComplete,
                     onDismiss: { sheet = nil },
                     onChanged: onChanged
                 )
@@ -501,6 +503,8 @@ struct LinkRecordDialog: View {
     private let targetMemberId: String
     private let isCollection: Bool
     let records: [RecordOut]
+    /// False for a saved copy that may lack some of the records: then nothing is said to be missing.
+    let recordsComplete: Bool
     let onDismiss: () -> Void
     // Fired after a link/unlink so the host (e.g. the document detail screen's "Conditions"
     // line) can re-fetch — the modal body updates from local state, but the page behind it
@@ -518,6 +522,7 @@ struct LinkRecordDialog: View {
         familyId: String,
         document: DocumentOut,
         records: [RecordOut],
+        recordsComplete: Bool = true,
         onDismiss: @escaping () -> Void,
         onChanged: @escaping () -> Void = {}
     ) {
@@ -527,6 +532,7 @@ struct LinkRecordDialog: View {
         self.targetMemberId = document.member_id
         self.isCollection = false
         self.records = records
+        self.recordsComplete = recordsComplete
         self.onDismiss = onDismiss
         self.onChanged = onChanged
         self._linkedIds = State(initialValue: Set(document.linked_record_ids))
@@ -537,6 +543,7 @@ struct LinkRecordDialog: View {
         familyId: String,
         collection: CollectionDetailOut,
         records: [RecordOut],
+        recordsComplete: Bool = true,
         onDismiss: @escaping () -> Void,
         onChanged: @escaping () -> Void = {}
     ) {
@@ -546,6 +553,7 @@ struct LinkRecordDialog: View {
         self.targetMemberId = collection.member_id
         self.isCollection = true
         self.records = records
+        self.recordsComplete = recordsComplete
         self.onDismiss = onDismiss
         self.onChanged = onChanged
         self._linkedIds = State(initialValue: Set(collection.linked_record_ids))
@@ -587,6 +595,8 @@ struct LinkRecordDialog: View {
                                     onClick: { link(r) }
                                 )
                             }
+                        } else if !recordsComplete {
+                            MutedText(EMERGENCY_INCOMPLETE)
                         } else if memberRecords.isEmpty {
                             MutedText("No records for this person yet — add one on their page first.")
                         } else {

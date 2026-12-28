@@ -29,6 +29,7 @@ struct PersonScreen: View {
     var onOpenAllergies: (String) -> Void = { _ in }
     var onOpenGrowth: ((String) -> Void)? = nil
     var onOpenAssistant: (String) -> Void = { _ in }
+    var onBackToPeople: () -> Void = {}
     /// A relative inspected from family history shows "Back to {name}'s family history"
     /// (calling `onBack`) above the profile. Twin: Android PersonScreen `contextBackLabel`.
     var historySubjectId: String? = nil
@@ -63,8 +64,11 @@ struct PersonScreen: View {
     @State private var relRefresh = 0
     @State private var member: LoadState<MemberDto> = .loading
     /// The person DossierMD itself refused (gone, or not allowed): no saved copy may stand in until
-    /// a read of them succeeds. TWIN: web PersonPage `serverSaidNo`.
+    /// a read of them succeeds.
     @State private var refusedMemberId: String? = nil
+    /// DossierMD's own answer outranks whatever is on screen or saved.
+    /// TWIN: Android PersonScreen `notFound` ↔ web PersonPage `serverSaidNo`.
+    private var notFound: Bool { refusedMemberId == memberId }
     @State private var observedMembers: LoadState<ObservedRead<[MemberDto]>> = .loading
     private var members: LoadState<[MemberDto]> { observedMembers.map(\.value) }
     @State private var rels: LoadState<[RelationshipOut]> = .loading
@@ -79,77 +83,81 @@ struct PersonScreen: View {
     }
 
     var body: some View {
-        let m = member.value
+        let m = notFound ? nil : member.value
         // A "shared-in" person (linked from a connected account) only tracks how they relate
         // to you here — their real health data lives in their own account. Hide every health
         // section (records, measurements, labs, documents, supplements); keep header + rels.
         let linked = m?.linked_unit_name != nil
 
-        ScreenColumn(m?.display_name ?? "Person") {
-            if let historySubjectId,
-               let label = familyHistoryBackLabel(historySubjectId, members: members.value) {
-                Button(label, action: onBack).buttonStyle(.borderless)
-            }
-            if let m {
-                HStack(alignment: .center, spacing: 12) {
-                    // Photo + a camera affordance to set/replace it (hidden for a linked
-                    // person — their profile, incl. photo, is managed in their own account).
-                    MemberPhotoHeader(
-                        repo: repo,
-                        familyId: fid,
-                        member: m,
-                        editable: !linked && editable,
-                        onUpdated: { memberRefresh += 1 },
-                        onToast: { toast = $0 },
-                        onScanPoll: {
-                            await scanRefresh($member) { try await repo.api.member(fid, memberId) }
-                        }
-                    )
-                    if editable {
-                        Button {
-                            editMemberOpen = true
-                        } label: {
+        ScreenColumn(notFound ? "Person" : m?.display_name ?? "Person") {
+            if notFound {
+                personNotFound
+            } else {
+                if let historySubjectId,
+                   let label = familyHistoryBackLabel(historySubjectId, members: members.value) {
+                    Button(label, action: onBack).buttonStyle(.borderless)
+                }
+                if let m {
+                    HStack(alignment: .center, spacing: 12) {
+                        // Photo + a camera affordance to set/replace it (hidden for a linked
+                        // person — their profile, incl. photo, is managed in their own account).
+                        MemberPhotoHeader(
+                            repo: repo,
+                            familyId: fid,
+                            member: m,
+                            editable: !linked && editable,
+                            onUpdated: { memberRefresh += 1 },
+                            onToast: { toast = $0 },
+                            onScanPoll: {
+                                await scanRefresh($member) { try await repo.api.member(fid, memberId) }
+                            }
+                        )
+                        if editable {
+                            Button {
+                                editMemberOpen = true
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    MutedText(memberSubtitle(m))
+                                    MutedText("Tap to edit")
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        } else {
                             VStack(alignment: .leading, spacing: 2) {
                                 MutedText(memberSubtitle(m))
-                                MutedText("Tap to edit")
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                    } else {
-                        VStack(alignment: .leading, spacing: 2) {
-                            MutedText(memberSubtitle(m))
+                    }
+                } else if member.error != nil {
+                    SectionReadError(message: "Couldn't load this person's profile.") { memberRefresh += 1 }
+                }
+
+                if linked {
+                    SectionCard {
+                        MutedText(
+                            "Shared from \(m!.linked_unit_name!) — health details are managed in their own " +
+                                "account. Here you only track how they connect to your family."
+                        )
+                        MutedText(
+                            "To remove this person, unlink the accounts on the Connections page — they " +
+                                "can't be deleted from here."
+                        )
+                        Button {
+                            onOpenConnections()
+                        } label: {
+                            Text("Go to Connections").frame(maxWidth: .infinity)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .buttonStyle(.bordered)
                     }
+                } else {
+                    unlinkedContent(m)
                 }
-            } else if member.error != nil {
-                SectionReadError(message: "Couldn't load this person's profile.") { memberRefresh += 1 }
-            }
 
-            if linked {
-                SectionCard {
-                    MutedText(
-                        "Shared from \(m!.linked_unit_name!) — health details are managed in their own " +
-                            "account. Here you only track how they connect to your family."
-                    )
-                    MutedText(
-                        "To remove this person, unlink the accounts on the Connections page — they " +
-                            "can't be deleted from here."
-                    )
-                    Button {
-                        onOpenConnections()
-                    } label: {
-                        Text("Go to Connections").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                }
-            } else {
-                unlinkedContent(m)
+                relationshipsCard
             }
-
-            relationshipsCard
         }
         .actionWriteErrors(actions)
         .loadTask(id: "\(memberId)|\(memberRefresh)", into: $member) {
@@ -158,9 +166,14 @@ struct PersonScreen: View {
                 if !Task.isCancelled { refusedMemberId = nil }
                 return row
             } catch {
-                if !Task.isCancelled, [.denied, .removed].contains(readFailure(error).kind) { refusedMemberId = memberId }
+                if !Task.isCancelled, OfflinePolicy.isPersonRefusal(error) { refusedMemberId = memberId }
                 throw error
             }
+        }
+        // Another read can meet the refusal, or lift it: the photo-scan poll, the people list, a refresh.
+        .onReceive(NotificationCenter.default.publisher(for: .refusedPeopleChanged).receive(on: RunLoop.main)) { _ in
+            guard repo.isRefused(session.me.id, fid, memberId) != notFound else { return }
+            memberRefresh += 1
         }
         .loadTask(id: "\(fid)|\(relRefresh)|\(memberRefresh)|members", into: $observedMembers) {
             let api = repo.api, family = fid
@@ -409,7 +422,7 @@ struct PersonScreen: View {
             birthDate: m?.birth_date,
             minor: minorIfRead(m),
             emergencyProfile: EmergencyProfile(memberId: memberId, member: m,
-                                               roster: refusedMemberId == memberId ? nil : observedMembers.value),
+                                               roster: observedMembers.value),
             isDeceased: m?.is_deceased == true,
             deceasedOn: m?.deceased_on,
             relRefresh: relRefresh
@@ -430,6 +443,15 @@ struct PersonScreen: View {
             }
             .buttonStyle(.plain)
         }
+    }
+
+    private var personNotFound: some View {
+        VStack(spacing: 4) {
+            EmptyState(icon: "person.slash", title: "Person not found",
+                       description: "They may have been removed, or belong to another family.")
+            Button("Back to people", action: onBackToPeople).buttonStyle(.bordered)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private var relationshipsCard: some View {

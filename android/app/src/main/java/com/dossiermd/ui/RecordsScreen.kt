@@ -61,7 +61,7 @@ internal fun RecordsScreen(
     val fid = session.activeFamilyId
     var retry by remember { mutableStateOf(0) }
     val records by featureLoad(session, emptyList(), listOf(fid, memberId, retry)) {
-        memberId?.let { repo.api.records(fid, it, null, null) } ?: throw java.io.IOException("No person selected")
+        memberId?.let { readRecordsOrSaved(repo.api, fid, it) } ?: throw java.io.IOException("No person selected")
     }
     // SupplementsRefresh (a quick-add dose, a realtime supplements change) re-reads behind the
     // strip, as the person page's Meds tab does, so "Current medicines" never lags a change.
@@ -88,7 +88,9 @@ internal fun RecordsScreen(
     val inboxWaiting = inboxCounts?.getOrNull()?.let(::inboxAttentionCount)
     // ReadFact: a pending/failed records read must render "Loading…"/"Summary unavailable" below,
     // never fall through as an empty conditions/allergies list (ReadHonestyRatchetTest).
-    val recordsFact = records.readFact()
+    // A saved copy that may lack the oldest records gives no summary and no count.
+    val recordsIncomplete = records?.getOrNull()?.complete == false
+    val recordsFact = if (recordsIncomplete) ReadFact.Unavailable(null) else records.readFact().map { it.rows }
     val openConditionsFact = recordsFact.map { list -> list.filter { it.record_type == "condition" && it.ended_on == null }.map { it.title } }
     val allergiesFact = recordsFact.map { list -> list.filter { it.record_type in listOf("allergy", "intolerance") && it.ended_on == null }.map { it.title } }
     val medicationsFact = medications.readFact().map { list -> list.filter { it.active && !it.course_complete }.map { it.name } }
@@ -140,7 +142,7 @@ internal fun RecordsScreen(
         groupOrder = recordsGroups.mapNotNull { it.title },
         onSelect = onOpen,
     ) {
-        RecordsStrip(openConditionsFact, allergiesFact, medicationsFact, memberId = memberId, medicationsEnabled = session.flag("medications"), onOpen = onOpen, onRetry = { retry++ })
+        RecordsStrip(openConditionsFact, allergiesFact, medicationsFact, recordsIncomplete, memberId = memberId, medicationsEnabled = session.flag("medications"), onOpen = onOpen, onRetry = { retry++ })
         if (memberId != null) {
             SectionCard {
                 RowItem(
@@ -174,30 +176,28 @@ private fun RecordsStrip(
     conditions: ReadFact<List<String>>,
     allergies: ReadFact<List<String>>,
     medications: ReadFact<List<String>>,
+    recordsIncomplete: Boolean,
     memberId: String?,
     medicationsEnabled: Boolean,
     onOpen: (String) -> Unit,
     onRetry: () -> Unit,
 ) {
-    val gate = if (medicationsEnabled) {
-        allKnown(conditions, allergies, medications)
-    } else {
-        allKnown(conditions, allergies)
-    }
+    val gate = allKnown(*listOfNotNull(conditions.takeUnless { recordsIncomplete }, allergies.takeUnless { recordsIncomplete },
+        medications.takeIf { medicationsEnabled }).toTypedArray())
     when (gate) {
         ReadFact.Pending -> MutedText("Loading…")
         is ReadFact.Unavailable -> SectionReadError("Couldn't load this record.", onRetry = onRetry)
         is ReadFact.Known -> {
             val cells = buildList {
-                add(Triple("Conditions", conditions.orThrow().size, Dest.MedicalHistory))
-                add(Triple("Allergies", allergies.orThrow().size, Dest.Allergies))
-                if (medicationsEnabled) add(Triple("Current medicines", medications.orThrow().size, Dest.MedsHub))
+                add(Triple("Conditions", if (recordsIncomplete) "—" else conditions.orThrow().size.toString(), Dest.MedicalHistory))
+                add(Triple("Allergies", if (recordsIncomplete) "—" else allergies.orThrow().size.toString(), Dest.Allergies))
+                if (medicationsEnabled) add(Triple("Current medicines", medications.orThrow().size.toString(), Dest.MedsHub))
             }
             fun personRoute(dest: Dest) = memberId?.let { "${dest.route}/${Uri.encode(it)}" } ?: dest.route
             if (LocalDensity.current.fontScale > 1.3f) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.rowCardGap)) {
                     cells.forEach { (label, count, dest) ->
-                        StatCard(label, count.toString(), dest.icon, onClick = { onOpen(personRoute(dest)) }, onClickLabel = "Open $label")
+                        StatCard(label, count, dest.icon, onClick = { onOpen(personRoute(dest)) }, onClickLabel = "Open $label")
                     }
                 }
             } else {
@@ -205,7 +205,7 @@ private fun RecordsStrip(
                 // grew taller (TodayQuickLog's tiles do the same).
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Space.rowCardGap)) {
                     cells.forEach { (label, count, dest) ->
-                        StatCard(label, count.toString(), dest.icon, Modifier.weight(1f).fillMaxHeight(), onClick = { onOpen(personRoute(dest)) }, onClickLabel = "Open $label")
+                        StatCard(label, count, dest.icon, Modifier.weight(1f).fillMaxHeight(), onClick = { onOpen(personRoute(dest)) }, onClickLabel = "Open $label")
                     }
                 }
             }

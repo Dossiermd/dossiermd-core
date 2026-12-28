@@ -1,3 +1,4 @@
+import { sectionReadError } from "@/lib/readState";
 import { FeatureFlagProvider } from "@/lib/featureFlags";
 // Creating a link seals the report on this device (lib/outwardFlows, tested on its own); here that
 // call is replaced and the dialog around it is what is tested.
@@ -412,6 +413,20 @@ describe("ReportShareDialog — the doctor flow", () => {
     expect(await within(dialog).findByText(DOCTOR_SHARING_COPY.PERSON_REQUIRED)).toBeTruthy();
     expect(within(dialog).queryByRole("button", { name: REPORT_REVIEW_COPY.REVIEW_ACTION })).toBeNull();
     expect(api.previewReport).not.toHaveBeenCalled();
+  });
+
+  it("says when the conditions couldn't be read, and reads them again on retry", async () => {
+    stubReportPreview();
+    mountFlow({ member: amina });
+    const read = vi.spyOn(api, "listRecords").mockRejectedValue(new Error("offline"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog).findByRole("button", { name: DOCTOR_SHARING_COPY.CONTINUE }));
+    const failed = await within(dialog).findByText(sectionReadError("this person's conditions"));
+    expect(within(dialog).queryByText("Limit to conditions (optional)")).toBeNull();
+    read.mockResolvedValue([{ id: "c1", member_id: "mem-1", record_type: "condition", title: "Asthma" }] as never);
+    fireEvent.click(within(dialog).getByRole("button", { name: /try again|retry/i }));
+    expect(await within(dialog).findByText("Asthma")).toBeTruthy();
+    expect(failed.isConnected).toBe(false);
   });
 
   it("never offers a person shared in from a connected account", async () => {

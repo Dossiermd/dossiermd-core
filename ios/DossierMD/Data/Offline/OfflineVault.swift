@@ -43,10 +43,21 @@ enum VaultDatasets {
     static let SLEEP_ENTRIES = "sleep_entries"
     static let NOTIFICATIONS = "notifications"
     static let FOOD_ENTRIES = "food_entries"
+    static let CARE_PROVIDERS = "care_providers"
     static let RECORD_EXPLANATIONS = "record_explanations"
     /// Which of these copies left private entries out (`PrivateOmitted`).
     static let PRIVATE_OMITTED = "private_omitted"
+    /// Whom no saved copy may show (`RefusedPeople`).
+    static let REFUSED_PEOPLE = "refused_people"
     static let CONDITION_PACK_CATALOG = "condition_pack_catalog"
+
+    /// The copies that hold people or what is recorded about them, by name and by name prefix.
+    /// TWIN: Android VaultDatasets.OF_PEOPLE.
+    static let OF_PEOPLE: Set<String> = [
+        MEMBERS, RECORDS, SUPPLEMENTS, SUPPLEMENT_INTAKES, MEASUREMENTS, EVENTS, DOSES, SLEEP_ENTRIES, NOTIFICATIONS,
+        FOOD_ENTRIES, CARE_PROVIDERS,
+    ]
+    static let OF_PEOPLE_PREFIXES = ["hub_list_", "hub_layout_", "hub_data_", SUMMARY_SNAPSHOT_PREFIX]
 
     // DIY hubs: one file per person's list / per layout / per hub and preset window. Distinct
     // prefixes so no id can make one name collide with another; ids pass through `safeSegment`
@@ -125,10 +136,14 @@ final class OfflineVault: @unchecked Sendable {
     // guarded by one shared queue lock (two instances over the same file could lose updates).
     private var queues: [String: OfflineQueue] = [:]
 
+    /// Whom DossierMD refused to show, and so no saved copy may.
+    private(set) var refusedPeople: RefusedPeople!
+
     init(baseDir: URL, key: @escaping () -> SymmetricKey?, retryClock: RetryClock = .system) {
         self.retryClock = retryClock
         self.baseDir = baseDir
         self.key = key
+        refusedPeople = RefusedPeople(self)
     }
 
     private func userDir(_ userId: String) -> URL {
@@ -229,6 +244,28 @@ final class OfflineVault: @unchecked Sendable {
               let next = try? JSONEncoder().encode(stored.with(edit)) else { return }
         // Nothing was read again, so the copy keeps the time it was last synced.
         store(userId, familyId, VaultDatasets.FOOD_ENTRIES, String(decoding: next, as: UTF8.self), syncedAt: saved.syncedAt)
+    }
+
+    private var careEditCount: Int64 = 0
+
+    /// Moves with every care contact changed here. A list asked for before that may hold the old one,
+    /// so it is not stored. TWIN: Android OfflineVault.careEdits.
+    var careEdits: Int64 { lock.lock(); defer { lock.unlock() }; return careEditCount }
+
+    /// Puts a care contact DossierMD has confirmed in the stored list, or takes it out (`row` nil), so
+    /// the old number is gone even if the next refresh never lands. A list that can't be written is
+    /// deleted. TWIN: Android OfflineVault.editCareTeam.
+    func editCareTeam(_ userId: String, _ familyId: String, _ id: String, _ row: CareProviderOut?) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let scope = activeScope(), scope.user == userId, scope.family == familyId else { return }
+        careEditCount += 1
+        guard let saved = read(userId, familyId, VaultDatasets.CARE_PROVIDERS),
+              let stored = try? JSONDecoder().decode([CareProviderOut].self, from: Data(saved.json.utf8)),
+              let next = try? JSONEncoder().encode(stored.filter { $0.id != id } + [row].compactMap { $0 }) else { return }
+        if !store(userId, familyId, VaultDatasets.CARE_PROVIDERS, String(decoding: next, as: UTF8.self), syncedAt: saved.syncedAt) {
+            remove(userId, familyId, VaultDatasets.CARE_PROVIDERS)
+        }
     }
 
     /// The datasets of one (user, family) whose name starts with [prefix], with their `synced_at`
@@ -689,6 +726,7 @@ final class OfflineVault: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         hubAccessStates = [:]
+        refusedPeople.forget()
         advanceGeneration()
         explanationAuthorizationChanged()
         queuesLock.lock()
@@ -704,6 +742,7 @@ final class OfflineVault: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         hubAccessStates = hubAccessStates.filter { $0.key.first != userId }
+        refusedPeople.forget(userId)
         advanceGeneration()
         explanationAuthorizationChanged()
         queuesLock.lock()

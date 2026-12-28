@@ -1559,6 +1559,14 @@ class ApiService: @unchecked Sendable {
                           query: [("member_id", memberId), ("limit", q(limit)), ("offset", q(offset))])
     }
 
+    /// Every record of the family, or of one person. A saved copy answers only when it is sure to hold
+    /// them all (`IncompleteSavedCopyError`). For a screen read, which is bounded by its load task.
+    func allRecords(_ familyId: String, memberId: String? = nil) async throws -> [RecordOut] {
+        try await collectAllRecords(leftOutAnswers: { PrivateOmitted.shared.answers("records", memberId) }, readPage: { limit, offset in
+            try await records(familyId, memberId: memberId, limit: limit, offset: offset)
+        })
+    }
+
     /// One record (record detail). Offline it reads the vaulted records snapshot.
     /// Twins: web api.getRecord / Android ApiService.record.
     func record(_ familyId: String, _ recordId: String) async throws -> RecordOut {
