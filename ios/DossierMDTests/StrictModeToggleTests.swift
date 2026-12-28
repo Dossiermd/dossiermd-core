@@ -191,8 +191,9 @@ final class StrictModeToggleTests: XCTestCase {
 
     /// The second factor rides only a change that carries the OPAQUE proof (the proof shows the
     /// password, never the factor); an unchallenged change keeps the server's recent-sign-in rule
-    /// and asks for nothing. TWIN: Android `theSecondFactorRidesTheChangeNotTheChallenge`.
-    func testTheSecondFactorIsAskedForOnlyWithAProof() async throws {
+    /// and carries none. It is asked for once, before the proof starts (`testACancelledPasskeyPromptStartsNoProof`).
+    /// TWIN: Android `theSecondFactorRidesTheChangeNotTheChallenge`.
+    func testTheSecondFactorGoesOnlyWithAProof() async throws {
         var asked = 0
         var sent: [StrictTnoIn] = []
         _ = try await changeStrictMode(
@@ -210,7 +211,7 @@ final class StrictModeToggleTests: XCTestCase {
             },
             secondFactor: { asked += 1; return SecondFactor(totpCode: "123456", passkey: nil) }
         )
-        XCTAssertEqual(asked, 0)
+        XCTAssertEqual(asked, 1)
         XCTAssertNil(sent.first?.totp_code, "the challenge never carries the factor")
         XCTAssertNil(sent.last?.totp_code)
 
