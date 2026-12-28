@@ -53,6 +53,17 @@ async def _households(client, bus, tag: str, **kwargs):
     return s
 
 
+async def _share_bobs_condition(client, s) -> None:
+    record = await client.post(
+        f"/families/{s.b_unit}/records",
+        json={"member_id": s.bob, "record_type": "condition", "title": "Coeliac disease"},
+        headers=_auth(s.b_token),
+    )
+    assert record.status_code == 201, record.text
+    shared = await share_with(record.json()["id"], s.a_unit)
+    assert shared.status_code == 201, shared.text
+
+
 async def test_people_and_relationship_changes_reach_every_linked_family(client, bus):
     s = await _households(client, bus, "live")
 
@@ -123,13 +134,7 @@ async def test_a_disconnect_reaches_families_farther_away(client, bus):
 
 async def test_deleting_a_family_reaches_the_families_connected_to_it(client, bus):
     s = await _households(client, bus, "live-erase")
-    record = await client.post(
-        f"/families/{s.b_unit}/records",
-        json={"member_id": s.bob, "record_type": "condition", "title": "Coeliac disease"},
-        headers=_auth(s.b_token),
-    )
-    shared = await share_with(record.json()["id"], s.a_unit)
-    assert shared.status_code == 201, shared.text
+    await _share_bobs_condition(client, s)
     _forget(bus)
     gone = await client.post(
         f"/families/{s.b_unit}/erase",
@@ -146,14 +151,7 @@ async def test_deleting_a_family_reaches_the_families_connected_to_it(client, bu
 
 async def test_closing_an_account_tells_connected_families_and_share_recipients(client, bus):
     s = await _households(client, bus, "live-close")
-    record = await client.post(
-        f"/families/{s.b_unit}/records",
-        json={"member_id": s.bob, "record_type": "condition", "title": "Coeliac disease"},
-        headers=_auth(s.b_token),
-    )
-    assert record.status_code == 201, record.text
-    shared = await share_with(record.json()["id"], s.a_unit)
-    assert shared.status_code == 201, shared.text
+    await _share_bobs_condition(client, s)
     _forget(bus)
 
     closed = await client.post(
@@ -172,6 +170,7 @@ async def test_closing_an_account_tells_connected_families_and_share_recipients(
 @pytest.mark.parametrize("stays", ["placeholder", "nothing"])
 async def test_a_finished_deletion_refreshes_linked_families_again(client, bus, monkeypatch, stays):
     s = await _households(client, bus, f"live-place-{stays}")
+    await _share_bobs_condition(client, s)
     monkeypatch.setattr(InlineDispatcher, "wake_erasure", AsyncMock())
     other, _, _ = await _ctx(client, f"live-stays-{stays}@example.com")
     await _add_login(client, other, s.b_unit, Role.owner)
@@ -188,6 +187,7 @@ async def test_a_finished_deletion_refreshes_linked_families_again(client, bus, 
     assert await run_due_erasures(redis=bus) == 1
     for resource in ("tree", "links", "members"):
         assert _told(bus, resource) == s.all
+    assert _told(bus, "shares") == {s.a_unit}
     assert _committed_before_first_publish(bus.log), bus.log
 
 

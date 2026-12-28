@@ -190,7 +190,6 @@ from app.services.factors import (
 )
 from app.services.family_live import (
     GOING,
-    KINSHIP,
     connected_families,
     publish_each,
     share_recipients,
@@ -1879,6 +1878,7 @@ async def _complete_invite_graduation(
     user.email_verified_at = datetime.now(UTC)
     ev.consume(challenge)
     trees = await tree_families(session, invitation.family_id)
+    recipients = await share_recipients(session, invitation.family_id)
     await ip.check_graduation_lease()
     async with _session_refusals(session):
         out, _ = await _issue_session(
@@ -1893,10 +1893,11 @@ async def _complete_invite_graduation(
     await dispatch_move_out_scans(session, prepared, dispatcher)
     await wake_erasure_safely(dispatcher)
     for fid in (invitation.family_id, outcome.new_family_id):
-        for resource in ("members", "connections", "links", "notifications"):
+        for resource in ("connections", "notifications"):
             with contextlib.suppress(Exception):  # realtime is best-effort
                 await publish_change(redis, fid, resource)
-    await publish_each(redis, [*trees, outcome.new_family_id], *KINSHIP)
+    await publish_each(redis, [*trees, outcome.new_family_id], *GOING)
+    await publish_each(redis, recipients, "shares")
     graduated = (
         BrowserInvitationGraduatedOut
         if isinstance(out, BrowserSessionOut)

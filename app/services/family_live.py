@@ -8,7 +8,8 @@ leaves nothing to follow afterwards.
 from __future__ import annotations
 
 import asyncio
-import contextlib
+import itertools
+import logging
 import uuid
 from collections.abc import Iterable
 from typing import Any
@@ -21,10 +22,13 @@ from app.models.member_link import LinkStatus, MemberLink
 from app.models.share import SharedRecord, ShareStatus
 from app.realtime import publish_change
 
+logger = logging.getLogger(__name__)
+
 # Far above the connected tree's own budget: each family spends that budget from its own side, so
 # in a large network a family can show people of one that would not show it.
 _MAX_FAMILIES = 500
 _PUBLISH_TIMEOUT_S = 2.0
+_AT_ONCE = 20  # families told at the same time; well under the Redis pool's own size
 
 #: Who is related to whom, or who is shown at all, has changed. Family history lists conditions by
 #: kinship. A corrected name or date sends ``tree`` alone: reading family history is costly (it
@@ -86,10 +90,16 @@ async def share_recipients(session: AsyncSession, family_id: uuid.UUID) -> set[u
 
 
 async def publish_each(redis: Any, family_ids: Iterable[uuid.UUID], *resources: str) -> None:
-    """One hint per family and resource, in the order given. A Redis that hangs holds the answer
-    for one timeout, not for one per hint."""
-    with contextlib.suppress(TimeoutError):
+    """One hint per family and resource, the first families first. A Redis that hangs holds the
+    answer for one timeout, not for one per hint."""
+
+    async def tell(family_id: uuid.UUID) -> None:
+        for resource in resources:
+            await publish_change(redis, family_id, resource)
+
+    try:
         async with asyncio.timeout(_PUBLISH_TIMEOUT_S):
-            for family_id in dict.fromkeys(family_ids):
-                for resource in resources:
-                    await publish_change(redis, family_id, resource)
+            for batch in itertools.batched(dict.fromkeys(family_ids), _AT_ONCE, strict=False):
+                await asyncio.gather(*(tell(family_id) for family_id in batch))
+    except TimeoutError:
+        logger.warning("live refresh ran out of time; some open screens stay as they were")

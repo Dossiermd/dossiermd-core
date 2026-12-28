@@ -138,7 +138,6 @@ from app.services.erasure.cut import MembershipChangedError, cut_family, cut_per
 from app.services.erasure.preparation import prepare_erasure
 from app.services.family_live import (
     GOING,
-    KINSHIP,
     connected_families,
     publish_each,
     share_recipients,
@@ -1505,14 +1504,16 @@ async def move_out(
                 )
             )
             trees = await tree_families(session, family_id)
+            recipients = await share_recipients(session, family_id)
             await session.commit()
             await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
             await dispatch_move_out_scans(session, prepared, dispatcher)
             await wake_erasure_safely(dispatcher)
             for fid in (family_id, outcome.new_family_id):
-                for resource in ("members", "connections", "links", "notifications"):
+                for resource in ("connections", "notifications"):
                     await publish_change(redis, fid, resource)
-            await publish_each(redis, [*trees, outcome.new_family_id], *KINSHIP)
+            await publish_each(redis, [*trees, outcome.new_family_id], *GOING)
+            await publish_each(redis, recipients, "shares")
             return MoveOutResult(
                 new_family_id=outcome.new_family_id,
                 recovery_phrase=outcome.recovery_phrase,

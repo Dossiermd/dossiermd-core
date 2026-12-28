@@ -368,6 +368,39 @@ describe("person actions", () => {
     await waitFor(() => expect(document.activeElement).toBe(entry));
   });
 
+  it("keeps an open dialog when a live refresh would hide it, and reads the person again once it closes", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    page(client);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Share with a doctor" }));
+    await screen.findByRole("dialog", { name: "Share with a doctor" });
+    // A connected family confirms a link to Robin meanwhile.
+    vi.mocked(api.getMember).mockResolvedValue({ ...robin, linked_unit_name: "Smith" });
+    await act(async () => client.invalidateQueries({ queryKey: ["member", "f1"] }));
+    expect(screen.getByRole("dialog", { name: "Share with a doctor" })).toBeTruthy();
+    await user.keyboard("{Escape}");
+    expect(await screen.findByText("Shared from Smith")).toBeTruthy();
+  });
+
+  it("doesn't call a person missing while their own removal is still answering", async () => {
+    let answer: (accepted: { request_id: string }) => void = () => {};
+    vi.mocked(api.deleteMember).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    page(client);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("menuitem", { name: "Remove person" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Remove Robin?" }));
+    await user.type(dialog.getByLabelText("Your password"), "password123");
+    await user.click(dialog.getByRole("button", { name: "Remove person" }));
+    vi.mocked(api.getMember).mockRejectedValue(new ApiError(404, "Member not found"));
+    await act(async () => client.invalidateQueries({ queryKey: ["member", "f1"] }));
+    expect(screen.queryByText("Person not found")).toBeNull();
+    await act(async () => answer({ request_id: "r1" }));
+    expect(await screen.findByText("People list")).toBeTruthy();
+    expect(screen.queryByText("Person not found")).toBeNull();
+  });
+
   // Twin: Android PersonShellParityTest.cancellingRemovePersonReturnsFocusToManageWithoutWriting;
   it("returns focus to More when Remove person is cancelled without writing", async () => {
     page();

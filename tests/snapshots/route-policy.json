@@ -2515,6 +2515,7 @@
         "app.services.auth_links.invalidate_changed_auth_links",
         "app.services.erasure.cut.cut_person",
         "app.services.family_live.publish_each",
+        "app.services.family_live.share_recipients",
         "app.services.family_live.tree_families",
         "app.services.inbound_mail.retention.lock_user_inbound_families",
         "app.services.integration_authority.family_actor_allowed",

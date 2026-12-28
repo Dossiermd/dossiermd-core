@@ -524,8 +524,9 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
   const member = useQuery({
     queryKey: ["member", familyId, memberId],
     queryFn: () => api.getMember(familyId!, memberId!),
-    // Avoid refetching the departed profile while leave or its accepted result is open.
-    enabled: !!familyId && !!memberId && !leaveOpen,
+    // Held while a dialog is open: a live refresh could close it over typed input or a link that
+    // is shown only once, or find the person gone before their own removal has answered.
+    enabled: !!familyId && !!memberId && !leaveOpen && !confirmDelete && actionDialog === null,
   });
   const records = useFeatureQuery([], {
     ...personRecordsQuery(familyId!, memberId!), select: recordRows,
@@ -911,10 +912,10 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
 
       <WriteGate>
         <EditDetailsDialog familyId={activeUnit.id} member={m} open={actionDialog === "edit"} onOpenChange={changeActionDialog} />
-        {!linked && (
+        {(!linked || actionDialog === "claim") && (
           <>
             {canManage && !m.user_id && <ClaimGrantDialog familyId={activeUnit.id} memberId={m.id} open={actionDialog === "grant"} onOpenChange={changeActionDialog} />}
-            {/* Stays until it closes itself: a live refresh can show the new login before the claim is answered. */}
+            {/* Reads the person itself, so it stays until it closes: a refresh can show the new login before the claim is answered. */}
             {(canClaim || actionDialog === "claim") && <ClaimSelfDialog familyId={activeUnit.id} memberId={m.id} open={actionDialog === "claim"} onOpenChange={changeActionDialog} />}
             <UploadDocumentDialog familyId={activeUnit.id} members={[m]} open={actionDialog === "upload"} onOpenChange={changeActionDialog} />
             {flag("reports") && (

@@ -23,7 +23,7 @@ from app.models.erasure import ErasureRequest, ErasureSideEffect
 from app.models.user import User
 from app.services.erasure import sweep
 from app.services.erasure.outbox import STUCK_AFTER_ATTEMPTS, backoff, due_side_effects
-from app.services.family_live import publish_each, tree_families
+from app.services.family_live import publish_each, share_recipients, tree_families
 
 logger = logging.getLogger("dossiermd.erasure.engine")
 HEARTBEAT_STALE = datetime.timedelta(minutes=10)
@@ -240,6 +240,7 @@ async def run_due_erasures(
             # Capture only in memory: the row will be gone after the successful commit.
             notice_email = None
             trees: list[uuid.UUID] = []
+            recipients: set[uuid.UUID] = set()
             try:
                 if req.scope == "login":
                     notice_email = await session.scalar(
@@ -248,6 +249,7 @@ async def run_due_erasures(
                 if req.target_family_id is not None:
                     # Before the sweep deletes the links that lead to them.
                     trees = await tree_families(session, req.target_family_id)
+                    recipients = await share_recipients(session, req.target_family_id)
                 async with _beating(claim):
                     finished = await execute_request(session, req)
                 await _hold_claim(session)
@@ -306,6 +308,8 @@ async def run_due_erasures(
                 # Every way out, a lost claim and a shutdown included: this attempt may have
                 # deleted the links already, and the next one can't follow them.
                 await publish_each(redis, trees, *_SWEPT)
+                # A hereditary condition that stays with the person's place can be read again.
+                await publish_each(redis, recipients, "shares")
             if not finished:
                 req.status, req.heartbeat_at = "accepted", None
                 retry_at = clock() + datetime.timedelta(minutes=1)

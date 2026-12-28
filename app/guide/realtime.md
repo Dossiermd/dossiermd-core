@@ -59,7 +59,8 @@ Two complementary mechanisms, each the right tool for its case:
   changed (`KINSHIP`; a corrected name does not, because that read is costly).
   Read those families BEFORE the commit: a query after it could fail and lose an answer that is
   shown only once, and a cut link leaves nothing to follow. When the worker has finished a
-  deletion it sends `members`, `links` and `tree` to the same families: the person's place may be
+  deletion it sends `members`, `links` and `tree` to the same families (and `shares` to
+  the share recipients): the person's place may be
   shown again without their name, or the links are gone. Deleting a family also sends `connections`
   to the families connected to it. A person or family that is going sends
   `members` and `links` with them (`GOING`), and `shares` to the families it shares records with
