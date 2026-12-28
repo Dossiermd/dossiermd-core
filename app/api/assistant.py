@@ -52,6 +52,7 @@ from app.deps import (
 from app.models.assistant import AssistantMessage, AssistantThread
 from app.models.audit import ActorType, AuditAction
 from app.models.family import FamilyMember
+from app.models.family_key import FamilyKey
 from app.observability.metrics import METRICS
 from app.rag.indexer import refresh_records
 from app.rag.retrieval import (
@@ -982,6 +983,13 @@ async def _index_changed_records(session: AsyncSession, family_id: uuid.UUID, re
     if bundle is None:
         return
     try:
+        # A key change that committed meanwhile queued its own job: leave its ticket in place.
+        epoch = await session.scalar(
+            select(FamilyKey.key_epoch).where(FamilyKey.family_id == family_id)
+        )
+        await session.commit()
+        if epoch != bundle.key_epoch:
+            return
         ticket = await reindex_ticket_for(bundle)
     finally:
         bundle.zeroize()

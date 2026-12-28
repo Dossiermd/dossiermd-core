@@ -151,7 +151,6 @@ async def test_more_records_than_one_question_indexes_go_to_a_job_with_the_stand
             await asyncio.sleep(60)
         return await embed(self, pieces)
 
-    monkeypatch.setattr(indexer, "REFRESH_STEP", 1)
     monkeypatch.setattr(indexer, "REFRESH_SECONDS", 2.0)
     monkeypatch.setattr(StubEmbedder, "aembed_many", slow)
     older = await _record(client, token, unit, member, title="Synthetic older condition")
@@ -192,6 +191,32 @@ async def test_an_edited_record_is_not_quoted_while_embedding_fails(
     monkeypatch.setattr(StubEmbedder, "aembed_many", down)
     assert record not in await _ask(client, token, unit)
     assert not any("wording" in text for text in grounding)
+
+
+async def test_a_record_the_embedder_refuses_does_not_hold_up_the_others(
+    client, grounding, monkeypatch
+):
+    token, unit, member = await _ctx(client, "fresh-refused@example.com")
+    await _record(client, token, unit, member, title="Synthetic accepted")
+    refused = await _record(client, token, unit, member, title="Synthetic refused")
+    async with db.SessionLocal() as session:
+        await session.execute(
+            update(MedicalRecord)
+            .where(MedicalRecord.id == uuid.UUID(refused))
+            .values(updated_at=datetime.datetime(2100, 1, 1, tzinfo=datetime.UTC))
+        )
+        await session.commit()
+    embed = StubEmbedder.aembed_many
+
+    async def picky(self, pieces):
+        if any("refused" in piece for piece in pieces):
+            raise EmbeddingUnavailable("synthetic refusal")
+        return await embed(self, pieces)
+
+    monkeypatch.setattr(StubEmbedder, "aembed_many", picky)
+    await _ask(client, token, unit)
+    assert any("Synthetic accepted" in text for text in grounding)
+    assert not any("Synthetic refused" in text for text in grounding)
 
 
 async def test_one_unreadable_record_does_not_hide_the_others(client, grounding):

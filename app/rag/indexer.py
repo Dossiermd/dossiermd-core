@@ -56,11 +56,12 @@ logger = logging.getLogger(__name__)
 WORKER_NAME = "rag-indexer"
 
 #: What one question indexes itself (:func:`refresh_records`): this many records within this many
-#: seconds. The apps give up on a question that has not started to answer in 30 s. Each small
-#: step is saved on its own, so a slow embedding service still gets the newest ones in.
+#: seconds. The Android app gives up on a question that has not started to answer in 10 s, web in
+#: 30 s. Each step is saved on its own and the newest record is the first, so a slow embedding
+#: service still gets that one in.
 REFRESH_LIMIT = 64
 REFRESH_STEP = 8
-REFRESH_SECONDS = 10.0
+REFRESH_SECONDS = 4.0
 
 
 def _chunk(text: str, size: int = 800) -> list[str]:
@@ -189,8 +190,8 @@ async def refresh_records(session: AsyncSession, family_id: uuid.UUID) -> bool:
     Runs inside the assistant's request, which carries the family's keys, so it is bounded: a
     whole family (after an import or a key change) would outlast the request. Every content
     edit bumps ``content_version``. Commits; the caller holds no lock and has nothing pending.
-    If the embedding service fails the question goes on without these records, as retrieval
-    does, and the next one tries again."""
+    A step the embedding service refuses is left out, as retrieval does when that service is
+    down, and the next question tries it again."""
     current = select(RecordChunk.id).where(
         RecordChunk.record_id == MedicalRecord.id,
         RecordChunk.content_version == MedicalRecord.content_version,
@@ -206,17 +207,19 @@ async def refresh_records(session: AsyncSession, family_id: uuid.UUID) -> bool:
     )
     await session.commit()
     embed_by = asyncio.get_running_loop().time() + REFRESH_SECONDS
-    try:
-        for step in batched(stale[:REFRESH_LIMIT], REFRESH_STEP):
+    steps = [stale[:1], *batched(stale[1:REFRESH_LIMIT], REFRESH_STEP)] if stale else []
+    for step in steps:
+        if asyncio.get_running_loop().time() >= embed_by:
+            return True
+        try:
             await reindex_family(session, family_id, record_ids=step, embed_by=embed_by)
             await session.commit()
-    except TimeoutError:
-        await session.rollback()
-        return True
-    except EmbeddingUnavailable:
-        logger.warning("records not refreshed for a question: embedding failed")
-        await session.rollback()
-        return False
+        except TimeoutError:
+            await session.rollback()
+            return True
+        except EmbeddingUnavailable:
+            logger.warning("records not refreshed for a question: embedding failed")
+            await session.rollback()
     return len(stale) > REFRESH_LIMIT
 
 
