@@ -1637,7 +1637,7 @@ function EditSupplementDialog({
             </Button>
           </fieldset>
           {!review && write.error && <div className="mt-3"><FormWriteError id={errorId} write={write} onRetry={write.retry}
-            recoveryHint={write.unconfirmed ? "To see what was saved, close this form and open it again."
+            recoveryHint={write.unconfirmed ? "Close this form and check what was saved before you change it again."
               : "Nothing was saved. Your changes stay here while this form is open."} /></div>}
         </form>
         <RegimenDuplicateReview familyId={familyId} review={review} restart returnFocus={saveButton}

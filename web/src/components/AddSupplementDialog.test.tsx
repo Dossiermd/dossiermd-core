@@ -990,7 +990,7 @@ describe("the edit's Idempotency-Key", () => {
     await loseSave(user);
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("This save can't be sent again.")).toBeTruthy();
-    expect(screen.getByText("To see what was saved, close this form and open it again.")).toBeTruthy();
+    expect(screen.getByText("Close this form and check what was saved before you change it again.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
