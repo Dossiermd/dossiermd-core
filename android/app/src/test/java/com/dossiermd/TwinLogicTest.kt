@@ -3915,6 +3915,17 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertTrue("genetics" in selfHidden.me.hidden_features)
     }
 
+    @Test
+    fun aFeatureIsKnownOffOnlyWhenHiddenOrReadAsOff() {
+        assertTrue(sessionWith(flags = mapOf("assessments" to false)).knownOff("assessments"))
+        assertTrue(sessionWith().knownOff("assessments"))
+        assertFalse(sessionWith(flags = mapOf("assessments" to true)).knownOff("assessments"))
+        for (state in listOf(com.dossiermd.data.FlagResolution.PENDING, com.dossiermd.data.FlagResolution.ERROR)) {
+            assertFalse(sessionWith().copy(flagResolution = state).knownOff("assessments"))
+            assertTrue(sessionWith(hidden = listOf("assessments")).copy(flagResolution = state).knownOff("assessments"))
+        }
+    }
+
     // --- journal visibility -------------------------------
     // TWIN of web `lib/journal.test.ts` "journal visibility" — same cases, same expectations.
     // These mirror the server's require_journal_access; drift here means the UI either hides a

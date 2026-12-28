@@ -1320,7 +1320,7 @@ private fun PersonHealthSections(
     if (meds) DosesSection(repo, fid, memberId, editable, memberName = memberName)
 
     if (profile) {
-    if (session.flag("assessments")) AssessmentsPersonSection(repo = repo, fid = fid, memberId = memberId, editable = editable)
+    if (!session.knownOff("assessments")) AssessmentsPersonSection(repo = repo, fid = fid, memberId = memberId, editable = editable)
 
     SocialHistorySection(repo, fid, memberId, editable)
 
