@@ -705,7 +705,13 @@ async def log_measurement(
         )
         kept = next((m for m in replacing if m.id in unwritable.values()), None)
         replacing = [m for m in replacing if m is not kept]
-        await leave_copies(session, [c for c, p in unwritable.items() if kept and p != kept.id])
+        if kept is not None:
+            await leave_copies(
+                session,
+                await undeletable_copies(
+                    session, primaries=replacing, acting_user_id=current.user_id
+                ),
+            )
         if replacing:
             await retire_sealed_series(
                 session, family_id, [(r.member_id, r.metric_type, r.measured_at) for r in replacing]
@@ -1077,7 +1083,13 @@ async def batch_log_measurements(
         for m in rows
         if m.id not in held_ids and m.id not in edited
     }
-    await leave_copies(session, [c for c, p in unwritable.items() if p in replaced])
+    if unwritable:
+        await leave_copies(
+            session,
+            await undeletable_copies(
+                session, primaries=list(replaced.values()), acting_user_id=current.user_id
+            ),
+        )
     old_mirrors = await mirror_rollup_keys(session, replaced) if replaced else {}
     replaced_copies = await copied_instants(session, replaced) if replaced else set()
     if in_place:

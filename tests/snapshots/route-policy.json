@@ -4796,6 +4796,7 @@
         "app.services.profile_sync.leave_copies",
         "app.services.profile_sync.lock_measurement_families",
         "app.services.profile_sync.mirror_measurement",
+        "app.services.profile_sync.undeletable_copies",
         "app.services.profile_sync.unwritable_copies",
         "app.services.search_index.invalidate"
       ],
@@ -4862,6 +4863,7 @@
         "app.services.profile_sync.lock_profile_families",
         "app.services.profile_sync.mirror_measurements_bulk",
         "app.services.profile_sync.require_profile_source_write",
+        "app.services.profile_sync.undeletable_copies",
         "app.services.profile_sync.unwritable_copies"
       ],
       "endpoint": "app.api.measurement.batch_log_measurements",

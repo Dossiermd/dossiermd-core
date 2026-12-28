@@ -252,6 +252,18 @@ async def test_a_reading_deleted_and_sent_again_lists_once_beside_the_copy_left(
     assert await _listed(client, token, b, b_self) == [60]
 
 
+@pytest.mark.parametrize("second", [Role.owner, Role.viewer])
+async def test_a_copy_left_goes_when_the_reading_is_sent_again(client, second):
+    """The new copy takes its place, so deleting the reading again never brings back the old one."""
+    token, a, a_self, b = await _two_units(client, f"left-twice-{second.value}@example.com")
+    for value, role in ((60, Role.viewer), (62, second)):
+        [mine] = await _send(client, token, a, reading(a_self, value=value, overwrite=True))
+        await _role_in(b, role)
+        await _delete_reading(client, token, a, a_self, mine["id"])
+        assert await _values(client, token, b) == ([value] if role == Role.viewer else [])
+        await _role_in(b, Role.owner)
+
+
 @pytest.mark.parametrize("deleted", [0, 1])
 async def test_a_read_only_unit_lists_the_reading_that_is_left(client, deleted):
     """``b`` has a copy from each of two units. The one whose original is deleted gives way."""
@@ -307,6 +319,32 @@ async def test_someone_who_edits_both_units_deletes_the_copy_too(client):
         await session.commit()
     await _delete_reading(client, partner, a, a_self, mine["id"])
     assert (await _stored(a), await _stored(b)) == (0, 0)
+
+
+async def test_an_overwrite_deletes_the_other_copy_where_the_caller_may_edit(client):
+    """Someone else's two readings of one moment become one, in both units."""
+    token, a, a_self, b = await _two_units(client, "left-other-two@example.com")
+    url = f"/families/{a}/measurements"
+    body = {
+        "member_id": a_self,
+        "metric_type": "weight",
+        "unit": "kg",
+        "measured_at": NOON.isoformat(),
+    }
+    for value in (70, 72):
+        r = await client.post(url, headers=_auth(token), json=body | {"value": value})
+        assert r.status_code == 201, r.text
+    partner, _, _ = await _ctx(client, "left-partner-two@example.com")
+    async with db.SessionLocal() as session:
+        user = await session.scalar(
+            select(User).where(User.email == "left-partner-two@example.com")
+        )
+        for unit in (a, b):
+            session.add(Membership(user_id=user.id, family_id=uuid.UUID(unit), role=Role.member))
+        await session.commit()
+    r = await client.post(url, headers=_auth(partner), json=body | {"value": 75, "overwrite": True})
+    assert r.status_code == 201, r.text
+    assert (await _stored(a), await _stored(b)) == (1, 1)
 
 
 async def test_deleting_leaves_a_read_only_units_own_reading_as_listed(client):

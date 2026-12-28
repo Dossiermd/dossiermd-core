@@ -761,8 +761,8 @@ item says what does not work or is simplified and, where there is one, the worka
   unit can appear in its place. A phone that sends a reading again while it has no access to the
   family's keys can't be matched to the stored one, so that unit lists it twice until the phone sends
   it again with the keys. A reading in this unit's packed older history can be listed beside the
-  other unit's copy, or hidden by it, after this unit is restored from an encrypted backup, after the other unit is
-  erased, or after a reading there is deleted by someone who can't edit this unit.
+  other unit's copy, or hidden by it, after this unit is restored from an encrypted backup or after the other unit
+  is erased.
 - When you delete a reading, its copies go from every unit you can edit. A unit you may only read, or
   have left, keeps its copy. A reading you change is not changed there either. If you can edit that
   unit again later, its old copies stay as they are until the same reading is sent again. A day's total

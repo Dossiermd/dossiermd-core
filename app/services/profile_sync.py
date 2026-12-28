@@ -551,9 +551,39 @@ async def mirror_measurements_bulk(
             reason=f"profile mirror {len(drafts)} measurements",
             write_mode=write_mode,
         )
+        await _drop_hidden_left_behind(session, drafts, family_id=sib.family_id)
         session.info.setdefault("profile_mirror_families", set()).add(sib.family_id)
         made += len(drafts)
     return made
+
+
+async def _drop_hidden_left_behind(
+    session: AsyncSession, drafts: list[MeasurementDraft], *, family_id: uuid.UUID
+) -> None:
+    """The copies just written take the place of any left behind at their moments. One kept
+    would be listed again once the new copy goes."""
+    times = [d.measured_at for d in drafts]
+    old = (
+        await session.execute(
+            select(
+                Measurement.id,
+                Measurement.member_id,
+                Measurement.metric_type,
+                Measurement.measured_at,
+            ).where(
+                Measurement.family_id == family_id,
+                Measurement.member_id == drafts[0].member_id,
+                Measurement.measured_at.between(min(times), max(times)),
+                Measurement.left_behind,
+                ~listed_once(),
+            )
+        )
+    ).all()
+    if old:
+        await retire_sealed_series(
+            session, family_id, [(r.member_id, r.metric_type, r.measured_at) for r in old]
+        )
+        await session.execute(delete(Measurement).where(Measurement.id.in_([r.id for r in old])))
 
 
 def _decrypt_primaries(

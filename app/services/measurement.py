@@ -1200,6 +1200,11 @@ class RowReading:
     value_ciphertext: bytes
     original_unit: str | None
     document_id: uuid.UUID | None
+    left_behind: bool = False
+
+    @property
+    def copied(self) -> bool:
+        return self.origin_id is not None or self.left_behind
 
     def aad_context(self, column: str) -> bytes:
         # Byte-identical to Measurement.aad_context — the AAD binds ciphertext to the
@@ -1223,6 +1228,7 @@ _ROW_COLUMNS = (
     Measurement.value_ciphertext,
     Measurement.original_unit,
     Measurement.document_id,
+    Measurement.left_behind,
 )
 
 
@@ -2082,9 +2088,8 @@ def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
     other_original = aliased(Measurement)
     original = aliased(Measurement)
     writer = (ObservationSource.device, ObservationSource.health_app)
-    other_is_own = and_(other.origin_id.is_(None), other.left_behind.is_(False))
     return or_(
-        and_(Measurement.origin_id.is_(None), Measurement.left_behind.is_(False)),
+        ~Measurement.copied,
         Measurement.source.not_in(writer),
         ~select(1)
         .select_from(other)
@@ -2099,10 +2104,10 @@ def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
             other.custom_metric.is_not_distinct_from(Measurement.custom_metric),
             # Every sealed name without an index of its own shares this one.
             other.custom_metric.is_distinct_from("h1:v3blind"),
-            other_is_own
+            ~other.copied
             if own_only
             else or_(
-                other_is_own,
+                ~other.copied,
                 and_(Measurement.left_behind, other.origin_id.is_not(None)),
                 other_original.family_id
                 < select(original.family_id)
@@ -2273,7 +2278,7 @@ async def read_series(
     probe = _row_stmt(*args).with_only_columns(
         Measurement.id,
         Measurement.measured_at,
-        Measurement.origin_id,
+        Measurement.copied,
         maintain_column_froms=True,
     )
     if paginated:
@@ -2292,7 +2297,7 @@ async def read_series(
     if chunked:
         # Ascending. Not the copies from another unit: one may stand for a packed reading that is
         # still to be read.
-        row_us_sorted = sorted(_utc_us(at) for _, at, origin_id in row_meta if origin_id is None)
+        row_us_sorted = sorted(_utc_us(at) for _, at, copied in row_meta if not copied)
         taken: list[tuple[int, int]] = []  # (start_us, count)
         after: tuple[datetime.datetime, uuid.UUID] | None = None
         stop = False
@@ -2394,13 +2399,13 @@ async def read_series(
                     m.measured_at,
                 )
                 for m in rows
-                if m.origin_id is None
+                if not m.copied
             }
             if chunks
             else frozenset()
         )
         # The unit's own packed reading is listed instead of a copy from another unit.
-        copied = bool(chunks) and any(m.origin_id is not None for m in rows)
+        copied = bool(chunks) and any(m.copied for m in rows)
         packed: set[tuple[Any, ...]] = set()
         merged: list[tuple[int, str, Measurement | ChunkReading, MeasurementValue | None]] = []
         budget = explode_cap
@@ -2446,7 +2451,7 @@ async def read_series(
                 if copied:
                     packed.add(writer_key(cr, chunk.custom_metric))
         for m in rows:
-            if m.origin_id is not None and writer_key(m, m.custom_metric) in packed:
+            if m.copied and writer_key(m, m.custom_metric) in packed:
                 continue
             if has_v3blind and post_filter_custom:
                 mv = decrypt_measurement(cipher, m)
@@ -2632,7 +2637,7 @@ def _merged_rollup_samples(
             m.measured_at,
         )
         for m in rows
-        if m.origin_id is None
+        if not m.copied
     }
     packed: set[tuple[Any, ...]] = set()
 
@@ -2675,7 +2680,7 @@ def _merged_rollup_samples(
     samples += [
         (rollup_key(m), _row_sample(m))
         for m in rows
-        if m.origin_id is None or writer_key(m, m.custom_metric) not in packed
+        if not m.copied or writer_key(m, m.custom_metric) not in packed
     ]
     return samples
 
