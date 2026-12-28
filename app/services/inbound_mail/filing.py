@@ -444,7 +444,8 @@ async def file_item(
     updated, cancelled = (
         {a.event_id for _p, a in wanted if a.action == kind} for kind in ("update", "cancel")
     )
-    if (updated & cancelled) - {None}:  # applied to one row, the cancellation would hit the new date
+    # Applied to one row, the cancellation would hit the date it was just moved to.
+    if (updated & cancelled) - {None}:
         raise HTTPException(422, MOVED_AND_CANCELLED)
     if private and any(a.action in {"add", "update"} for _p, a in wanted):
         raise HTTPException(422, "A private item can't add or change appointments.")
