@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api";
 import { addDaysIso, today } from "@/lib/utils";
 import { EventDetailBody, resolveEventKeyed } from "./EventDetail";
 import { EventDetailDialog } from "./EventDetailDialog";
+import moved from "../../../tests/fixtures/event_moved_v1.json";
 
 // Resolving a LIVING reminder (a daily supplement or reading) logs the dose and
 // rolls the same row forward. A retry after a lost response therefore resolved the NEXT
@@ -532,11 +533,51 @@ it("deletes an expired pending resolve so a reviewed new attempt can proceed", a
   } finally { vi.useRealTimers(); }
 });
 
-it("closes a dialog that holds a moved event once the person has reviewed it", async () => {
-  state.resolveEvent.mockRejectedValueOnce(new ApiError(409, "This event has moved to another date.", undefined, true));
+const movedRefusal = () => new ApiError(moved.status, "moved", moved.detail, true);
+
+it("says a moved event was not saved and reads it again without a duplicate warning", async () => {
+  state.resolveEvent.mockRejectedValueOnce(movedRefusal());
   const onOpenChange = vi.fn();
   render(<QueryClientProvider client={new QueryClient()}><MemoryRouter>
     <EventDetailDialog familyId="family-1" event={event({ id: "moved-event" })} memberName="Alice" onOpenChange={onOpenChange} />
+  </MemoryRouter></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: /mark done/i }));
+  expect((await screen.findByRole("alert")).textContent).toBe(moved.detail.message);
+  expect(screen.queryByText(/saved history/i)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Start a new entry" })).toBeNull();
+  expect(onOpenChange).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: moved.action }));
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  expect(screen.queryByText("Start a new entry?")).toBeNull();
+  expect(state.resolveEvent).toHaveBeenCalledTimes(1);
+});
+
+it("closes a dialog that holds a moved event without asking to leave", async () => {
+  state.resolveEvent.mockRejectedValueOnce(movedRefusal());
+  const onOpenChange = vi.fn();
+  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter>
+    <EventDetailDialog familyId="family-1" event={event({ id: "moved-close" })} memberName="Alice" onOpenChange={onOpenChange} />
+  </MemoryRouter></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: /mark done/i }));
+  await screen.findByRole("alert");
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+});
+
+it("lets another answer through once a lost attempt turns out to have met a moved event", async () => {
+  state.resolveEvent.mockRejectedValueOnce(new Error("lost")).mockRejectedValueOnce(movedRefusal()).mockResolvedValue(event());
+  const ev = event({ id: "lost-then-moved" });
+  await expect(resolveEventKeyed("family-1", ev, "completed", "old-key-123")).rejects.toThrow("lost");
+  await expect(resolveEventKeyed("family-1", ev, "completed", "old-key-123")).rejects.toMatchObject({ detail: moved.detail });
+  await resolveEventKeyed("family-1", ev, "missed", "new-key-123");
+  expect(keyOf(2)).toBe("new-key-123");
+});
+
+it("closes a dialog that holds a spent attempt once the person has reviewed it", async () => {
+  state.resolveEvent.mockRejectedValueOnce(new ApiError(409, "spent", undefined, true));
+  const onOpenChange = vi.fn();
+  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter>
+    <EventDetailDialog familyId="family-1" event={event({ id: "spent-event" })} memberName="Alice" onOpenChange={onOpenChange} />
   </MemoryRouter></QueryClientProvider>);
   fireEvent.click(await screen.findByRole("button", { name: /mark done/i }));
   fireEvent.click(await screen.findByRole("button", { name: "Start a new entry" }));
