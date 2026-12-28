@@ -208,7 +208,8 @@ fun AllEntriesScreen(vm: MainViewModel, session: Session, onNavigate: (String) -
             HiddenShell.awaitShown()
             val next = loadEntryFeed(vm.repo, session, today.minusDays(days - 1L).toString(), today.toString(), limit, memberId, !vm.locked)
             feed = retainFailedFeed(feed, next)
-            if (next.unavailable.isEmpty()) PrivateOmitted.answered(list, begun)
+            // A refused source keeps no old rows, so only a failed one leaves the list as it was.
+            if (next.failedScopes.isEmpty()) PrivateOmitted.answered(list, begun)
         } finally { loading = false }
     }
     val projected = projectQueuedEntries(pending, session, feed?.regimens.orEmpty())
