@@ -1166,7 +1166,9 @@ final class RepoStubURLProtocol: URLProtocol {
         Self.lock.lock()
         if !settled {
             settled = true
-            Self.abortedRequests.append(request)
+            // The cancel of a retired session can arrive after the next test has reset the counts.
+            let id = request.value(forHTTPHeaderField: Self.sessionHeader)
+            if id.map(Self.retired.contains) != true { Self.abortedRequests.append(request) }
         }
         Self.lock.unlock()
         pending?.cancel()
