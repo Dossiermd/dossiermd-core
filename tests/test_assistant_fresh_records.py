@@ -260,7 +260,8 @@ async def test_a_question_gives_up_on_an_embedder_that_is_down(client, grounding
 
     monkeypatch.setattr(StubEmbedder, "aembed_many", down)
     await _ask(client, token, unit)
-    assert calls == indexer.REFRESH_REFUSED
+    # The newest record and two steps, then single records until the limit (the newest counts).
+    assert calls == 3 + indexer.REFRESH_REFUSED - 1
 
 
 async def test_one_unreadable_record_does_not_hide_the_others(client, grounding):

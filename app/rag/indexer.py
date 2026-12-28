@@ -63,7 +63,7 @@ WORKER_NAME = "rag-indexer"
 REFRESH_LIMIT = 64
 REFRESH_STEP = 8
 REFRESH_SECONDS = 4.0
-#: After this many refused steps in a row the embedding service counts as down for the question.
+#: The records of a refused step are tried one by one, until this many in a row are refused too.
 REFRESH_REFUSED = 4
 
 
@@ -238,7 +238,7 @@ async def refresh_records(session: AsyncSession, family_id: uuid.UUID) -> bool:
     await session.commit()
     embed_by = asyncio.get_running_loop().time() + REFRESH_SECONDS
     steps = deque([stale[:1], *batched(stale[1:REFRESH_LIMIT], REFRESH_STEP)] if stale else [])
-    refused = 0  # in a row
+    refused = 0  # single records in a row
     while steps and refused < REFRESH_REFUSED:
         step = steps.popleft()
         if asyncio.get_running_loop().time() >= embed_by:
@@ -253,8 +253,9 @@ async def refresh_records(session: AsyncSession, family_id: uuid.UUID) -> bool:
         except EmbeddingUnavailable:
             logger.warning("records not refreshed for a question: embedding failed")
             await session.rollback()
-            refused += 1
-            if len(step) > 1:  # perhaps one text only: each record again, on its own
+            if len(step) == 1:
+                refused += 1
+            else:  # perhaps one text only: each record on its own, after the other steps
                 steps.extend([record_id] for record_id in step)
     return len(stale) > REFRESH_LIMIT
 
