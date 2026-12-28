@@ -1490,7 +1490,8 @@ final class DossierMDRepository: @unchecked Sendable {
             return try await OpaqueAccount.emailChange(
                 email: email, newEmail: newEmail, password: body.current_password, secretKey: nil, vaultKeys: vaultKeys
             ) { ke1, blinded in
-                try await api.opaqueReauthStart(OpaqueProofStartIn(ke1: ke1, blinded_element: blinded))
+                try await api.opaqueReauthStart(OpaqueProofStartIn(
+                    ke1: ke1, blinded_element: blinded, preauth_nonce: body.preauth_nonce, attempt_grant: body.attempt_grant))
             }
         }
         var sent = body
@@ -1499,6 +1500,9 @@ final class DossierMDRepository: @unchecked Sendable {
         sent.opaque_ceremony_id = proof.ceremonyId
         sent.opaque_ke3 = proof.ke3
         sent.opaque_rebind = rebind
+        // Spent on the start of the proof.
+        sent.preauth_nonce = nil
+        sent.attempt_grant = nil
         return try await api.changeEmail(sent)
     }
 

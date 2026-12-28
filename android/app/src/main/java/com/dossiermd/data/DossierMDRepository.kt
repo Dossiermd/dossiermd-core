@@ -1295,7 +1295,7 @@ class DossierMDRepository(
             if (vaultKeys.has_secret_key) throw com.dossiermd.security.OpaqueAccount.Refusal(com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE)
             withContext(Dispatchers.Default) {
                 com.dossiermd.security.OpaqueAccount.emailChange(email, newEmail, body.current_password, null, vaultKeys) { ke1, blinded ->
-                    kotlinx.coroutines.runBlocking { api.opaqueReauthStart(OpaqueProofStartIn(ke1, blinded)) }
+                    kotlinx.coroutines.runBlocking { api.opaqueReauthStart(OpaqueProofStartIn(ke1, blinded, body.preauth_nonce, body.attempt_grant)) }
                 }
             }
         }
@@ -1306,6 +1306,9 @@ class DossierMDRepository(
                 opaque_ceremony_id = change.proof.ceremonyId,
                 opaque_ke3 = change.proof.ke3,
                 opaque_rebind = change.rebind,
+                // Spent on the start of the proof.
+                preauth_nonce = null,
+                attempt_grant = null,
             ),
         )
     }

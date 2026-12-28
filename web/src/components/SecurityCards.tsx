@@ -90,8 +90,9 @@ export function ResetHoldBanner() {
       // Exactly one proof: the password, or a passkey assertion (begun under any own family).
       const familyId = activeUnit?.id ?? user?.units?.[0]?.id;
       if (password === null && !familyId) throw new Error(RESET_HOLD_PROOF_REQUIRED);
-      const proof = password !== null ? await provePassword(password) : await reauthPasskeyProof(familyId!);
-      return api.cancelResetHold({ ...proof, ...owner.take() });
+      // The mailed code goes with the step that waits: the password's proof, or the passkey's cancel.
+      if (password !== null) return api.cancelResetHold(await provePassword(password, owner.take));
+      return api.cancelResetHold({ ...await reauthPasskeyProof(familyId!), ...owner.take() });
     },
     onSuccess: () => {
       close();
@@ -154,11 +155,10 @@ export function PasswordCard() {
       // password leaves it.
       if (!email) throw new PasswordProofRefusal(ACCOUNT_KIND_UNREADABLE);
       // The exchange proves the password; the enrolled factor rides the finish.
-      const code = owner.factorCode.trim();
-      owner.setFactorCode("");
+      const factor = owner.takeFactor();
       return changeOpaquePassword({
-        email, currentPassword: current, newPassword: next,
-        secondFactor: async () => ({ ...(code ? { totp_code: code } : {}), ...await passkeyReauth.proof() }),
+        email, currentPassword: current, newPassword: next, admission: owner.take,
+        secondFactor: async () => ({ ...factor, ...await passkeyReauth.proof() }),
       });
     },
     onSuccess: () => {
@@ -285,8 +285,8 @@ export function EmailCard() {
       const newEmail = email.trim().normalize("NFC");
       if (!user?.email) throw new PasswordProofRefusal(ACCOUNT_KIND_UNREADABLE);
       const passkey = await passkeyReauth.proof();
-      const rebind = await opaqueEmailChangeFields({ email: user.email, newEmail, password });
-      return api.changeEmail(newEmail, "", { ...owner.takeReauth(), ...passkey, ...rebind });
+      const rebind = await opaqueEmailChangeFields({ email: user.email, newEmail, password, admission: owner.take });
+      return api.changeEmail(newEmail, "", { ...owner.takeFactor(), ...passkey, ...rebind });
     },
     onSuccess: async (result) => {
       retry.clear("change");
@@ -518,7 +518,7 @@ export function TwoFactorCard() {
   });
   const enable = useMutation({
     onMutate: () => retry.record,
-    mutationFn: async () => api.twofaEnable({ code: code.trim(), ...await prove("current_password", password), ...owner.take() }),
+    mutationFn: async () => api.twofaEnable({ code: code.trim(), ...await prove("current_password", password, owner.take) }),
     onSuccess: (r) => {
       retry.clear("enable");
       setEnableUnknown(false);
@@ -541,7 +541,7 @@ export function TwoFactorCard() {
   });
   const disable = useMutation({
     onMutate: () => retry.record,
-    mutationFn: async () => api.twofaDisable(disableCode.trim(), { ...await prove("current_password", password), ...owner.take() }),
+    mutationFn: async () => api.twofaDisable(disableCode.trim(), { ...await prove("current_password", password, owner.take) }),
     onSuccess: () => {
       retry.clear("disable");
       setDisableCode("");
@@ -565,7 +565,7 @@ export function TwoFactorCard() {
   // never a transport retry of an earlier enable.
   const reissue = useMutation({
     onMutate: () => retry.record,
-    mutationFn: async () => api.twofaEnable({ code: reissueCode.trim(), ...await prove("current_password", password), ...owner.take() }),
+    mutationFn: async () => api.twofaEnable({ code: reissueCode.trim(), ...await prove("current_password", password, owner.take) }),
     onSuccess: (r) => {
       retry.clear("reissue");
       setRecovery(r ? recoveryStepFrom(r.recovery_codes, r.recovery_generation) : recoveryStepNotShown());
@@ -753,8 +753,8 @@ export function PasskeysCard() {
   const add = useMutation({
     onMutate: () => retry.record,
     mutationFn: async () => {
-      const proof = await passkeyReauth.reauth("current_password", password);
-      const optionsJSON = await api.passkeyRegisterBegin({ ...owner.take(), ...(requiresCode ? { totp_code: code.trim() } : {}), ...proof });
+      const proof = await passkeyReauth.reauth("current_password", password, owner.take);
+      const optionsJSON = await api.passkeyRegisterBegin({ ...(requiresCode ? { totp_code: code.trim() } : {}), ...proof });
       const { startRegistration } = await import("@simplewebauthn/browser");
       let credential;
       try {
@@ -801,9 +801,8 @@ export function PasskeysCard() {
   const del = useMutation({
     onMutate: () => retry.record,
     mutationFn: async (id: string) => {
-      const proof = await passkeyReauth.reauth("current_password", password);
+      const proof = await passkeyReauth.reauth("current_password", password, owner.take);
       return api.deletePasskey(id, {
-        ...owner.take(),
         ...(requiresCode ? { totp_code: code.trim() } : {}),
         ...proof,
       });
@@ -984,9 +983,8 @@ export function RecoveryPhraseCard() {
     onMutate: () => ({ record: retry.record, clear: retry.clear }),
     // The unit rides as the mutation variable so the outcome is filed under the unit it ran for.
     mutationFn: async (familyId: string) => {
-      const { password: confirmed, ...passkey } = await passkeyReauth.reauth("password", password);
-      const proof = owner.takeReauth();
-      return api.reissueRecoveryPhrase(familyId, confirmed, { ...proof, ...passkey });
+      const { password: confirmed, ...passkey } = await passkeyReauth.reauth("password", password, owner.take);
+      return api.reissueRecoveryPhrase(familyId, confirmed, { ...owner.takeFactor(), ...passkey });
     },
     onSuccess: (res, familyId, flow) => {
       flow?.clear(`reissue:${familyId}`);

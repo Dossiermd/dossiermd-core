@@ -3,6 +3,7 @@ import { startAuthentication } from "@simplewebauthn/browser";
 import { AuthContext } from "@/providers/AuthProvider";
 import { api, ApiError } from "./api";
 import { passwordProofFields } from "./opaqueAccount";
+import type { TakeOwnerProof } from "./ownerAdmission";
 import { RECENT_AUTH_FAILED } from "./recentAuth";
 
 /** The inline passkey proof a passkey-only account sends with its password (security audit
@@ -64,10 +65,11 @@ export function useReauthPasskey(twoFactorEnabled: boolean | undefined, familyId
      *  needed) and the password confirmation from {@link usePasswordProof}. Spread it LAST into
      *  the body: for an account whose password is never sent it replaces the body's password
      *  field with an empty one and adds the proof. The passkey ceremony runs first; the password
-     *  proof is built last, since it is good for one request. */
-    reauth: async <K extends "password" | "current_password">(field: K, password: string) => {
+     *  proof is built last, since it is good for one request, and takes the mailed code's grant
+     *  (`admission`) then, so a cancelled passkey prompt leaves it unspent. */
+    reauth: async <K extends "password" | "current_password">(field: K, password: string, admission?: TakeOwnerProof) => {
       const passkey = await proof();
-      return { ...await prove(field, password), ...passkey };
+      return { ...await prove(field, password, admission), ...passkey };
     },
     /** Notes a `passkey_required` refusal so the next try runs the ceremony; true when it was one. */
     learn: (err: unknown) => {
@@ -82,13 +84,14 @@ export function useReauthPasskey(twoFactorEnabled: boolean | undefined, familyId
  * The ONE way a form confirms the current password. `prove("password", typed)` returns the body
  * fields to spread into the sensitive request: `opaque_ceremony_id` + `opaque_ke3`, and that
  * field EMPTY, because the password is never sent (`lib/opaqueAccount.ts`). Call it last, right
- * before the request: one proof is good for one request.
+ * before the request: one proof is good for one request. A form that offers the mailed sign-in code
+ * passes `owner.take` as `admission`; the grant never goes in the form's own body.
  */
 export function usePasswordProof() {
   const email = useContext(AuthContext)?.user?.email;
   return useCallback(
-    <K extends "password" | "current_password">(field: K, password: string) =>
-      passwordProofFields(field, password, { email }),
+    <K extends "password" | "current_password">(field: K, password: string, admission?: TakeOwnerProof) =>
+      passwordProofFields(field, password, { email }, { admission }),
     [email],
   );
 }
@@ -98,7 +101,8 @@ export function usePasswordProof() {
 export function usePasswordProofOmitting() {
   const email = useContext(AuthContext)?.user?.email;
   return useCallback(
-    (password: string) => passwordProofFields("current_password", password, { email }, { omit: true }),
+    (password: string, admission?: TakeOwnerProof) =>
+      passwordProofFields("current_password", password, { email }, { omit: true, admission }),
     [email],
   );
 }

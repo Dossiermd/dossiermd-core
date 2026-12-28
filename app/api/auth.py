@@ -81,6 +81,7 @@ from app.schemas import (
     CloseAccountValidationErrorOut,
     CountryAvailabilityCheckOut,
     CountryCode,
+    OwnerAdmissionRequest,
     OwnerProofRequest,
     RecoveryCodesReplacedError,
     RefreshRequest,
@@ -706,7 +707,7 @@ async def admit_authenticated(
     purpose: AuthPurpose,
     *,
     enrollment: bool = False,
-    owner_proof: OwnerProofRequest | None = None,
+    owner_proof: OwnerAdmissionRequest | None = None,
     charged_at_start: bool = False,
 ) -> AuthReservation:
     """``charged_at_start``: the request carries the KE3 of an OPAQUE proof. Its start waited

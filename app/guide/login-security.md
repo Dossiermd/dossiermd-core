@@ -173,6 +173,10 @@
   At sign-in the grant goes with `/auth/opaque/login/start`, which claims it; the stored
   ceremony carries the admission to `/finish` (`owner_ceremony` / `resume_owner`), so
   neither step waits. The attempt is charged like any other.
+  On a password-confirmed form the grant goes with the start of the password proof
+  (`/auth/opaque/reauth/start`, `/auth/opaque/change-password/start`), the step that waits; the
+  form that carries the proof needs no admission. All three apps move it there. Only a form
+  confirmed by a passkey still carries the grant itself.
   Primary factor continuation is in the signed challenge; clients do not resend a consumed
   grant or send an unpaired nonce on factor verification. Reauth proof stays scoped to the
   current session. Web `authLinkMemory.ts` strips the new `/signin-link` fragment before

@@ -723,7 +723,8 @@ class ApiService: @unchecked Sendable {
     /// Encodes a JSON body. The account password is never sent (`AccountPasswordBody`): the password runs an OPAQUE exchange with
     /// `POST /auth/opaque/reauth/start` on this device and the body carries the proof
     /// (`opaque_ceremony_id` + `opaque_ke3`) where the password was, the field sent empty or left
-    /// out. A wrong password is found here and reads as the server's own 400. Nothing protected is
+    /// out. A mailed sign-in code's grant moves from the form to that start, the step that waits.
+    /// A wrong password is found here and reads as the server's own 400. Nothing protected is
     /// sent for an email change that still carries the password (the form runs
     /// `opaqueEmailChange`) or a Secret Key account, which the app cannot ask for mid-form yet.
     /// TWIN: Android data/Network.kt `OpaquePasswordProofInterceptor` ↔ web lib/opaqueAccount.ts
@@ -740,8 +741,9 @@ class ApiService: @unchecked Sendable {
         let keys = try await vaultKeys()
         if keys.has_secret_key { throw OpaqueAccount.Refusal(message: OpaqueAccount.secretKeyUnavailable) }
         let email = try await me().email
+        let admission = body as? OwnerAdmissionRequest
         let proof = try await OpaqueAccount.reauthProof(email: email, password: password, secretKey: nil) { ke1 in
-            try await self.opaqueReauthStart(OpaqueProofStartIn(ke1: ke1))
+            try await self.opaqueReauthStart(OpaqueProofStartIn(ke1: ke1, preauth_nonce: admission?.preauth_nonce, attempt_grant: admission?.attempt_grant))
         }
         return try OpaqueAccount.provenBody(encoded, proof: proof, omit: carrier.omitsPasswordBesideProof)
     }

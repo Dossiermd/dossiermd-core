@@ -870,9 +870,13 @@ struct ChangeEmailRequest: Codable, Hashable {
 
 // A password-never-sent account proves its current password without sending it
 // (`Security/OpaqueAccount.swift`). TWIN: Android data/ApiModels.kt, web api.gen.ts.
+/// `preauth_nonce` + `attempt_grant`: a mailed sign-in code's admission. It goes with this step, the
+/// one that waits, never with the form that carries the proof.
 struct OpaqueProofStartIn: Codable, Hashable {
     var ke1: String
     var blinded_element: String? = nil
+    var preauth_nonce: String? = nil
+    var attempt_grant: String? = nil
 }
 
 struct OpaqueProofStartOut: Codable, Hashable {

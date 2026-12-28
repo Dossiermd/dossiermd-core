@@ -11,7 +11,7 @@ import { api, ApiError, clearTokens } from "@/lib/api";
 import { AuthContext } from "@/providers/AuthProvider";
 import type { Me } from "@/lib/types";
 import { EmailCard, PasswordCard, PasskeysCard, TwoFactorCard } from "./SecurityCards";
-import { changeOf, proofOf } from "@/test/passwordProof";
+import { admittedWith, changeOf, proofOf } from "@/test/passwordProof";
 
 vi.mock("@/lib/opaqueAccount", async (original) =>
   (await import("@/test/passwordProof")).withoutExchange(await original()));
@@ -105,9 +105,13 @@ it.each(["password", "email"])("uses a same-session owner code for %s reauth wit
   else fireEvent.change(screen.getByLabelText("New email address"), { target: { value: "next@example.com" } });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: kind === "password" ? "Change password" : "Change email" })));
   expect(exchange.mock.calls[0][0]).toMatchObject({ stage: "reauth", email: "ada@example.com" });
-  // The password change is an exchange that takes the factor only; the email change spends the grant.
+  // The grant goes with the start of the password proof, the step that waits, never with the form.
+  expect(admittedWith[admittedWith.length - 1]).toEqual({ attempt_grant: "owner-grant", preauth_nonce: exchange.mock.calls[0][0].preauth_nonce });
   if (kind === "password") expect(change.mock.calls[1][0]).toMatchObject({ ...changeOf("current password", "new long password"), totp_code: "123456" });
-  else expect(change.mock.calls[1][2]).toMatchObject({ ...proofOf("current password"), attempt_grant: "owner-grant", preauth_nonce: exchange.mock.calls[0][0].preauth_nonce, totp_code: "123456" });
+  else {
+    expect(change.mock.calls[1][2]).toMatchObject({ ...proofOf("current password"), totp_code: "123456" });
+    expect(change.mock.calls[1][2]).not.toHaveProperty("attempt_grant");
+  }
 });
 
 it("cannot submit credentials while its owner exchange is pending", async () => {
@@ -142,5 +146,6 @@ it("requires current password before spending the protected factor-disable grant
   expect(disable).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "current password" } });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Disable" })));
-  expect(disable).toHaveBeenCalledWith("123456", expect.objectContaining({ current_password: "", ...proofOf("current password"), attempt_grant: "owner-grant" }));
+  expect(disable).toHaveBeenCalledWith("123456", { current_password: "", ...proofOf("current password") });
+  expect(admittedWith[admittedWith.length - 1]).toMatchObject({ attempt_grant: "owner-grant" });
 });

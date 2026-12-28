@@ -130,9 +130,17 @@ fun ClaimGrantDialog(repo: DossierMDRepository, session: Session, familyId: Stri
                             recipient = candidates.first { it.user_id == login }.email
                             write.run("Could not create a claim code. Try again.", {
                                 var retain = false
-                                // The admission proof rides both sends: the 428 precedes every credential check.
-                                try { result = reauth.send(familyId) { passkey -> owner.attempt { proof -> sharing.runSharing { stepUp -> repo.api.createClaimGrant(familyId, memberId, body.copy(preauth_nonce = proof?.nonce, attempt_grant = proof?.grant,
-                                    passkey_handle = passkey?.handle, passkey_assertion = passkey?.assertion), stepUp) } } } }
+                                // The first send spends the mailed code on its password proof. The sharing prompt
+                                // then clears any wait, so the second send needs none.
+                                try { result = reauth.send(familyId) { passkey -> owner.attempt { proof ->
+                                    var admission = proof
+                                    sharing.runSharing { stepUp ->
+                                        val once = admission
+                                        admission = null
+                                        repo.api.createClaimGrant(familyId, memberId, body.copy(preauth_nonce = once?.nonce, attempt_grant = once?.grant,
+                                            passkey_handle = passkey?.handle, passkey_assertion = passkey?.assertion), stepUp)
+                                    }
+                                } } }
                                 // A passkey still owed keeps what was typed: the next Create adds the passkey.
                                 catch (failure: Exception) { retain = authRetryMessage(failure) != null || isPasskeyRequired(failure) || failure is ReauthPasskeyRefusal; throw failure }
                                 finally { if (!retain) { password = ""; code = "" } }

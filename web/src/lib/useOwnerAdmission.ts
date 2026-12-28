@@ -95,7 +95,8 @@ export function useOwnerAdmission(email: string, stage: "primary" | "reauth", fl
   return { scope: state, get ready() { return admission().ready; }, busy: state.busy, message: retry.message("mail") ?? retry.message("exchange") ?? state.message,
     request: () => run("mail"), exchange: (code: string) => run("exchange", code), retry,
     take,
-    takeReauth: () => { const proof = take(); const result = proof ? { ...proof, ...(state.factorCode ? { totp_code: state.factorCode.trim() } : {}) } : undefined; setFactorCode(""); render(n => n + 1); return result; },
+    /** The typed second factor for the form's body, cleared as it is read. */
+    takeFactor: () => { const code = state.factorCode.trim(); setFactorCode(""); return code ? { totp_code: code } : {}; },
     factorCode: state.factorCode, setFactorCode, clear,
   };
 }
