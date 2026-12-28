@@ -1,7 +1,7 @@
 """a copy that stays when its original is deleted
 
-Revision ID: 0030_measurement_left_behind
-Revises: 0026_graduation_link_keys
+Revision ID: 0029_measurement_left_behind
+Revises: 0028_drop_server_held_keys
 Create Date: 2026-12-28
 """
 
@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0030_measurement_left_behind"
-down_revision = "0026_graduation_link_keys"
+revision = "0029_measurement_left_behind"
+down_revision = "0028_drop_server_held_keys"
 branch_labels = None
 depends_on = None
 
