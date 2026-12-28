@@ -578,6 +578,7 @@ async def test_forwarded_mail_edit_cannot_restore_private_reminder_name(client):
                 targets={row.id: row},
                 link_doc_id=None,
                 principal=Principal.user(uid),
+                today=datetime.date.today(),
                 cipher=cipher,
             )
         await session.commit()

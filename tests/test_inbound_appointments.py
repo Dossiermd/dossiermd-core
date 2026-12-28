@@ -485,6 +485,69 @@ async def test_a_cancellation_on_the_same_day_matches(client):
 
 
 @pytest.mark.asyncio
+async def test_a_cancellation_matches_only_its_own_visit_of_a_series(client):
+    token, fid, self_id = await _ctx(client, "series@example.com")
+    eid = await _event(client, token, fid, self_id, "2026-10-14", "Physio session", "Clinic")
+    repeating = await client.patch(
+        f"/families/{fid}/events/{eid}",
+        json={"recurrence_interval": 1, "recurrence_unit": "week"},
+        headers=_auth(token),
+    )
+    assert repeating.status_code == 200, repeating.text
+    words = {"title": "Physio session", "location": "Clinic"}
+    [same, other, moved] = await _match(
+        fid,
+        self_id,
+        [
+            _p("cancel", "2026-10-14", **words),
+            _p("cancel", "2026-10-07", **words),
+            _p("reschedule", "2026-10-07", **words),
+        ],
+    )
+    assert (same.match_event_id, other.match_event_id) == (eid, None)
+    assert moved.match_event_id == eid
+
+    # A UID that names the series never falls back to a look-alike one-off appointment.
+    from app.models.schedule import CalendarEvent
+
+    look_alike = await _event(client, token, fid, self_id, "2026-10-20", "Physio session", "Clinic")
+    uid_hash = "a" * 64
+    import app.db as _db
+
+    async with _db.SessionLocal() as session:
+        (await session.get(CalendarEvent, eid)).external_uid_hash = uid_hash
+        await session.commit()
+    [named, unnamed] = await _match(
+        fid,
+        self_id,
+        [
+            _p("cancel", "2026-10-07", uid_hash=uid_hash, **words),
+            _p("cancel", "2026-10-07", **words),
+        ],
+    )
+    assert (named.match_event_id, unnamed.match_event_id) == (None, look_alike)
+
+    # The same email again once its visit is cancelled and the next one is months away.
+    async with _db.SessionLocal() as session:
+        visit = await session.get(CalendarEvent, eid)
+        visit.scheduled_for = dt.date(2027, 1, 14)
+        await session.commit()
+    [again] = await _match(fid, self_id, [_p("cancel", "2026-10-14", uid_hash=uid_hash, **words)])
+    assert again.match_event_id is None
+
+    # Two open visits share the UID: the one on the email's date is meant, not the newest.
+    newer = await _event(client, token, fid, self_id, "2027-01-07", "Physio session", "Clinic")
+    async with _db.SessionLocal() as session:
+        first = await session.get(CalendarEvent, eid)
+        newest = await session.get(CalendarEvent, newer)
+        newest.external_uid_hash = uid_hash
+        newest.recurrence_interval, newest.recurrence_unit = 1, first.recurrence_unit
+        await session.commit()
+    [exact] = await _match(fid, self_id, [_p("cancel", "2027-01-14", uid_hash=uid_hash, **words)])
+    assert exact.match_event_id == eid
+
+
+@pytest.mark.asyncio
 async def test_shared_words_match_a_moved_appointment(client):
     token, fid, self_id = await _ctx(client, "words@example.com")
     await _event(client, token, fid, self_id, "2026-10-20", "Physio session", "Leisure centre")

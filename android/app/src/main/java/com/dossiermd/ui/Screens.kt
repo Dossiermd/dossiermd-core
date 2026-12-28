@@ -490,7 +490,7 @@ internal fun EventDetailDialog(
     var leaving by remember { mutableStateOf(false) }
     val requestDismiss = {
         if (!busy && write?.busy != true) {
-            if (write?.snapshot != null) leaving = true else onDismiss()
+            if (write?.snapshot != null && write.error != EVENT_MOVED) leaving = true else onDismiss()
         }
     }
     FormLeaveConfirmation(leaving, onKeep = { leaving = false }, onLeave = {

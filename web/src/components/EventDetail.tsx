@@ -45,7 +45,7 @@ import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { canRescheduleEvent, eventTimeLabel, rescheduledEventCreate } from "@/lib/eventActions";
 import { createOutcomeUnknown, newIdempotencyKey } from "@/lib/idempotency";
-import { useFormWrite } from "@/lib/useFormWrite";
+import { EVENT_MOVED, isEventMoved, useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useAuth } from "@/providers/AuthProvider";
 import type { Schemas } from "@/lib/schema";
@@ -159,8 +159,9 @@ export async function resolveEventKeyed(
   } catch (error) {
     // A refusal the person can correct stored nothing, so the next tap may choose another outcome.
     // After an answer that was lost, the first outcome stays: it may have been recorded.
+    // A moved event proves that it was not: a recorded one is answered before the date is checked.
     if (createOutcomeUnknown(error)) pending.uncertain = true;
-    else if (!pending.uncertain && error instanceof ApiError && (error.status === 422 || error.status === 428)
+    else if ((isEventMoved(error) || (!pending.uncertain && error instanceof ApiError && (error.status === 422 || error.status === 428)))
       && pendingResolveKeys.get(scope) === pending) pendingResolveKeys.delete(scope);
     throw error;
   }
@@ -246,7 +247,7 @@ function EventDetailContent({
     send: async (snapshot) => ({ outcome: "confirmed", result: await api.createEvent(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }) }),
     onAcknowledged: () => { refresh(); toast.success("Rescheduled — new event added"); onDone(); },
   });
-  const unresolved = (resolve.snapshot !== null && resolve.phase !== "confirmed") || (reschedule.snapshot !== null && reschedule.phase !== "confirmed");
+  const unresolved = (resolve.snapshot !== null && resolve.phase !== "confirmed" && resolve.error !== EVENT_MOVED) || (reschedule.snapshot !== null && reschedule.phase !== "confirmed");
   useEffect(() => { onPendingChange?.(unresolved); }, [unresolved, onPendingChange]);
   useEffect(() => {
     if (!unresolved) return;
