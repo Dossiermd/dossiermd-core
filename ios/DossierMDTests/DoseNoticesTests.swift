@@ -112,6 +112,18 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertTrue(slots([two], reminders: [Self.event("s", "2026-12-22", "08:00", status: "cancelled")]).isEmpty)
     }
 
+    func testACycleDayHasItsOwnReminderTimes() {
+        // Tomorrow's evening reminder was moved to 06:00: today keeps its two.
+        let moved: [String: Any] = ["reminder_times_by_day": ["2026-12-22": ["08:00", "20:00"], "2026-12-23": ["06:00", "08:00"]]]
+        let all = ["06:00", "08:00", "20:00"], own = ["08:00", "20:00"]
+        let reminders = [Self.event("s", "2026-12-22", "08:00"), Self.event("s", "2026-12-22", "20:00")]
+        let found = slots([item(times: all, slots: own, today: 1, extra: moved)], reminders: reminders)
+        XCTAssertEqual(found.first?.id, "dose:s:2026-12-22:20:00", "the first dose covers the morning")
+        XCTAssertEqual(found.first?.cover, 1)
+        let cycle = item(times: all, slots: own, extra: moved)
+        XCTAssertEqual(["06:00", "08:00"].map { doseCover(cycle, day: "2026-12-23", time: $0, logged: 0) }, [1, 2])
+    }
+
     func testDosesWaitingInTheQueueCoverTheEarliestReminders() {
         let found = slots([item(times: ["08:00", "20:00"])]).prefix(3).map { ($0.id, $0.scheduled(neutral: false)) }
         func covered(_ queued: [OfflineQueue.PendingWrite]) -> [Bool] {

@@ -1980,9 +1980,50 @@ async def test_a_dose_on_a_cycle_covers_todays_reminder_not_another_on_days(clie
     other = next(e for e in await _events(sid) if e.scheduled_for != datetime.date.today())
     r = await client.patch(f"{base}/events/{other.id}", json={"scheduled_time": "06:00"}, headers=h)
     assert r.status_code == 200, r.text
+    # The phones get that day's own times; every other day keeps the item's usual ones.
+    r = await client.get(f"{base}/supplements", headers=h)
+    item = r.json()[0]
+    assert item["reminder_times"] == ["08:00", "20:00", "06:00"]
+    by_day = item["reminder_times_by_day"]
+    assert by_day[day] == ["08:00", "20:00"]
+    kept = "20:00" if other.scheduled_time == "08:00" else "08:00"
+    moved_day = other.scheduled_for.isoformat()
+    assert by_day.pop(moved_day) == ["06:00", kept]
+    # The cycle starts today, so yesterday was an off day.
+    yesterday = datetime.date.today() - datetime.timedelta(days=1)
+    assert by_day.pop(yesterday.isoformat()) == []
+    assert len(by_day) >= 5 and all(t == ["08:00", "20:00"] for t in by_day.values())
     r = await client.post(f"{base}/supplements/{sid}/log", json={"taken_on": day}, headers=h)
     assert r.status_code == 201, r.text
     assert await listed() == ["20:00"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("off", ["pause", "reminders off"])
+async def test_reminders_turned_on_again_keep_which_one_a_dose_answered(client, monkeypatch, off):
+    base, sid, h, events, _ = await _dose_day(
+        client, monkeypatch, f"dose-{off[0]}@example.com", [{"time": "08:00"}, {"time": "20:00"}]
+    )
+    unit = base.rsplit("/", 1)[1]
+    day = datetime.date.today().isoformat()
+    # From the calendar, which names the reminder itself and not its time.
+    r = await client.post(
+        f"{base}/events/{events['20:00']}/resolve",
+        json={"status": "completed", "scheduled_for": day},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    for _ in range(2):
+        if off == "pause":
+            await _patch(client, unit, h, sid, {"active": False})
+            back = await _patch(client, unit, h, sid, {"active": True})
+        else:
+            r = await client.get(f"{base}/supplements", headers=h)
+            schedule = r.json()[0]["schedule"]
+            await _patch(client, unit, h, sid, {"schedule": {**schedule, "remind": False}})
+            back = await _patch(client, unit, h, sid, {"schedule": {**schedule, "remind": True}})
+        assert back["reminder_times"] == ["08:00", "20:00"]
+        assert back["answered_times"] == ["20:00"]
 
 
 @pytest.mark.asyncio
