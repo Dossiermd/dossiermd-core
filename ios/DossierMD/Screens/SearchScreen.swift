@@ -191,6 +191,7 @@ private struct SearchContent: View {
                 search.clear()
                 return
             }
+            search.clear() // a sweep can run with hits still listed
             search.begin()
             do {
                 try await Task.sleep(nanoseconds: 250_000_000)
