@@ -581,7 +581,8 @@ async def _collect(
                 _scope(
                     select(Assessment).where(Assessment.family_id == family_id),
                     Assessment.member_id,
-                )
+                    # As the app lists them: the offline viewer keeps this order within a day.
+                ).order_by(Assessment.taken_on.desc(), Assessment.created_at.desc())
             )
         ).scalars()
     )
@@ -1549,6 +1550,7 @@ async def _collect(
                     "severity": payload.get("severity"),
                     "answers": payload.get("answers") or {},
                     "notes": payload.get("notes"),
+                    "created_at": _utc(asm.created_at).isoformat(),
                 }
             )
 
@@ -3159,6 +3161,16 @@ def _archive_dose(sup: dict[str, Any]) -> tuple[float | None, str | None]:
     return dose, unit
 
 
+def _archive_recorded_at(value: object) -> datetime.datetime:
+    """When a row was recorded. A time in the future counts as now."""
+    try:
+        # An extreme offset can parse yet leave the UTC range ("0001-01-01T00:00+01:00").
+        recorded_at = _utc(datetime.datetime.fromisoformat(str(value)))
+    except (ValueError, OverflowError) as exc:
+        raise ValueError("Invalid recorded time in archive.") from exc
+    return min(recorded_at, datetime.datetime.now(datetime.UTC))
+
+
 def _archive_supply(
     sup: dict[str, Any],
 ) -> tuple[dict[str, Any] | None, float | None, list[_ArchivedEntry]]:
@@ -4361,6 +4373,8 @@ async def apply_portable_import(
                 taken_on=datetime.date.fromisoformat(asm["taken_on"]),
                 payload_ciphertext=b"",
             )
+            if asm.get("created_at"):
+                assessment.created_at = _archive_recorded_at(asm["created_at"])
             session.add(assessment)
             asm_payload: dict[str, Any] = {
                 "answers": asm.get("answers") or {},
