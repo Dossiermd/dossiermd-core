@@ -616,7 +616,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
                 repo: repo,
                 session: session,
                 members: people,
-                defaultMemberId: ActivePerson.shared.memberId ?? addDefaultMemberId,
+                defaultMemberId: people.first { $0.id == ActivePerson.shared.memberId }?.id ?? addDefaultMemberId,
                 onEvent: { person, kind in
                     quickAdd = (person, kind)
                     addOpenRevision += 1 // a fresh form for this choice

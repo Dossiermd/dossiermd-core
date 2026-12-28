@@ -242,13 +242,22 @@ object ActivePerson {
     internal var scope by mutableStateOf<PersonSelectionScope?>(null)
         private set
 
+    /** Whom the person chose while the login's own person isn't known ([Session.selfUnknown]).
+     *  Never someone shared from another family. */
+    internal var standInId by mutableStateOf<String?>(null)
+
+    internal fun standIn(id: String?) {
+        standInId = id
+        memberId = id
+    }
+
     internal fun bindScope(next: PersonSelectionScope) {
-        if (scope != next) memberId = null
+        if (scope != next) standIn(null)
         scope = next
     }
 
     fun clear() {
-        memberId = null
+        standIn(null)
         scope = null
     }
 }
@@ -1333,7 +1342,7 @@ private fun MainShellContent(
     val shellMembers = shellRoster.takeUnless { nobodyKnown(state.session) }
     // Read-safe: names for the shell; no list or count is drawn from it.
     val shellMemberList = shellMembers?.getOrNull().orEmpty()
-    val targetPerson = quickAddPerson(shellMemberList, ActivePerson.memberId, selfId, state.session.selfUnknown)
+    val targetPerson = quickAddPerson(shellMemberList, ActivePerson.memberId, state.session.defaultPersonId)
     val openQuickAddVoice: ((Boolean) -> Unit)? =
         if (canAdd && !state.session.me.is_demo && state.session.flag("voice") && targetPerson != null) ({ autoStart ->
             if (quickAddOpen) focusHandoff.handoff()
@@ -1346,11 +1355,12 @@ private fun MainShellContent(
     val shellMemberIds = shellRoster?.getOrNull()?.mapTo(linkedSetOf()) { it.id }
     val routeMemberId = backStack?.arguments?.getString("memberId")
     LaunchedEffect(state.session.me.id, state.session.activeFamilyId, selfId, state.session.selfUnknown, shellMemberIds, route, routeMemberId) {
+        if (shellMemberIds != null && ActivePerson.standInId !in shellMemberIds) ActivePerson.standInId = null
         ActivePerson.memberId = resolvedActivePerson(
             routePattern = route,
             routeMemberId = routeMemberId,
             currentMemberId = ActivePerson.memberId,
-            selfMemberId = selfId,
+            selfMemberId = state.session.defaultPersonId,
             validMemberIds = shellMemberIds,
             selectionScope = ActivePerson.scope,
             sessionScope = PersonSelectionScope(state.session.me.id, state.session.activeFamilyId),

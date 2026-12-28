@@ -131,7 +131,7 @@ private struct MeScreenContent: View {
         let members = membersState.value ?? []
         return members.first { $0.user_id == session.me.id }
             ?? members.first { $0.is_self }
-            ?? (session.selfUnknown ? members.first { $0.id == ActivePerson.shared.memberId } : members.first)
+            ?? (session.selfUnknown ? members.first { $0.id == session.defaultPersonId } : members.first)
     }
 
     @Environment(\.regimenDisplay) private var display

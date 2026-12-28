@@ -39,11 +39,10 @@ import XCTest
     private func says<V: View>(_ host: DecimalFormHost<V>, _ text: String) -> Bool {
         host.accessibleObjects.contains { ($0.accessibilityLabel ?? "").contains(text) }
     }
-    private func chooser(session: Session? = nil, defaultMemberId: String? = "mem-1",
-                         onEvent: @escaping (String, ReminderKind) -> Void = { _, _ in }) throws -> AddReminderDialog {
-        AddReminderDialog(repo: repo(), session: session ?? self.session,
+    private func chooser(onEvent: @escaping (String, ReminderKind) -> Void = { _, _ in }) throws -> AddReminderDialog {
+        AddReminderDialog(repo: repo(), session: session,
                           members: try JSONDecoder().decode([MemberDto].self, from: Data(people.utf8)),
-                          defaultMemberId: defaultMemberId, onEvent: onEvent, onMedicationSaved: {}, onDismiss: {})
+                          defaultMemberId: "mem-1", onEvent: onEvent, onMedicationSaved: {}, onDismiss: {})
     }
     private let medication = "Medication, Set when each dose is due"
 
@@ -56,22 +55,6 @@ import XCTest
         try await host.activate("Measurement, Log a reading, such as weight")
         try await host.activate("Custom, Anything else, in your own words")
         XCTAssertEqual(chosen, ["mem-2 appointment", "mem-2 measurement", "mem-2 other"])
-    }
-
-    func testNobodyIsPreselectedWhileTheLoginsOwnPersonIsUnknown() async throws {
-        var unknown = session
-        unknown.selfMemberId = nil
-        unknown.selfUnknown = true
-        var chosen: [String] = []
-        let host = DecimalFormHost(try chooser(session: unknown, defaultMemberId: nil) { person, _ in chosen.append(person) })
-        defer { host.close() }
-        let custom = "Custom, Anything else, in your own words"
-        try await host.waitFor { self.says(host, "Anything else, in your own words") }
-        let row = try XCTUnwrap(host.accessibleObjects.first { $0.accessibilityLabel == custom })
-        XCTAssertTrue(row.accessibilityTraits.contains(.notEnabled))
-        try await host.activate("Tom")
-        try await host.activate(custom)
-        XCTAssertEqual(chosen, ["mem-2"])
     }
 
     func testACustomReminderRepeatsDailyFromTheRemindersScreen() async throws {

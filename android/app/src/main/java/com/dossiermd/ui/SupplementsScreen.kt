@@ -675,7 +675,7 @@ private fun RegimenContent(
      *  here carries a person switcher, so this is a starting point rather than a decision. */
     fun formMemberId(): String = memberId
         ?: ActivePerson.memberId?.takeIf { id -> memberList.any { it.id == id } }
-        ?: selfId?.takeIf { id -> memberList.any { it.id == id } }
+        ?: session.defaultPersonId?.takeIf { id -> memberList.any { it.id == id } }
         ?: memberList.first().id
     /** Opens the add form for the selected person, else the active person, else self. The form
      *  carries a person switcher, so no separate "who is this for?" step is needed. */

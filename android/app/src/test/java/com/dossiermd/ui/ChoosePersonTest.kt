@@ -55,14 +55,17 @@ class ChoosePersonTest {
         compose.awaitText("Maya Ellison")
         compose.shows(FamilyKeyGateCopy.CHOOSE_TITLE)
         compose.shows(FamilyKeyGateCopy.CHOOSE_BODY)
-        compose.shows("Shared from Silva family")
+        // Someone shared from another family can't stand in: nothing can be added for them here.
+        compose.onNodeWithText("Ana Silva").assertDoesNotExist()
         Assert.assertNull(ActivePerson.memberId)
         compose.capture("choose-person-offline")
         compose.onNodeWithText("Robert Ellison").performClick()
         compose.runOnIdle {
             Assert.assertEquals("mem-2", ActivePerson.memberId)
             Assert.assertFalse(selfPending(Dest.Home.route, session))
-            // New entries start on them too, not on the family's first person.
+            // New entries fall back to them, not to the family's first person, also while someone
+            // shared from another family is open.
+            ActivePerson.memberId = "mem-3"
             Assert.assertEquals("mem-2", session.defaultPersonId)
             Assert.assertEquals("mem-1", session.copy(selfMemberId = "mem-1").defaultPersonId)
         }
@@ -80,8 +83,8 @@ class ChoosePersonTest {
         compose.capture("choose-person-offline-large-text")
     }
 
-    @Test fun aCopyWithoutPeopleOffersARetry() {
-        save("[]")
+    @Test fun aCopyWithoutTheFamilysPeopleOffersARetry() {
+        save("""[{"id":"mem-3","display_name":"Ana Silva","linked_unit_name":"Silva family"}]""")
         var retries = 0
         val repo = api.repository(vault)
         compose.renderScreen { SelfPendingPage(repo, FAMILY_ID) { retries++ } }

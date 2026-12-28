@@ -136,13 +136,22 @@ import UIKit
     @Published var memberId: String?
     private(set) var scope: PersonSelectionScope?
 
+    /// Whom the person chose while the login's own person isn't known (`Session.selfUnknown`).
+    /// Never someone shared from another family.
+    @Published var standInId: String?
+
+    func standIn(_ id: String?) {
+        standInId = id
+        memberId = id
+    }
+
     func bindScope(_ next: PersonSelectionScope) {
-        if scope != next { memberId = nil }
+        if scope != next { standIn(nil) }
         scope = next
     }
 
     func clear() {
-        memberId = nil
+        standIn(nil)
         scope = nil
     }
 }

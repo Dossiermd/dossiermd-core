@@ -186,7 +186,7 @@ fun ExerciseScreen(
     // The active person comes from the top-bar switcher (ActivePerson); a deep-link arg wins.
     val requestedId = preselectMemberId ?: ActivePerson.memberId ?: session.selfMemberId
     val memberId = requestedId?.takeIf { id -> localMembers.any { it.id == id } }
-        ?: session.selfMemberId?.takeIf { id -> localMembers.any { it.id == id } }
+        ?: session.defaultPersonId?.takeIf { id -> localMembers.any { it.id == id } }
         ?: localMembers.firstOrNull()?.id
     // The roster [memberId] was chosen from: read live in the effect, a roster that landed in between would pair
     // with the old null [memberId] and decline a request that has a person.

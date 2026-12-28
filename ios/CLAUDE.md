@@ -362,8 +362,8 @@ a test-bundle resource read by `ClientSignalTests.swift`.
   would take the family's first person for the login's own. Offline the page is a
   chooser instead (`ChoosePersonPage`): a saved copy that names nobody as the login's own is
   `Session.selfUnknown` too, because only the server can say that a login has no person. While it
-  is, nothing falls back to the family's first person (`resolvedActivePerson`); the
-  person somebody chooses, or opens by a link, ends the wait. A form's preselected person is
+  is, nothing falls back to the family's first person: the chosen one (`ActivePerson.standInId`,
+  never someone shared from another family) ends the wait. A fallback for a new entry is
   `Session.defaultPersonId`, never `selfMemberId` alone. Every
   unlock, a full sign-in included, refuses a bundle below the held epoch or below the per-login floor
   (`keyEpochFloorKey` in `UserDefaults`, kept across sign-out).

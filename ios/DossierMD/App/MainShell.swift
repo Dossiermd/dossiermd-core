@@ -116,13 +116,14 @@ struct MainShell: View {
         return list.first?.id
     }
     /// Who a quick-add reading / dose / medication is for: the header's active person when the
-    /// roster has them (what every page is showing), else the signed-in user's own person.
+    /// roster has them (what every page is showing), else the signed-in user's own person. Never
+    /// someone shared from another family: nothing can be added for them here.
     /// Intimacy stays self-only. Twin: web QuickActions, android AppRoot quick-add targets.
     private var quickAddSubject: String? {
-        if let id = activePerson.memberId, shellMembers.value?.contains(where: { $0.id == id }) == true {
+        if let id = activePerson.memberId, shellMembers.value?.contains(where: { $0.id == id && $0.linked_unit_name == nil }) == true {
             return id
         }
-        return selfId
+        return session.defaultPersonId
     }
     private var voiceAvailable: Bool {
         canAdd && !session.me.is_demo && session.flag("voice") && quickAddSubject != nil
@@ -467,10 +468,11 @@ struct MainShell: View {
             try await vm.repo.api.members(session.activeFamilyId)
         }
         .onChange(of: PersonRoster(ids: shellMembers.value?.map(\.id), selfUnknown: session.selfUnknown), initial: true) { _, roster in
+            if let ids = roster.ids, let chosen = activePerson.standInId, !ids.contains(chosen) { activePerson.standInId = nil }
             activePerson.memberId = resolvedActivePerson(
                 routeMemberId: explicitMemberId(in: visibleRoute),
                 currentMemberId: activePerson.memberId,
-                selfMemberId: selfId,
+                selfMemberId: session.defaultPersonId,
                 validMemberIds: roster.ids,
                 selectionScope: activePerson.scope,
                 sessionScope: PersonSelectionScope(userId: session.me.id, familyId: session.activeFamilyId),

@@ -13,7 +13,7 @@ enum FamilyKeyGateCopy {
     static let TRY_AGAIN = "Try again"
     static let CHOOSE_TITLE = "Whose records do you want to open?"
     static let CHOOSE_BODY = "You're offline, and the copy saved on this device doesn't say which person you are. Choose someone to open their records."
-    static let CHOOSE_EMPTY = "The copy saved on this device has no people in it yet. Connect to the internet to load your records."
+    static let CHOOSE_EMPTY = "The copy saved on this device has nobody from your family in it yet. Connect to the internet to load your records."
 }
 
 /// Pages that work without the family's records: the login's own account, help and support.
@@ -35,7 +35,7 @@ func familyKeyGated(_ route: String, _ familyId: String) -> Bool {
 
 /// Which person this login is was not read yet, and nobody is chosen.
 @MainActor
-func nobodyKnown(_ session: Session) -> Bool { session.selfUnknown && ActivePerson.shared.memberId == nil }
+func nobodyKnown(_ session: Session) -> Bool { session.selfUnknown && ActivePerson.shared.standInId == nil }
 
 /// While `nobodyKnown`, a page would take the first person instead. No page opens before that, so
 /// none is replaced with a draft in it.
@@ -47,8 +47,8 @@ func selfPending(_ route: String, _ session: Session) -> Bool {
 let SELF_PENDING_TITLE = "Loading your records"
 
 extension Session {
-    /// Who a new entry starts on: the login's own person, else the chosen one.
-    @MainActor var defaultPersonId: String? { selfMemberId ?? ActivePerson.shared.memberId }
+    /// The login's own person, or the one chosen in their place: who a new entry falls back to.
+    @MainActor var defaultPersonId: String? { selfMemberId ?? ActivePerson.shared.standInId }
 }
 
 /// In place of a page while `selfPending`: the password, when the family's key needs it. Then the
@@ -112,7 +112,8 @@ private struct ChoosePersonPage: View {
     @State private var saved: LoadState<[MemberDto]> = .loading
 
     var body: some View {
-        let people = saved.value ?? []
+        // New entries go to the chosen person, so nobody shared from another family is offered.
+        let people = (saved.value ?? []).filter { $0.linked_unit_name == nil }
         ScreenColumn(people.isEmpty ? SELF_PENDING_TITLE : FamilyKeyGateCopy.CHOOSE_TITLE) {
             if !people.isEmpty {
                 MutedText(FamilyKeyGateCopy.CHOOSE_BODY)
@@ -120,8 +121,8 @@ private struct ChoosePersonPage: View {
                     ForEach(people) { person in
                         RowItem(
                             title: person.display_name,
-                            subtitle: person.linked_unit_name.map { "Shared from \($0)" } ?? "",
-                            onClick: { ActivePerson.shared.memberId = person.id },
+                            subtitle: "",
+                            onClick: { ActivePerson.shared.standIn(person.id) },
                             leading: {
                                 MemberAvatar(
                                     repo: repo, familyId: familyId, memberId: person.id, name: person.display_name,
