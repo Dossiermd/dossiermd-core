@@ -443,6 +443,7 @@ final class NativeRefreshFlightTests: XCTestCase {
         let entered = DispatchSemaphore(value: 0)
         let ended = expectation(description: "background write ended")
         vault.beforeRetentionActiveRemoval = {
+            vault.beforeRetentionActiveRemoval = {}
             Thread.detachNewThread {
                 publication.publish { entered.signal(); vault.setActiveScope("user-1", "family-1") }
                 ended.fulfill()

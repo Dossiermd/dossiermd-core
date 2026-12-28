@@ -426,6 +426,7 @@ class NativeRefreshFlightTest {
         val entered = CountDownLatch(1)
         lateinit var late: Thread
         vault.beforeRetentionActiveRemoval = {
+            vault.beforeRetentionActiveRemoval = {}
             late = kotlin.concurrent.thread {
                 publication.publish { entered.countDown(); vault.setActiveScope("user-1", "family-1") }
             }
