@@ -1,7 +1,7 @@
 """who received an emergency link, and the family an activity entry's person acted for
 
 Revision ID: 0033_emergency_receiver
-Revises: 0029_measurement_left_at
+Revises: 0031_drop_plain_share_links
 Create Date: 2026-12-28
 """
 
