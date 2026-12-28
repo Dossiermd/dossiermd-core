@@ -14,7 +14,7 @@ This page gives one ordered route through the site for each kind of reader. Each
 For someone who wants to know, quickly, what DossierMD protects, what it does not, and whether the claims hold up.
 
 1. [Security and privacy design](explanation/security/index.md) (3 minutes): the core guarantees on one page, and what each later page covers.
-2. [The encryption model](explanation/security/encryption-model.md) (12 minutes): the key hierarchy, the algorithms and parameters, the single audited plaintext boundary, what stays in plaintext, the two custody modes for a family's keys, and why the server decrypts.
+2. [The encryption model](explanation/security/encryption-model.md) (12 minutes): the key hierarchy, the algorithms and parameters, the single audited plaintext boundary, what stays in plaintext, who holds a family's keys, and why the server decrypts.
 3. [Data tiers and the processing opt-out](explanation/security/data-tiers.md) (7 minutes): what "Keep private" does and does not do, and the one SQL predicate every outward path must use.
 4. [Threat model and design limits](explanation/security/threat-model.md) (8 minutes): what each attacker, from an outsider to the operator, can and cannot read, and the trade-offs the design accepts on purpose.
 

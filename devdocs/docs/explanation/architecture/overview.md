@@ -22,10 +22,8 @@ DossierMD is **API-first**. One FastAPI backend serves every client: the patient
 Android and iOS apps, the operator console, the public developer API and the assistant
 connector. Sensitive fields are encrypted in the database with per-family keys, and the server
 decrypts them inside one audited boundary when a request needs them. That makes it server-side
-encryption, not end-to-end encryption. Where a family's keys are kept depends on its custody
-mode. Every family the server creates is a zero-standing-key family: its members' signed-in apps hold the keys
-and send them with each request, and the server stores none. A legacy family, which no current version creates,
-has its key wrapped by the installation's master key. The
+encryption, not end-to-end encryption. The members' signed-in apps hold the family's keys and send
+them with each request, and the server stores none that it can open. The
 [encryption model](../security/encryption-model.md) explains exactly what each protects.
 
 ## The system on one map
@@ -86,7 +84,7 @@ your own.
 
 <Facts>
 
-- **Holds:** the offline copy and the queue, encrypted under a key held in the Android Keystore. For a zero-standing-key family it also holds the family's keys; it never receives a legacy family's data key.
+- **Holds:** the offline copy and the queue, encrypted under a key held in the Android Keystore. It also holds the family's keys, wrapped under a device key.
 - **Talks to:** the reverse proxy, over HTTPS on port 443.
 - **Read more:** [Devices and offline data on phones](../security/devices-and-offline-data.md), [Connect the mobile apps to your server](../../how-to/self-hosting/connect-the-mobile-apps.md)
 
@@ -185,7 +183,7 @@ with a read-only filesystem and no Linux capabilities.
 
 <Facts>
 
-- **Holds:** decrypted data in memory during a request, and a family's data key for that unit of work. For a zero-standing-key family that key arrives with the request; for a legacy family the key service unwraps it. Under Compose the API never holds the master key.
+- **Holds:** decrypted data in memory during a request, and a family's keys for that unit of work, which arrive with the request. Under Compose the API never holds the master key.
 - **Port:** 8000 inside the container. Development publishes it on the host's `127.0.0.1` as 7400; the install guide removes that.
 - **Networks:** default, `data_internal`, `kms_internal`, `ai_internal` and `recovery_hsm_internal`.
 - **Read more:** [The backend API](backend.md), [The encryption model](../security/encryption-model.md)
@@ -247,8 +245,7 @@ so that `ollama` itself needs none, and it never sees health data.
 
 PostgreSQL 16 holds every row. Operational columns such as types, dates and units are plaintext,
 so the server can filter and page without a key. Medical content is AES-256-GCM ciphertext under
-the family's keys. A legacy family's data key is stored only wrapped by the master key and by its
-recovery phrase. A zero-standing-key family's keys are stored only wrapped to each login's own
+the family's keys. Those are stored only wrapped to each login's own
 key pair and under its recovery phrase, which the server cannot open. Files are stored here too,
 unless `DM_BLOB_BACKEND` names a filesystem or a bucket.
 
@@ -605,10 +602,8 @@ Step by step, in [`list_records`](gh:app/api/records.py):
 2. The handler selects `medical_records` rows using only plaintext columns (`member_id`,
    `record_type`, `occurred_on`). No key is needed to filter or page.
 3. [`open_family_cipher`](gh:app/security/boundary.py#open_family_cipher) takes the family's crypto lock in
-   shared mode (a read) and loads the family's row from `family_keys`. For a zero-standing-key
-   family it opens the key that the request's `X-Vault-Grant` header carries, sealed to an hourly
-   key from the key service; with no grant it answers `428 vault_locked`. For a legacy family it
-   asks the key service to unwrap the stored data key. Either way it records a `key_unwrap` audit
+   shared mode (a read) and loads the family's row from `family_keys`. It opens the key that the request's `X-Vault-Grant` header carries, sealed to an hourly
+   key from the key service; with no grant it answers `428 vault_locked`. It records a `key_unwrap` audit
    row and yields a cipher for this unit of work only.
 4. The handler decrypts each row's `title_ciphertext` and `body_ciphertext`. AES-GCM associated
    data binds each blob to its own record, so a blob copied into another row fails to decrypt.

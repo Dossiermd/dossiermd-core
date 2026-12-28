@@ -218,6 +218,10 @@
 .part_version {
   --part: var(--dm-steel);
 }
+.part_slot,
+.part_epoch {
+  --part: var(--dm-steel);
+}
 .part_nonce {
   --part: var(--dm-ochre);
 }
@@ -254,11 +258,6 @@
   max-width: 44rem;
   margin: 0 auto;
 }
-.span {
-  grid-column: 1 / -1;
-  justify-self: center;
-  width: min(100%, 21rem);
-}
 .node {
   position: relative;
   min-width: 0;
@@ -267,9 +266,6 @@
   border-radius: 10px;
   background: var(--dm-paper);
   overflow-wrap: anywhere;
-}
-.node_master {
-  border-color: var(--dm-ink);
 }
 .node_dek {
   border-color: var(--ifm-color-primary);
@@ -348,29 +344,6 @@
 }
 
 /* Connectors: a line with a small label on it. */
-.branch {
-  grid-column: 1 / -1;
-  position: relative;
-  height: 46px;
-}
-.branch::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 0;
-  height: 50%;
-  border-left: 2px solid var(--dm-border);
-}
-.branch::after {
-  content: "";
-  position: absolute;
-  left: 25%;
-  right: 25%;
-  top: 50%;
-  bottom: 0;
-  border: 2px solid var(--dm-border);
-  border-bottom: 0;
-}
 .down {
   position: relative;
   display: flex;
@@ -400,13 +373,6 @@
   line-height: 1.35;
   color: var(--dm-body);
   text-align: center;
-}
-.branch .edge {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  white-space: nowrap;
 }
 .mapCaption {
   max-width: 44rem;

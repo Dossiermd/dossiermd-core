@@ -80,7 +80,7 @@ routes fall into three groups:
 
 - `POST /wrap` and `POST /unwrap` for wrapped secrets: authenticator seeds, Email in address
   tokens, and connector credentials. It refuses every wrap and unwrap of a family key with a 403.
-- The routes the zero-standing-key custody mode needs, each using a key derived from the master
+- The routes that let members' devices hold the keys, each using a key derived from the master
   key: `POST /oprf/evaluate` for OPAQUE sign-in, `GET /grant-epochs` for the signed hourly keys
   that members' apps seal their family keys to, `POST /pub-vault/mac` for the tag that protects a
   family's stored public key against a swap, and `GET /worker-epochs` for the keys that open
@@ -122,7 +122,7 @@ processes and blanks `DM_MASTER_KEY` in their environment, so the key exists onl
 container.
 
 **Without it.** If the backend is `service` and the key service is down, nothing that needs it
-can run: unwrapping a legacy family's key, an OPAQUE sign-in, or fetching the next hourly key
+can run: an OPAQUE sign-in, a connector sync, or fetching the next hourly key
 that members' apps seal their family keys to. `/readyz` answers 503 while `/healthz` stays up, so a load balancer stops
 sending traffic instead of restarting the API. An install that does not want a separate process
 can use the `local` backend; production refuses `local` unless `DM_ALLOW_LOCAL_KMS_IN_PROD` is

@@ -9,7 +9,7 @@ description: "What each kind of attacker can and cannot read in DossierMD, the m
 
 This page lists who might try to read data in a DossierMD installation, what each of them can and cannot read, and which mechanism decides it. It ends with the limits the design accepts on purpose. It assumes the [encryption model](encryption-model.md) and the [data tiers](data-tiers.md).
 
-Many answers depend on the family's custody mode ([the encryption model](encryption-model.md)). A **legacy family**, which no current version creates, has its key wrapped by the master key. A **zero-standing-key family**, the only kind the server creates, has no key stored on the server; its members' apps hand keys to the server for each request. Where the answer differs, the page says so.
+The answers rest on one fact ([the encryption model](encryption-model.md)): the server stores no key that opens a family's data. Members' apps hold the keys and hand them to the server for each request.
 
 The model covers the DossierMD software as you run it. Transport security (HTTPS), the host operating system, the database server's own access control and physical security belong to whoever operates the installation.
 
@@ -17,12 +17,11 @@ The model covers the DossierMD software as you run it. Transport security (HTTPS
 
 | Asset | Where it lives | Protected by |
 | --- | --- | --- |
-| Medical content (Tier 1) and private items (Tier 2) | PostgreSQL columns and the file store, as ciphertext | the family DEK (legacy); `DK_Standard` and `DK_Private` (zero-standing-key) |
+| Medical content (Tier 1) and private items (Tier 2) | PostgreSQL columns and the file store, as ciphertext | `DK_Standard` and `DK_Private` |
 | Operational metadata (Tier 0) | PostgreSQL, in plaintext | database access control only |
 | The master key | the `kms` container or the API process, depending on `DM_KMS_BACKEND` | process and network isolation |
-| Family DEKs, legacy | `family_keys`, wrapped twice | the master key, and the recovery key |
-| Family keys, zero-standing-key | each member's copy wrapped to that login's key pair; one copy under the recovery key; standard keys in the 72-hour escrow, where it runs | the member's password, through OPAQUE; the recovery phrase; the escrow's seed and 72-hour wait |
-| Recovery phrases | with the people who saved them; never stored on the server, though the server sees one when it makes it (legacy families, a reissue) or when someone restores with it or checks a legacy family's phrase (a zero-standing-key family's phrase is checked on the device) | Argon2id; 144 bits of entropy for a phrase made on the device at sign-up, 256 bits for a BIP39 phrase the server makes |
+| Family keys | each member's copy wrapped to that login's key pair; one copy under the recovery key; standard keys in the 72-hour escrow, where it runs | the member's password, through OPAQUE; the recovery phrase; the escrow's seed and 72-hour wait |
+| Recovery phrases | with the people who saved them; never stored on the server, though the server sees one when it makes it (a second family, or a reissue) or when someone restores with it | Argon2id; 144 bits of entropy for a phrase made on the device at sign-up, 256 bits for a BIP39 phrase the server makes |
 | Passwords | an OPAQUE record, from which the password cannot be recovered without the server's OPRF key | the OPRF key, derived from the master key in the key service |
 | TOTP secrets, Email-in tokens and health-connector credentials | PostgreSQL, wrapped | the master key |
 | Share links and other capability tokens | PostgreSQL, as SHA-256 digests | the raw token is shown once and never stored |
@@ -75,7 +74,7 @@ The unauthenticated surface is the set of capability links: report links, docume
 
 Membership is checked against the family id in the path, never against a resource id the caller supplies alone, so a guessed record id from another family is refused. A refused cross-family request answers 403.
 
-Even if a bug let another family's ciphertext into a response path, it would not decrypt. Each field's associated data and HKDF subkey bind it to its own family and row, and the server opens only the caller's family key. Data shared deliberately between connected families is re-encrypted under the recipient family's own key through a per-share key, so no family holds another's DEK.
+Even if a bug let another family's ciphertext into a response path, it would not decrypt. Each field's associated data and HKDF subkey bind it to its own family and row, and the server opens only the caller's family key. Data shared deliberately between connected families is re-encrypted under the recipient family's own key through a per-share key, so no family holds another's keys.
 
 ### Members of the same family
 
@@ -97,7 +96,7 @@ Two kinds of data are not visible to the whole family:
 
 "Keep private" does **not** hide an item from other members. It keeps the item out of automated processing and outward sharing.
 
-When a person is removed or leaves, the server stops answering their requests for that family at once. It cannot take back what they already saw or exported, and their phone's offline snapshot is deleted the next time the app reaches the server and sees the family gone. In a legacy family they never held the DEK, because it does not leave the server; if they could have seen the recovery phrase and had a backup, reissue the phrase or rotate the DEK ([Rotate a family's data key](../../how-to/self-hosting/rotate-a-family-key.md)). In a zero-standing-key family their apps held the family keys, and there is no rotation: a former member who kept those keys and later obtains the ciphertext, from a database copy or a backup, can read it.
+When a person is removed or leaves, the server stops answering their requests for that family at once. It cannot take back what they already saw or exported, and their phone's offline snapshot is deleted the next time the app reaches the server and sees the family gone. Their apps held the family keys, so a former member who kept those keys and later obtains the ciphertext, from a database copy or a backup, can read it. An owner can [change the family's keys](../../how-to/self-hosting/rotate-a-family-key.md), which protects every copy made after the change.
 
 ### Stolen or lost phone
 
@@ -122,13 +121,11 @@ What this does not do: it does not stop an attacker who is patient, who works th
 
 The operator is whoever controls the server: the master key, the database and the shell. For a self-hosted installation, that is the self-hoster. For a hosted service, it is the provider.
 
-In a legacy family an operator can read everything, including private items. `python -m app.cli export --family <id>` produces a decrypted copy; anyone with the master key and a database dump can decrypt every field.
-
-In a zero-standing-key family the operator holds no key that opens content between requests, and the export command runs only with the family's recovery phrase. They still read its Tier 0 metadata, and they control the code that receives each member's keys: a modified server can keep them. An operator who runs the 72-hour recovery service holds its seed, which with the stored escrow opens a family's standard keys (not `DK_Private`) without the wait. Connector credentials stay readable, so the server can keep fetching a vendor's data. CLI unwraps are attributed to the `cli` worker identity in the audit log, but the operator controls that log too. The optional off-database audit copy, written with S3 Object Lock in compliance mode, means rows that have already left cannot be rewritten later; it does not stop an operator from switching it off.
+The operator holds no key that opens content between requests, and the export command runs only with the family's recovery phrase. They still read each family's Tier 0 metadata, and they control the code that receives each member's keys: a modified server can keep them. An operator who runs the 72-hour recovery service holds its seed, which with the stored escrow opens a family's standard keys (not `DK_Private`) without the wait. Connector credentials stay readable, so the server can keep fetching a vendor's data. CLI unwraps are attributed to the `cli` worker identity in the audit log, but the operator controls that log too. The optional off-database audit copy, written with S3 Object Lock in compliance mode, means rows that have already left cannot be rewritten later; it does not stop an operator from switching it off.
 
 The **operator console** is narrower than shell access. It is a separate application with a separate account table and token realm, it receives no family keys, and its actions are audited ([ADR-0014](/adr/0014-separate-operator-console-and-realm), [What an operator can see and do](operator-access.md)). It limits what a console account can do. It does not limit the person who runs the server.
 
-An operator who is legally compelled to produce a legacy family's data can produce it. DossierMD has no technical measure against that: it is the direct consequence of [server-held keys](encryption-model.md#why-the-server-decrypts-at-all). For a zero-standing-key family, an operator compelled to change the server, or to wait for the members to use it, can produce what reaches the server from then on. A person for whom this matters should run their own installation, or not record that data.
+An operator who is legally compelled to change the server, or to wait for the members to use it, can produce what reaches the server from then on. DossierMD has no technical measure against that: it is the direct consequence of [a server that decrypts](encryption-model.md#why-the-server-decrypts-at-all). A person for whom this matters should run their own installation, or not record that data.
 
 ### Database-only leak
 
@@ -140,13 +137,13 @@ Someone who obtains a copy of the PostgreSQL database, and nothing else, can rea
 
 They cannot read:
 
-- Tier 1 or Tier 2 content, because legacy DEKs are wrapped and the master key is not in the database, and zero-standing-key families' keys are wrapped under keys the server does not store,
+- Tier 1 or Tier 2 content, because every family's keys are wrapped under keys the server does not store,
 - recovery phrases, because the recovery wraps need a 24-word phrase run through Argon2id, and guessing 144 bits of entropy (or 256 for a BIP39 phrase) is not feasible,
 - working share links, because only digests are stored,
 - TOTP secrets or Email-in address tokens, which are wrapped by the master key,
 - search vectors, which are encrypted like the text they index.
 
-A database leak **together with** the master key is a full compromise of legacy families. For a zero-standing-key family it lets the attacker test password guesses offline, at the cost of one Argon2id derivation (19 MiB) per guess, and a guessed password opens that login's family. A login that set a Client Secret Key is not exposed this way. Keep database backups and the master key apart.
+A database leak **together with** the master key opens the authenticator secrets, Email-in tokens and connector credentials, and lets the attacker test password guesses offline, at the cost of one Argon2id derivation (19 MiB) per guess, and a guessed password opens that login's family. A login that set a Client Secret Key is not exposed this way. Keep database backups and the master key apart.
 
 ### Backup-only leak
 
@@ -161,22 +158,22 @@ A database leak **together with** the master key is a full compromise of legacy 
 
 ### Leaked recovery phrase
 
-A recovery phrase is a bearer secret for its family. With a backup of that family it opens the backup. In a zero-standing-key family it opens both the standard and the private key, so with a database copy it opens everything. With the email address of the owner who holds it, it can reset that owner's password through account recovery (in a legacy family; a zero-standing-key login resets through OPAQUE, see [account recovery](authentication-and-sessions.md)). The reset ends every session and removes the account's passkeys; if the account has an authenticator app, signing in still needs it, and the owner is emailed a notice. Reissuing the phrase stops both for the live family, but backups taken before the reissue still open with the old phrase. If both a phrase and a backup or database copy may have leaked, rotate a legacy family's DEK. A zero-standing-key family cannot be rotated.
+A recovery phrase is a bearer secret for its family. With a backup of that family it opens the backup. It opens both the standard and the private key, so with a database copy it opens everything. With the email address of the owner who holds it, it can reset that owner's password (see [account recovery](authentication-and-sessions.md)). The reset ends every session and removes the account's passkeys; if the account has an authenticator app, signing in still needs it, and the owner is emailed a notice. Reissuing the phrase stops both for the live family, but backups taken before the reissue still open with the old phrase. If both a phrase and a backup or database copy may have leaked, change the family's keys, and delete the older backups.
 
 ## Design limits
 
 The design accepts these trade-offs on purpose. Most of them follow from a decision recorded in an ADR.
 
-1. **The server decrypts.** DossierMD is not end-to-end encrypted and not zero-knowledge. The operator, and anyone who fully compromises the server, can read every legacy family's data ([ADR-0005](/adr/0005-server-held-keys-not-end-to-end)), and every zero-standing-key family's data as its keys arrive ([ADR-0059](/adr/0059-tno-zero-standing-key)).
+1. **The server decrypts.** DossierMD is not end-to-end encrypted and not zero-knowledge. The operator, and anyone who fully compromises the server, can read each family's data as its keys arrive ([ADR-0005](/adr/0005-server-held-keys-not-end-to-end), [ADR-0059](/adr/0059-tno-zero-standing-key)).
 2. **Tier 0 metadata is plaintext.** That includes user-chosen text: people's names, document file names and tags, custom metric names. These can reveal sensitive facts on their own. A zero-standing-key family encrypts people's display names and file names and hashes a few codes, but most of the list stays ([ADR-0060](/adr/0060-tno-metadata-and-connector-limits)).
-3. **"Keep private" hides nothing from the family.** Private items are visible to every member. In a legacy family they are encrypted under the same DEK as everything else, so the flag does not keep them from the server either; in a zero-standing-key family they have their own key, which the server receives only when a member's request needs it ([ADR-0006](/adr/0006-data-tiers-and-processing-opt-out)).
+3. **"Keep private" hides nothing from the family.** Private items are visible to every member. They have their own key, which the server receives only when a member's request needs it ([ADR-0006](/adr/0006-data-tiers-and-processing-opt-out)).
 4. **No cryptographic separation inside a family.** Journals and Inbox items are separated by access control on the server.
 5. **A running compromise is limited, not prevented.** The key service removes the master key from the API and makes wide sweeps noisy. It does not stop a patient attacker, an attacker in the worker, or one with shell on the host, and for a zero-standing-key family it cannot stop one who collects the keys members send.
 6. **Search and AI need plaintext.** There is no searchable encryption. Search decrypts inside the boundary and ranks in memory; the AI containers see the text they are given.
 7. **The audit trail is in the operator's database.** It records which principal opened which family's key and when, but not why, and someone with database write access can alter it unless the off-database copy has already shipped the rows.
 8. **Copies that left cannot be recalled.** Exports, archives, emails, opened reports, records received by another family and offline phones are outside the reach of revocation and erasure. Earlier backups persist until the operator's backup expiry deletes them.
 9. **Person erasure in a shared family is not instant.** The family's key survives because others still use it, so the person's rows become unreadable when the sweep deletes them, not at the moment of the request.
-10. **Key material in memory is cleared on a best-effort basis.** DEK buffers are overwritten when a unit of work ends, but Python and OpenSSL can keep copies that the application cannot reach.
+10. **Key material in memory is cleared on a best-effort basis.** Key buffers are overwritten when a unit of work ends, but Python and OpenSSL can keep copies that the application cannot reach.
 11. **Someone who left a zero-standing-key family keeps the keys their devices held until an owner changes them**, and a copy of the data made before the change stays open to them ([Changing the keys](encryption-model.md#changing-the-keys)).
 12. **The apps trust the server's keys on first use.** The server keys the apps check are not pinned yet.
 

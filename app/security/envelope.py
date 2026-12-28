@@ -1,7 +1,7 @@
 """Per-family envelope encryption (v2, v2.1 slot-tagged, and v3 one-way PQ batches).
 
-Two-level key hierarchy (legacy KMS mode) / Zero-Standing-Key hierarchy (``tno_v3``):
-    KMS key / Client MUK --wraps--> family DEK --HKDF--> per-record subkey --encrypts--> field
+Key hierarchy:
+    member's key or recovery phrase --opens--> family key --HKDF--> per-record subkey --> field
 
 Each family has its own 32-byte data-encryption key(s). Keys are stored only in wrapped
 form (see ``models.family_key``); they are unwrapped via the crypto boundary into a
@@ -21,9 +21,9 @@ the field's context (``family_id | record:<id>``) and the version as ``info``. T
 
 The 1-byte version prefix keeps this crypto-agile: v1 (DEK-direct) and pre-version legacy
 blobs still decrypt via the dual-read below, so this is a localized change, never a big-bang
-re-encrypt. DEK rotation re-encrypts old blobs to the current version over time.
+re-encrypt. A key change re-encrypts old blobs to the current version.
 
-Key hierarchy:
+Key slots:
 
 * **Slot ``0x01`` (``SLOT_STANDARD`` — ``DK_Standard``):** Standard Tier-1 medical data.
 * **Slot ``0x02`` (``SLOT_PRIVATE`` — ``DK_Private``):** ``exclude_from_processing=True``

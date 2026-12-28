@@ -541,11 +541,9 @@ item says what does not work or is simplified and, where there is one, the worka
 - Cloud connections import main sleep only. Naps, rest periods and deleted sleep periods are left
   out; if a day has several long sleeps, the longest wins.
 - A cloud night never replaces a night from the phone.
-- In a legacy family, journal privacy is an access rule on top of the family key, not separate
-  encryption. Anyone with the family recovery phrase can read a private journal by restoring a
-  backup. The app says so. In a zero-standing-key family the written text of an entry by a
-  person with their own login is encrypted by their app under a key the server never holds; the
-  mood and other fields are stored under the private key.
+- The written text of a journal entry by a person with their own login is encrypted by their app
+  under a key the server never holds. The mood and other fields are stored under the family's
+  private key, so anyone with the family recovery phrase can read them by restoring a backup.
 - Sharing a journal gives read access only. A co-member cannot write in it or share it on.
 - The journal and the free-text note on a sleep entry never go into reports, shares, global search
   or the assistant. Mood insights are worked out on the device.
@@ -1033,12 +1031,10 @@ item says what does not work or is simplified and, where there is one, the worka
   supplement database, which you supply. New releases are never imported automatically, and a code
   set is updated only by importing the whole release again. See
   [reference catalogues](configuration.md#reference-catalogues).
-- Rotating a legacy family's key drops the assistant's document index for that family; run
-  `reindex --family <id> --full` afterwards.
-  Re-wrapping the master key must run with the old `DM_MASTER_KEY` still set; the CLI says so but
-  cannot check it. Only an owner, in the app, can change a zero-standing-key family's keys, and the master key
-  can be rotated on an installation that has such families only after `DM_KHS_SEED` is pinned. The operator commands that take
-  no recovery phrase, such as `reindex`, `compact` and `import-archive`, cannot open such a family. See [Rotate a family key](../how-to/self-hosting/rotate-a-family-key.md) and
+- Re-wrapping the master key must run with the old `DM_MASTER_KEY` still set; the CLI says so but
+  cannot check it. Only an owner, in the app, can change a family's keys, and the master key
+  can be rotated on an installation that has families only after `DM_KHS_SEED` is pinned. The operator commands that take
+  no recovery phrase, such as `reindex`, `compact` and `import-archive`, cannot open a family. See [Rotate a family key](../how-to/self-hosting/rotate-a-family-key.md) and
   [Rotate the master key](../how-to/self-hosting/rotate-the-master-key.md).
 - The key service sidecar runs as a single instance. See [Run the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md).
 - Nothing updates an installation by itself. Each release publishes signed images for amd64 and
@@ -1077,19 +1073,18 @@ item says what does not work or is simplified and, where there is one, the worka
 These are deliberate. Read them with [the threat model](../explanation/security/threat-model.md)
 and [what an attacker gets](../explanation/security/what-an-attacker-gets.mdx).
 
-- DossierMD decrypts data on the server. It is not end-to-end encrypted in either custody mode.
-  In a zero-standing-key family the server stores no key and decrypts only while a member's
+- DossierMD decrypts data on the server. It is not end-to-end encrypted.
+  The server stores no key and decrypts only while a member's
   request, a token or a job ticket supplies one, but an operator who controls the server can
-  change the software to keep that key. In a legacy family the operator controls the key and can
-  decrypt at any time. See [operator access](../explanation/security/operator-access.md).
+  change the software to keep that key. See [operator access](../explanation/security/operator-access.md).
 - "Keep private" keeps an item out of every export, share, report and assistant path, but not away
   from other logins in the same family, who share the family's keys. See [data tiers](data-tiers.md).
 - Some fields are stored unencrypted so that they work without a key: sex and blood type (for an
   emergency), report link labels and timing data used for reminders and charts.
-  Measurement types, custom series names, questionnaire keys and record types are unencrypted too,
+  Measurement types and record types are unencrypted too,
   so they can hint at a condition to someone who can read the database; values and names stay
-  encrypted. In a zero-standing-key family, custom series names, questionnaire keys, lab panel
-  and analyte names and vaccine codes are stored as keyed hashes instead, and file names are
+  encrypted. Custom series names, questionnaire keys, lab panel
+  and analyte names and vaccine codes are stored as keyed hashes, and file names are
   encrypted ([ADR-0060](/adr/0060-tno-metadata-and-connector-limits)). An episode's kind is encrypted; the server keeps only its timing.
 - Encrypted backups keep the same operational data (dates, metric types, ids) unencrypted. Only
   medical and private fields are encrypted, so keep backups on storage you trust.
@@ -1097,8 +1092,7 @@ and [what an attacker gets](../explanation/security/what-an-attacker-gets.mdx).
   server can only use unencrypted operational data.
 - Erasing a key from memory is best effort. The application's copy is overwritten at the end of the
   unit of work, but the crypto library keeps its own copy for a short time.
-- The recovery phrase is stretched with one Argon2id profile per custody mode: 64 MiB of memory
-  for a legacy family, 19 MiB for a zero-standing-key family.
+- The recovery phrase is stretched with one fixed Argon2id profile, 19 MiB of memory.
 - Copies outside the service cannot be recalled after an erasure or a revoked share: files and
   archives people downloaded or printed, emails already sent, decrypted copies held by recipients,
   and a relative's own record of you kept in their family.

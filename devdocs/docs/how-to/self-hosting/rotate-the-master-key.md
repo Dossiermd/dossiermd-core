@@ -10,9 +10,9 @@ description: "Replace DM_MASTER_KEY with a new key by re-wrapping every family's
 This guide replaces the master key, `DM_MASTER_KEY`, with a new one. Do it if the old key may have
 been exposed, or on a schedule you have chosen.
 
-The master key does not encrypt records. It wraps each legacy family's data key, each stored
+The master key does not encrypt records. It wraps each stored
 authenticator-app secret, each Email-in address token and the key of each connector's stored
-sign-in for a zero-standing-key family. The `rewrap-master` command unwraps
+sign-in. It does not open any family's data. The `rewrap-master` command unwraps
 each of these with the old key and wraps it again with the new key. The records themselves stay
 as they are, so the command touches only these small wrapped keys. The code is
 [`rewrap_all`](gh:app/security/rotation.py#rewrap_all) and the command is
@@ -29,7 +29,7 @@ changes anything unless `DM_KHS_SEED` is set where the master key lives. Step 1 
 :::
 
 :::danger[Keep both keys until the end]
-Until the last step, the database holds a mix of data keys wrapped by the old key and by the new
+Until the last step, the database holds a mix of secrets wrapped by the old key and by the new
 key. If the command stops part way, you need both keys to finish. Do not delete or change the old
 key in `.env` until the command has succeeded.
 :::

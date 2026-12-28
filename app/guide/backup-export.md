@@ -156,13 +156,12 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   erases the claimant's own family (refused unless they are its sole login). Web only so far
   (Android/iOS tracked as an issue).
 - **`app/security/recovery.py`** — the linchpin. A one-time **recovery phrase**
-  (24-word BIP39 mnemonic = 256-bit entropy; words are just a friendlier,
-  checksummed encoding — no security loss vs the old base32 code) feeds an
-  Argon2id KDF whose key wraps a *second* copy of each family DEK. Powers both
-  account recovery and master-key-independent restore. Provisioned in
-  `auth.register`; surfaced once in `RegisterResponse`. Never stored server-side
-  in reversible form. **Reissuable:** `POST /units/{id}/recovery-phrase` (owner/admin
-  + current-password re-auth, rate-limited) rewraps the DEK under a fresh phrase and
+  feeds an Argon2id KDF whose key seals a copy of the family's keys
+  (`FamilyKey.recovery_wrapped_dek`). It powers both account recovery and a restore that needs
+  nothing from the old server. A sign-up phrase is made on the device; a reissued one is a 24-word
+  BIP39 mnemonic (256 bits) that the server makes and shows once. It is never stored.
+  **Reissuable:** `POST /units/{id}/recovery-phrase` (owner/admin
+  + current-password re-auth, rate-limited) seals the keys under a fresh phrase and
   invalidates the old one — `boundary.reissue_recovery_phrase`, surfaced in Settings →
   Security on both clients (shown-once, like registration). **A phrase the server
   showed to a non-owner can't reset the owner's password** (
@@ -176,10 +175,9 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   closure and owner demotion clear the holder under the family transaction lock and
   email remaining owners a generic Settings → Security replacement notice after commit
   when email delivery is configured (console mail is skipped).
-  Admin reissue and operator DEK rotation also clear an existing holder and notify owners;
-  rotation does not assign its operator-held phrase to a patient login. Recovery and reissue
+  Admin reissue also clears an existing holder and notifies owners. Recovery and reissue
   use the same family locks, with refreshed authority and wrap reads after preliminary
-  verification; negative verification never takes locks. CLI rotation/erasure/restore commands
+  verification; negative verification never takes locks. CLI erasure/restore commands
   drain committed notices before shutdown. The migration backfills the latest user reissue
   actor, or the earliest `unit_create` actor if no reissue exists; that
   actor must still be an owner, otherwise NULL. Conflicting normalized actors at the latest
@@ -190,11 +188,8 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   SQLite downgrade rebuilds `family_keys` without the holder FK/column, preserving other schema
   and data on both migration-added and ORM-created shapes; PostgreSQL drops the column directly.
   NULL disables account recovery until an owner reissues. These controls guard account recovery
-  only — the phrase still unwraps the DEK, so backup restore works; restored keys have no
-  login holder until an
-  owner reissues. (DEK/master-key *rotation*
-  and a versioned ciphertext envelope for crypto-agility are still deferred — tracked
-  as issues.)
+  only — the phrase still opens the keys, so backup restore works; restored keys have no
+  login holder until an owner reissues.
 - **`app/cli.py`** (`dossiermd`) — operator surface for `gen-key` / `export` /
   `backup` / `restore` / `archive` / `import-archive`, wrapping the same core the
   API uses.

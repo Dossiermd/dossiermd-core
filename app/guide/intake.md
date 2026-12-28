@@ -54,6 +54,6 @@ reached three ways over ONE shared wizard + ONE question set:
   PHI-blind errors; the submit encrypts through the boundary under `Principal.worker("intake-link")`
   and creates **only a PENDING submission** (it never applies to the live chart and never reads
   back existing PHI). `IntakeSubmission` rides the backup; `IntakeLink` is backup-excluded (a
-  capability token); both are registered in the DEK-rotation registry (answers re-encrypt).
+  capability token); both are registered in the key-change registry (answers re-encrypt).
   Android has all surfaces EXCEPT the public fill page (browser-only — Android mints + shares
   the link).

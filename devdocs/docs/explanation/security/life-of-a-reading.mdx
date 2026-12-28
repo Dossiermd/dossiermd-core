@@ -22,9 +22,7 @@ import {
 
 This page follows one measurement, a blood-pressure reading, from the phone where someone enters it to the files that carry it out of the server. At each step it says what is plaintext, what is ciphertext and which key is in use, and links to the code that does the work. It is for anyone who wants to check [the encryption model](encryption-model.md) against one concrete path.
 
-A measurement has two parts. Its value (systolic and diastolic together), its note and its value converted to a standard unit are Tier 1, encrypted under the family's data key. Its type, unit, time and source are Tier 0, plaintext, so the server can sort and window a series without a key. A measurement has no "Keep private" flag, so it is never Tier 2 ([data tiers](data-tiers.md)).
-
-The steps below show a **legacy family**, which no current version creates, whose data key is wrapped by the master key. Every family the server creates is a **zero-standing-key family**: the same fields are plaintext and ciphertext at each step, but the key comes from somewhere else. [In a zero-standing-key family](#in-a-zero-standing-key-family) lists the differences step by step.
+A measurement has two parts. Its value (systolic and diastolic together), its note and its value converted to a standard unit are Tier 1, encrypted under the family's standard key. Its type, unit, time and source are Tier 0, plaintext, so the server can sort and window a series without a key. A measurement has no "Keep private" flag, so it is never Tier 2 ([data tiers](data-tiers.md)).
 
 The diagram shows the eight steps. Select a step to read what happens there, or choose **Show all** to read every step in turn. The same text follows each step when scripting is off.
 
@@ -48,7 +46,7 @@ Someone types a blood-pressure reading into the Android or iOS app, 128 over 82 
 
 - **Plaintext:** the value, the note and the time, in the app's memory.
 - **Ciphertext:** the queued copy, while the phone is offline.
-- **Key:** the phone's own vault key, held in the Android Keystore or the iOS Keychain. The app never receives the family's data key.
+- **Key:** the phone's own vault key, held in the Android Keystore or the iOS Keychain. The signed-in app also holds the family's keys, wrapped under a device key ([family keys on the device](devices-and-offline-data.md#family-keys-on-the-device)).
 - **Code:** [`OfflineQueue.kt`](gh:android/app/src/main/java/com/dossiermd/data/offline/OfflineQueue.kt), [`OfflineQueue.swift`](gh:ios/DossierMD/Data/Offline/OfflineQueue.swift)
 
 </Facts>
@@ -61,13 +59,13 @@ Someone types a blood-pressure reading into the Android or iOS app, 128 over 82 
 <Datum state="cipher">the whole request, under TLS</Datum>
 </Carries>
 
-The app posts the reading as JSON to `POST /families/{family_id}/measurements` over HTTPS. TLS protects it on the network. DossierMD's own encryption has not started: inside the TLS stream the value is still plaintext. In the [server install guide](../../how-to/self-hosting/install-on-a-server.md), Caddy ends TLS and passes the request to the API container over the internal Docker network.
+The app posts the reading as JSON to `POST /families/{family_id}/measurements` over HTTPS. The request also carries an `X-Vault-Grant` header: the family's standard key, sealed to a server key that changes every hour and bound to this session, method, path and time. TLS protects the request on the network. DossierMD's own encryption has not started: inside the TLS stream the value is still plaintext, and only the family key is sealed. In the [server install guide](../../how-to/self-hosting/install-on-a-server.md), Caddy ends TLS and passes the request to the API container over the internal Docker network.
 
 <Facts>
 
 - **Plaintext:** nothing outside the TLS connection.
 - **Ciphertext:** the whole request, under TLS.
-- **Key:** TLS session keys, agreed with the server's certificate. No DossierMD key is involved.
+- **Key:** TLS session keys, agreed with the server's certificate. The grant is sealed to the server's hourly key.
 
 </Facts>
 
@@ -100,18 +98,18 @@ The API checks the caller's session and that the caller may write to this family
 <Carries>
 <Datum tier={1} state="cipher">value and note</Datum>
 <Datum tier={0} state="plain">type, unit, time</Datum>
-<Key>family DEK</Key>
+<Key>the family's standard key</Key>
 </Carries>
 
-`create_measurement` opens [`open_family_cipher`](encryption-model.md#the-single-plaintext-boundary) for writing. It takes the family's crypto lock, reads the family's wrapped data key (DEK), asks the key service to unwrap it bound to `family:<id>`, and writes a `key_unwrap` audit row naming the person who made the request.
+`create_measurement` opens [`open_family_cipher`](encryption-model.md#the-single-plaintext-boundary) for writing. It takes the family's crypto lock, opens the family's standard key from the grant, checks it against the stored commitment, and writes a `key_unwrap` audit row naming the person who made the request. The server stores no key to fall back on: a request that needs data and has no grant answers `428 vault_locked`. An upload that is allowed to arrive with no key, such as a phone's background sync or a write-only access token, is encrypted to the family's public key instead. The server cannot read it back, and the next request that carries a key folds it into ordinary rows.
 
-`write_measurement_value` then encrypts two things, each with AES-256-GCM under a subkey derived from the DEK with HKDF-SHA256: the value pair as JSON and the note, both bound to `<family id>|measurement:<id>`. The value converted to the series' standard unit is not stored; it is worked out when the reading is read. A blob copied to another row or family does not decrypt. In the same block, the hour and day rollups for that day are recomputed and encrypted. When the block ends, the DEK buffer is overwritten with zeros.
+`write_measurement_value` then encrypts two things, each with AES-256-GCM under a subkey derived from the standard key with HKDF-SHA256: the value pair as JSON and the note, both bound to `<family id>|measurement:<id>`. The value converted to the series' standard unit is not stored; it is worked out when the reading is read. A blob copied to another row or family does not decrypt. In the same block, the hour and day rollups for that day are recomputed and encrypted. When the block ends, the key buffer is overwritten with zeros.
 
 <Facts>
 
-- **Plaintext:** the value and note, in memory until the request ends; the DEK, in memory for the block only.
+- **Plaintext:** the value and note, in memory until the request ends; the standard key, in memory for the block only.
 - **Ciphertext:** `value_ciphertext` and `notes_ciphertext`.
-- **Key:** the family DEK, unwrapped by the master key. In a Compose install the master key stays in the separate `kms` container; the API holds only a token to ask it for unwraps.
+- **Key:** the family's standard key, from the member's request. The key service refuses every request for a family key.
 - **Code:** [`create_measurement`](gh:app/services/measurement.py#create_measurement), [`write_measurement_value`](gh:app/services/measurement.py#write_measurement_value), [`open_family_cipher`](gh:app/security/boundary.py#open_family_cipher), [`FamilyCipher.encrypt`](gh:app/security/envelope.py#FamilyCipher.encrypt)
 
 </Facts>
@@ -123,43 +121,43 @@ The API checks the caller's session and that the caller may write to this family
 <Carries>
 <Datum tier={1} state="cipher">value and note</Datum>
 <Datum tier={0} state="plain">type, unit, time, source</Datum>
-<Key wrapped>family DEK</Key>
+<Key wrapped>the family's keys</Key>
 </Carries>
 
-The request commits one row in `measurements`. Its Tier 0 columns are plaintext: the metric type, a custom metric's name, the unit, the time measured, the source and the source app. The value and the note are ciphertext. The day's rollup rows in `measurement_daily_rollups` keep the person, metric, day and hour in plaintext and their statistics as ciphertext. The audit log gains a `measurement_create` row, which holds no value.
+The request commits one row in `measurements`. Its Tier 0 columns are plaintext: the metric type (a custom metric's name is a keyed hash, not text), the unit, the time measured, the source and the source app. The value and the note are ciphertext. The day's rollup rows in `measurement_daily_rollups` keep the person, metric, day and hour in plaintext and their statistics as ciphertext. The audit log gains a `measurement_create` row, which holds no value.
 
-After the commit, the API publishes `{"resource": "measurements", "family_id": …}` to Redis so the family's open apps refresh. The message names what changed, not the value. If the person also belongs to another family, a copy of the reading is written there, encrypted under that family's own DEK.
+After the commit, the API publishes `{"resource": "measurements", "family_id": …}` to Redis so the family's open apps refresh. The message names what changed, not the value. If the person also belongs to another family, a copy of the reading is written there, encrypted to that family's public key.
 
 <Facts>
 
 - **Plaintext:** the Tier 0 columns.
 - **Ciphertext:** the value, the second value and the note; the rollup statistics.
-- **Key:** none in the clear. `family_keys` holds the DEK twice, wrapped by the master key and by the key derived from the family's recovery phrase.
+- **Key:** none in the clear. `family_keys` holds the family's public keys and a copy of its keys wrapped under the key derived from the recovery phrase; each login has its own wrapped copy.
 - **Code:** [`Measurement`](gh:app/models/measurement.py#Measurement), [`MeasurementDailyRollup`](gh:app/models/measurement.py#MeasurementDailyRollup), [`publish_change`](gh:app/realtime.py#publish_change)
 
 </Facts>
 
 </Step>
 
-<Step part="worker" title="Later, in the background" where="Worker container" shape="service">
+<Step part="worker" title="Later, when the reading is packed" where="API and worker" shape="service">
 
 <Carries>
 <Datum tier={1} state="cipher">readings, packed by day</Datum>
 <Datum tier={0} state="plain">day, first and last time, count</Datum>
 </Carries>
 
-A reading never enters the search index: [`reindex_family`](gh:app/rag/indexer.py#reindex_family) indexes medical records and documents only. Background jobs that maintain stored readings open them again, each under its own worker name and with its own `key_unwrap` audit row. Two of them change how a reading is stored:
+A reading never enters the search index: [`reindex_family`](gh:app/rag/indexer.py#reindex_family) indexes medical records and documents only. The worker can open the family only with a ticket that a member's request left for a queued job, valid for at most 30 minutes, and each opening writes its own `key_unwrap` audit row. A scheduled job has no ticket and does not read the family. So the work that changes how a reading is stored happens while a member's request has the keys open:
 
-- **Compaction** (`measurement-compaction`, on when `DM_MEASUREMENT_COMPACTION=on`; the default is `off` and `.env.example` sets `on`). A reading from a device or a health app that is older than 30 days and has no note is packed with the rest of its series' day into one chunk, encrypted under `measurement_chunk:<id>`. Its own time moves inside the ciphertext; the day, the first and last times and the count stay plaintext. The worker holds no key for a zero-standing-key family, so there [`pack_on_read`](gh:app/services/measurement_compaction.py#pack_on_read) does it while a chart is read with that family's keys. A reading typed by hand, like this one, stays a row.
-- **Rollup rebuild** (`rollup-backfill`) recomputes rollups when they are out of date, for example after a restore. The worker holds no key for a zero-standing-key family, so there [`rebuild_sealed_rollups`](gh:app/services/measurement.py#rebuild_sealed_rollups) does it while a chart is read with that family's keys.
+- **Compaction** (on when `DM_MEASUREMENT_COMPACTION=on`; the default is `off` and `.env.example` sets `on`). A reading from a device or a health app that is older than 30 days and has no note is packed with the rest of its series' day into one chunk, encrypted under `measurement_chunk:<id>`. Its own time moves inside the ciphertext; the day, the first and last times and the count stay plaintext. [`pack_on_read`](gh:app/services/measurement_compaction.py#pack_on_read) does it while a chart is read. A reading typed by hand, like this one, stays a row.
+- **Rollup rebuild** recomputes rollups when they are out of date, for example after a restore. [`rebuild_sealed_rollups`](gh:app/services/measurement.py#rebuild_sealed_rollups) does it while a chart is read.
 
 If someone asks the optional assistant about recent readings, the latest reading of each series is decrypted for that question under the asking person's identity and sent to the chat model ([AI features and where data goes](ai-and-data-egress.md)).
 
 <Facts>
 
-- **Plaintext:** only in the worker's memory while it works.
+- **Plaintext:** only in the process's memory while it works.
 - **Ciphertext:** the packed chunk, and the rebuilt rollups.
-- **Key:** the family DEK, unwrapped again for each job.
+- **Key:** the family's standard key, from a member's request or a job's ticket.
 - **Code:** [`app/services/measurement_compaction.py`](gh:app/services/measurement_compaction.py), [`gather_structured_context`](gh:app/rag/structured.py#gather_structured_context)
 
 </Facts>
@@ -173,15 +171,15 @@ If someone asks the optional assistant about recent readings, the latest reading
 <Carries>
 <Datum tier={1} state="cipher">value and note</Datum>
 <Datum tier={0} state="plain">type, unit, time, source</Datum>
-<Key wrapped>DEK, recovery-wrapped</Key>
+<Key wrapped>the family's keys, recovery-wrapped</Key>
 </Carries>
 
-`create_backup_archive` copies the row column by column into the backup's `manifest.json`. Ciphertext stays ciphertext, written as base64, and Tier 0 stays plaintext. The builder never opens the encryption boundary, so making a backup decrypts nothing and writes no `key_unwrap` row. Packed chunks are included; rollups are left out and rebuilt after a restore. The backup carries the DEK wrapped by the recovery key, not by the master key, so it restores on any DossierMD server, with the family's 24-word recovery phrase.
+`create_backup_archive` copies the row column by column into the backup's `manifest.json`. Ciphertext stays ciphertext, written as base64, and Tier 0 stays plaintext. The builder never opens the encryption boundary, so making a backup decrypts nothing and writes no `key_unwrap` row. Packed chunks are included; rollups are left out and rebuilt after a restore. The backup carries the family's standard and private keys wrapped by the recovery key, and its public keys, so it restores on any DossierMD server, with the family's 24-word recovery phrase.
 
 <Facts>
 
 - **Plaintext:** the Tier 0 columns, readable by anyone with the file.
-- **Ciphertext:** the value and the note, exactly as stored; the DEK, recovery-wrapped.
+- **Ciphertext:** the value and the note, exactly as stored; the family's keys, recovery-wrapped.
 - **Key:** at restore, the recovery key, derived from the phrase with Argon2id.
 - **Code:** [`create_backup_archive`](gh:app/backup/archive.py#create_backup_archive), [the measurement tables in `BACKUP_TABLES`](gh:app/backup/archive.py#BACKUP_TABLES)
 
@@ -196,13 +194,13 @@ If someone asks the optional assistant about recent readings, the latest reading
 <Datum tier={0} state="plain">type, unit, time, source</Datum>
 </Carries>
 
-Two exports decrypt the reading on purpose, because they are the family taking its own data: the portable archive and the measurements CSV. Each opens the boundary for reading under the person who asked, writes the value and note as plaintext and expands packed chunks back into single readings. The archive can be wrapped with a passphrase (Argon2id, then AES-256-GCM); the CSV cannot. An archive built as a background job waits on the server for up to 24 hours, encrypted under the family's key until it is downloaded. The readable JSON and FHIR export does not include measurements. A report a person shares with a clinician can include readings too, decrypted for its recipient ([sharing and capability links](sharing-and-links.md)).
+Two exports decrypt the reading on purpose, because they are the family taking its own data: the portable archive and the measurements CSV. Each opens the boundary for reading under the person who asked, writes the value and note as plaintext and expands packed chunks back into single readings. The archive can be wrapped with a passphrase (Argon2id, then AES-256-GCM); the CSV cannot. An archive built as a background job waits on the server for up to 24 hours, encrypted under the family's key until it is downloaded. `python -m app.cli archive` on the server needs the family's recovery phrase (`--recovery-code`). The readable JSON and FHIR export does not include measurements. A report a person shares with a clinician can include readings too, as a copy sealed on the member's device ([sharing and capability links](sharing-and-links.md)).
 
 <Facts>
 
 - **Plaintext:** the whole reading, in the file.
 - **Ciphertext:** the whole archive, only if it has a passphrase.
-- **Key:** the family DEK, to decrypt; then the archive's passphrase key, if one was set.
+- **Key:** the family's standard key, to decrypt; then the archive's passphrase key, if one was set.
 - **Code:** [`build_portable_archive`](gh:app/export/portable.py#build_portable_archive), [the measurement rows](gh:app/export/portable.py#_collect:measurements_out:), [`build_measurements_csv`](gh:app/services/measurement_export.py#build_measurements_csv), [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py)
 
 </Facts>
@@ -214,18 +212,6 @@ Two exports decrypt the reading on purpose, because they are the family taking i
 <Legend only={["tier0", "tier1", "cipher", "plain", "key", "wrapped", "boundary"]} />
 
 </Diagram>
-
-## In a zero-standing-key family
-
-The server stores no key that opens such a family ([the encryption model](encryption-model.md#zero-standing-key-families)). Against the steps above:
-
-- **Entered on the phone.** The signed-in app holds the family's keys, wrapped under a device key ([family keys on the device](devices-and-offline-data.md#family-keys-on-the-device)).
-- **On the wire.** The request also carries an `X-Vault-Grant` header: the family's standard key, sealed to a server key that changes every hour and bound to this session, method, path and time.
-- **Sealed at the encryption boundary.** `open_family_cipher` opens the key from the grant. It does not ask the key service, which refuses family keys in this mode. A request that needs data and has no grant answers `428 vault_locked`. The boundary still writes the `key_unwrap` audit row. An upload that is allowed to arrive with no key, such as a phone's background sync or a write-only access token, is encrypted to the family's public key instead; the server cannot read it back, and the next request that carries a key folds it into ordinary rows.
-- **Stored in PostgreSQL.** `family_keys` holds no master-key wrap. It holds the family's public keys and a copy of the family keys wrapped under the recovery phrase; each login has its own wrapped copy. A custom metric's name is stored as a keyed hash, not as text. A copy of the reading for the person's other family is encrypted to that family's public key.
-- **Later, in the background.** The worker can open the family only with a ticket that a member's request left for a queued job, valid for at most 30 minutes. A scheduled job with no ticket does not read the family.
-- **Copied into a backup.** The backup is format version 3. Its recovery wrap holds the standard and the private key, and the manifest adds the family's public keys.
-- **Written out in an export.** An export a member starts in the app opens with that member's grant, or with a ticket when it runs as a background job. `python -m app.cli archive` on the server needs the family's recovery phrase (`--recovery-code`). A report shared with a clinician is a copy sealed on the member's device, not one decrypted when the recipient opens it ([sharing and capability links](sharing-and-links.md)).
 
 ## What this path shows
 

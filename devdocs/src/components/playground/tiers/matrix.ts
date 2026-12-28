@@ -222,7 +222,7 @@ export const EXITS: readonly Exit[] = [
     },
     cites: [
       { path: "app/models/breakglass.py", symbol: "BreakGlassGrant.include_private", contains: "include_private: Mapped[bool] = mapped_column(Boolean, default=False)" },
-      { path: "app/services/breakglass.py", symbol: "resolve_request", contains: "include_tier2=grant.include_private" },
+      { path: "app/services/breakglass.py", symbol: "_move_snapshot_to_release", contains: "include_tier2=grant.include_private" },
       { path: "app/services/report_share.py", symbol: "assemble_report", contains: 'if include_tier2 and section in {"records", "documents"}' },
       { path: "app/api/breakglass.py", symbol: "_private_needs_subject", contains: "member.user_id is not None and member.user_id != user_id" },
     ],
@@ -345,7 +345,7 @@ export const OPERATOR: { cells: Record<StateKey, string>; cites: Cite[] } = {
   cites: [
     { path: "app/models/record.py", symbol: "MedicalRecord.exclude_from_processing", contains: "exclude_from_processing: Mapped[bool]" },
     { path: "app/security/envelope.py", symbol: "FamilyCipher._resolve_slot_key", contains: "if not self.strict_versioned:" },
-    { path: "app/security/boundary.py", symbol: "_acquire_family_cipher", contains: "legacy KMS unwrap refused outside a restore" },
+    { path: "app/security/boundary.py", symbol: "_acquire_family_cipher", contains: "resolve_vault_bundle_for_family(family_id)" },
     { path: "app/security/grant_context.py", symbol: "_resolve_raw_bundle", contains: "if not ctx.grant_header:" },
     { path: "app/security/worker_ticket.py", symbol: "VAULT_TICKET_TTL_SECONDS", contains: "VAULT_TICKET_TTL_SECONDS = 1800" },
     { path: "app/security/worker_ticket.py", symbol: "seal_vault_ticket", contains: "allow_private is restricted to exports and key changes" },

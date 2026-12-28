@@ -94,10 +94,9 @@ and the page has a bug. Please [report it](how-to/contributing/write-docs.md).
 - **One backend, several clients.** A FastAPI service with PostgreSQL and Redis serves a web
   app, native Android and iOS apps, an operator console and a public API. See the
   [architecture overview](explanation/architecture/overview.md).
-- **Encrypted per family.** Each family's medical data is encrypted with its own keys. On a
-  default install the family's signed-in apps hold those keys and send them with each request
-  (the zero-standing-key custody mode); a family created under the older mode has its key
-  wrapped by a master key on the server. In both, the server decrypts data to serve it, so
+- **Encrypted per family.** Each family's medical data is encrypted with its own keys. The
+  family's signed-in apps hold those keys and send them with each request, and the server stores
+  no key that opens the data. The server still decrypts data to serve it, so
   DossierMD is not end-to-end encrypted; the
   [encryption model](explanation/security/encryption-model.md) explains what that means for you.
 - **Your data stays yours.** Restorable backups, readable exports and a portable archive with

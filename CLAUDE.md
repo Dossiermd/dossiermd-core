@@ -371,12 +371,12 @@ native date/time input that bypasses these.
 
 ## Encryption model (summary) & security invariants
 
-Everything sensitive flows through a two-level key hierarchy: the KMS master key
-wraps a per-family DEK, which AES-256-GCM-encrypts every Tier-1/2 field (`Tier` 0 =
-operational / 1 = medical / 2 = private; Tier-2 + `exclude_from_processing` = no
-agent may ever read it). `app/security/boundary.py open_family_cipher(...)` is the
+Each family has its own keys, held by its members' devices and stored on the server only sealed
+(per member, and under the recovery phrase). A request brings them; the server's master key never
+wraps them. They AES-256-GCM-encrypt every Tier-1/2 field (`Tier` 0 = operational / 1 = medical /
+2 = private; Tier-2 + `exclude_from_processing` = no agent may ever read it). `app/security/boundary.py open_family_cipher(...)` is the
 ONLY sanctioned path to plaintext — audited, per-family, one unit of work; never
-unwrap a DEK directly. GCM AAD binds ciphertext to its context (`family:<id>`,
+open a key bundle directly. GCM AAD binds ciphertext to its context (`family:<id>`,
 `record:<id>`), so a blob moved between families/records fails decryption by design.
 Full detail: `app/CLAUDE.md` → "Architecture: the encryption flow" (and `SECURITY.md`).
 

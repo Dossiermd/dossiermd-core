@@ -209,18 +209,16 @@ does not block the next enqueue.
 
 ### One family at a time where ciphertext is rewritten
 
-Jobs that rewrite a family's ciphertext must not interleave. A chunk packed under a data key that
-a rotation is retiring, with its source rows already deleted, could not be read again. So DEK
-rotation (which exists for legacy families only), a change of a zero-standing-key family's keys,
-measurement compaction and chunk rewrites all take the same per-family PostgreSQL
+Jobs that rewrite a family's ciphertext must not interleave. A chunk packed under a key that
+a key change is retiring, with its source rows already deleted, could not be read again. So a
+change of a family's keys, measurement compaction and chunk rewrites all take the same per-family PostgreSQL
 advisory lock ([`app/security/locks.py`](gh:app/security/locks.py)), in exclusive mode. Ordinary
 reads take it in shared mode. Compaction uses the non-blocking form and skips a family that is
-busy. Rotation waits only for the database's bounded lock timeout, then fails as busy rather than
-queue behind other work. A key change can take minutes, so other work on that family is refused at once
+busy. A key change can take minutes, so other work on that family is refused at once
 meanwhile instead of waiting.
 
 A few whole-instance jobs hold a session-level advisory lock for their whole run. For example,
-the nightly backup capture and a DEK rotation exclude each other, because rotation moves stored
+the nightly backup capture and a key change exclude each other, because a key change moves stored
 files to new references.
 
 ### One family's failure is not everyone's

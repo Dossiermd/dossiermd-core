@@ -19,7 +19,7 @@ command line.
 
 Your family is a
 [zero-standing-key family](../explanation/security/encryption-model.md#zero-standing-key-families).
-The expected results below are for that custody mode.
+The server stores no key that opens it.
 
 :::note[Every command here runs with the operator's access]
 The commands below use shell access to the server, which is the operator's level of access. The
@@ -135,11 +135,10 @@ plain text ([what is encrypted, and what is not](../explanation/security/encrypt
 6. Show the family's key row:
 
    ```bash
-   docker compose exec db psql -U dossiermd -d dossiermd -c "SELECT custody_mode, length(wrapped_dek) AS master_wrap, length(pub_vault) AS public_key, recovery_wrapped_dek IS NOT NULL AS recovery_wrap FROM family_keys;"
+   docker compose exec db psql -U dossiermd -d dossiermd -c "SELECT key_epoch, length(pub_vault) AS public_key, length(recovery_wrapped_dek) AS recovery_wrap FROM family_keys;"
    ```
 
-   You see `tno_v3 | 0 | 1216 | t`. There is no copy of the family's keys wrapped by the master
-   key. The row holds the family's public key, which lets the server add data it cannot read
+   You see `1 | 1216 | 173`. The row holds the family's public key, which lets the server add data it cannot read
    back, and a copy of the keys wrapped by a key derived from the recovery phrase.
 
    ```bash

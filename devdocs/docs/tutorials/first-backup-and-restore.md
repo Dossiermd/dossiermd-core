@@ -23,8 +23,8 @@ at least one weight reading, and the recovery phrase you saved there.
 
 Your family is a
 [zero-standing-key family](../explanation/security/encryption-model.md#zero-standing-key-families):
-the server stores no key that opens it. Two steps below differ from a legacy family because of
-that, and each says so.
+the server stores no key that opens it. That is why two steps below need your recovery phrase or
+your browser.
 
 ## The two formats
 
@@ -35,7 +35,7 @@ DossierMD writes two different files, and they do different jobs:
 | Contents | Ciphertext, exactly as stored, plus the family's data keys wrapped by the recovery phrase | Decrypted, readable data, your original files, and an offline viewer |
 | Restores with | The family's recovery phrase | Any DossierMD family (it is imported and re-encrypted) |
 | Keeps record ids | Yes | No, it creates new ones |
-| What a stranger with the file can read | Operational fields kept in plain text, such as the family's name, relationship labels, sex, date of birth, blood group, deceased status, kinds of measurement and dates. In this tutorial's zero-standing-key family people's names are encrypted; in a legacy family they are plain text too | Everything |
+| What a stranger with the file can read | Operational fields kept in plain text, such as the family's name, relationship labels, sex, date of birth, blood group, deceased status, kinds of measurement and dates. People's names are encrypted | Everything |
 
 [Backup, archive and export formats](../reference/file-formats.md) describes both files in full.
 
@@ -93,9 +93,8 @@ store paper medical records.
 
    You see `wrote /tmp/first-archive.zip (… bytes)`.
 
-   Without `--recovery-code` the command stops with `error: --recovery-code is required to build
-   a portable archive for a Zero-Standing-Key (tno_v3) family.` A
-   legacy family needs no phrase here. The phrase is now in your shell history; on a real
+   Without `--recovery-code` the command stops with an error that starts `error: --recovery-code is
+   required to build a portable archive`. The phrase is now in your shell history; on a real
    installation, download the archive from **Your data** in the web app instead.
 
 2. Copy the archive out of the container:
@@ -172,9 +171,8 @@ The database is now empty. Your old account and family no longer exist.
 
 ## Restore into the fresh installation
 
-The new family is also a zero-standing-key family, so you import from the web app: your browser
-holds the new family's keys and sends them with the request. The `import-archive` command has no
-way to supply a key, so it works only for a legacy family.
+You import from the web app, because your browser holds the new family's keys and sends them with
+the request. The `import-archive` command has no way to supply a key.
 
 1. Open `http://localhost:7401/register` and create a new account, as in the first tutorial.
 

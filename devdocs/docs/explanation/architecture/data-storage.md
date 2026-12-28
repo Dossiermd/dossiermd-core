@@ -55,9 +55,8 @@ erDiagram
     string role
   }
   FAMILY_KEY {
-    string custody_mode
-    bytes wrapped_dek
     int key_version
+    bytes pub_vault
     bytes recovery_wrapped_dek
   }
   MEDICAL_RECORD {
@@ -81,14 +80,11 @@ erDiagram
 - **`family_members`** are the people a family tracks. A member may have no login (a child, a
   parent who never signs in), so `user_id` is nullable.
 - **`member_relationships`** are the edges of the family tree.
-- **`family_keys`** holds one row per family, and its `custody_mode` says which kind. For a
-  legacy family (`legacy_kms`) it holds the data key wrapped by the master key, the key version,
-  and a second wrapping of the same key under the family's recovery phrase, which is what lets a
-  backup be restored without the master key
-  ([ADR-0010](/adr/0010-recovery-phrase-for-backups)). For a zero-standing-key family
-  (`tno_v3`), the only kind the server creates, `wrapped_dek` is empty. The row
-  holds the family's two public keys, the recovery-phrase wrapping of its standard and private
-  keys and, where the 72-hour recovery service runs, the escrow copy of the standard keys.
+- **`family_keys`** holds one row per family: the family's two public keys, its standard and private
+  keys wrapped under the recovery phrase, which is what lets a backup be restored on another server
+  ([ADR-0010](/adr/0010-recovery-phrase-for-backups)), and, where the 72-hour recovery service runs,
+  the escrow copy of the standard keys. None of them opens without something the server does not
+  store.
   **`family_member_keys`** holds each login's copy of those keys, wrapped to that login's own key
   pair, and **`vault_batches`** holds the batches written to the public key that no keyed request
   has folded in yet ([ADR-0059](/adr/0059-tno-zero-standing-key)).
@@ -119,14 +115,14 @@ pattern is the same in every table:
 
 Tier 0 is a deliberate trade-off. It lets the server show a family roster and a timeline, page a
 list and build charts without opening a key. It also means a copy of the database reveals that
-structure: people's display names and birth dates, which kinds of record exist, when readings
-were taken. A zero-standing-key family stores a person's display name and a document's file name
-encrypted, and a few codes as keyed hashes; the rest stays plaintext. The [data tiers](../security/data-tiers.md) page and the
+structure: people's birth dates, which kinds of record exist, when readings were taken. A
+person's display name and a document's file name are encrypted, and a few codes are stored as keyed
+hashes; the rest stays plaintext. The [data tiers](../security/data-tiers.md) page and the
 [data tier reference](../../reference/data-tiers.md) set out exactly what is plaintext.
 
 Every encrypted column is registered in `ENCRYPTED_MODELS` in
-[`app/security/rotation.py`](gh:app/security/rotation.py), which a family-key rotation walks to
-re-encrypt everything. Rotation exists for legacy families only. A test fails if a new
+[`app/security/rotation.py`](gh:app/security/rotation.py), which a change of the family's keys
+walks to re-encrypt everything. A test fails if a new
 `*_ciphertext` column is not registered.
 
 ## The search index
@@ -182,7 +178,7 @@ backup built as a background job, and an uploaded archive waiting to be imported
 under the family's key like a document, and decrypted only for the download or the import. The
 worker keeps the finished file for 24 hours (its `expires_at`), for an authenticated download,
 before a nightly prune deletes it. An uploaded archive is deleted when its import ends.
-Erasing the family destroys the key the file needs. Rotating a legacy family's key makes the file
+Erasing the family destroys the key the file needs. Changing the family's keys makes the file
 unavailable at once, and the prune then deletes it.
 
 A blob store outside PostgreSQL has to be backed up with it. The

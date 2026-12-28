@@ -51,10 +51,10 @@ setting.
       `DM_RECOVERY_HSM_TOKEN`, `DM_RECOVERY_HSM_SEED` and real email are all set; if you turn it
       on, keep a copy of the seed offline and route `/recovery-hsm/public/` through your proxy.
 
-Every family is in the zero-standing-key custody mode: the server stores no key that opens it. The settings
+The server stores no key that opens a family's data. The settings
 are in the [configuration reference](../../reference/configuration.md#key-management) and the
-[recovery service sections](../../reference/configuration.md#72-hour-recovery-service); what the
-mode protects, and what it does not, is in [the encryption
+[recovery service sections](../../reference/configuration.md#72-hour-recovery-service); what that
+protects, and what it does not, is in [the encryption
 model](../../explanation/security/encryption-model.md#zero-standing-key-families).
 
 ## Secrets are real and kept safe

@@ -1648,12 +1648,12 @@ def _parse_utc_timestamp(raw: str) -> datetime:
 async def _revoke_active_tno_window(args: argparse.Namespace) -> None:
     """Incident-response command. It does NOT rotate any key.
 
-    For every ``tno_v3`` family with ``key_unwrap`` audit activity in ``[--since, --until]``
+    For every family with ``key_unwrap`` audit activity in ``[--since, --until]``
     it revokes the API and AI-assistant tokens that carry a wrapped copy of the family's
     standard key, switches off emergency-access grants and deletes their sealed key shares,
     deletes the 72-hour recovery escrow, and writes a ``security_alert`` audit row with the
     reason ``rotation_required``. The family's keys and data are left exactly as they were:
-    the operator never holds them, and there is no key rotation for this custody mode yet.
+    the operator never holds them. An owner changes the keys in the app, on the Security page.
     """
     from datetime import UTC, datetime
 
@@ -1734,7 +1734,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--recovery-code",
         default=None,
         dest="recovery_code",
-        help=_RECOVERY_CODE_HELP + " (required for Zero-Standing-Key tno_v3 units)",
+        help=_RECOVERY_CODE_HELP + " (needed for every family but the demo)",
     )
 
     p_backup = sub.add_parser("backup", help="encrypted, restorable archive (.zip)")
@@ -1833,7 +1833,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--recovery-code",
         default=None,
         dest="recovery_code",
-        help=_RECOVERY_CODE_HELP + " (required for Zero-Standing-Key tno_v3 units)",
+        help=_RECOVERY_CODE_HELP + " (needed for every family but the demo)",
     )
 
     p_import = sub.add_parser("import-archive", help="import a portable .zip into a unit")
@@ -1940,8 +1940,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_rewrap = sub.add_parser(
         "rewrap-master",
-        help="rotate the KMS master key: re-wrap every family DEK + TOTP secret (no Tier-1 "
-        "re-encryption). Run with the OLD key set, then swap DM_MASTER_KEY to the new one.",
+        help="rotate the KMS master key: re-wrap every secret the server holds (family keys are "
+        "never under it). Run with the OLD key set, then swap DM_MASTER_KEY to the new one.",
     )
     p_rewrap.add_argument(
         "--new-key",

@@ -14,10 +14,10 @@ Lookup tables for the tier model: which domains carry the private flag, which co
 | Tier | Name | At rest | Automated processing | Defined in |
 | --- | --- | --- | --- | --- |
 | 0 | Operational | plaintext | allowed | [`Tier.OPERATIONAL`](gh:app/security/tiers.py#Tier.OPERATIONAL) |
-| 1 | Medical | AES-256-GCM under the family DEK (legacy) or `DK_Standard` (zero-standing-key) | allowed, through `open_family_cipher` | [`Tier.MEDICAL`](gh:app/security/tiers.py#Tier.MEDICAL) |
-| 2 | Private | AES-256-GCM under the family DEK (legacy) or `DK_Private` (zero-standing-key) | never | [`Tier.PRIVATE`](gh:app/security/tiers.py#Tier.PRIVATE) |
+| 1 | Medical | AES-256-GCM under `DK_Standard` | allowed, through `open_family_cipher` | [`Tier.MEDICAL`](gh:app/security/tiers.py#Tier.MEDICAL) |
+| 2 | Private | AES-256-GCM under `DK_Private` | never | [`Tier.PRIVATE`](gh:app/security/tiers.py#Tier.PRIVATE) |
 
-Tier 2 is Tier 1 content whose row has `exclude_from_processing = true`. In a legacy family (custody mode `legacy_kms`) it uses the same key as Tier 1. In a zero-standing-key family (`tno_v3`) it is written to the private key slot, `DK_Private`, which personal access tokens, assistant connector tokens, the 72-hour recovery escrow and non-export worker tickets never hold ([`_resolve_slot_key`](gh:app/security/envelope.py#_resolve_slot_key)). See [The encryption model](../explanation/security/encryption-model.md#zero-standing-key-families).
+Tier 2 is Tier 1 content whose row has `exclude_from_processing = true`. It is written to the private key slot, `DK_Private`, which personal access tokens, assistant connector tokens, the 72-hour recovery escrow and non-export worker tickets never hold ([`_resolve_slot_key`](gh:app/security/envelope.py#_resolve_slot_key)). See [The encryption model](../explanation/security/encryption-model.md#zero-standing-key-families).
 
 ## Egress purposes
 
@@ -74,7 +74,7 @@ A zero-standing-key family changes a few of these columns ([`app/security/tno_me
 | `LabPanel.panel_type`, `LabResult.analyte`, `Immunization.vaccine_code`, `Assessment.questionnaire_key`, `CalendarEvent.questionnaire_key`, `Measurement.custom_metric` | `h1:` and a keyed HMAC under `DK_Standard`, so equal values match without being readable |
 | `MetricRange.custom_metric`, `MeasurementAnnotation.custom_metric` | the same `h1:` keyed HMAC as `Measurement.custom_metric`; the name itself is encrypted in `custom_metric_ciphertext` |
 
-Every other column in the table stays plaintext in both custody modes. Logins of a zero-standing-key family keep an OPAQUE record and wrapped key material instead of a password hash.
+Every other column in the table stays plaintext. Logins keep an OPAQUE record and wrapped key material instead of a password hash.
 
 | Domain | Plaintext columns | Encrypted |
 | --- | --- | --- |

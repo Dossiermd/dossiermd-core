@@ -15,7 +15,7 @@ This page is for auditors and self-hosters who want a precise answer to one ques
 The combined row is computed, not written by hand. The page states once what each compromise yields alone, and a short list of rules says what a combination adds: a database copy together with the master key, for example, or a family backup together with its recovery phrase. Ticking two rows keeps the stronger verdict for each kind of data and applies every rule whose parts are all ticked.
 
 :::note[What the matrix assumes]
-The verdicts describe the standard Compose install ([Install on a server](../../how-to/self-hosting/install-on-a-server.md)): every family is in the zero-standing-key custody mode and the server stores no key that opens its data ([the encryption model](encryption-model.md#zero-standing-key-families)); the master key in `.env`, read only by the `kms` container (`DM_KMS_BACKEND=service`); and uploaded files stored in PostgreSQL (`DM_BLOB_BACKEND=db`, the default).
+The verdicts describe the standard Compose install ([Install on a server](../../how-to/self-hosting/install-on-a-server.md)): the server stores no key that opens a family's data ([the encryption model](encryption-model.md#zero-standing-key-families)); the master key in `.env`, read only by the `kms` container (`DM_KMS_BACKEND=service`); and uploaded files stored in PostgreSQL (`DM_BLOB_BACKEND=db`, the default).
 
 Three more settings change answers. With `DM_KMS_BACKEND=local` the master key is in the API's memory, so code running in the API has it. With `vault` the master key is not on the app host's disk. With `fs` or `s3` the files sit, as the same ciphertext, in a file store instead of the database, so a database copy does not contain them.
 :::
@@ -408,7 +408,7 @@ A share link never carries the search index, login secrets, connector credential
 
 <Rule id="dbMk" label="Database copy + master key" needs="db mk">
 
-A database copy together with the master key opens every login secret and connector credential, and turns each OPAQUE record into something that can be guessed offline. It unwraps no zero-standing-key family's key directly. For a legacy family it is a full compromise. This is why database backups and the master key must be kept apart.
+A database copy together with the master key opens every login secret and connector credential, and turns each OPAQUE record into something that can be guessed offline. It unwraps no family's keys directly. This is why database backups and the master key must be kept apart.
 
 <Yield rows="secrets conn" verdict="open">
 

@@ -389,9 +389,8 @@ These are design limits, stated plainly.
   With an authenticator app on, they still need its code to sign in. On an account protected by a
   passkey and no authenticator app, recovery removes the passkey, so the phrase and the address are
   enough to take the account. Keep the phrase as safe as the account itself.
-- The server can always act as the person. For a legacy family the operator holds the keys and
-  could bypass any of these checks with shell access. For a zero-standing-key family the operator
-  holds no key between requests, but controls the code that receives keys and the escrow service.
+- The server can always act as the person. The operator holds no family key between requests, but
+  controls the code that receives keys, the checks above and the escrow service.
   The [threat model](threat-model.md) covers that boundary.
 - An OPAQUE password is not screened against common or breached passwords, because the server
   never sees it.

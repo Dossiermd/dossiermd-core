@@ -90,8 +90,8 @@ sidecar](run-the-kms-sidecar.md) explains the three key-service tokens.
 
 The full rules, including the reverse-proxy route the recovery service needs, are in the
 [configuration reference](../../reference/configuration.md#key-management) and its
-[recovery service sections](../../reference/configuration.md#72-hour-recovery-service). What each
-custody mode protects is in [the encryption
+[recovery service sections](../../reference/configuration.md#72-hour-recovery-service). What this
+protects is in [the encryption
 model](../../explanation/security/encryption-model.md#zero-standing-key-families).
 
 ## Public addresses

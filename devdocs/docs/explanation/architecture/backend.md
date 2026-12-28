@@ -210,18 +210,13 @@ The context manager takes the family's crypto lock, obtains the family's key, wr
 the row keeps a fixed text or the unwrap count), and yields a `FamilyCipher` for that unit of
 work. When the block ends, the key is dropped.
 
-Where the key comes from depends on the family's custody mode
-([the encryption model](../security/encryption-model.md#zero-standing-key-families)):
-
-- **A zero-standing-key family** (every family the server creates). The server stores no key
-  it can open. The boundary uses the key the caller supplied: the request's `X-Vault-Grant`
-  header, the wrapped key inside a personal access token or connector token, or a worker job's
-  ticket. With none, it raises a 428 with a code the client acts on: `vault_locked`,
-  `vault_grant_stale`, `vault_key_epoch_mismatch`, `vault_private_key_required` when the
-  work needs the key for private items, or `vault_pending_batches` when it needs the seed that opens
-  entries stored without a key.
-- **A legacy family**, which no current version creates. The boundary refuses it, except while it
-  is being restored from a backup.
+The server stores no key it can open
+([the encryption model](../security/encryption-model.md#zero-standing-key-families)). The boundary
+uses the key the caller supplied: the request's `X-Vault-Grant` header, the wrapped key inside a
+personal access token or connector token, or a worker job's ticket. With none, it raises a 428 with
+a code the client acts on: `vault_locked`, `vault_grant_stale`, `vault_key_epoch_mismatch`,
+`vault_private_key_required` when the work needs the key for private items, or
+`vault_pending_batches` when it needs the seed that opens entries stored without a key.
 
 Code that must write with no key present, such as Email in or a connector sync, does not use
 this boundary to read. It encrypts to the family's public key, and the next keyed request folds

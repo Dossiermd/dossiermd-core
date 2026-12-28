@@ -79,17 +79,13 @@ describes what the phone apps keep.
 - Tier 1 and 2 fields are encrypted with AES-256-GCM under data keys unique to each family.
   The ciphertext is bound to its family and row
   ([The encryption model](../explanation/security/encryption-model.md)).
-- **A zero-standing-key family** (the only kind the server creates) has a standard key and a
-  separate key for private items. Its members' devices hold them and send them sealed with each
-  request. The server stores no key that opens the family on its own; it decrypts while a
-  request, a token or a job ticket of at most 30 minutes supplies a key.
-- **A legacy family** (no current version creates one) has one data key, wrapped by the master
-  key, so the server can decrypt it at any time.
+- Each family has a standard key and a separate key for private items. Its members' devices hold
+  them and send them sealed with each request. The server stores no key that opens the family on its
+  own; it decrypts while a request, a token or a job ticket of at most 30 minutes supplies a key.
 - The master key lives in the API and worker processes (`local`) or in a separate key-service
   container (`service`, the Compose default).
-- **The server decrypts.** The software is not end-to-end encrypted in either mode. Whoever
-  controls the server can read a legacy family's data, and can change the software to keep a
-  zero-standing-key family's key when a member next sends it. Each opening of a family's key is
+- **The server decrypts.** The software is not end-to-end encrypted. Whoever
+  controls the server can change the software to keep a family's key when a member next sends it. Each opening of a family's key is
   recorded in the audit log as a `key_unwrap` row.
 - Docker Compose serves plain HTTP. HTTPS comes from the reverse proxy in
   [Install DossierMD on a server](../how-to/self-hosting/install-on-a-server.md). Traffic between

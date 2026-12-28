@@ -319,8 +319,8 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   status on screen): anything else by then is a 409 `connection_changed` and nothing changes. A
   received pending request is declined (`/reject`), never revoked. `mode=preserve` copies the other family's people the tree
   shows into the caller's family as managed members (`remove`, the default, just
-  severs). The caller's family decides how a copy's name is stored: a tno_v3 family seals it
-  to its own vault key. The other family's sealed names can't be read, so those copies are
+  severs). The caller's family decides how a copy's name is stored: it is sealed to that
+  family's own vault key. The other family's sealed names can't be read, so those copies are
   named "Relative from {family}" (twins `keptNamesNote`); `revoke_shares=true` revokes only the records the CALLER's family shared with
   the other (`sharing.revoke_outgoing_shares`) — incoming shares stay until their owner
   revokes them. Whatever is chosen, emergency access ends in both directions

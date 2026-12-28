@@ -93,8 +93,8 @@ inject their already-open cipher — one unwrap preserved); on an exact-timestam
 ROW wins, the same dedup rule rollup maintenance applies (`_refresh_rollups`/`backfill_rollups`
 are chunk-aware — the rollup always equals the merged view; a day with a reading that can't be
 read is never summed without it: the write goes ahead, the day's buckets are dropped and the
-family's cache is marked stale, while the rebuild still stops there). On a `tno_v3` family the
-worker holds no key, so `rebuild_sealed_rollups` rebuilds a stale cache inside a keyed
+family's cache is marked stale, while the rebuild still stops there). The
+worker holds no family key, so `rebuild_sealed_rollups` rebuilds a stale cache inside a keyed
 `GET /measurements/daily`: a bounded slice per read, only for a login that may write, committed
 window by window before the request takes a lock. When readings stored without keys wait and the
 grant left out the ingest seed, that read (and a save of a typed series name) answers the 428
@@ -110,11 +110,11 @@ verifies every chunk in memory before commit, takes the per-family advisory cryp
 `rotate_tno_family_keys` also takes (`app/security/locks.py` — never interleave chunking with a
 key change), and opens a fresh lease for each group, committing that group's `key_unwrap` audit
 through an independent Session BEFORE decrypting (shadow mode rolls every group back but keeps
-the audit trail). The cron leaves `tno_v3` families out: `pack_on_read` packs theirs inside a keyed
+the audit trail). `pack_on_read` packs a family inside a keyed
 `GET /measurements/daily` whose cache is complete, for about a second at most once a minute, for a
 login that may write, under the same worker principal and audit rows. A group too small to pack is
 left out at discovery, so it never uses up a run's group cap. Chunks are **primary data**: in `BACKUP_TABLES` (ciphertext
-verbatim, ids preserved), in `ENCRYPTED_MODELS` (DEK rotation), and the portable archive
+verbatim, ids preserved), in `ENCRYPTED_MODELS` (the key change), and the portable archive
 **explodes them into plain readings** (import recreates rows; the compactor re-packs). Bulk
 `DELETE /measurements?source=` deletes matching chunks too. When adding a new raw-row reader
 over measurements, go through `read_series` or it silently misses compacted history.
@@ -128,8 +128,8 @@ closed per-family budget `measurements.latest.family` rather than cost debt.)
 tiles share it. A window of at most 1,000 readings comes back whole (`complete`). A larger one comes back as the
 first and newest nine readings of every series, the newest in each unit, and every weight, height, waist or hip
 reading left out of calculations, so the picker, the latest figures, the person card's list and the body
-composition come out as they would from the whole window. Every weight, height, waist and hip reading, and on
-`tno_v3` every custom one, is still opened, because only opening a reading tells whether it needs review or which
+composition come out as they would from the whole window. Every weight, height, waist, hip and
+custom reading is still opened, because only opening a reading tells whether it needs review or which
 name it carries. A new use of the index must be added to `_part_of` first: `tests/test_measurement_index.py`
 compares it with the full read. Both phones use it too: the Measurements screen for a window inside the 90 days,
 and the person page through `personReadings` (Android `ui/TileSeries.kt` ↔ iOS `UI/TileSeries.swift`), with day

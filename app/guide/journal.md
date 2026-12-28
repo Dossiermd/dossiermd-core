@@ -59,7 +59,7 @@ unless it is an allow-listed transport in `_UNFILTERED_TRANSPORTS` — `cli` or 
 async archive job is built under its requester), while the **encrypted backup deliberately
 keeps every row** (it is the only complete copy — filtering it would corrupt restore) but not
 `journal_author_user_id`, so a restored journal is tied to no login. This is an
-*authorization* control over the family DEK, **not** per-user encryption: a recovery-phrase
+*authorization* control over the family's keys, **not** per-user encryption: a recovery-phrase
 holder can still read everything via a backup, and the UI copy says so.
 
 **Privacy invariant:

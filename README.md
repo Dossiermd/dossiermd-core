@@ -247,8 +247,8 @@ medical records. Neither includes original files or promises every modern domain
 The operator commands run in the `worker` container. Inside it only `/tmp` is writable.
 
 ```bash
-# Operator readable export (JSON or FHIR), decrypted and audited. A zero-standing-key (tno_v3)
-# family, the default, also needs its recovery phrase: "-" reads it from standard input.
+# Operator readable export (JSON or FHIR), decrypted and audited. It needs the family's
+# recovery phrase: "-" reads it from standard input.
 # With no --out the export is printed, so the shell writes it to your computer;
 # umask 077 keeps that file readable by you only.
 (umask 077; docker compose exec -T worker python -m app.cli export --family <id> --format fhir \
