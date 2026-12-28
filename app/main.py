@@ -885,6 +885,7 @@ class _CorsOutermostApp(FastAPI):
                 "X-Graduation-Key",
             ],
             expose_headers=[
+                "Date",
                 "Retry-After",
                 "Content-Disposition",
                 "X-Next-Cursor",
