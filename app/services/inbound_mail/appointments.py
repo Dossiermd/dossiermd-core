@@ -257,7 +257,11 @@ async def _match_one(
         by_uid = (
             await session.execute(
                 candidates.where(CalendarEvent.external_uid_hash == proposal.uid_hash)
-                .order_by(CalendarEvent.created_at.desc())
+                # Several events can share a UID: the one on the email's date, else the newest.
+                .order_by(
+                    (CalendarEvent.scheduled_for == proposal.date).desc(),
+                    CalendarEvent.created_at.desc(),
+                )
                 .limit(1)
             )
         ).scalar_one_or_none()

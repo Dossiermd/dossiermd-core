@@ -336,6 +336,8 @@ async def _apply_appointments(
             continue
         # Every target is locked and validated before any documents are stored.
         target = targets[cast(uuid.UUID, action.event_id)]
+        if uid_hash:  # before resolve_event: the next visit carries it too
+            target.external_uid_hash = uid_hash
         if action.action == "cancel":
             # As in the calendar: a repeating appointment goes on with its next visit.
             await resolve_event(
@@ -368,8 +370,6 @@ async def _apply_appointments(
             )
         if link_doc_id is not None:
             target.document_id = link_doc_id
-        if uid_hash:
-            target.external_uid_hash = uid_hash
         if action.action == "update":  # resolve_event audits a cancellation itself
             await record_audit(
                 session,

@@ -415,6 +415,45 @@ async def test_cancelling_one_visit_keeps_the_repeating_appointment(client, monk
 
 
 @pytest.mark.asyncio
+async def test_each_visit_of_a_series_typed_in_by_hand_can_be_cancelled_by_email(
+    client, monkeypatch
+):
+    ctx, _ = await _ready(
+        client, monkeypatch, "file-by-hand@example.com", ics_cancel(sender=SENDER, uid=UID)
+    )
+    created = await client.post(
+        f"/families/{ctx.unit_id}/events",
+        json={
+            "member_id": ctx.self_id,
+            "scheduled_for": "2026-10-14",
+            "title": "Asthma review",
+            "recurrence_interval": 1,
+            "recurrence_unit": "week",
+        },
+        headers=auth(ctx.token),
+    )
+    assert created.status_code == 201, created.text
+    for day in ("2026-10-14", "2026-10-21"):
+        if day != "2026-10-14":
+            raw = ics_cancel(sender=SENDER, uid=UID, dtstart="20261021T093000")
+            await deliver(raw, ctx.address)
+            await drain()
+        msg = (await items(ctx.user_id))[-1]
+        [proposal] = (await _detail(client, ctx, msg))["proposals"]
+        [visit] = [e for e in await _events(client, ctx) if e["scheduled_for"] == day]
+        assert proposal["match_event_id"] == visit["id"]
+        action = {"proposal_id": proposal["proposal_id"], "action": "cancel"}
+        resp = await _file(client, ctx, msg, appointments=[{**action, "event_id": visit["id"]}])
+        assert resp.status_code == 200, resp.text
+    visits = sorted(await _events(client, ctx), key=lambda e: e["scheduled_for"])
+    assert [(e["scheduled_for"], e["status"]) for e in visits] == [
+        ("2026-10-14", "cancelled"),
+        ("2026-10-21", "cancelled"),
+        ("2026-10-28", "scheduled"),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_update_moves_the_chosen_event_and_inherits_proposal_title(client, monkeypatch):
     ctx, msg = await _ready(
         client, monkeypatch, "file-update@example.com", ics_request(sender=SENDER, uid="other@x")
