@@ -96,7 +96,7 @@ class PersonRelationshipRemovalTest {
         compose.awaitText("Edit person")
         compose.onNodeWithText("Save", substring = false).assertIsEnabled()
         compose.onNodeWithContentDescription("Year of birth picker").performScrollTo().performClick()
-        compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasText("2020"))).performScrollToNode(hasText("1901"))
+        compose.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText("1901"))
         compose.onNodeWithText("1901").performClick()
         compose.awaitText("This person would be over 120 years old. Mark them as deceased or correct when they were born.")
         compose.onNodeWithText("Save", substring = false).assertIsNotEnabled()
