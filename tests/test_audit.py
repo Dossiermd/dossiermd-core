@@ -1412,3 +1412,101 @@ async def test_typed_unwrap_counts_survive_aggregation_and_overflow_is_atomic(db
     with pytest.raises(ValueError, match="^Invalid audit details.$"):
         await write(2**63 - 1)
     assert row.reason == "5 key unwraps"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("work", ["archive", "search index", "move-out copy", "scan after it"])
+@pytest.mark.parametrize("ends_by", ["failing", "being cancelled"])
+async def test_work_in_a_session_of_its_own_keeps_its_key_use_log(
+    client, monkeypatch, work, ends_by
+):
+    import asyncio
+    from types import SimpleNamespace
+
+    from sqlalchemy import select
+
+    from app import db
+    from app.export import portable
+    from app.models.audit import AuditAction, AuditLog
+    from app.security.boundary import open_family_cipher
+    from app.security.principal import Principal
+    from app.services import moveout, search_index
+    from app.services.feature_flags import PolicyActor
+    from tests.test_journal_visibility import _ctx
+
+    _, unit, member = await _ctx(client, "own-session-key-log@example.com")
+    family_id, principal = uuid.UUID(unit), Principal.worker("own-session")
+    opened = asyncio.Event()
+
+    async def open_then_end(session, *_args, **_kwargs):
+        async with open_family_cipher(
+            session,
+            family_id,
+            principal,
+            reason="own session",
+            for_write=work != "search index",
+        ):
+            pass
+        await session.flush()
+        opened.set()
+        if ends_by == "failing":
+            raise RuntimeError("the work failed")
+        await asyncio.Event().wait()
+
+    async def run():
+        async with db.SessionLocal() as session:
+            if work == "archive":
+                monkeypatch.setattr(portable, "_collect", open_then_end)
+                await portable.build_portable_archive(
+                    session,
+                    family_id,
+                    principal,
+                    export_actor=PolicyActor(None, export_mode="operator"),
+                )
+            elif work == "search index":
+                monkeypatch.setattr(search_index, "_build", open_then_end)
+                await search_index.get_family_index(session, family_id, principal)
+            elif work == "move-out copy":
+                monkeypatch.setattr(moveout, "fold_pending_batches_for_read", open_then_end)
+                async with moveout.prepare_move_out(
+                    session,
+                    family_id=family_id,
+                    member_id=uuid.UUID(member),
+                    principal=principal,
+                    lock_families=None,
+                ):
+                    pass
+            else:
+                await moveout.dispatch_move_out_scans(
+                    session,
+                    SimpleNamespace(scans=[("document", uuid.uuid4())]),
+                    SimpleNamespace(scan_file=open_then_end),
+                )
+
+    async def key_uses() -> list[str]:
+        async with db.SessionLocal() as session:
+            rows = await session.scalars(
+                select(AuditLog.reason).where(
+                    AuditLog.family_id == family_id,
+                    AuditLog.action == AuditAction.key_unwrap,
+                    AuditLog.actor_id == principal.actor_id,
+                )
+            )
+            return list(rows)
+
+    assert await key_uses() == []
+    task = asyncio.create_task(run())
+    reached = asyncio.create_task(opened.wait())
+    await asyncio.wait({task, reached}, return_when=asyncio.FIRST_COMPLETED)
+    if not opened.is_set():
+        await task
+    if ends_by == "being cancelled":
+        task.cancel()
+    # A failed scan is only logged: the sweep for pending files tries it again.
+    outcome = (await asyncio.gather(task, return_exceptions=True))[0]
+    if work == "scan after it" and ends_by == "failing":
+        assert outcome is None
+    else:
+        expected = RuntimeError if ends_by == "failing" else asyncio.CancelledError
+        assert isinstance(outcome, expected)
+    assert await key_uses() == ["1 key unwrap"]
