@@ -1975,7 +1975,9 @@ async def _collect(
                     continue
                 raise
             except Exception as exc:
-                reason = unreadable_reason(cipher, cl.payload_ciphertext, exc)
+                reason = unreadable_reason(
+                    cipher, cl.payload_ciphertext, exc, private=cl.exclude_from_processing
+                )
                 if reason is None:
                     raise
                 if cl.exclude_from_processing and not cipher.has_private_key and not moving:

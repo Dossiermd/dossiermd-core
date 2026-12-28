@@ -282,8 +282,15 @@ async def test_a_locked_day_is_listed_and_never_replaced(client):
     ],
 )
 def test_only_an_entry_no_key_opens_counts_as_damaged(exc, blob, reason):
-    cipher = SimpleNamespace(key_epoch=3, strict_versioned=True)
+    cipher = SimpleNamespace(key_epoch=3, strict_versioned=True, has_private_key=True)
     assert unreadable_reason(cipher, blob, exc) == reason
+    # Without the private key nobody can tell whether a private entry is damaged.
+    cipher.has_private_key = False
+    without = "locked" if isinstance(exc, InvalidTag) else reason
+    assert unreadable_reason(cipher, blob, exc) == without
+    # The standard key at hand is the only one an entry that is not private can be under.
+    if isinstance(exc, InvalidTag | LockedPrivateEpochError):
+        assert unreadable_reason(cipher, blob, exc, private=False) == "damaged"
 
 
 @pytest.mark.asyncio

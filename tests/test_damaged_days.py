@@ -80,12 +80,13 @@ async def _journal(client, unit, h, me, day, **body):
     return response.json()
 
 
-async def test_a_damaged_cycle_day_is_listed_and_replaced_only_on_purpose(client):
-    token, unit, me = await _ctx(client, "damaged-cycle@example.com")
+@pytest.mark.parametrize("damage", [FLIP_LAST, FLIP_HEADER])
+async def test_a_damaged_cycle_day_is_listed_and_replaced_only_on_purpose(client, damage):
+    token, unit, me = await _ctx(client, f"damaged-cycle-{damage is FLIP_LAST}@example.com")
     h = _auth(token)
     saved = await _cycle(client, unit, h, me, _day(-1), flow="heavy")
     await _cycle(client, unit, h, me, _day(0), flow="light")
-    await _damage(CycleLog, saved["id"])
+    await _damage(CycleLog, saved["id"], damage)
 
     days = await _cycle_days(client, unit, h, me)
     assert (days[_day(0)]["flow"], days[_day(0)]["unreadable"]) == ("light", None)

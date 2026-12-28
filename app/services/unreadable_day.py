@@ -17,7 +17,9 @@ from app.security.envelope import (
 UnreadableReason = Literal["damaged", "locked"]
 
 
-def unreadable_reason(cipher: FamilyCipher, blob: bytes, exc: Exception) -> UnreadableReason | None:
+def unreadable_reason(
+    cipher: FamilyCipher, blob: bytes, exc: Exception, *, private: bool = True
+) -> UnreadableReason | None:
     """Why the stored day ``blob`` could not be opened, None when ``exc`` is about something else
     and must propagate (a request that still has to unlock the family is an HTTP 428).
 
@@ -25,7 +27,12 @@ def unreadable_reason(cipher: FamilyCipher, blob: bytes, exc: Exception) -> Unre
     and is not a saved day (how a key change keeps a damaged one, ``rotation.DAMAGED_PREFIX``). A
     day under another key epoch or an ungranted private key, or one the cipher refused without
     trying a key, is ``locked``: a key for it may still exist, so it is never offered for
-    replacement."""
+    replacement. A day that is not ``private`` is under the family's one standard key, so there is
+    no other key to wait for."""
+    if not private and isinstance(exc, InvalidTag | LockedPrivateEpochError):
+        return "damaged"
+    if private and isinstance(exc, InvalidTag) and not cipher.has_private_key:
+        return "locked"  # damage in its header hides which key it is under
     if isinstance(exc, LockedPrivateEpochError | PrivateSlotUnavailableError):
         return "locked"
     if isinstance(exc, InvalidTag):

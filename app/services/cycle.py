@@ -121,9 +121,9 @@ async def _get_or_create_day(
             session, family_id, principal, reason="record cycle"
         ) as cipher:
             try:
-                decrypt_cycle(cipher, entry)
+                decrypt_cycle(cipher, entry, expected=True)
             except Exception as exc:
-                reason = unreadable_reason(cipher, entry.payload_ciphertext, exc)
+                reason = _unreadable(cipher, entry, exc)
                 if reason is None:
                     raise
         if reason == "locked":
@@ -205,13 +205,21 @@ async def log_cycle_day(
     return entry
 
 
-def decrypt_cycle(cipher: FamilyCipher, entry: CycleLog) -> dict:
+def decrypt_cycle(cipher: FamilyCipher, entry: CycleLog, *, expected: bool = False) -> dict:
     if not entry.payload_ciphertext:
         return {}
     return json.loads(
         cipher.decrypt_str(
-            entry.payload_ciphertext, context=entry.aad_context("payload_ciphertext")
+            entry.payload_ciphertext,
+            context=entry.aad_context("payload_ciphertext"),
+            expected=expected,
         )
+    )
+
+
+def _unreadable(cipher: FamilyCipher, entry: CycleLog, exc: Exception) -> UnreadableReason | None:
+    return unreadable_reason(
+        cipher, entry.payload_ciphertext, exc, private=entry.exclude_from_processing
     )
 
 
@@ -360,7 +368,7 @@ async def list_cycle_logs(
                     raise  # a private day while its key is locked is left out
             except Exception as exc:
                 # Listed without its content, so nobody takes it for a day with nothing logged.
-                reason = unreadable_reason(cipher, entry.payload_ciphertext, exc)
+                reason = _unreadable(cipher, entry, exc)
                 if reason is None:
                     raise
                 if entry.exclude_from_processing and not cipher.has_private_key:
