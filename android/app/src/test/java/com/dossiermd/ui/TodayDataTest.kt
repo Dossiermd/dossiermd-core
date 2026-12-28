@@ -76,7 +76,7 @@ class TodayDataTest {
             assertNull(tile.dotTone)
         }
         val untimed = sleepTile(listOf(night(today.toString(), 480.0)), today, "mem-1")!!
-        assertEquals("Asleep time not recorded", untimed.value)
+        assertEquals("—", untimed.value)
         assertEquals("Asleep time not recorded", untimed.note)
     }
 

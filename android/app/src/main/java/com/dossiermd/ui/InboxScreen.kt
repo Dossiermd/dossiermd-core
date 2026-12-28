@@ -69,6 +69,7 @@ import com.dossiermd.data.SupplementOut
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.ListReadLoading
 import com.dossiermd.ui.design.ReadFact
 import com.dossiermd.ui.design.ReadFactSection
 import com.dossiermd.ui.design.map
@@ -117,7 +118,7 @@ private fun InboxListContent(repo: DossierMDRepository, session: Session, onOpen
     LazyScreenColumn("Inbox") {
         val state = items
         when {
-            state == null -> item { CircularProgressIndicator(Modifier.size(20.dp)) }
+            state == null -> item { ListReadLoading("Loading inbox") }
             state.isFailure -> item { InboxReadError { retry++ } }
             else -> {
                 val list = state.getOrThrow()

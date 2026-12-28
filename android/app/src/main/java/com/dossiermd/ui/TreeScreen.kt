@@ -170,9 +170,9 @@ private fun TreeContent(vm: MainViewModel, session: Session, onOpenPerson: (Stri
                 StatusTag("Connected family", Tone.MUTED)
             }
             ScreenFooter {
-            if (canEdit(session)) OutlinedButton(onClick = { addOpen = true }, enabled = !activeWrite.busy, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Add a person") }
+            if (canEdit(session)) Button(onClick = { addOpen = true }, enabled = !activeWrite.busy, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Add a person") }
             if (mode == TreeMode.Graph || (mode == TreeMode.Connected && connectedGraph)) {
-                Button(onClick = { fitGraph = !fitGraph }, shape = RoundedCornerShape(12.dp)) { Text(if (fitGraph) "Actual size" else "Fit to screen") }
+                OutlinedButton(onClick = { fitGraph = !fitGraph }, shape = RoundedCornerShape(12.dp)) { Text(if (fitGraph) "Actual size" else "Fit to screen") }
             }
         } } },
     ) {

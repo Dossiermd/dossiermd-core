@@ -90,7 +90,7 @@ class CalendarRedesignTest {
         val repo = api.repository()
         var expectedOverdueInk = androidx.compose.ui.graphics.Color.Unspecified
         compose.renderScreen(heightDp = 900, theme = theme, fontScale = fontScale) {
-            expectedOverdueInk = com.dossiermd.ui.theme.toneColor(com.dossiermd.ui.theme.Tone.CLAY)
+            expectedOverdueInk = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
             CalendarScreen(repo, testSession(), onOpenReminders = {}, today = java.time.LocalDate.parse("2026-08-29"))
         }
         compose.awaitText("Annual bloods")

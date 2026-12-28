@@ -235,9 +235,10 @@ private fun MeScreenContent(
             val takingFact = zipKnown(medsFact, suppsFact) { m, s -> m.map { it to "Medication" } + s.map { it to "Supplement" } }
             ReadFactSection(takingFact, "your medications and supplements", onRetry = { readRefresh++ }) { taking ->
                 if (taking.isEmpty()) MutedText("No active medications or supplements.")
-                taking.forEach { (item, kind) ->
+                taking.forEachIndexed { index, (item, kind) ->
                     RowItem(item.name + (doseText(item.dose, item.dose_unit)?.let { " · $it" } ?: ""), listOfNotNull(kind, if (item.exclude_from_processing) "Kept private" else null).joinToString(" · "),
                         onClick = if(kind == "Medication") openMedications else openSupplements,
+                        showDivider = index < taking.lastIndex,
                         trailing = { Text(takingStatus(item, today.toString()),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) })
                 }

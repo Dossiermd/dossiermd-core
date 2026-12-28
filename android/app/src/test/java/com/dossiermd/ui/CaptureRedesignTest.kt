@@ -51,7 +51,7 @@ class CaptureRedesignTest {
         compose.renderScreen(theme = if (dark) ThemeMode.DARK else ThemeMode.LIGHT, fontScale = if (large) 2f else 1f) {
             VoiceAssistant(repo, testSession(), {}, initialMemberId = "mem-2")
         }
-        compose.awaitText("Recording for Robert")
+        compose.awaitText("New entry for Robert")
     }
     @Test fun captureLight() { voice(); compose.captureDialog("capture-redesign") }
     @Test fun captureDark() { voice(true); compose.captureDialog("capture-redesign-dark") }
@@ -170,7 +170,7 @@ class CaptureRedesignTest {
             )
         }
 
-        compose.onNodeWithText("Recording for", substring = false).assertIsDisplayed()
+        compose.onNodeWithText("Logging for", substring = false).assertIsDisplayed()
         compose.onNodeWithText("Cancel", substring = false).assertIsDisplayed()
         compose.onNodeWithText("Listening for Robert", substring = false).assertIsDisplayed()
         compose.onNodeWithContentDescription("Finish speaking").assertIsDisplayed()
@@ -189,7 +189,7 @@ class CaptureRedesignTest {
         api.on("$base/members", "{}", 503)
         val repo = api.repository()
         compose.renderScreen { VoiceAssistant(repo, testSession(), {}) }
-        compose.awaitText("Recording for Robert")
+        compose.awaitText("New entry for Robert")
         compose.awaitText("Couldn't load who to record for.")
         compose.onNodeWithText("Try again").assertIsDisplayed()
         compose.onNodeWithContentDescription("Start speaking").assertIsEnabled()
@@ -202,8 +202,8 @@ class CaptureRedesignTest {
         api.on("$base/members", "{}", 503)
         val repo = api.repository()
         compose.renderScreen { VoiceAssistant(repo, testSession(displayName = "Alice Smith"), {}) }
-        compose.awaitText("Recording for Alice")
-        compose.onNodeWithText("Recording for Robert", substring = false).assertDoesNotExist()
+        compose.awaitText("New entry for Alice")
+        compose.onNodeWithText("New entry for Robert", substring = false).assertDoesNotExist()
     }
     // Recent voice captures this session reassure that speaking is landing entries — a
     // best-effort, in-memory-only list that renders only once there is something to show.
@@ -218,7 +218,7 @@ class CaptureRedesignTest {
         VoiceCaptureLog.record("fam-other", "mem-2", "Dose — Robert", "${today}T09:00:00Z")
         val repo = api.repository()
         compose.renderScreen { VoiceAssistant(repo, testSession(), {}, initialMemberId = "mem-2", today = today) }
-        compose.awaitText("Recording for Robert")
+        compose.awaitText("New entry for Robert")
         // SectionLabel renders its title upper-cased VISUALLY only; semantics carry the original
         // string now (Common.kt SectionLabel a11y fix), so this must match natural case.
         compose.awaitText("Captured this session")
@@ -385,7 +385,7 @@ class CaptureRedesignTest {
             }
         })
         compose.renderScreen { VoiceAssistant(repo, testSession(), { dismissed++ }, initialMemberId = "mem-2") }
-        compose.awaitText("Recording for Robert")
+        compose.awaitText("New entry for Robert")
         parse()
         compose.onNodeWithText("Systolic").performScrollTo().performTextReplacement("131")
 

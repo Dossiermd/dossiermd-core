@@ -44,7 +44,11 @@ internal fun sleepTile(entries: List<SleepEntryOut>, today: LocalDate, memberId:
         }
     }
     val tone = if (asleep != null && targetMin - asleep >= 10) Tone.OCHRE else Tone.SAGE
-    val value = if (asleep != null) fmtDuration(asleep) else last?.let(::sleepDurationText) ?: "—"
+    val value = when {
+        asleep != null -> fmtDuration(asleep)
+        last != null && inBedMinutes(last) != null -> sleepDurationText(last)
+        else -> "—"
+    }
     return DayTile(DayTileKind.SLEEP, "Sleep · last night", value, null, note, null, Tone.TEAL,
         if (asleep != null) tone else null, "sleep/$memberId")
 }

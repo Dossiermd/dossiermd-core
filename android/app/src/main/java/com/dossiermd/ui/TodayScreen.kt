@@ -26,7 +26,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.MonitorWeight
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -1003,10 +1006,10 @@ private fun TodayQuickLog(
 /** A Quick log tile IS an add-sheet target: tapping it is exactly the sheet's pick. */
 @Composable
 private fun QuickLogTile(target: AddTarget, modifier: Modifier, onClick: () -> Unit) {
-    // A tile that logs into a tracker wears that tracker's Trends icon and tone, so the two tabs
-    // colour it alike; a reading is a metric, not a tracker, and keeps the metric icon in teal.
+    // A tile that logs into a tracker takes that tracker's tone, so the two tabs colour it alike; a
+    // reading is a metric, not a tracker, and stays teal. The glyph is the tile's own (quickLogIcon).
     val tracker = quickLogTracker(target.key)
-    val icon = tracker?.dest?.icon ?: Dest.Measurements.icon
+    val icon = quickLogIcon(target.key, tracker)
     val tone = tracker?.let(::trackerIconTone) ?: Tone.TEAL
     Surface(
         onClick = onClick,
@@ -1036,6 +1039,15 @@ private fun QuickLogTile(target: AddTarget, modifier: Modifier, onClick: () -> U
             )
         }
     }
+}
+
+/** The tracker's own glyph, except where two tiles would share one (Medication, Dose and Supplement;
+ *  Weight and Reading). Those take a glyph that no destination uses. */
+internal fun quickLogIcon(key: String, tracker: TrendTracker? = quickLogTracker(key)) = when (key) {
+    "dose" -> Icons.Outlined.CheckCircle
+    "supplement" -> Icons.Outlined.Spa
+    "reading:weight" -> Icons.Outlined.MonitorWeight
+    else -> tracker?.dest?.icon ?: Dest.Measurements.icon
 }
 
 /** The Trends tracker an add-sheet key logs into, or null for a reading (a metric, not a tracker). */
