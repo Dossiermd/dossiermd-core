@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection
 
 from sqlalchemy import and_, delete, false, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -86,6 +87,39 @@ def pending_erasure_predicate(
         .exists()
     )
     return ~and_(family_live, person_live)
+
+
+async def removed_completely(
+    session: AsyncSession, member_ids: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """The people among ``member_ids`` whose waiting deletion takes their place in the tree too.
+    Anything but an open request that keeps the place counts as removed. Read from the database,
+    so a caller that holds the family locks sees every accepted deletion."""
+    going = set(
+        await session.scalars(
+            select(FamilyMember.id).where(
+                FamilyMember.id.in_(member_ids), FamilyMember.erasure_requested_at.is_not(None)
+            )
+        )
+    )
+    if not going:
+        return going
+    rows = await session.execute(
+        select(ErasureRequest.target_member_id, ErasureRequest.options).where(
+            ErasureRequest.scope == "person",
+            ErasureRequest.target_member_id.in_(going),
+            _open_request(),
+        )
+    )
+    keeps_place: dict[uuid.UUID, bool] = {}
+    for member_id, options in rows:
+        keeps = (options or {}).get("stays") in (
+            "placeholder",
+            "placeholder_hereditary",
+            "everything",
+        )
+        keeps_place[member_id] = keeps and keeps_place.get(member_id, True)
+    return {member_id for member_id in going if not keeps_place.get(member_id, False)}
 
 
 async def subject_erasure_pending(
