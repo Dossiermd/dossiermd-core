@@ -208,7 +208,7 @@ async def create_request(
     )
     await record_audit(
         session,
-        actor_type=RELEASE_PRINCIPAL.actor_type,
+        actor_type=ActorType.user,
         actor_id=str(requested_by_user_id),
         action=AuditAction.break_glass_request,
         family_id=grant.family_id,
@@ -303,7 +303,7 @@ async def veto_request(
     await get_recovery_hsm_client().veto_breakglass_hold(request_id=req.id)
     await record_audit(
         session,
-        actor_type=RELEASE_PRINCIPAL.actor_type,
+        actor_type=ActorType.user,
         actor_id=str(actor_user_id),
         action=AuditAction.break_glass_veto,
         family_id=req.family_id,
@@ -454,7 +454,8 @@ async def resolve_request(
     grant (or a severed connection) cancels the request instead of releasing.
 
     ``actor_user_id`` is who receives the link. Their role in the requesting family is checked
-    again under the locks: without it nothing happens, and the request waits for an admin.
+    again under the locks: without it nothing happens, and the request waits for an admin. The
+    audit row names them; the request's own row names who asked.
     """
     grant, connection = await _locked_grant(session, req.grant_id)
     current = await session.scalar(
@@ -506,7 +507,12 @@ async def resolve_request(
     # the same path: the server never joins the shares, so that bundle is never opened again.
     if await is_tno_v3_family(session, grant.family_id):
         return await _release_sealed(
-            session, req=req, grant=grant, connection=connection, released=released
+            session,
+            req=req,
+            grant=grant,
+            connection=connection,
+            actor_user_id=actor_user_id,
+            released=released,
         )
     # An empty grant keeps its emergency meaning (every section except cycle), resolved here and
     # never by the ordinary new-input default.
@@ -563,8 +569,8 @@ async def resolve_request(
     req.include_private = grant.include_private
     await record_audit(
         session,
-        actor_type=RELEASE_PRINCIPAL.actor_type,
-        actor_id=str(req.requested_by_user_id),
+        actor_type=ActorType.user,
+        actor_id=str(actor_user_id),
         action=AuditAction.break_glass_release,
         family_id=grant.family_id,
         resource=str(grant.member_id),
@@ -1179,6 +1185,7 @@ async def _release_sealed(
     req: BreakGlassRequest,
     grant: BreakGlassGrant,
     connection: UnitConnection,
+    actor_user_id: uuid.UUID,
     released: dict[uuid.UUID, Any] | None,
 ) -> tuple[BreakGlassRequest, None]:
     """The release of a device-held family's grant: Share B rewrapped to the
@@ -1234,19 +1241,20 @@ async def _release_sealed(
         # The history shows what was minted, in the same transaction as the mint.
         req.sections = grant.sections or ""
         req.include_private = grant.include_private
-    await record_audit(
-        session,
-        actor_type=RELEASE_PRINCIPAL.actor_type,
-        actor_id=str(req.requested_by_user_id),
-        action=AuditAction.break_glass_release,
-        family_id=grant.family_id,
-        resource=str(grant.member_id),
-        reason=(
-            f"emergency copy released [{','.join(grant_sections(grant))}], "
-            f"private={'yes' if grant.include_private else 'no'}, "
-            f"copy={'yes' if link is not None else 'no'}"
-        ),
-    )
+    if out.epoch is not None:  # without emergency keys nobody received anything
+        await record_audit(
+            session,
+            actor_type=ActorType.user,
+            actor_id=str(actor_user_id),
+            action=AuditAction.break_glass_release,
+            family_id=grant.family_id,
+            resource=str(grant.member_id),
+            reason=(
+                f"emergency copy released [{','.join(grant_sections(grant))}], "
+                f"private={'yes' if grant.include_private else 'no'}, "
+                f"copy={'yes' if link is not None else 'no'}"
+            ),
+        )
     grantee_member = await _self_member(session, caller_family_id)
     if grantee_member is not None:
         session.add(
