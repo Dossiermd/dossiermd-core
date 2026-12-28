@@ -4358,8 +4358,7 @@ async def apply_portable_import(
 
         # Clinical assessments (Tier-1 answers + score re-encrypted).
         now = await _database_now(session)
-        # Oldest first: the archive lists the newest first, and their order within a day counts.
-        assessments = assessments[::-1]
+        # Within a day the app lists the last recorded first. Rows without a time keep file order.
         recorded = [_archive_recorded_at(asm.get("created_at") or now) for asm in assessments]
         for asm, created_at in zip(assessments, _kept_instants(recorded, now), strict=True):
             member_id = id_map.get(asm["member_id"])

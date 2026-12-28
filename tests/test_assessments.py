@@ -1468,24 +1468,36 @@ async def test_same_day_takes_keep_their_order_through_an_archive(client):
     r = await client.get(f"/families/{target}/assessments", headers=_auth(target_token))
     assert [a["score"] for a in r.json()] == [27, 9, 0]
 
+    async def imported_scores(email, edit):
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(archive.content)) as z, zipfile.ZipFile(out, "w") as copy:
+            for name in z.namelist():
+                body = z.read(name)
+                if name == "data/assessments.json":
+                    body = json.dumps(edit(json.loads(body))).encode()
+                copy.writestr(name, body)
+        other_token, other, _ = await _ctx(client, email)
+        r = await client.post(
+            f"/families/{other}/archive/import",
+            files={"file": ("archive.zip", out.getvalue(), "application/zip")},
+            headers=_auth(other_token),
+        )
+        assert r.status_code == 200, r.text
+        r = await client.get(f"/families/{other}/assessments", headers=_auth(other_token))
+        assert all(a["created_at"] < "2999" for a in r.json())
+        return [a["score"] for a in r.json()]
+
     # A source clock that runs ahead doesn't turn a day's results round.
-    out = io.BytesIO()
-    with zipfile.ZipFile(io.BytesIO(archive.content)) as z, zipfile.ZipFile(out, "w") as copy:
-        for name in z.namelist():
-            body = z.read(name)
-            if name == "data/assessments.json":
-                body = body.replace(b"2026-06-01T", b"2999-06-01T")
-            copy.writestr(name, body)
-    ahead_token, ahead, _ = await _ctx(client, "assess-archive-ahead@example.com")
-    imported = await client.post(
-        f"/families/{ahead}/archive/import",
-        files={"file": ("archive.zip", out.getvalue(), "application/zip")},
-        headers=_auth(ahead_token),
-    )
-    assert imported.status_code == 200, imported.text
-    r = await client.get(f"/families/{ahead}/assessments", headers=_auth(ahead_token))
-    assert [a["score"] for a in r.json()] == [27, 9, 0]
-    assert all(a["created_at"] < "2999" for a in r.json())
+    def ahead(rows):
+        return [a | {"created_at": a["created_at"].replace("2026", "2999")} for a in rows]
+
+    assert await imported_scores("assess-archive-ahead@example.com", ahead) == [27, 9, 0]
+
+    # An archive from before the time was carried lists them as they were saved.
+    def untimed(rows):
+        return [{k: v for k, v in a.items() if k != "created_at"} for a in reversed(rows)]
+
+    assert await imported_scores("assess-archive-untimed@example.com", untimed) == [27, 9, 0]
 
 
 @pytest.mark.parametrize("value", ["0001-01-01T00:00+14:00", "yesterday"])
