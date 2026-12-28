@@ -67,6 +67,7 @@ REVIEWED_UNBOUNDED: dict[str, str] = {
     "InboxFilePart.part_id": _TOK,
     "IntakeScreenerAnswer.answers.<key>": _TOK,
     "JournalEntryUpsert.encrypted_text": _SEALED,
+    "JournalWordsItem.encrypted_text": _SEALED,
     "LeaveFamilyRequest.passkey_assertion.<key>": _AUTH,
     "LeaveFamilyRequest.password": _AUTH,
     "LeaveFamilyRequest.totp_code": _AUTH,
