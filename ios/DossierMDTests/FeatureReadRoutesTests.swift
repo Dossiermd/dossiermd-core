@@ -1109,10 +1109,9 @@ import XCTest
         for _ in 0..<40 { await Task.yield() }
         guard case .LoggedIn = shell.vm.auth else { return XCTFail("A product-policy 404 ended the session") }
         XCTAssertTrue(shell.fixture.repository.hasSession())
-        // Compared as values: the app may save the same copy again, and Swift writes its keys in any order.
-        let kept = try XCTUnwrap(vault.read("user-1", "family-1", VaultDatasets.RECORDS)?.json)
-        let records = try JSONDecoder().decode(RecordsSnapshot.self, from: Data(kept.utf8))
-        XCTAssertTrue(records.rows.isEmpty && records.complete)
+        // A refresh may have saved it again, with its keys in any order.
+        let saved = try JSONDecoder().decode(RecordsSnapshot.self, from: Data(XCTUnwrap(vault.read("user-1", "family-1", VaultDatasets.RECORDS)?.json).utf8))
+        XCTAssertTrue(saved.rows.isEmpty && saved.complete)
         let pending = await queue.snapshot()
         XCTAssertTrue(pending.contains { $0.idempotencyKey == "s07-policy-kept" })
         XCTAssertEqual(RecoveryURLProtocol.count("/auth/refresh"), 0)
