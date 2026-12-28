@@ -48,10 +48,14 @@ async def _ctx(client, email: str) -> tuple[str, str, str]:
     return await ctx(client, email)
 
 
-async def _upload(client, token, unit, member, name: str, body: bytes) -> str:
+async def _upload(client, token, unit, member, name: str, body: bytes, *, private=False) -> str:
     r = await client.post(
         f"/families/{unit}/documents",
-        data={"member_id": member, "document_type": "other"},
+        data={
+            "member_id": member,
+            "document_type": "other",
+            "exclude_from_processing": str(private).lower(),
+        },
         files={"file": (name, body, "application/pdf")},
         headers=_auth(token),
     )
@@ -293,14 +297,8 @@ async def test_an_event_keeps_its_link_to_a_document_without_its_file(client, pr
     from tests.test_scaling_backup import _ctx as backup_ctx
 
     token, unit, self_id = await _ctx(client, f"scan-event-{private}@example.com")
-    doc = await _upload(client, token, unit, self_id, "letter.pdf", b"%PDF-1.4 letter")
-    if private:
-        marked = await client.patch(
-            f"/families/{unit}/documents/{doc}",
-            json={"exclude_from_processing": True},
-            headers=_auth(token),
-        )
-        assert marked.status_code == 200, marked.text
+    letter = b"%PDF-1.4 letter"
+    doc = await _upload(client, token, unit, self_id, "letter.pdf", letter, private=private)
     made = await client.post(
         f"/families/{unit}/events",
         json={
@@ -308,12 +306,17 @@ async def test_an_event_keeps_its_link_to_a_document_without_its_file(client, pr
             "event_type": "appointment",
             "title": "Clinic",
             "scheduled_for": "2026-09-07",
-            "document_id": doc,
-            "exclude_from_processing": private,
         },
         headers=_auth(token),
     )
     assert made.status_code == 201, made.text
+    # The create API takes neither value.
+    await _set(
+        CalendarEvent,
+        UUID(made.json()["id"]),
+        document_id=UUID(doc),
+        exclude_from_processing=private,
+    )
     await _set(Document, UUID(doc), scan_status=ScanStatus.pending)
     user_id = UUID((await client.get("/me", headers=_auth(token))).json()["id"])
     target = await backup_ctx(client, f"scan-event-dst-{private}@example.com")
