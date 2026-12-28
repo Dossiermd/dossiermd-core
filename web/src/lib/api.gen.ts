@@ -9765,6 +9765,11 @@ export interface components {
             /** Questionnaire Key */
             questionnaire_key: string;
             /**
+             * Recorded At
+             * @description Only when putting a deleted assessment back: its original `created_at`, so it keeps its place among the results of its day. Leave it out for a new one. A time in the future counts as now.
+             */
+            recorded_at?: string | null;
+            /**
              * Taken On
              * Format: date
              */
