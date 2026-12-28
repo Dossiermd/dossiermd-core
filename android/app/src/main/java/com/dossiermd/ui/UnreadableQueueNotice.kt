@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +20,7 @@ import com.dossiermd.data.offline.QUEUE_CANNOT_OPEN_MESSAGE
 import com.dossiermd.data.offline.QueueDamage
 import com.dossiermd.data.offline.UnreadableEntry
 import com.dossiermd.ui.design.ConfirmDialog
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
 import kotlinx.coroutines.Dispatchers

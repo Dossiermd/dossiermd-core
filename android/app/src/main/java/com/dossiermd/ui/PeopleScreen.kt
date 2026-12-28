@@ -14,6 +14,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dossiermd.data.*
 import com.dossiermd.ui.design.*
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.*
 
 /** Household directory; the graph remains available from its header. */

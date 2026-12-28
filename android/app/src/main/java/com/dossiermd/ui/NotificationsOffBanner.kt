@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.dossiermd.notify.CHANNEL_MEDICATION
 import com.dossiermd.notify.CHANNEL_REMINDERS
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.theme.Tone
 
 // TWIN: iOS UI/NotificationsOffBanner.swift (byte-identical copy; iOS has no channels, so there one

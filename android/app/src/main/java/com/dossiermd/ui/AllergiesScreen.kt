@@ -83,8 +83,8 @@ fun allergyPatternLabel(p: String?): String? =
  * add/edit reuses the canonical [AddRecordDialog].
  */
 /** What a person's empty allergy list says. TWIN: iOS `noAllergiesText`. */
-internal fun noAllergiesText(memberId: String): String =
-    if (PrivateOmitted.has(listOf("records"), memberId)) PRIVATE_NONE_SHOWN else "None recorded."
+internal fun noAllergiesText(memberId: String, complete: Boolean = true): String =
+    if (!complete) EMERGENCY_INCOMPLETE else if (PrivateOmitted.has(listOf("records"), memberId)) PRIVATE_NONE_SHOWN else "None recorded."
 
 @Composable
 fun AllergiesScreen(repo: DossierMDRepository, session: Session, preselectMemberId: String? = null) {
@@ -296,7 +296,7 @@ private fun AllergiesPersonContent(
         retainOnRefreshFailure = true,
     ) {
         allergiesOwnedRequest(onAuthorizationError) {
-            repo.api.records(fid, memberId)
+            readRecordsOrSaved(repo.api, fid, memberId)
         }
     }
 
@@ -311,7 +311,7 @@ private fun AllergiesPersonContent(
         editable,
         authorizationGeneration,
     ) { mutableStateOf<String?>(null) }
-    val shown = recordsState.data.orEmpty()
+    val shown = recordsState.data?.rows.orEmpty()
         .filter {
             it.member_id == memberId &&
                 (it.record_type == "allergy" || it.record_type == "intolerance")
@@ -336,7 +336,7 @@ private fun AllergiesPersonContent(
             // ONE add control, pinned where the drawings put it, instead of a text link that
             // sits below however many allergies the person has.
             footer = if (editable) ({
-                androidx.compose.material3.Button(
+                com.dossiermd.ui.design.Button(
                     onClick = { addOpen = true },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -360,7 +360,9 @@ private fun AllergiesPersonContent(
                             recordsState.succeededAt,
                         ) { refresh++ }
                     }
-                    if (shown.isEmpty()) {
+                    val complete = recordsState.data.complete
+                    if (!complete) MutedText(EMERGENCY_INCOMPLETE)
+                    if (shown.isEmpty() && complete) {
                         val privateLeftOut = PrivateOmitted.has(listOf("records"), null)
                         BlurredPreview(
                             title = if (privateLeftOut) "No allergies or intolerances shown" else "No known allergies or intolerances",
@@ -368,7 +370,7 @@ private fun AllergiesPersonContent(
                             else "Record an allergy or intolerance so it's on hand for you and your clinicians.",
                             sample = SampleKind.LIST,
                         )
-                    } else {
+                    } else if (shown.isNotEmpty()) {
                         RecordListBody(
                             allergyRecordSections(
                                 records = shown,
@@ -399,7 +401,7 @@ private fun AllergiesPersonContent(
                     intro = "Allergy or intolerance details.",
                     onBack = onBack,
                     footer = if (editable) ({
-                        androidx.compose.material3.Button(
+                        com.dossiermd.ui.design.Button(
                             onClick = { edit = record },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),

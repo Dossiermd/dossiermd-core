@@ -120,7 +120,7 @@ internal fun FeatureAvailability(session: Session, onRetry: () -> Unit) {
     ScreenColumn(if (session.flagResolution == FlagResolution.ERROR) "Page availability" else "Checking page availability") {
         if (session.flagResolution == FlagResolution.ERROR) {
             MutedText("Page availability couldn't be checked.")
-            androidx.compose.material3.TextButton(onClick = onRetry) {
+            com.dossiermd.ui.design.TextButton(onClick = onRetry) {
                 androidx.compose.material3.Text("Try again")
             }
         } else CenteredLoader()
@@ -141,7 +141,7 @@ internal fun FeatureAvailabilityNotice(session: Session) {
     if (session.featureFlagsError) {
         androidx.compose.foundation.layout.Column {
             MutedText("Couldn't check whether this page is available. Try again.")
-            androidx.compose.material3.TextButton(onClick = { retry?.invoke() }) {
+            com.dossiermd.ui.design.TextButton(onClick = { retry?.invoke() }) {
                 androidx.compose.material3.Text("Try again")
             }
         }

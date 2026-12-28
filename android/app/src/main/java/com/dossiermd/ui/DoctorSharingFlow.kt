@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -19,7 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -48,8 +46,10 @@ import com.dossiermd.data.ReportLinkCreate
 import com.dossiermd.data.ReportLinkOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.SectionReadError
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.sectionReadError
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
@@ -251,14 +251,16 @@ private fun DoctorSharingFlowBody(
     val expiry = expiryDays.toIntOrNull()?.coerceIn(1, 365) ?: 14
     var recordsRetry by remember { mutableStateOf(0) }
     val records by featureLoad(session, emptyList(), listOf(memberId, hubOnly, recordsRetry)) {
-        if (memberId == null || hubOnly) emptyList()
-        else documentsOwnedRequest(onReadFailure) { repo.api.records(fid, memberId) }
+        if (memberId == null || hubOnly) RecordsRead(emptyList(), complete = true)
+        else documentsOwnedRequest(onReadFailure) {
+            val read = withReadObservation("records", memberId) { readPersonRecords(repo.api, fid, memberId) }
+            RecordsRead(read.value, complete = true, live = read.observation.failure == null && !read.observation.privateLeftOut)
+        }
     }
     // Read-safe: a failed read shows an error where the condition filter would be.
-    val conditions = records?.getOrNull().orEmpty().filter { it.record_type == "condition" }
+    val conditions = records?.getOrNull()?.rows.orEmpty().filter { it.record_type == "condition" }
     // Effective scope: a preset condition that is not this person's condition is never sent.
-    val effectiveConditions = if (records?.isSuccess == true) conditionIds.filter { id -> conditions.any { it.id == id } }.toSet()
-        else conditionIds
+    val effectiveConditions = keptConditionSelection(conditionIds, records, conditions.map { ConditionOption(it.id, it.title) })
     val sendable = if (hubOnly) emptyList() else sendableReportSections(selected, available)
 
     // --- Hub disclosure (additional, never receipt authority) -----------------------------------

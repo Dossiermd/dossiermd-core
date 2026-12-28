@@ -93,7 +93,11 @@ rules follow.
   reindex, a share refresh, a propagation, a parse or a record explanation the worker logs a line
   containing `job skipped: family keys unavailable`, with the job kind and the family id. A
   retry cannot help, because the same ticket will not open later; a later request from a member
-  leaves a new one. No scheduled job reads content, because none has a ticket. Old device
+  leaves a new one. No scheduled job reads content, because none has a ticket. A question to the
+  assistant therefore
+  [indexes the records added or edited since the last one](gh:app/rag/indexer.py#refresh_records)
+  itself, with the keys it carries, before it is answered. It takes the newest first, for at most 64
+  records or 4 seconds, and queues a reindex with a ticket for the rest. Old device
   readings are packed and chart buckets rebuilt by chart reads, with
   [the keys of that read](../design/measurements.md#compaction-packing-old-device-history).
 - **Jobs that only add data need no key.** A connector sync and the Email in pipeline encrypt

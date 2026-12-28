@@ -35,17 +35,14 @@ import androidx.compose.material.icons.outlined.Medication
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -115,6 +112,9 @@ import com.dossiermd.ui.theme.Tone
 import com.dossiermd.data.SupplementIntakeOut
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.SupplementUpdate
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.toneColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -1604,7 +1604,7 @@ private fun RegimenActionsMenu(
     if (!compact && !canAdd && !canBulk) return
     Box {
         if (compact && compactButton) {
-            androidx.compose.material3.Button(
+            com.dossiermd.ui.design.Button(
                 onClick = { onExpandedChange(true) },
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp),
             ) { Text("Log a dose") }

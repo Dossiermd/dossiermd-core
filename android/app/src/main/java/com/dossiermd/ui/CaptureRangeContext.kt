@@ -101,8 +101,9 @@ internal fun CaptureRangeContext(repo: DossierMDRepository, familyId: String, dr
         if (range != null) {
             val band = drawableBand(range)
             val bp = draft.metric == "blood_pressure"
+            // A pair's strips say which half is out; a single value's verdict is already above.
             CaptureReferenceStrip(if (bp) "Systolic" else "Reading", draft.value, band.low, band.high, draft.unit,
-                classifyComponent(draft.value, range, "value"))
+                classifyComponent(draft.value, range, "value"), showText = bp)
             if (bp) CaptureReferenceStrip("Diastolic", draft.value2, band.value2Low, band.value2High, draft.unit,
                 draft.value2?.let { classifyComponent(it, range, "value2") })
         }
@@ -157,10 +158,10 @@ internal fun CaptureRangeUnavailable(
 /** One component's strip: the scale is visual padding around the delivered band; the marker and
  *  label always describe the edited value, including values beyond the drawn ends. */
 @Composable
-private fun CaptureReferenceStrip(label: String, value: Double?, low: Double?, high: Double?, unit: String?, verdict: String?) {
+private fun CaptureReferenceStrip(label: String, value: Double?, low: Double?, high: Double?, unit: String?, verdict: String?, showText: Boolean = true) {
     if (value == null || verdict == null || low == null || high == null || !low.isFinite() || !high.isFinite() || low >= high) return
     val valueDescription = "$label: ${trim(value)} ${unit.orEmpty()} · ${CAPTURE_LABELS.getValue(verdict)}"
-    Text(valueDescription, style = MaterialTheme.typography.labelMedium)
+    if (showText) Text(valueDescription, style = MaterialTheme.typography.labelMedium)
     val bandColor = toneColor(Tone.SAGE)
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val markerColor = MaterialTheme.colorScheme.onSurface

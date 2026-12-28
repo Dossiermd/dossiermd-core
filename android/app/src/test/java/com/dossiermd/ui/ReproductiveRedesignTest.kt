@@ -56,11 +56,11 @@ class ReproductiveRedesignTest {
           {"id":"n4","member_id":"mem-1","kind":"nursing","started_at":"2026-08-30T05:00:00Z","ended_at":"2026-08-30T05:18:00Z","side":"right"}
         ]""")
         api.onMethod("families/$FAMILY_ID/newborn-logs", "POST", """{"id":"new-born","member_id":"mem-1","kind":"bottle","started_at":"2026-08-30T12:00:00Z","volume_ml":120}""")
-        api.on("families/$FAMILY_ID/measurements", canonicalReadingsJson("""[
+        api.onReadings(FAMILY_ID, """[
           {"id":"w1","member_id":"mem-1","metric_type":"weight","value":11.5,"unit":"kg","measured_at":"2026-05-12T12:00:00Z","source":"manual"},
           {"id":"w2","member_id":"mem-1","metric_type":"weight","value":12.2,"unit":"kg","measured_at":"2026-08-12T12:00:00Z","source":"manual"},
           {"id":"h1","member_id":"mem-1","metric_type":"height","value":86,"unit":"cm","measured_at":"2026-08-12T12:00:00Z","source":"manual"}
-        ]"""))
+        ]""")
     }
     @After fun teardown() { api.stop(); DateFormatPrefs.clear(); ActivePerson.memberId = null }
 

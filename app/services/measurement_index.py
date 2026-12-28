@@ -200,7 +200,7 @@ async def _read_part(
     def _open() -> list[Reading]:
         # A row replaces the packed reading it was written over. Every row such a reading could
         # have is here: it ranks as high as the reading does.
-        row_keys = {_identity(m, m.custom_metric) for m in rows if m.origin_id is None}
+        row_keys = {_identity(m, m.custom_metric) for m in rows if not m.copied}
         packed: set[tuple[Any, ...]] = set()
         opened: list[Reading] = []
         for chunk in chunks:
@@ -220,7 +220,7 @@ async def _read_part(
         opened.extend(
             (m, decrypt_measurement(cipher, m))
             for m in rows
-            if m.origin_id is None or writer_key(m, m.custom_metric) not in packed
+            if not m.copied or writer_key(m, m.custom_metric) not in packed
         )
         return _part_of(opened)
 
@@ -270,7 +270,7 @@ async def _chunks_for(
     newest_row: dict[tuple[_Series, str | None], int] = {}
     for m in rows:
         series, at = (m.metric_type, m.custom_metric), _utc_us(m.measured_at)
-        if m.origin_id is None:  # a copy may stand for a packed reading that is still to be read
+        if not m.copied:  # a copy may stand for a packed reading that is still to be read
             row_times[series].append(at)
         newest_row[(series, m.unit)] = max(at, newest_row.get((series, m.unit), at))
     by_series: dict[_Series, list[Any]] = defaultdict(list)

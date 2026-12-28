@@ -2,7 +2,6 @@ package com.dossiermd.ui
 
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
@@ -15,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.OfflineReplay
 import com.dossiermd.data.offline.ReplayTrigger
+import com.dossiermd.ui.design.TextButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

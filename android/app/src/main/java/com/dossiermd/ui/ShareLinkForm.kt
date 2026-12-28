@@ -12,6 +12,8 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.*
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.*
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.TextButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 

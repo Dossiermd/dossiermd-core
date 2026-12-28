@@ -35,7 +35,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,6 +62,7 @@ import com.dossiermd.data.MemberDto
 import com.dossiermd.data.ProfileUpdate
 import com.dossiermd.data.Session
 import com.dossiermd.ui.design.DossierTextField
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.CardShape
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException

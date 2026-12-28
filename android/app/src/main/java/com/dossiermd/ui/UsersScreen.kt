@@ -1,7 +1,10 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.unit.dp
 import com.dossiermd.ui.design.*
 import com.dossiermd.ui.theme.Tone
 import androidx.compose.foundation.layout.Column
@@ -9,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +23,7 @@ import com.dossiermd.data.InvitationOut
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.Session
+import com.dossiermd.ui.design.TextButton
 
 // Patient-friendly labels come from the shared roleLabel in ui/Roles.kt (web twin:
 // lib/roles.ts). Only an owner may grant the "owner" role — mirrors web `canGrantOwner`.
@@ -76,9 +79,9 @@ fun UsersScreen(
         trailing = if (canManage(session)) ({ TextButton(onClick = { inviting = true }) { Text("Invite") } }) else null,
     ) {
         FamilyAccessInventory(repo, session, onOpenPerson = onOpenPerson, onOpenHelp = onOpenHelp, onOpenSecurity = onOpenSecurity)
-        if (canManage(session) && lastInvitation != null) TextButton(onClick = { showToken = true }) { Text("View invite link") }
-        TextButton(onClick = onOpenPlan) { Text("Plan & limits") }
-        ExpandSection("About roles", open = rolesOpen, onOpenChange = { rolesOpen = it }) {
+        if (canManage(session) && lastInvitation != null) TextButton(onClick = { showToken = true }, contentPadding = PaddingValues(0.dp), shape = RectangleShape) { Text("View invite link") }
+        TextButton(onClick = onOpenPlan, contentPadding = PaddingValues(0.dp), shape = RectangleShape) { Text("Plan & limits") }
+        ExpandSection("About roles", open = rolesOpen, onOpenChange = { rolesOpen = it }, alignStart = true) {
             SectionCard("Roles") {
                 ROLES.forEach { MutedText("${roleLabel(it)} · ${membershipAccessSummary(it)}") }
             }

@@ -205,11 +205,11 @@ class ReadFailureTest {
         // Measurements have their own reader. No file at all stays "no saved copy".
         val repo = DossierMDRepository(raw, TokenStore(RuntimeEnvironment.getApplication()),
             HealthConnectManager(RuntimeEnvironment.getApplication()), vault = vault)
-        assertNull(repo.cachedMeasurements("u", "f"))
+        assertNull(repo.cachedMeasurements("u", "f", "m1"))
         vault.write("u", "f", VaultDatasets.MEASUREMENTS, "[]")
         val file = tmp.root.walk().single { it.name == "${VaultDatasets.MEASUREMENTS}.bin" }
         file.writeBytes(byteArrayOf(2, 0))
-        assertEquals(unreadable, readFailure(runCatching { repo.cachedMeasurements("u", "f") }.exceptionOrNull()))
+        assertEquals(unreadable, readFailure(runCatching { repo.cachedMeasurements("u", "f", "m1") }.exceptionOrNull()))
     }
 
     @Test fun `overlapping notifications and measurements fallback never exchange references`() = runBlocking {

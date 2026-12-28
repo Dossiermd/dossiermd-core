@@ -15,6 +15,7 @@ import com.dossiermd.data.*
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.ValueUnit
 import com.dossiermd.ui.design.ReadFactSection
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.readFact
 import com.dossiermd.ui.theme.*
 
@@ -62,7 +63,7 @@ internal fun storyRangeText(
  * ([policyFor]), projected into that unit; the latest reading is judged on its own canonical
  * values. No policy → no status (values and dated originals stay). [ranges] only order favourites. */
 internal fun personVitalStories(
-    readings: List<MeasurementOut>, panels: List<LabPanelOut>, ranges: List<MetricRangeOut>?, me: Me? = null,
+    readings: List<MeasurementOut>, panels: List<LabPanelOut>?, ranges: List<MetricRangeOut>?, me: Me? = null,
     // The lines of a dense history ([PersonReadings.days]); null when [readings] holds every reading.
     days: List<MeasurementDailyOut>? = null,
     policyFor: (MeasurementOut) -> SummaryState = { SummaryState.Unavailable() },
@@ -86,7 +87,7 @@ internal fun personVitalStories(
     }.sortedWith(compareByDescending<PersonVitalStory> { story ->
         ranges.orEmpty().any { it.favorite && (if(it.metric_type == "other") "other:${it.custom_metric}" else it.metric_type) == story.key }
     }.thenBy { when(it.key) { "blood_pressure" -> 0; "blood_glucose" -> 1; else -> 2 } })
-    val a1c = panels.flatMap { panel -> panel.results.filter { it.analyte.lowercase() in setOf("hba1c", "hemoglobin_a1c") }.map { panel.collected_on to it } }
+    val a1c = panels.orEmpty().flatMap { panel -> panel.results.filter { it.analyte.lowercase() in setOf("hba1c", "hemoglobin_a1c") }.map { panel.collected_on to it } }
         .sortedBy { it.first }
     val latestA1c = a1c.lastOrNull()
     val labStory = latestA1c?.let { (date, result) ->
@@ -132,8 +133,7 @@ internal fun PersonVitalStories(
     val rows = readings.getOrNull().orEmpty()
     val latestRows = rows.groupBy { measurementComputationKey(it) }.values.mapNotNull { group -> group.maxByOrNull { measuredMillis(it.measured_at) } }
     val policyFor = rememberReadingPolicies(repo, familyId, latestRows)
-    // Read-safe: the failure is shown in the Vitals card below.
-    val stories = personVitalStories(rows, panels?.getOrNull().orEmpty(), ranges?.getOrNull(), me, days, policyFor)
+    val stories = personVitalStories(rows, panels?.getOrNull(), ranges?.getOrNull(), me, days, policyFor)
     // Each read speaks for itself: a story from one never hides that the other failed, and "none
     // yet" needs both to have landed.
     val failed = readings.isFailure || panels?.isFailure == true

@@ -308,7 +308,7 @@ class DocumentsRedesignTest {
         val lettersTab = compose.onNodeWithText("Letters", substring = false).fetchSemanticsNode().boundsInRoot
         Assert.assertTrue(allTab.left < imagingTab.left && imagingTab.left < labsTab.left && labsTab.left < lettersTab.left)
         compose.onNodeWithText("Scans", substring = false).assertDoesNotExist()
-        compose.onNodeWithText("DICOM", substring = false).assertExists()
+        compose.onNodeWithText("Scan", substring = false).assertExists()
         compose.onNodeWithText("Series", substring = false).assertExists()
         compose.onNodeWithText(
             "Files are decrypted on open and handed to your system viewer. Nothing is written to shared storage.",

@@ -12,9 +12,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.dossiermd.data.ApiEnvironment
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.Dialog
 import com.dossiermd.ui.design.DossierScreen
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
 import kotlinx.coroutines.launch

@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.DocumentOut
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.ui.design.Dialog
+import com.dossiermd.ui.design.TextButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import okhttp3.ResponseBody

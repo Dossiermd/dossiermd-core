@@ -198,7 +198,7 @@ async def run_key_change(
                 await _fail(family_id, attempt_id, "running", error)
         if error is None:
             if reindex_ticket is not None:
-                await _queue_reindex(redis, family_id, reindex_ticket)
+                await queue_reindex(redis, family_id, reindex_ticket)
             await _purge_holds(family_id, attempt_id, "done")
             for fid in (family_id, *other_families):
                 await publish_change(redis, fid, "notifications")
@@ -270,30 +270,29 @@ async def _change(
                 # A 72-hour hold started before the change carries the old keys.
                 row.holds_to_purge = True
                 await session.commit()
-        return others, await _reindex_ticket(new_keys) if redis is not None else None
+        return others, await reindex_ticket_for(new_keys) if redis is not None else None
     finally:
         new_keys.zeroize()
 
 
-async def _reindex_ticket(new_keys: VaultKeyBundle) -> str | None:
+async def reindex_ticket_for(new_keys: VaultKeyBundle) -> str | None:
+    """A ticket for ``reindex_family_job`` with the family's standard key only, or None."""
     try:
         await ensure_sealing_key()
         return seal_vault_ticket(new_keys, purpose="reindex", allow_private=False)
-    except Exception as exc:  # noqa: BLE001 — the change stands; search fills up with later edits
-        logger.warning("key change reindex not queued error=%s", type(exc).__name__)
+    except Exception as exc:  # noqa: BLE001 — the caller's work stands; later requests index
+        logger.warning("reindex not queued error=%s", type(exc).__name__)
         return None
 
 
-async def _queue_reindex(redis: Any, family_id: uuid.UUID, ticket: str) -> None:
+async def queue_reindex(redis: Any, family_id: uuid.UUID, ticket: str) -> None:
     try:
         await stash_reindex_ticket(redis, family_id, ticket)
         await redis.enqueue_job(
             "reindex_family_job", str(family_id), _job_id=f"reindex:{family_id}"
         )
     except Exception as exc:  # noqa: BLE001 — as above
-        logger.warning(
-            "key change reindex not queued family=%s error=%s", family_id, type(exc).__name__
-        )
+        logger.warning("reindex not queued family=%s error=%s", family_id, type(exc).__name__)
 
 
 async def _require_same_owner(session: AsyncSession, row: FamilyKeyChange) -> uuid.UUID:

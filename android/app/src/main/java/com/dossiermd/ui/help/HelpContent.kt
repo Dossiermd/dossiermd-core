@@ -2588,7 +2588,7 @@ private val privacySecurity = listOf(
         ),
         body = listOf(
             Block.Para(
-                "Two separate things control access to your data: your password (how you log in day to day) and your " +
+                "Two separate things control access to your data: your password (how you sign in day to day) and your " +
                     "recovery phrase (a separate way to recover your family's encryption key).",
             ),
             Block.Heading("Your recovery phrase"),
@@ -3124,7 +3124,7 @@ private val settingsAccount = listOf(
         slug = "members-and-seats",
         category = "settings-account",
         title = "Members, logins and invites",
-        summary = "Invite people to log in to your family, understand managed people versus logins, and read your limits.",
+        summary = "Invite people to sign in to your family, understand managed people versus logins, and read your limits.",
         keywords = listOf(
             "invite", "login", "user", "member", "managed", "seat",
             "quota", "storage", "role", "owner", "admin",
@@ -3135,7 +3135,7 @@ private val settingsAccount = listOf(
                     "login — a child, a parent, a relative whose history you record. A login member is someone with " +
                     "their own account who can sign in and see the family.",
             ),
-            Block.Heading("Invite someone to log in"),
+            Block.Heading("Invite someone to sign in"),
             Block.Steps(
                 listOf(
                     "Open Users and choose Invite user (only owners and admins can do this).",

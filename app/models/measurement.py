@@ -19,6 +19,7 @@ import uuid
 
 from sqlalchemy import (
     Boolean,
+    ColumnElement,
     Date,
     DateTime,
     Enum,
@@ -28,8 +29,10 @@ from sqlalchemy import (
     LargeBinary,
     String,
     UniqueConstraint,
+    or_,
     text,
 )
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, deferred, mapped_column
 
 from app.models.base import Base, Timestamps, UUIDPrimaryKey
@@ -164,6 +167,23 @@ class Measurement(UUIDPrimaryKey, Timestamps, Base):
     origin_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("measurements.id", ondelete="CASCADE"), default=None, index=True
     )
+    # This was a copy until then, when its original was deleted by someone who may not write to
+    # this family, so it stays as the family's own reading (``leave_copies``). It is never mirrored
+    # out: that would bring the deleted reading back. ``left_from`` is the original's family, which
+    # may be erased since: ``listed_once`` still ranks the copy by it.
+    left_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    left_from: Mapped[uuid.UUID | None] = mapped_column(default=None)
+
+    @hybrid_property
+    def copied(self) -> bool:
+        """From another unit, whether its original is still there or not."""
+        return self.origin_id is not None or self.left_at is not None
+
+    @copied.inplace.expression
+    @classmethod
+    def _copied(cls) -> ColumnElement[bool]:
+        return or_(cls.origin_id.is_not(None), cls.left_at.is_not(None))
+
     # The login that created this primary, or that re-sent this mirror's reading with keys (NULL
     # for workers, connectors, other mirrors and rows written before an earlier migration).
     # Tier-0 and server-stamped from the authenticated principal, never from the request body:
