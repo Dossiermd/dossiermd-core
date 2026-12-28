@@ -219,6 +219,50 @@ async def test_a_record_the_embedder_refuses_does_not_hold_up_the_others(
     assert not any("Synthetic refused" in text for text in grounding)
 
 
+@pytest.mark.parametrize("newest_title", ["Synthetic newest", "Synthetic newest refused"])
+async def test_a_refused_record_leaves_out_none_of_its_step(
+    client, grounding, monkeypatch, newest_title
+):
+    token, unit, member = await _ctx(client, "fresh-refused-step@example.com")
+    for title in ("one", "refused", "two"):
+        await _record(client, token, unit, member, title=f"Synthetic {title}")
+    newest = await _record(client, token, unit, member, title=newest_title)
+    async with db.SessionLocal() as session:  # indexed on its own, before the step of three
+        await session.execute(
+            update(MedicalRecord)
+            .where(MedicalRecord.id == uuid.UUID(newest))
+            .values(updated_at=datetime.datetime(2100, 1, 1, tzinfo=datetime.UTC))
+        )
+        await session.commit()
+    embed = StubEmbedder.aembed_many
+
+    async def picky(self, pieces):
+        if any("refused" in piece for piece in pieces):
+            raise EmbeddingUnavailable("synthetic refusal")
+        return await embed(self, pieces)
+
+    monkeypatch.setattr(StubEmbedder, "aembed_many", picky)
+    await _ask(client, token, unit)
+    titles = {"Synthetic one", "Synthetic two", newest_title} - {"Synthetic newest refused"}
+    assert set(grounding) == {f"condition: {title}" for title in titles}
+
+
+async def test_a_question_gives_up_on_an_embedder_that_is_down(client, grounding, monkeypatch):
+    token, unit, member = await _ctx(client, "fresh-down@example.com")
+    for number in range(12):
+        await _record(client, token, unit, member, title=f"Synthetic condition {number}")
+    calls = 0
+
+    async def down(_self, _pieces):
+        nonlocal calls
+        calls += 1
+        raise EmbeddingUnavailable("synthetic outage")
+
+    monkeypatch.setattr(StubEmbedder, "aembed_many", down)
+    await _ask(client, token, unit)
+    assert calls == indexer.REFRESH_REFUSED
+
+
 async def test_one_unreadable_record_does_not_hide_the_others(client, grounding):
     token, unit, member = await _ctx(client, "fresh-unreadable@example.com")
     broken = await _record(client, token, unit, member, title="Synthetic broken")
