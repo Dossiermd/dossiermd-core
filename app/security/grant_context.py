@@ -83,6 +83,9 @@ class GrantRequestContext:
     private_omitted: bool = False
     # The signed-in user, for attributing the key-commitment signal.
     user_id: uuid.UUID | None = None
+    # An API token request's owner. Only the audit trail reads it: unlike ``user_id``, it does
+    # not say that the sign-in check of the grant has run.
+    token_owner_id: uuid.UUID | None = None
 
     def clear(self) -> None:
         for b in self.bundles.values():
@@ -138,6 +141,18 @@ def current_request_bearer() -> str:
     """The active HTTP request's bearer token, or ``""``."""
     ctx = _grant_ctx.get()
     return ctx.bearer_token if ctx is not None else ""
+
+
+def current_token_owner() -> uuid.UUID | None:
+    """The owner of the API token that the active HTTP request authenticated with."""
+    ctx = _grant_ctx.get()
+    return ctx.token_owner_id if ctx is not None else None
+
+
+def note_token_owner(user_id: uuid.UUID) -> None:
+    ctx = _grant_ctx.get()
+    if ctx is not None:
+        ctx.token_owner_id = user_id
 
 
 def install_request_vault_bundle(bundle: VaultKeyBundle) -> None:
