@@ -225,7 +225,8 @@ Endpoints: `GET/POST/PATCH/DELETE .../supplements`, `POST .../supplements/{id}/l
 `GET/DELETE .../supplement-intakes`, `GET .../supplement-catalog`. "Save to my medications/supplements" is
 `save_to_catalog` on the create: the family's own catalogue row is stored in the item's transaction, so a
 corrected or confirmed entry never leaves a second or an outdated one. The catalogue is the whole family's and
-not encrypted, so a private item is never saved there and the box is hidden while Keep private is on. Realtime
+not encrypted, so a private item is never saved there, the box is hidden while Keep private is on, and an item turned
+private later takes its copy out. Realtime
 resource: `supplements` (+ `events` when a reminder changes). Frontend: web
 `SupplementsPage` + `AddSupplementDialog` (catalog search / custom + the `DoseScheduleEditor` + a
 "Food" `intake_timing` dropdown), Android `SupplementsScreen`, iOS `SupplementsScreen` — each: a "My

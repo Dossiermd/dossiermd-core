@@ -1556,14 +1556,31 @@ async def test_a_possible_duplicate_is_reviewed_and_then_filed(client, monkeypat
     both[1] = {"create": {**stronger, **asked}}
     review(await _file(client, ctx, msg, medications=[both[0], {"create": stronger}]), 1)
 
+    # Nor from the review of a stopped entry that the same email restarts.
+    aspirin = {**med, "name": "Aspirin"}
+    stopped = await _created(client, ctx.token, f"{here}/supplements", aspirin)
+    stop = await client.patch(
+        f"{here}/supplements/{stopped}", json={"active": False}, headers=auth(ctx.token)
+    )
+    assert stop.status_code == 200, stop.text
+    kept = await _created(client, ctx.token, f"{here}/supplements", aspirin)
+    both = [
+        {"supplement_id": kept, "update": {"notes": "With food"}},
+        {"supplement_id": stopped, "update": {"active": True}},
+    ]
+    refused = await _file(client, ctx, msg, medications=both)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["medication"] == 1
+    assert [c["id"] for c in refused.json()["detail"]["candidates"]] == [kept]
+
     first = review(await file({}, {}, {}), 1)
     second = review(await file({}, first, {}), 2)
     await _still_ready(ctx)
-    assert len(await _rows(Supplement)) == 1
+    assert len(await _rows(Supplement)) == 3
     filed = await file({}, first, second)
     assert filed.status_code == 200, filed.text
     assert len(filed.json()["supplement_ids"]) == 3
-    assert len(await _rows(Supplement)) == 4
+    assert len(await _rows(Supplement)) == 6
 
 
 @pytest.mark.asyncio

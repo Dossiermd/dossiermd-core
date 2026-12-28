@@ -24,7 +24,7 @@ from typing import Any, Literal
 from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
@@ -572,7 +572,7 @@ class RegimenIntentChanged(ValueError):
         super().__init__("regimen_intent_changed")
 
 
-def _live_on(supp: Supplement, now: datetime.datetime, legacy_today: datetime.date) -> bool:
+def live_on(supp: Supplement, now: datetime.datetime, legacy_today: datetime.date) -> bool:
     day = schedule_today(effective_schedule(supp, today=legacy_today), now, legacy_today)
     return supp.active and not (supp.is_course and supp.ended_on and supp.ended_on < day)
 
@@ -634,7 +634,7 @@ async def duplicate_candidates(
             )
             if not private:
                 break
-            if any(_live_on(s, now, today) for s in private):
+            if any(live_on(s, now, today) for s in private):
                 raise RegimenDuplicateReviewRequired(
                     RegimenDuplicateReviewDetail(
                         code="regimen_duplicate_review_required",
@@ -663,7 +663,7 @@ async def duplicate_candidates(
         )
         if not rows:
             break
-        eligible = [s for s in rows if _live_on(s, now, today)]
+        eligible = [s for s in rows if live_on(s, now, today)]
         if eligible:
             async with family_cipher_scope(
                 session, family_id, principal, reason=AUDIT_FIXED_REASON, cipher=cipher
@@ -1446,7 +1446,7 @@ async def update_supplement(
         # The edit form sends no end for an ongoing item: that says nothing about the day a
         # stopped one was stopped.
         fields = {k: v for k, v in fields.items() if k != "ended_on" or v is not None}
-    was_live = _live_on(supp, now, today)
+    was_live = live_on(supp, now, today)
     proposed_course = fields.get("is_course", supp.is_course)
     proposed_end = fields.get("ended_on", None if fields.get("active") is True else supp.ended_on)
     write = fields
@@ -1676,6 +1676,16 @@ async def update_supplement(
             current = decrypt_payload(scoped, supp)
             # Old clients re-send the name on every save; only a real rename retitles.
             renamed = "name" in payload_changes and payload_changes["name"] != current.get("name")
+            if privacy_changed and supp.exclude_from_processing:
+                # Nor does the family's own catalogue, which is not encrypted, keep its copy.
+                names = {current.get("name"), payload_changes.get("name")} - {None}
+                await session.execute(
+                    delete(SupplementCatalogItem).where(
+                        SupplementCatalogItem.family_id == supp.family_id,
+                        SupplementCatalogItem.kind == supp.kind,
+                        SupplementCatalogItem.name.in_(names),
+                    )
+                )
             current.update(payload_changes)
             for k in cleared:
                 current.pop(k, None)

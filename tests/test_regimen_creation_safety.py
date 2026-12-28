@@ -342,6 +342,26 @@ async def test_a_private_item_leaves_no_copy_in_the_familys_catalogue(creation_c
     assert await _own_catalogue(case) == []
 
 
+async def test_an_item_turned_private_takes_its_copy_out_of_the_catalogue(creation_case):
+    case = creation_case
+    for name in ("Lisinopril", "Metformin"):
+        added = await case.client.post(
+            case.url,
+            json=case.body(name=name, save_to_catalog=True),
+            headers=case.auth(f"copy-{name}"),
+        )
+        assert added.status_code == 201, added.text
+        if name == "Lisinopril":
+            item = added.json()["id"]
+    hidden = await case.client.patch(
+        f"{case.url}/{item}",
+        json={"exclude_from_processing": True, "name": "Lisinopril 10"},
+        headers=case.auth("turned-private"),
+    )
+    assert hidden.status_code == 200, hidden.text
+    assert [row["name"] for row in await _own_catalogue(case)] == ["Metformin"]
+
+
 def test_an_unticked_catalogue_box_leaves_the_stored_intent_as_it_was():
     from app.schemas import SupplementCreate
     from app.services.supplement import _create_intent
