@@ -426,7 +426,6 @@ async def _schedule(c: Case, template_id: str):
             "template_id": template_id,
             "recipient_email": "gp@example.com",
             "cadence": "weekly",
-            "shows_password": True,
         },
         headers=c.headers,
     )
@@ -716,7 +715,6 @@ async def test_template_person_change_with_proof_pauses_every_schedule(report_re
             "template_id": template["id"],
             "recipient_email": "clinic@example.com",
             "cadence": "weekly",
-            "shows_password": True,
         },
         headers=_auth(member_token),
     )

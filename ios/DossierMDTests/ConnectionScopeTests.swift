@@ -20,8 +20,9 @@ final class ConnectionScopeTests: XCTestCase {
         let ours = MemberDto(id: "m1", display_name: "Maya")
         let intent = LinkIntent.confirm(
             MemberLinkOut(id: "l1", connection_id: "c1", status: "pending", a_family_id: "f2", a_member_id: "x1",
-                          a_member_name: "Sam", b_family_id: "f1"), ours)
-        XCTAssertEqual(intent.question, "Link “Sam” to “Maya”?")
+                          a_member_name: "Sam", a_member_birth_year: 1980, b_family_id: "f1"), ours, "Smith family")
+        XCTAssertEqual(intent.question, "Link “Sam (born 1980)” to “Maya”?")
+        XCTAssertEqual(LinkIntent.propose(ours, "Smith family").question, "Ask Smith family to link “Maya”?")
         XCTAssertEqual(intent.confirmLabel, "Confirm link")
     }
 

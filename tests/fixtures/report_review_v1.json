@@ -30,13 +30,5 @@
     {"status": 409, "detail": null, "kind": null},
     {"status": 422, "detail": {"code": "report_changed"}, "kind": null},
     {"status": 404, "detail": {"code": "report_review_required"}, "kind": null}
-  ],
-  "hub_results": [
-    {"status": 409, "detail": {"code": "report_review_required"}, "result": "ReviewRequired"},
-    {"status": 409, "detail": {"code": "report_changed"}, "result": "ReportChanged"},
-    {"status": 409, "detail": {"code": "private_source", "message": "x"}, "result": "Blocked"},
-    {"status": 409, "detail": "hub_private_condition", "result": "Blocked"},
-    {"status": 409, "detail": {"code": "something_else"}, "result": "error"},
-    {"status": 409, "detail": "not json", "result": "error"}
   ]
 }

@@ -42,9 +42,7 @@ from app.schemas import (
     ReportPreviewRequest,
     ReportReviewErrorResponse,
     ReportScheduleCreate,
-    ReportScheduleCreated,
     ReportScheduleOut,
-    ReportSchedulePasswordOut,
     ReportScheduleUpdate,
     ReportSelectionErrorResponse,
     ReportTemplateCreate,
@@ -52,7 +50,6 @@ from app.schemas import (
     ReportTemplateUpdate,
     SealedScheduleKeys,
 )
-from app.schemas.foreground import FOREGROUND_KDF_RESPONSES
 from app.schemas.measurement_summary import MeasurementSummaryRefusalResponse
 from app.schemas.measurement_window import MeasurementWindowErrorOut, MeasurementWindowErrorResponse
 from app.schemas.recent_auth import SHARING_RESPONSES
@@ -66,7 +63,7 @@ from app.services.feature_flags import (
 from app.services.idempotency import Replayed, form_endpoint, receipt_exists, reserve
 from app.services.measurement_window import MeasurementWindowInvalid, parse_measurement_window
 from app.services.members import get_member
-from app.services.outward import SEALING_V1, retire_schedule_runs
+from app.services.outward import retire_schedule_runs
 from app.services.private_egress import lock_source_egress_families
 from app.services.recent_auth import recent_auth_required, require_sharing_auth
 from app.services.report_schedule import (
@@ -131,7 +128,7 @@ def _schedule_out(
     prepared_as_of: datetime.datetime | None = None,
 ) -> ReportScheduleOut:
     last_status = s.last_status or ""
-    password_set = bool(s.password_hash) or s.auth_verifier is not None
+    password_set = s.auth_verifier is not None
     if not password_set and last_status not in (
         PASSWORD_REQUIRED_STATUS,
         POLICY_DENIED,
@@ -156,7 +153,6 @@ def _schedule_out(
         last_run_at=s.last_run_at,
         last_status=last_status,
         created_at=s.created_at,
-        sealed=s.sealing is not None,
         prepared_as_of=prepared_as_of,
     )
 
@@ -196,22 +192,11 @@ async def _retire_template_runs(
             select(ReportSchedule).where(
                 ReportSchedule.family_id == family_id,
                 ReportSchedule.template_id == template_id,
-                ReportSchedule.sealing.is_not(None),
             )
         )
     )
     for schedule in schedules:
         await retire_schedule_runs(session, schedule, reason=reason)
-
-
-def _sealed_conflict(code: str, message: str) -> HTTPException:
-    return HTTPException(status.HTTP_409_CONFLICT, {"code": code, "message": message})
-
-
-SEALED_KEYS_REQUIRED = (
-    "sealed_keys_required",
-    "Update the app to set this schedule's password on your device.",
-)
 
 
 def _apply_sealed_keys(schedule: ReportSchedule, keys: SealedScheduleKeys) -> None:
@@ -230,12 +215,10 @@ def _apply_sealed_keys(schedule: ReportSchedule, keys: SealedScheduleKeys) -> No
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             {"code": "schedule_key_invalid", "message": "This schedule's password is invalid."},
         )
-    schedule.sealing = SEALING_V1
     schedule.kdf_salt = keys.kdf_salt
     schedule.kdf_params = keys.kdf_params
     schedule.auth_verifier = keys.auth_verifier
     schedule.wrapped_schedule_key = keys.wrapped_schedule_key
-    schedule.password_hash = None
     schedule.not_prepared_since = None
 
 
@@ -868,17 +851,15 @@ async def list_report_schedules(
             .order_by(ReportSchedule.created_at.desc())
         )
     ).all()
-    prepared = await _prepared_as_of(
-        session, family_id, [s.id for (s, _) in rows if s.sealing is not None]
-    )
+    prepared = await _prepared_as_of(session, family_id, [s.id for (s, _) in rows])
     return [_schedule_out(s, t, prepared.get(s.id)) for (s, t) in rows]
 
 
 @router.post(
     "/report-schedules",
-    responses={**FOREGROUND_KDF_RESPONSES, **SHARING_RESPONSES},
+    responses=SHARING_RESPONSES,
     response_description="Original create result or previously committed acknowledgement",
-    response_model=ReportScheduleCreated,
+    response_model=ReportScheduleOut,
     status_code=status.HTTP_201_CREATED,
 )
 async def create_report_schedule(
@@ -896,7 +877,7 @@ async def create_report_schedule(
     ),
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
-) -> ReportScheduleCreated:
+) -> ReportScheduleOut:
     """Schedule a saved report to be re-sent by email. Each run mints a fresh
     password-protected report LINK — the report itself never rides the email."""
     try:
@@ -932,9 +913,7 @@ async def create_report_schedule(
             raise HTTPException(status.HTTP_404_NOT_FOUND, "template not found")
         await session.commit()
         await publish_change(redis, family_id, "report-schedules")
-        return ReportScheduleCreated(
-            **_schedule_out(schedule, template).model_dump(), password=None
-        )
+        return _schedule_out(schedule, template)
 
     template = await session.get(ReportTemplate, req.template_id, populate_existing=True)
     if template is None or template.family_id != family_id:
@@ -958,7 +937,6 @@ async def create_report_schedule(
     )
     # Its password is made on a device and bound to the schedule's id, so it starts without one:
     # it sends nothing until the device's update sets it.
-    schedule.sealing = SEALING_V1
     session.add(schedule)
     await session.flush()
     await record_audit(
@@ -975,7 +953,7 @@ async def create_report_schedule(
         reservation.resource_id = schedule.id
     await session.commit()
     await publish_change(redis, family_id, "report-schedules")
-    return ReportScheduleCreated(**_schedule_out(schedule, template).model_dump(), password=None)
+    return _schedule_out(schedule, template)
 
 
 async def _locked_schedule(
@@ -994,34 +972,6 @@ async def _locked_schedule(
     if schedule is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "schedule not found")
     return schedule
-
-
-@router.post(
-    "/report-schedules/{schedule_id}/password",
-    responses=FOREGROUND_KDF_RESPONSES,
-    response_model=ReportSchedulePasswordOut,
-)
-async def replace_report_schedule_password(
-    family_id: uuid.UUID,
-    schedule_id: uuid.UUID,
-    current: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
-    redis=Depends(get_redis),
-) -> ReportSchedulePasswordOut:
-    """Replace the password for future sends, returning it only in this response. A
-    device-held family sets a new password on a device instead (PATCH ``sealed_keys``)."""
-    try:
-        await require_target_policy(
-            session,
-            PolicyActor(current.user.id),
-            family_id,
-            "reports",
-            PolicyAction("write", "report"),
-        )
-    except HTTPException:
-        await note_foreign_refusal(session, current.user_id, family_id)
-        raise
-    raise _sealed_conflict(*SEALED_KEYS_REQUIRED)
 
 
 CREATOR_REVIEW_MESSAGE = (
@@ -1090,9 +1040,6 @@ async def update_report_schedule(
         await note_foreign_refusal(session, current.user_id, family_id)
         raise
     schedule = await _locked_schedule(session, family_id, schedule_id)
-    unsealed = schedule.sealing is None and req.sealed_keys is None
-    if unsealed and data != {"active": False}:
-        raise _sealed_conflict(*SEALED_KEYS_REQUIRED)
     if data.get("active"):
         await require_target_policy(
             session,
@@ -1134,7 +1081,6 @@ async def update_report_schedule(
             raise recent_auth_required("sharing")
         schedule.recipient_email = data["recipient_email"]
         if recipient_changed:
-            schedule.password_hash = None
             _clear_sealed_keys(schedule)
             _set_status(schedule, RECIPIENT_CHANGED_STATUS)
     if req.sealed_keys is not None:
@@ -1153,9 +1099,8 @@ async def update_report_schedule(
             next_at = next_at.replace(tzinfo=datetime.UTC)
         if schedule.active and next_at <= _now():
             schedule.next_run_at = next_run_after(_now(), schedule.cadence)
-    if schedule.sealing is not None:
-        # Any edit, pause or new password makes the prepared copy stale: a device rebuilds it.
-        await retire_schedule_runs(session, schedule, reason="schedule edited")
+    # Any edit, pause or new password makes the prepared copy stale: a device rebuilds it.
+    await retire_schedule_runs(session, schedule, reason="schedule edited")
     await record_audit(
         session,
         actor_type=ActorType.user,

@@ -28,8 +28,6 @@ READERS = frozenset(
         "load_document_ciphertext",
         "load_photo_ciphertext",
         "zip_documents",
-        "read_through_link",
-        "read_collection_through_link",
         "_blob_chunks",
         "_inline_blob",
     }
@@ -51,12 +49,6 @@ ALLOWED: dict[str, str] = {
     "app.api.v1.documents:download_document": "gated: family/private authority then capture_servable_file (GET /api/v1/…/content)",
     "app.api.members:get_member_photo": "gated: capture_servable_file then bytes classification before 200/304",
     # Public share links.
-    "app.api.public:document_content_action": (
-        "gated: require_link_servable before password; the capability POST alone (the "
-        "token GET is retired); reader rechecks before decrypt"
-    ),
-    "app.services.share_link:read_through_link": "gated: servable_or_404 re-check before read",
-    "app.services.share_link:read_collection_through_link": "gated: collection_servable re-check",
     "app.services.share_link:zip_documents": "gated: each frozen snapshot; pending aborts and discards ZIP, blocked omitted",
     # The reader chain itself.
     "app.services.documents:load_document_ciphertext": "internal: the DB-column reader",

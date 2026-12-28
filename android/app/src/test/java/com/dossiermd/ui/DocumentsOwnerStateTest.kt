@@ -17,7 +17,6 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.RecordOut
 import com.dossiermd.data.Session
-import com.dossiermd.data.ShareLinkCreate
 import com.dossiermd.data.ShareLinkOut
 import com.dossiermd.data.offline.OfflinePolicy
 import kotlinx.coroutines.CancellationException
@@ -180,15 +179,7 @@ class DocumentsOwnerStateTest {
     fun collidingShareRouteIdentityDropsThePreviousFilenameDraftAndOneTimeSecrets() {
         val oldRepo = shareRepository(
             filename = OLD_SHARE_FILENAME,
-            created = ShareLinkOut(
-                id = "old-link",
-                url = OLD_LINK_URL,
-                password = OLD_LINK_PASSWORD,
-                password_protected = true,
-                emailed = false,
-                expires_at = "2026-09-18T10:00:00Z",
-                created_at = "2026-09-11T10:00:00Z",
-            ),
+            token = OLD_LINK_TOKEN,
         )
         val nextRepo = shareRepository(filename = NEXT_SHARE_FILENAME)
         var currentRepo by mutableStateOf(oldRepo)
@@ -198,32 +189,24 @@ class DocumentsOwnerStateTest {
             DocumentShareScreen(currentRepo, currentSession, SHARED_DOCUMENT_ID, onBack = {})
         }
         compose.awaitText(OLD_SHARE_FILENAME)
-        compose.onNodeWithText("Email to (optional)").performTextInput(OLD_RECIPIENT)
+        compose.onNodeWithText("30d").performClick()
         compose.onNodeWithText("Create link", substring = false).performClick()
-        compose.awaitText(OLD_LINK_PASSWORD)
-        compose.onNodeWithText(OLD_LINK_URL, substring = false).assertExists()
+        val oldPassword = awaitCreatedLinkPassword()
 
         compose.runOnIdle {
             currentRepo = nextRepo
         }
 
-        assertGone(OLD_SHARE_FILENAME, OLD_RECIPIENT, OLD_LINK_URL, OLD_LINK_PASSWORD)
+        assertGone(OLD_SHARE_FILENAME, OLD_LINK_TOKEN, oldPassword)
         compose.awaitText(NEXT_SHARE_FILENAME)
+        compose.onNodeWithText("7d").assertIsSelected()
     }
 
     @Test
     fun roleOnlyDowngradeDropsTheShareDraftAndOneTimeSecrets() {
         val repo = shareRepository(
             filename = OLD_SHARE_FILENAME,
-            created = ShareLinkOut(
-                id = "old-link",
-                url = OLD_LINK_URL,
-                password = OLD_LINK_PASSWORD,
-                password_protected = true,
-                emailed = false,
-                expires_at = "2026-09-18T10:00:00Z",
-                created_at = "2026-09-11T10:00:00Z",
-            ),
+            token = OLD_LINK_TOKEN,
         )
         var currentSession by mutableStateOf(session(OLD_ACCOUNT, SHARED_FAMILY))
 
@@ -231,15 +214,15 @@ class DocumentsOwnerStateTest {
             DocumentShareScreen(repo, currentSession, SHARED_DOCUMENT_ID, onBack = {})
         }
         compose.awaitText(OLD_SHARE_FILENAME)
-        compose.onNodeWithText("Email to (optional)").performTextInput(OLD_RECIPIENT)
+        compose.onNodeWithText("30d").performClick()
         compose.onNodeWithText("Create link", substring = false).performClick()
-        compose.awaitText(OLD_LINK_PASSWORD)
+        val oldPassword = awaitCreatedLinkPassword()
 
         compose.runOnIdle {
             currentSession = currentSession.copy(role = "viewer")
         }
 
-        assertGone(OLD_RECIPIENT, OLD_LINK_URL, OLD_LINK_PASSWORD, "Create link")
+        assertGone(OLD_LINK_TOKEN, oldPassword, "Create link")
         compose.awaitText(VIEW_ONLY_MESSAGE)
     }
 
@@ -247,15 +230,7 @@ class DocumentsOwnerStateTest {
     fun sameEditabilityRoleRoundTripCannotResurrectAShareDraftOrOneTimeSecrets() {
         val repo = shareRepository(
             filename = OLD_SHARE_FILENAME,
-            created = ShareLinkOut(
-                id = "old-link",
-                url = OLD_LINK_URL,
-                password = OLD_LINK_PASSWORD,
-                password_protected = true,
-                emailed = false,
-                expires_at = "2026-09-18T10:00:00Z",
-                created_at = "2026-09-11T10:00:00Z",
-            ),
+            token = OLD_LINK_TOKEN,
         )
         var currentSession by mutableStateOf(session(OLD_ACCOUNT, SHARED_FAMILY))
 
@@ -263,19 +238,21 @@ class DocumentsOwnerStateTest {
             DocumentShareScreen(repo, currentSession, SHARED_DOCUMENT_ID, onBack = {})
         }
         compose.awaitText(OLD_SHARE_FILENAME)
-        compose.onNodeWithText("Email to (optional)").performTextInput(OLD_RECIPIENT)
+        compose.onNodeWithText("30d").performClick()
         compose.onNodeWithText("Create link", substring = false).performClick()
-        compose.awaitText(OLD_LINK_PASSWORD)
+        val oldPassword = awaitCreatedLinkPassword()
 
         compose.runOnIdle { currentSession = currentSession.copy(role = "admin") }
         compose.awaitText(OLD_SHARE_FILENAME)
         compose.onNodeWithText("Create link", substring = false).assertExists()
-        assertGone(OLD_RECIPIENT, OLD_LINK_URL, OLD_LINK_PASSWORD)
+        compose.onNodeWithText("7d").assertIsSelected()
+        assertGone(OLD_LINK_TOKEN, oldPassword)
 
         compose.runOnIdle { currentSession = currentSession.copy(role = "owner") }
         compose.awaitText(OLD_SHARE_FILENAME)
         compose.onNodeWithText("Create link", substring = false).assertExists()
-        assertGone(OLD_RECIPIENT, OLD_LINK_URL, OLD_LINK_PASSWORD)
+        compose.onNodeWithText("7d").assertIsSelected()
+        assertGone(OLD_LINK_TOKEN, oldPassword)
     }
 
     @Test
@@ -294,16 +271,15 @@ class DocumentsOwnerStateTest {
         compose.onNodeWithText(CHILD_A_FILENAME, substring = false).performTouchInput { longClick() }
         compose.onNodeWithText("Share with a temporary link", substring = false).performClick()
         compose.awaitText("Share document")
-        compose.onNodeWithText("Email to (optional)").performTextInput(OLD_RECIPIENT)
         compose.onNodeWithText("Create link", substring = false).performClick()
-        compose.awaitText(OLD_LINK_PASSWORD)
+        val oldPassword = awaitCreatedLinkPassword()
 
         compose.runOnIdle {
             children.removeAt(0)
         }
 
         compose.onNode(isDialog()).assertDoesNotExist()
-        assertGone(CHILD_A_FILENAME, OLD_RECIPIENT, OLD_LINK_PASSWORD)
+        assertGone(CHILD_A_FILENAME, OLD_LINK_TOKEN, oldPassword)
         compose.onAllNodesWithText(CHILD_B_FILENAME, substring = false, useUnmergedTree = true)
             .assertCountEquals(1)
     }
@@ -500,9 +476,11 @@ class DocumentsOwnerStateTest {
 
     private fun shareRepository(
         filename: String,
-        created: ShareLinkOut? = null,
+        // Null: this owner must not create a link (the strict fixture refuses the request).
+        token: String? = null,
     ): DossierMDRepository {
         val api = newApi()
+        token?.let { api.sealsDocumentLink("families/$SHARED_FAMILY", SHARED_DOCUMENT_ID, MEMBER_ID, it) }
         val repo = api.repository()
         val raw = repo.rawApi
         repo.rebindApi(object : ApiService by raw {
@@ -513,13 +491,6 @@ class DocumentsOwnerStateTest {
                 familyId: String,
                 documentId: String,
             ): List<ShareLinkOut> = emptyList()
-
-            override suspend fun createShareLink(
-                familyId: String,
-                documentId: String,
-                body: ShareLinkCreate,
-                stepUpToken: String?,
-            ): ShareLinkOut = checkNotNull(created) { "The replacement owner must not create a link" }
 
             override suspend fun careProviders(
                 familyId: String,
@@ -536,7 +507,8 @@ class DocumentsOwnerStateTest {
     }
 
     private fun collectionRepository(children: List<DocumentOut>): DossierMDRepository {
-        val api = newApi()
+        val api = newApi().sealsDocumentLink("families/$SHARED_FAMILY", CHILD_A_ID, MEMBER_ID, OLD_LINK_TOKEN)
+            .on("families/$SHARED_FAMILY/documents/$CHILD_A_ID", com.dossiermd.data.AppGson.toJson(document(CHILD_A_ID, CHILD_A_FILENAME)))
         val repo = api.repository()
         val raw = repo.rawApi
         repo.rebindApi(object : ApiService by raw {
@@ -559,21 +531,6 @@ class DocumentsOwnerStateTest {
                 familyId: String,
                 documentId: String,
             ): List<ShareLinkOut> = emptyList()
-
-            override suspend fun createShareLink(
-                familyId: String,
-                documentId: String,
-                body: ShareLinkCreate,
-                stepUpToken: String?,
-            ): ShareLinkOut = ShareLinkOut(
-                id = "child-link",
-                url = OLD_LINK_URL,
-                password = OLD_LINK_PASSWORD,
-                password_protected = true,
-                emailed = false,
-                expires_at = "2026-09-18T10:00:00Z",
-                created_at = "2026-09-11T10:00:00Z",
-            )
 
             override suspend fun careProviders(
                 familyId: String,
@@ -614,6 +571,17 @@ class DocumentsOwnerStateTest {
         ".zip",
         RuntimeEnvironment.getApplication().cacheDir,
     ).apply { writeText("fixture bytes") }
+
+    /** Wait for the created link's one-time details and return the password this device made. */
+    private fun awaitCreatedLinkPassword(): String {
+        compose.awaitText("Link created")
+        compose.onNodeWithText(OLD_LINK_TOKEN, substring = true).assertExists()
+        compose.onNodeWithText("Copy password").performScrollTo().performClick()
+        compose.waitForIdle()
+        val clipboard = RuntimeEnvironment.getApplication()
+            .getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        return clipboard.primaryClip!!.getItemAt(0).text.toString().also { compose.onNodeWithText(it).assertExists() }
+    }
 
     private fun assertGone(vararg values: String) {
         values.forEach { value ->
@@ -666,9 +634,7 @@ class DocumentsOwnerStateTest {
         const val SHARED_DOCUMENT_ID = "colliding-document"
         const val OLD_SHARE_FILENAME = "Previous private report.pdf"
         const val NEXT_SHARE_FILENAME = "Current account report.pdf"
-        const val OLD_RECIPIENT = "previous-private-recipient@example.test"
-        const val OLD_LINK_URL = "https://example.test/share/previous-private-token"
-        const val OLD_LINK_PASSWORD = "previous-private-password"
+        const val OLD_LINK_TOKEN = "previous-private-token"
 
         const val COLLECTION_ID = "collection-1"
         const val CHILD_A_ID = "child-a"

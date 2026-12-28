@@ -1384,10 +1384,6 @@ class ApiService: @unchecked Sendable {
         try await request("GET", "families/\(p(familyId))/members/\(p(memberId))/report-links")
     }
 
-    func createReportLink(_ familyId: String, _ memberId: String, _ body: ReportLinkCreate, stepUpToken: String? = nil) async throws -> ReportLinkOut {
-        try await request("POST", "families/\(p(familyId))/members/\(p(memberId))/report-links", body: body, headers: stepUpHeaders(stepUpToken))
-    }
-
     // A bounded, online-only review; creates nothing. Never queued or vaulted.
     func previewReport(_ familyId: String, _ memberId: String, _ body: ReportPreviewRequest) async throws -> ReportPreviewOut {
         try await request("POST", "families/\(p(familyId))/members/\(p(memberId))/report-preview", body: body)
@@ -1445,10 +1441,6 @@ class ApiService: @unchecked Sendable {
     /// A READ that uses POST only because an unsaved tile list is too long for a query string.
     func hubData(_ familyId: String, _ memberId: String, _ body: HubDataRequest) async throws -> HubDataOut {
         try await request("POST", "families/\(p(familyId))/members/\(p(memberId))/hub-data", body: body)
-    }
-
-    func hubSharePreview(_ familyId: String, _ hubId: String) async throws -> HubSharePreviewOut {
-        try await request("GET", "families/\(p(familyId))/hubs/\(p(hubId))/share-preview")
     }
 
     // --- daily journal (private diary; one entry per person per day; never in reports) ---
@@ -1550,17 +1542,13 @@ class ApiService: @unchecked Sendable {
         try await request("GET", "families/\(p(familyId))/report-schedules")
     }
 
-    func createReportSchedule(_ familyId: String, idempotencyKey: String? = nil, _ body: ReportScheduleCreate, stepUpToken: String? = nil) async throws -> ReportScheduleCreated {
+    func createReportSchedule(_ familyId: String, idempotencyKey: String? = nil, _ body: ReportScheduleCreate, stepUpToken: String? = nil) async throws -> ReportScheduleOut {
         try await request("POST", "families/\(p(familyId))/report-schedules", body: body, headers: keyedStepUp(idempotencyKey, stepUpToken))
     }
 
     // TWIN: Android createReportSchedule(RequestBody); preserve the encoded attempt.
-    func createReportSchedule(_ familyId: String, idempotencyKey: String? = nil, bodyJson: String, stepUpToken: String? = nil) async throws -> ReportScheduleCreated {
+    func createReportSchedule(_ familyId: String, idempotencyKey: String? = nil, bodyJson: String, stepUpToken: String? = nil) async throws -> ReportScheduleOut {
         try await request("POST", "families/\(p(familyId))/report-schedules", bodyJson: bodyJson, headers: keyedStepUp(idempotencyKey, stepUpToken))
-    }
-
-    func replaceReportSchedulePassword(_ familyId: String, _ scheduleId: String) async throws -> ReportSchedulePasswordOut {
-        try await request("POST", "families/\(p(familyId))/report-schedules/\(p(scheduleId))/password")
     }
 
     func updateReportSchedule(_ familyId: String, _ scheduleId: String, _ body: ReportScheduleUpdate) async throws -> ReportScheduleOut {
@@ -2238,24 +2226,20 @@ class ApiService: @unchecked Sendable {
 
     // Member-linking across an accepted connection.
 
-    func connectionLinks(_ connectionId: String) async throws -> [MemberLinkOut] {
-        try await request("GET", "connections/\(p(connectionId))/links")
+    func connectionLinks(_ familyId: String, _ connectionId: String) async throws -> [MemberLinkOut] {
+        try await request("GET", "families/\(p(familyId))/connections/\(p(connectionId))/links")
     }
 
-    func candidateMembers(_ connectionId: String) async throws -> [LinkCandidateOut] {
-        try await request("GET", "connections/\(p(connectionId))/candidate-members")
+    func proposeLink(_ familyId: String, _ connectionId: String, _ body: MemberLinkPropose) async throws -> MemberLinkOut {
+        try await request("POST", "families/\(p(familyId))/connections/\(p(connectionId))/links", body: body)
     }
 
-    func proposeLink(_ connectionId: String, _ body: MemberLinkPropose) async throws -> MemberLinkOut {
-        try await request("POST", "connections/\(p(connectionId))/links", body: body)
+    func confirmLink(_ familyId: String, _ linkId: String, _ body: MemberLinkConfirm) async throws -> MemberLinkOut {
+        try await request("POST", "families/\(p(familyId))/links/\(p(linkId))/confirm", body: body)
     }
 
-    func confirmLink(_ linkId: String, _ body: MemberLinkConfirm) async throws -> MemberLinkOut {
-        try await request("POST", "links/\(p(linkId))/confirm", body: body)
-    }
-
-    func removeLink(_ linkId: String) async throws -> MemberLinkOut {
-        try await request("POST", "links/\(p(linkId))/remove")
+    func removeLink(_ familyId: String, _ linkId: String) async throws -> MemberLinkOut {
+        try await request("POST", "families/\(p(familyId))/links/\(p(linkId))/remove")
     }
 
     // --- break-glass emergency access ---
@@ -3549,10 +3533,6 @@ class ApiService: @unchecked Sendable {
         try await request("GET", "families/\(p(familyId))/documents/\(p(documentId))/share-links")
     }
 
-    func createShareLink(_ familyId: String, _ documentId: String, _ body: ShareLinkCreate, stepUpToken: String? = nil) async throws -> ShareLinkOut {
-        try await request("POST", "families/\(p(familyId))/documents/\(p(documentId))/share-links", body: body, headers: stepUpHeaders(stepUpToken))
-    }
-
     func revokeShareLink(_ familyId: String, _ linkId: String) async throws {
         try await requestVoid("DELETE", "families/\(p(familyId))/document-share-links/\(p(linkId))")
     }
@@ -3584,10 +3564,6 @@ class ApiService: @unchecked Sendable {
 
     func collectionShareLinks(_ familyId: String, _ collectionId: String) async throws -> [ShareLinkOut] {
         try await request("GET", "families/\(p(familyId))/collections/\(p(collectionId))/share-links")
-    }
-
-    func createCollectionShareLink(_ familyId: String, _ collectionId: String, _ body: ShareLinkCreate, stepUpToken: String? = nil) async throws -> ShareLinkOut {
-        try await request("POST", "families/\(p(familyId))/collections/\(p(collectionId))/share-links", body: body, headers: stepUpHeaders(stepUpToken))
     }
 
     // --- device-sealed outward sharing (ADR-0061; app/api/outward.py) ---

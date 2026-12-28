@@ -275,10 +275,6 @@ class DocumentShareLink(UUIDPrimaryKey, Timestamps, Base):
         ForeignKey("document_collections.id", ondelete="CASCADE"), default=None, index=True
     )
     token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    # Optional second factor: Argon2id hash of a short password (on by default). When set,
-    # the public viewer requires the password in addition to the token. Hashed at rest.
-    # 255 fits the ~97-char Argon2 encoding (was 64 for SHA-256 hex).
-    password_hash: Mapped[str | None] = mapped_column(String(255), default=None)
     expires_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
     # SET NULL (not CASCADE): closing/erasing the creator never destroys a live link; it
     # just loses provenance. Guards against a dangling user id on a future hard-delete path.
@@ -294,7 +290,6 @@ class DocumentShareLink(UUIDPrimaryKey, Timestamps, Base):
     access_count: Mapped[int] = mapped_column(Integer, default=0)
     # Device-sealed links (ADR-0061), as on ``ProfileShareLink``. A collection link's blobs
     # are found by ``OutwardBlob.owner_id`` in ``position`` order; ``blob_id`` is the first.
-    sealing: Mapped[str | None] = mapped_column(String(8), default=None)
     blob_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     auth_salt: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
     auth_verifier: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)

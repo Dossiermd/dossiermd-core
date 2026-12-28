@@ -125,7 +125,7 @@ async def test_revocation_mid_view_retires_handles_on_the_next_read(
 ):
     from app.models.report import ProfileShareLink
 
-    case = await seed_operation(pg_client, mail, monkeypatch, "report_content")
+    case = await seed_operation(pg_client, mail, monkeypatch, "report_sealed")
     ok = await pg_client.post(case.action_path, json={}, headers=case.headers)
     assert ok.status_code == 200, ok.text
     async with pg_race.observer() as session:

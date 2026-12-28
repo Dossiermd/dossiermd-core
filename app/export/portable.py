@@ -3899,7 +3899,7 @@ async def apply_portable_import(
             persist_and_mask_member_name,
             seal_custom_metric_with_cipher,
         )
-        from app.services.schedule import EventContent, _encrypt_into
+        from app.services.schedule import EventContent, _encrypt_into, effective_private
 
         # People (+ photos).
         for m in members:
@@ -4530,6 +4530,7 @@ async def apply_portable_import(
                 external_uid_hash=ev.get("external_uid_hash"),
                 title_ciphertext=b"",
             )
+            sealed_private = await effective_private(session, event)  # queries: before the add
             session.add(event)
             _encrypt_into(
                 cipher,
@@ -4539,6 +4540,7 @@ async def apply_portable_import(
                     notes=ev.get("notes"),
                     location=ev.get("location"),
                 ),
+                private=sealed_private,
                 raw_custom_metric=raw_ev_cm,
                 raw_questionnaire_key=raw_ev_qk,
             )
@@ -5544,20 +5546,20 @@ async def apply_portable_import(
             if linked_event.document_id is None and source_privacy["document_id"].get(
                 old_doc_id, False
             ):
-                was_private = bool(linked_event.exclude_from_processing)
                 linked_event.exclude_from_processing = True
-                if not was_private:
-                    _encrypt_into(
-                        cipher,
-                        linked_event,
-                        EventContent(
-                            title=ev_raw["title"],
-                            notes=ev_raw.get("notes"),
-                            location=ev_raw.get("location"),
-                        ),
-                        raw_custom_metric=raw_ev_cm,
-                        raw_questionnaire_key=raw_ev_qk,
-                    )
+            if await effective_private(session, linked_event):
+                _encrypt_into(
+                    cipher,
+                    linked_event,
+                    EventContent(
+                        title=ev_raw["title"],
+                        notes=ev_raw.get("notes"),
+                        location=ev_raw.get("location"),
+                    ),
+                    private=True,
+                    raw_custom_metric=raw_ev_cm,
+                    raw_questionnaire_key=raw_ev_qk,
+                )
 
         # Insurance claims + out-of-pocket expenses (Tier-1 amounts re-encrypted; member/
         # policy/claim/document links remapped to the new ids). Run after documents so the

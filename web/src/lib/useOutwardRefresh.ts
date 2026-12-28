@@ -7,7 +7,7 @@
  * that fails stays on the server's list for the next visit (or another device). Nothing it
  * handles is kept: each key is unwrapped, used and wiped inside one item.
  */
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api } from "./api";
 import { familySealsOutward, prepareEmergencySnapshot, prepareScheduleRun, rekeyEmergencyGrant } from "./outwardFlows";
@@ -113,15 +113,4 @@ export function useOutwardRefresh(
     document.addEventListener("visibilitychange", kick);
     return () => document.removeEventListener("visibilitychange", kick);
   }, [familyId, ownerId, ownerEmail, qc]);
-}
-
-/** Whether this family's outward copies are sealed on this device (`tno_v3`, unlocked here). */
-export function useSealsOutward(familyId: string | null | undefined): boolean {
-  const q = useQuery({
-    queryKey: ["outward-seals", familyId],
-    queryFn: () => familySealsOutward(familyId!),
-    enabled: !!familyId,
-    staleTime: 60_000,
-  });
-  return q.data === true;
 }

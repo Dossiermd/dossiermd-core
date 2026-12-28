@@ -493,18 +493,6 @@ class DossierMDRepository(
         (api as? OfflineFallbackApi)?.hubDataRead(family, member, body)
             ?: (api.hubData(family, member, body) to null)
 
-    suspend fun shareHub(
-        familyId: String,
-        memberId: String,
-        hubId: String,
-        windowDays: Int?,
-        expiresInDays: Int,
-        passwordProtect: Boolean,
-        recipientEmail: String?,
-        reviewToken: String?,
-        stepUpToken: String? = null,
-    ): HubShareResult = mintHubShare(api, familyId, memberId, hubId, windowDays, expiresInDays, passwordProtect, recipientEmail, reviewToken, stepUpToken)
-
     suspend fun openRecordExplanation(family: String, source: SourceRef) = RecordExplanationAccess(rawApi, vault).open(family, source)
     suspend fun readRecordExplanation(family: String, id: String) = RecordExplanationAccess(rawApi, vault).read(family, id)
     suspend fun deleteRecordExplanation(family: String, id: String) = RecordExplanationAccess(rawApi, vault).delete(family, id)
