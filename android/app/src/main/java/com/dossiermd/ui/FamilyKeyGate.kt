@@ -28,6 +28,7 @@ import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ListReadLoading
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.SectionReadError
+import com.dossiermd.ui.theme.Space
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -43,6 +44,8 @@ internal object FamilyKeyGateCopy {
     const val UNREADABLE_TITLE = "This family's records can't be opened on this device"
     const val UNREADABLE_BODY = "The key that was saved for you didn't open. Your other families aren't affected. Try again with your password. If that doesn't help, ask an owner of this family to change its keys. If you're the only owner, reset your password with your recovery phrase."
     const val TRY_AGAIN = "Try again"
+    const val CHOOSE_TITLE = "Whose records do you want to open?"
+    const val CHOOSE_BODY = "You're offline, and the copy saved on this device doesn't say which person you are. Choose someone to open their records."
 }
 
 /** Pages that work without the family's records: the menu, the login's own account, help and support. */
@@ -59,17 +62,18 @@ internal fun familyKeyBlock(familyId: String): FamilyKeyBlock? =
 internal fun familyKeyGated(route: String, familyId: String): Boolean =
     route !in OPEN_ROUTES && familyKeyBlock(familyId) != null
 
-/** Which person this login is was not read yet: a page would take the first person instead. No page
- *  opens before that, so none is replaced with a draft in it. */
+/** Which person this login is was not read yet, and nobody is chosen: a page would take the first
+ *  person instead. No page opens before that, so none is replaced with a draft in it. */
 internal fun selfPending(route: String, session: Session): Boolean =
-    route !in OPEN_ROUTES && session.selfUnknown
+    route !in OPEN_ROUTES && session.selfUnknown && ActivePerson.memberId == null
 
 /** In place of a page while [selfPending]: the password, when the family's key needs it. Then the
- *  shell reads the session again by itself; when that takes too long, or offline, it can be asked
- *  for. TWIN: iOS `SelfPendingPage`. */
+ *  shell reads the session again by itself; when that takes too long, it can be asked for. Offline
+ *  the person chooses whose saved records to open. TWIN: iOS `SelfPendingPage`. */
 @Composable
-internal fun SelfPendingPage(familyId: String, onRetry: () -> Unit) {
-    val asks = !OfflineState.offline && VaultUnlockPrompt.needed(familyId) != null
+internal fun SelfPendingPage(repo: DossierMDRepository, familyId: String, onRetry: () -> Unit) {
+    if (OfflineState.offline) return ChoosePersonPage(repo, familyId, onRetry)
+    val asks = VaultUnlockPrompt.needed(familyId) != null
     var tries by remember { mutableIntStateOf(0) }
     var late by remember { mutableStateOf(false) }
     LaunchedEffect(tries, asks) {
@@ -87,7 +91,7 @@ internal fun SelfPendingPage(familyId: String, onRetry: () -> Unit) {
         return
     }
     ScreenColumn(SELF_PENDING_TITLE) {
-        if (late || OfflineState.offline) {
+        if (late) {
             SectionReadError(readFailureMessage(ReadFailure(ReadFailureKind.UNAVAILABLE)), onRetry = {
                 tries++
                 onRetry()
@@ -99,6 +103,38 @@ internal fun SelfPendingPage(familyId: String, onRetry: () -> Unit) {
 }
 
 internal const val SELF_PENDING_TITLE = "Loading your records"
+
+/** TWIN: iOS `ChoosePersonPage`. */
+@Composable
+private fun ChoosePersonPage(repo: DossierMDRepository, familyId: String, onRetry: () -> Unit) {
+    var tries by remember { mutableIntStateOf(0) }
+    val saved by load(familyId to tries) { repo.api.members(familyId) }
+    // Read-safe: without people there is nobody to choose, and the page says that the read failed.
+    val people = saved?.getOrNull().orEmpty()
+    ScreenColumn(if (people.isEmpty()) SELF_PENDING_TITLE else FamilyKeyGateCopy.CHOOSE_TITLE) {
+        when {
+            saved == null -> ListReadLoading(SELF_PENDING_TITLE)
+            people.isEmpty() -> SectionReadError(readFailureMessage(ReadFailure(ReadFailureKind.UNAVAILABLE)), onRetry = {
+                tries++
+                onRetry()
+            }, retryLabel = "Try again")
+            else -> {
+                MutedText(FamilyKeyGateCopy.CHOOSE_BODY)
+                SectionCard {
+                    people.forEachIndexed { index, person ->
+                        RowItem(
+                            person.display_name,
+                            person.linked_unit_name?.let { "Shared from $it" },
+                            onClick = { ActivePerson.memberId = person.id },
+                            leading = { MemberAvatar(repo, familyId, person.id, person.display_name, person.has_photo, size = Space.iconTile, photoScanStatus = person.photo_scan_status) },
+                            showDivider = index < people.lastIndex,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 /**
  * Ask the server why this phone lacks the current key for [familyId], until it answers: a page's own

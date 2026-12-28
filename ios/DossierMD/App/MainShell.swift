@@ -100,9 +100,11 @@ struct MainShell: View {
     /// Nothing can be added to a family whose key this login doesn't hold.
     private var canAdd: Bool { editable && familyKeyBlock(session.activeFamilyId) == nil }
     private var selfId: String? { session.selfMemberId }
-    /// The people to choose from. Still loading while the login's own person isn't known: the first
-    /// person must not stand in.
-    private var selectableMembers: [MemberDto]? { session.selfUnknown ? nil : shellMembers.value }
+    /// The people to choose from. Still loading while nobody is chosen and the login's own person
+    /// isn't known (`selfPending`).
+    private var selectableMembers: [MemberDto]? {
+        session.selfUnknown && activePerson.memberId == nil ? nil : shellMembers.value
+    }
     // Solo declutter (UI/Capabilities.swift): a 1-seat unit holding just one person gets
     // "My profile" instead of a People list/tree — the menu relabels the entry and the
     // People route redirects straight to that person. Twin: web AppShell + PeoplePage.
@@ -464,14 +466,15 @@ struct MainShell: View {
         .loadTask(id: "\(session.activeFamilyId)-\(membersRefresh.version)", into: $shellMembers) {
             try await vm.repo.api.members(session.activeFamilyId)
         }
-        .onChange(of: selectableMembers?.map(\.id), initial: true) { _, ids in
+        .onChange(of: PersonRoster(ids: shellMembers.value?.map(\.id), selfUnknown: session.selfUnknown), initial: true) { _, roster in
             activePerson.memberId = resolvedActivePerson(
                 routeMemberId: explicitMemberId(in: visibleRoute),
                 currentMemberId: activePerson.memberId,
                 selfMemberId: selfId,
-                validMemberIds: ids,
+                validMemberIds: roster.ids,
                 selectionScope: activePerson.scope,
-                sessionScope: PersonSelectionScope(userId: session.me.id, familyId: session.activeFamilyId)
+                sessionScope: PersonSelectionScope(userId: session.me.id, familyId: session.activeFamilyId),
+                selfUnknown: roster.selfUnknown
             )
         }
         // The global person switcher owns member scope. Replacing the current route keeps an

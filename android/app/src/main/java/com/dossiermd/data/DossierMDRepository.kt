@@ -64,8 +64,8 @@ data class Session(
     /** The server can't name the family's people without its key, so [selfMemberId] is only what the
      *  saved copy says. The shell reads the session again once the key is here. */
     val selfLocked: Boolean = false,
-    /** Which person this login is was never read: nobody may be picked in their place. A login that
-     *  has no person of its own is not this: that was read. */
+    /** Which person this login is was never read: nobody may be picked in their place. Only the
+     *  server can say that a login has no person of its own; a saved copy may be from before it got one. */
     val selfUnknown: Boolean = false,
 ) {
     // A feature shows iff the operator flag resolves on AND the user hasn't
@@ -1544,7 +1544,7 @@ class DossierMDRepository(
         }
         // Until the key is here the saved copy says which person this login is, so going offline
         // doesn't show someone else's records first.
-        val self = if (members != null) SelfPerson(members.firstOrNull { it.is_self }?.id)
+        val self = if (members != null) members.firstOrNull { it.is_self }?.id
             else vault?.let { v -> withContext(Dispatchers.IO) { savedSelf(v, me.id, unit.id) } }
         requireCurrent()
         val flags = bounded("featureFlags") { rawApi.featureFlags(unit.id) }
@@ -1571,7 +1571,7 @@ class DossierMDRepository(
         // A cancelled or replaced owner must not schedule a replay or a sweep below.
         currentCoroutineContext().ensureActive()
         requireCurrent()
-        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value, selfLocked = members == null, selfUnknown = members == null && self?.id == null)
+        val session = Session(me, unit.id, self, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value, selfLocked = members == null, selfUnknown = members == null && self == null)
         // The claimed queue has entries waiting, and this session is what the replay was missing.
         if (held == HeldVault.RESUMED) runCatching { scheduleSessionReplay() }
         // Keep the offline snapshot fresh (background, throttled). Only while this login lasts: a
@@ -1721,7 +1721,7 @@ class DossierMDRepository(
         Session(
             me,
             unit.id,
-            self?.id,
+            self,
             flags ?: emptyMap(),
             unit.role ?: "member",
             null,
@@ -1745,16 +1745,12 @@ class DossierMDRepository(
         }.getOrNull()
     }
 
-    /** The login's own person, or that it has none. */
-    private class SelfPerson(val id: String?)
-
-    /** What the saved copy says about the login's own person; one the server has refused since is
-     *  none. Null when no people can be read there. The copy may be from before the login got its
-     *  person, so a start online without the family's key waits for the server on "none" too. */
-    private fun savedSelf(v: OfflineVault, userId: String, familyId: String): SelfPerson? {
+    /** The login's own person in the saved copy, unless the server has refused them since. Null
+     *  doesn't mean that the login has none: the copy may be from before it got its person. */
+    private fun savedSelf(v: OfflineVault, userId: String, familyId: String): String? {
         val people = readVault<List<MemberDto>>(v, userId, familyId, VaultDatasets.MEMBERS) ?: return null
         val refused = runCatching { v.refusedPeople.of(userId, familyId) }.getOrNull() ?: return null
-        return SelfPerson(people.firstOrNull { it.is_self }?.id?.takeIf { it !in refused })
+        return people.firstOrNull { it.is_self }?.id?.takeIf { it !in refused }
     }
 
     private inline fun <reified T> readVault(

@@ -1187,7 +1187,7 @@ struct RowItem<Leading: View, Trailing: View>: View {
         let tappable = onClick != nil || onLongClick != nil
         let text = VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.body)
-            MutedText(subtitle)
+            if !subtitle.isEmpty { MutedText(subtitle) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         let row = HStack(spacing: 12) {

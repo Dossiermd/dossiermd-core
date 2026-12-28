@@ -4,11 +4,12 @@ import com.dossiermd.data.MemberDto
 import com.dossiermd.data.Session
 import com.dossiermd.ui.design.AddTarget
 
-/** Resolve the same writable person for the sheet label and every member-scoped destination. */
-internal fun quickAddPerson(members: List<MemberDto>, activeId: String?, selfId: String?): MemberDto? {
+/** Resolve the same writable person for the sheet label and every member-scoped destination. Only
+ *  the chosen one while the login's own person isn't known ([Session.selfUnknown]). */
+internal fun quickAddPerson(members: List<MemberDto>, activeId: String?, selfId: String?, selfUnknown: Boolean): MemberDto? {
     val local = members.filter { it.linked_unit_name == null }
     return local.firstOrNull { it.id == activeId } ?: local.firstOrNull { it.id == selfId }
-        ?: local.firstOrNull()
+        ?: local.firstOrNull().takeUnless { selfUnknown }
 }
 
 /**

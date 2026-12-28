@@ -1329,11 +1329,11 @@ private fun MainShellContent(
     val shellRoster by androidx.compose.runtime.key(state.session.activeFamilyId) {
         load(MembersRefresh.version) { vm.repo.api.members(state.session.activeFamilyId) }
     }
-    // Still loading while the login's own person isn't known: the first person must not stand in.
-    val shellMembers = shellRoster.takeUnless { state.session.selfUnknown }
+    // Still loading while nobody is chosen and the login's own person isn't known ([selfPending]).
+    val shellMembers = shellRoster.takeUnless { state.session.selfUnknown && ActivePerson.memberId == null }
     // Read-safe: names for the shell; no list or count is drawn from it.
     val shellMemberList = shellMembers?.getOrNull().orEmpty()
-    val targetPerson = quickAddPerson(shellMemberList, ActivePerson.memberId, selfId)
+    val targetPerson = quickAddPerson(shellMemberList, ActivePerson.memberId, selfId, state.session.selfUnknown)
     val openQuickAddVoice: ((Boolean) -> Unit)? =
         if (canAdd && !state.session.me.is_demo && state.session.flag("voice") && targetPerson != null) ({ autoStart ->
             if (quickAddOpen) focusHandoff.handoff()
@@ -1343,9 +1343,9 @@ private fun MainShellContent(
             voiceAutoStart = autoStart
             voiceOpen = true
         }) else null
-    val shellMemberIds = shellMembers?.getOrNull()?.mapTo(linkedSetOf()) { it.id }
+    val shellMemberIds = shellRoster?.getOrNull()?.mapTo(linkedSetOf()) { it.id }
     val routeMemberId = backStack?.arguments?.getString("memberId")
-    LaunchedEffect(state.session.me.id, state.session.activeFamilyId, selfId, shellMemberIds, route, routeMemberId) {
+    LaunchedEffect(state.session.me.id, state.session.activeFamilyId, selfId, state.session.selfUnknown, shellMemberIds, route, routeMemberId) {
         ActivePerson.memberId = resolvedActivePerson(
             routePattern = route,
             routeMemberId = routeMemberId,
@@ -1354,6 +1354,7 @@ private fun MainShellContent(
             validMemberIds = shellMemberIds,
             selectionScope = ActivePerson.scope,
             sessionScope = PersonSelectionScope(state.session.me.id, state.session.activeFamilyId),
+            selfUnknown = state.session.selfUnknown,
         )
     }
 
@@ -1531,7 +1532,7 @@ private fun MainShellContent(
                 )
             familyKeyGated(route, state.session.activeFamilyId) ->
                 FamilyKeyGate(vm.repo, state.session.activeFamilyId) { nav.navigate(Dest.Settings.route) }
-            selfPending(route, state.session) -> SelfPendingPage(state.session.activeFamilyId, onRetry = vm::reloadSession)
+            selfPending(route, state.session) -> SelfPendingPage(vm.repo, state.session.activeFamilyId, onRetry = vm::reloadSession)
             else -> Column {
                 FeatureAvailabilityNotice(state.session)
                 Box(Modifier.weight(1f)) { content(entry) }
@@ -1799,7 +1800,7 @@ private fun MainShellContent(
                     state.session,
                     // The palette's create rows act on the add sheet's person — the header's active
                     // local person, else self — never always the signed-in user.
-                    personId = quickAddPerson(shellMemberList, ActivePerson.memberId, selfId)?.id ?: selfId,
+                    personId = targetPerson?.id ?: selfId,
                     gotoTargets = searchJumpTargets(state.session),
                     onCancel = { if (!nav.popBackStack()) nav.navigate(Dest.Home.route) },
                     onOpenPerson = { nav.navigate("person/$it") },

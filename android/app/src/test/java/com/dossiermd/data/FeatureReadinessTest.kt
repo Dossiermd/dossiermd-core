@@ -226,16 +226,16 @@ class FeatureReadinessTest {
         assertTrue(api.requests.isEmpty())
     }
 
-    /** A copy without people can't say who the login is; one that names nobody can. */
+    /** Only the server can say that a login has no person of its own: a copy that names nobody may be older. */
     @Test fun offlineSaysWhenTheOwnPersonIsNotKnown() = runSessionIo {
         val v = vault()
         assertFalse(requireNotNull(api.repository(v).loadSessionOffline()).selfUnknown)
-        v.write("user-1", "B", VaultDatasets.MEMBERS, "[]")
-        assertFalse(requireNotNull(api.repository(v).loadSessionOffline()).selfUnknown)
-        v.write("user-1", "B", VaultDatasets.MEMBERS, "null")
-        val unknown = requireNotNull(api.repository(v).loadSessionOffline())
-        assertNull(unknown.selfMemberId)
-        assertTrue(unknown.selfUnknown)
+        for (saved in listOf("null", "[]", """[{"id":"B-other","display_name":"Ana"}]""")) {
+            v.write("user-1", "B", VaultDatasets.MEMBERS, saved)
+            val unknown = requireNotNull(api.repository(v).loadSessionOffline())
+            assertNull(unknown.selfMemberId)
+            assertTrue(saved, unknown.selfUnknown)
+        }
     }
 
     @Test fun offlineMissingFlagsIsUnavailable() = runSessionIo {

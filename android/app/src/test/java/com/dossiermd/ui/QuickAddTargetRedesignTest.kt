@@ -43,7 +43,7 @@ class QuickAddTargetRedesignTest {
     private val people = listOf(MemberDto("mem-1", "Maya Ellison"), MemberDto("mem-2", "Robert Ellison"),
         MemberDto("shared", "Shared relative", linked_unit_name = "Another family"))
     @Test fun selectedPersonControlsLabelAndEveryDirectRoute() {
-        val target = quickAddPerson(people, "mem-2", "mem-1")!!
+        val target = quickAddPerson(people, "mem-2", "mem-1", false)!!
         var picked = ""
         var voiceOpened = false
         compose.renderScreen {
@@ -60,8 +60,14 @@ class QuickAddTargetRedesignTest {
         Assert.assertEquals("sleep/mem-2", routes["sleep"])
     }
     @Test fun sharedPersonFallsBackToEligibleSelfAndLabelMatches() {
-        Assert.assertEquals("mem-1", quickAddPerson(people, "shared", "mem-1")?.id)
-        Assert.assertNull(quickAddPerson(people.filter { it.id == "shared" }, "shared", null))
+        Assert.assertEquals("mem-1", quickAddPerson(people, "shared", "mem-1", false)?.id)
+        Assert.assertNull(quickAddPerson(people.filter { it.id == "shared" }, "shared", null, false))
+    }
+    @Test fun nobodyStandsInWhileTheOwnPersonIsNotKnown() {
+        Assert.assertEquals("mem-1", quickAddPerson(people, null, null, false)?.id)
+        Assert.assertNull(quickAddPerson(people, null, null, true))
+        Assert.assertNull(quickAddPerson(people, "shared", null, true))
+        Assert.assertEquals("mem-2", quickAddPerson(people, "mem-2", null, true)?.id)
     }
     @Test fun disabledDomainsAndViewerDoNotOfferWriteTargets() {
         val disabled = testSession().copy(featureFlags = mapOf("nutrition" to false, "exercise" to false,

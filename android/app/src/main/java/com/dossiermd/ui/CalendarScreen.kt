@@ -657,7 +657,7 @@ private fun EventAgendaContent(
     // One reading of the roster for [addPerson] and the effect below: a roster that landed in between would pair
     // with the old null person and take the request without opening the form.
     val roster = membersState.data
-    val addPerson = roster?.let { quickAddPerson(it, owner.activePersonId, owner.selfMemberId) }
+    val addPerson = roster?.let { quickAddPerson(it, owner.activePersonId, owner.selfMemberId, session.selfUnknown) }
     val focusHandoff = LocalFocusHandoff.current
     val focusRoute = LocalFocusRoute.current
     // Do not consume while the roster is loading/failed: the form needs a valid local person.
@@ -977,7 +977,7 @@ private fun EventAgendaContent(
         repo = repo,
         session = session,
         members = people,
-        defaultMemberId = quickAddPerson(people, ActivePerson.memberId, addDefaultMemberId)?.id,
+        defaultMemberId = quickAddPerson(people, ActivePerson.memberId, addDefaultMemberId, session.selfUnknown)?.id,
         onAuthorizationError = onAuthorizationError,
         onEvent = { person, kind ->
             chooserOpen = false

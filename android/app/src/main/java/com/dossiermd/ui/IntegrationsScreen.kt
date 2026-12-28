@@ -804,7 +804,7 @@ private fun CgmBroadcastCard(
     // choice is written once and then used headlessly for months, so silently binding it to
     // whoever happened to be selected is the misattribution risk the whole feature guards against.
     var picked by remember(storedMember) {
-        mutableStateOf(storedMember ?: session.selfMemberId ?: members.firstOrNull()?.id)
+        mutableStateOf(storedMember ?: session.selfMemberId ?: members.firstOrNull()?.id.takeUnless { session.selfUnknown })
     }
     val senders = remember { installedGlucoseSenders(context) }
 

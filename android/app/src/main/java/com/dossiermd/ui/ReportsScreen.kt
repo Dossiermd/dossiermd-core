@@ -393,7 +393,7 @@ private fun ReportsContent(vm: MainViewModel, session: Session, onOpenData: () -
     val members = membersState?.getOrNull() ?: emptyList()
     var memberId by
         remember(members) {
-            mutableStateOf(session.selfMemberId ?: members.firstOrNull()?.id ?: "")
+            mutableStateOf(session.selfMemberId ?: ActivePerson.memberId ?: members.firstOrNull()?.id ?: "")
         }
     var builderOpen by rememberSaveable(fid) { mutableStateOf(false) }
     var sectionsOpen by rememberSaveable { mutableStateOf(false) }

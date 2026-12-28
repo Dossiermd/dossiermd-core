@@ -20,6 +20,8 @@ struct RouteView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var keyPrompt = VaultUnlockPrompt.shared
     @ObservedObject private var offlineState = OfflineState.shared
+    // `selfPending` ends when a person is chosen.
+    @ObservedObject private var activePerson = ActivePerson.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -29,7 +31,7 @@ struct RouteView: View {
             if familyKeyGated(route, session.activeFamilyId) {
                 FamilyKeyGate(repo: vm.repo, familyId: session.activeFamilyId) { navigate(Dest.Settings.route) }
             } else if selfPending(route, session) {
-                SelfPendingPage(familyId: session.activeFamilyId, onRetry: vm.reloadSession)
+                SelfPendingPage(repo: vm.repo, familyId: session.activeFamilyId, onRetry: vm.reloadSession)
             } else if let flag = routeGateFlag(route) {
                 RequireFlag(flag, session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
                     routeContent
