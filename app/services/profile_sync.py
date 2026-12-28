@@ -335,6 +335,7 @@ async def leave_copies(session: AsyncSession, copy_ids: Iterable[uuid.UUID]) -> 
             session, row.family_id, [(row.member_id, row.metric_type, row.measured_at)]
         )
         await mark_rollups_stale(session, row.family_id, since=row.measured_at.date())
+        session.info.setdefault("profile_mirror_families", set()).add(row.family_id)
 
 
 async def sibling_self_members(session: AsyncSession, member: FamilyMember) -> list[FamilyMember]:

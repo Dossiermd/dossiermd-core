@@ -300,6 +300,28 @@ async def test_a_read_only_unit_lists_the_reading_that_is_left(client, deleted):
     assert await _stored(b) == 2  # someone who may not edit ``b`` deletes nothing there
 
 
+async def test_the_other_unit_is_told_when_it_lists_another_reading(client, monkeypatch):
+    published = []
+
+    async def publish(redis, family_id, resource):
+        published.append(str(family_id))
+
+    monkeypatch.setattr("app.api.measurement.publish_change", publish)
+    token, [(a, a_self), (b, _), (c, c_self)] = await _three_units(client, "left-told@example.com")
+    await _send(client, token, a, reading(a_self, value=60, overwrite=True))
+    await _send(client, token, c, reading(c_self, value=64, overwrite=True))
+    await _role_in(b, Role.viewer)
+    r = await client.get(f"/families/{b}/measurements", headers=_auth(token))
+    [shown] = [m["value"] for m in r.json()]
+    unit, member = (a, a_self) if shown == 60 else (c, c_self)
+    r = await client.get(f"/families/{unit}/measurements", headers=_auth(token))
+    [mine] = r.json()
+    published.clear()
+    await _delete_reading(client, token, unit, member, mine["id"])
+    assert await _values(client, token, b) == [124 - shown]
+    assert published.count(b) == 1
+
+
 async def test_a_copy_left_gives_way_to_the_units_own_reading(client):
     token, a, a_self, b = await _two_units(client, "left-own-later@example.com")
     [mine] = await _send(client, token, a, reading(a_self, value=60, overwrite=True))

@@ -532,6 +532,7 @@ async def _refresh_replaced_mirrors(
             {fid: keys - new.get(fid, set()) for fid, keys in old.items()},
             current.principal,
         )
+        session.info.setdefault("profile_mirror_families", set()).update(old)
 
 
 async def _require_profile_write(
@@ -727,7 +728,7 @@ async def log_measurement(
                 session, family_id, [(kept, measured_at)], unwritable, old_mirrors
             )
     if held is not None:
-        measurement, mirrored = held, 0
+        measurement = held
         if document_id is not None:
             held.document_id = document_id
     else:
@@ -759,7 +760,7 @@ async def log_measurement(
             )
         # Mirror into this person's selves in their other units (only the person's
         # own readings propagate, and only to units they belong to — see profile_sync).
-        mirrored = await mirror_measurement(
+        await mirror_measurement(
             session,
             primary=measurement,
             member=member,
@@ -778,10 +779,7 @@ async def log_measurement(
     # Logging a reading can satisfy a measurement reminder for the day (decoupled
     # model — doneness is computed from readings), so refresh the bell.
     await publish_change(redis, family_id, "notifications")
-    if mirrored:
-        await publish_member_families(
-            session, redis, member.user_id, "measurements", skip=family_id
-        )
+    await publish_member_families(session, redis, current.user_id, "measurements", skip=family_id)
     return _out(measurement, reading)
 
 
@@ -1134,7 +1132,7 @@ async def batch_log_measurements(
     out = [a for a in answers if a is not None]
     # Mirror into this person's selves in their other units — batched: one sibling
     # lookup for the whole batch, one boundary open per target family.
-    mirrored = await mirror_measurements_bulk(
+    await mirror_measurements_bulk(
         session,
         primaries=[
             (m, draft_members[i], drafts[i].reading) for i, m in zip(new, rows, strict=True)
@@ -1150,11 +1148,7 @@ async def batch_log_measurements(
     await _bump_source(session, family_id, effective_source_id, len(out))
     await session.commit()
     await publish_change(redis, family_id, "measurements")
-    if mirrored:
-        # Only the acting user's own readings mirror, so theirs are the units to refresh.
-        await publish_member_families(
-            session, redis, current.user_id, "measurements", skip=family_id
-        )
+    await publish_member_families(session, redis, current.user_id, "measurements", skip=family_id)
     if report_skipped_cloud or report_rejections:
         return MeasurementBatchOut(
             measurements=out,
@@ -2009,6 +2003,7 @@ async def delete_measurement(
     await session.commit()
     for changed in (family_id, *mirror_keys):
         await publish_change(redis, changed, "measurements")
+    await publish_member_families(session, redis, current.user_id, "measurements", skip=family_id)
 
 
 @router.delete("/measurements", status_code=status.HTTP_204_NO_CONTENT)
@@ -2083,6 +2078,7 @@ async def bulk_delete_measurements(
     await session.commit()
     for changed in (family_id, *mirror_keys):
         await publish_change(redis, changed, "measurements")
+    await publish_member_families(session, redis, current.user_id, "measurements", skip=family_id)
 
 
 # --- Connected health sources + file import -------------------------------
