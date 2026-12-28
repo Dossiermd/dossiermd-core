@@ -135,6 +135,8 @@ internal class FormWriteState(
     var lastFailure by mutableStateOf<Throwable?>(null)
         private set
     private var uncertain = false
+    /** Part of the attempt was stored; a later refusal of its Retry does not undo that. */
+    private var partlyStored = false
     private var correctable = false
     private var version = 0
     private var lastWall: Long? = null
@@ -147,7 +149,7 @@ internal class FormWriteState(
     /** The held attempt may have stored something: its answer is still due or never came, or only part
      *  of it was refused. Leaving the form asks first ([leaveGuard]); after a refusal that stored
      *  nothing it closes at once. TWIN: web useFormWrite `unconfirmed` / iOS CreateSubmit.unconfirmed. */
-    val unconfirmed get() = snapshot != null && (busy || uncertain || lastFailure is PartialWriteRefusal)
+    val unconfirmed get() = snapshot != null && (busy || uncertain || partlyStored)
     /** What the held attempt sent as "Keep private", while the fields are locked to it: a left-out
      *  value was shown off. Null once the fields are the person's again. */
     val sentPrivacy: Boolean? get() = snapshot?.takeIf { editsLocked && it.upload == null }?.let {
@@ -201,7 +203,7 @@ internal class FormWriteState(
         val success = keyedSuccess
         error = null
         phase = if (outcome == QuickLogOutcome.SYNCED) WritePhase.CONFIRMED else WritePhase.QUEUED
-        snapshot = null; uncertain = false; correctable = false
+        snapshot = null; uncertain = false; partlyStored = false; correctable = false
         keyedWrite = null; keyedSuccess = null; lastWall = null
         try { success?.invoke(outcome) }
         catch (cancelled: CancellationException) { throw cancelled }
@@ -237,7 +239,7 @@ internal class FormWriteState(
     fun invalidate() {
         version++
         busy = false; error = null; lastFailure = null; snapshot = null; phase = WritePhase.EDITING
-        uncertain = false; correctable = false; lastWall = null
+        uncertain = false; partlyStored = false; correctable = false; lastWall = null
         keyedWrite = null; keyedSuccess = null
     }
 
@@ -349,6 +351,7 @@ internal class FormWriteState(
                 val refused = failure is LocalWriteRefusal
                 // Part of the attempt is stored: definite, but locked with Retry (never correctable).
                 val partial = failure is PartialWriteRefusal
+                if (partial) partlyStored = true
                 // Only DossierMD's own JSON 404/409 spends the key; a gateway's page with that
                 // status says nothing about the write, so its outcome is unknown (Retry).
                 // TWIN: iOS CreateSubmit.end.

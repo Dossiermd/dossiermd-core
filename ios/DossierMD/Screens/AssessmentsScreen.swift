@@ -753,7 +753,7 @@ private struct AssessmentReminderDialog: View {
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
         .presentationDetents([.medium, .large])
-        .interactiveDismissDisabled(unconfirmed)
+        .interactiveDismissDisabled(saving || unconfirmed)
         .formPresentation(isPresented)
         // A person switch hides this person's reminder attempts (CreateSubmitStore); returning
         // restores them. The session boundary erases them in the store.

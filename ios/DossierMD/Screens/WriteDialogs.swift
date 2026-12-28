@@ -54,6 +54,8 @@ struct CreateSubmit {
     /// part was refused. Its fields stay as sent and leaving the sheet reads again.
     private(set) var maybeStored = false
     private var uncertain = false
+    /// Part of the attempt was stored; a later refusal of its Retry does not undo that.
+    private var partlyStored = false
     private var correctable = false
     private var lastWall: Int64?
     private var startedMono: Int64 = 0
@@ -62,7 +64,7 @@ struct CreateSubmit {
     /// The held attempt may have stored something: its answer is still due or never came, or only part
     /// of it was refused. Leaving the form asks first (`leaveFormPrompt`); after a refusal that stored
     /// nothing it closes at once. TWIN: web useFormWrite `unconfirmed` / Android FormWriteState.unconfirmed.
-    var unconfirmed: Bool { snapshot != nil && (saving || uncertain || lastFailure is PartialWriteRefusal) }
+    var unconfirmed: Bool { snapshot != nil && (saving || uncertain || partlyStored) }
     /// The attempt is kept and can be sent again, whether or not its fields are locked. For a write
     /// with nothing to correct (a one-tap entry, a chosen file), whose Retry stays after every refusal.
     var canReplay: Bool { !saving && snapshot != nil && (phase == .FAILED || phase == .UNKNOWN) }
@@ -113,7 +115,7 @@ struct CreateSubmit {
         if let outcome, failure == nil {
             phase = outcome == .SYNCED ? .CONFIRMED : .QUEUED
             snapshot = nil; key = UUID().uuidString; error = nil
-            uncertain = false; correctable = false; lastWall = nil
+            uncertain = false; partlyStored = false; correctable = false; lastWall = nil
             return
         }
         guard let failure else { return }
@@ -123,6 +125,7 @@ struct CreateSubmit {
         let refused = failure as? LocalWriteRefusal
         // Part of the attempt is stored: definite, but locked with Retry (never correctable).
         let partial = failure as? PartialWriteRefusal
+        if partial != nil { partlyStored = true }
         // Only DossierMD's own JSON 404/409 spends the key; a gateway's page with that status says
         // nothing about the write, so its outcome is unknown (Retry). TWIN: Android FormWriteState.
         // An exact quota refusal stored nothing (the server rolled the key's reservation
@@ -170,7 +173,7 @@ struct CreateSubmit {
 
     mutating func clear() {
         key = UUID().uuidString; saving = false; error = nil; lastFailure = nil; snapshot = nil; phase = .EDITING
-        uncertain = false; correctable = false; lastWall = nil; attempt += 1
+        uncertain = false; partlyStored = false; correctable = false; lastWall = nil; attempt += 1
     }
 
     /// This submit's key, or nil while the previous submit is still in flight: a second tap on

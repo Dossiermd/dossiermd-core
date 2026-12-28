@@ -465,6 +465,12 @@ export function AddWorkoutDialog({
       setConfirmLeave(true);
       return;
     }
+    // Refused: nothing was stored. A live workout's draft stays for Resume, as after "Leave form".
+    if (createWrites.some((w) => w.snapshot)) {
+      clearWrites();
+      closeDialog();
+      return;
+    }
     // Esc / ✕ / programmatic close while a live session is dirty → confirm, never lose work.
     if (liveMode && dirty) {
       setConfirmDiscard(true);
@@ -809,13 +815,14 @@ export function AddWorkoutDialog({
       exercises: routineExercisesBody(),
     } });
   }
+  const createWrites = [createCustom, logWrite, saveRoutine, replaceRoutine];
   function clearWrites() {
-    createCustom.clear(); logWrite.clear(); saveRoutine.clear(); replaceRoutine.clear();
+    for (const w of createWrites) w.clear();
   }
   // An unresolved create keeps the editor's details locked so what Retry resends is what is shown.
   const editorLocked = logWrite.editsLocked || saveRoutine.editsLocked || replaceRoutine.editsLocked;
-  const unresolved = [createCustom, logWrite, saveRoutine, replaceRoutine].some((w) => w.unconfirmed);
-  const writeBusy = [createCustom, logWrite, saveRoutine, replaceRoutine].some((w) => w.busy);
+  const unresolved = createWrites.some((w) => w.unconfirmed);
+  const writeBusy = createWrites.some((w) => w.busy);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const routineErrorId = useId();
   const replaceErrorId = useId();

@@ -391,7 +391,7 @@ final class AssessmentWriteStateTests: XCTestCase {
         XCTAssertTrue(reminder.contains("try await onRemove(editing)"))
         XCTAssertTrue(reminder.contains("try await onSchedule(snapshot)"))
         XCTAssertTrue(reminder.contains("FormActionMessage(error: write.error"))
-        XCTAssertTrue(reminder.contains(".interactiveDismissDisabled(unconfirmed)"))
+        XCTAssertTrue(reminder.contains(".interactiveDismissDisabled(saving || unconfirmed)"))
         XCTAssertEqual(reminder.components(separatedBy: ".disabled(locked || offline.offline)").count - 1, 5,
                        "Cadences, remove, choose, edit and pick stay locked; Cancel can confirm leaving after a lost answer")
     }

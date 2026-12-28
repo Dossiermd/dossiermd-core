@@ -159,7 +159,7 @@ struct CreateMealPresetDialog: View {
             .disabled(submit.editsLocked)
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(submit.unconfirmed)
+        .interactiveDismissDisabled(submit.saving || submit.unconfirmed)
     }
 }
 

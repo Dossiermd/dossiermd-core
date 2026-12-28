@@ -710,7 +710,7 @@ private struct GiveLoginAccessDialog: View {
         }
         .sharingAuthHost(sharing, repo: repo, familyId: familyId)
         .presentationDetents([.medium, .large])
-        .interactiveDismissDisabled(submit.unconfirmed)
+        .interactiveDismissDisabled(submit.saving || submit.unconfirmed)
         .leaveFormPrompt($leaving, onLeave: close)
         .formPresentation(isPresented)
         // A navigation push hides this retained launcher without retiring its attempt.
@@ -1264,7 +1264,7 @@ struct AddMeasurementDialog: View {
         }
         .leaveFormPrompt($leaving) { submit.clear(); onDismiss() }
         .presentationDetents([.medium, .large])
-        .interactiveDismissDisabled(isSaving || (creates && submit.unconfirmed))
+        .interactiveDismissDisabled(isSaving || (creates && submit.snapshot != nil))
         // Focus the value field on open so the keyboard is right there to type into.
         .onAppear { valueFocused = true }
         // The series' own previous reading: its all-time newest (a limit alone lifts

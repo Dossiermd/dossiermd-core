@@ -1164,7 +1164,7 @@ struct IntimacyDialog: View {
             }
         }
         .leaveFormPrompt($leaving, onLeave: close)
-        .interactiveDismissDisabled(submit.unconfirmed)
+        .interactiveDismissDisabled(submit.saving || submit.unconfirmed)
         .observeCaptures(repo, captures, "\(familyId)|\(memberId)")
         .onChange(of: captures.writes.map(\.idempotencyKey)) { _, _ in
             let current = captures.current(repo)

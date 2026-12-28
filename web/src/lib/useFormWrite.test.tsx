@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
-import { adoptRetainedWriteScope, isEventMoved, LocalWriteRefusal, useFormWrite, type CapabilityWriteOwner, type WriteAck, type WriteOwner } from "@/lib/useFormWrite";
+import { adoptRetainedWriteScope, isEventMoved, LocalWriteRefusal, PartialWriteRefusal, useFormWrite, type CapabilityWriteOwner, type WriteAck, type WriteOwner } from "@/lib/useFormWrite";
 import moved from "../../../tests/fixtures/event_moved_v1.json";
 
 const session = vi.hoisted(() => ({ epoch: 1 }));
@@ -334,6 +334,17 @@ describe("useFormWrite", () => {
     expect(result.current.unconfirmed).toBe(true);
     await act(async () => { await result.current.retry(); });
     expect(result.current.unconfirmed).toBe(true); // a refusal says nothing about the lost answer
+  });
+
+  it("stays unconfirmed when the Retry of a partly stored attempt is refused", async () => {
+    const { result } = setup(vi.fn().mockRejectedValueOnce(new PartialWriteRefusal("part"))
+      .mockRejectedValue(new ApiError(429, "refused", undefined, true)));
+    await act(async () => { await result.current.submit(body()); });
+    expect(result.current.unconfirmed).toBe(true);
+    await act(async () => { await result.current.retry(); });
+    expect(result.current.unconfirmed).toBe(true);
+    act(() => { result.current.clear(); });
+    expect(result.current.unconfirmed).toBe(false);
   });
 
   it("shows the shared copy for a moved event, which proves that a lost attempt stored nothing", async () => {

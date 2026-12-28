@@ -701,7 +701,7 @@ private struct LogEarlierDialog: View {
             }
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(write?.unconfirmed == true)
+        .interactiveDismissDisabled(write?.saving == true || write?.unconfirmed == true)
         .presentationDetents([.medium])
     }
 }

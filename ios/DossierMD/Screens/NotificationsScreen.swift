@@ -589,7 +589,7 @@ private struct SupplementTakeDialog: View {
             }
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(submit.unconfirmed)
+        .interactiveDismissDisabled(submit.saving || submit.unconfirmed)
         .presentationDetents([.medium, .large])
         .loadTask(id: "\(familyId)|\(supplementId)|\(memberId ?? "")", into: $supplements) {
             try await repo.api.supplements(familyId, memberId: memberId, includeInactive: true)

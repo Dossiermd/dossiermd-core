@@ -269,6 +269,8 @@ final class WriteSubmitTests: XCTestCase {
         let changed = WriteSnapshot(owner: original.owner, bodyJson: #"{"value":99}"#,
             key: original.key, capturedAtEpochMs: original.capturedAtEpochMs)
         XCTAssertEqual(submit.begin(snapshot: changed, clock: clock.clock), original)
+        submit.end(outcome: nil, error: ApiError.http(status: 429, body: "{}", contentType: "application/json"))
+        XCTAssertTrue(submit.unconfirmed, "the stored part is still there after its Retry is refused")
     }
 
     /// What leaving the form asks about (TWIN: Android

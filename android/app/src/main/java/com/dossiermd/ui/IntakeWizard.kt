@@ -228,6 +228,7 @@ private fun IntakeWizardBody(
     val requestClose = {
         if (!submit.busy) {
             if (submit.unconfirmed) leaving = true
+            else if (submit.snapshot != null) onDismiss() // Refused: the answers stay for the next open.
             else if (state.hasAnyAnswer()) confirmDiscard = true else onDismiss()
         }
     }

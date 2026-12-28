@@ -478,6 +478,11 @@ it("a live workout refused for now keeps when it was first finished", async () =
   fireEvent.click(button("Finish workout"));
   fireEvent.click(button("Done"));
   await waitFor(() => expect(loadWorkoutDraft()?.finishedAtMs).toBe(finished));
+  // Closing asks nothing and keeps the draft to resume.
+  fireEvent.click(button("Cancel"));
+  expect(screen.queryByText("Discard this workout?")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Leave form" })).toBeNull();
+  expect(loadWorkoutDraft()?.activity).toBe("yoga");
 });
 
 it("a live workout whose first save got no answer ends when it is finished again", async () => {
