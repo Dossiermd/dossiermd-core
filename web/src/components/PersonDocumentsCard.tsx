@@ -35,12 +35,15 @@ export function PersonDocumentsCard({
   documents,
   collections,
   records,
+  recordsWhole,
 }: {
   familyId: string;
   member: Member;
   documents: DocumentMeta[];
   collections: DocumentCollection[];
   records: MedicalRecord[];
+  /** Whether `records` came from a read that landed and left no private entry out. */
+  recordsWhole: boolean;
 }) {
   // Stored per family + person: a chip picked for one person never filters another's files.
   const scope = `${familyId}|${member.id}`;
@@ -56,11 +59,12 @@ export function PersonDocumentsCard({
     () => documentConditionOptions(records, [member], member.id),
     [records, member],
   );
-  const conditionIds = useMemo(
-    () =>
-      selection.scope === scope ? validConditionSelection(selection.ids, conditions) : new Set<string>(),
-    [selection, scope, conditions],
-  );
+  // The same set limits what is shared, and none means everything, so only a whole read may drop a
+  // pick. TWIN: the phones' `keptConditionSelection`.
+  const conditionIds = useMemo(() => {
+    if (selection.scope !== scope) return new Set<string>();
+    return recordsWhole ? validConditionSelection(selection.ids, conditions) : selection.ids;
+  }, [selection, scope, conditions, recordsWhole]);
   const matchesCondition = (linked: string[]) =>
     conditionIds.size === 0 || linked.some((id) => conditionIds.has(id));
   const matchesType = (t: string) => !type || t === type;
@@ -148,7 +152,7 @@ export function PersonDocumentsCard({
               </div>
             </div>
 
-            {conditions.length > 0 && (
+            {(conditions.length > 0 || conditionIds.size > 0) && (
               <div className="space-y-1">
                 <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                   Conditions
