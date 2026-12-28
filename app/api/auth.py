@@ -942,7 +942,7 @@ async def prepare_reauth(
         raise HTTPException(400, PASSKEY_REQUIRED)
     if passkey is not None:
         verified_passkey = await _verify_reauth_passkey(
-            session, redis, current, request, reservation, passkey
+            session, redis, current, reservation, passkey
         )
     if (
         not reservation.protected  # protection needs the password proof
@@ -999,9 +999,7 @@ async def check_second_factor(
             if not await auth_finish(redis, reservation, outcome="cancelled"):
                 raise security_store_unavailable()
             raise HTTPException(400, PASSKEY_REQUIRED)
-        verified = await _verify_reauth_passkey(
-            session, redis, current, request, reservation, passkey
-        )
+        verified = await _verify_reauth_passkey(session, redis, current, reservation, passkey)
         return replace(proof, passkey=verified)
     if not totp_code:
         if not await auth_finish(redis, reservation, outcome="cancelled"):
@@ -1027,7 +1025,6 @@ async def _verify_reauth_passkey(
     session: AsyncSession,
     redis: Any,
     current: CurrentUser,
-    request: Request,
     reservation: AuthReservation,
     passkey: ReauthPasskey,
 ) -> VerifiedStepUpPasskey:
@@ -1040,7 +1037,6 @@ async def _verify_reauth_passkey(
             session,
             redis,
             current,
-            request,
             None,
             "reauth",
             passkey.handle,
@@ -1118,7 +1114,7 @@ async def prepare_mutation_reauthentication(
         raise HTTPException(400, PASSKEY_REQUIRED)
     if passkey is not None:
         verified_passkey = await _verify_reauth_passkey(
-            session, redis, current, request, reservation, passkey
+            session, redis, current, reservation, passkey
         )
     verified = await verify_reauth(
         redis,
@@ -3570,7 +3566,7 @@ async def step_up_passkey_begin(
     if not await auth_finish(redis, reservation, outcome="passed"):
         raise security_store_unavailable()
     handle, options = await passkeys.begin_step_up(
-        session, redis, current, request, req.family_id, req.purpose
+        session, redis, current, req.family_id, req.purpose
     )
     return JSONResponse(
         StepUpPasskeyBeginOut(handle=handle, options=options).model_dump(mode="json"),
@@ -3631,7 +3627,6 @@ async def step_up(
                     session,
                     redis,
                     current,
-                    request,
                     req.family_id,
                     req.purpose,
                     cast(str, req.passkey_handle),
