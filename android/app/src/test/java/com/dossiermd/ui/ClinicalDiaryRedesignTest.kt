@@ -6,6 +6,7 @@ import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.*
+import com.dossiermd.security.VaultCustody
 import com.dossiermd.ui.theme.DossierMDTheme
 import com.dossiermd.ui.theme.ThemeMode
 import com.google.gson.Gson
@@ -30,9 +31,10 @@ class ClinicalDiaryRedesignTest {
         ActivePerson.memberId = "mem-1"
         api = FakeApi()
         member()
+        VaultCustody.storeJournalKey("user-1", ByteArray(32) { 9 })
         api.on("$base/journal-entries", gson.toJson(listOf(
-            JournalEntryOut("entry", "mem-1", day.toString(), "A quiet walk after breakfast helped today.", 4, listOf("outdoors")),
-            JournalEntryOut("yesterday", "mem-1", day.minusDays(1).toString(), "Rested well.", 3))))
+            sealedEntry("entry", day, "A quiet walk after breakfast helped today.", 4, listOf("outdoors")),
+            sealedEntry("yesterday", day.minusDays(1), "Rested well.", 3))))
         api.on("$base/sleep-entries", "[]")
         api.on("$base/records", "[]")
         api.on("$base/episodes", gson.toJson(listOf(
@@ -49,6 +51,10 @@ class ClinicalDiaryRedesignTest {
             MeasurementOut("mood", "mem-1", "other", "", "2026-09-06T08:00:00Z", 7.0, custom_metric="mood"),
             MeasurementOut("stress", "mem-1", "other", "", "2026-09-06T08:00:00Z", 3.0, custom_metric="stress"))))
     }
+    /** The author's own words, sealed as the app saves them. */
+    private fun sealedEntry(id: String, date: LocalDate, text: String, mood: Int, tags: List<String> = emptyList()) =
+        JournalEntryOut(id, "mem-1", date.toString(), "", mood, tags,
+            encrypted_text = VaultCustody.encryptJournalText("user-1", date.toString(), text), author_user_id = "user-1")
     private fun member(user: String? = "user-1", visibility: String = "private", delay: Long = 0) {
         api.on("$base/members", """[{"id":"mem-1","display_name":"Maya Ellison","user_id":${user?.let { "\"$it\"" } ?: "null"},"journal_visibility":"$visibility"}]""", bodyDelayMs=delay)
     }
@@ -56,7 +62,7 @@ class ClinicalDiaryRedesignTest {
         val flags = if(flag) listOf(AssessmentFlagOut("q9","severe","Self-harm thoughts","Please seek help now.",true)) else emptyList()
         api.on("$base/assessments",gson.toJson(listOf(AssessmentOut("a", "mem-1", "phq9", day.toString(),3,27,"Minimal symptoms",if(flag) "severe" else "none","none",flags,mapOf("q9" to 3),created_at="2026-09-06T08:00:00Z"))))
     }
-    @After fun teardown() { api.stop(); ActivePerson.memberId=null }
+    @After fun teardown() { api.stop(); ActivePerson.memberId=null; VaultCustody.clearAll() }
     @OptIn(ExperimentalMaterial3Api::class)
     private fun render(view: String, dark: Boolean=false, large: Boolean=false, role: String="owner", contrast: Boolean=false, steadyState: Boolean=false, initialTakeKey: String? = null) {
         val repo=api.repository()
