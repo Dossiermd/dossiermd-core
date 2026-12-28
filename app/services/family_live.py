@@ -10,8 +10,9 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Collection
+from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.connection import ACTIVE_CONNECTION_STATUSES, ConnectionStatus, UnitConnection
@@ -46,19 +47,17 @@ async def connected_families(session: AsyncSession, family_id: uuid.UUID) -> set
     """The families whose connection list names this one, linked or only asked."""
     rows = await session.execute(
         select(UnitConnection.requester_family_id, UnitConnection.addressee_family_id).where(
-            and_(
-                UnitConnection.status.in_(ACTIVE_CONNECTION_STATUSES),
-                or_(
-                    UnitConnection.requester_family_id == family_id,
-                    UnitConnection.addressee_family_id == family_id,
-                ),
-            )
+            UnitConnection.status.in_(ACTIVE_CONNECTION_STATUSES),
+            or_(
+                UnitConnection.requester_family_id == family_id,
+                UnitConnection.addressee_family_id == family_id,
+            ),
         )
     )
     return {fid for sides in rows for fid in sides} - {family_id}
 
 
-async def publish_each(redis, family_ids: Collection[uuid.UUID], resource: str) -> None:
+async def publish_each(redis: Any, family_ids: Collection[uuid.UUID], resource: str) -> None:
     """One hint per family, sent together: a Redis that hangs holds the answer for one timeout,
     not for one per family."""
     await asyncio.gather(*(publish_change(redis, fid, resource) for fid in family_ids))

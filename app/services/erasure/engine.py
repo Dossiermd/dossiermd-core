@@ -274,6 +274,7 @@ async def run_due_erasures(
                     )
                     if req.scope == "person" and req.options["stays"] != "nothing":
                         # Their place in the tree is shown again, without their name.
+                        assert req.target_family_id is not None  # noqa: S101 — a person request
                         trees = await tree_families(session, req.target_family_id)
                     await session.commit()
             except ClaimLostError:
@@ -322,7 +323,7 @@ async def run_due_erasures(
                     req.next_attempt_at = retry_at
                 await session.commit()
                 continue
-            if trees:
+            if trees and req.target_family_id is not None:
                 await publish_change(redis, req.target_family_id, "members")
                 await publish_each(redis, trees, "tree")
             if notice_email is not None:
