@@ -21,7 +21,7 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { PollReadError } from "@/components/PollReadError";
-import { useQuickActions, type QuickAction } from "@/components/QuickActions";
+import { useQuickActionLoading, useQuickActions, type QuickAction } from "@/components/QuickActions";
 import { api, sessionEpoch, SESSION_ENDED_EVENT } from "@/lib/api";
 import { calendarEventPath } from "@/lib/calendarRoutes";
 import { useFeatureFlags, useOperatorFlag } from "@/lib/featureFlags";
@@ -60,6 +60,8 @@ interface Cmd {
   icon: IconType;
   /** Tint the icon (quick actions that create — matches the design's teal accents). */
   accent?: boolean;
+  /** Not ready yet: shown, but neither a click nor Enter runs it. */
+  disabled?: boolean;
   run: () => void;
 }
 
@@ -116,6 +118,7 @@ function SearchPalette() {
   latestOperatorFlag.current = operatorFlag;
   const { canEdit } = useUnitRole();
   const openAction = useQuickActions();
+  const actionLoading = useQuickActionLoading()("dose");
 
   const { fallbackRef, requestHeadingFocus, deferHeadingFocus } = useRouteFocus();
   const launcher = useRef<HTMLButtonElement>(null);
@@ -284,9 +287,10 @@ function SearchPalette() {
   // "Quick actions" — create flows reuse the shared quick-add dialogs; the rest navigate.
   // Create flows (`write`) are hidden from read-only viewers.
   const quickCmds: Cmd[] = useMemo(() => {
+    const waiting = actionLoading ? { disabled: true, sublabel: "Loading people…" } : {};
     const all: (Cmd & { flag?: string; write?: boolean })[] = [
-      { id: "qa:measurement", label: "Log a reading", icon: Activity, accent: true, write: true, run: () => runAction("measurement") },
-      { id: "qa:dose", label: "Log a dose", icon: Syringe, accent: true, write: true, run: () => runAction("dose") },
+      { id: "qa:measurement", label: "Log a reading", icon: Activity, accent: true, write: true, run: () => runAction("measurement"), ...waiting },
+      { id: "qa:dose", label: "Log a dose", icon: Syringe, accent: true, write: true, run: () => runAction("dose"), ...waiting },
       { id: "qa:document", label: "Upload a document", icon: Upload, accent: true, write: true, flag: "documents", run: () => runAction("document") },
       { id: "qa:assistant", label: "Ask the assistant", icon: MessageSquare, accent: true, flag: "assistant", run: () => goNav("/assistant") },
       { id: "qa:datatable", label: "Measurement data table", icon: Table, run: () => goNav("/measurements/table") },
@@ -296,7 +300,7 @@ function SearchPalette() {
       .filter((a) => !a.flag || flag(a.flag))
       .filter((a) => !ql || a.label.toLowerCase().includes(ql));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ql, flag, canEdit, openAction]);
+  }, [ql, flag, canEdit, openAction, actionLoading]);
 
   const hitCmds: Cmd[] = hits.map((h) => ({
     id: `${h.kind}:${h.id}`,
@@ -329,7 +333,7 @@ function SearchPalette() {
       setActiveIndex((i) => Math.max(i - 1, 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      flat[activeIndex]?.run();
+      if (!flat[activeIndex]?.disabled) flat[activeIndex]?.run();
     }
   };
 
@@ -458,8 +462,9 @@ function SearchPalette() {
                               data-idx={idx}
                               onMouseMove={() => setActiveIndex(idx)}
                               onClick={cmd.run}
+                              disabled={cmd.disabled}
                               className={cn(
-                                "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm",
+                                "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm disabled:opacity-50",
                                 idx === activeIndex ? "bg-accent" : "hover:bg-accent/60",
                               )}
                             >

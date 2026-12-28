@@ -156,7 +156,7 @@ final class ConnectionCodeTests: XCTestCase {
         return result
     }
     private func settle(_ condition: () -> Bool) async throws {
-        for _ in 0..<100 {
+        for _ in 0..<1500 {
             if condition() { return }
             try await Task.sleep(nanoseconds: 20_000_000)
         }

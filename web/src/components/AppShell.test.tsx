@@ -86,9 +86,11 @@ vi.mock("@/components/OfflineBanner", () => ({ OfflineBanner: () => null }));
 vi.mock("@/components/WelcomeSetup", () => ({
   WelcomeSetupProvider: ({ children }: { children: ReactNode }) => children,
 }));
+const quickLoading = vi.hoisted(() => ({ now: false }));
 vi.mock("@/components/QuickActions", () => ({
   QuickActionsProvider: ({ children }: { children: ReactNode }) => children,
   useQuickActions: () => vi.fn(),
+  useQuickActionLoading: () => (action: string) => quickLoading.now && action !== "event",
 }));
 vi.mock("@/components/GlobalSearch", () => ({ GlobalSearch: () => null }));
 vi.mock("@/components/NotificationsBell", () => ({ NotificationsBell: () => null }));
@@ -131,6 +133,17 @@ function renderShell(role = demoUnit.role, path: string | string[] = "/", logout
     </QueryClientProvider>,
   );
 }
+
+it("Quick add shows what needs a person as not ready while the people load", async () => {
+  quickLoading.now = true;
+  try {
+    renderShell();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Quick add" }));
+    expect((await screen.findByRole("menuitem", { name: "Log a dose" })).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("menuitem", { name: "New calendar event" }).getAttribute("aria-disabled")).toBeNull();
+    expect(screen.getByText("Loading people…")).toBeTruthy();
+  } finally { quickLoading.now = false; }
+});
 
 describe("mobile navigation handoff", () => {
   let desktop: boolean;

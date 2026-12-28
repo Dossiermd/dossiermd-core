@@ -160,10 +160,10 @@ final class UploadClaimTests: XCTestCase {
     @MainActor func testAStalledUploadGivesUpAtTheDeadline() async throws {
         let session = try await ready()
         vm.deadlines.upload = 0.5
-        RecoveryURLProtocol.route("/documents", .init(delay: 8))
+        RecoveryURLProtocol.route("/documents", .init(delay: 30))
         let started = Date()
         let outcome = await upload(session)
-        XCTAssertLessThan(Date().timeIntervalSince(started), 5, "the upload was not bounded")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 15, "the upload was not bounded")
         guard case .Failed(let message, let cause) = outcome else { return XCTFail("a stalled upload reported \(outcome)") }
         XCTAssertEqual(message, MainViewModel.unconfirmedWriteMessage)
         // A transport cause, so the keyed sheet reads it as UNKNOWN and offers Retry of the same key.

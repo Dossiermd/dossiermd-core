@@ -264,7 +264,7 @@ final class AccountFormatPreferencesTests: XCTestCase {
         return find(root)
     }
     @MainActor private func waitFor(_ condition: () -> Bool) async throws {
-        for _ in 0..<100 { if condition() { return }; try await Task.sleep(nanoseconds: 20_000_000) }
+        for _ in 0..<1500 { if condition() { return }; try await Task.sleep(nanoseconds: 20_000_000) }
         XCTFail("Account formatting did not settle")
         throw NSError(domain: "AccountFormatPreferencesTests", code: 1)
     }

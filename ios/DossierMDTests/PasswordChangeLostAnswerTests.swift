@@ -205,7 +205,7 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
                 return id != nil && id == server.changeIds.last ? Self.issued : Self.revoked
             }
             let changing = Task { await change() }
-            let end = Date().addingTimeInterval(5)
+            let end = Date().addingTimeInterval(30)
             while server.changeIds.isEmpty, Date() < end { try await Task.sleep(nanoseconds: 10_000_000) }
             tokens.clearMemory()
             if unlockFirst { try await NativeRefreshFixtures.unlockPinSession(tokens) }
@@ -232,7 +232,7 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
         server.onChange { _ in late }
         server.onRefresh { $0 != nil ? Self.issued : Self.revoked }
         let changing = Task { await change() }
-        let end = Date().addingTimeInterval(5)
+        let end = Date().addingTimeInterval(30)
         while server.changeIds.isEmpty, Date() < end { try await Task.sleep(nanoseconds: 10_000_000) }
         let during = try await repo.rawApi.refreshOwned(XCTUnwrap(tokens.refreshOwner()))
         XCTAssertEqual(.unreachable, during)

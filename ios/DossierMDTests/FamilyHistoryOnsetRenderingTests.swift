@@ -18,12 +18,24 @@ final class FamilyHistoryOnsetRenderingTests: XCTestCase {
             .environment(\.locale, Locale(identifier: "en_GB"))
             .environment(\.colorScheme, .light)
             .frame(width: 700).padding().background(Color.white))
-        renderer.scale = 2
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages = ["en-GB"]
         request.usesLanguageCorrection = false
-        try VNImageRequestHandler(cgImage: XCTUnwrap(renderer.cgImage)).perform([request])
+        // Drawn into memory, not through `renderer.cgImage`: Vision waits for that one's GPU picture,
+        // which a stalled simulator has kept it waiting for over 3 minutes.
+        var image: CGImage?
+        renderer.render(rasterizationScale: 2) { size, draw in
+            guard let context = CGContext(
+                data: nil, width: Int((size.width * 2).rounded(.up)), height: Int((size.height * 2).rounded(.up)),
+                bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return }
+            context.scaleBy(x: 2, y: 2)
+            draw(context)
+            image = context.makeImage()
+        }
+        try VNImageRequestHandler(cgImage: XCTUnwrap(image)).perform([request])
         return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
     }
 

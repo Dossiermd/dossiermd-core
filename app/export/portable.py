@@ -1276,6 +1276,7 @@ async def _collect(
                     "measured_at": ms.measured_at.isoformat(),
                     "source": ms.source.value,
                     "source_app": ms.source_app,
+                    "total_day": ms.total_day.isoformat() if ms.total_day else None,
                     "document_id": str(ms.document_id) if ms.document_id else None,
                     "value": value.value,
                     "value2": value.value2,
@@ -1318,6 +1319,7 @@ async def _collect(
                         "measured_at": cr.measured_at.isoformat(),
                         "source": cr.source.value,
                         "source_app": cr.source_app,
+                        "total_day": None,
                         "document_id": None,
                         "value": mv.value,
                         "value2": mv.value2,
@@ -4015,6 +4017,9 @@ async def apply_portable_import(
                 measured_at=measured_at,
                 source=_enum(ObservationSource, ms.get("source")) or ObservationSource.manual,
                 source_app=ms.get("source_app"),
+                total_day=(
+                    datetime.date.fromisoformat(ms["total_day"]) if ms.get("total_day") else None
+                ),
                 value_ciphertext=b"",
             )
             if ms.get("document_id"):

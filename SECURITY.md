@@ -107,12 +107,13 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
   only, bound to `kid || ts || SHA256(Bearer) || method || path` and checked against
   `FamilyKey.key_epoch`. `DK_Private` (`0x02`) and one-way ingest seeds are sent only on demand
   when the server responds with a typed `HTTP 428` retry code. Background phone uploads use the
-  write-only ingest path with no key bundle attached. A keyless write can only add: without a usable
+  write-only ingest path with no key bundle attached, except rows that replace a stored one (below).
+  A keyless write can only add: without a usable
   grant for that family an `overwrite` never deletes or replaces a stored reading. A reading
-  already stored at the same person, metric, instant and writer is skipped (a changed value waits
-  for a keyed sync); a custom series, whose name cannot be matched without keys, is refused with
-  428 `vault_locked`, so a phone that holds the keys sends those rows apart, with a grant, and one
-  that does not keeps them until it does. Connector pulls follow the same rule: a keyless pull never replaces a stored
+  already stored at the same person, metric, instant (for a day's running total, day) and writer is
+  skipped (a changed value waits for a keyed sync); a custom series, whose name cannot be matched without keys, is refused with
+  428 `vault_locked`, so a phone that holds the keys sends those rows and its day totals
+  apart, with a grant, and one that does not keeps them until it does. Connector pulls follow the same rule: a keyless pull never replaces a stored
   reading. It treats a sample the connector has already recorded as unchanged, because without
   keys a provider's correction cannot be told from a repeat (`_persist_blind_tno_samples` in
   `app/services/connector_ingest.py`). A correction that only a background, keyless pull sees is

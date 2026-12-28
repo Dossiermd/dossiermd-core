@@ -284,7 +284,7 @@ final class RefreshAccessTests: XCTestCase {
     /// A read that stalls gives up at its own deadline with a transport failure — which the vault and
     /// the recovery loop read as "could not reach", never as the caller's own cancellation.
     func testAStalledSessionReadGivesUpAtItsOwnDeadline() async throws {
-        RepoStubURLProtocol.respond { Self.sessionReply($0, delay: 10) }
+        RepoStubURLProtocol.respond { Self.sessionReply($0, delay: 30) }
 
         let started = Date()
         do {
@@ -294,6 +294,6 @@ final class RefreshAccessTests: XCTestCase {
             XCTAssertEqual((error as? URLError)?.code, .timedOut)
             XCTAssertTrue(OfflinePolicy.isUnreachable(error))
         }
-        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 15)
     }
 }

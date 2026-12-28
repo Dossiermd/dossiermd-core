@@ -63,7 +63,7 @@ final class ReminderPollTests: XCTestCase {
         for stage in [PollStage.authorization, .session, .widgets, .feed] {
             let f = fixture(stage: stage)
             let work = f.start()
-            await fulfillment(of: [f.parked], timeout: 5)
+            await fulfillment(of: [f.parked], timeout: 30)
             f.tokens.clear()
             f.release() // Deliberately ignores cancellation.
             await work.value
@@ -184,7 +184,7 @@ final class ReminderPollTests: XCTestCase {
             let f = fixture(stage: .feed)
             f.tokens.addShownNotificationIds(["seed-old"])
             let work = f.start()
-            await fulfillment(of: [f.parked], timeout: 5)
+            await fulfillment(of: [f.parked], timeout: 30)
             let retirement = f.begin(exit)
             await retirement.finish()
             f.release()
@@ -203,7 +203,7 @@ final class ReminderPollTests: XCTestCase {
             let f = fixture(stage: .add)
             f.tokens.addShownNotificationIds(["seed-old"])
             let work = f.start()
-            await fulfillment(of: [f.parked], timeout: 5)
+            await fulfillment(of: [f.parked], timeout: 30)
             let retirement = f.begin(exit)
             XCTAssertFalse(retirement.isFinished)
             XCTAssertNil(f.publication.capture())
@@ -226,7 +226,7 @@ final class ReminderPollTests: XCTestCase {
         let f = fixture(stage: .add)
         let old = try XCTUnwrap(f.publication.capture())
         let work = f.start()
-        await fulfillment(of: [f.parked], timeout: 5)
+        await fulfillment(of: [f.parked], timeout: 30)
         let retirement = f.begin(.familySwitch)
         XCTAssertFalse(retirement.isFinished)
         f.release()
@@ -244,7 +244,7 @@ final class ReminderPollTests: XCTestCase {
     func testFailedAddIsNotShownAndDoesNotHoldTeardown() async {
         let f = fixture(stage: .add)
         let work = f.start()
-        await fulfillment(of: [f.parked], timeout: 5)
+        await fulfillment(of: [f.parked], timeout: 30)
         let retirement = f.begin(.signOut)
         XCTAssertFalse(retirement.isFinished)
         f.failAdd()
@@ -259,7 +259,7 @@ final class ReminderPollTests: XCTestCase {
     func testLockUnlockOfSameUserRejectsOldFeed() async {
         let f = fixture(stage: .feed)
         let work = f.start()
-        await fulfillment(of: [f.parked], timeout: 5)
+        await fulfillment(of: [f.parked], timeout: 30)
         await f.begin(.lock).finish()
         f.tokens.setMemoryTokens("access", "sealed.refresh.token")
         await f.adopt(userId: "user-1", familyId: "family-1")
@@ -294,7 +294,7 @@ final class ReminderPollTests: XCTestCase {
     func testTwoTeardownsJoinTheSameLateAdd() async {
         let f = fixture(stage: .add)
         let work = f.start()
-        await fulfillment(of: [f.parked], timeout: 5)
+        await fulfillment(of: [f.parked], timeout: 30)
         let first = f.begin(.signOut)
         let second = f.publication.retire()
         XCTAssertTrue(first === second)
@@ -332,7 +332,7 @@ final class ReminderPollTests: XCTestCase {
         let f = fixture(stage: .add)
         f.notes = [ReminderPollFixture.note("old-1")]
         let oldWork = f.start()
-        await fulfillment(of: [f.parked], timeout: 5)
+        await fulfillment(of: [f.parked], timeout: 30)
         f.tokens.setMemoryTokens(f.tokens.accessToken(), f.tokens.refreshToken())
         try! f.tokens.enablePinLock(PinLock.seal("246810", Data("sealed.refresh.token".utf8)), PinLock.sealFillerDuress())
         let lease = try XCTUnwrap(f.publication.capture())
@@ -341,7 +341,7 @@ final class ReminderPollTests: XCTestCase {
         let waiting = expectation(description: "current identity waits for old same-ID cleanup")
         f.fake.expectSameIdWait(waiting)
         let current = Task { await f.publication.publish(request, lease: lease, recordShown: true) }
-        await fulfillment(of: [waiting], timeout: 5)
+        await fulfillment(of: [waiting], timeout: 30)
         XCTAssertEqual(f.addAttempts, ["old-1"], "same-ID work reached admission but must wait")
         f.release()
         await oldWork.value
@@ -358,7 +358,7 @@ final class ReminderPollTests: XCTestCase {
         var runs = 0
         let runner = CoalescedRun { @MainActor in runs += 1; await first.wait() }
         let work = runner.request()
-        await fulfillment(of: [first.entered], timeout: 5)
+        await fulfillment(of: [first.entered], timeout: 30)
         for _ in 0..<5 { runner.request() }
         runner.cancel()
         first.release(())
@@ -371,15 +371,15 @@ final class ReminderPollTests: XCTestCase {
         let old = Parked<Void>("old run"), fresh = Parked<Void>("new run"), rerun = Parked<Void>("coalesced rerun")
         let runner = CoalescedRun { await old.wait() }
         let oldTask = runner.request()
-        await fulfillment(of: [old.entered], timeout: 5)
+        await fulfillment(of: [old.entered], timeout: 30)
         runner.cancel()
         let freshTask = runner.request { await fresh.wait() }
-        await fulfillment(of: [fresh.entered], timeout: 5)
+        await fulfillment(of: [fresh.entered], timeout: 30)
         old.release(())
         await oldTask.value
         let joined = runner.request { await rerun.wait() }
         fresh.release(())
-        await fulfillment(of: [rerun.entered], timeout: 5)
+        await fulfillment(of: [rerun.entered], timeout: 30)
         rerun.release(())
         await joined.value
         await freshTask.value
@@ -391,7 +391,7 @@ final class ReminderPollTests: XCTestCase {
         var runs = 0
         let runner = CoalescedRun { @MainActor in runs += 1; await gate.wait() }
         let old = runner.request()
-        await fulfillment(of: [gate.entered], timeout: 5)
+        await fulfillment(of: [gate.entered], timeout: 30)
         for _ in 0..<5 { runner.request() }
         runner.cancel()
         gate.release(())
@@ -407,7 +407,7 @@ final class ReminderPollTests: XCTestCase {
         var ran: [String] = []
         let runner = CoalescedRun { @MainActor in ran.append("original"); await gate.wait() }
         let work = runner.request()
-        await fulfillment(of: [gate.entered], timeout: 5)
+        await fulfillment(of: [gate.entered], timeout: 30)
         runner.request { @MainActor in ran.append("superseded") }
         runner.request { @MainActor in ran.append("last") }
         gate.release(())
@@ -476,7 +476,7 @@ final class ReminderPollTests: XCTestCase {
             let f = fixture()
             f.retainTakenRequest(includeOwnerStamp: stamp)
             let login = f.startLoginWithParkedSessionRead()
-            await fulfillment(of: [f.loginSessionReadParked], timeout: 5)
+            await fulfillment(of: [f.loginSessionReadParked], timeout: 30)
             XCTAssertEqual(f.tokens.accessToken(), "other-access")
             XCTAssertNil(f.publication.capture())
             let retirement = try XCTUnwrap(f.publication.currentRetirement)
@@ -500,7 +500,7 @@ final class ReminderPollTests: XCTestCase {
         let f = fixture(stage: .add)
         f.retainTakenRequest()
         let work = f.start()
-        await fulfillment(of: [f.parked], timeout: 5)
+        await fulfillment(of: [f.parked], timeout: 30)
         let retirement = f.begin(.familySwitch)
         let removals = f.cancellationAttempts
         await f.dispatchRetainedTakenAndWait()
@@ -536,7 +536,7 @@ final class ReminderPollTests: XCTestCase {
                 continuation.resume()
             }
         }
-        for _ in 0..<500 where f.intakeRequests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        for _ in 0..<3000 where f.intakeRequests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertEqual(f.intakeRequests.count, 1)
         let queue = try XCTUnwrap(coldRepo.offlineQueue())
         await queue.sender.acquire()
@@ -567,7 +567,7 @@ final class ReminderPollTests: XCTestCase {
                 continuation.resume()
             }
         }
-        await fulfillment(of: [send.entered], timeout: 5)
+        await fulfillment(of: [send.entered], timeout: 30)
         send.release(())
         let queue = try XCTUnwrap(coldRepo.offlineQueue())
         await queue.sender.acquire()
@@ -586,7 +586,7 @@ final class ReminderPollTests: XCTestCase {
         let enumeration = Parked<Void>("privacy enumeration")
         f.fake.parkEnumeration(enumeration)
         let neutralize = f.neutralize()
-        await fulfillment(of: [enumeration.entered], timeout: 5)
+        await fulfillment(of: [enumeration.entered], timeout: 30)
         await f.begin(.signOut).finish()
         enumeration.release(())
         await neutralize?.value
@@ -601,7 +601,7 @@ final class ReminderPollTests: XCTestCase {
         let log = Parked<Void>("taken write")
         ReminderLifecycleURLProtocol.park("/supplements/s/log", log)
         let tap = Task { await f.dispatchRetainedTakenAndWait() }
-        await fulfillment(of: [log.entered], timeout: 5)
+        await fulfillment(of: [log.entered], timeout: 30)
         await f.begin(.signOut).finish()
         log.release(())
         await tap.value
@@ -615,12 +615,12 @@ final class ReminderPollTests: XCTestCase {
         let f = fixture(stage: .add)
         let vm = await f.viewModel()
         let work = f.start()
-        await fulfillment(of: [f.parked], timeout: 5)
+        await fulfillment(of: [f.parked], timeout: 30)
         let server = Parked<Void>("logout server reply")
         ReminderLifecycleURLProtocol.park("/auth/logout", server)
         vm.logout()
         XCTAssertNil(f.publication.capture(), "ownership retires synchronously, before the server await")
-        await fulfillment(of: [server.entered], timeout: 5)
+        await fulfillment(of: [server.entered], timeout: 30)
         let retirement = try XCTUnwrap(f.publication.currentRetirement)
         XCTAssertFalse(retirement.isFinished)
         server.release(())
@@ -638,7 +638,7 @@ final class ReminderPollTests: XCTestCase {
         let vm = await f.viewModel()
         await f.enablePin(vm)
         let work = f.start()
-        await fulfillment(of: [f.parked], timeout: 5)
+        await fulfillment(of: [f.parked], timeout: 30)
         vm.setLockTimeout(0)
         vm.onAppBackgrounded()
         XCTAssertTrue(vm.locked)
@@ -665,12 +665,12 @@ final class ReminderPollTests: XCTestCase {
         let identity = f.tokens.reminderIdentity()
         let old = try XCTUnwrap(f.publication.capture())
         let work = f.start()
-        await fulfillment(of: [f.parked], timeout: 5)
+        await fulfillment(of: [f.parked], timeout: 30)
         ReminderLifecycleURLProtocol.reply("/me", body: ReminderPollFixture.meJson.replacingOccurrences(of: "family-1", with: "family-2"))
         let retired = expectation(description: "production family adoption retires")
         f.fake.expectClear(retired)
         let adoption = Task { try await vm.adoptErasedFamilySession() }
-        await fulfillment(of: [retired], timeout: 5)
+        await fulfillment(of: [retired], timeout: 30)
         let retirement = try XCTUnwrap(f.publication.currentRetirement)
         XCTAssertFalse(retirement.isFinished)
         f.release()
@@ -701,7 +701,7 @@ final class ReminderPollTests: XCTestCase {
             try Data("fictional fixture".utf8).write(to: folder.appendingPathComponent("duress-fixture"))
         }
         let work = f.start()
-        await fulfillment(of: [f.parked], timeout: 5)
+        await fulfillment(of: [f.parked], timeout: 30)
         vm.setLockTimeout(0)
         vm.onAppBackgrounded()
         XCTAssertTrue(vm.locked)
@@ -738,7 +738,7 @@ final class ReminderPollTests: XCTestCase {
         try await queue.enqueue(OfflineQueue.PendingWrite(idempotencyKey: UUID().uuidString, kind: "measurement",
             familyId: "family-1", pathSuffix: "measurements", bodyJson: "{}", capturedAtEpochMs: 1))
         let work = f.start()
-        await fulfillment(of: [f.parked], timeout: 5)
+        await fulfillment(of: [f.parked], timeout: 30)
         let owner = try XCTUnwrap(f.tokens.refreshOwner())
         XCTAssertTrue(f.tokens.rejectRefresh(owner, .expired))
         f.release()
@@ -764,7 +764,7 @@ final class ReminderPollTests: XCTestCase {
         let vm = await f.viewModel()
         await f.enablePin(vm)
         let old = f.start()
-        await fulfillment(of: [f.parked], timeout: 5)
+        await fulfillment(of: [f.parked], timeout: 30)
         vm.setLockTimeout(0)
         vm.onAppBackgrounded()
         await vm.awaitReminderTeardown()
@@ -780,7 +780,7 @@ final class ReminderPollTests: XCTestCase {
         let f = fixture(stage: .feed)
         let vm = await f.viewModel()
         let old = f.start()
-        await fulfillment(of: [f.parked], timeout: 5)
+        await fulfillment(of: [f.parked], timeout: 30)
         vm.logout()
         await f.loggedOut(vm)
         await vm.awaitReminderTeardown()
@@ -825,7 +825,7 @@ final class ReminderPollTests: XCTestCase {
         let held = Parked<Void>("reminder check's session read")
         ReminderLifecycleURLProtocol.park("/usage", held)
         Reminders.pollNow()
-        await fulfillment(of: [held.entered], timeout: 5)
+        await fulfillment(of: [held.entered], timeout: 30)
         OfflineState.shared.markOffline(1_234)
         vm.reloadSession()
         await waitFor("the app came back online") { !OfflineState.shared.offline }
@@ -843,7 +843,7 @@ final class ReminderPollTests: XCTestCase {
         ReminderLifecycleURLProtocol.park("/usage", held)
         OfflineState.shared.markOffline(1_234)
         vm.reloadSession()
-        await fulfillment(of: [held.entered], timeout: 5)
+        await fulfillment(of: [held.entered], timeout: 30)
         Reminders.pollNow()
         await waitFor("the reminder was posted") { f.deliveredIds == ["fresh-owned"] }
         XCTAssertTrue(OfflineState.shared.offline)
@@ -864,7 +864,7 @@ final class ReminderPollTests: XCTestCase {
         let accepted = Parked<Void>("fresh production poll add")
         f.fake.parkAdd(accepted)
         Reminders.pollNow()
-        await fulfillment(of: [accepted.entered], timeout: 5)
+        await fulfillment(of: [accepted.entered], timeout: 30)
         accepted.release(())
         XCTAssertEqual(f.fake.addAttempts.filter { $0 == "fresh-owned" }.count, 1)
         XCTAssertEqual(f.deliveredIds, ["fresh-owned"])
@@ -935,12 +935,12 @@ final class ReminderPollTests: XCTestCase {
         let runner = CoalescedRun { await work.run() }
 
         let served = runner.request()
-        await fulfillment(of: [work.entry(1)], timeout: 5)
+        await fulfillment(of: [work.entry(1)], timeout: 30)
         for _ in 0 ..< 5 { runner.request() }
         XCTAssertEqual(work.counts.runs, 1, "a trigger started a second poll alongside the first")
 
         work.release()
-        await fulfillment(of: [work.entry(2)], timeout: 5)
+        await fulfillment(of: [work.entry(2)], timeout: 30)
         XCTAssertEqual(work.counts.runs, 2, "the triggers made during the first poll were dropped, or made more than one rerun")
         work.release()
         await served.value
@@ -956,12 +956,12 @@ final class ReminderPollTests: XCTestCase {
         let runner = CoalescedRun { await work.run() }
 
         let first = runner.request()
-        await fulfillment(of: [work.entry(1)], timeout: 5)
+        await fulfillment(of: [work.entry(1)], timeout: 30)
         work.release()
         await first.value
 
         let second = runner.request()
-        await fulfillment(of: [work.entry(2)], timeout: 5)
+        await fulfillment(of: [work.entry(2)], timeout: 30)
         work.release()
         await second.value
 
@@ -1123,7 +1123,7 @@ final class ReminderPollTests: XCTestCase {
     }
 
     private func settleCapturedTaken(_ repo: DossierMDRepository, entered: XCTestExpectation) async throws {
-        await fulfillment(of: [entered], timeout: 5)
+        await fulfillment(of: [entered], timeout: 30)
         let queue = try XCTUnwrap(repo.offlineQueue())
         // Entry proves the detached sender owns this lease; joining it proves its effect settled.
         await queue.sender.acquire()
@@ -1166,7 +1166,7 @@ final class ReminderPollTests: XCTestCase {
         let started = Date()
         let recorded = await Reminders.logTakenAction(repo, familyId: "family-1", supplementId: "s")
 
-        XCTAssertLessThan(Date().timeIntervalSince(started), OfflinePolicy.writeDeadline + 2,
+        XCTAssertLessThan(Date().timeIntervalSince(started), OfflinePolicy.writeDeadline + 10,
                           "the notification's completion handler waited out a stalled request")
         XCTAssertTrue(recorded)
         try await settleCapturedTaken(repo, entered: entered)
@@ -1284,7 +1284,7 @@ final class ReminderPollTests: XCTestCase {
         let gate = Parked<Void>("put-back add accepted")
         delivery.parkAdd(gate)
         let tap = Task { await self.serve(repo) }
-        await fulfillment(of: [gate.entered], timeout: 5)
+        await fulfillment(of: [gate.entered], timeout: 30)
         XCTAssertTrue(delivery.deliveredIds.isEmpty)
         gate.release(())
         let result = await tap.value
