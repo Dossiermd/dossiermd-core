@@ -55,10 +55,12 @@ logger = logging.getLogger(__name__)
 
 WORKER_NAME = "rag-indexer"
 
-#: What one question indexes itself (:func:`refresh_records`): this many records, embedded within
-#: this many seconds. The apps give up on a question that has not started to answer in 30 s.
+#: What one question indexes itself (:func:`refresh_records`): this many records within this many
+#: seconds. The apps give up on a question that has not started to answer in 30 s. Each small
+#: step is saved on its own, so a slow embedding service still gets the newest ones in.
 REFRESH_LIMIT = 64
-REFRESH_EMBED_SECONDS = 10.0
+REFRESH_STEP = 8
+REFRESH_SECONDS = 10.0
 
 
 def _chunk(text: str, size: int = 800) -> list[str]:
@@ -203,11 +205,11 @@ async def refresh_records(session: AsyncSession, family_id: uuid.UUID) -> bool:
         )
     )
     await session.commit()
-    if not stale:
-        return False
+    embed_by = asyncio.get_running_loop().time() + REFRESH_SECONDS
     try:
-        await reindex_family(session, family_id, record_ids=stale[:REFRESH_LIMIT])
-        await session.commit()
+        for step in batched(stale[:REFRESH_LIMIT], REFRESH_STEP):
+            await reindex_family(session, family_id, record_ids=step, embed_by=embed_by)
+            await session.commit()
     except TimeoutError:
         await session.rollback()
         return True
@@ -224,10 +226,12 @@ async def reindex_family(
     *,
     full: bool = False,
     record_ids: Sequence[uuid.UUID] | None = None,
+    embed_by: float | None = None,
 ) -> int:
     """(Re)build chunks for all processable records in a family. Returns count of
     chunks written. Incremental unless ``full=True`` (unchanged items are skipped).
-    ``record_ids`` narrows the run to those records and leaves documents alone."""
+    ``record_ids`` narrows the run to those records and leaves documents alone. Embedding past
+    ``embed_by`` (event loop time) raises ``TimeoutError``."""
     principal = Principal.worker(WORKER_NAME)
     embedder = get_embedder()
     trigger = "scheduled" if record_ids is None else "assistant question:"
@@ -356,7 +360,7 @@ async def reindex_family(
             continue
         pieces_by_source = [_chunk(item[3]) for item in admitted]
         pieces_flat = [piece for pieces in pieces_by_source for piece in pieces]
-        async with asyncio.timeout(None if record_ids is None else REFRESH_EMBED_SECONDS):
+        async with asyncio.timeout_at(embed_by):
             vectors = await embedder.aembed_many(pieces_flat)
         if len(vectors) != len(pieces_flat):
             raise EmbeddingUnavailable("embedding batch size mismatch")

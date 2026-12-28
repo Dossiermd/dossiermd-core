@@ -976,10 +976,10 @@ _CHAT_RESPONSES: dict[int | str, dict[str, Any]] = {
 async def _index_changed_records(session: AsyncSession, family_id: uuid.UUID, redis: Any) -> None:
     """Put what was just added or edited into this answer; a job with this request's keys
     indexes whatever is too much for one question."""
-    if not await refresh_records(session, family_id):
+    if not await refresh_records(session, family_id) or redis is None:
         return
     bundle = peek_vault_bundle_for_family(family_id)
-    if bundle is None or redis is None:
+    if bundle is None:
         return
     try:
         ticket = await reindex_ticket_for(bundle)

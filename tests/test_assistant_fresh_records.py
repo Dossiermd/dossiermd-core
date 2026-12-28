@@ -7,11 +7,12 @@ records' search chunks up to date before it is answered.
 from __future__ import annotations
 
 import asyncio
+import datetime
 import uuid
 from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app import db
 from app.api import assistant as assistant_api
@@ -143,15 +144,29 @@ async def test_more_records_than_one_question_indexes_go_to_a_job_with_the_stand
     assert len(await _chunk_ids(unit)) == 3
     assert len(queued) == 1  # nothing was left over, so no second job
 
-    async def slow(_self, _pieces):
-        await asyncio.sleep(60)
+    embed = StubEmbedder.aembed_many
 
-    monkeypatch.setattr(indexer, "REFRESH_EMBED_SECONDS", 0.01)
+    async def slow(self, pieces):
+        if any("older" in piece for piece in pieces):
+            await asyncio.sleep(60)
+        return await embed(self, pieces)
+
+    monkeypatch.setattr(indexer, "REFRESH_STEP", 1)
+    monkeypatch.setattr(indexer, "REFRESH_SECONDS", 2.0)
     monkeypatch.setattr(StubEmbedder, "aembed_many", slow)
-    await _record(client, token, unit, member, title="Synthetic late condition")
+    older = await _record(client, token, unit, member, title="Synthetic older condition")
+    async with db.SessionLocal() as session:
+        await session.execute(
+            update(MedicalRecord)
+            .where(MedicalRecord.id == uuid.UUID(older))
+            .values(updated_at=datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC))
+        )
+        await session.commit()
+    await _record(client, token, unit, member, title="Synthetic newest condition")
     await _ask(client, token, unit)
-    assert len(await _chunk_ids(unit)) == 3
-    assert len(queued) == 2  # too slow for a question, so the job indexes it
+    assert any("Synthetic newest condition" in text for text in grounding)
+    assert not any("older" in text for text in grounding)
+    assert len(queued) == 2  # out of time for this question, so the job indexes it
 
 
 @pytest.mark.parametrize("failure", ["unavailable", "short answer"])
