@@ -908,6 +908,30 @@ async def test_a_reading_in_another_series_leaves_the_sealed_copy(client):
         assert blob is not None and blob.state != BLOB_DELETED
 
 
+@pytest.mark.parametrize(
+    ("days", "retired"), [([1, 2], False), ([1, -3, 2], True), ([1, None], True), ([None, 1], True)]
+)
+async def test_the_earliest_of_many_changes_decides_for_the_sealed_copy(client, days, retired):
+    """Days from now, and the copy was made now. No day means that the whole series changed."""
+    import datetime
+
+    from app.models.measurement import MetricType
+    from app.services.outward import retire_sealed_for_series
+
+    dev, mid = await device_member(client, "seal-series-many")
+    _token, _reading, blob_id = await _charted_share(dev, mid)
+    now = datetime.datetime.now(datetime.UTC)
+    times = [None if d is None else now + datetime.timedelta(days=d) for d in days]
+    async with db.SessionLocal() as session:
+        await retire_sealed_for_series(
+            session,
+            family_id=uuid.UUID(str(dev.fid)),
+            changes=[(uuid.UUID(mid), MetricType.weight, at) for at in times],
+        )
+        await session.commit()
+    assert (await _blob_state(blob_id) == BLOB_DELETED) is retired
+
+
 async def _mirror_with_sealed_copy(dev: Device, reading_id: str):  # type: ignore[no-untyped-def]
     """The same login's self in a second family holds a mirror of ``reading_id``, and a
     sealed copy there charts that series. Returns the mirror family's blob id."""

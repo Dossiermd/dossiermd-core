@@ -336,7 +336,8 @@ Calendar/Day, Reminders, Latest readings/Vitals, Readiness, **Water**, **Meds**,
   The same one-shot render also covers the persisted app-lock deadline. Instant locks and re-renders
   on background; foreground unlock clears the deadline and re-renders the retained cache.
   An unlock finishing in the background retains the original deadline.
-  Glance privacy state is written before update, and the live composition observes it. Widget taps and
+  Glance privacy state is written before update, and the live composition observes it. A new widget's
+  receiver extends `LiveWidgetReceiver`, so a move to the lock screen resolves the mode again. Widget taps and
   the notification Taken receiver check the same dual-clock deadline before writing. OS power policy can delay
   the worker's visual refresh; it cannot allow a headless tap past the deadline.
 
