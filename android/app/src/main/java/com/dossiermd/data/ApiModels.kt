@@ -2643,7 +2643,16 @@ data class ChangeEmailRequest(
 
 // A password-never-sent account proves its current password without sending it
 // (`security/OpaqueAccount.kt`). TWIN: web api.gen.ts `OpaqueProofStartIn` … `OpaqueRebindRequest`.
-data class OpaqueProofStartIn(val ke1: String, val blinded_element: String? = null)
+/** `preauth_nonce` + `attempt_grant`: a mailed sign-in code's admission. It goes with this step,
+ *  the one that waits, never with the form that carries the proof. */
+data class OpaqueProofStartIn(
+    val ke1: String,
+    val blinded_element: String? = null,
+    val preauth_nonce: String? = null,
+    val attempt_grant: String? = null,
+) {
+    override fun toString() = "OpaqueProofStartIn([redacted])"
+}
 data class OpaqueProofStartOut(
     val ceremony_id: String,
     val ke2: String,
@@ -6361,6 +6370,12 @@ data class DemoVaultBundleOut(
     val priv_vault_private_seed: String? = null,
 )
 
+data class PendingFamilyKeyOut(
+    val family_id: String,
+    val key_epoch: Int,
+    val code: String,
+)
+
 data class VaultKeysOut(
     val user_id: String,
     val has_secret_key: Boolean,
@@ -6369,6 +6384,8 @@ data class VaultKeysOut(
     val wrapped_user_keys: String? = null,
     val wrapped_vk_journal: String? = null,
     val family_keys: List<FamilyMemberKeyOut>? = null,
+    /** Families whose key an owner still has to share with this login. */
+    val pending_family_keys: List<PendingFamilyKeyOut>? = null,
     val demo_bundles: List<DemoVaultBundleOut>? = null,
     val vault_epoch: Map<String, Any?>,
 )

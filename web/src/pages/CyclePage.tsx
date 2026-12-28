@@ -1,3 +1,4 @@
+import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { useRouteHeading } from "@/components/RouteFocus";
 import { QuickActionRouteScope } from "@/components/QuickActions";
 import type { Schemas } from "@/lib/schema";
@@ -16,7 +17,6 @@ import { PollReadError } from "@/components/PollReadError";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -758,7 +758,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
           })()}
 
           {/* Day-logger modal (the design's "Log today" dialog) + the calendar below. */}
-          <QuickActionRouteScope><Dialog open={logOpen} onOpenChange={setLogOpen}>
+          <QuickActionRouteScope><GuardedDialog open={logOpen} onOpenChange={setLogOpen} writes={[save]}>
             {/* pb-0: the sticky save footer supplies the bottom inset, so it can sit flush
                 against the dialog edge (a padded parent would cap the sticky range short). */}
             <DialogContent className="pb-0">
@@ -992,7 +992,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
               </fieldset>
               <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
             </DialogContent>
-          </Dialog></QuickActionRouteScope>
+          </GuardedDialog></QuickActionRouteScope>
 
           {hasData && (
             <CycleCalendar

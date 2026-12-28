@@ -1,3 +1,4 @@
+import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useAuth } from "@/providers/AuthProvider";
@@ -10,7 +11,7 @@ import { type ReactNode, useId, useEffect, useMemo, useRef, useState } from "rea
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -92,6 +93,7 @@ export function AddSleepDialog({
     setOpenState(o);
     // An unconfirmed night stays with its person, so reopening still offers its Retry.
     if (!o && !write.snapshot) setSubjectId(memberId);
+    if (!o) typed.current = null;
     onOpenChange?.(o);
   };
 
@@ -239,16 +241,24 @@ export function AddSleepDialog({
   });
   // An unconfirmed night waits with its person (useFormWrite parks it); its fields wait here.
   const unconfirmed = useRef(new Map<string, ReturnType<typeof initial>>());
+  // What was typed for the person on screen when the leave question showed another one's night.
+  const typed = useRef<{ id: string; form: ReturnType<typeof initial> } | null>(null);
   const pickSubject = (id: string) => {
     if (write.snapshot) {
       unconfirmed.current.set(activeMemberId, form);
       setForm(initial());
     }
-    const waiting = unconfirmed.current.get(id);
+    let waiting = unconfirmed.current.get(id);
+    if (typed.current?.id === id) {
+      waiting ??= typed.current.form;
+      typed.current = null;
+    }
     if (waiting) setForm(waiting);
     unconfirmed.current.delete(id);
     setSubjectId(id);
   };
+  const waitingWrites = [...unconfirmed.current.keys()].filter((id) => write.waitsUnconfirmed({ subjectId: id }))
+    .map((id) => ({ busy: false, unconfirmed: true, reveal: () => { typed.current = { id: activeMemberId, form }; pickSubject(id); } }));
   const mutation = useMutation({
     mutationFn: () => {
       const body = buildBody();
@@ -289,7 +299,7 @@ export function AddSleepDialog({
   });
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!write.busy) setOpen(o); }}>
+    <GuardedDialog open={open} onOpenChange={setOpen} writes={[write, ...waitingWrites]}>
       {(!controlled || trigger) && (
         <DialogTrigger asChild>
           {trigger ?? (
@@ -423,9 +433,11 @@ export function AddSleepDialog({
           </fieldset>
           <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
             <div className="flex gap-2">
-              <Button type="button" variant="outline" className="flex-1" onClick={() => setOpen(false)}>
-                Cancel
-              </Button>
+              <DialogClose asChild>
+                <Button type="button" variant="outline" className="flex-1">
+                  Cancel
+                </Button>
+              </DialogClose>
               <Button type="submit" className="flex-1" disabled={mutation.isPending || write.editsLocked || !!problem}>
                 {(mutation.isPending || write.busy) && <Spinner className="size-4 text-primary-foreground" />}
                 {isEdit ? "Save changes" : "Save"}
@@ -434,7 +446,7 @@ export function AddSleepDialog({
           </div>
         </form>
       </DialogContent>
-    </Dialog>
+    </GuardedDialog>
   );
 }
 

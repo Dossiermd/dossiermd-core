@@ -321,6 +321,8 @@ class FakeApi {
                 return if (binary == null) response.setBody(body) else response.setBody(okio.Buffer().write(binary))
             }
         }
+        // The shell of a login without keys asks for them, whatever page the test is about.
+        on("auth/vault-keys", """{"user_id":"user-1","has_secret_key":false,"family_keys":[],"vault_epoch":{}}""")
     }
 
     val baseUrl: String get() = server.url("/").toString()

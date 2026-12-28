@@ -128,7 +128,7 @@ final class LabPanelClearingTests: XCTestCase {
         XCTAssertFalse(try block("ScrollView", in: body).contains("submit.error"))
         let toolbar = try block(".toolbar", in: body)
         XCTAssertTrue(try block("ToolbarItem(placement: .cancellationAction)", in: toolbar).contains(".disabled(submit.saving)"))
-        XCTAssertTrue(body.contains(".interactiveDismissDisabled(submit.editsLocked)"))
+        XCTAssertTrue(body.contains(".interactiveDismissDisabled(submit.unconfirmed)"))
         XCTAssertFalse(editor.contains("exclude_from_processing` is deliberately absent"))
         XCTAssertTrue(editor.contains("exclude_from_processing: keepPrivate"))
         XCTAssertTrue(editor.contains("let failure = \"Could not save results. Try again.\""))

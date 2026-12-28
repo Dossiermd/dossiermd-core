@@ -199,9 +199,9 @@ export function UploadDocumentDialog({
       open={open}
       onOpenChange={(o) => {
         if (!o && upload.busy) return;
-        if (!o && upload.snapshot) { setConfirmLeave(true); return; }
+        if (!o && upload.unconfirmed) { setConfirmLeave(true); return; }
         setOpen(o);
-        if (!o) reset();
+        if (!o) { upload.clear(); reset(); }
       }}
     >
       {!isControlled && (

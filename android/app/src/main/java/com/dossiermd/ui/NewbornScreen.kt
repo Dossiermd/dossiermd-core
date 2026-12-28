@@ -557,14 +557,15 @@ private fun BottleDialog(
     val locked = write.editsLocked
     val parsed = parseNumber(volume)
     val valid = parsed != null && parsed > 0
+    val close = leaveGuard(write, busy = write.busy, onDismiss = onDismiss)
     FormDialog(
-        onDismissRequest = { if (!write.busy) onDismiss() },
+        onDismissRequest = close,
         confirmButton = {
             TextButton(enabled = !locked && valid, onClick = { onLog(parsed!!, kind) }) {
                 Text(if (write.busy) "Saving…" else "Log")
             }
         },
-        dismissButton = { TextButton(enabled = !write.busy, onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !write.busy, onClick = close) { Text("Cancel") } },
         title = { Text("Log a bottle or pumping session") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

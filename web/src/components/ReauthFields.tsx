@@ -46,11 +46,11 @@ export function useReauthForm(familyId: string | undefined, scope: string, open:
     owner, password, setPassword, totpCode, setTotpCode, factorRequired, passkeyNeeded: passkey.needed,
     /** Everything the fields hold; nothing missing that the server would refuse outright. */
     complete: !!password && (!factorRequired || !!totpCode) && !owner.busy,
-    /** The re-auth body fields. Consumes the owner admission only once the passkey (if any) is in. */
+    /** The re-auth body fields. The owner admission is spent on the password proof, once the passkey (if any) is in. */
     body: async () => {
       // The password itself, or (an account whose password is never sent) its proof.
-      const confirmed = await passkey.reauth("password", password);
-      return { ...owner.take(), totp_code: totpCode || undefined, ...confirmed };
+      const confirmed = await passkey.reauth("password", password, owner.take);
+      return { totp_code: totpCode || undefined, ...confirmed };
     },
     /** Inline copy for a refusal (and learns `passkey_required` for the next try). */
     message: (error: unknown) => { passkey.learn(error); return reauthErrorMessage(error); },
