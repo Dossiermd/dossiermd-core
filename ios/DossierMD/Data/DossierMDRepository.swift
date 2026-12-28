@@ -1925,14 +1925,17 @@ final class DossierMDRepository: @unchecked Sendable {
     func refreshVaultDataset(_ dataset: String) {
         guard [VaultDatasets.FOOD_ENTRIES, VaultDatasets.CARE_PROVIDERS, VaultDatasets.RECORDS, VaultDatasets.SUPPLEMENTS].contains(dataset), let v = vault, let scope = v.activeScope() else { return }
         let epoch = withSweepState { vaultPublication }
-        let topUp = Task.detached { [rawApi] in
-            for wait in [0] + Self.VAULT_TOP_UP_RETRY_SECONDS {
-                try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
-                guard epoch.active, !Task.isCancelled else { return }
-                if await VaultSync.refreshDataset(api: rawApi, vault: v, uid: scope.user, fid: scope.family, dataset: dataset, epoch: epoch) { return }
+        // Started and kept under one lock, so that the read kept is the one that started last.
+        withSweepState {
+            vaultTopUps[dataset]?.cancel()
+            vaultTopUps[dataset] = Task.detached { [rawApi] in
+                for wait in [0] + Self.VAULT_TOP_UP_RETRY_SECONDS {
+                    try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
+                    guard epoch.active, !Task.isCancelled else { return }
+                    if await VaultSync.refreshDataset(api: rawApi, vault: v, uid: scope.user, fid: scope.family, dataset: dataset, epoch: epoch) { return }
+                }
             }
         }
-        withSweepState { vaultTopUps.updateValue(topUp, forKey: dataset) }?.cancel()
     }
 
     /// The active user's durable offline write queue, or nil when the vault isn't wired

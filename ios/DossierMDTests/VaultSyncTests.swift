@@ -104,14 +104,15 @@ final class VaultSyncTests: XCTestCase {
             [VaultDatasets.hubList(person), VaultDatasets.hubLayout("\(person)-hub"), VaultDatasets.hubData("\(person)-hub", "90d"),
              VaultDatasets.hubLayout("\(person)-old"), VaultDatasets.hubData("\(person)-old", "30d"), VaultDatasets.hubAccess(person), SUMMARY_SNAPSHOT_PREFIX + person]
         }
-        for person in ["m1", "gone"] {
+        for person in ["m1", "gone", "earlier"] {
             for name in copies(person) { v.write("user-1", "family-1", name, #"{"member_id":"\#(person)"}"#) }
             v.write("user-1", "family-1", VaultDatasets.hubList(person), #"[{"id":"\#(person)-hub","member_id":"\#(person)"}]"#)
         }
         v.write("user-1", "family-1", VaultDatasets.journalDraft("gone", "2026-12-01"), "{}")
         serve()
         try await sweep(v)
-        for name in copies("gone") { XCTAssertFalse(v.hasSnapshot("user-1", "family-1", name), name) }
+        // "earlier" is in neither roster: they left before the last sweep.
+        for name in copies("gone") + copies("earlier") { XCTAssertFalse(v.hasSnapshot("user-1", "family-1", name), name) }
         for name in copies("m1") { XCTAssertTrue(v.hasSnapshot("user-1", "family-1", name), name) }
         XCTAssertTrue(v.hasSnapshot("user-1", "family-1", VaultDatasets.journalDraft("gone", "2026-12-01")))
     }

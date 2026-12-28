@@ -356,8 +356,9 @@ class OfflineFallbackApi(
                 val write = { vault.editRows(userId, familyId, dataset, id, row) }
                 if (epoch == null) write() else epoch.publish(write)
             }
+            // In here too: the screen may be gone by now, and the change still has to be read again.
+            changed(dataset)
         }
-        changed(dataset)
     }
 
     private suspend fun rowDeleted(familyId: String, dataset: String, id: String, delete: suspend () -> Unit) {

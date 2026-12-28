@@ -440,21 +440,21 @@ object VaultSync {
         return written
     }
 
-    /** Deletes the per-person copies (hubs and summaries) of everyone in the saved roster who is not in
-     *  [roster], the one just read. The family-wide copies are written again without them, and a journal
-     *  entry that was never sent stays. Before [roster] is stored, so that a run that stops here is
-     *  repeated. TWIN: iOS VaultSync.forgetPeopleWhoLeft. */
+    /** Deletes the per-person copies (hubs and summaries) of everyone who is not in [roster], the one just
+     *  read. Every sweep looks at the copies themselves, so one that stopped here is made up for. The
+     *  family-wide copies are written again without them, and a journal entry that was never sent stays.
+     *  TWIN: iOS VaultSync.forgetPeopleWhoLeft. */
     private fun forgetPeopleWhoLeft(vault: OfflineVault, uid: String, fid: String, roster: Set<String>) {
         fun rows(dataset: String) = runCatching { JsonParser.parseString(vault.read(uid, fid, dataset)!!.first) }.getOrNull()
-        fun ids(dataset: String) = (rows(dataset) as? JsonArray)?.map { it.asJsonObject["id"].asString }.orEmpty()
         fun files(prefix: String) = vault.datasetFiles(uid, fid, prefix)
-        val left = ids(VaultDatasets.MEMBERS).toSet() - roster
-        if (left.isEmpty()) return
-        fun ofThem(dataset: String) = (rows(dataset) as? JsonObject)?.get("member_id")?.asString in left
-        val hubs = left.flatMap { ids(VaultDatasets.hubList(it)) }.map(VaultDatasets::hubLayout) + files("hub_layout_").filter(::ofThem)
+        fun ofOthers(dataset: String) = (rows(dataset) as? JsonObject)?.get("member_id")?.asString?.let { it !in roster } ?: false
+        val lists = files("hub_list_") - roster.map(VaultDatasets::hubList).toSet()
+        val listed = lists.flatMap { (rows(it) as? JsonArray)?.map { hub -> VaultDatasets.hubLayout(hub.asJsonObject["id"].asString) }.orEmpty() }
+        val hubs = listed + files("hub_layout_").filter(::ofOthers)
         val data = hubs.map { it.replaceFirst("hub_layout_", "hub_data_") + "_" }
-        val gone = left.flatMap { listOf(VaultDatasets.hubList(it), VaultDatasets.hubAccess(it)) } + hubs +
-            files("hub_data_").filter { name -> data.any(name::startsWith) } + files(SUMMARY_SNAPSHOT_PREFIX).filter(::ofThem)
+        // What names a hub's data goes last, so that a run that stops can still find it.
+        val gone = files("hub_data_").filter { name -> data.any(name::startsWith) } + files(SUMMARY_SNAPSHOT_PREFIX).filter(::ofOthers) +
+            (files("hub_access_") - roster.map(VaultDatasets::hubAccess).toSet()) + hubs + lists
         gone.distinct().forEach { vault.remove(uid, fid, it) }
     }
 

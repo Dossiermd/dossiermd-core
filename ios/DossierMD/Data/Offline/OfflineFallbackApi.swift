@@ -339,6 +339,8 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
             let write = { self.vault.editRows(scope.user, familyId, dataset, id, row) }
             if let publication = hubPublication() { publication.publish(write) } else { write() }
         }
+        // A condition sets the condition target.
+        if dataset == VaultDatasets.RECORDS { retireSummaries(familyId) }
         changed(dataset)
     }
 
@@ -848,33 +850,10 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         retireSummaries(familyId)
     }
 
-    // A confirmed record (a condition sets the condition target) or roster change also retires
-    // the family's saved summaries, after the server accepted it and before any refetch.
+    // A confirmed roster change also retires the family's saved summaries, as a record does
+    // (`rowChanged`), after the server accepted it and before any refetch.
     // TWIN: Android VaultSync.refreshDataset for RECORDS/MEMBERS (the single-dataset top-up the
     // Android write paths call after these same writes).
-    override func createRecord(_ familyId: String, idempotencyKey: String? = nil, _ body: RecordCreate) async throws -> RecordOut {
-        let saved = try await super.createRecord(familyId, idempotencyKey: idempotencyKey, body)
-        retireSummaries(familyId)
-        return saved
-    }
-
-    override func createRecord(_ familyId: String, idempotencyKey: String? = nil, bodyJson: String) async throws -> RecordOut {
-        let saved = try await super.createRecord(familyId, idempotencyKey: idempotencyKey, bodyJson: bodyJson)
-        retireSummaries(familyId)
-        return saved
-    }
-
-    override func updateRecord(_ familyId: String, _ recordId: String, _ body: RecordCreate) async throws -> RecordOut {
-        let saved = try await super.updateRecord(familyId, recordId, body)
-        retireSummaries(familyId)
-        return saved
-    }
-
-    override func deleteRecord(_ familyId: String, _ recordId: String) async throws {
-        try await super.deleteRecord(familyId, recordId)
-        retireSummaries(familyId)
-    }
-
     override func createMember(_ familyId: String, idempotencyKey: String? = nil, _ body: FamilyMemberCreate) async throws -> MemberDto {
         let saved = try await super.createMember(familyId, idempotencyKey: idempotencyKey, body)
         retireSummaries(familyId)

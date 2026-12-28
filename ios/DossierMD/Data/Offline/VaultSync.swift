@@ -47,13 +47,6 @@ enum VaultSync {
     /// voice, any change to the care team, a record or a medication). False when it could not be read or stored.
     /// TWIN: Android VaultSync.refreshDataset.
     static func refreshDataset(api: ApiService, vault: OfflineVault, uid: String, fid: String, dataset: String, epoch: VaultRefreshGuard) async -> Bool {
-        // A record can move a target, so every saved summary of the family is stale. Retired BEFORE the
-        // read, so a failed one cannot leave them. TWIN: Android SUMMARY_DEPENDENCIES.
-        if dataset == VaultDatasets.RECORDS {
-            epoch.publish {
-                if vault.activeScope()?.user == uid, vault.activeScope()?.family == fid { MeasurementSummaryVault.invalidate(vault, uid, fid) }
-            }
-        }
         let edits = vault.edits(dataset)
         let answers = PrivateOmitted.shared.answers(resourceOf(dataset))
         // Read-safe: a failed read leaves the previous copy, and the caller tries again.
@@ -274,29 +267,31 @@ enum VaultSync {
         return written
     }
 
-    /// Deletes the per-person copies (hubs and summaries) of everyone in the saved roster who is not in
-    /// `roster`, the one just read. The family-wide copies are written again without them, and a journal
-    /// entry that was never sent stays. Before `roster` is stored, so that a run that stops here is
-    /// repeated. TWIN: Android VaultSync.forgetPeopleWhoLeft.
+    /// Deletes the per-person copies (hubs and summaries) of everyone who is not in `roster`, the one just
+    /// read. Every sweep looks at the copies themselves, so one that stopped here is made up for. The
+    /// family-wide copies are written again without them, and a journal entry that was never sent stays.
+    /// TWIN: Android VaultSync.forgetPeopleWhoLeft.
     private static func forgetPeopleWhoLeft(_ vault: OfflineVault, _ uid: String, _ fid: String, _ roster: Set<String>) {
         vault.exclusively {
             guard let scope = vault.activeScope(), scope.user == uid, scope.family == fid else { return }
             func rows(_ dataset: String) -> Any? {
                 vault.read(uid, fid, dataset).flatMap { try? JSONSerialization.jsonObject(with: Data($0.json.utf8)) }
             }
-            func ids(_ dataset: String) -> [String] { (rows(dataset) as? [[String: Any]] ?? []).compactMap { $0["id"] as? String } }
             func files(_ prefix: String) -> [String] { vault.datasetFiles(withPrefix: prefix, uid, fid) }
-            let left = Set(ids(VaultDatasets.MEMBERS)).subtracting(roster)
-            guard !left.isEmpty else { return }
-            func ofThem(_ dataset: String) -> Bool {
-                ((rows(dataset) as? [String: Any])?["member_id"] as? String).map(left.contains) ?? false
+            func ofOthers(_ dataset: String) -> Bool {
+                ((rows(dataset) as? [String: Any])?["member_id"] as? String).map { !roster.contains($0) } ?? false
             }
-            let hubs = left.flatMap { ids(VaultDatasets.hubList($0)) }.map(VaultDatasets.hubLayout) + files("hub_layout_").filter(ofThem)
+            let keptLists = Set(roster.map(VaultDatasets.hubList)), keptAccess = Set(roster.map(VaultDatasets.hubAccess))
+            let lists = files("hub_list_").filter { !keptLists.contains($0) }
+            let listed = lists.flatMap { (rows($0) as? [[String: Any]] ?? []).compactMap { $0["id"] as? String } }
+            let hubs: [String] = listed.map(VaultDatasets.hubLayout) + files("hub_layout_").filter(ofOthers)
             let data = hubs.map { "hub_data_" + $0.dropFirst("hub_layout_".count) + "_" }
-            var gone = Set(left.flatMap { [VaultDatasets.hubList($0), VaultDatasets.hubAccess($0)] })
-            gone.formUnion(hubs)
-            gone.formUnion(files("hub_data_").filter { name in data.contains { name.hasPrefix($0) } })
-            gone.formUnion(files(SUMMARY_SNAPSHOT_PREFIX).filter(ofThem))
+            // What names a hub's data goes last, so that a run that stops can still find it.
+            var gone = files("hub_data_").filter { name in data.contains { name.hasPrefix($0) } }
+            gone += files(SUMMARY_SNAPSHOT_PREFIX).filter(ofOthers)
+            gone += files("hub_access_").filter { !keptAccess.contains($0) }
+            gone += hubs
+            gone += lists
             for name in gone { vault.remove(uid, fid, name) }
         }
     }

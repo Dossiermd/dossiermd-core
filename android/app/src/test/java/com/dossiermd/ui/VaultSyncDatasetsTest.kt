@@ -267,14 +267,15 @@ class VaultSyncDatasetsTest {
         val summary = com.dossiermd.data.offline.SUMMARY_SNAPSHOT_PREFIX
         fun copies(person: String) = listOf(VaultDatasets.hubList(person), VaultDatasets.hubLayout("$person-hub"), VaultDatasets.hubData("$person-hub", "90d"),
             VaultDatasets.hubLayout("$person-old"), VaultDatasets.hubData("$person-old", "30d"), VaultDatasets.hubAccess(person), summary + person)
-        for (person in listOf("m1", "gone")) {
+        for (person in listOf("m1", "gone", "earlier")) {
             for (name in copies(person)) save(name, """{"member_id":"$person"}""")
             save(VaultDatasets.hubList(person), """[{"id":"$person-hub","member_id":"$person"}]""")
         }
         save(VaultDatasets.journalDraft("gone", "2026-12-01"), "{}")
         val noHubs = testSession(featureFlags = TEST_FEATURE_FLAGS + ("condition_hubs" to false))
         VaultSync.refresh(api.service(), vault, noHubs)
-        for (name in copies("gone")) assertFalse(name, vault.hasSnapshot("user-1", FAMILY_ID, name))
+        // "earlier" is in neither roster: they left before the last sweep.
+        for (name in copies("gone") + copies("earlier")) assertFalse(name, vault.hasSnapshot("user-1", FAMILY_ID, name))
         for (name in copies("m1")) assertTrue(name, vault.hasSnapshot("user-1", FAMILY_ID, name))
         assertTrue(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.journalDraft("gone", "2026-12-01")))
     }
