@@ -124,7 +124,7 @@ async def _assert_reactivation(client, monkeypatch, fields):
     refused = await client.patch(
         url, headers=_auth(token), json={"started_on": None, "notes": "Must not be saved"}
     )
-    assert refused.status_code == 409, refused.text
+    assert refused.status_code == 422, refused.text
     assert await _stored_spans(sid) == before
     async with db.SessionLocal() as session:
         assert (await session.get(Supplement, uuid.UUID(sid))).active is False
