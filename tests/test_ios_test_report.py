@@ -205,14 +205,31 @@ def test_an_app_that_stopped_without_a_time_limit_is_named() -> None:
     slow, fine, after = ("A/testSlow()", "failed"), ("B/testFine()", "passed"), "C/testNext()"
 
     stops = ios_test_report.unexplained_stops
-    assert stops(tree, _log((*fine, 1), (*slow, 1), (after, "passed", 2))) == []
-    assert stops(tree, _log((*slow, 1), (*fine, 2), (after, "passed", 3))) == [
+    assert stops(tree, [], _log((*fine, 1), (*slow, 1), (after, "passed", 2))) == []
+    assert stops(tree, [], _log((*slow, 1), (*fine, 2), (after, "passed", 3))) == [
         "The app stopped after `B/testFine()` (process 2)."
     ]
     # Two simulators at once: each has its own process.
     other = _log((*fine, 7)).replace("Clone 1", "Clone 2")
-    assert stops(tree, _log((*slow, 1)) + other + _log((after, "passed", 2))) == []
-    assert stops(tree, "a log in another format") == ["The log doesn't show `A/testSlow()`."]
+    assert stops(tree, [], _log((*slow, 1)) + other + _log((after, "passed", 2))) == []
+    assert stops(tree, [], "a log in another format") == ["The log doesn't show `A/testSlow()`."]
+
+
+def test_a_class_cut_off_midway_is_a_stop() -> None:
+    # The app that stopped may leave no trace in the log: no test ran on that simulator after it, or
+    # the one it stopped in was the first of a new process.
+    results = {"A/testSlow()": "Failed", "B/testFine()": "Passed"}
+    tree = _with_messages(results, {"A/testSlow()": [TIME_LIMIT]})
+    log = _log(("A/testSlow()", "failed", 1), ("B/testFine()", "passed", 3))
+    ran = [f"DossierMDTests/{name}" for name in results]
+
+    def stops(*lost: str) -> list[str]:
+        bundle = [*ran, *(f"DossierMDTests/{name}" for name in lost)]
+        return ios_test_report.unexplained_stops(tree, bundle, log)
+
+    assert stops("B/testLost()", "B/testLater()") == ["The app stopped partway through `B`."]
+    # The rest of the timed-out class, and classes Xcode never started, are the time limit's doing.
+    assert stops("A/testAfter()", "C/testNeverStarted()") == []
 
 
 def test_a_test_without_a_verdict_never_ran() -> None:
@@ -289,7 +306,7 @@ def test_the_summary_step_decides_the_ios_lane(
         "xcrun": f"cat {tmp_path}/tree.json",
         # The report's own verdict is stubbed; the look at the log is the real one.
         "python3": f"""case "$3" in
-          --unexplained-stops) exec {sys.executable} -I {ROOT}/scripts/ios_test_report.py "$3" "$4" "$5" ;;
+          --unexplained-stops) exec {sys.executable} -I {ROOT}/scripts/ios_test_report.py "$3" "$4" "$5" "$6" ;;
         esac
         cat {tmp_path}/report.md; exit {report}""",
         "pgrep": "exit 1",

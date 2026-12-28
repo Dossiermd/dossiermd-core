@@ -3,7 +3,7 @@
 Usage: ios_test_report.py SUMMARY_JSON TESTS_JSON KNOWN_FAILURES_TXT BUNDLE_TESTS_JSON \\
            [SECOND_SUMMARY_JSON SECOND_TESTS_JSON]
        ios_test_report.py --run-again TESTS_JSON BUNDLE_TESTS_JSON
-       ios_test_report.py --unexplained-stops TESTS_JSON RUN_LOG
+       ios_test_report.py --unexplained-stops TESTS_JSON BUNDLE_TESTS_JSON RUN_LOG
 
 SUMMARY_JSON is `xcresulttool get test-results summary`, TESTS_JSON is `xcresulttool get
 test-results tests` (every test that ran, with its result), BUNDLE_TESTS_JSON is `xcodebuild
@@ -23,7 +23,8 @@ does not fail it; any other failure stands.
 
 `--unexplained-stops` prints where the app stopped in the first run without a time limit to explain
 it. RUN_LOG is what xcodebuild wrote: it names the app process of every test, and a stopped app gets
-a new process.
+a new process. A test class that was cut off midway shows a stop too. Xcode can also drop whole
+classes after a time limit, so a missing class proves nothing.
 """
 
 from __future__ import annotations
@@ -128,7 +129,7 @@ LOGGED_TEST = re.compile(
 )
 
 
-def unexplained_stops(tree: dict, log: str) -> list[str]:
+def unexplained_stops(tree: dict, bundle: list[str], log: str) -> list[str]:
     """Where the app stopped although its last test did not run out of time, one line each."""
     limits = timed_out(tree)
     last: dict[str, tuple[str, str]] = {}  # device -> its current process and that one's last test
@@ -142,6 +143,10 @@ def unexplained_stops(tree: dict, log: str) -> list[str]:
         last[match["device"]] = (match["pid"], name)
     # A log this can't read must not pass for one without a crash.
     stops.extend(f"The log doesn't show `{name}`." for name in limits if name not in seen)
+    begun = {name.split("/")[0] for name in test_results(tree)}
+    excused = {name.split("/")[0] for name in limits}
+    cut_off = {test.split("/")[1] for test in left_out(tree, bundle)} & (begun - excused)
+    stops.extend(f"The app stopped partway through `{suite}`." for suite in sorted(cut_off))
     return stops
 
 
@@ -238,9 +243,9 @@ def main(argv: list[str]) -> int:
             print(test.removesuffix("()"))
         return 0
     if argv[0] == "--unexplained-stops":
-        tests_path, log_path = (Path(arg) for arg in argv[1:])
-        log = log_path.read_text(errors="replace")
-        for stop in unexplained_stops(json.loads(tests_path.read_text()), log):
+        tests_path, bundle_path, log_path = (Path(arg) for arg in argv[1:])
+        tree, log = json.loads(tests_path.read_text()), log_path.read_text(errors="replace")
+        for stop in unexplained_stops(tree, bundle_tests(bundle_path), log):
             print(stop)
         return 0
     summary_path, tests_path, known_path, bundle_path, *second_paths = (Path(arg) for arg in argv)

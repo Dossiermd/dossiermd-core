@@ -222,7 +222,7 @@ jobs:
           # A crash fails the job even when the tests it cut off pass in the second run, and also when
           # another test ran out of time in the same run.
           if [ "$status" = 0 ] && [ -s unit-tests-failed.txt ]; then
-            python3 -I ../scripts/ios_test_report.py --unexplained-stops unit-test-results.json unit-tests.log > stops.txt
+            python3 -I ../scripts/ios_test_report.py --unexplained-stops unit-test-results.json bundle-tests.json unit-tests.log > stops.txt
             if [ -s stops.txt ] || ! grep -q "timed out once, passed on re-run" unit-test-report.md; then
               {
                 echo "Every test passed in the end, but the first run failed (exit $(cat unit-tests-failed.txt)) and no time limit explains all of it. See unit-tests.log in the artifact."
