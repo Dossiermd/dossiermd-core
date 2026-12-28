@@ -442,7 +442,6 @@ private struct FamilyKeyChangeSheet: View {
                 onClose()
             } catch is CancellationError {
             } catch is FamilyKeyChange.OldKeysError {
-                VaultUnlockPrompt.shared.later()
                 opensPrompt = true
                 onClose()
             } catch {

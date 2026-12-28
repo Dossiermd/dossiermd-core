@@ -61,8 +61,8 @@ data class Session(
     // but never admits a new write. sessionEpoch is the accepted login generation.
     val featureFlagsError: Boolean = false,
     val sessionEpoch: Long = 0,
-    /** The server can't name the family's people without its key, so [selfMemberId] is not known yet.
-     *  The shell reads the session again once the key is here. */
+    /** The server can't name the family's people without its key, so [selfMemberId] is only what the
+     *  saved copy says. The shell reads the session again once the key is here. */
     val selfLocked: Boolean = false,
 ) {
     // A feature shows iff the operator flag resolves on AND the user hasn't
@@ -1539,7 +1539,10 @@ class DossierMDRepository(
             if (background || !lacksFamilyKey(refused)) throw refused
             null
         }
-        val self = members?.firstOrNull { it.is_self }
+        // Until the key is here the saved copy says which person this login is, so going offline
+        // doesn't show someone else's records first.
+        val people = members ?: vault?.let { v -> withContext(Dispatchers.IO) { savedPeople(v, me.id, unit.id) } }
+        val self = people?.firstOrNull { it.is_self }
         requireCurrent()
         val flags = bounded("featureFlags") { rawApi.featureFlags(unit.id) }
         requireCurrent()
@@ -1697,8 +1700,7 @@ class DossierMDRepository(
         val me = runCatching { gson.fromJson(stored.first, Me::class.java) }.getOrNull()
             ?: return@withContext null
         val unit = me.units.firstOrNull { it.id == fid } ?: return@withContext null
-        val refused = runCatching { v.refusedPeople.of(uid, fid) }.getOrNull()
-        val members = readVault<List<MemberDto>>(v, uid, fid, VaultDatasets.MEMBERS).orEmpty().filter { refused != null && it.id !in refused }
+        val members = savedPeople(v, uid, fid)
         // A present but corrupt v2 snapshot cannot recover availability from legacy defaults.
         val flags = if (v.hasActiveSnapshot(VaultDatasets.FEATURE_FLAGS)) {
             readOfflineFlags(v, uid, fid, VaultDatasets.FEATURE_FLAGS)
@@ -1737,6 +1739,12 @@ class DossierMDRepository(
                 key to flag.asBoolean
             }
         }.getOrNull()
+    }
+
+    /** The people of the saved copy, without the ones the server has refused since. */
+    private fun savedPeople(v: OfflineVault, userId: String, familyId: String): List<MemberDto> {
+        val refused = runCatching { v.refusedPeople.of(userId, familyId) }.getOrNull()
+        return readVault<List<MemberDto>>(v, userId, familyId, VaultDatasets.MEMBERS).orEmpty().filter { refused != null && it.id !in refused }
     }
 
     private inline fun <reified T> readVault(

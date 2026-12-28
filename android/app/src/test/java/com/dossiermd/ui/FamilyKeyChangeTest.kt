@@ -23,6 +23,8 @@ import com.dossiermd.data.TokenPair
 import com.dossiermd.data.TokenStore
 import com.dossiermd.data.VaultKeysOut
 import com.dossiermd.data.VaultUnlockPrompt
+import com.dossiermd.data.offline.OfflineVault
+import com.dossiermd.data.offline.VaultDatasets
 import com.dossiermd.health.HealthConnectManager
 import com.dossiermd.notify.notificationDeliveryText
 import com.dossiermd.security.OpaqueAccount
@@ -670,6 +672,15 @@ class FamilyKeyChangeTest {
         assertTrue(session.selfLocked)
         assertNull(session.selfMemberId)
         assertEquals("owner", session.role)
+        // The saved copy still says which person this login is.
+        val vaultKey = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        val vault = OfflineVault(File(app.cacheDir, "key-change-vault").apply { deleteRecursively(); mkdirs() }) { vaultKey }
+        vault.setActiveScope(owner, second)
+        vault.write(owner, second, VaultDatasets.MEMBERS, """[{"id":"mem-0","display_name":"Ana"},{"id":"mem-1","display_name":"Robert","is_self":true}]""")
+        val withCopy = DossierMDRepository(clients.service, tokens, HealthConnectManager(app), vault = vault, refreshClients = clients)
+        val saved = runBlocking { withCopy.loadSession(refreshVault = false) }
+        assertTrue(saved.selfLocked)
+        assertEquals("mem-1", saved.selfMemberId)
         // A background check has no page to say why: it stops, as before.
         assertTrue(runBlocking { runCatching { repo.loadSession(refreshVault = false, background = true) } }.isFailure)
         // Any other refusal is still a failed read: new keys would not end it.

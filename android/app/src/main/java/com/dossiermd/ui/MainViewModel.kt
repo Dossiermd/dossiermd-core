@@ -301,7 +301,7 @@ class MainViewModel(
         val previous = (auth as? AuthState.LoggedIn)?.session
         // A read without the family's key doesn't say which person this login is; the open session does.
         val session = if (loaded.selfLocked && previous?.me?.id == loaded.me.id && previous.activeFamilyId == loaded.activeFamilyId) {
-            loaded.copy(selfMemberId = previous.selfMemberId)
+            loaded.copy(selfMemberId = previous.selfMemberId ?: loaded.selfMemberId)
         } else {
             loaded
         }

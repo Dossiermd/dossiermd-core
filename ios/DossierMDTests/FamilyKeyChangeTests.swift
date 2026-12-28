@@ -344,13 +344,17 @@ final class FamilyKeyChangeTests: XCTestCase {
         }
         XCTAssertEqual(VaultUnlockPrompt.shared.familyId, family)
 
-        // The owner asked, so the sheet opens even for a copy that didn't open before.
+        // The owner asked, so it can be asked for even for a copy that didn't open before.
         VaultUnlockPrompt.shared.unreadable(family, epoch: 2)
         VaultUnlockPrompt.shared.later()
         do { try await change(); XCTFail("sent with old keys") } catch {
             XCTAssertTrue(error is FamilyKeyChange.OldKeysError)
         }
+        // One sheet at a time: the change sheet opens it once it has closed.
+        XCTAssertFalse(VaultUnlockPrompt.shared.open)
+        VaultUnlockPrompt.shared.show()
         XCTAssertTrue(VaultUnlockPrompt.shared.open)
+        XCTAssertEqual(VaultUnlockPrompt.shared.familyId, family)
         XCTAssertNil(FamilyKeyChange.shared.pending)
         XCTAssertEqual(RecoveryURLProtocol.count("/auth/opaque/reauth/start"), 0)
     }
@@ -580,6 +584,14 @@ final class FamilyKeyChangeTests: XCTestCase {
         XCTAssertTrue(session.selfLocked)
         XCTAssertNil(session.selfMemberId)
         XCTAssertEqual(session.role, "owner")
+        // The saved copy still says which person this login is.
+        fixture.seedVault()
+        RecoveryURLProtocol.route("/me", .init(body: RecoveryURLProtocol.me("Robert")))
+        RecoveryURLProtocol.route("/families/family-1/members", .init(status: 428, body: refusal("vault_locked")))
+        let saved = try await fixture.repository.loadSession(refreshVault: false, applyPreferences: false)
+        XCTAssertTrue(saved.selfLocked)
+        XCTAssertEqual(saved.selfMemberId, "member-1")
+        RecoveryURLProtocol.route("/me", .init(body: RecoveryURLProtocol.me("Robert").replacingOccurrences(of: "family-1", with: second)))
         // A background check has no page to say why: it stops, as before.
         let background = try? await fixture.repository.loadSession(refreshVault: false, applyPreferences: false, background: true)
         XCTAssertNil(background)
@@ -607,6 +619,10 @@ final class FamilyKeyChangeTests: XCTestCase {
         try await wait("the app to open") { live() != nil }
         XCTAssertEqual(live()?.selfLocked, true)
         XCTAssertEqual(VaultUnlockPrompt.shared.familyId, family)
+        // A changed setting doesn't make the person known.
+        let accepted = try await vm.refreshProfile(confirmFeatureFlags: true)
+        XCTAssertTrue(accepted)
+        XCTAssertEqual(live()?.selfLocked, true)
 
         RecoveryURLProtocol.route("/families/\(family)/members", .init(body: #"[{"id":"mem-1","display_name":"Robert","is_self":true}]"#))
         XCTAssertEqual(try VaultCustody.unlockFromVaultKeys(try vaultKeys(2), muk: try unlockKey(), baseURL: Network.baseURL), 1)

@@ -26,8 +26,8 @@ struct Session {
     // data; new writes wait for success. The epoch is the accepted login generation.
     var featureFlagsError = false
     var sessionEpoch = 0
-    /// The server can't name the family's people without its key, so `selfMemberId` is not known yet.
-    /// The shell reads the session again once the key is here.
+    /// The server can't name the family's people without its key, so `selfMemberId` is only what the
+    /// saved copy says. The shell reads the session again once the key is here.
     var selfLocked = false
 
     /// A feature shows iff the operator flag resolves on AND the user hasn't
@@ -861,7 +861,7 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         if (VaultCustody.heldKeyEpoch(familyId) ?? 0) < family.key_epoch {
             try tokens.withSessionGeneration(generation) {
-                VaultUnlockPrompt.shared.raise(familyId, neededEpoch: family.key_epoch, asked: true)
+                VaultUnlockPrompt.shared.raise(familyId, neededEpoch: family.key_epoch, asked: true, quietly: true)
             }
             throw FamilyKeyChange.OldKeysError()
         }
@@ -1150,7 +1150,10 @@ final class DossierMDRepository: @unchecked Sendable {
             guard !background, lacksFamilyKey(error) else { throw error }
             members = nil
         }
-        let selfMember = members?.first(where: { $0.is_self })
+        // Until the key is here the saved copy says which person this login is, so going offline
+        // doesn't show someone else's records first.
+        let people = members ?? vault.map { savedPeople($0, me.id, unit.id) }
+        let selfMember = people?.first(where: { $0.is_self })
         try requireCurrent()
         let flags = try await bounded { [rawApi] in try await rawApi.featureFlags(unit.id) }
         try requireCurrent()
@@ -1265,10 +1268,7 @@ final class DossierMDRepository: @unchecked Sendable {
               let me = try? offlineDecoder.decode(Me.self, from: Data(stored.json.utf8)),
               let unit = me.units.first(where: { $0.id == scope.family })
         else { return nil }
-        let saved: [MemberDto] = readVault(v, scope.user, scope.family, VaultDatasets.MEMBERS) ?? []
-        // Read-safe: when the list of refusals doesn't open, nobody saved may be shown.
-        let refused = try? v.refusedPeople.of(scope.user, scope.family)
-        let members = saved.filter { refused != nil && refused?[$0.id] == nil }
+        let members = savedPeople(v, scope.user, scope.family)
         let flags: [String: Bool]?
         // A present but corrupt v2 snapshot cannot recover availability from legacy defaults.
         if v.hasActiveSnapshot(VaultDatasets.FEATURE_FLAGS) {
@@ -1294,6 +1294,14 @@ final class DossierMDRepository: @unchecked Sendable {
             featureFlagsLive: false,
             flagResolution: flags == nil ? .error : .resolved, sessionEpoch: tokens.formEpoch()
         )
+    }
+
+    /// The people of the saved copy, without the ones the server has refused since.
+    private func savedPeople(_ v: OfflineVault, _ userId: String, _ familyId: String) -> [MemberDto] {
+        let saved: [MemberDto] = readVault(v, userId, familyId, VaultDatasets.MEMBERS) ?? []
+        // Read-safe: when the list of refusals doesn't open, nobody saved may be shown.
+        let refused = try? v.refusedPeople.of(userId, familyId)
+        return saved.filter { refused != nil && refused?[$0.id] == nil }
     }
 
     private func readVault<T: Decodable>(
