@@ -21,9 +21,7 @@ NOW = datetime(2026, 11, 6, 12, 0, tzinfo=UTC)
 BOOT = "a" * 32
 CONFIG = {
     "split_tokens": True,
-    "canaries_configured": True,
     "spread_alert_on": True,
-    "spread_limit_on": False,
 }
 
 
@@ -32,8 +30,7 @@ def _report(api: int) -> Report:
         "ok",
         BOOT,
         {"api": api, "worker": 0, "app": 0},
-        {"family": 0, "totp": 0, "inbound_address": 0, "other": 0},
-        {"family": 0},
+        {"totp": 0, "inbound_address": 0, "other": 0},
         CONFIG,
     )
 
@@ -49,7 +46,7 @@ async def _event_count() -> int:
     async with db.SessionLocal() as session:
         total = await session.scalar(
             select(func.coalesce(func.sum(SecopsEvent.count), 0)).where(
-                SecopsEvent.kind == "kms.canary_unwrap"
+                SecopsEvent.kind == "kms.family_key_request"
             )
         )
         return int(total)
@@ -59,11 +56,11 @@ async def test_racing_replicas_on_no_row_take_a_delta_once(pg_client):
     """No row exists to lock, so only the advisory lock stops two inserts or a doubled delta."""
     results = await asyncio.gather(*(_apply(_report(3)) for _ in range(6)))
 
-    assert all(deltas.canary == {"api": 3} for deltas in results)
+    assert all(deltas.family_key == {"api": 3} for deltas in results)
     assert await _event_count() == 3
     async with db.SessionLocal() as session:
         stored = await state.read_kms(session)
-    assert stored["pending"]["canary"] == {"api": 3}
+    assert stored["pending"]["family_key"] == {"api": 3}
 
 
 async def test_a_settle_racing_an_overlapping_reading_keeps_its_delta(pg_client, monkeypatch):
@@ -100,10 +97,10 @@ async def test_a_settle_racing_an_overlapping_reading_keeps_its_delta(pg_client,
         await settled
         deltas = await reading
 
-    assert deltas.canary == {"api": 2}
+    assert deltas.family_key == {"api": 2}
     async with db.SessionLocal() as session:
         stored = await state.read_kms(session)
-    assert stored["pending"]["canary"] == {"api": 2}
+    assert stored["pending"]["family_key"] == {"api": 2}
     assert await _event_count() == 5
 
 
@@ -111,7 +108,7 @@ async def test_a_repeat_landing_in_the_same_bucket_conflicts_on_postgres(pg_clie
     await _apply(_report(2))
     async with db.SessionLocal() as session:
         stored = await state.read_kms(session)
-        await state.write_kms(session, {**stored, "canary": {"api": 0, "worker": 0, "app": 0}})
+        await state.write_kms(session, {**stored, "family_key": {"api": 0, "worker": 0, "app": 0}})
         await session.commit()
 
     await _apply(_report(2))
@@ -124,9 +121,8 @@ async def test_a_killed_tick_redelivers_onto_one_alert_on_postgres(pg_client, mo
         async def tripwires_async(self):
             return {
                 "boot_id": BOOT,
-                "canary": {"api": 1, "worker": 0, "app": 0},
-                "spread": {"family": 0, "totp": 0, "inbound_address": 0, "other": 0},
-                "spread_limit": {"family": 0},
+                "family_key": {"api": 1, "worker": 0, "app": 0},
+                "spread": {"totp": 0, "inbound_address": 0, "other": 0},
                 "config": CONFIG,
             }
 
@@ -154,7 +150,7 @@ async def test_a_killed_tick_redelivers_onto_one_alert_on_postgres(pg_client, mo
     async with db.SessionLocal() as session:
         rows = list(
             await session.scalars(
-                select(SecopsAlert).where(SecopsAlert.rule_id == "exfil.key_canary")
+                select(SecopsAlert).where(SecopsAlert.rule_id == "exfil.family_key_request")
             )
         )
     assert [(row.occurrences, row.severity) for row in rows] == [(2, "critical")]

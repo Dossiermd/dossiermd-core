@@ -143,7 +143,7 @@ async def test_hub_boundary_cannot_hide_incompatible_samples(rclient, case):
                 s,
                 family_id=fid,
                 cipher=c,
-                keys={(mid, metric, custom, AT.date())},
+                keys={svc.rollup_key(row)},
                 principal=ROLLUP_PRINCIPAL,
             )
             context = ResolveContext(

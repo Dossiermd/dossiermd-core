@@ -100,8 +100,12 @@ async def test_member_can_write_but_not_admin_actions(client, *, mail):
     # Owner (admin tier) can — but only after re-authenticating, like leave: a
     # session alone, or a wrong password, deletes nobody.
     path = f"/families/{unit}/members/{grandpa}"
+    unproved = {
+        "code": "opaque_proof_required",
+        "message": "Confirm your password to continue.",
+    }
     for body, detail in (
-        (None, "current password is required"),
+        (None, unproved),
         ({"password": "not the password"}, "current password is incorrect"),
     ):
         refused = await client.request("DELETE", path, json=body, headers=_auth(owner))

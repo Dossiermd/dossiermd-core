@@ -38,7 +38,7 @@ async def test_consecutive_release_cases_authenticate_without_resetting_totp_his
     from app.api import admin_auth
     from app.config import get_settings
     from app.models import TotpUsedStep, User
-    from app.security import tokens, totp
+    from app.security import boundary, tokens, totp
     from app.services import browser_sessions, cost_admission, email, ratelimit
     from app.services import sessions as core
     from app.services.sessions import consume_totp_step
@@ -71,6 +71,9 @@ async def test_consecutive_release_cases_authenticate_without_resetting_totp_his
         (email, "get_email_sender"),
         (cost_admission, "ANONYMOUS_KEY"),
         (ratelimit, "browser_network_key"),
+        # Families the server can open without a device.
+        (boundary, "_is_demo_only_family"),
+        (boundary, "deterministic_demo_vault_bundle"),
     )
     for module, name in restored:
         monkeypatch.setattr(module, name, getattr(module, name))

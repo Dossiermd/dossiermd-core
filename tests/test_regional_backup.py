@@ -13,7 +13,6 @@ import logging
 import os
 import uuid
 from pathlib import Path
-from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -701,24 +700,6 @@ def test_the_nightly_cron_is_registered_once_with_its_own_long_timeout():
     job = jobs[0]
     assert (job.hour, job.minute, job.max_tries) == (2, 0, 1)
     assert job.timeout_s == worker.REGIONAL_BACKUP_SECONDS >= 6 * 3600
-
-
-async def test_rotate_dek_refuses_while_a_capture_holds_the_lock(monkeypatch):
-    from app import cli
-    from app.security import locks, rotation
-
-    @contextlib.asynccontextmanager
-    async def busy(_bind: Any):
-        yield False
-
-    called = []
-    monkeypatch.setattr(locks, "backup_capture_lock", busy)
-    monkeypatch.setattr(rotation, "rotate_family_dek", lambda *a, **k: called.append(a))
-    with pytest.raises(SystemExit, match="regional backup capture is running"):
-        await cli._rotate_dek(
-            cli.build_parser().parse_args(["rotate-dek", "--family", str(uuid.uuid4())])
-        )
-    assert called == []
 
 
 # --------------------------------------------------------------------------- deployment

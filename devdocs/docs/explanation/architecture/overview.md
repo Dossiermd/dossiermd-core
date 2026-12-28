@@ -22,11 +22,8 @@ DossierMD is **API-first**. One FastAPI backend serves every client: the patient
 Android and iOS apps, the operator console, the public developer API and the assistant
 connector. Sensitive fields are encrypted in the database with per-family keys, and the server
 decrypts them inside one audited boundary when a request needs them. That makes it server-side
-encryption, not end-to-end encryption. Where a family's keys are kept depends on its custody
-mode. A family created under `DM_TNO_MODE=enforce`, the setting the shipped `.env.example` and
-`docker-compose.yml` use, is a zero-standing-key family: its members' signed-in apps hold the keys
-and send them with each request, and the server stores none. A legacy family, created under
-`compat`, has its key wrapped by the installation's master key. The
+encryption, not end-to-end encryption. The members' signed-in apps hold the family's keys and send
+them with each request, and the server stores none that it can open. The
 [encryption model](../security/encryption-model.md) explains exactly what each protects.
 
 ## The system on one map
@@ -55,7 +52,7 @@ calls. People who open a share link or a physician report use the same path, wit
 
 <Facts>
 
-- **Holds:** decrypted data in page memory while the app is open, a few local drafts and, for a zero-standing-key family, the family's keys while signed in. The browser keeps no offline copy.
+- **Holds:** decrypted data in page memory while the app is open, a few local drafts and, while signed in, the family's keys. The browser keeps no offline copy.
 - **Talks to:** the reverse proxy, over HTTPS on port 443.
 - **Read more:** [The web, Android and iOS clients](clients.md), [Browser and HTTP hardening](../security/web-hardening.md)
 
@@ -87,7 +84,7 @@ your own.
 
 <Facts>
 
-- **Holds:** the offline copy and the queue, encrypted under a key held in the Android Keystore. For a zero-standing-key family it also holds the family's keys; it never receives a legacy family's data key.
+- **Holds:** the offline copy and the queue, encrypted under a key held in the Android Keystore. It also holds the family's keys, wrapped under a device key.
 - **Talks to:** the reverse proxy, over HTTPS on port 443.
 - **Read more:** [Devices and offline data on phones](../security/devices-and-offline-data.md), [Connect the mobile apps to your server](../../how-to/self-hosting/connect-the-mobile-apps.md)
 
@@ -102,7 +99,7 @@ on a Mac.
 
 <Facts>
 
-- **Holds:** the offline copy and the queue, encrypted under a key held in the iOS Keychain, and a zero-standing-key family's keys.
+- **Holds:** the offline copy and the queue, encrypted under a key held in the iOS Keychain, and the family's keys.
 - **Talks to:** the reverse proxy, over HTTPS on port 443.
 - **Read more:** [Devices and offline data on phones](../security/devices-and-offline-data.md), [Connect the mobile apps to your server](../../how-to/self-hosting/connect-the-mobile-apps.md)
 
@@ -186,7 +183,7 @@ with a read-only filesystem and no Linux capabilities.
 
 <Facts>
 
-- **Holds:** decrypted data in memory during a request, and a family's data key for that unit of work. For a zero-standing-key family that key arrives with the request; for a legacy family the key service unwraps it. Under Compose the API never holds the master key.
+- **Holds:** decrypted data in memory during a request, and a family's keys for that unit of work, which arrive with the request. Under Compose the API never holds the master key.
 - **Port:** 8000 inside the container. Development publishes it on the host's `127.0.0.1` as 7400; the install guide removes that.
 - **Networks:** default, `data_internal`, `kms_internal`, `ai_internal` and `recovery_hsm_internal`.
 - **Read more:** [The backend API](backend.md), [The encryption model](../security/encryption-model.md)
@@ -199,7 +196,7 @@ with a read-only filesystem and no Linux capabilities.
 The worker runs the same code under arq: queued jobs such as document parsing, search indexing,
 malware scans, health-connector syncs and archive builds, and scheduled jobs such as reminders,
 retention and erasure. Each job opens a family's key under its own named identity, so the audit
-log says which job read which family. For a zero-standing-key family a job can do that only with
+log says which job read which family. A job can do that only with
 a ticket that a member's request left for it, valid for at most 30 minutes.
 
 <Facts>
@@ -248,8 +245,7 @@ so that `ollama` itself needs none, and it never sees health data.
 
 PostgreSQL 16 holds every row. Operational columns such as types, dates and units are plaintext,
 so the server can filter and page without a key. Medical content is AES-256-GCM ciphertext under
-the family's keys. A legacy family's data key is stored only wrapped by the master key and by its
-recovery phrase. A zero-standing-key family's keys are stored only wrapped to each login's own
+the family's keys. Those are stored only wrapped to each login's own
 key pair and under its recovery phrase, which the server cannot open. Files are stored here too,
 unless `DM_BLOB_BACKEND` names a filesystem or a bucket.
 
@@ -270,7 +266,7 @@ counters. It is not a store of record, and the Compose file keeps no volume for 
 
 <Facts>
 
-- **Holds:** job ids (not their content), events that name the changed resource, counters and, for zero-standing-key families, sealed job tickets that expire within 30 minutes.
+- **Holds:** job ids (not their content), events that name the changed resource, counters and sealed job tickets that expire within 30 minutes.
 - **Port:** 6379, reached only by the API and the worker.
 - **Networks:** `data_internal` only.
 - **Read more:** [Data storage](data-storage.md)
@@ -280,12 +276,11 @@ counters. It is not a store of record, and the Compose file keeps no volume for 
 </Detail>
 <Detail part="kms" title="Key service">
 
-The key service holds the master key so that the API and the worker never do. With
-`DM_TNO_MODE=enforce` it refuses to wrap or unwrap any family key. It evaluates the per-user
+The key service holds the master key so that the API and the worker never do. It
+refuses to wrap or unwrap any family key. It evaluates the per-user
 function behind OPAQUE sign-in, issues the hourly keys that members' apps seal their family keys
 to, gives the worker the keys that open its job tickets, and wraps the secrets that are not
-family keys: authenticator-app secrets, Email in address tokens and connector credentials. Under
-`compat` it also wraps and unwraps legacy families' keys. It has no database, no outbound network
+family keys: authenticator-app secrets, Email in address tokens and connector credentials. It has no database, no outbound network
 and no published port. An installation can instead keep the key in the API process (`local`),
 and then runs without this container.
 
@@ -301,7 +296,7 @@ and then runs without this container.
 </Detail>
 <Detail part="recovery" title="Recovery service">
 
-The recovery service runs the 72-hour recovery escrow of zero-standing-key families and holds one
+The recovery service runs the 72-hour recovery escrow and holds one
 half of the key of an emergency release. It times each wait on its own clock and sends its own
 warning emails, so a process that controls the API or the database can neither shorten a wait nor
 suppress a warning. The feature stays off until the API has `DM_RECOVERY_HSM_TOKEN` and real
@@ -477,8 +472,8 @@ The outside systems, and when each one is contacted:
   trigger finder; each request names only a coarse grid cell, about 55 km across, never an
   address or any health data. An optional breached-password check (`DM_PASSWORD_HIBP_ENABLED`,
   off by default) sends the first five characters of a password's SHA-1 hash to the Pwned
-  Passwords range API. It can run only for the older password-hash accounts under
-  `DM_TNO_MODE=compat`; with OPAQUE sign-in the server never receives a password to check.
+  Passwords range API. It runs only when an operator sets their console password:
+  for everyone else the server never receives a password to check.
 - **An external AI provider.** By default every model runs inside the deployment, on a network
   with no internet access. An operator can point the assistant at an outside provider only by
   turning on `DM_AI_EXTERNAL_ENABLED` and configuring the provider
@@ -561,7 +556,7 @@ flowchart LR
 ```
 
 - **`kms`** holds the master key. In the compose layout the API and worker never do: they ask
-  it for the few operations that need it, which under `DM_TNO_MODE=enforce` no longer include
+  it for the few operations that need it, which do not include
   unwrapping a family's key. A deployment can instead keep the key in the API process
   (the `local` backend).
 - **`ai`** hosts the embedding, speech-to-text and chat models, and **`ollama`** serves the local
@@ -580,8 +575,7 @@ happens when it is missing.
 
 This sequence follows one ordinary read, `GET /families/{family_id}/records`, through the API.
 It shows the pattern every encrypted read follows: check access, select rows by their plaintext
-columns, open the family's key for one unit of work, decrypt, and write an audit row. The diagram
-shows a zero-standing-key family, the kind a default install creates.
+columns, open the family's key for one unit of work, decrypt, and write an audit row.
 
 ```mermaid
 sequenceDiagram
@@ -607,10 +601,8 @@ Step by step, in [`list_records`](gh:app/api/records.py):
 2. The handler selects `medical_records` rows using only plaintext columns (`member_id`,
    `record_type`, `occurred_on`). No key is needed to filter or page.
 3. [`open_family_cipher`](gh:app/security/boundary.py#open_family_cipher) takes the family's crypto lock in
-   shared mode (a read) and loads the family's row from `family_keys`. For a zero-standing-key
-   family it opens the key that the request's `X-Vault-Grant` header carries, sealed to an hourly
-   key from the key service; with no grant it answers `428 vault_locked`. For a legacy family it
-   asks the key service to unwrap the stored data key. Either way it records a `key_unwrap` audit
+   shared mode (a read) and loads the family's row from `family_keys`. It opens the key that the request's `X-Vault-Grant` header carries, sealed to an hourly
+   key from the key service; with no grant it answers `428 vault_locked`. It records a `key_unwrap` audit
    row and yields a cipher for this unit of work only.
 4. The handler decrypts each row's `title_ciphertext` and `body_ciphertext`. AES-GCM associated
    data binds each blob to its own record, so a blob copied into another row fails to decrypt.

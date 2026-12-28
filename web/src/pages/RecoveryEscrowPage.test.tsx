@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { RESET_NO_PHRASE_TITLE } from "@/components/OpaqueResetFlow";
 import { RecoveryWaitingNotice } from "@/components/RecoveryWaitingNotice";
 import { api, clearTokens, type PendingOpaqueSignup } from "@/lib/api";
-import { forgetAccountCredentialKind, recoverFamilyBundleFromPhrase, type ResetFamily } from "@/lib/opaqueAccount";
+import { forgetAccountNeedsSecretKey, recoverFamilyBundleFromPhrase, type ResetFamily } from "@/lib/opaqueAccount";
 import { RECOVERY_ESCROW_COPY as COPY, withRelease } from "@/lib/recoveryEscrow";
 import { RECOVERY_PHRASE_MISMATCH } from "@/lib/opaqueAccount";
 import {
@@ -63,7 +63,7 @@ beforeEach(async () => {
   await clearVaultCustody();
   await clearTokens();
   server.current = null;
-  forgetAccountCredentialKind();
+  forgetAccountNeedsSecretKey();
   server.requests.length = 0;
 });
 afterEach(async () => {

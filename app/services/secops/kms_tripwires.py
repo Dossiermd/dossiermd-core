@@ -33,16 +33,14 @@ logger = logging.getLogger(__name__)
 
 ReportState = Literal["ok", "absent", "failed", "unsupported"]
 
-CANARY_RULE = "exfil.key_canary"
+FAMILY_KEY_RULE = "exfil.family_key_request"
 SWEEP_RULE = "exfil.key_sweep"
-_CALLERS = cast(frozenset[str], SIGNALS[SignalKind.KMS_CANARY_UNWRAP].attrs["caller"])
+_CALLERS = cast(frozenset[str], SIGNALS[SignalKind.KMS_FAMILY_KEY_REQUEST].attrs["caller"])
 _NAMESPACES = cast(frozenset[str], SIGNALS[SignalKind.KMS_KEY_SWEEP].attrs["namespace"])
 _BOOT_ID = re.compile(r"[0-9a-f]{32}")
-_CONFIG_KEYS = frozenset(
-    {"split_tokens", "canaries_configured", "spread_alert_on", "spread_limit_on"}
-)
-_FULL_KEYS = frozenset({"boot_id", "canary", "spread", "spread_limit", "config"})
-_SHARED_KEYS = frozenset({"boot_id", "canary", "config"})
+_CONFIG_KEYS = frozenset({"split_tokens", "spread_alert_on"})
+_FULL_KEYS = frozenset({"boot_id", "family_key", "spread", "config"})
+_SHARED_KEYS = frozenset({"boot_id", "family_key", "config"})
 _LOCK = text("SELECT pg_advisory_xact_lock(hashtextextended('secops:kms-baseline', 0))")
 
 
@@ -50,30 +48,24 @@ _LOCK = text("SELECT pg_advisory_xact_lock(hashtextextended('secops:kms-baseline
 class Report:
     state: ReportState
     boot_id: str | None = None
-    canary: dict[str, int] = field(default_factory=dict)
+    family_key: dict[str, int] = field(default_factory=dict)
     # None on a shared token, which has no spread to report.
     spread: dict[str, int] | None = None
-    spread_limit: dict[str, int] | None = None
     config: dict[str, bool] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class KmsDeltas:
-    canary: dict[str, int]
+    family_key: dict[str, int]
     sweep: dict[str, int]
-    limit_hit: frozenset[str]
 
 
 def _nothing() -> KmsDeltas:
-    return KmsDeltas(canary={}, sweep={}, limit_hit=frozenset())
+    return KmsDeltas(family_key={}, sweep={})
 
 
 def _is_count(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-
-
-def _is_namespace(value: object) -> bool:
-    return isinstance(value, str) and value in _NAMESPACES
 
 
 def _counts(value: object, keys: frozenset[str]) -> dict[str, int] | None:
@@ -108,14 +100,13 @@ def _parse(raw: object) -> Report:
     boot_id = raw["boot_id"]
     if not isinstance(boot_id, str) or _BOOT_ID.fullmatch(boot_id) is None:
         return failed
-    canary = _counts(raw["canary"], _CALLERS)
+    family_key = _counts(raw["family_key"], _CALLERS)
     split = raw.keys() == _FULL_KEYS
     config = _config(raw["config"], split=split)
     spread = _counts(raw.get("spread"), _NAMESPACES)
-    limit = _counts(raw.get("spread_limit"), _NAMESPACES)
-    if canary is None or config is None or (split and (spread is None or limit is None)):
+    if family_key is None or config is None or (split and spread is None):
         return failed
-    return Report("ok", boot_id, canary, spread, limit, config)
+    return Report("ok", boot_id, family_key, spread, config)
 
 
 async def read_report() -> Report:
@@ -140,19 +131,17 @@ async def read_report() -> Report:
 @dataclass(frozen=True)
 class _Baseline:
     boot_id: str | None
-    canary: dict[str, int]
+    family_key: dict[str, int]
     spread: dict[str, int]
-    spread_limit: dict[str, int]
 
 
 def _load_baseline(stored: Mapping[str, Any]) -> _Baseline:
     boot_id = stored.get("boot_id")
-    canary = _counts(stored.get("canary"), _CALLERS)
+    family_key = _counts(stored.get("family_key"), _CALLERS)
     spread = _counts(stored.get("spread"), _NAMESPACES)
-    limit = _counts(stored.get("spread_limit"), _NAMESPACES)
-    if not isinstance(boot_id, str) or canary is None or spread is None or limit is None:
-        return _Baseline(None, {}, {}, {})
-    return _Baseline(boot_id, canary, spread, limit)
+    if not isinstance(boot_id, str) or family_key is None or spread is None:
+        return _Baseline(None, {}, {})
+    return _Baseline(boot_id, family_key, spread)
 
 
 def _load_pending(stored: Mapping[str, Any]) -> KmsDeltas:
@@ -165,21 +154,16 @@ def _load_pending(stored: Mapping[str, Any]) -> KmsDeltas:
             return {}
         return {key: count for key, count in value.items() if key in keys and _is_count(count)}
 
-    hits = raw.get("limit_hit")
     return KmsDeltas(
-        canary=kept(raw.get("canary"), _CALLERS),
+        family_key=kept(raw.get("family_key"), _CALLERS),
         sweep=kept(raw.get("sweep"), _NAMESPACES),
-        limit_hit=frozenset(
-            hit for hit in (hits if isinstance(hits, list) else ()) if _is_namespace(hit)
-        ),
     )
 
 
 def _dump_pending(pending: KmsDeltas) -> dict[str, Any]:
     return {
-        "canary": pending.canary,
+        "family_key": pending.family_key,
         "sweep": pending.sweep,
-        "limit_hit": sorted(pending.limit_hit),
     }
 
 
@@ -224,35 +208,33 @@ def _event_row(
 
 def _event_rows(
     report: Report,
-    canary: Mapping[str, int],
+    family_key: Mapping[str, int],
     sweep: Mapping[str, int],
-    limit_hit: frozenset[str],
     now: datetime,
 ) -> list[dict[str, Any]]:
     boot_id = cast(str, report.boot_id)
     spread = report.spread or {}
-    limits = report.spread_limit or {}
     rows = [
         _event_row(
-            SignalKind.KMS_CANARY_UNWRAP,
+            SignalKind.KMS_FAMILY_KEY_REQUEST,
             {"caller": caller},
             count,
-            str(report.canary[caller]),
+            str(report.family_key[caller]),
             now,
             boot_id,
         )
-        for caller, count in sorted(canary.items())
+        for caller, count in sorted(family_key.items())
     ]
     rows += [
         _event_row(
             SignalKind.KMS_KEY_SWEEP,
-            {"namespace": namespace, "limit_hit": int(namespace in limit_hit)},
-            max(sweep.get(namespace, 0), 1),
-            f"{spread.get(namespace, 0)}:{limits.get(namespace, 0)}",
+            {"namespace": namespace},
+            count,
+            str(spread[namespace]),
             now,
             boot_id,
         )
-        for namespace in sorted(sweep.keys() | limit_hit)
+        for namespace, count in sorted(sweep.items())
     ]
     return rows
 
@@ -276,33 +258,28 @@ async def apply_report(session: AsyncSession, report: Report, now: datetime) -> 
     await _serialise(session)
     stored = await state.read_kms(session)
     held = _load_baseline(stored)
-    origin = held if held.boot_id == report.boot_id else _Baseline(None, {}, {}, {})
+    origin = held if held.boot_id == report.boot_id else _Baseline(None, {}, {})
 
-    canary = _delta(origin.canary, report.canary)
+    family_key = _delta(origin.family_key, report.family_key)
     sweep = _delta(origin.spread, report.spread or {})
-    limit_hit = frozenset(_delta(origin.spread_limit, report.spread_limit or {}))
     pending = _load_pending(stored)
     owed = KmsDeltas(
-        canary=_added(pending.canary, canary),
+        family_key=_added(pending.family_key, family_key),
         sweep=_added(pending.sweep, sweep),
-        limit_hit=pending.limit_hit | limit_hit,
     )
     await state.write_kms(
         session,
         {
             "boot_id": report.boot_id,
-            "canary": report.canary,
+            "family_key": report.family_key,
             "spread": held.spread if report.spread is None else report.spread,
-            "spread_limit": held.spread_limit
-            if report.spread_limit is None
-            else report.spread_limit,
             "pending": _dump_pending(owed),
             "read_state": report.state,
             "taken_at": now.isoformat(),
             "posture": report.config,
         },
     )
-    await _insert_events(session, _event_rows(report, canary, sweep, limit_hit, now))
+    await _insert_events(session, _event_rows(report, family_key, sweep, now))
     return owed
 
 
@@ -330,8 +307,7 @@ async def settle(session: AsyncSession, failed: set[str]) -> None:
     if pending == _nothing():
         return
     kept = KmsDeltas(
-        canary=pending.canary if CANARY_RULE in failed else {},
+        family_key=pending.family_key if FAMILY_KEY_RULE in failed else {},
         sweep=pending.sweep if SWEEP_RULE in failed else {},
-        limit_hit=pending.limit_hit if SWEEP_RULE in failed else frozenset(),
     )
     await state.write_kms(session, {**stored, "pending": _dump_pending(kept)})

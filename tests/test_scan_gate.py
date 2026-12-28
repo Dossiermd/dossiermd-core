@@ -15,6 +15,7 @@ infected verdict), so its bytes are really gone.
 from __future__ import annotations
 
 import io
+import ipaddress
 import uuid
 import zipfile
 from dataclasses import dataclass
@@ -25,6 +26,7 @@ import pytest
 import app.db as _appdb  # rebound by the `client` fixture; NOT the conftest db_session
 from app.models.document import Document, ParseStatus, ScanStatus
 from app.models.family import FamilyMember
+from app.security import outward_seal as seal
 from app.security.principal import Principal
 from app.services import file_scan
 from tests.file_safety_helpers import CORPUS
@@ -177,6 +179,8 @@ def gate_world(client):
     app.dependency_overrides[get_redis] = lambda: handles
 
     async def build(*, kind: str, state: str) -> GateWorld:
+        # Each family signs up from an address of its own, or the sign-up limit ends the test.
+        client._transport.client = (str(ipaddress.IPv6Address(uuid.uuid4().int)), 12345)
         token, unit, member = await _ctx(client, f"gate-{uuid.uuid4().hex[:8]}@example.com")
         world = GateWorld(client, token, unit, member)
         if kind in ("document", "document_link"):
@@ -308,7 +312,7 @@ async def test_collection_link_with_one_pending_slice_is_unknown(gate_world):
 async def test_capability_refusal_precedes_password_bytes_decrypt_zip_and_audit(
     gate_world, monkeypatch, kind, state, password
 ):
-    from app.services import file_snapshot, share_link
+    from app.services import file_snapshot
 
     world = await gate_world(kind=kind, state=state)
     calls: list[str] = []
@@ -327,9 +331,6 @@ async def test_capability_refusal_precedes_password_bytes_decrypt_zip_and_audit(
 
         return wrapped
 
-    monkeypatch.setattr(
-        "app.api.public.check_share_password", spy("kdf", share_link.check_share_password)
-    )
     for target, name in (
         ("app.services.file_snapshot.capture_servable_file", "blob"),
         ("app.services.file_snapshot.decrypt_file_snapshot", "decrypt"),
@@ -344,7 +345,7 @@ async def test_capability_refusal_precedes_password_bytes_decrypt_zip_and_audit(
     if password == "absent":
         world.link_password = None
     elif password == "wrong":
-        world.link_password = "WRONG-PASS-123"
+        world.link_password = "WRNG-PASS-2345"
     for path in ("/capabilities/document/meta", "/capabilities/document/content"):
         r = await world.client.post(path, json={}, headers=world.headers("capability"))
         assert r.status_code == 404, r.text
@@ -357,8 +358,39 @@ async def _zip_names(r) -> list[str]:
     return sorted(zipfile.ZipFile(io.BytesIO(r.content)).namelist())
 
 
+async def _shared_files(world) -> list[int]:
+    """The answer for each file of a shared study, as its recipient's page asks for them."""
+    copy = world.client._transport.handles[world.capability_handle]
+    headers = {
+        "X-Capability-Handle": world.capability_handle,
+        "X-Share-Auth": seal.b64u(seal.password_keys(copy.password, copy.salt).auth),
+    }
+    return [
+        (
+            await world.client.post(
+                "/capabilities/document/sealed", json={"index": index}, headers=headers
+            )
+        ).status_code
+        for index in range(len(world.doc_ids))
+    ]
+
+
+async def _share_again(world) -> None:
+    link = await world.client.post(
+        world.fill("/families/{unit}/collections/{coll}/share-links"),
+        json={},
+        headers=world.headers("session"),
+    )
+    assert link.status_code == 201, link.text
+    opened = await world.client.post(
+        "/capabilities/open", json={"purpose": "document", "token": link.json()["token"]}
+    )
+    world.capability_handle = opened.json()["handle"]
+
+
 async def test_collection_leaves_blocked_slices_out(gate_world):
-    """A blocked slice is left out of the zip (download and public link); the rest is served."""
+    """A blocked slice is left out of the zip and of the next link, and its copy on an earlier
+    link stops."""
     world = await gate_world(kind="collection_link", state="clean")
     await _block("document", world.doc_ids[0])
     r = await world.client.get(
@@ -366,9 +398,9 @@ async def test_collection_leaves_blocked_slices_out(gate_world):
     )
     assert r.status_code == 200, r.text
     assert await _zip_names(r) == sorted(f"{doc_id}.txt" for doc_id in world.doc_ids[1:])
-    r = await world.client.post(CONTENT, json={}, headers=world.headers("capability"))
-    assert r.status_code == 200, r.text
-    assert await _zip_names(r) == sorted(f"{doc_id}.txt" for doc_id in world.doc_ids[1:])
+    assert await _shared_files(world) == [404, 200, 200]
+    await _share_again(world)
+    assert await _shared_files(world) == [200, 200, 404]
 
 
 async def test_clean_and_not_scanned_are_served(gate_world):
@@ -634,10 +666,8 @@ async def test_unavailable_slices_are_left_out_of_a_collection_zip(gate_world, s
     names = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
     assert len(names) == len(world.doc_ids) - 1
     assert not any(str(missing) in name for name in names)
-    shared = await world.client.post(CONTENT, json={}, headers=world.headers("capability"))
-    assert shared.status_code == 200, shared.text
-    shared_names = zipfile.ZipFile(io.BytesIO(shared.content)).namelist()
-    assert len(shared_names) == len(world.doc_ids) - 1
+    await _share_again(world)
+    assert await _shared_files(world) == [200, 200, 404]
 
 
 @pytest.mark.parametrize("status", [ScanStatus.pending, ScanStatus.blocked])

@@ -34,14 +34,13 @@ class SignalKind(str, enum.Enum):
     LINK_PROBE = "link.probe"
     PROBE_UNMATCHED = "probe.unmatched"
     WEBHOOK_FORGED = "webhook.forged"
-    KMS_INTEGRITY = "kms.integrity"
     CIPHER_AUTH_FAILED = "cipher.auth_failed"
     VAULT_KEY_COMMITMENT_MISMATCH = "vault.key_commitment_mismatch"
     SENSOR_COLLECTOR_DEGRADED = "sensor.collector_degraded"
     SENSOR_IDENTITY_BLIND = "sensor.identity_blind"
     FEED_TOR_SEEN = "feed.tor_seen"
     SENSOR_FLUSHER_ALIVE = "sensor.flusher_alive"
-    KMS_CANARY_UNWRAP = "kms.canary_unwrap"
+    KMS_FAMILY_KEY_REQUEST = "kms.family_key_request"
     KMS_KEY_SWEEP = "kms.key_sweep"
     EXEC_UNEXPECTED = "exec.unexpected"
     RUNTIME_UNEXPECTED = "runtime.unexpected"
@@ -128,7 +127,6 @@ SIGNALS: Mapping[SignalKind, SignalSpec] = MappingProxyType(
                 14,
                 {"provider": frozenset({"postmark"})},
             ),
-            SignalSpec(_K.KMS_INTEGRITY, "platform", "high", 90, {}, stores_network=False),
             SignalSpec(_K.CIPHER_AUTH_FAILED, "platform", "high", 90, {}, stores_network=False),
             SignalSpec(
                 _K.VAULT_KEY_COMMITMENT_MISMATCH, "platform", "high", 90, {}, stores_network=False
@@ -156,11 +154,11 @@ SIGNALS: Mapping[SignalKind, SignalSpec] = MappingProxyType(
                 stores_network=False,
             ),
             SignalSpec(
-                _K.KMS_CANARY_UNWRAP,
+                _K.KMS_FAMILY_KEY_REQUEST,
                 "platform",
                 "high",
                 90,
-                {"caller": frozenset({"api", "worker", "app"})},
+                {"caller": frozenset({"api", "worker", "app", "probe"})},
                 stores_network=False,
             ),
             SignalSpec(
@@ -168,10 +166,7 @@ SIGNALS: Mapping[SignalKind, SignalSpec] = MappingProxyType(
                 "platform",
                 "high",
                 90,
-                {
-                    "namespace": frozenset({"family", "totp", "inbound_address", "other"}),
-                    "limit_hit": "flag",
-                },
+                {"namespace": frozenset({"totp", "inbound_address", "other"})},
                 stores_network=False,
             ),
             SignalSpec(

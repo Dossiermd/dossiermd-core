@@ -2,7 +2,7 @@
 
 Two endpoints accept an invite: an *existing* logged-in user
 (``POST /invitations/accept``) and a *brand-new* user creating their account from
-an emailed link (``POST /auth/register-and-accept``). Both run the same join:
+an emailed link (``POST /auth/opaque/invitations/finish``). Both run the same join:
 add the membership, claim the managed person record (if the invite named one), and
 mark the invitation accepted. Kept here so the two paths can never diverge.
 """
@@ -10,7 +10,6 @@ mark the invitation accepted. Kept here so the two paths can never diverge.
 from __future__ import annotations
 
 import datetime
-import logging
 import uuid
 
 from fastapi import HTTPException, status
@@ -27,15 +26,11 @@ from app.models.family import (
     Role,
 )
 from app.models.user import User
-from app.security.principal import Principal
 from app.services.account_acceptance import UNDERAGE_CLAIM_MESSAGE, require_adult_account
 from app.services.erasure.guard import pending_login_erasure
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.journal import claim_journal_for
-from app.services.profile_sync import backfill_user_measurements
 from app.services.quota import ensure_user_seat, quota_refusal
-
-logger = logging.getLogger("dossiermd.invitations")
 
 
 def can_manage_invitation(actor_role: Role | None, invitation_role: Role) -> bool:
@@ -165,10 +160,10 @@ async def apply_acceptance(
     # A graduation invite is the OPPOSITE offer — set up your own account and leave with
     # your record — so it must never be redeemed as a join. Guarded here rather than in the
     # two endpoints because this is the one choke point both join-accept paths
-    # (``/invitations/accept`` and ``/auth/register-and-accept``) funnel through. Without it
+    # (``/invitations/accept`` and ``/auth/opaque/invitations/finish``) funnel through. Without it
     # the person would be joined to the inviting family as a co-member: the invite's
     # ``moveout_retention``/``moveout_connect`` silently dropped, no move-out run, and that
-    # family handed an unintended login. Mirrors ``/auth/register-and-graduate``'s refusal of
+    # family handed an unintended login. Mirrors ``/auth/opaque/invitations/finish``'s refusal of
     # a join token. (The invitation preview, ``/capabilities/invite/preview``, deliberately
     # stays readable for BOTH kinds — the accept page branches on it to offer the right flow.)
     if invitation.kind == "graduation":
@@ -191,7 +186,7 @@ async def apply_acceptance(
     ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "invitation not found or already used")
     # One account = one family (a hard product rule). A brand-new account joining via
-    # register-and-accept has no family yet (allowed); a re-accept into the same family
+    # a new login has no family yet (allowed); a re-accept into the same family
     # is idempotent (allowed). An *existing* account that already belongs to a different
     # family cannot join a second — to co-manage a separate household, use a separate
     # login.
@@ -232,7 +227,7 @@ async def apply_acceptance(
     # Claim the managed person record, if this invite was for one. Their existing
     # history stays put — it's attached to the person, not to whoever added it.
     # LOCKED: the claim is a read-then-write on user_id, and the graduation accept path
-    # (``/auth/register-and-graduate``) takes the same lock before ITS "still managed"
+    # (``/auth/opaque/invitations/finish``) takes the same lock before ITS "still managed"
     # check. Unlocked, the two racing would leave the person claimed here AND graduated
     # into a new family.
     if invitation.member_id is not None:
@@ -287,13 +282,5 @@ async def apply_acceptance(
     if family is None:  # FK guarantees this; keep the type-checker happy
         raise HTTPException(status.HTTP_404_NOT_FOUND, "unit no longer exists")
 
-    # Unify this user's history across the units they now co-own — automatically, so
-    # readings recorded before the link appear everywhere with no manual "sync" step.
-    # Idempotent + best-effort: a hiccup here must never block joining the family.
     await session.flush()
-    try:
-        await backfill_user_measurements(session, user.id, Principal.user(str(user.id)))
-    except Exception:  # noqa: BLE001 — backfill is best-effort
-        logger.warning("profile backfill after join failed for user %s", user.id, exc_info=True)
-
     return family

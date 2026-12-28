@@ -1003,7 +1003,7 @@ async def test_voice_default_person_pending_erasure_is_404(client, pending_perso
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("enforced_mode")  # _release_world mints reviewed reports
+@pytest.mark.usefixtures("enforced_mode", "patient_hsm")  # _release_world mints reviewed reports
 async def test_person_cut_rollback_restores_report_intents(client, *, mail):
     """The cut and its report-intent retirement commit or roll back together."""
     from sqlalchemy import select

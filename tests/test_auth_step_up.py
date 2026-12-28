@@ -16,6 +16,7 @@ from starlette.responses import Response
 
 import app.db as db
 from app.api import auth as auth_api
+from app.api import opaque_auth
 from app.deps import CurrentUser, get_redis
 from app.main import app
 from app.models.device import UserDevice
@@ -23,13 +24,18 @@ from app.models.family import Family, Membership, Role
 from app.models.passkey import WebauthnCredential
 from app.models.user import User
 from app.security import totp
+from app.security.opaque import b64u_encode, oprf_blind
 from app.security.principal import Principal
+from app.security.recovery import prepare_recovery_wrap
 from app.security.tokens import create_token, decode_token
 from app.services import passkeys
 from scripts.limiter_policy import limiter_registry
 from tests.capability_client import issue_reset_token, reset_password
+from tests.device_transport import family_key_on_a_device
 from tests.session_cases import forget_used_codes, refresh
 from tests.test_devices import DEV_A, DEV_B, PASSWORD, _auth, _register
+from tests.test_reset_enforcement import _release
+from tests.test_tno_account_support import proof_start
 from tests.test_twofa import _code
 
 pytestmark = pytest.mark.asyncio
@@ -115,6 +121,10 @@ class MemoryRedis:
         if count == 1:
             self.expirations[key] = argument
         return count
+
+
+# What a device sends in place of the password, for a call whose proof check is faked or not reached.
+PROOF = {"opaque_ceremony_id": "a" * 43, "opaque_ke3": "a" * 43}
 
 
 @pytest.fixture
@@ -244,11 +254,11 @@ async def test_api_token_password_failures_share_reauth_throttle(client, redis):
     assert (await client.get("/me/api-tokens", headers=headers)).json() == []
 
 
-async def test_api_token_missing_factor_does_not_charge_failures(client, redis):
+async def test_api_token_without_a_factor_asks_for_one(client, redis):
     reg = await _register(client, "pat-factor-required@example.com")
     headers = _auth(reg["access_token"])
     secret, _ = await _pat_factor(client, headers)
-    for _ in range(5):
+    for _ in range(2):  # each one started a password proof, which is what the limit counts
         missing = await client.post(
             "/me/api-tokens",
             headers=headers,
@@ -259,14 +269,6 @@ async def test_api_token_missing_factor_does_not_charge_failures(client, redis):
     assert (await client.get("/me/api-tokens", headers=headers)).json() == []
     assert not any("reauth-failure" in key for key in redis.values)
     assert not any("2fa-failure" in key for key in redis.values)
-    # Missing input spends request admission but never the retired five-call mint cap.
-    capped = await client.post(
-        "/me/api-tokens",
-        headers=headers,
-        json={"name": "Integration", "current_password": PASSWORD},
-    )
-    assert capped.status_code == 400
-    redis.values = {k: v for k, v in redis.values.items() if "api-token:user:" not in k}
     created = await client.post(
         "/me/api-tokens",
         headers=headers,
@@ -283,10 +285,10 @@ async def test_api_token_wrong_factor_charges_reauth_failures(client, redis, mem
     headers = _auth(reg["access_token"])
     secret, _ = await _pat_factor(client, headers)
     # Enrollment used one check in the shared five-minute factor budget. Model
-    # its window expiring so all five wrong PAT factors can spend reauth failures.
+    # its window expiring so all wrong PAT factors can spend reauth failures.
     redis.values = {k: v for k, v in redis.values.items() if "rl:2fa:user:" not in k}
     wrong_code = next(f"{n:06}" for n in range(10) if not totp.verify(secret, f"{n:06}"))
-    for _ in range(5):
+    for _ in range(3):  # each counts twice: the started password proof and the wrong code
         wrong = await client.post(
             "/me/api-tokens",
             headers=headers,
@@ -298,7 +300,7 @@ async def test_api_token_wrong_factor_charges_reauth_failures(client, redis, mem
 
     assert (
         memory_auth_policy.failures[auth_account_key("pat-factor-throttle@example.com")]["count"]
-        == 5
+        == 6
     )
     # Isolate the shared failure bucket from the independent mint and check caps.
     redis.values = {
@@ -391,7 +393,8 @@ async def test_api_token_family_refusal_precedes_step_up(client, redis):
             json={
                 "name": "Integration",
                 "family_id": str(uuid.uuid4()),
-                "current_password": "wrong",
+                "current_password": "",
+                **PROOF,
                 "totp_code": recovery_code,
             },
         )
@@ -417,6 +420,7 @@ async def test_api_token_default_family_uses_membership_creation_order(
     # membership); identical times use the membership id. Keep family order opposite both.
     earlier_family_id = uuid.UUID("ffffffff-ffff-ffff-ffff-ffffffffffff")
     created_at = datetime.datetime(2026, 1, 2, tzinfo=datetime.UTC)
+    prepared = await prepare_recovery_wrap(earlier_family_id)
     async with db.SessionLocal() as session:
         first_membership = (
             await session.execute(select(Membership).where(Membership.user_id == user_id))
@@ -424,6 +428,7 @@ async def test_api_token_default_family_uses_membership_creation_order(
         first_membership.created_at = created_at
         session.add(Family(id=earlier_family_id, name="Earlier membership's unit"))
         await session.flush()
+        session.add(await family_key_on_a_device(prepared, user_id))
         session.add(
             Membership(
                 id=uuid.UUID("00000000-0000-0000-0000-000000000001"),
@@ -479,7 +484,8 @@ async def test_api_token_password_reset_revokes_tokens(client, redis):
     token_headers = _auth(created.json()["token"])
     assert (await client.get("/api/v1/whoami", headers=token_headers)).status_code == 200
     reset = await reset_password(client, reset_token, NEW_PASSWORD)
-    assert reset.status_code == 204, reset.text
+    assert reset.json()["held"] is True
+    assert await _release() == 1
     assert (await client.get("/api/v1/whoami", headers=token_headers)).status_code == 401
 
 
@@ -489,10 +495,11 @@ async def test_reset_never_signs_in(client, mail, factor, endpoint):
     email = "reset-step-up@example.com"
     reg = await _register(client, email, DEV_A)
     secret, reset_token = await _factor(email, factor)
-    if (factor, endpoint) == ("passkey", "reset-password"):
-        await _factor(email, "totp")  # a passkey alone is held: test_password_reset_hold.py
     if endpoint == "reset-password":
         response = await reset_password(client, reset_token, NEW_PASSWORD)
+        assert response.status_code == 202, response.text
+        assert response.json().keys() == {"held", "release_at"}
+        assert await _release() == 1
     else:
         response = await client.post(
             "/auth/recover-account",
@@ -503,8 +510,8 @@ async def test_reset_never_signs_in(client, mail, factor, endpoint):
             },
             headers={"X-Device-Id": DEV_B},
         )
-    assert response.status_code == 204, response.text
-    assert response.content == b""
+        assert response.status_code == 204, response.text
+        assert response.content == b""
     assert (await client.get("/me", headers=_auth(reg["access_token"]))).status_code == 401
     assert (await refresh(client, reg["refresh_token"])).status_code == 401
     async with db.SessionLocal() as session:
@@ -520,8 +527,6 @@ async def test_reset_never_signs_in(client, mail, factor, endpoint):
             json={"challenge": login.json()["challenge"], "code": _code(secret)},
         )
         assert verified.status_code == 200 and verified.json()["access_token"]
-    elif (factor, endpoint) == ("passkey", "reset-password"):
-        assert login.json()["totp_required"] is True  # the TOTP this case added stays
     else:
         assert login.json()["access_token"]
     if endpoint == "reset-password":
@@ -735,7 +740,8 @@ async def test_other_reauth_guesses_are_rate_limited(client, redis, endpoint):
             "code": next(f"{n:06}" for n in range(10) if not totp.verify(secret, f"{n:06}")),
         }
     )
-    for _ in range(5):
+    # A wrong code counts twice: the started password proof and the code.
+    for _ in range(5 if endpoint.endswith("change-password") else 3):
         response = await client.post(endpoint, headers=_auth(reg["access_token"]), json=body)
         assert response.status_code in (400, 403), response.text
     response = await client.post(endpoint, headers=_auth(reg["access_token"]), json=body)
@@ -760,7 +766,7 @@ async def test_password_and_code_failures_share_one_reauth_bucket(client, redis)
                 },
             )
         ).status_code == 400
-    for _ in range(3):
+    for _ in range(2):  # each counts twice: the started password proof and the wrong code
         assert (
             await client.post(
                 "/auth/2fa/enable",
@@ -872,11 +878,12 @@ async def test_enrollment_rereads_user_under_a_lock(client, redis, monkeypatch, 
             return await execute(statement, *args, **kwargs)
 
         monkeypatch.setattr(session, "execute", track_lock)
+        monkeypatch.setattr(opaque_auth, "check_credential_proof", AsyncMock(return_value=True))
         with pytest.raises(HTTPException) as refused:
             if endpoint == "setup":
                 await auth_api.twofa_setup(
                     request=Request({"type": "http", "headers": [], "client": None}),
-                    req=TwoFASetupRequest(current_password=PASSWORD),
+                    req=TwoFASetupRequest(**PROOF),
                     redis_degraded=False,
                     current=CurrentUser(stale, Principal.user(str(stale.id))),
                     session=session,
@@ -884,7 +891,7 @@ async def test_enrollment_rereads_user_under_a_lock(client, redis, monkeypatch, 
                 )
             else:
                 await auth_api.twofa_enable(
-                    TwoFAEnableRequest(code=_code(setup["secret"]), current_password=PASSWORD),
+                    TwoFAEnableRequest(code=_code(setup["secret"]), current_password="", **PROOF),
                     request=Request({"type": "http", "headers": [], "client": None}),
                     response=Response(),
                     current=CurrentUser(stale, Principal.user(str(stale.id))),
@@ -1027,10 +1034,13 @@ async def test_twofa_challenge_has_five_failures_across_ips(
         ).status_code == 400
         opaque = ratelimit.network_bucket(ratelimit.ClientIdentity(address, "caddy", True))
         assert opaque is not None
-        assert memory_auth_policy.counters[f"auth:v1:network:factor:{opaque}"] == (1, 60_000)
-    # Let the account delay expire: the exhausted challenge must still refuse a
+        assert memory_auth_policy.counters[f"auth:v1:network:factor:{opaque}"] == (
+            1,
+            60_000 + 2_000 * attempt,
+        )
+        memory_auth_policy.advance(2)
+    # The account's own delay has passed each time: the exhausted challenge must still refuse a
     # correct code from another verified network.
-    memory_auth_policy.advance(2)
     response = await client.post(
         "/auth/2fa/verify",
         headers={"X-Forwarded-For": "203.0.113.6"},
@@ -1145,13 +1155,13 @@ async def test_successful_twofa_challenge_is_single_use(client, redis):
     ).status_code == 200
 
 
-async def test_passkey_factor_guesses_are_failures_and_success_keeps_the_count(client, redis):
+async def test_passkey_factor_guesses_are_failures_and_a_full_proof_clears_them(client, redis):
     email = "passkey-factor-limit@example.com"
     reg = await _register(client, email)
     secret, _ = await _factor(email, "totp")
     headers = _auth(reg["access_token"])
     wrong = next(f"{n:06}" for n in range(10) if not totp.verify(secret, f"{n:06}"))
-    for _ in range(4):
+    for _ in range(2):  # each counts twice: the started password proof and the wrong code
         assert (
             await client.post(
                 "/auth/passkeys/register/begin",
@@ -1172,15 +1182,15 @@ async def test_passkey_factor_guesses_are_failures_and_success_keeps_the_count(c
             },
         )
     ).status_code == 200
-    # Continue after the independent five-check window without clearing failure counters.
-    redis.values = {k: v for k, v in redis.values.items() if "rl:2fa:user:" not in k}
-    assert (
-        await client.post(
-            "/auth/2fa/disable",
-            headers=headers,
-            json={"current_password": PASSWORD, "code": wrong},
-        )
-    ).status_code == 400
+    # Password and code were both right, so the count starts again.
+    for _ in range(3):
+        assert (
+            await client.post(
+                "/auth/2fa/disable",
+                headers=headers,
+                json={"current_password": PASSWORD, "code": wrong},
+            )
+        ).status_code == 400
     assert (
         await client.post(
             "/auth/passkeys/register/begin",
@@ -1193,11 +1203,9 @@ async def test_passkey_factor_guesses_are_failures_and_success_keeps_the_count(c
     ).status_code == 429
 
 
-async def test_exhausted_reauth_limit_precedes_password_verification(
-    client, redis, monkeypatch, memory_auth_policy
+async def test_exhausted_reauth_limit_precedes_the_password_proof(
+    client, redis, memory_auth_policy
 ):
-    from unittest.mock import AsyncMock
-
     reg = await _register(client, "early-throttle@example.com")
     async with db.SessionLocal() as session:
         user = (await session.execute(select(User))).scalar_one()
@@ -1208,19 +1216,13 @@ async def test_exhausted_reauth_limit_precedes_password_verification(
             "ready": 2000,
             "expires": 900000,
         }
-    verify = AsyncMock()
-    monkeypatch.setattr(auth_api, "verify_password_async", verify)
-    assert (
-        await client.post(
-            "/auth/change-password",
-            headers=_auth(reg["access_token"]),
-            json={
-                "current_password": PASSWORD,
-                "new_password": NEW_PASSWORD,
-            },
-        )
-    ).status_code == 429
-    verify.assert_not_called()
+    for path in ("/auth/opaque/reauth/start", "/auth/opaque/change-password/start"):
+        body = {"ke1": b64u_encode(proof_start(PASSWORD, "early-throttle@example.com").ke1)}
+        if "change" in path:
+            body["blinded_element"] = b64u_encode(oprf_blind(NEW_PASSWORD)[1])
+        refused = await client.post(path, headers=_auth(reg["access_token"]), json=body)
+        assert refused.status_code == 429, refused.text
+        assert "ke2" not in refused.text
 
 
 async def test_unknown_twofa_challenge_refuses_without_session_rejection(client, redis):
@@ -1291,9 +1293,10 @@ async def test_concurrent_enrollment_waits_for_the_user_lock(pg_client, monkeypa
             return await execute(statement, *args, **kwargs)
 
         monkeypatch.setattr(stale_session, "execute", signal_lock)
+        monkeypatch.setattr(opaque_auth, "check_credential_proof", AsyncMock(return_value=True))
         if endpoint == "setup":
             call = auth_api.twofa_setup(
-                req=TwoFASetupRequest(current_password=PASSWORD),
+                req=TwoFASetupRequest(**PROOF),
                 request=Request({"type": "http", "headers": [], "client": None}),
                 current=CurrentUser(stale, Principal.user(str(stale.id))),
                 session=stale_session,
@@ -1302,7 +1305,7 @@ async def test_concurrent_enrollment_waits_for_the_user_lock(pg_client, monkeypa
             )
         else:
             call = auth_api.twofa_enable(
-                TwoFAEnableRequest(code=_code(setup["secret"]), current_password=PASSWORD),
+                TwoFAEnableRequest(code=_code(setup["secret"]), current_password="", **PROOF),
                 request=Request({"type": "http", "headers": [], "client": None}),
                 response=Response(),
                 current=CurrentUser(stale, Principal.user(str(stale.id))),
@@ -1377,92 +1380,25 @@ async def test_passkey_storage_failure_does_not_consume_the_recovery_code(
         assert len(list((await session.execute(select(WebauthnCredential))).scalars())) == 1
 
 
-@pytest.mark.pg
-async def test_concurrent_change_password_guesses_are_serialized(pg_client, monkeypatch):
-    """Admission caps pending guesses; KDF preparation must not hold the user lock."""
+async def test_concurrent_password_guesses_are_capped(client, redis):
+    """Every started proof is one guess, charged before the key service answers it."""
     import asyncio
 
-    from fastapi import HTTPException
-    from sqlalchemy import text
+    email = "concurrent-guesses@example.com"
+    headers = _auth((await _register(client, email))["access_token"])
 
-    from app.schemas import ChangePasswordRequest
-    from tests.pg_races import PgRaceHarness
+    async def guess():
+        return await client.post(
+            "/auth/opaque/change-password/start",
+            headers=headers,
+            json={
+                "ke1": b64u_encode(proof_start("a wrong password", email).ke1),
+                "blinded_element": b64u_encode(oprf_blind(NEW_PASSWORD)[1]),
+            },
+        )
 
-    redis = MemoryRedis()
-    email = f"password-lock-{uuid.uuid4().hex}@example.com"
-    await _register(pg_client, email)
-    ready = asyncio.Queue()
-    start = asyncio.Event()
-    release_verifier = asyncio.Event()
-    verifying = asyncio.Queue()
-    refused = asyncio.Queue()
-    participant_pids = {}
-    verified = 0
-
-    async def wrong_password(*args, **kwargs):
-        nonlocal verified
-        verified += 1
-        verifying.put_nowait(participant_pids[asyncio.current_task()])
-        await release_verifier.wait()
-        return False
-
-    monkeypatch.setattr(auth_api, "verify_password_async", wrong_password)
-
-    async def attempt():
-        async with db.SessionLocal() as session:
-            user = (await session.execute(select(User).where(User.email == email))).scalar_one()
-            pid = await session.scalar(text("SELECT pg_backend_pid()"))
-            participant_pids[asyncio.current_task()] = pid
-            ready.put_nowait((pid, session.bind))
-            await start.wait()
-            try:
-                await auth_api.change_password(
-                    ChangePasswordRequest(current_password="wrong", new_password=NEW_PASSWORD),
-                    request=Request({"type": "http", "headers": [], "client": None}),
-                    response=Response(),
-                    current=CurrentUser(user, Principal.user(str(user.id))),
-                    session=session,
-                    redis=redis,
-                )
-            except HTTPException as refusal:
-                status_code = refusal.status_code
-            else:
-                pytest.fail("A wrong password was accepted")
-        # Publish completion only once the participant's session has closed.
-        # Async rollback/connection release can still yield after a 429 is raised.
-        refused.put_nowait(status_code)
-        return status_code
-
-    tasks = [asyncio.create_task(attempt()) for _ in range(8)]
-    try:
-        participants = [await asyncio.wait_for(ready.get(), timeout=5) for _ in tasks]
-        pids = {pid for pid, _ in participants}
-        assert len(pids) == len(tasks)
-        race = PgRaceHarness(participants[0][1])
-        start.set()
-        admitted = {await asyncio.wait_for(verifying.get(), timeout=5) for _ in range(5)}
-        assert len(admitted) == 5 and admitted <= pids
-        assert [await asyncio.wait_for(refused.get(), timeout=5) for _ in range(3)] == [429] * 3
-        assert verified == 5
-        assert sum(not task.done() for task in tasks) == 5
-        async with race.observer() as observer:
-            # Prove on PostgreSQL that the five parked verifiers leave the target
-            # row writable. The merged contract moved verification before locking.
-            user = await observer.scalar(
-                select(User).where(User.email == email).with_for_update(nowait=True)
-            )
-            assert user is not None
-            await observer.rollback()
-        release_verifier.set()
-        results = await asyncio.wait_for(asyncio.gather(*tasks), timeout=10)
-        assert results.count(400) == 5
-        assert results.count(429) == 3
-        assert verified == 5
-    finally:
-        for task in tasks:
-            if not task.done():
-                task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+    answers = [r.status_code for r in await asyncio.gather(*(guess() for _ in range(8)))]
+    assert sorted(answers) == [200] * 5 + [429] * 3
 
 
 @pytest.mark.parametrize("separate_issuer", [False, True])
@@ -1500,7 +1436,9 @@ async def test_reencoded_twofa_challenge_is_still_single_use(client, redis, sepa
 
 
 @pytest.mark.parametrize("separate_issuer", [False, True])
-async def test_reencoded_twofa_challenge_shares_its_failure_budget(client, redis, separate_issuer):
+async def test_reencoded_twofa_challenge_shares_its_failure_budget(
+    client, redis, memory_auth_policy, separate_issuer
+):
     email = "reencoded-budget@example.com"
     await _register(client, email)
     secret, _ = await _factor(email, "totp")
@@ -1523,6 +1461,7 @@ async def test_reencoded_twofa_challenge_shares_its_failure_budget(client, redis
         )
         assert response.status_code == 400
         assert response.json()["detail"] == "invalid code"
+        memory_auth_policy.advance(2)
     for padding in ("", "="):
         assert decode_token(challenge + padding, expected_type="twofa") == decode_token(
             challenge, expected_type="twofa"
@@ -1539,9 +1478,7 @@ async def test_reencoded_twofa_challenge_shares_its_failure_budget(client, redis
 
 
 @pytest.mark.parametrize("operation", ["begin", "delete"])
-async def test_passkey_missing_factor_does_not_charge_a_failure(
-    client, redis, monkeypatch, operation
-):
+async def test_passkey_missing_factor_does_not_charge_a_failure(client, redis, operation):
     email = f"missing-factor-{operation}@example.com"
     reg = await _register(client, email)
     secret, _ = await _factor(email, "totp")
@@ -1560,27 +1497,13 @@ async def test_passkey_missing_factor_does_not_charge_a_failure(
     else:
         path = "/auth/passkeys/register/begin"
         method = "POST"
-    verify = AsyncMock(wraps=auth_api.verify_password_async)
-    monkeypatch.setattr(auth_api, "verify_password_async", verify)
-    for _ in range(5):
-        response = await client.request(
-            method, path, headers=headers, json={"current_password": PASSWORD}
-        )
-        assert response.status_code == 400, response.text
-        assert response.json()["detail"] == "two-factor code is required"
-    assert verify.await_count == 0
-    assert not any("reauth-failure" in key for key in redis.values)
-    assert not any("2fa-failure" in key or "rl:2fa:user:" in key for key in redis.values)
-    verify.reset_mock()
-    capped = await client.request(
+    missing = await client.request(
         method, path, headers=headers, json={"current_password": PASSWORD}
     )
-    assert capped.status_code == 400, capped.text
-    verify.assert_not_called()
+    assert missing.status_code == 400, missing.text
+    assert missing.json()["detail"] == "two-factor code is required"
     assert not any("reauth-failure" in key for key in redis.values)
     assert not any("2fa-failure" in key or "rl:2fa:user:" in key for key in redis.values)
-    # Reset only the independent call cap; missing input spent no failure or factor budget.
-    redis.values = {k: v for k, v in redis.values.items() if "signin-method:user:" not in k}
     valid = await client.request(
         method,
         path,
@@ -1588,7 +1511,6 @@ async def test_passkey_missing_factor_does_not_charge_a_failure(
         json={"current_password": PASSWORD, "totp_code": _code(secret)},
     )
     assert valid.status_code == (204 if operation == "delete" else 200), valid.text
-    verify.assert_awaited_once()
 
 
 @pytest.mark.parametrize("method", ["set", "get", "eval"])
@@ -1627,7 +1549,11 @@ async def test_passkey_registration_redis_failure_is_bounded_and_plain(
     # Bound the injected outage, after the healthy setup ceremony has completed.
     monkeypatch.setattr("app.services.ratelimit._REDIS_TIMEOUT_S", 0.01)
 
+    working = getattr(redis, method)
+
     async def unavailable(*args, **kwargs):
+        if method == "set" and not str(args[0]).startswith("pk:reg:"):
+            return await working(*args, **kwargs)
         if failure == "stall":
             await asyncio.Event().wait()
         raise ConnectionError("raw Redis failure")

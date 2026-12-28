@@ -24,8 +24,7 @@ PRODUCTION_BACKUP_LIMITS = dict(
     max_member_bytes=268435456,
     max_decoded_bytes=10737418240,
 )
-SOURCE_MASTER_LABEL = "dossiermd/backup-corpus/synthetic/source-master/v1"
-DESTINATION_MASTER_LABEL = "dossiermd/backup-corpus/synthetic/destination-master/v1"
+ENVELOPE_BYTES = 32  # what a v2.1 envelope adds to its plaintext
 AT = dt.datetime(2026, 1, 15, 12, tzinfo=dt.UTC)
 PRINCIPAL_NAME = "synthetic-backup-corpus"
 
@@ -42,34 +41,19 @@ def digest_file(path):
     return digest.hexdigest()
 
 
-async def seed_family(session, output):
-    from mnemonic import Mnemonic
-
-    from app.models.document import Document, DocumentType, RecordDocumentLink, ScanStatus
-    from app.models.exercise import WorkoutExercise, WorkoutSession, WorkoutSet
+async def seed_family(session):
     from app.models.family import Family, FamilyMember
-    from app.models.family_key import FamilyKey
-    from app.models.integration import Integration
-    from app.models.measurement import Measurement, MeasurementChunk, MetricType, ObservationSource
-    from app.models.record import MedicalRecord, RecordType
-    from app.models.record_explanation import RecordExplanation, RecordExplanationSource
-    from app.models.schedule import CalendarEvent, EventStatus, EventType
-    from app.security.boundary import open_family_cipher
-    from app.security.kms import LocalKMS
-    from app.security.principal import Principal
-    from app.security.recovery import wrap_dek
-    from app.services.blobstore import FsBlobStore
-    from app.services.measurement_codec import ChunkSample, pack_samples
+    from app.security.recovery import prepare_recovery_wrap
+    from app.security.rotation import build_tno_family_key
 
     fid = synthetic_id("family")
     if await session.get(Family, fid) is not None:
         raise ValueError("synthetic family already exists; use a fresh disposable database")
-    # These labels are public TEST inputs, never operator key material. Crypto
-    # envelopes retain production random nonces/salts; freeze their hashes once.
-    phrase = Mnemonic("english").to_mnemonic(hashlib.sha256(b"largest/phrase").digest())
-    dek = hashlib.sha256(b"dossiermd/backup-corpus/synthetic/largest/dek").digest()
-    salt, wrapped = await asyncio.to_thread(wrap_dek, dek, phrase, fid)
-    source_kms = LocalKMS(hashlib.sha256(SOURCE_MASTER_LABEL.encode()).digest())
+    with await prepare_recovery_wrap(fid) as prepared:
+        phrase = prepared.phrase
+        key, _, bundle = await build_tno_family_key(
+            prepared, owner_user_id=synthetic_id("owner"), owner_pub_kem=None
+        )
     family = Family(id=fid, name="Fictional backup corpus family", created_at=AT, updated_at=AT)
     session.add(family)
     await session.flush()
@@ -80,28 +64,30 @@ async def seed_family(session, output):
         created_at=AT,
         updated_at=AT,
     )
-    session.add_all(
-        [
-            member,
-            FamilyKey(
-                id=synthetic_id("key"),
-                family_id=fid,
-                wrapped_dek=source_kms.wrap(dek, aad=f"family:{fid}".encode()),
-                recovery_salt=salt,
-                recovery_wrapped_dek=wrapped,
-                created_at=AT,
-                updated_at=AT,
-            ),
-        ]
-    )
-    await session.flush()
+    session.add_all([member, key])
+    await session.commit()
+    return fid, phrase, bundle
+
+
+async def seed_records(session, fid, output):
+    from app.models.document import Document, DocumentType, RecordDocumentLink, ScanStatus
+    from app.models.exercise import WorkoutExercise, WorkoutSession, WorkoutSet
+    from app.models.integration import Integration
+    from app.models.measurement import Measurement, MeasurementChunk, MetricType, ObservationSource
+    from app.models.record import MedicalRecord, RecordType
+    from app.models.record_explanation import RecordExplanation, RecordExplanationSource
+    from app.models.schedule import CalendarEvent, EventStatus, EventType
+    from app.security.boundary import open_family_cipher
+    from app.security.principal import Principal
+    from app.services.blobstore import FsBlobStore
+    from app.services.measurement_codec import ChunkSample, pack_samples
 
     def row(model, label, **values):
         values = dict(id=synthetic_id(label), **values)
         if "family_id" in model.__table__.columns:
             values["family_id"] = fid
         if "member_id" in model.__table__.columns:
-            values["member_id"] = member.id
+            values["member_id"] = synthetic_id("member")
         if "created_at" in model.__table__.columns:
             values.update(created_at=AT, updated_at=AT)
         return model(**values)
@@ -131,7 +117,8 @@ async def seed_family(session, output):
             filename="synthetic.txt",
             content_type="text/plain",
             document_type=DocumentType.other,
-            # The exact plaintext length: file reads bound the stored blob by size_bytes + 29.
+            # The exact plaintext length: file reads bound the stored blob by size_bytes plus the
+            # envelope.
             size_bytes=len(b"Synthetic private file\n"),
             scan_status=ScanStatus.clean,
             exclude_from_processing=True,
@@ -241,7 +228,6 @@ async def seed_family(session, output):
         )
         await session.flush()
     await session.commit()
-    return fid, phrase
 
 
 async def write_largest(session, path, manifest, blobs, *, limits, family_id):
@@ -264,7 +250,7 @@ async def write_largest(session, path, manifest, blobs, *, limits, family_id):
             content_type="application/octet-stream",
             storage_backend="db",
             storage_ref=None,
-            size_bytes=limits["max_member_bytes"] - 29,
+            size_bytes=limits["max_member_bytes"] - ENVELOPE_BYTES,
         )
         row["content_path"] = f"documents/{row['id']}.bin"
         bulk.append(row)
@@ -276,12 +262,12 @@ async def write_largest(session, path, manifest, blobs, *, limits, family_id):
         last = (
             limits["max_decoded_bytes"] - len(raw) - sum(map(len, blobs.values())) - sum(sizes[:-1])
         )
-        if not 29 < last <= limits["max_member_bytes"]:
+        if not ENVELOPE_BYTES < last <= limits["max_member_bytes"]:
             raise ValueError("configured corpus cannot fit the production profile")
         if sizes[-1] == last:
             break
         sizes[-1] = last
-        bulk[-1]["size_bytes"] = last - 29
+        bulk[-1]["size_bytes"] = last - ENVELOPE_BYTES
     else:
         raise ValueError("manifest byte accounting did not converge")
     if len(raw) > limits["max_manifest_bytes"] or 1 + len(rows) > limits["max_members"]:
@@ -294,7 +280,7 @@ async def write_largest(session, path, manifest, blobs, *, limits, family_id):
             for name, value in blobs.items():
                 archive.writestr(name, value)
             for row, size in zip(bulk, sizes, strict=True):
-                plaintext = hashlib.shake_256(row["id"].encode()).digest(size - 29)
+                plaintext = hashlib.shake_256(row["id"].encode()).digest(size - ENVELOPE_BYTES)
                 encrypted = cipher.encrypt(
                     plaintext, context=field_aad("document", row["id"], "content_ciphertext")
                 )
@@ -313,7 +299,7 @@ async def emit_corpus(session, output, *, limits=PRODUCTION_BACKUP_LIMITS):
     from app.config import get_settings
     from app.models.document import Document
     from app.security.boundary import open_family_cipher
-    from app.security.kms import LocalKMS
+    from app.security.grant_context import with_vault_bundle
     from app.security.principal import Principal
 
     output.mkdir(parents=True, exist_ok=True)
@@ -321,16 +307,14 @@ async def emit_corpus(session, output, *, limits=PRODUCTION_BACKUP_LIMITS):
     if path.exists() or (output / "expected.json").exists():
         raise ValueError("refusing to overwrite a corpus")
     principal = Principal.worker(PRINCIPAL_NAME)
-    kms = LocalKMS(hashlib.sha256(SOURCE_MASTER_LABEL.encode()).digest())
-    # The generator is a standalone test tool; no production KMS configuration or
-    # nonce generation is changed. Never reuse these public labels for patient data.
     settings = get_settings()
+    fid, phrase, bundle = await seed_family(session)
     with (
-        patch("app.security.boundary.get_kms", return_value=kms),
+        with_vault_bundle(bundle),
         patch.object(settings, "blob_backend", "fs"),
         patch.object(settings, "blob_fs_root", str(output / "source-blobs")),
     ):
-        fid, phrase = await seed_family(session, output)
+        await seed_records(session, fid, output)
         async with open_family_cipher(session, fid, principal, reason="synthetic source offload"):
             document = await session.get(Document, synthetic_id("document"))
             document.storage_backend, document.storage_ref = "fs", "synthetic/document.bin"
@@ -345,6 +329,7 @@ async def emit_corpus(session, output, *, limits=PRODUCTION_BACKUP_LIMITS):
                 name: archive.read(name) for name in archive.namelist() if name != "manifest.json"
             }
         await write_largest(session, path, manifest, blobs, limits=limits, family_id=fid)
+    bundle.zeroize()
     with zipfile.ZipFile(path) as archive:
         entries = archive.infolist()
         actual = dict(
@@ -358,8 +343,6 @@ async def emit_corpus(session, output, *, limits=PRODUCTION_BACKUP_LIMITS):
     metadata = dict(
         family_id=str(fid),
         recovery_code=phrase,
-        source_master_key_label=SOURCE_MASTER_LABEL,
-        destination_master_key_label=DESTINATION_MASTER_LABEL,
         synthetic_only=True,
         fixed_data_timestamp=AT.isoformat(),
         sha256=digest_file(path),

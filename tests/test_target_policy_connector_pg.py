@@ -29,6 +29,7 @@ from app.security.principal import Principal
 from app.services import oauth_health
 from app.services.export_jobs import create_export_job
 from tests.archive_helpers import archive_manifest
+from tests.device_transport import _family_devices
 from tests.policy_assertions import no_policy_effects
 from tests.test_oauth_sync import _make_integration
 from tests.test_profile_sync_permissions import mirror_case
@@ -112,11 +113,6 @@ async def test_connector_policy_serializes_with_actor_change(
             else:
                 await units.remove_membership(family, actor, current, session)
 
-    unwraps = select(AuditLog.id).where(
-        AuditLog.family_id == family, AuditLog.action == AuditAction.key_unwrap
-    )
-    async with pg_race.observer() as observer:
-        before_unwraps = set(await observer.scalars(unwraps))
     with no_policy_effects(monkeypatch) as effects:
         await _run_blocked(
             pg_race, gate, pids, arrived, winner=winner, write=execute, change=revoke
@@ -125,10 +121,9 @@ async def test_connector_policy_serializes_with_actor_change(
         effects.assert_zero()
         assert calls == []
     else:
-        assert effects.boundary_opens >= 1
+        # The credentials are sealed to the server's key service, not to the family's keys.
+        assert effects.kms_unwraps >= 1 and effects.boundary_opens == 0
     async with pg_race.observer() as observer:
-        new_unwraps = set(await observer.scalars(unwraps)) - before_unwraps
-        assert bool(new_unwraps) is (not change_first)
         role = await observer.scalar(
             select(Membership.role).where(
                 Membership.family_id == family, Membership.user_id == actor
@@ -143,10 +138,19 @@ async def test_connector_policy_serializes_with_actor_change(
 
 
 IMPORT_WORKER = r"""
-import asyncio, os, sys, uuid
+import asyncio, json, os, sys, uuid
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from app.services import export_jobs
 from app.models.export_job import ExportJob
+from app.security.grant_context import with_vault_bundle
+from app.security.vault_grant import VaultKeyBundle
+
+def keys():
+    sent = json.loads(os.environ['TEST_FAMILY_KEYS'])
+    return VaultKeyBundle(
+        family_id=uuid.UUID(sent['family_id']), key_epoch=sent['key_epoch'],
+        **{k: bytearray.fromhex(v) for k, v in sent['keys'].items()},
+    )
 
 async def main():
     engine = create_async_engine(os.environ['DM_TEST_DATABASE_URL'])
@@ -158,7 +162,8 @@ async def main():
     export_jobs.load_artifact = observed
     try:
         async with async_sessionmaker(engine, expire_on_commit=False)() as session:
-            await export_jobs.run_export_job(session, uuid.UUID(sys.argv[1]))
+            with with_vault_bundle(keys()):
+                await export_jobs.run_export_job(session, uuid.UUID(sys.argv[1]))
             row = await session.get(ExportJob, uuid.UUID(sys.argv[1]))
             print(f'committed {row.status} {row.error} {len(loaded)}', flush=True)
             await asyncio.Event().wait()
@@ -184,6 +189,26 @@ async def test_import_policy_denial_survives_worker_process_restart(
             json.dumps([{"id": str(family), "display_name": "Synthetic imported person"}]),
         )
     payload = archive.getvalue()
+    bundle = _family_devices[family].bundle(family)
+    family_keys = json.dumps(
+        {
+            "family_id": str(family),
+            "key_epoch": bundle.key_epoch,
+            "keys": {
+                name: bytes(value).hex()
+                for name in (
+                    "dk_standard",
+                    "dk_private",
+                    "priv_vault_seed",
+                    "priv_vault_private_seed",
+                )
+                if (value := getattr(bundle, name)) is not None
+            },
+        }
+    )
+    people = select(func.count()).select_from(FamilyMember).where(FamilyMember.family_id == family)
+    async with pg_race.observer() as session:
+        people_before = await session.scalar(people)
     async with pg_race.observer() as session:
         flag = await session.scalar(select(FeatureFlag).where(FeatureFlag.key == "archive_import"))
         if flag is None:
@@ -242,7 +267,12 @@ async def test_import_policy_denial_survives_worker_process_restart(
             IMPORT_WORKER,
             str(job_id),
             cwd=ROOT,
-            env={**os.environ, "PYTHONPATH": str(ROOT), "DM_ARCHIVE_IMPORT_ENABLED": "true"},
+            env={
+                **os.environ,
+                "PYTHONPATH": str(ROOT),
+                "DM_ARCHIVE_IMPORT_ENABLED": "true",
+                "TEST_FAMILY_KEYS": family_keys,
+            },
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -267,15 +297,7 @@ async def test_import_policy_denial_survives_worker_process_restart(
     async with pg_race.observer() as observer:
         job = await observer.get(ExportJob, job_id)
         assert job.status == "ready" and job.result["members"] == 1
-        imported = list(
-            await observer.scalars(
-                select(FamilyMember).where(
-                    FamilyMember.family_id == family,
-                    FamilyMember.display_name == "Synthetic imported person",
-                )
-            )
-        )
-        assert len(imported) == 1
+        assert await observer.scalar(people) == people_before + 1
 
 
 @pytest.mark.parametrize("change_first", [False, True])
@@ -402,11 +424,6 @@ async def test_connector_policy_rechecks_independent_commit_before_vendor(
     monkeypatch.setattr(integrations, "read_sync_grant", after_decrypt_commit)
     monkeypatch.setattr(oauth_health, "ensure_fresh", forbidden)
     monkeypatch.setattr(oauth_health, "fetch_readings", forbidden)
-    unwraps = select(AuditLog.id).where(
-        AuditLog.family_id == family, AuditLog.action == AuditAction.key_unwrap
-    )
-    async with pg_race.observer() as observer:
-        baseline = set(await observer.scalars(unwraps))
     with no_policy_effects(monkeypatch) as effects:
         async with pg_race.participant("connector-policy-commit") as participant:
             session = participant.session
@@ -416,10 +433,9 @@ async def test_connector_policy_rechecks_independent_commit_before_vendor(
                 == 0
             )
             await session.commit()
-    assert effects.boundary_opens == 1
+    assert effects.kms_unwraps == 1 and effects.boundary_opens == 0
     assert effects.vendor_calls == 0 and effects.email_sends == 0
     assert calls == []
     async with pg_race.observer() as observer:
-        assert len(set(await observer.scalars(unwraps)) - baseline) == 1
         row = await observer.get(Integration, iid)
         assert (row.status, row.last_error) == ("disabled", "policy_denied")

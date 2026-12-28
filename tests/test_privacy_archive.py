@@ -64,6 +64,7 @@ async def test_pat_document_limit_and_offset_count_only_public_rows(client, offs
 @pytest.mark.asyncio
 async def test_pat_document_list_never_loads_private_metadata_or_decrypts(client, monkeypatch):
     from app.api import documents
+    from app.models.document import Document
     from app.security.envelope import FamilyCipher
 
     token, family, member = await _ctx(client, "doc-no-decrypt@example.com")
@@ -76,11 +77,15 @@ async def test_pat_document_list_never_loads_private_metadata_or_decrypts(client
         assert not row.exclude_from_processing, "private metadata reached serialization"
         return original(row, links)
 
-    def no_decrypt(*args, **kwargs):
-        pytest.fail("a metadata list decrypted document content")
+    decrypt = FamilyCipher.decrypt
+    name = Document(id=uuid.UUID(public)).aad_context("filename_ciphertext")
+
+    def names_only(self, blob, **kwargs):
+        assert kwargs["context"] == name, "a metadata list decrypted more than the public name"
+        return decrypt(self, blob, **kwargs)
 
     monkeypatch.setattr(documents, "_to_out", public_out)
-    monkeypatch.setattr(FamilyCipher, "decrypt", no_decrypt)
+    monkeypatch.setattr(FamilyCipher, "decrypt", names_only)
     response = await client.get("/api/v1/documents", headers=_auth(pat))
     assert response.status_code == 200, response.text
     assert [d["id"] for d in response.json()] == [public]

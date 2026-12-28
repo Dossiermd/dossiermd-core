@@ -542,7 +542,6 @@ def test_reviewed_api_runner_bindings_follow_actual_call_chains():
     [
         "member-create",
         "member-update",
-        "report-link",
         "photo-put",
         "photo-get",
         "photo-delete",
@@ -572,9 +571,6 @@ async def test_postcommit_parser_admission(
     from tests.test_documents import _auth, _ctx, _upload_bytes
     from tests.test_photos import PNG
 
-    if action == "report-link":
-        # The mint carries a real review receipt, which binds an enforced session.
-        request.getfixturevalue("enforced_mode")
     token, family, member = await _ctx(client, f"followup-{action}@example.com")
     headers = _auth(token)
     uploaded = await _upload_bytes(
@@ -588,7 +584,6 @@ async def test_postcommit_parser_admission(
     paths = {
         "member-create": ("POST", f"{base}/members", {"json": {"display_name": "Synthetic"}}),
         "member-update": ("PATCH", member_path, {"json": {"display_name": "Changed"}}),
-        "report-link": ("POST", f"{member_path}/report-links", {"json": {"sections": ["profile"]}}),
         "photo-put": (
             "PUT",
             f"{member_path}/photo",
@@ -629,41 +624,31 @@ async def test_postcommit_parser_admission(
 
         headers = await proof_headers(client, headers, family)
 
+    async def stage_parse(session):
+        document = await session.get(Document, document_id)
+        document.parse_status = ParseStatus.pending
+        document.text_ciphertext = None
+        await InlineDispatcher().parse_document(session, document)
+
     original = app.dependency_overrides[get_session]
 
     async def producer_session():
         async for session in original():
-            document = await session.get(Document, document_id)
-            document.parse_status = ParseStatus.pending
-            document.text_ciphertext = None
-            await InlineDispatcher().parse_document(session, document)
+            await stage_parse(session)
             yield session
 
-    if action == "report-link":
-        from tests.report_review_cases import review_token
+    if action == "export":
+        # The job is made only once the request's keys are checked, so the producer stages its
+        # parse intent beside it.
+        from app.api import data as data_api
 
-        receipt = await review_token(client, family, member, {"sections": ["profile"]}, headers)
-        paths[action] = (
-            "POST",
-            f"{member_path}/report-links",
-            {"json": {"sections": ["profile"], "review_token": receipt}},
-        )
-        # The mint ends its preflight transaction (a rollback drops whatever a producer
-        # staged at session creation), so the producer stages its parse intent after the final
-        # locks, inside the mint's own transaction, where the committed drain finds it.
-        from app.api import members as members_api
+        create_job = data_api.create_export_job
 
-        mint = members_api.create_report_link
+        async def producing_job(session, **kwargs):
+            await stage_parse(session)
+            return await create_job(session, **kwargs)
 
-        async def producing_mint(session, **kwargs):
-            result = await mint(session, **kwargs)
-            document = await session.get(Document, document_id)
-            document.parse_status = ParseStatus.pending
-            document.text_ciphertext = None
-            await InlineDispatcher().parse_document(session, document)
-            return result
-
-        monkeypatch.setattr(members_api, "create_report_link", producing_mint)
+        monkeypatch.setattr(data_api, "create_export_job", producing_job)
     else:
         app.dependency_overrides[get_session] = producer_session
     method, path, body = paths[action]

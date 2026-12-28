@@ -213,7 +213,8 @@ async def test_a_failure_counts_like_a_wrong_totp_code(
     assert reply.status_code == 400
     assert not reply.headers.get_list("set-cookie")
     jti = decode_token(challenge, expected_type="passkey_factor")["jti"]
-    assert memory_auth_policy.failures[limits.auth_account_key(EMAIL)]["count"] == 1
+    # The password step before it counted one attempt too.
+    assert memory_auth_policy.failures[limits.auth_account_key(EMAIL)]["count"] == 2
     ceremony = memory_auth_policy.ceremonies[limits.auth_key("factor-jti", jti)]
     assert ceremony["misses"] == 1
     user = await account(EMAIL)
@@ -233,11 +234,13 @@ async def test_the_fifth_miss_ends_the_challenge_and_alerts(
     client,
     mail,
     ceremony_store,  # noqa: F811
+    memory_auth_policy,
     monkeypatch,
 ):
     credential, challenge = await _gated(client)
     assertions_verify(monkeypatch, ok=False)
     for _ in range(5):
+        memory_auth_policy.failures.clear()  # the waits between them have passed
         assert (await _complete(client, challenge, credential)).status_code == 400
     await mail.flush()
     assert any("wrong two-factor" in m["text"] for m in mail.to(EMAIL))

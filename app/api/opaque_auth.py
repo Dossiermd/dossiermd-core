@@ -22,7 +22,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 from pydantic import (
     AfterValidator,
@@ -80,7 +80,6 @@ from app.schemas.sessions import (
     TwofaChallengeOut,
 )
 from app.security.boundary import (
-    CUSTODY_TNO_V3,
     deterministic_demo_vault_bundle,
     open_public_family_cipher,
     provision_tno_family_key,
@@ -142,7 +141,6 @@ from app.services.ratelimit import (
     require_auth_admission,
     security_store_unavailable,
 )
-from app.services.recent_auth import recheck_receipt_binding, require_recent_auth
 from app.services.recovery_hold_cancels import (
     queue_and_send_hold_end,
     queue_hold_end,
@@ -435,7 +433,8 @@ RECOVERY_ESCROW_SERVICE_DOWN = {
 
 class VaultEpochOut(BaseModel):
     epoch: dict[str, str | int]
-    tno_mode: str = "compat"
+    # Clients take any other value to mean "update required".
+    tno_mode: Literal["enforce"] = "enforce"
     recovery_escrow_enabled: bool = False
     pub_recovery: str | None = None
 
@@ -686,13 +685,11 @@ async def vault_epoch(
     """Return the signed X-Wing grant epoch key, ``tno_mode``, and optional ``Pub_Recovery``
     escrow key."""
     await admit_request(redis, request, "vault_epoch")
-    settings = get_settings()
     await EPOCH_STORE.sync_from_khs_if_needed()
     pub_rec = await get_recovery_hsm_client().get_pub_recovery()
     ep = EPOCH_STORE.current_epoch()
     return VaultEpochOut(
         epoch=ep.to_header_dict(),
-        tno_mode=settings.tno_mode,
         recovery_escrow_enabled=pub_rec is not None,
         pub_recovery=b64u_encode(pub_rec) if pub_rec is not None else None,
     )
@@ -709,7 +706,7 @@ async def opaque_register_start(
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
 ) -> OpaqueRegisterStartOut:
-    """Verification on: verify-first, as ``/auth/register`` is. The reply is the same for a
+    """Verification on: verify-first. The reply is the same for a
     taken address and a new one (the same key-service evaluation either way), the code goes
     to the inbox, and nothing is created until ``/finish`` proves it. Verification off (a
     self-host without mail): the ceremony completes at ``/finish`` with no code. A first-owner
@@ -741,7 +738,7 @@ async def opaque_register_start(
             except HTTPException as exc:
                 if exc.status_code != 429:
                     raise
-    # Market availability is checked BEFORE the duplicate-email lookup (as /auth/register):
+    # Market availability is checked BEFORE the duplicate-email lookup:
     # "that email is taken" for a country we won't serve would be an existence oracle.
     refusal = await signup_country_refusal(session, req.country)
     if refusal is not None:
@@ -776,9 +773,6 @@ async def opaque_register_start(
             **registration,
             # Only the caller of this start holds the ceremony id.
             "opaque_ceremony": _ceremony_digest(cid),
-            # No password exists server-side. The legacy code step reads this key,
-            # so it holds a hash nothing matches: that step refuses, never crashes.
-            "password_hash": unusable_password_hash(),
             "submitted_at": datetime.now(UTC).isoformat(),
         }
         if existing is not None or await email_reserved(session, email):
@@ -1251,7 +1245,7 @@ async def opaque_login_finish(
         )
         # Decided once here for the ledger; ``_signin_result`` rechecks it under the account
         # lock. A valid KE3 refunds the attempt charged at /opaque/login/start by clearing
-        # the ledger, but never before a pending second factor completes (as /auth/login).
+        # the ledger, but never before a pending second factor completes.
         passkey_factor = await passkey_is_only_factor(session, user)
         second_factor = user.totp_enabled or passkey_factor
         owner_challenge = None
@@ -1391,10 +1385,7 @@ async def get_vault_keys(
                 await session.execute(
                     select(FamilyKey.family_id, FamilyKey.key_epoch)
                     .join(Membership, Membership.family_id == FamilyKey.family_id)
-                    .where(
-                        Membership.user_id == user.id,
-                        FamilyKey.custody_mode == CUSTODY_TNO_V3,
-                    )
+                    .where(Membership.user_id == user.id)
                     .order_by(FamilyKey.family_id)
                 )
             ).all()
@@ -1408,7 +1399,7 @@ async def get_vault_keys(
             await session.scalars(
                 select(FamilyKey)
                 .join(Membership, Membership.family_id == FamilyKey.family_id)
-                .where(Membership.user_id == user.id, FamilyKey.custody_mode == CUSTODY_TNO_V3)
+                .where(Membership.user_id == user.id)
             )
         ).all()
         for dfk in demo_fks:
@@ -1445,12 +1436,12 @@ async def get_vault_keys(
     )
 
 
-def _strict_needs_opaque_proof(req: StrictTnoIn, user: User) -> bool:
+def _strict_needs_opaque_proof(req: StrictTnoIn) -> bool:
     """Whether a strict-mode commit proves the current OPAQUE credential."""
     return (
         req.opaque_record is not None
         or req.wrapped_user_keys is not None
-        or (req.strict_tno is not None and user.opaque_record is not None)
+        or req.strict_tno is not None
         or req.rebind_ceremony_id is not None
         or req.rebind_ke3 is not None
     )
@@ -1493,7 +1484,6 @@ async def configure_strict_tno(
     current: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
-    step_up_token: str | None = Header(default=None, alias="X-Step-Up-Token"),
 ) -> StrictTnoOut:
     """Owner toggle for strict mode (wiping 72h ``Pub_Recovery`` escrow, pausing
     scheduled email reports, and revoking hosted OAuth MCP grants) + optional 2-step 31-character
@@ -1503,7 +1493,7 @@ async def configure_strict_tno(
     proof also needs the enrolled second factor: the KE3 proves the password only."""
     await require_settled_device(session, current)
     rebind_start = req.rebind_blinded_element is not None or req.rebind_ke1 is not None
-    needs_opaque_proof = not rebind_start and _strict_needs_opaque_proof(req, current.user)
+    needs_opaque_proof = not rebind_start and _strict_needs_opaque_proof(req)
     factor = None
     reservation = await admit_authenticated(
         redis, current, request, "credential_change", charged_at_start=needs_opaque_proof
@@ -1542,7 +1532,7 @@ async def configure_strict_tno(
                 eval_out_pk = b64u_encode(eval_out.server_public_key)
             rebind_cid: str | None = None
             rebind_ke2_b64: str | None = None
-            if req.rebind_ke1 is not None and current.user.opaque_record is not None:
+            if req.rebind_ke1 is not None:
                 rebind_cid, rebind_ke2_b64 = await start_credential_proof(
                     redis, current.user, req.rebind_ke1, prefix="rebind", field_name="rebind_ke1"
                 )
@@ -1567,16 +1557,14 @@ async def configure_strict_tno(
             )
 
         changing_cred = req.opaque_record is not None or req.wrapped_user_keys is not None
-        changing_strict = req.strict_tno is not None
         # Step-up / current OPAQUE credential proof: required for ANY credential change
         # (whether or not has_secret_key is set) AND for toggling strict_tno in either direction.
         # Verified (and its ceremony spent, once) HERE, before any lock, so the proof's Redis
-        # work never runs under the family crypto lock or the account row lock; so is the
-        # recent-auth receipt a strict toggle without an OPAQUE proof needs. Under the locks
-        # the proven credential version (or the receipt's binding, read from the database)
-        # must still be the current one. Three remote calls DO still run under both locks: on
-        # a request without an OPAQUE proof, ``auth_finish(..., "passed")`` (Redis); when an
-        # escrow blob is supplied, ``validate_escrow`` (recovery service); and when strict mode
+        # work never runs under the family crypto lock or the account row lock. Under the locks
+        # the proven credential version must still be the current one. Three remote calls DO
+        # still run under both locks: on a request without an OPAQUE proof,
+        # ``auth_finish(..., "passed")`` (Redis); when an escrow blob is supplied,
+        # ``validate_escrow`` (recovery service); and when strict mode
         # turns on or the credential advances, ``cancel_user_holds_or_503`` (recovery service),
         # which must stay before the commit so a failed cancel rolls the change back.
         proven_version: int | None = None
@@ -1612,11 +1600,6 @@ async def configure_strict_tno(
                 raise security_store_unavailable()
             reservation_finished = True
             proven_version = current.user.opaque_cred_version
-        recent_auth = (
-            await require_recent_auth(redis, current, request, req.family_id, token=step_up_token)
-            if not needs_opaque_proof and changing_strict
-            else None
-        )
 
         await acquire_family_crypto_lock(session, req.family_id, blocking=True)
         membership = await session.scalar(
@@ -1656,24 +1639,14 @@ async def configure_strict_tno(
                 )
         prior_epoch = auth_links.auth_credential_epoch(locked_user)
         now = datetime.now(UTC)
-        needs_proof_now = (
-            changing_cred
-            or (changing_strict and locked_user.opaque_record is not None)
-            or needs_opaque_proof
-        )
-        if needs_proof_now and (
-            proven_version is None or locked_user.opaque_cred_version != proven_version
-        ):
-            # The credential changed (or became OPAQUE) between the proof and the locks.
+        if needs_opaque_proof and locked_user.opaque_cred_version != proven_version:
+            # The credential changed between the proof and the locks.
             raise HTTPException(status.HTTP_409_CONFLICT, CURRENT_CREDENTIAL_CHANGED)
-        if needs_proof_now and factor is None and await _factor_enrolled(session, locked_user):
+        if needs_opaque_proof and factor is None and await _factor_enrolled(session, locked_user):
             # A factor enrolled after the preflight: this request never proved it.
             raise HTTPException(status.HTTP_409_CONFLICT, CURRENT_CREDENTIAL_CHANGED)
         if factor is not None:
             await auth_api.recheck_reauth(session, locked_user, factor)
-        if recent_auth is not None:
-            # Database only: the receipt still binds this login's current credential.
-            await recheck_receipt_binding(session, current, request, recent_auth)
 
         cred_advanced = False
         if changing_cred:
@@ -1776,18 +1749,12 @@ async def configure_strict_tno(
                 )
             ).all()
             for bg in bg_grants:
-                if (
-                    bg.active
-                    or bg.wrapped_share_a is not None
-                    or bg.wrapped_share_b is not None
-                    or bg.wrapped_vault_bundle is not None
-                ):
+                if bg.active or bg.wrapped_share_a is not None or bg.wrapped_share_b is not None:
                     await breakglass_svc.retire_grant_requests(
                         session, bg.id, reason="strict_tno_on"
                     )
                     bg.wrapped_share_a = None
                     bg.wrapped_share_b = None
-                    bg.wrapped_vault_bundle = None
                     bg.active = False
         elif req.recovery_hsm_wrapped is not None:
             escrow_blob = _decode_b64_exact(
@@ -1871,8 +1838,7 @@ async def start_recovery_escrow(
     user = await session.scalar(select(User).where(User.email == email))
     if user is None or not user.is_active or user.is_demo or user.opaque_record is None:
         # Mirror token decode work so unknown accounts have comparable timing and identical error.
-        # A login with no OPAQUE record has no zero-knowledge credential an escrow release
-        # could replace, and its hold must never reach the password-era release cron.
+        # A login with no OPAQUE record has no credential an escrow release could replace.
         with contextlib.suppress(Exception):
             decode_token(req.reset_token, expected_type="reset")
         raise _unavailable
@@ -2201,8 +2167,8 @@ async def release_recovery_escrow(
 
 
 # --- zero-knowledge account flows -----------------------------------------------------------
-# Invitation acceptance, password change, re-authentication and reset for accounts whose
-# password never reaches the server. Each mirrors its password-era route's authority rules.
+# Invitation acceptance, password change, re-authentication and reset. The password never
+# reaches the server.
 
 CURRENT_CREDENTIAL_CHANGED = "Your sign-in settings changed. Please try again."
 STALE_CREDENTIAL_VERSION = {
@@ -2449,10 +2415,9 @@ async def opaque_invitation_start(
     redis: Any = Depends(get_redis),
     x_capability_handle: auth_api.CapabilityHandle = None,
 ) -> OpaqueInviteStartOut:
-    """OPAQUE twin of ``/auth/register-and-accept`` and ``/auth/register-and-graduate``:
-    the same admission, offer checks and mailed inbox proof, with an OPRF evaluation for the
-    new login in place of a password. An unavailable invitation gets the same reply (and a
-    dummy evaluation), with nothing mailed."""
+    """Start a new login for an invitation (joining or graduating): admission, offer checks
+    and mailed inbox proof, with an OPRF evaluation for the new login. An unavailable
+    invitation gets the same reply (and a dummy evaluation), with nothing mailed."""
     budget = StoreBudget()
     async with auth_store_transaction(budget=budget):
         await network_rate_limit(
@@ -2569,7 +2534,7 @@ async def opaque_invitation_finish(
     dispatcher: TaskDispatcher = Depends(get_dispatcher),
     x_capability_handle: auth_api.CapabilityHandle = None,
 ) -> JSONResponse:
-    """OPAQUE twin of ``/auth/invitations/verify``. The invitation is consumed by the
+    """Create the login and accept the invitation. The invitation is consumed by the
     same helpers (``_check_registration_proof``, ``_finish_proved_invitation``); the login is
     created from the OPAQUE record and wrapped keys instead of a password hash.
 
@@ -2597,11 +2562,9 @@ async def opaque_invitation_finish(
     invitation = await auth_api._proof_invitation(session, offer, lock=False)
     async with auth_store_transaction(budget=budget):
         await invitation_attempt_limit(redis, invitation.id, stage="verify", email=invitation.email)
-    # From here this mirrors ``/auth/invitations/verify`` step for step, through the same
-    # shared helpers (the proof check and ``_finish_proved_invitation`` hold every authority
-    # rule). Only the credential differs: nothing is screened or hashed.
+    # The proof check and ``_finish_proved_invitation`` hold every authority rule.
     secret = req.ceremony_secret
-    ch = await auth_api._check_registration_proof(session, invitation, proof, secret, opaque=True)
+    ch = await auth_api._check_registration_proof(session, invitation, proof, secret)
     # No account lookup before valid independent proof and its ceremony commitment.
     if await session.scalar(select(User.id).where(User.email == invitation.email)) is not None:
         ev.consume(ch)
@@ -2656,7 +2619,6 @@ async def opaque_invitation_finish(
                         offer,
                         proof,
                         secret,
-                        password_hash="",
                         prepared=prepared,
                         redis=redis,
                         dispatcher=dispatcher,
@@ -2688,7 +2650,6 @@ async def opaque_invitation_finish(
         offer,
         proof,
         secret,
-        password_hash="",
         prepared=None,
         redis=redis,
         dispatcher=dispatcher,
@@ -2913,8 +2874,8 @@ async def opaque_change_password_finish(
     password-wrapped private keys together. The key pair and every family-key wrap stay as
     they are. Every other session and API token ends; the caller keeps a fresh one.
 
-    The enrolled second factor rides this step: the KE3 proves the password only. Like
-    ``/auth/change-password`` it is not held on a new device, so an owner can always respond."""
+    The enrolled second factor rides this step: the KE3 proves the password only.
+    Not held on a new device, so an owner can always respond."""
     reservation = await admit_authenticated(
         redis, current, request, "credential_change", charged_at_start=True
     )
@@ -3219,7 +3180,7 @@ async def _reset_subject(session: AsyncSession, email: str, token: str | None) -
 async def _reset_families(
     session: AsyncSession, user_id: UUID
 ) -> list[tuple[FamilyKey, Role, bool]]:
-    """Each client-key (tno_v3) family this login belongs to, with its role and whether it is the
+    """Each family this login belongs to, with its role and whether it is the
     ONLY login able to open the family's key at the current epoch (losing that wrap loses the
     data). The rule itself lives in ``password_reset_hold.sole_holder_families``."""
     sole = await password_reset_hold.sole_holder_families(session, user_id)
@@ -3227,7 +3188,7 @@ async def _reset_families(
         await session.execute(
             select(FamilyKey, Membership.role)
             .join(Membership, Membership.family_id == FamilyKey.family_id)
-            .where(Membership.user_id == user_id, FamilyKey.custody_mode == CUSTODY_TNO_V3)
+            .where(Membership.user_id == user_id)
             .order_by(FamilyKey.family_id)
         )
     ).all()
@@ -3287,7 +3248,6 @@ async def _phrase_authority(session: AsyncSession, user: User | None, phrase: st
                 .where(
                     Membership.user_id == user.id,
                     Membership.role == Role.owner,
-                    FamilyKey.custody_mode == CUSTODY_TNO_V3,
                     FamilyKey.recovery_wrapped_dek.is_not(None),
                 )
                 .order_by(FamilyKey.family_id)

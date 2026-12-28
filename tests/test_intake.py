@@ -425,11 +425,11 @@ async def test_public_submit_creates_pending_not_live_via_worker(client):
     link = await _mint_link(client, token, unit_id, person, password_protect=False)
     raw = _token_from_url(link["url"])
 
-    # Meta: no-PHI gate info + no-store; person's FIRST name only.
+    # Meta: no-PHI gate info + no-store; the server can't open the person's name here.
     meta = await _intake(client, "meta", raw)
     assert meta.status_code == 200, meta.text
     assert meta.headers["cache-control"] == "no-store"
-    assert meta.json()["person_name"] == "Uncle"
+    assert meta.json()["person_name"] == "this person"
     assert meta.json()["requires_password"] is False
 
     # The public form returns the Tier-0 catalog only (no chart/PHI read-back).

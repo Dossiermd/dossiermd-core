@@ -297,11 +297,9 @@ mypy app                               # type check (strict)
 # Operator CLI (self-hoster layer of progressive disclosure)
 python -m app.cli gen-key                              # new KMS master key
 python -m app.cli rewrap-master --new-key <b64|hex|@file>  # rotate the KMS master key: re-wrap every
-#   family DEK + every user TOTP secret under the new key (DEK/data untouched). Run with the OLD
-#   DM_MASTER_KEY still set, then swap the env + restart AFTER it succeeds (the CLI prints this).
-python -m app.cli rotate-dek --family <id>             # rotate ONE family's DEK: re-encrypt all Tier-1/2
-#   fields under a fresh DEK (after a co-member leaves / suspected leak); mints a new recovery phrase +
-#   voids the old; drops RAG chunks → run `reindex --family <id> --full` after.
+#   secret the server holds (TOTP, Email-in addresses, connector credentials) under the new key. Family
+#   keys are never under it. Run with the OLD DM_MASTER_KEY still set, then swap the env + restart
+#   AFTER it succeeds (the CLI prints this).
 python -m app.cli reindex --family <id> [--full]       # rebuild a family's RAG vector store (--full re-embeds
 #   everything, e.g. after an embedding-model change; incremental otherwise)
 python -m app.cli export  --family <id> --format fhir  # readable export (json|fhir)
@@ -373,12 +371,12 @@ native date/time input that bypasses these.
 
 ## Encryption model (summary) & security invariants
 
-Everything sensitive flows through a two-level key hierarchy: the KMS master key
-wraps a per-family DEK, which AES-256-GCM-encrypts every Tier-1/2 field (`Tier` 0 =
-operational / 1 = medical / 2 = private; Tier-2 + `exclude_from_processing` = no
-agent may ever read it). `app/security/boundary.py open_family_cipher(...)` is the
+Each family has its own keys, held by its members' devices and stored on the server only sealed
+(per member, and under the recovery phrase). A request brings them; the server's master key never
+wraps them. They AES-256-GCM-encrypt every Tier-1/2 field (`Tier` 0 = operational / 1 = medical /
+2 = private; Tier-2 + `exclude_from_processing` = no agent may ever read it). `app/security/boundary.py open_family_cipher(...)` is the
 ONLY sanctioned path to plaintext — audited, per-family, one unit of work; never
-unwrap a DEK directly. GCM AAD binds ciphertext to its context (`family:<id>`,
+open a key bundle directly. GCM AAD binds ciphertext to its context (`family:<id>`,
 `record:<id>`), so a blob moved between families/records fails decryption by design.
 Full detail: `app/CLAUDE.md` → "Architecture: the encryption flow" (and `SECURITY.md`).
 

@@ -289,12 +289,10 @@ async def test_import_history_survives_encrypted_backup_restore(client, db_sessi
     from app.audit.log import AUDIT_FIXED_REASON
     from app.backup.archive import create_backup_archive, restore_backup_archive
     from app.export.portable import build_portable_archive
-    from app.models.family_key import FamilyKey
     from app.models.measurement import HealthDataSource, Measurement
-    from app.security import boundary
     from app.security.boundary import open_family_cipher
-    from app.security.kms import LocalKMS
     from app.security.principal import Principal
+    from tests.device_transport import open_families_on_the_server
     from tests.import_issue_fixtures import ROW_8_CSV
     from tests.recent_auth_cases import proof_headers
     from tests.test_import_issue_flow import ROW_8_ISSUE, _commit, _scripted, _upload
@@ -312,10 +310,7 @@ async def test_import_history_survives_encrypted_backup_restore(client, db_sessi
     committed = await _commit(client, token, unit, ident)
     assert committed.status_code == 200, committed.text
     source_id = uuid.UUID(committed.json()["source_id"])
-    async with db.SessionLocal() as session:
-        source_key = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == family))
-        original_wrapped_dek = source_key.wrapped_dek
-        await session.commit()
+    open_families_on_the_server(monkeypatch.setattr)
     async with db.SessionLocal() as session:
         spool, _ = await create_backup_archive(session, family, Principal.worker("backup"))
         await session.commit()
@@ -327,61 +322,53 @@ async def test_import_history_survives_encrypted_backup_restore(client, db_sessi
     assert manifest["tables"]["import_runs"][0]["id"] == str(ident)
     assert "requested_by" not in manifest["tables"]["import_runs"][0]
 
-    # A fresh engine AND a different master key: only the recovery phrase bridges them.
-    with monkeypatch.context() as restore_patch:
-        restore_patch.setattr(boundary, "get_kms", lambda: LocalKMS(b"\x28" * 32))
-        assert (
-            await restore_in_scope(
-                restore_backup_archive, db_session, archive, recovery, Principal.worker("restore")
+    # A fresh engine: only the recovery phrase opens the backup.
+    assert (
+        await restore_in_scope(
+            restore_backup_archive, db_session, archive, recovery, Principal.worker("restore")
+        )
+        == family
+    )
+    await db_session.commit()
+    restored = await db_session.get(ImportRun, ident)
+    await db_session.refresh(restored, ["staged_ciphertext"])
+    assert restored.staged_ciphertext == b""
+    assert (restored.status, restored.rows, restored.created, restored.skipped) == (
+        "completed",
+        6,
+        6,
+        1,
+    )
+    assert restored.source_id == source_id and restored.requested_by is None
+    source = await db_session.get(HealthDataSource, source_id)
+    assert (source.external_id, source.reading_count) == ("file_import:csv", 6)
+    rows = list(
+        await db_session.scalars(select(Measurement).where(Measurement.family_id == family))
+    )
+    assert len(rows) == 6
+    async with open_family_cipher(
+        db_session, family, Principal.worker("test"), reason=AUDIT_FIXED_REASON
+    ) as cipher:
+        for row in rows:
+            value = json.loads(
+                cipher.decrypt(row.value_ciphertext, context=row.aad_context("value_ciphertext"))
             )
-            == family
-        )
-        await db_session.commit()
-        restored_key = await db_session.scalar(
-            select(FamilyKey).where(FamilyKey.family_id == family)
-        )
-        assert restored_key.wrapped_dek != original_wrapped_dek
-        restored = await db_session.get(ImportRun, ident)
-        await db_session.refresh(restored, ["staged_ciphertext"])
-        assert restored.staged_ciphertext == b""
-        assert (restored.status, restored.rows, restored.created, restored.skipped) == (
-            "completed",
-            6,
-            6,
-            1,
-        )
-        assert restored.source_id == source_id and restored.requested_by is None
-        source = await db_session.get(HealthDataSource, source_id)
-        assert (source.external_id, source.reading_count) == ("file_import:csv", 6)
-        rows = list(
-            await db_session.scalars(select(Measurement).where(Measurement.family_id == family))
-        )
-        assert len(rows) == 6
-        async with open_family_cipher(
-            db_session, family, Principal.worker("test"), reason=AUDIT_FIXED_REASON
-        ) as cipher:
-            for row in rows:
-                value = json.loads(
-                    cipher.decrypt(
-                        row.value_ciphertext, context=row.aad_context("value_ciphertext")
-                    )
-                )
-                assert (value["value"], value["value2"], row.original_unit) == (128, 82, "mmHg")
-                assert row.source_id == source_id and row.source.value == "health_app"
-        await db_session.commit()
-        assert (
-            await replay_restored(db_session) == 1
-        )  # The restore/replay fence before the guarded export.
-        spool, _ = await build_portable_archive(
-            db_session,
-            family,
-            Principal.worker("test"),
-            export_actor=PolicyActor(None, export_mode="operator"),
-        )
-        try:
-            portable = spool.read()
-        finally:
-            spool.close()
+            assert (value["value"], value["value2"], row.original_unit) == (128, 82, "mmHg")
+            assert row.source_id == source_id and row.source.value == "health_app"
+    await db_session.commit()
+    assert (
+        await replay_restored(db_session) == 1
+    )  # The restore/replay fence before the guarded export.
+    spool, _ = await build_portable_archive(
+        db_session,
+        family,
+        Principal.worker("test"),
+        export_actor=PolicyActor(None, export_mode="operator"),
+    )
+    try:
+        portable = spool.read()
+    finally:
+        spool.close()
 
     def assert_portable(blob):
         with zipfile.ZipFile(io.BytesIO(blob)) as zipped:

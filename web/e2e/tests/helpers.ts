@@ -20,7 +20,7 @@ const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
 /**
  * CI only (`.github/scripts/web-browser-gate.sh`): the serial built-browser
- * suite registers more accounts than `/auth/register` admits per IP per hour, and its browser
+ * suite registers more accounts than sign-up admits per IP per hour, and its browser
  * transport reads (`/auth/browser-context` before every sign-in and page load) pass the per-IP
  * browser admission of 60 per minute, which a run of 2-3 s journeys exceeds: the login page then says
  * "Too many attempts" and no disclaimer ever appears. Before each new fictional account, clear ONLY

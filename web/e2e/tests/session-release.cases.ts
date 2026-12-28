@@ -117,7 +117,7 @@ export function registerReleaseCases(realm: "user" | "admin") {
         await page.getByText("you", { exact: true }).locator("xpath=ancestor::div[contains(@class,'p-4')][1]").getByRole("button").first().click();
         await page.getByLabel("New password (optional)", { exact: true }).fill(next);
       }
-      const held = await c.control.holdNextHeaders(realm === "user" ? "/auth/change-password" : "/admin/admins/:self");
+      const held = await c.control.holdNextHeaders(realm === "user" ? "/auth/opaque/change-password/finish" : "/admin/admins/:self");
       await page.getByRole("button", { name: realm === "user" ? "Change password" : "Save", exact: true }).click();
       // An operator change needs its own fresh passkey confirmation.
       if (realm === "admin") await page.getByRole("button", { name: "Use passkey", exact: true }).click();
