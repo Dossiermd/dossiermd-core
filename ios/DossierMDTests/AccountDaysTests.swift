@@ -7,7 +7,9 @@ final class AccountDaysTests: XCTestCase {
     private struct Fixture: Decodable {
         struct Stamp: Decodable { let `case`: String; let zone: String; let day: String; let now: String; let at: String }
         struct Reading: Decodable { let zone: String; let at: String; let day: String }
+        struct Total: Decodable { let zone: String; let start: String; let end: String; let bucket: String; let day: String }
         let logged_water: [Stamp]
+        let day_totals: [Total]
         let chart_notes: [Stamp]
         let readings: [Reading]
         let day_buckets: [Reading]
@@ -46,6 +48,19 @@ final class AccountDaysTests: XCTestCase {
             XCTAssertEqual(newbornDayKey(v.at), v.day, v.at)
             let steps = MeasurementOut(id: v.at, member_id: "m", metric_type: "steps", unit: "steps", measured_at: v.at, value: 5)
             XCTAssertEqual(dailySeriesMap([steps], true), [v.day: 5], v.at)
+        }
+    }
+
+    func testADayTotalKeepsItsOwnDay() throws {
+        for v in try fixture().day_totals {
+            DateFormatPrefs.timeZone = v.zone
+            let window = MeasurementWindow(start: v.start, end: v.end, tz: v.zone, startDate: "", endDate: "", calendarDays: nil,
+                                           startInstant: try instant(v.start), endExclusiveInstant: try instant(v.end))
+            let bucket = try JSONDecoder().decode(MeasurementDailyOut.self, from: Data("""
+            {"member_id":"m","metric_type":"steps","unit":"steps","day":"\(v.bucket)","grain":"day","hour":-1,"count":2,"total":120}
+            """.utf8))
+            let point = try XCTUnwrap(bucketToPoint(bucket, cumulative: true, within: window))
+            XCTAssertEqual(newbornDayKey(point.measured_at), v.day, v.bucket)
         }
     }
 

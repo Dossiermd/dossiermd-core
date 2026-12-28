@@ -52,6 +52,14 @@ describe("account days", () => {
     expect(isoDay(dayCell(day))).toBe(day);
   });
 
+  it.each(vectors.day_totals)("draws the $bucket total on $day in $zone", ({ zone, start, end, bucket, day }) => {
+    setUserTimeZone(zone);
+    const point = bucketToPoint({
+      member_id: "m", metric_type: "steps", custom_metric: null, unit: "steps", day: bucket, hour: -1, grain: "day", count: 2, total: 120,
+    } as unknown as MeasurementDaily, true, { startMs: Date.parse(start), endExclusiveMs: Date.parse(end) })!;
+    expect(newbornDayKey(point.measured_at)).toBe(day);
+  });
+
   it("keeps the first and last whole day of a range, and today before noon", () => {
     vi.useFakeTimers({ now: Date.parse("2026-07-20T05:00:00Z") });
     setUserTimeZone("Europe/London");
@@ -64,6 +72,7 @@ describe("account days", () => {
 
   it("matches nothing while a typed range is not a date", () => {
     expect(dayInRange("2026-07-01", { preset: "custom", start: "2026-07-01", end: "20266-07-07" })).toBe(false);
+    expect(dayInRange("2026-07-08", { preset: "custom", start: "2026-07-07", end: "9999-12-31" })).toBe(true);
   });
 
   it("places a nutrition point on its own day", () => {

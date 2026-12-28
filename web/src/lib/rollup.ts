@@ -24,7 +24,7 @@
 import { readBudgetCode } from "@/lib/readBudgetMessages";
 import { rangeBounds, type MeasurementWindow, type TimeRangeSel } from "@/lib/timeRange";
 import type { Measurement, MeasurementDaily, RollupCoverage, SeriesSummary } from "@/lib/types";
-import { civilNoonIso, today } from "@/lib/utils";
+import { civilNoonIso, effectiveTimeZone, isoDateInZone, today } from "@/lib/utils";
 
 export type Grain = "raw" | "day" | "hour";
 
@@ -387,6 +387,8 @@ export interface BucketPoint extends Measurement {
  * `within` (the window the buckets were planned over) clamps the stamp into it: an edge bucket's
  * midday or hour can fall outside the slice it summarises (Kathmandu's first UTC day starts at
  * 18:15Z), and a chart that keeps only in-window points would drop it. Whole buckets never move.
+ * A day's total stands on its own date, or two UTC days would be added into one account day; only
+ * what the window's last day already holds of the next UTC day joins it.
  */
 export function bucketToPoint(d: MeasurementDaily, cumulative = false, within?: InstantWindow): BucketPoint | null {
   if (d.count <= 0 || d.unavailable_reason || d.mixed_units) return null;
@@ -398,12 +400,14 @@ export function bucketToPoint(d: MeasurementDaily, cumulative = false, within?: 
   )) return null;
   const value = cumulative ? total : mean;
   if (value == null) return null;
-  const nominal =
-    d.grain === "hour" && d.hour >= 0
-      ? `${d.day}T${String(d.hour).padStart(2, "0")}:00:00.000Z`
-      : civilNoonIso(d.day);
+  const hourly = d.grain === "hour" && d.hour >= 0;
+  const dayTotal = cumulative && !hourly;
+  const lastDay = dayTotal && within ? isoDateInZone(within.endExclusiveMs - 1, effectiveTimeZone()) : null;
+  const nominal = hourly
+    ? `${d.day}T${String(d.hour).padStart(2, "0")}:00:00.000Z`
+    : civilNoonIso(lastDay != null && lastDay < d.day ? lastDay : d.day);
   const nominalMs = Date.parse(nominal);
-  const clampedMs = within
+  const clampedMs = within && !dayTotal
     ? Math.min(Math.max(nominalMs, within.startMs), within.endExclusiveMs - 1)
     : nominalMs;
   const at = clampedMs === nominalMs ? nominal : new Date(clampedMs).toISOString();

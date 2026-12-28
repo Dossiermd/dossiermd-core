@@ -22,8 +22,8 @@ import {
 } from "@/lib/labs";
 import type { BucketPoint } from "@/lib/rollup";
 import type { LabPanel, LabResult } from "@/lib/types";
-import { dayStartMs } from "@/lib/timeRange";
-import { addDaysIso, civilNoonIso, effectiveTimeZone, formatDate, isoDateInZone, titleCase } from "@/lib/utils";
+import { dayEndMs, dayStartMs } from "@/lib/timeRange";
+import { civilNoonIso, effectiveTimeZone, formatDate, isoDateInZone, titleCase } from "@/lib/utils";
 import { Badge } from "@dossiermd/shared/ui/badge";
 import { Card } from "@dossiermd/shared/ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
@@ -236,7 +236,7 @@ function AnalyteTrend({
           notes?: string | null;
         }[],
       },
-      { startMs: dayStartMs(days[0]!), endMs: dayStartMs(addDaysIso(days[days.length - 1]!, 1)) - 1 },
+      { startMs: dayStartMs(days[0]!), endMs: dayEndMs(days[days.length - 1]!) },
       { includePrivate: true, nowMs: Date.parse(exportedOn) },
     );
   }, [series.points, supplements, intakes, doses, episodes, exportedOn]);

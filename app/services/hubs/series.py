@@ -649,12 +649,14 @@ def series_payload(
 ) -> SeriesPayload:
     def bucket_at(b: Bucket) -> datetime.datetime:
         # A day is drawn at the account's noon, like the day series and the regimen markers. A
-        # partial day at either end of the window stays inside it, but a total keeps its own day:
-        # the clients add up the totals of one day.
+        # partial day at either end of the window stays inside it. A total keeps its own day, or
+        # the clients would add two into one; only what the last day already holds of the next UTC
+        # day joins it (web `bucketToPoint`).
         if ms.grain != "day" or ms.window is None:
             return b.at
-        noon = ctx.local_noon(b.at.date())
-        return noon if ms.cumulative else min(max(noon, ms.window.start), ms.window.end)
+        if ms.cumulative:
+            return ctx.local_noon(min(b.at.date(), ctx.local_date(ms.window.end)))
+        return min(max(ctx.local_noon(b.at.date()), ms.window.start), ms.window.end)
 
     second = ref.field == "value2"
     points: list[SeriesPoint] = []

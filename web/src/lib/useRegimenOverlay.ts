@@ -21,8 +21,7 @@ import {
   DEFAULT_LANE_CAP,
   type RegimenLane,
 } from "@/lib/regimenOverlay";
-import { dayStartMs, rangeFetchBounds, type TimeRangeSel, validMeasurementRange } from "@/lib/timeRange";
-import { addDaysIso } from "@/lib/utils";
+import { dayEndMs, dayStartMs, rangeFetchBounds, type TimeRangeSel, validMeasurementRange } from "@/lib/timeRange";
 
 /** Hard ceiling on ad-hoc dose rows. Passing `limit` disables the endpoint's own 366-day
  *  default window, which is why `start` below is always sent too. */
@@ -114,7 +113,7 @@ export function useRegimenOverlay({
       },
       {
         startMs: dayStartMs(start),
-        endMs: end ? dayStartMs(addDaysIso(end, 1)) - 1 : Date.now(),
+        endMs: end ? dayEndMs(end) : Date.now(),
       },
       { includePrivate, cap: DEFAULT_LANE_CAP },
     );

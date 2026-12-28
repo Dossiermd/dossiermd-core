@@ -1268,6 +1268,15 @@ final class DossierMDRepository: @unchecked Sendable {
         }
     }
 
+    /// The saved account's dates and zone, for a tap that starts this process before any screen has
+    /// applied them; what is applied now when nothing is saved. Twin: Android storedDisplayContext.
+    func storedDisplayContext() -> FormatContext {
+        guard let v = vault, let scope = v.activeScope(),
+              let me: Me = readVault(v, scope.user, scope.family, VaultDatasets.ME), me.id == scope.user
+        else { return DateFormatPrefs.context }
+        return resolveFormatContext(accountFormatPreferences(me), deviceDisplayRuntime())
+    }
+
     /// Build a session from the encrypted vault ALONE — no network, no waiting (nil when nothing
     /// has ever been synced on this install).
     ///

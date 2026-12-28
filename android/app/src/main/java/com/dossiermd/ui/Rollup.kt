@@ -316,7 +316,7 @@ fun bucketToPoint(d: MeasurementDailyOut, cumulative: Boolean = false, within: M
     return MeasurementOut(
         id = "rollup:${d.member_id}:${d.metric_type}:${d.custom_metric ?: ""}:${d.day}:${d.hour}",
         member_id = d.member_id, metric_type = d.metric_type, custom_metric = d.custom_metric,
-        unit = d.unit, measured_at = bucketInstant(d, within), value = value,
+        unit = d.unit, measured_at = bucketInstant(d, within, cumulative), value = value,
         value2 = if (cumulative) null else d.value2_mean, source = "device",
     )
 }
@@ -331,10 +331,15 @@ fun bucketToBand(d: MeasurementDailyOut, cumulative: Boolean = false, within: Me
 
 /** A bucket's OWN timestamp: `hour` is 0-23 (UTC) for an hour bucket, -1 for a whole day,
  *  which stands at noon in the display zone so every label names the bucket's own day —
- *  clamped into [within] when given. */
-private fun bucketInstant(d: MeasurementDailyOut, within: MeasurementWindow? = null): String {
-    val nominal = if (d.grain == "hour" && d.hour >= 0) "${d.day}T%02d:00:00Z".format(d.hour)
-    else civilNoonIso(d.day)
+ *  clamped into [within] when given. A day's total stands on its own date, or two UTC days would be
+ *  added into one account day; only what the window's last day already holds of the next UTC day joins it. */
+private fun bucketInstant(d: MeasurementDailyOut, within: MeasurementWindow? = null, cumulative: Boolean = false): String {
+    val hourly = d.grain == "hour" && d.hour >= 0
+    if (cumulative && !hourly) {
+        val last = within?.let { accountDay(it.endExclusiveInstant.toEpochMilli() - 1).toString() }
+        return civilNoonIso(if (last != null && last < d.day) last else d.day)
+    }
+    val nominal = if (hourly) "${d.day}T%02d:00:00Z".format(d.hour) else civilNoonIso(d.day)
     if (within == null) return nominal
     val ms = java.time.Instant.parse(nominal).toEpochMilli()
     val clamped = ms.coerceIn(within.startInstant.toEpochMilli(), within.endExclusiveInstant.toEpochMilli() - 1)

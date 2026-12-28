@@ -4,7 +4,7 @@
  * presets (7D / 14D / 30D / 90D / 1Y / All) plus a custom date range. Mirrors the
  * presets baked into MeasurementChart. The Android twin is `ui/TimeRange.kt`.
  */
-import { addDaysIso, effectiveTimeZone, isoDateInZone, localDaysAgo, today, zonedIso } from "@/lib/utils";
+import { effectiveTimeZone, isoDateInZone, localDaysAgo, today, zonedIso } from "@/lib/utils";
 
 export interface TimeRangeSel {
   preset: string; // "7d" | "14d" | "30d" | "90d" | "1y" | "all" | "custom"
@@ -30,6 +30,11 @@ export function dayStartMs(day: string): number {
   return Date.parse(zonedIso(day, "00:00", effectiveTimeZone()));
 }
 
+/** The last instant of an account day (no next-day string: 9999-12-31 has none). */
+export function dayEndMs(day: string): number {
+  return Date.parse(zonedIso(day, "23:59", effectiveTimeZone())) + 59_999;
+}
+
 /** Resolve a selection to `[start, end]` epoch ms, a custom range as whole account days; `start === null` means all-time. */
 export function rangeBounds(sel: TimeRangeSel, now: number = Date.now()): {
   start: number | null;
@@ -38,7 +43,7 @@ export function rangeBounds(sel: TimeRangeSel, now: number = Date.now()): {
   if (sel.preset === "custom" && sel.start && sel.end) {
     if (!validMeasurementRange(sel)) return { start: Number.NaN, end: Number.NaN };
     const [first, last] = sel.start <= sel.end ? [sel.start, sel.end] : [sel.end, sel.start];
-    return { start: dayStartMs(first), end: dayStartMs(addDaysIso(last, 1)) - 1 };
+    return { start: dayStartMs(first), end: dayEndMs(last) };
   }
   const p = TIME_RANGE_PRESETS.find((x) => x.key === sel.preset);
   if (p?.days != null) return { start: now - p.days * DAY, end: now };

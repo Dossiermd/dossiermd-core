@@ -1145,24 +1145,24 @@ final class ReminderPollTests: XCTestCase {
 
     /// These two zones never share a date, so the device's own zone can match at most one of them.
     func testATapThatStartsTheAppUsesTheStoredAccountZone() async throws {
-        let before = DateFormatPrefs.timeZone
-        addTeardownBlock { WidgetSnapshotStore.clear(); DateFormatPrefs.timeZone = before }
-        // The last one was just chosen in Settings: the snapshot still names the zone before it.
-        for (stored, chosen): (String, String?) in [("Pacific/Kiritimati", nil), ("Pacific/Pago_Pago", nil), ("Pacific/Pago_Pago", "Pacific/Kiritimati")] {
-            let name = chosen ?? stored
-            DateFormatPrefs.timeZone = chosen
+        for zone in ["Pacific/Kiritimati", "Pacific/Pago_Pago"] {
             RepoStubURLProtocol.reset()
             RepoStubURLProtocol.respond { _ in .init(status: 201, contentType: "application/json", body: Self.intakeJson) }
-            var snapshot = WidgetSnapshotStore.read()
-            snapshot.zone = stored
-            WidgetSnapshotStore.write(snapshot)
-            let today = isoDate(in: try XCTUnwrap(TimeZone(identifier: name)))
+            let key = SymmetricKey(size: .bits256)
+            let vault = OfflineVault(baseDir: directory.appendingPathComponent(UUID().uuidString)) { key }
+            vault.setActiveScope("user-1", "family-1")
+            let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session())
+            let repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
+            var me = Me(id: "user-1", email: "user-1@example.com", display_name: "Fictional person")
+            me.timezone = zone
+            vault.write("user-1", "family-1", VaultDatasets.ME, String(decoding: try JSONEncoder().encode(me), as: UTF8.self))
+            let today = isoDate(in: try XCTUnwrap(TimeZone(identifier: zone)))
             for (day, timed) in [(minusDays(today, 1), false), (today, true)] {
-                _ = await Reminders.logTakenAction(takenRepo(withVault: false), familyId: "family-1", supplementId: "s", dueOn: day)
+                _ = await Reminders.logTakenAction(repo, familyId: "family-1", supplementId: "s", dueOn: day)
                 let sent = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/supplements/s/log", method: "POST").last)
                 let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: XCTUnwrap(sent.body)) as? [String: Any])
-                XCTAssertEqual(body["taken_on"] as? String, day, name)
-                XCTAssertEqual(body["taken_at"] is String, timed, name)
+                XCTAssertEqual(body["taken_on"] as? String, day, zone)
+                XCTAssertEqual(body["taken_at"] is String, timed, zone)
             }
         }
     }

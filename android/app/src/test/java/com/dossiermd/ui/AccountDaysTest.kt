@@ -47,6 +47,13 @@ class AccountDaysTest {
         assertEquals(at, mapOf(it.text("day") to 5.0), dailySeriesMap(listOf(steps), true))
     }
 
+    @Test fun a_day_total_keeps_its_own_day() = each("day_totals") {
+        val window = MeasurementWindow(it.text("start"), it.text("end"), it.text("zone"), "", "", null, it.instant("start"), it.instant("end"))
+        val point = bucketToPoint(MeasurementDailyOut(member_id = "m", metric_type = "steps", unit = "steps", day = it.text("bucket"),
+            grain = "day", count = 2, total = 120.0), cumulative = true, within = window)!!
+        assertEquals(it.text("bucket"), it.text("day"), newbornDayKey(point.measured_at))
+    }
+
     @Test fun a_day_bucket_is_labelled_with_its_own_day() = each("day_buckets") {
         val point = bucketToPoint(MeasurementDailyOut(member_id = "m", metric_type = "heart_rate", unit = "bpm", day = it.text("day"),
             grain = "day", count = 2, total = 120.0, mean = 60.0, min = 55.0, max = 65.0))!!

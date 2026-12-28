@@ -554,19 +554,21 @@ def test_a_day_bucket_is_drawn_inside_its_own_account_day(tz, cumulative):
             for d in days
         ],
     )
-    # local_noon reads only the context's zone.
+    # Both read only the context's zone.
     context = SimpleNamespace(tz=zone)
     context.local_noon = lambda day: ResolveContext.local_noon(context, day)
+    context.local_date = lambda at: ResolveContext.local_date(context, at)
     drawn = [
         p.t
         for p in series_payload(
             context, ms, SeriesRef(domain="measurement", key="heart_rate")
         ).points
     ]
-    assert drawn == sorted(set(drawn))
     if cumulative:  # the clients add up the totals of one day
-        assert [t.astimezone(zone).date() for t in drawn] == days
+        last = datetime.date(2026, 3, 13)
+        assert [t.astimezone(zone).date() for t in drawn] == [min(d, last) for d in days]
     else:
+        assert drawn == sorted(set(drawn))
         assert all(win.start <= t <= win.end for t in drawn)
     for day, at in zip(days[1:-1], drawn[1:-1], strict=True):
         assert at.astimezone(zone) == datetime.datetime.combine(day, datetime.time(12), tzinfo=zone)
