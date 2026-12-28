@@ -43,7 +43,7 @@ from app.models.schedule import (
 from app.models.supplement import Supplement
 from app.models.treatment import TreatmentCycle
 from app.schemas import MINIMUM_ACCOUNT_AGE
-from app.security.boundary import family_cipher_scope, open_family_cipher
+from app.security.boundary import family_cipher_scope
 from app.security.envelope import FamilyCipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
@@ -906,10 +906,12 @@ async def resolve_event(
     *,
     status: EventStatus,
     today: datetime.date,
+    cipher: FamilyCipher | None = None,
 ) -> CalendarEvent | None:
     """Resolve a scheduled event (attended/completed, cancelled, or missed). If it
     recurs, the next occurrence is created and returned regardless of outcome — a
-    cancelled or missed occurrence still rolls the series forward."""
+    cancelled or missed occurrence still rolls the series forward. ``cipher`` is the
+    caller's open family cipher, reused for the next occurrence."""
     await acquire_family_crypto_lock(session, event.family_id, blocking=True)
     # Lock the row so concurrent resolves (a double-tap, or offline-replay + a manual tap)
     # serialize, and record whether THIS call is the first resolution. The next occurrence is
@@ -953,8 +955,8 @@ async def resolve_event(
         await session.flush()
     if next_event is not None or event.supplement_id is not None:
         # Canonicalize linked reminders even when a legacy title is being carried forward.
-        async with open_family_cipher(
-            session, event.family_id, principal, reason="schedule next occurrence"
+        async with family_cipher_scope(
+            session, event.family_id, principal, reason="schedule next occurrence", cipher=cipher
         ) as cipher:
             content = await canonical_event_content(
                 session, cipher, event, decrypt_event(cipher, event)

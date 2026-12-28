@@ -29,7 +29,7 @@ from collections.abc import Sequence
 from typing import Any, Literal
 
 from cryptography.exceptions import InvalidTag
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -241,6 +241,14 @@ async def _match_one(
         # Automated processing never reads, nor proposes changes to, a private event.
         *public_event_filters(),
     )
+    if proposal.kind == "cancel":
+        # Each visit of a series is its own event, and the next one keeps the invite's UID.
+        candidates = candidates.where(
+            or_(
+                CalendarEvent.recurrence_interval.is_(None),
+                CalendarEvent.scheduled_for == proposal.date,
+            )
+        )
     if proposal.uid_hash:
         by_uid = (
             await session.execute(

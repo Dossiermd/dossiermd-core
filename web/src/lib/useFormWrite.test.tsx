@@ -1,7 +1,8 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
-import { adoptRetainedWriteScope, LocalWriteRefusal, useFormWrite, type CapabilityWriteOwner, type WriteAck, type WriteOwner } from "@/lib/useFormWrite";
+import { adoptRetainedWriteScope, isEventMoved, LocalWriteRefusal, useFormWrite, type CapabilityWriteOwner, type WriteAck, type WriteOwner } from "@/lib/useFormWrite";
+import moved from "../../../tests/fixtures/event_moved_v1.json";
 
 const session = vi.hoisted(() => ({ epoch: 1 }));
 vi.mock("@/lib/api", () => ({
@@ -315,6 +316,21 @@ describe("useFormWrite", () => {
     await act(async () => { await result.current.retry(); });
     expect(send.mock.calls[1][0]).toBe(snapshot);
     expect(result.current.failureRevision).toBe(2);
+  });
+
+  it("shows the shared copy for a moved event, which proves that a lost attempt stored nothing", async () => {
+    const send = vi.fn().mockRejectedValueOnce(new Error("lost"))
+      .mockRejectedValueOnce(new ApiError(moved.status, "moved", moved.detail, true));
+    const { result } = setup(send);
+    await act(async () => { await result.current.submit(body()); });
+    expect(result.current.phase).toBe("unknown");
+    await act(async () => { await result.current.retry(); });
+    expect(result.current).toMatchObject({ phase: "failed", error: moved.detail.message, canRetry: false });
+    act(() => { result.current.startNewAfterReview(); });
+    expect(result.current.snapshot).toBeNull();
+    // Only DossierMD's own answer with this code: a gateway's page says nothing about the write.
+    expect(isEventMoved(new ApiError(409, "moved", moved.detail))).toBe(false);
+    expect(isEventMoved(new ApiError(409, "spent", undefined, true))).toBe(false);
   });
 
   it.each([404, 409])("spent_key_requires_deliberate_new_attempt (%s)", async (status) => {

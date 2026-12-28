@@ -20,7 +20,8 @@ The dose records which occurrence it answered (`supplement_intakes.reminder_even
 `reminder_on`, unique together in a family; no foreign key, because a schedule edit re-creates the events),
 so a repeat without a key can neither log twice nor touch the next occurrence. Editing the
 reminder back onto a logged date is a new dose and detaches the old one. Any other date, and
-any date but its own for an appointment, is a 409 with nothing stored. The two columns ride
+any date but its own for an appointment, is a 409 `event_moved` with nothing stored; every
+client shows its sentence with a Refresh button (`EVENT_MOVED`, `shared/TWINS.md`). The two columns ride
 the backup; the portable archive leaves them out, because an import re-creates the reminders.
 The endpoint takes an `Idempotency-Key` (form kind `event_resolve`): a replay answers 200 with
 the current `EventOut`, and a key replayed on a DIFFERENT living reminder or a

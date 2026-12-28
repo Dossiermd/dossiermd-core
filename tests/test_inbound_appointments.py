@@ -485,6 +485,30 @@ async def test_a_cancellation_on_the_same_day_matches(client):
 
 
 @pytest.mark.asyncio
+async def test_a_cancellation_matches_only_its_own_visit_of_a_series(client):
+    token, fid, self_id = await _ctx(client, "series@example.com")
+    eid = await _event(client, token, fid, self_id, "2026-10-14", "Physio session", "Clinic")
+    repeating = await client.patch(
+        f"/families/{fid}/events/{eid}",
+        json={"recurrence_interval": 1, "recurrence_unit": "week"},
+        headers=_auth(token),
+    )
+    assert repeating.status_code == 200, repeating.text
+    words = {"title": "Physio session", "location": "Clinic"}
+    [same, other, moved] = await _match(
+        fid,
+        self_id,
+        [
+            _p("cancel", "2026-10-14", **words),
+            _p("cancel", "2026-10-07", **words),
+            _p("reschedule", "2026-10-07", **words),
+        ],
+    )
+    assert (same.match_event_id, other.match_event_id) == (eid, None)
+    assert moved.match_event_id == eid
+
+
+@pytest.mark.asyncio
 async def test_shared_words_match_a_moved_appointment(client):
     token, fid, self_id = await _ctx(client, "words@example.com")
     await _event(client, token, fid, self_id, "2026-10-20", "Physio session", "Leisure centre")

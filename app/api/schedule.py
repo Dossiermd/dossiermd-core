@@ -703,6 +703,9 @@ async def update_calendar_event(
 #: How far back a living reminder's passed occurrence can still be resolved (a late "taken").
 LATE_RESOLVE_DAYS = 30
 
+#: The clients show this sentence for the ``event_moved`` code (tests/fixtures/event_moved_v1.json).
+EVENT_MOVED = "This event has moved to another date, so nothing was saved. Refresh to see it."
+
 
 def _occurrence_resolvable(event: CalendarEvent, asked: datetime.date, *, is_living: bool) -> bool:
     """Whether a resolve of the occurrence dated ``asked`` can apply to the row as it stands.
@@ -810,7 +813,7 @@ async def _resolve(
     ):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            "This event has moved to another date. Refresh and check it before trying again.",
+            {"code": "event_moved", "message": EVENT_MOVED},
         )
     # The day it is where the event happens; the UTC day for one without a zone.
     event_day = event_local_day(event.timezone, _today(), _now())

@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import select, update
 
 import app.db as _db
+from app.models.audit import AuditAction, AuditLog
 from app.models.document import (
     Document,
     DocumentCollection,
@@ -23,6 +24,7 @@ from app.models.family import Family
 from app.models.inbound_mail import InboundStatus
 from app.models.schedule import CalendarEvent, EventStatus
 from app.services.decrypt import detect_protected_kind
+from app.services.inbound_mail.filing import OTHER_VISIT
 from tests.inbound_mail_fixtures import (
     forward_as_attachment_nested,
     forward_with_text_attachment,
@@ -323,6 +325,60 @@ async def test_a_cancellation_cancels_the_matched_event(client, monkeypatch):
     async with _db.SessionLocal() as session:
         event = await session.get(CalendarEvent, uuid.UUID(event_id))
     assert event.status == EventStatus.cancelled
+
+
+async def _file_cancellation(client, ctx, event_id):
+    await deliver(ics_cancel(sender=SENDER, uid=UID), ctx.address)
+    await drain()
+    msg = (await items(ctx.user_id))[-1]
+    [proposal] = (await _detail(client, ctx, msg))["proposals"]
+    action = {"proposal_id": proposal["proposal_id"], "action": "cancel", "event_id": event_id}
+    return proposal, await _file(client, ctx, msg, appointments=[action])
+
+
+@pytest.mark.asyncio
+async def test_cancelling_one_visit_keeps_the_repeating_appointment(client, monkeypatch):
+    """As in the calendar: the visit is cancelled and the next one is booked, once."""
+    ctx, first = await _ready(
+        client, monkeypatch, "file-cancel-series@example.com", ics_request(sender=SENDER, uid=UID)
+    )
+    pid = (await _detail(client, ctx, first))["proposals"][0]["proposal_id"]
+    added = await _file(client, ctx, first, appointments=[{"proposal_id": pid, "action": "add"}])
+    [event_id] = added.json()["event_ids"]
+    repeating = await client.patch(
+        f"/families/{ctx.unit_id}/events/{event_id}",
+        headers=auth(ctx.token),
+        json={"recurrence_interval": 4, "recurrence_unit": "week"},
+    )
+    assert repeating.status_code == 200, repeating.text
+
+    proposal, resp = await _file_cancellation(client, ctx, event_id)
+    assert proposal["match_event_id"] == event_id
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["event_ids"] == [event_id]
+    visits = sorted(await _events(client, ctx), key=lambda e: e["scheduled_for"])
+    assert [(e["scheduled_for"], e["status"], e["title"]) for e in visits] == [
+        ("2026-10-14", "cancelled", "Asthma review"),
+        ("2026-11-11", "scheduled", "Asthma review"),
+    ]
+    # The cancellation email belongs to the visit it cancelled, not to the next one.
+    [email_document] = resp.json()["document_ids"]
+    assert visits[0]["document_id"] == email_document != visits[1]["document_id"]
+    async with _db.SessionLocal() as session:
+        audited = await session.scalars(
+            select(AuditLog.id).where(
+                AuditLog.action == AuditAction.event_update, AuditLog.resource == event_id
+            )
+        )
+        assert len(list(audited)) == 2  # the edit above and the cancellation, once each
+
+    # The same email again, whose UID the next visit carries, must not cancel that one too.
+    proposal, resp = await _file_cancellation(client, ctx, visits[1]["id"])
+    assert proposal["match_event_id"] is None
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["detail"] == OTHER_VISIT
+    after = sorted(await _events(client, ctx), key=lambda e: e["scheduled_for"])
+    assert [e["status"] for e in after] == ["cancelled", "scheduled"]
 
 
 @pytest.mark.asyncio

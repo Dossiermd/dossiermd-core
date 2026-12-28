@@ -81,6 +81,7 @@ from app.services.schedule import (  # _encrypt_into: the one event-encryption h
     decrypt_event,
     is_reminder_event,
     public_event_filters,
+    resolve_event,
     update_reminder_timing,
 )
 from app.services.supplement import (
@@ -112,6 +113,10 @@ PRIVATE_APPOINTMENT = "A private appointment can't be changed from the Inbox."
 TREATMENT_APPOINTMENT = "Change this treatment day in Treatment cycles, not from the Inbox."
 REMINDER_APPOINTMENT = (
     "This is a repeating reminder. Change it in the calendar, not from the Inbox."
+)
+OTHER_VISIT = (
+    "This email cancels a visit on another day of a repeating appointment. "
+    "Skip it here and check the calendar."
 )
 NOTHING_TO_CHANGE = "Nothing to change"
 LISTED_TWICE = "That record is listed twice."
@@ -293,6 +298,7 @@ async def _apply_appointments(
     targets: dict[uuid.UUID, CalendarEvent],
     link_doc_id: uuid.UUID | None,
     principal: Principal,
+    today: datetime.date,
     cipher: FamilyCipher,
 ) -> list[uuid.UUID]:
     ids: list[uuid.UUID] = []
@@ -330,7 +336,15 @@ async def _apply_appointments(
         # Every target is locked and validated before any documents are stored.
         target = targets[cast(uuid.UUID, action.event_id)]
         if action.action == "cancel":
-            target.status = EventStatus.cancelled
+            # As in the calendar: a repeating appointment goes on with its next visit.
+            await resolve_event(
+                session,
+                target,
+                principal,
+                status=EventStatus.cancelled,
+                today=today,
+                cipher=cipher,
+            )
         else:  # update
             await update_reminder_timing(
                 session,
@@ -355,14 +369,15 @@ async def _apply_appointments(
             target.document_id = link_doc_id
         if uid_hash:
             target.external_uid_hash = uid_hash
-        await record_audit(
-            session,
-            actor_type=principal.actor_type,
-            actor_id=principal.actor_id,
-            action=AuditAction.event_update,
-            family_id=family_id,
-            resource=str(target.id),
-        )
+        if action.action == "update":  # resolve_event audits a cancellation itself
+            await record_audit(
+                session,
+                actor_type=principal.actor_type,
+                actor_id=principal.actor_id,
+                action=AuditAction.event_update,
+                family_id=family_id,
+                resource=str(target.id),
+            )
         ids.append(target.id)
     return ids
 
@@ -560,6 +575,12 @@ async def file_item(
                 is_reminder_event(event) and event.recurrence_interval is not None
             ):
                 raise HTTPException(status.HTTP_409_CONFLICT, REMINDER_APPOINTMENT)
+        # Every visit of a series is its own row: only the visit the email names is cancelled.
+        for proposal, action in wanted:
+            if action.action == "cancel" and action.event_id is not None:
+                event = targets[action.event_id]
+                if event.recurrence_interval is not None and event.scheduled_for != proposal.date:
+                    raise HTTPException(status.HTTP_409_CONFLICT, OTHER_VISIT)
     # Record targets: one table at a time — claims, expenses, medications — each the
     # filing person's (or, for a claim/expense, family-wide) in the path family.
     claim_targets = await _lock_rows(
@@ -759,6 +780,7 @@ async def file_item(
             targets=targets,
             link_doc_id=link_doc_id,
             principal=principal,
+            today=today,
             cipher=cipher,
         )
         for appt in req.new_appointments:  # Exactly like an `add` proposal, typed in by hand

@@ -43,7 +43,9 @@ internal fun FormActionMessage(error: String?, blockedReason: String? = null, mo
         )
         if (onRetry != null) TextButton(onClick = onRetry, enabled = retryEnabled,
             modifier = Modifier.heightIn(min = 48.dp)) { Text(retryLabel) }
-        if (onStartNewAfterReview != null) TextButton(onClick = { reviewing = true },
-            modifier = Modifier.heightIn(min = 48.dp)) { Text("Start a new entry") }
+        // A moved event saved nothing, so there is no history to check: the reset reads it again.
+        val moved = error == EVENT_MOVED
+        if (onStartNewAfterReview != null) TextButton(onClick = { if (moved) onStartNewAfterReview() else reviewing = true },
+            modifier = Modifier.heightIn(min = 48.dp)) { Text(if (moved) "Refresh" else "Start a new entry") }
     }
 }

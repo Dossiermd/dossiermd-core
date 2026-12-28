@@ -185,6 +185,9 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
     A private filing rejects any proposal add/update with 422
     "A private item can't add or change appointments." before filing writes; all-skipped
     proposals allow private document filing.
+    A cancel goes through `resolve_event`, as in the calendar, so a repeating appointment goes on
+    with its next visit. It applies only to the visit on the email's date: `match_events` proposes
+    no other visit of a series, and filing one is a 409 (`OTHER_VISIT`) with nothing filed.
   - **Records**:
     - Contract: `InboxFileRequest` gains `new_appointments`, `claims`, `expenses` and `medications`
       (≤ `MAX_FILED_RECORDS` = 10 each), whose entries nest the canonical create/update schemas (a
