@@ -43,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -137,6 +138,7 @@ fun PersonScreen(
     // (calling [onBack]) instead of the profile's own Back.
     contextBackLabel: String? = null,
     onSelectPerson: (String) -> Unit = {},
+    onBackToPeople: () -> Unit = onBack,
     onSpeakEntry: (String) -> Unit = {},
     onOpenMetric: ((String, String) -> Unit)? = null,
     onOpenTimeline: ((String) -> Unit)? = null,
@@ -161,6 +163,20 @@ fun PersonScreen(
         var documentAuthorizationFailure by remember { mutableStateOf<Pair<Throwable, Long>?>(null) }
         var documentAuthorizationGeneration by remember { mutableStateOf(0) }
         val rejection = documentAuthorizationFailure
+        // DossierMD's own answer outranks whatever is on screen or saved. TWIN: iOS PersonScreen.notFound ↔ web PersonPage.
+        val refused = repo.refusedPeople()?.collectAsState()?.value?.get(session.me.id to fid)?.containsKey(memberId) == true
+        var notFound by remember { mutableStateOf(false) }
+        // Out here because the page is replaced as soon as the person is deleted.
+        var deletionRequestId by remember { mutableStateOf<String?>(null) }
+        deletionRequestId?.let { requestId ->
+            ErasureStatusDialog(
+                requestId,
+                pendingTitle = "This person is being deleted",
+                completedTitle = "This person has been deleted",
+                load = repo.api::erasureRequest,
+                onDismiss = { deletionRequestId = null; onBack() },
+            )
+        }
         if (rejection != null) {
             ScreenColumn(
                 "Person",
@@ -172,6 +188,17 @@ fun PersonScreen(
                     error = rejection.first,
                     attemptedAt = rejection.second,
                     onRetry = { documentAuthorizationFailure = null },
+                )
+            }
+        } else if (refused || notFound) {
+            // Asked again on every visit: they may have been let back in.
+            val again by load(refused) { repo.api.member(fid, memberId) }
+            LaunchedEffect(again) { if (again?.isSuccess == true) notFound = false }
+            ScreenColumn("Person") {
+                ListReadEmpty(
+                    "Person not found",
+                    "They may have been removed, or belong to another family.",
+                    secondary = "Back to people" to onBackToPeople,
                 )
             }
         } else {
@@ -207,7 +234,6 @@ fun PersonScreen(
     var claimSelfOpen by remember { mutableStateOf(false) }
     var moveOutOpen by remember { mutableStateOf(false) }
     var leaveOpen by remember { mutableStateOf(false) }
-    var deletionRequestId by remember { mutableStateOf<String?>(null) }
     var intakeWizardOpen by remember { mutableStateOf(false) }
     var intakeDraftRevision by remember { mutableStateOf(0) }
     var intakeLinkOpen by remember { mutableStateOf(false) }
@@ -220,6 +246,7 @@ fun PersonScreen(
     var relRefresh by remember { mutableStateOf(0) }
     val observedMember by load(memberId to memberRefresh) { withReadObservation { repo.api.member(fid, memberId) } }
     val member = observedMember?.map { it.value }
+    LaunchedEffect(member) { if (OfflinePolicy.isPersonRefusal(member?.exceptionOrNull())) notFound = true }
     val members by load(fid to relRefresh) { repo.api.members(fid) }
 
     val m = member?.getOrNull()
@@ -621,16 +648,6 @@ fun PersonScreen(
                         deadlineMs = removeReauth.writeDeadlineMs)
                     },
                 ) { Text(if (memberWrite.busy) "Remove person…" else "Remove person") } },
-            )
-        }
-
-        deletionRequestId?.let { requestId ->
-            ErasureStatusDialog(
-                requestId,
-                pendingTitle = "This person is being deleted",
-                completedTitle = "This person has been deleted",
-                load = repo.api::erasureRequest,
-                onDismiss = { deletionRequestId = null; onBack() },
             )
         }
 

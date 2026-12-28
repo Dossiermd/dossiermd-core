@@ -52,7 +52,7 @@ final class OfflineRecoveryTests: XCTestCase {
         try fixture.tokens.save(TokenPair(access_token: "access", refresh_token: "refresh"))
         fixture.seedVault()
         fixture.vault.write("user-1", "family-1", VaultDatasets.FEATURE_FLAGS, #"{"genetics":true}"#)
-        fixture.vault.write("user-1", "family-1", VaultDatasets.RECORDS, "[]")
+        fixture.vault.write("user-1", "family-1", VaultDatasets.RECORDS, #"{"rows":[],"complete":true}"#)
         try fixture.vault.queue("user-1").enqueueNow(.init(idempotencyKey: "flag-refusal", kind: "measurement",
             familyId: "family-1", pathSuffix: "measurements", bodyJson: "{}", capturedAtEpochMs: 1))
         func snapshot() throws -> [String: Data] {

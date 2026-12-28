@@ -12,6 +12,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import com.dossiermd.data.ApiService
+import com.dossiermd.data.CareProviderCreate
+import com.dossiermd.data.CareProviderOut
 import com.dossiermd.data.CycleLogOut
 import com.dossiermd.data.DailyCheckinOut
 import com.dossiermd.data.DoseLogOut
@@ -119,6 +121,7 @@ class OfflineFallbackApi(
         type: TypeToken<T>,
         filter: (T) -> T,
         decode: ((String) -> T?)?,
+        memberId: String? = null,
     ): Triple<T, Long, String>? {
         val scope = vault.activeScope() ?: return null
         if (familyId != null && familyId != scope.second) return null
@@ -126,15 +129,19 @@ class OfflineFallbackApi(
             // AndroidKeyStore may process bulk GCM in slow secure-element chunks. Neither
             // disk/crypto nor JSON decoding may run on the caller's UI dispatcher.
             if (vault.activeScope() != scope) return@withContext null
+            val refused = vault.refusedPeople.of(scope.first, scope.second)
+            memberId?.let(refused::get)?.let { throw refusal(it) }
             val observation = currentCoroutineContext()[ReadObservation]
             // The copy and its note are read as one: a sweep replaces them together (VaultSync.writeCopy).
             val (saved, lacksPrivate) = synchronized(vault) {
                 vault.read(scope.first, familyId ?: scope.second, dataset) to
                     (observation != null && VaultSync.copyLacksPrivate(vault, scope.first, familyId ?: scope.second, dataset))
             }
-            val stored = saved
+            val whole = saved
                 ?: if (vault.hasSnapshot(scope.first, familyId ?: scope.second, dataset)) throw SavedCopyUnreadableException()
                 else return@withContext null
+            val stored = if (refused.isEmpty()) whole else runCatching { withoutPeople(whole.first, refused.keys, dataset) }
+                .getOrElse { throw SavedCopyUnreadableException() }?.let { it to whole.second } ?: return@withContext null
             val parsed = runCatching {
                 if (decode != null) decode(stored.first)
                 else gson.fromJson<T>(if (dataset == VaultDatasets.SUPPLEMENT_INTAKES) intakeRowsJson(stored.first) else stored.first, type.type) ?: throw SavedCopyUnreadableException()
@@ -156,13 +163,15 @@ class OfflineFallbackApi(
         // Answers null when the stored copy does not cover this read, and throws when it can't be
         // read at all. Runs off the main thread.
         decode: ((String) -> T?)? = null,
+        // The one person this read is about, if it is: a refused one is refused again, never "nothing recorded".
+        memberId: String? = null,
         call: suspend () -> T,
     ): T {
         // `shortCircuit` is `offline` MINUS a retry the user asked for: on a retry, take the
         // network-first path below rather than answering from the snapshot, or "Try again" never
         // reaches the network and can only repeat the answer it was tapped on.
         if (allowCached && OfflineState.shortCircuit) {
-            val saved = cached(familyId, dataset, type, filter, decode)
+            val saved = cached(familyId, dataset, type, filter, decode, memberId)
                 ?: throw IOException("No saved $dataset data is available offline")
             OfflineState.markOffline(saved.second)
             onCached?.invoke(saved.second, saved.third)
@@ -204,7 +213,7 @@ class OfflineFallbackApi(
         }
         if (!allowCached) throw failure
         val saved = try {
-            cached(familyId, dataset, type, filter, decode)
+            cached(familyId, dataset, type, filter, decode, memberId)
         } catch (incomplete: IncompleteSavedCopyException) {
             // Known offline now, so a read that can use this copy gets it without waiting again.
             OfflineState.markOffline(null)
@@ -234,8 +243,30 @@ class OfflineFallbackApi(
 
     override suspend fun members(familyId: String): List<MemberDto> =
         fallback(familyId, VaultDatasets.MEMBERS, object : TypeToken<List<MemberDto>>() {}) {
-            delegate.members(familyId)
+            asked(familyId, null) { delegate.members(familyId) }
         }
+
+    /** A live read of people, or of [memberId]: whom DossierMD answers for may be shown from a saved
+     *  copy again, and one it refuses may not ([RefusedPeople]). */
+    private suspend fun asked(familyId: String, memberId: String?, read: suspend () -> List<MemberDto>): List<MemberDto> {
+        val owner = vault.activeScope()?.takeIf { it.second == familyId } ?: return read()
+        val epoch = vault.refusedPeople.epoch
+        val publication = publication()
+        // Kept even when the screen that asked has gone.
+        suspend fun note(change: () -> Unit) = withContext(NonCancellable + Dispatchers.IO) {
+            if (publication == null) change() else publication.publish(change)
+        }
+        val people = try {
+            read()
+        } catch (error: HttpException) {
+            if (memberId != null && OfflinePolicy.isPersonRefusal(error)) {
+                note { vault.refusedPeople.refuse(owner.first, familyId, memberId, error.code()) }
+            }
+            throw error
+        }
+        note { vault.refusedPeople.answered(owner.first, familyId, people.map { it.id }, epoch) }
+        return people
+    }
 
     /** One person, served from the vaulted roster offline — the same dataset, so the person
      *  page, the log-reading flow and the history routes all resolve a member the one way. */
@@ -243,7 +274,8 @@ class OfflineFallbackApi(
         fallback(
             familyId, VaultDatasets.MEMBERS, object : TypeToken<List<MemberDto>>() {},
             filter = { list -> list.filter { it.id == memberId } },
-        ) { listOf(delegate.member(familyId, memberId)) }
+            memberId = memberId,
+        ) { asked(familyId, memberId) { listOf(delegate.member(familyId, memberId)) } }
             .firstOrNull() ?: throw IOException("No saved copy of this person is available offline")
 
     // The single-record read projects the SAME scoped records snapshot; a missing row
@@ -252,6 +284,7 @@ class OfflineFallbackApi(
         fallback(
             familyId, VaultDatasets.RECORDS, object : TypeToken<List<RecordOut>>() {},
             filter = { rows -> rows.filter { it.id == recordId } },
+            decode = { savedRecords(it).rows },
         ) { listOf(delegate.record(familyId, recordId)) }
             .firstOrNull() ?: throw IOException("No saved copy of this record is available offline")
 
@@ -262,15 +295,52 @@ class OfflineFallbackApi(
         offset: Int?,
     ): List<RecordOut> = fallback(
         familyId, VaultDatasets.RECORDS, object : TypeToken<List<RecordOut>>() {},
-        filter = { list ->
-            // The copy was saved with one request, so at the server's cap it may have lost its oldest
-            // rows. A later page is never answered from it: that would splice old rows into live ones.
-            if ((offset ?: 0) > 0 || (limit == ALL_RECORDS_PAGE && list.size >= ALL_RECORDS_PAGE)) {
-                throw IncompleteSavedCopyException()
-            }
-            list.filter { memberId == null || it.member_id == memberId }
-        },
+        filter = { list -> list.filter { memberId == null || it.member_id == memberId } },
+        decode = { savedRecords(it).rows },
+        // A later page never comes from the copy: that would splice old rows into live ones.
+        allowCached = (offset ?: 0) == 0,
+        memberId = memberId,
     ) { delegate.records(familyId, memberId, limit, offset) }
+
+    private fun savedRecords(json: String): RecordsSnapshot = gson.fromJson(json, RecordsSnapshot::class.java)
+
+    /** Every record of one person: every page live, or a saved copy that holds them all. */
+    suspend fun allRecords(familyId: String, memberId: String): List<RecordOut> {
+        var complete = false
+        return fallback(
+            familyId, VaultDatasets.RECORDS, object : TypeToken<List<RecordOut>>() {},
+            filter = { list ->
+                if (!complete) throw IncompleteSavedCopyException()
+                list.filter { it.member_id == memberId }
+            },
+            decode = { json -> savedRecords(json).also { complete = it.complete }.rows },
+            memberId = memberId,
+        ) { com.dossiermd.ui.allRecordPages(delegate, familyId, memberId) }
+    }
+
+    override suspend fun careProviders(
+        familyId: String,
+        memberId: String?,
+        limit: Int,
+        cursor: String?,
+    ): retrofit2.Response<List<CareProviderOut>> = pagedFallback(
+        familyId, VaultDatasets.CARE_PROVIDERS, object : TypeToken<List<CareProviderOut>>() {}, cursor,
+        filter = { list -> list.filter { memberId == null || it.member_id == memberId } },
+        memberId = memberId,
+    ) { delegate.careProviders(familyId, memberId, limit, cursor) }
+
+    // An old phone number is worse than none, so a change is read again at once.
+    override suspend fun createCareProvider(familyId: String, body: CareProviderCreate, idempotencyKey: String?): CareProviderOut =
+        delegate.createCareProvider(familyId, body, idempotencyKey).also { changed(VaultDatasets.CARE_PROVIDERS) }
+
+    override suspend fun createCareProvider(familyId: String, body: RequestBody, idempotencyKey: String?): CareProviderOut =
+        delegate.createCareProvider(familyId, body, idempotencyKey).also { changed(VaultDatasets.CARE_PROVIDERS) }
+
+    override suspend fun updateCareProvider(familyId: String, providerId: String, body: CareProviderCreate): CareProviderOut =
+        delegate.updateCareProvider(familyId, providerId, body).also { changed(VaultDatasets.CARE_PROVIDERS) }
+
+    override suspend fun deleteCareProvider(familyId: String, providerId: String) =
+        delegate.deleteCareProvider(familyId, providerId).also { changed(VaultDatasets.CARE_PROVIDERS) }
 
     override suspend fun supplements(
         familyId: String,
@@ -279,6 +349,7 @@ class OfflineFallbackApi(
         kind: String?,
     ): List<SupplementOut> = fallback(
         familyId, VaultDatasets.SUPPLEMENTS, object : TypeToken<List<SupplementOut>>() {},
+        memberId = memberId,
         filter = { list ->
             list.filter {
                 (memberId == null || it.member_id == memberId) &&
@@ -320,6 +391,7 @@ class OfflineFallbackApi(
             val saved = savedIntakeCoverage(json, stamp)
             coverage = if (dayTimezone == null || saved.certifies(dayTimezone)) saved else null
         },
+        memberId = memberId,
         filter = { list ->
             list.filter {
                 (supplementId == null || it.supplement_id == supplementId) &&
@@ -351,6 +423,7 @@ class OfflineFallbackApi(
         val window = com.dossiermd.ui.measurementRequestBounds(start, end, tz)
         return fallback(
         familyId, VaultDatasets.MEASUREMENTS, object : TypeToken<List<MeasurementOut>>() {},
+        memberId = memberId,
         filter = { list ->
             list.filter {
                 (memberId == null || it.member_id == memberId) &&
@@ -367,6 +440,7 @@ class OfflineFallbackApi(
         var complete = true
         val rows = fallback(
             familyId, VaultDatasets.MEASUREMENTS, object : TypeToken<List<MeasurementOut>>() {},
+            memberId = memberId,
             filter = { list -> list.filter { it.member_id == memberId } },
             onCached = { _, _ -> complete = true },
         ) {
@@ -386,6 +460,7 @@ class OfflineFallbackApi(
         viewerTz: String?,
     ): List<EventOut> = fallback(
         familyId, VaultDatasets.EVENTS, object : TypeToken<List<EventOut>>() {},
+        memberId = memberId,
         filter = { list ->
             list.filter {
                 (memberId == null || it.member_id == memberId) &&
@@ -403,6 +478,7 @@ class OfflineFallbackApi(
         limit: Int?,
     ): List<DoseLogOut> = fallback(
         familyId, VaultDatasets.DOSES, object : TypeToken<List<DoseLogOut>>() {},
+        memberId = memberId,
         filter = { list ->
             list.filter {
                 (memberId == null || it.member_id == memberId) &&
@@ -420,6 +496,7 @@ class OfflineFallbackApi(
         limit: Int?,
     ): List<SleepEntryOut> = fallback(
         familyId, VaultDatasets.SLEEP_ENTRIES, object : TypeToken<List<SleepEntryOut>>() {},
+        memberId = memberId,
         filter = { list ->
             list.filter {
                 (memberId == null || it.member_id == memberId) &&
@@ -449,7 +526,7 @@ class OfflineFallbackApi(
         val owner = vault.activeScope()?.takeIf { it.second == familyId }
         val queue = owner?.let { vault.queue(it.first) }
         val epoch = publication()
-        return fallback(familyId, VaultDatasets.hubList(memberId), object : TypeToken<List<HubSummaryOut>>() {}) {
+        return fallback(familyId, VaultDatasets.hubList(memberId), object : TypeToken<List<HubSummaryOut>>() {}, memberId = memberId) {
             val answers = com.dossiermd.ui.PrivateOmitted.answers("hubs")
             delegate.memberHubs(familyId, memberId).also {
                 val omitted = com.dossiermd.ui.PrivateOmitted.answers("hubs") != answers
@@ -487,6 +564,11 @@ class OfflineFallbackApi(
             vault.setHubAccessState(owner.first, owner.second, memberId, it)
         }
     }
+
+    /** What DossierMD said about a person, said again while it can't be reached. */
+    private fun refusal(status: Int) = HttpException(retrofit2.Response.error<Any>(
+        status, "{\"detail\":\"This person isn't available.\"}".toResponseBody("application/json".toMediaType()),
+    ))
 
     private fun hubDenial(status: Int) = HttpException(retrofit2.Response.error<Any>(
         status, "{\"detail\":\"You don't have access to this.\"}".toResponseBody("application/json".toMediaType()),
@@ -531,6 +613,7 @@ class OfflineFallbackApi(
         val epoch = vault.summaryEpoch(owner.first, familyId)
         suspend fun saved(failure: Exception): List<com.dossiermd.data.SeriesSummaryOut> {
             val hit = withContext(Dispatchers.IO) {
+                vault.refusedPeople.of(owner.first, familyId)[scope.memberId]?.let { throw refusal(it) }
                 if (vault.scopeStamp() != stamp) null else MeasurementSummaryVault.read(vault, owner.first, familyId, scope)
             } ?: throw IOException(com.dossiermd.ui.SUMMARY_UNAVAILABLE_OFFLINE, failure)
             OfflineState.markOffline(hit.second)
@@ -586,6 +669,9 @@ class OfflineFallbackApi(
             vault.requireScope(stamp)
             hubAccess(owner, memberId)
         } }
+        // Unlike a refused hub, a refused person is not remembered here ([RefusedPeople]).
+        // Read-safe: a list of refusals that doesn't open allows no saved copy.
+        val mayShow = withContext(Dispatchers.IO) { runCatching { memberId !in vault.refusedPeople.of(owner.first, familyId) }.getOrDefault(false) }
         val publication = publication()
         var fresh = false
         val answers = com.dossiermd.ui.PrivateOmitted.answers("hub-data/$hubId")
@@ -595,7 +681,7 @@ class OfflineFallbackApi(
             }
             val result = if (dataset == null) call() else fallback(
                 familyId, dataset, object : TypeToken<HubDataOut>() {},
-                allowCached = start == null || (start.denied == null && dataset in start.authorized),
+                allowCached = mayShow && (start == null || (start.denied == null && dataset in start.authorized)),
                 call = call,
             )
             // Publish snapshot and its authorization together, off the UI thread. No delayed
@@ -690,6 +776,7 @@ class OfflineFallbackApi(
         end: String?,
     ): List<JournalEntryOut> = fallback(
         familyId, VaultDatasets.JOURNAL_ENTRIES, object : TypeToken<List<JournalEntryOut>>() {},
+        memberId = memberId,
         filter = { list -> list.filter { it.member_id == memberId && inWindow(it.entry_date, start, end) } },
     ) { delegate.journalEntries(familyId, memberId, start, end) }
         .map { com.dossiermd.security.VaultCustody.decryptJournalEntry(it) }
@@ -703,6 +790,7 @@ class OfflineFallbackApi(
         until: String?,
     ): List<CycleLogOut> = fallback(
         familyId, VaultDatasets.CYCLE_LOGS, object : TypeToken<List<CycleLogOut>>() {},
+        memberId = memberId,
         filter = { list ->
             list.filter { (memberId == null || it.member_id == memberId) && inWindow(it.logged_on, since, until) }
         },
@@ -718,10 +806,11 @@ class OfflineFallbackApi(
         cursor: String?,
         filter: (List<T>) -> List<T>,
         decode: ((String) -> List<T>?)? = null,
+        memberId: String? = null,
         call: suspend () -> retrofit2.Response<List<T>>,
     ): retrofit2.Response<List<T>> {
         var live: retrofit2.Response<List<T>>? = null
-        val answered = fallback(familyId, dataset, type, filter = filter, allowCached = cursor == null, decode = decode) {
+        val answered = fallback(familyId, dataset, type, filter = filter, allowCached = cursor == null, decode = decode, memberId = memberId) {
             val answer = call()
             if (!answer.isSuccessful) throw HttpException(answer)
             live = answer
@@ -739,6 +828,7 @@ class OfflineFallbackApi(
         cursor: String?,
     ): retrofit2.Response<List<NewbornLogOut>> = pagedFallback(
         familyId, VaultDatasets.NEWBORN_LOGS, object : TypeToken<List<NewbornLogOut>>() {}, cursor,
+        memberId = memberId,
         filter = { list -> list.filter { (memberId == null || it.member_id == memberId) && inWindow(it.started_at, start, end) } },
     ) { delegate.newbornLogs(familyId, memberId, start, end, limit, cursor) }
 
@@ -751,6 +841,7 @@ class OfflineFallbackApi(
         cursor: String?,
     ): retrofit2.Response<List<EpisodeOut>> = pagedFallback(
         familyId, VaultDatasets.EPISODES, object : TypeToken<List<EpisodeOut>>() {}, cursor,
+        memberId = memberId,
         filter = { list ->
             list.filter { (memberId == null || it.member_id == memberId) && inWindow(it.started_at, start, end) }
         },
@@ -773,6 +864,7 @@ class OfflineFallbackApi(
         cursor: String?,
     ): retrofit2.Response<List<FoodEntryOut>> = pagedFallback(
         familyId, VaultDatasets.FOOD_ENTRIES, object : TypeToken<List<FoodEntryOut>>() {}, cursor,
+        memberId = memberId,
         filter = { list -> list.filter { (memberId == null || it.member_id == memberId) && inWindow(it.logged_on, start, end) } },
         decode = { foodCovering(it, start, end)?.rows },
     ) { delegate.foodEntries(familyId, memberId, start, end, limit, cursor) }
@@ -793,6 +885,7 @@ class OfflineFallbackApi(
         var first: HistoryPage<FoodEntryOut>? = null
         val rows = fallback(
             familyId, VaultDatasets.FOOD_ENTRIES, object : TypeToken<List<FoodEntryOut>>() {},
+            memberId = memberId,
             filter = { list -> list.filter { it.member_id == memberId && inWindow(it.logged_on, start, end) } },
             onCached = { stamp, _ -> savedAt = stamp },
             decode = { json -> (if (partial) readableFood(json) else foodCovering(json, end, end))?.also { stored = it }?.rows },
@@ -862,6 +955,7 @@ class OfflineFallbackApi(
         cursor: String?,
     ): retrofit2.Response<List<PregnancyOut>> = pagedFallback(
         familyId, VaultDatasets.PREGNANCIES, object : TypeToken<List<PregnancyOut>>() {}, cursor,
+        memberId = memberId,
         filter = { list -> list.filter { memberId == null || it.member_id == memberId } },
     ) { delegate.pregnancies(familyId, memberId, limit, cursor) }
 
@@ -879,11 +973,13 @@ class OfflineFallbackApi(
 
     override suspend fun dailyCheckins(familyId: String, memberId: String): List<DailyCheckinOut> = fallback(
         familyId, VaultDatasets.DAILY_CHECKINS, object : TypeToken<List<DailyCheckinOut>>() {},
+        memberId = memberId,
         filter = { list -> list.filter { it.member_id == memberId } },
     ) { delegate.dailyCheckins(familyId, memberId) }
 
     override suspend fun standTests(f: String, m: String): List<StandTestOut> = fallback(
         f, VaultDatasets.STAND_TESTS, object : TypeToken<List<StandTestOut>>() {},
+        memberId = m,
         filter = { list -> list.filter { it.member_id == m } },
     ) { delegate.standTests(f, m) }
 }

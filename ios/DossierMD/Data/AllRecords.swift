@@ -27,6 +27,8 @@ func collectAllRecords(
     pageSize: Int = ALL_RECORDS_PAGE,
     admission: (() throws -> Void)? = nil,
     leftOutAnswers: () -> Int = { 0 },
+    // Ends the read early, once that many records are in. The phones' saved copy has a size limit.
+    enough: (Int) -> Bool = { _ in false },
     readPage: (_ limit: Int, _ offset: Int) async throws -> [RecordOut]
 ) async throws -> [RecordOut] {
     var records: [RecordOut] = []
@@ -62,19 +64,9 @@ func collectAllRecords(
             shortBefore = false
             continue
         }
-        if page.count < pageSize, !short { return records }
+        if (page.count < pageSize && !short) || enough(records.count) { return records }
         offset += pageSize - 1
         shortBefore = short
-    }
-}
-
-extension ApiService {
-    /// Every record of the family, or of one person. A saved copy answers only when it is sure to hold
-    /// them all (`IncompleteSavedCopyError`). For a screen read, which is bounded by its load task.
-    func allRecords(_ familyId: String, memberId: String? = nil) async throws -> [RecordOut] {
-        try await collectAllRecords(leftOutAnswers: { PrivateOmitted.shared.answers("records", memberId) }, readPage: { limit, offset in
-            try await records(familyId, memberId: memberId, limit: limit, offset: offset)
-        })
     }
 }
 

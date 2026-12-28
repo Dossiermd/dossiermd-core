@@ -221,4 +221,51 @@ class VaultSyncDatasetsTest {
         // Family-wide datasets still refresh: they do not depend on the roster.
         assertEquals(listOf("c1"), stored<CycleLogOut>(VaultDatasets.CYCLE_LOGS).map { it.id })
     }
+
+    // TWIN: iOS VaultSyncTests.testTheCareTeamIsSavedOnlyWhileTheFeatureIsOn.
+    @Test fun theCareTeamIsSavedOnlyWhileTheFeatureIsOn() = runBlocking {
+        api.on("$base/care-providers", """[{"id":"cp-1","member_id":"m1","name":"Rosa Whitaker","roles":["emergency_contact"],"record_ids":[]}]""")
+        fun session(on: Boolean) = testSession(featureFlags = TEST_FEATURE_FLAGS + ("care_team" to on))
+        VaultSync.refresh(api.service(), vault, session(true))
+        assertEquals(listOf("cp-1"), stored<com.dossiermd.data.CareProviderOut>(VaultDatasets.CARE_PROVIDERS).map { it.id })
+        VaultSync.refresh(api.service(), vault, session(false))
+        assertFalse(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.CARE_PROVIDERS))
+    }
+
+    // TWIN: iOS VaultSyncTests.testARosterWithAPersonLiftsTheirRefusal.
+    @Test fun aRosterWithAPersonLiftsTheirRefusal() = runBlocking {
+        vault.setActiveScope("user-1", FAMILY_ID)
+        for (person in listOf("m1", "gone")) vault.refusedPeople.refuse("user-1", FAMILY_ID, person, 404)
+        VaultSync.refresh(api.service(), vault, testSession())
+        assertEquals(setOf("gone"), vault.refusedPeople.of("user-1", FAMILY_ID).keys)
+    }
+
+    /** A family with [count] records; reading from [failFrom] on fails. */
+    private fun recordsApi(count: Int, failFrom: Int = Int.MAX_VALUE): ApiService {
+        val live = api.service()
+        return object : ApiService by live {
+            override suspend fun records(familyId: String, memberId: String?, limit: Int?, offset: Int?): List<com.dossiermd.data.RecordOut> {
+                val from = offset ?: 0
+                if (from >= failFrom) throw java.io.IOException("Synthetic lost connection")
+                return (from until minOf(from + limit!!, count)).map {
+                    com.dossiermd.data.RecordOut(id = "r$it", member_id = "m1", record_type = "note", title = "Note $it")
+                }
+            }
+        }
+    }
+
+    // TWIN: iOS VaultSyncTests.testEveryPageOfTheRecordsIsSavedOrTheCopySaysItStops.
+    @Test fun everyPageOfTheRecordsIsSavedOrTheCopySaysItStops() = runBlocking {
+        vault.setActiveScope("user-1", FAMILY_ID)
+        suspend fun saved(server: ApiService): Pair<Int, Boolean> {
+            runCatching { VaultSync.refreshDataset(server, vault, "user-1", FAMILY_ID, VaultDatasets.RECORDS) }
+            val copy = com.google.gson.JsonParser.parseString(vault.read("user-1", FAMILY_ID, VaultDatasets.RECORDS)!!.first).asJsonObject
+            return copy["rows"].asJsonArray.size() to copy["complete"].asBoolean
+        }
+        assertEquals(4_500 to true, saved(recordsApi(4_500)))
+        assertEquals("a page that fails keeps the copy before", 4_500 to true, saved(recordsApi(4_600, failFrom = 2_001 - 2)))
+        val (rows, complete) = saved(recordsApi(30_000))
+        assertFalse(complete)
+        assertTrue("$rows", rows in 10_000..12_000)
+    }
 }

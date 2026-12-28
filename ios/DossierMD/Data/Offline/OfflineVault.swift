@@ -43,10 +43,21 @@ enum VaultDatasets {
     static let SLEEP_ENTRIES = "sleep_entries"
     static let NOTIFICATIONS = "notifications"
     static let FOOD_ENTRIES = "food_entries"
+    static let CARE_PROVIDERS = "care_providers"
     static let RECORD_EXPLANATIONS = "record_explanations"
     /// Which of these copies left private entries out (`PrivateOmitted`).
     static let PRIVATE_OMITTED = "private_omitted"
+    /// Whom no saved copy may show (`RefusedPeople`).
+    static let REFUSED_PEOPLE = "refused_people"
     static let CONDITION_PACK_CATALOG = "condition_pack_catalog"
+
+    /// The copies that hold people or what is recorded about them, by name and by name prefix.
+    /// TWIN: Android VaultDatasets.OF_PEOPLE.
+    static let OF_PEOPLE: Set<String> = [
+        MEMBERS, RECORDS, SUPPLEMENTS, SUPPLEMENT_INTAKES, MEASUREMENTS, EVENTS, DOSES, SLEEP_ENTRIES, NOTIFICATIONS,
+        FOOD_ENTRIES, CARE_PROVIDERS, RECORD_EXPLANATIONS,
+    ]
+    static let OF_PEOPLE_PREFIXES = ["hub_list_", "hub_layout_", "hub_data_", SUMMARY_SNAPSHOT_PREFIX]
 
     // DIY hubs: one file per person's list / per layout / per hub and preset window. Distinct
     // prefixes so no id can make one name collide with another; ids pass through `safeSegment`
@@ -125,10 +136,14 @@ final class OfflineVault: @unchecked Sendable {
     // guarded by one shared queue lock (two instances over the same file could lose updates).
     private var queues: [String: OfflineQueue] = [:]
 
+    /// Whom DossierMD refused to show, and so no saved copy may.
+    private(set) var refusedPeople: RefusedPeople!
+
     init(baseDir: URL, key: @escaping () -> SymmetricKey?, retryClock: RetryClock = .system) {
         self.retryClock = retryClock
         self.baseDir = baseDir
         self.key = key
+        refusedPeople = RefusedPeople(self)
     }
 
     private func userDir(_ userId: String) -> URL {
@@ -689,6 +704,7 @@ final class OfflineVault: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         hubAccessStates = [:]
+        refusedPeople.forget()
         advanceGeneration()
         explanationAuthorizationChanged()
         queuesLock.lock()
@@ -704,6 +720,7 @@ final class OfflineVault: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         hubAccessStates = hubAccessStates.filter { $0.key.first != userId }
+        refusedPeople.forget(userId)
         advanceGeneration()
         explanationAuthorizationChanged()
         queuesLock.lock()

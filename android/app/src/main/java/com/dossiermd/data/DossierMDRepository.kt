@@ -481,6 +481,9 @@ class DossierMDRepository(
 
     // TWIN: Swift hubAccessState; observes revocation from sibling hub/preview reads.
     fun hubAccessStates() = vault?.hubAccessStates
+
+    /** Whom DossierMD refused to show, by (user, family). */
+    fun refusedPeople() = vault?.refusedPeople?.states
     suspend fun readHubData(family: String, member: String, body: HubDataRequest): Pair<HubDataOut, String?> =
         (api as? OfflineFallbackApi)?.hubDataRead(family, member, body)
             ?: (api.hubData(family, member, body) to null)
@@ -1690,7 +1693,8 @@ class DossierMDRepository(
         val me = runCatching { gson.fromJson(stored.first, Me::class.java) }.getOrNull()
             ?: return@withContext null
         val unit = me.units.firstOrNull { it.id == fid } ?: return@withContext null
-        val members: List<MemberDto> = readVault(v, uid, fid, VaultDatasets.MEMBERS) ?: emptyList()
+        val refused = runCatching { v.refusedPeople.of(uid, fid) }.getOrNull()
+        val members = readVault<List<MemberDto>>(v, uid, fid, VaultDatasets.MEMBERS).orEmpty().filter { refused != null && it.id !in refused }
         // A present but corrupt v2 snapshot cannot recover availability from legacy defaults.
         val flags = if (v.hasActiveSnapshot(VaultDatasets.FEATURE_FLAGS)) {
             readOfflineFlags(v, uid, fid, VaultDatasets.FEATURE_FLAGS)

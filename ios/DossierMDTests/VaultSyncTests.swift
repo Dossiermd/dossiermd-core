@@ -44,6 +44,75 @@ final class VaultSyncTests: XCTestCase {
         XCTAssertEqual(v.read("user-1", "family-1", VaultDatasets.SUPPLEMENTS)?.json, "[]",
                        "the sweep stopped at the stalled dataset")
     }
+
+    private func sweep(_ v: OfflineVault, careTeam: Bool = true) async throws {
+        let api = ApiService(tokens: TokenStore(), session: RepoStubURLProtocol.session())
+        let me = try JSONDecoder().decode(Me.self, from: Data(StallRecordsURLProtocol.me.utf8))
+        await VaultSync.refresh(api: api, vault: v, session: Session(
+            me: me, activeFamilyId: "family-1", selfMemberId: nil, featureFlags: ["care_team": careTeam], flagResolution: .resolved))
+    }
+
+    /// Answers a sweep: one person, one contact, and `records` records of which those from `failFrom` on fail.
+    private func serve(records: Int = 0, failFrom: Int = .max) {
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            var body = path.hasSuffix("/me") ? StallRecordsURLProtocol.me : path.hasSuffix("/feature-flags") ? "{}" : "[]"
+            if path.hasSuffix("/members") { body = #"[{"id":"m1","display_name":"Person","is_self":true,"journal_visibility":"private"}]"# }
+            if path.hasSuffix("/care-providers") { body = #"[{"id":"cp-1","member_id":"m1","name":"Rosa Whitaker","roles":["emergency_contact"],"record_ids":[]}]"# }
+            if path.hasSuffix("/records") {
+                let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                func value(_ name: String) -> Int { query.first { $0.name == name }?.value.flatMap(Int.init) ?? 0 }
+                let from = value("offset")
+                guard from < failFrom else { return .init(status: 502, contentType: "text/html", body: "") }
+                let rows = (from..<max(from, min(from + value("limit"), records))).map { #"{"id":"r\#($0)","member_id":"m1","record_type":"note","title":"Note"}"# }
+                body = "[\(rows.joined(separator: ","))]"
+            }
+            return .init(status: 200, contentType: "application/json", body: body)
+        }
+    }
+
+    // TWIN: Android VaultSyncDatasetsTest.theCareTeamIsSavedOnlyWhileTheFeatureIsOn.
+    func testTheCareTeamIsSavedOnlyWhileTheFeatureIsOn() async throws {
+        defer { RepoStubURLProtocol.reset() }
+        let v = OfflineVault(baseDir: tmp) { [key] in key }
+        serve()
+        try await sweep(v)
+        let saved = try XCTUnwrap(v.read("user-1", "family-1", VaultDatasets.CARE_PROVIDERS)?.json)
+        XCTAssertEqual(try JSONDecoder().decode([CareProviderOut].self, from: Data(saved.utf8)).map(\.id), ["cp-1"])
+        try await sweep(v, careTeam: false)
+        XCTAssertFalse(v.hasSnapshot("user-1", "family-1", VaultDatasets.CARE_PROVIDERS))
+    }
+
+    // TWIN: Android VaultSyncDatasetsTest.aRosterWithAPersonLiftsTheirRefusal.
+    func testARosterWithAPersonLiftsTheirRefusal() async throws {
+        defer { RepoStubURLProtocol.reset() }
+        let v = OfflineVault(baseDir: tmp) { [key] in key }
+        v.setActiveScope("user-1", "family-1")
+        for person in ["m1", "gone"] { v.refusedPeople.refuse("user-1", "family-1", person, 404) }
+        serve()
+        try await sweep(v)
+        XCTAssertEqual(try v.refusedPeople.of("user-1", "family-1"), ["gone": 404])
+    }
+
+    // TWIN: Android VaultSyncDatasetsTest.everyPageOfTheRecordsIsSavedOrTheCopySaysItStops.
+    func testEveryPageOfTheRecordsIsSavedOrTheCopySaysItStops() async throws {
+        defer { RepoStubURLProtocol.reset() }
+        let v = OfflineVault(baseDir: tmp) { [key] in key }
+        func copy() throws -> RecordsSnapshot {
+            try JSONDecoder().decode(RecordsSnapshot.self, from: Data(XCTUnwrap(v.read("user-1", "family-1", VaultDatasets.RECORDS)).json.utf8))
+        }
+        serve(records: 4_500)
+        try await sweep(v)
+        XCTAssertEqual(try copy().rows.count, 4_500)
+        XCTAssertTrue(try copy().complete)
+        serve(records: 4_600, failFrom: ALL_RECORDS_PAGE - 1)
+        try await sweep(v)
+        XCTAssertEqual(try copy().rows.count, 4_500, "a page that fails keeps the copy before")
+        serve(records: 30_000)
+        try await sweep(v)
+        XCTAssertFalse(try copy().complete)
+        XCTAssertTrue((10_000...12_000).contains(try copy().rows.count))
+    }
 }
 
 /// Answers every sweep GET from memory except `records`, which it never answers.

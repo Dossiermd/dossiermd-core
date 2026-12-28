@@ -350,7 +350,7 @@ class JournalConflictTest {
             """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true,"user_id":"user-1","journal_visibility":"family"}]""")
         vault.write("user-1", FAMILY_ID, VaultDatasets.JOURNAL_ENTRIES, entry("An old copy.", "r1"))
         vault.write("user-1", FAMILY_ID, VaultDatasets.SLEEP_ENTRIES, "[]")
-        vault.write("user-1", FAMILY_ID, VaultDatasets.RECORDS, "[]")
+        vault.write("user-1", FAMILY_ID, VaultDatasets.RECORDS, """{"rows":[],"complete":true}""")
         OfflineState.markOffline(1_788_851_100_000L)
         val repo = api.repository(vault)
         runBlocking {

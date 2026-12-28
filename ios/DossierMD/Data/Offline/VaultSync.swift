@@ -43,16 +43,19 @@ enum VaultSync {
         return FoodSnapshot(rows: rows, start: start, end: end, fetched_at: now)
     }
 
-    /// Reads the food diary again after a write that is not a capture (a delete, several foods at once,
-    /// voice). False when it could not be read or stored. TWIN: Android VaultSync.refreshDataset.
-    static func refreshFood(api: ApiService, vault: OfflineVault, uid: String, fid: String, epoch: VaultRefreshGuard) async -> Bool {
+    /// Reads the food diary or the care team again after a write that is not a capture (a delete,
+    /// several foods at once, voice, any care team change). False when it could not be read or stored.
+    /// TWIN: Android VaultSync.refreshDataset.
+    static func refreshDataset(api: ApiService, vault: OfflineVault, uid: String, fid: String, dataset: String, epoch: VaultRefreshGuard) async -> Bool {
         // Read-safe: a failed read leaves the previous copy, and the caller tries again.
         guard let data = try? await OfflinePolicy.withDeadline(fetchDeadline, {
-            try JSONEncoder().encode(try await fetchFoodSnapshot(api, fid))
+            dataset == VaultDatasets.CARE_PROVIDERS
+                ? try JSONEncoder().encode(try await api.careProviderHistory(fid).completeOrThrow())
+                : try JSONEncoder().encode(try await fetchFoodSnapshot(api, fid))
         }), let json = String(data: data, encoding: .utf8) else { return false }
         var stored = false
-        epoch.publish { stored = vault.write(uid, fid, VaultDatasets.FOOD_ENTRIES, json) }
-        if stored { await reconcileCaptures(vault, uid, fid, VaultDatasets.FOOD_ENTRIES, json) }
+        epoch.publish { stored = vault.write(uid, fid, dataset, json) }
+        if stored { await reconcileCaptures(vault, uid, fid, dataset, json) }
         return stored
     }
 
@@ -143,12 +146,24 @@ enum VaultSync {
         await put(VaultDatasets.ME) { try await api.me() }
         await put(VaultDatasets.FEATURE_FLAGS) { try await api.featureFlags(fid) }
         var roster: [MemberDto] = []
+        let asked = vault.refusedPeople.epoch
         await put(VaultDatasets.MEMBERS) {
             let people = try await api.members(fid)
             roster = people
             return people
         }
-        await put(VaultDatasets.RECORDS) { try await api.records(fid) }
+        if !roster.isEmpty { publish { vault.refusedPeople.answered(uid, fid, roster.map(\.id), asked: asked) } }
+        await put(VaultDatasets.RECORDS) { try await fetchRecordsSnapshot(api, fid) }
+        // `session` holds a live answer about features (`DossierMDRepository.refreshVaultNow`): off means off.
+        if session.flag("care_team") {
+            await put(VaultDatasets.CARE_PROVIDERS) { try await api.careProviderHistory(fid).completeOrThrow() }
+        } else {
+            publish {
+                vault.exclusively {
+                    if vault.activeScope()?.user == uid, vault.activeScope()?.family == fid { vault.remove(uid, fid, VaultDatasets.CARE_PROVIDERS) }
+                }
+            }
+        }
         // Full stack incl. inactive; the fallback re-applies each caller's filters.
         await put(VaultDatasets.SUPPLEMENTS) { try await api.supplements(fid, includeInactive: true) }
         await put(VaultDatasets.SUPPLEMENT_INTAKES) { try await fetchIntakeSnapshot(api, fid) }

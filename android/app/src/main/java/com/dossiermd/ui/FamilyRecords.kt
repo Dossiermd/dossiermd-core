@@ -18,6 +18,8 @@ internal suspend fun collectAllRecords(
     pageSize: Int,
     owner: FeatureReadOwner? = null,
     leftOutAnswers: () -> Int = { 0 },
+    // Ends the read early, once that many records are in. The phones' saved copy has a size limit.
+    enough: (Int) -> Boolean = { false },
     readPage: suspend (limit: Int, offset: Int) -> List<RecordOut>,
 ): List<RecordOut> {
     val records = linkedMapOf<String, RecordOut>()
@@ -41,7 +43,7 @@ internal suspend fun collectAllRecords(
             shortBefore = false
             continue
         }
-        if (page.size < pageSize && !short) return records.values.toList()
+        if ((page.size < pageSize && !short) || enough(records.size)) return records.values.toList()
         offset += pageSize - 1
         shortBefore = short
     }
@@ -54,10 +56,13 @@ internal suspend fun readFamilyRecords(repo: com.dossiermd.data.DossierMDReposit
         collectAllRecords(500, owner, { PrivateOmitted.answers("records", null) }) { limit, offset -> repo.rawApi.records(familyId, limit = limit, offset = offset) }
     }
 
+internal suspend fun allRecordPages(api: ApiService, familyId: String, memberId: String): List<RecordOut> =
+    collectAllRecords(ALL_RECORDS_PAGE, leftOutAnswers = { PrivateOmitted.answers("records", memberId) }) { limit, offset -> api.records(familyId, memberId, limit, offset) }
+
 /** Every record of one person; a saved copy answers only when it is sure to hold them all
  *  ([com.dossiermd.data.offline.IncompleteSavedCopyException]). */
 internal suspend fun readPersonRecords(api: ApiService, familyId: String, memberId: String): List<RecordOut> =
-    collectAllRecords(ALL_RECORDS_PAGE, leftOutAnswers = { PrivateOmitted.answers("records", memberId) }) { limit, offset -> api.records(familyId, memberId, limit, offset) }
+    if (api is com.dossiermd.data.offline.OfflineFallbackApi) api.allRecords(familyId, memberId) else allRecordPages(api, familyId, memberId)
 
 /** The same, or the saved copy that may have lost its oldest rows, for a screen that claims no absence. */
 internal suspend fun readPersonRecordsOrSaved(api: ApiService, familyId: String, memberId: String): List<RecordOut> =

@@ -318,6 +318,11 @@ final class DossierMDRepository: @unchecked Sendable {
     // sites are untouched; when wired (MainViewModel.makeDefaultRepository) [api] carries the
     // vault read-fallback and the quick-logs gain offline capture.
     private let vault: OfflineVault?
+    /// Whether DossierMD refused to show this person. TWIN: Android refusedPeople.
+    func isRefused(_ user: String, _ family: String, _ member: String) -> Bool {
+        vault?.refusedPeople.known(user, family)?[member] != nil
+    }
+
     // TWIN: Android hubAccessStates; observes revocation from sibling hub/preview reads.
     func hubAccessState(_ user: String, _ family: String, _ member: String) -> HubAccessState? {
         vault?.hubAccessState(user, family, member)
@@ -1254,7 +1259,10 @@ final class DossierMDRepository: @unchecked Sendable {
               let me = try? offlineDecoder.decode(Me.self, from: Data(stored.json.utf8)),
               let unit = me.units.first(where: { $0.id == scope.family })
         else { return nil }
-        let members: [MemberDto] = readVault(v, scope.user, scope.family, VaultDatasets.MEMBERS) ?? []
+        let saved: [MemberDto] = readVault(v, scope.user, scope.family, VaultDatasets.MEMBERS) ?? []
+        // Read-safe: when the list of refusals doesn't open, nobody saved may be shown.
+        let refused = try? v.refusedPeople.of(scope.user, scope.family)
+        let members = saved.filter { refused != nil && refused?[$0.id] == nil }
         let flags: [String: Bool]?
         // A present but corrupt v2 snapshot cannot recover availability from legacy defaults.
         if v.hasActiveSnapshot(VaultDatasets.FEATURE_FLAGS) {
@@ -1908,17 +1916,17 @@ final class DossierMDRepository: @unchecked Sendable {
     }
 
     /// Reads one dataset again after a write that is not a capture changed it (a capture's own
-    /// confirmation already asks for a sweep). Only the food diary has such writes here. A top-up that
+    /// confirmation already asks for a sweep): the food diary and the care team. A top-up that
     /// fails leaves the version before the write as the offline copy, so it is tried again a few times;
     /// a wipe or a newer sign-in ends it. TWIN: Android `refreshVaultDataset`.
     func refreshVaultDataset(_ dataset: String) {
-        guard dataset == VaultDatasets.FOOD_ENTRIES, let v = vault, let scope = v.activeScope() else { return }
+        guard [VaultDatasets.FOOD_ENTRIES, VaultDatasets.CARE_PROVIDERS].contains(dataset), let v = vault, let scope = v.activeScope() else { return }
         let epoch = withSweepState { vaultPublication }
         Task.detached { [rawApi] in
             for wait in [0] + Self.VAULT_TOP_UP_RETRY_SECONDS {
                 try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
                 guard epoch.active else { return }
-                if await VaultSync.refreshFood(api: rawApi, vault: v, uid: scope.user, fid: scope.family, epoch: epoch) { return }
+                if await VaultSync.refreshDataset(api: rawApi, vault: v, uid: scope.user, fid: scope.family, dataset: dataset, epoch: epoch) { return }
             }
         }
     }

@@ -5,6 +5,7 @@ import com.dossiermd.data.AppGson
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.PregnancyOut
 import com.dossiermd.data.Session
+import com.dossiermd.data.careProviderHistory
 import com.dossiermd.data.episodeHistory
 import com.dossiermd.data.foodEntryHistory
 import com.dossiermd.data.newbornLogHistory
@@ -100,7 +101,8 @@ object VaultSync {
      */
     private suspend fun fetchFamilyDataset(api: ApiService, fid: String, dataset: String): Any? =
         when (dataset) {
-            VaultDatasets.RECORDS -> api.records(fid)
+            VaultDatasets.RECORDS -> fetchRecordsSnapshot(api, fid)
+            VaultDatasets.CARE_PROVIDERS -> api.careProviderHistory(fid).completeOrThrow()
             VaultDatasets.CONDITION_PACK_CATALOG -> api.conditionPackCatalog(fid)
             // Full stack incl. inactive; the fallback re-applies each caller's filters.
             VaultDatasets.SUPPLEMENTS -> api.supplements(fid, includeInactive = true)
@@ -310,8 +312,13 @@ object VaultSync {
 
         put(VaultDatasets.ME) { api.me() }
         put(VaultDatasets.FEATURE_FLAGS) { api.featureFlags(fid) }
+        val asked = vault.refusedPeople.epoch
         put(VaultDatasets.MEMBERS) { api.members(fid).also { roster = it } }
+        roster?.let { people -> runCatching { publish { vault.refusedPeople.answered(uid, fid, people.map { it.id }, asked) } } }
         putFamily(VaultDatasets.RECORDS)
+        // [session] holds a live answer about features ([DossierMDRepository.refreshVaultNow]): off means off.
+        if (session.flag("care_team")) putFamily(VaultDatasets.CARE_PROVIDERS)
+        else runCatching { publish { if (vault.activeScope() == (uid to fid)) vault.remove(uid, fid, VaultDatasets.CARE_PROVIDERS) } }
         putFamily(VaultDatasets.SUPPLEMENTS)
         putFamily(VaultDatasets.SUPPLEMENT_INTAKES)
         putFamily(VaultDatasets.MEASUREMENTS)

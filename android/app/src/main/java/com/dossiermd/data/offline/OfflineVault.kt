@@ -37,10 +37,13 @@ object VaultDatasets {
     const val DAILY_CHECKINS = "daily_checkins"
     const val STAND_TESTS = "stand_tests"
     const val FOOD_ENTRIES = "food_entries"
+    const val CARE_PROVIDERS = "care_providers"
     const val CONDITION_PACK_CATALOG = "condition_pack_catalog"
     const val RECORD_EXPLANATIONS = "record_explanations"
     // Which of these copies left private entries out ([com.dossiermd.ui.PrivateOmitted]).
     const val PRIVATE_OMITTED = "private_omitted"
+    // Whom no saved copy may show ([RefusedPeople]).
+    const val REFUSED_PEOPLE = "refused_people"
 
     // DIY hubs: one file per person's list / per layout / per hub and preset window. Distinct
     // prefixes so no id can make one name collide with another; ids pass through [safeSegment]
@@ -60,6 +63,15 @@ object VaultDatasets {
     // route recorder and moves its draft file instead (OfflineVault.swift `keepUnsentWork`).
     const val WORKOUT_DRAFT = "workout_draft"
     const val PENDING_TRACK = "pending_track"
+
+    /** The copies that hold people or what is recorded about them, by name and by name prefix.
+     *  TWIN: iOS VaultDatasets.OF_PEOPLE. */
+    val OF_PEOPLE = setOf(
+        MEMBERS, RECORDS, SUPPLEMENTS, SUPPLEMENT_INTAKES, MEASUREMENTS, EVENTS, DOSES, SLEEP_ENTRIES, NOTIFICATIONS,
+        JOURNAL_ENTRIES, CYCLE_LOGS, NEWBORN_LOGS, EPISODES, PREGNANCIES, PREGNANCY_LOGS, DAILY_CHECKINS, STAND_TESTS,
+        FOOD_ENTRIES, CARE_PROVIDERS, RECORD_EXPLANATIONS,
+    )
+    val OF_PEOPLE_PREFIXES = listOf("hub_list_", "hub_layout_", "hub_data_", SUMMARY_SNAPSHOT_PREFIX)
 
     /** Stands in for a family: these two belong to the person, whichever family they open next. */
     const val UNSENT_WORK = "unsent_work"
@@ -755,6 +767,9 @@ class OfflineVault(
         hubAccessStates.value = hubAccessStates.value + (listOf(user, family, member) to state)
     }
 
+    /** Whom DossierMD refused to show, and so no saved copy may. */
+    val refusedPeople = RefusedPeople(this)
+
     // --- record explanations ------------------------------------------------------------
 
     // Revokes mounted copies as well as future cache returns. No clinical data in this signal.
@@ -815,6 +830,7 @@ class OfflineVault(
     @Synchronized
     fun wipeAll() {
         hubAccessStates.value = emptyMap()
+        refusedPeople.forget()
         generation++
         publishedStamp = null
         explanationAuthorizationChanged()
@@ -835,6 +851,7 @@ class OfflineVault(
     @Synchronized
     fun wipe(userId: String) {
         hubAccessStates.value = hubAccessStates.value.filterKeys { it.first() != userId }
+        refusedPeople.forget(userId)
         generation++
         publishedStamp = null
         explanationAuthorizationChanged()
