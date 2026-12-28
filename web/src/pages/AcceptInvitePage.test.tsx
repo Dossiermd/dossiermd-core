@@ -12,6 +12,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { openPastedLinks } from "@/bootstrap/capability";
 import { api, ApiError, NetworkError, clearTokens } from "@/lib/api";
 import { PERSON_RESERVED_COPY } from "@/lib/invites";
 import type { InvitationLookup, Me } from "@/lib/types";
@@ -722,6 +723,17 @@ it("a handover runs the same ceremony and shows the phrase the server returns", 
     fireEvent.change(await screen.findByLabelText("6-digit code", undefined, { timeout: 8000 }), { target: { value: MAILED_CODE } });
     await userEvent.click(screen.getByRole("button", { name: "Confirm and continue" }));
     await screen.findByText("Save your recovery phrase", undefined, { timeout: 8000 });
+    // The code email also offers a link: pasted here now, it must not reload the phrase away.
+    const reload = vi.fn(), replaceState = vi.fn();
+    let changed = () => {};
+    openPastedLinks({
+      location: { pathname: "/accept-invite", search: "", hash: `#token=proof&challenge_id=${sent.challenge_id}&mode=create`, reload },
+      history: { replaceState },
+      addEventListener: (_: string, listener: () => void) => { changed = listener; },
+    } as never);
+    changed();
+    expect(reload).not.toHaveBeenCalled();
+    expect(replaceState).toHaveBeenCalledOnce();
     expect(JSON.parse(server.requests.find((r) => r.path === "/auth/opaque/invitations/start")!.body).kind).toBe("graduation");
     expectNeverOnWire(server, PW);
   } finally {

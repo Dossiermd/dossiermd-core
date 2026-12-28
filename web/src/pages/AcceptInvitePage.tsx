@@ -359,7 +359,6 @@ export function AcceptInvitePage() {
         // The code completes the ceremony this tab started; the password is not sent.
         const res = await ceremony.current.finish(code!);
         ceremony.current = null;
-        setSignupRunning(false);
         setProof(null);
         setPassword("");
         setRegistration(null);
@@ -373,6 +372,7 @@ export function AcceptInvitePage() {
     } catch (err) {
       const detail = err instanceof ApiError ? err.detail as { code?: string } : null;
       if (detail?.code === "sign_in_required") {
+        dropCeremony();
         setProof(null); setRegistration(null); setPassword("");
         setAcceptOutcomeUnknown(false);
         if (graduation) setHandoverAccount(true);
@@ -387,6 +387,7 @@ export function AcceptInvitePage() {
         throw new ApiError(400, UNKNOWN_OUTCOME, { code: "invitation_error", message: UNKNOWN_OUTCOME });
       }
       if (acceptOutcomeUnknown && (detail?.code === "invitation_unavailable" || isCapabilityUnavailable(err))) {
+        dropCeremony();
         setLostOutcome(graduation ? "graduation" : "join");
         setProof(null); setPassword(""); setRegistration(null);
         return;

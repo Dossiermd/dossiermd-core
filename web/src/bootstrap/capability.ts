@@ -298,19 +298,19 @@ export function bootstrapCapability(
   return owner;
 }
 
-/** The accept page says when an invitation's new sign-up starts and ends in this tab. */
+/** The accept page says when a new sign-up starts, and when it is dropped or its page is left. */
 export function setSignupRunning(running: boolean): void {
   signupRunning = running;
 }
 
 /** A link pasted into a tab that already shows the app changes only the fragment, so nothing loads
- *  and its secret would stay in the address bar. Load it as a newly opened link. The one from a code
- *  email is only cleared while a sign-up runs here: that lives in this tab's memory, and the code still
- *  finishes it. */
+ *  and its secret would stay in the address bar. Load it as a newly opened link. While a
+ *  sign-up runs here it is only cleared, because that lives in this tab's memory: the code still
+ *  finishes it, and the recovery phrase it ends with is shown once. */
 export function openPastedLinks(win: Pick<Window, "location" | "history" | "addEventListener"> = window): void {
   win.addEventListener("hashchange", () => {
     const pasted = captureCapability(win.location);
-    if (pasted && "invite" in pasted && pasted.invite && signupRunning) {
+    if (pasted && signupRunning) {
       win.history.replaceState(null, "", pasted.cleanPath);
     } else if (pasted || captureRescue(win.location)) win.location.reload();
   });
