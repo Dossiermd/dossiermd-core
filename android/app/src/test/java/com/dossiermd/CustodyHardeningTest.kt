@@ -669,6 +669,7 @@ class CustodyHardeningTest {
             VaultCustody.clearAll(app)
             VaultCustody.resetPinsForTest(app)
             VaultCustody.acceptDemoBundles = false
+            com.dossiermd.data.VaultUnlockPrompt.clear()
         }
     }
 
@@ -736,6 +737,9 @@ class CustodyHardeningTest {
                 assertFalse(asked)
                 // A recovery key the device has not pinned: nothing is sealed.
                 assertEquals(0, VaultCustody.resealStaleRecoveryCopies(stale, origin, { "new@example.test" }, { TnoCrypto.b64uEncode(other) }, { sent += it }, app))
+                // The family has a newer key than this phone holds: a copy of the old one would open nothing.
+                val newer = stale.copy(family_keys = stale.family_keys!!.map { it.copy(key_epoch = 2) })
+                assertEquals(0, VaultCustody.resealStaleRecoveryCopies(newer, origin, { "new@example.test" }, { TnoCrypto.b64uEncode(pubRec) }, { sent += it }, app))
                 assertTrue(sent.isEmpty())
                 assertEquals(1, VaultCustody.resealStaleRecoveryCopies(stale, origin, { "new@example.test" }, { TnoCrypto.b64uEncode(pubRec) }, { sent += it }, app))
             }

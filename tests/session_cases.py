@@ -465,7 +465,7 @@ async def session_case(
         yield case
     finally:
         async with harness.observer() as session:
-            # The context first, as the app does: a request still finishing would deadlock with us.
+            # The app's lock order, context before user: a sign-out may still be running.
             await session.execute(
                 select(BrowserAuthContext.id)
                 .where(BrowserAuthContext.id == context_id)

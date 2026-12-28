@@ -11,6 +11,7 @@ import { api, ApiError, clearTokens, type PendingOpaqueSignup } from "@/lib/api"
 import {
   changeOpaquePassword,
   forgetAccountNeedsSecretKey,
+  opaqueEmailChangeFields,
   opaqueReauthProof,
   PasswordProofRefusal,
   passwordProofFields,
@@ -271,6 +272,24 @@ describe("password change", () => {
     // The new password proves the account; the old one no longer does.
     await expect(opaqueReauthProof({ email: EMAIL, password: NEW_PASSWORD })).resolves.toMatchObject({ opaque_ceremony_id: expect.any(String) });
     await expect(opaqueReauthProof({ email: EMAIL, password: PASSWORD })).rejects.toMatchObject({ status: 400 });
+  });
+
+  // Issue: a mailed sign-in code did not lift the wait on password-confirmed forms. Twins: Android
+  // OpaquePasswordProofTest.kt, iOS TnoCryptoTwinTests.
+  it("spends a mailed code's grant on the start of each kind of proof, and nowhere else", async () => {
+    await signUp();
+    const grant = { preauth_nonce: "nonce", attempt_grant: "grant" };
+    const once = () => { let held: typeof grant | undefined = grant; return () => { const proof = held; held = undefined; return proof; }; };
+    server.requests.length = 0;
+    const fields = await passwordProofFields("password", PASSWORD, { email: EMAIL }, { admission: once() });
+    expect(bodyOf(server, "/auth/opaque/reauth/start")).toMatchObject(grant);
+    expect(Object.keys(fields).sort()).toEqual(["opaque_ceremony_id", "opaque_ke3", "password"]);
+    const email = await opaqueEmailChangeFields({ email: EMAIL, newEmail: "next@example.com", password: PASSWORD, admission: once() });
+    expect(bodyOf(server, "/auth/opaque/reauth/start")).toMatchObject({ ...grant, blinded_element: expect.any(String) });
+    expect(email).not.toHaveProperty("attempt_grant");
+    await changeOpaquePassword({ email: EMAIL, currentPassword: PASSWORD, newPassword: NEW_PASSWORD, admission: once() });
+    expect(bodyOf(server, "/auth/opaque/change-password/start")).toMatchObject(grant);
+    expect(bodyOf(server, "/auth/opaque/change-password/finish")).not.toHaveProperty("attempt_grant");
   });
 
   it("sends the enrolled second factor with the finish, built once per attempt", async () => {

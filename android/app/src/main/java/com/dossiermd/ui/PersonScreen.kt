@@ -34,7 +34,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -91,6 +90,7 @@ import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.readableWhenDisabled
 import com.dossiermd.ui.design.WriteError
+import com.dossiermd.ui.design.OutlinedTextField
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.activityBandFill
 import com.dossiermd.ui.theme.goalMetFill
@@ -612,7 +612,7 @@ fun PersonScreen(
                             enabled = !memberWrite.busy, keyboardType = KeyboardType.NumberPassword)
                         ReauthPasskeyNote(removeReauth)
                         SigninCodeEntry(repo, removeOwner, enabled = !memberWrite.busy, showFactor = false)
-                        memberWrite.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        memberWrite.error?.let { WriteError(it) }
                     }
                 },
                 dismissButton = {
@@ -3577,7 +3577,7 @@ private fun GiveLoginAccessDialog(
     val close = { if (write.snapshot == null) { email = ""; invite = null }; onDismiss() }
     val requestClose = {
         if (!write.busy) {
-            if (write.snapshot != null) leaving = true else close()
+            if (write.unconfirmed) leaving = true else close()
         }
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; close() })

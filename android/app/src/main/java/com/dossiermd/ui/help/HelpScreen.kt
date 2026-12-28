@@ -31,7 +31,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +59,7 @@ import com.dossiermd.ui.design.ListDetailLayout
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.isTwoPane
+import com.dossiermd.ui.design.OutlinedTextField
 import com.dossiermd.ui.theme.successColor
 
 /**

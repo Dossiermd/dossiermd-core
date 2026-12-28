@@ -29,7 +29,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +65,9 @@ import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.readFact
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.severityTone
 import com.dossiermd.ui.theme.toneColor
@@ -524,7 +526,7 @@ private fun AssessmentReminderDialog(
     val locked = saving || write?.editsLocked == true
     var picked by remember { mutableStateOf<QuestionnaireDefOut?>(null) }
     var leaving by remember { mutableStateOf(false) }
-    val dismiss = { if (!saving) { if (write?.snapshot != null) leaving = true else onDismiss() } }
+    val dismiss = { if (!saving) { if (write?.unconfirmed == true) leaving = true else onDismiss() } }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; onDismiss() })
     if (open) AlertDialog(
         onDismissRequest = dismiss,
@@ -541,13 +543,13 @@ private fun AssessmentReminderDialog(
                 // These reads decide a write, so retained display data cannot unlock a series.
                 // Twins: web/iOS AssessmentReminderDialog.
                 if (inFlight) {
-                    CenteredLoader()
+                    SectionLoading()
                 } else if (catalogState?.isFailure == true) {
                     ReadFactSection(catalogState.readFact(), "questionnaires", onRetry = onRetry) { }
                 } else if (eventsState?.isFailure == true) {
                     ReadFactSection(eventsState.readFact(), "this person's events", onRetry = onRetry) { }
                 } else if (catalogState == null || eventsState == null) {
-                    CenteredLoader()
+                    SectionLoading()
                 } else if (def == null) {
                     MutedText(
                         "Get a recurring reminder to take a questionnaire for $memberName, so you " +
@@ -651,7 +653,7 @@ private fun ScheduleRetakeDialog(
 ) {
     val locked = saving || write?.editsLocked == true
     var leaving by remember { mutableStateOf(false) }
-    val dismiss = { if (!saving) { if (write?.snapshot != null) leaving = true else onDismiss() } }
+    val dismiss = { if (!saving) { if (write?.unconfirmed == true) leaving = true else onDismiss() } }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; onDismiss() })
     if (open) AlertDialog(
         onDismissRequest = dismiss,
@@ -1315,11 +1317,11 @@ private fun MoodCheckinCard(
         when {
             readings == null -> MutedText("Loading daily ratings…")
             readings?.isFailure == true -> {
-                Text("Daily ratings are unavailable. Try again.", color = MaterialTheme.colorScheme.error)
+                WriteError("Daily ratings are unavailable. Try again.")
                 TextButton(onClick = { version++ }, enabled = !busy) { Text("Retry daily ratings") }
             }
         }
-        checkinError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        checkinError?.let { WriteError(it) }
         scales.forEach { scale ->
             val name = scale.name
             val label = scale.label

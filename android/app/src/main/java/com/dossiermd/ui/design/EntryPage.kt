@@ -141,22 +141,29 @@ fun EntryPage(
             content = content,
         )
         if (confirmDiscard) {
-            ConfirmDialog(
-                title = "Discard this entry?",
-                body = "Nothing here has been saved yet. Keep editing to come back to it, or discard what you have typed.",
-                confirmLabel = "Discard",
-                onConfirm = {
+            DiscardEntryDialog(
+                onDiscard = {
                     confirmDiscard = false
                     onDiscard?.invoke()
                     onDismiss()
                 },
-                onDismiss = { confirmDiscard = false },
-                destructive = true,
-                dismissLabel = "Keep editing",
+                onKeep = { confirmDiscard = false },
             )
         }
     }
 }
+
+/** The question before an entry that was not saved is dropped. TWIN: iOS AddFoodDialog. */
+@Composable
+fun DiscardEntryDialog(onDiscard: () -> Unit, onKeep: () -> Unit) = ConfirmDialog(
+    title = "Discard this entry?",
+    body = "Nothing here has been saved yet. Keep editing to come back to it, or discard what you have typed.",
+    confirmLabel = "Discard",
+    onConfirm = onDiscard,
+    onDismiss = onKeep,
+    destructive = true,
+    dismissLabel = "Keep editing",
+)
 
 /**
  * Existing canonical forms keep their owner/lifetime while occupying a full page.

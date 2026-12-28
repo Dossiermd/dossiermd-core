@@ -53,7 +53,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -131,12 +130,12 @@ import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.ListReadEmpty
 import com.dossiermd.ui.design.ListReadError
-import com.dossiermd.ui.design.ListReadLoading
-import com.dossiermd.ui.design.ListReadSkeletonSection
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
 import com.dossiermd.ui.theme.ControlShape
 import com.dossiermd.ui.theme.Motion
 import com.dossiermd.ui.theme.ThemeMode
@@ -499,7 +498,7 @@ internal fun EventDetailDialog(
     var leaving by remember { mutableStateOf(false) }
     val requestDismiss = {
         if (!busy && write?.busy != true) {
-            if (write?.snapshot != null && write.error != EVENT_MOVED) leaving = true else onDismiss()
+            if (write?.unconfirmed == true) leaving = true else onDismiss()
         }
     }
     FormLeaveConfirmation(leaving, onKeep = { leaving = false }, onLeave = {
@@ -757,7 +756,7 @@ private fun BiometricLockSettings(vm: MainViewModel) {
         }
     }
     (vm.lockError ?: vm.pinError)?.let {
-        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        WriteError(it)
     }
 }
 
@@ -900,9 +899,8 @@ fun SecurityScreen(
         }
     }
     ScreenColumn("Security", eyebrow = "More · System") {
-        if (session.me.reset_hold_kind != null || session.me.reset_hold_release_at != null) {
-            ResetHoldBanner(vm, session.me.reset_hold_release_at, kind = session.me.reset_hold_kind)
-        }
+        ResetHoldBanner(vm, session.me.reset_hold_release_at, kind = session.me.reset_hold_kind)
+        KeysReleasedNotice(session)
         SignInProtectionCard(repo, offline, onOpenProtection)
         SectionCard("Email address") {
             MutedText(
@@ -971,7 +969,7 @@ fun SecurityScreen(
             if (emailCodeSent) {
                 Text("Sent.", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
-            emailError?.let { Text(retries.errorMessage(it, retryNow, "verify-email", "resend-email"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            emailError?.let { WriteError(retries.errorMessage(it, retryNow, "verify-email", "resend-email")) }
             if (offline) MutedText("Connect to the internet to change your email.")
             OutlinedButton(
                 onClick = { pendingEmailCode = null; changeEmailOpen = true },
@@ -1040,7 +1038,7 @@ fun SecurityScreen(
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(if (checking) "Checking…" else retries.label("check-phrase", "Check phrase", retryNow)) }
-            checkError?.let { Text(retries.errorMessage(it, retryNow, "check-phrase"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            checkError?.let { WriteError(retries.errorMessage(it, retryNow, "check-phrase")) }
             checkResult?.let { valid ->
                 Text(
                     if (valid) "✓ That's the correct phrase — it unlocks this family's key."
@@ -1058,11 +1056,7 @@ fun SecurityScreen(
                         "working immediately, and your data is untouched.",
                 )
                 if (session.activeFamilyId in reissueUnconfirmedUnits) {
-                    Text(
-                        REISSUE_UNCONFIRMED_NOTICE,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    WriteError(REISSUE_UNCONFIRMED_NOTICE)
                 }
             }
             OutlinedButton(onClick = onOpenData, modifier = Modifier.fillMaxWidth()) {
@@ -1963,12 +1957,7 @@ fun <T> ListState(
             targetState == null -> if (loadingContent != null) {
                 loadingContent()
             } else {
-                // One ListState is one list, so one skeleton section rather than the two-card
-                // page archetype.
-                ListReadLoading(
-                    loadingLabel,
-                    sections = listOf(ListReadSkeletonSection(rows = 3, leading = false)),
-                )
+                SectionLoading(loadingLabel)
             }
             targetState.isFailure -> {
                 val error = targetState.exceptionOrNull()!!
@@ -2216,7 +2205,7 @@ fun ChangePasswordDialog(
                     modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus),
                 )
                 SecondFactorFields(totpStatus?.getOrNull()?.enabled == true, factorCode, { factorCode = it }, reauth, !busy)
-                error?.let { Text(retries.errorMessage(it, retryNow, "password"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                error?.let { WriteError(retries.errorMessage(it, retryNow, "password")) }
             }
         },
     )
@@ -2266,7 +2255,7 @@ internal fun EmailCodeField(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = "6-digit code" },
         )
-        error?.let { Text(retries.errorMessage(it, retryNow, "confirm", "resend"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        error?.let { WriteError(retries.errorMessage(it, retryNow, "confirm", "resend")) }
         Button(
             enabled = writable && !busy && isCompleteCode(code) && retries.canRetry("confirm", retryNow),
             modifier = Modifier.fillMaxWidth(),
@@ -2463,7 +2452,7 @@ fun ChangeEmailDialog(
                     SignOutQueueNote(queued, style = MaterialTheme.typography.bodySmall)
                     SigninCodeEntry(repo, owner, enabled = !busy && enabled)
                     error?.let {
-                        Text(retries.errorMessage(it, retryNow, "email"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        WriteError(retries.errorMessage(it, retryNow, "email"))
                     }
                 }
             }
@@ -2931,7 +2920,7 @@ internal fun ZeroKnowledgeCustodyCard(
             }
         }
         errorMsg?.let { err ->
-            Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            WriteError(err)
         }
     }
     strictPrompt?.let { nextStrict ->
@@ -3059,7 +3048,7 @@ internal fun ZeroKnowledgeCustodyCard(
                     }
                     SecondFactorFields(totpEnabled, factorCode, { factorCode = it }, reauth, !busy)
                     strictError?.let {
-                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        WriteError(it)
                     }
                 }
             },

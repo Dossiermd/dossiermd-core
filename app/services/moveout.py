@@ -48,7 +48,7 @@ from app.audit.log import (
     audit_entry_fields,
     sanitize_audit_fields,
 )
-from app.db import RestoreGuardedSession
+from app.db import RestoreGuardedSession, side_session
 from app.export.portable import (
     ARCHIVE_TABLES,
     PreparedPortableImport,
@@ -309,11 +309,7 @@ async def prepare_move_out(
             family_id=family_id if family_kdf_engine(session) else None,
             family_engine=family_kdf_engine(session),
         ):
-            async with AsyncSession(
-                bind=session.bind,
-                expire_on_commit=False,
-                sync_session_class=RestoreGuardedSession,
-            ) as staging:
+            async with side_session(session) as staging:
                 await acquire_family_crypto_lock(staging, family_id, blocking=True)
                 # The copy's keyed read folds pending one-way batches: before the fence, and as
                 # the person asking, since only a login may fold.

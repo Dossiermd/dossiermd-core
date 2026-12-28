@@ -1495,9 +1495,9 @@ private fun ScopedDocumentDetailScreen(
                 // Read-safe: titles for linked conditions.
                 val recs = records?.getOrNull()?.rows.orEmpty()
                 val names = members?.getOrNull()?.associate { it.id to it.display_name } ?: emptyMap()
-                actionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                actionError?.let { WriteError(it) }
                 scanGateHint(gate, d.file_available)?.let { MutedText(it) }
-                download?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                download?.error?.let { WriteError(it) }
                 download?.message?.let { MutedText(it) }
                 DocumentPreview(
                     repo, session.me.id, fid, d,
@@ -1878,7 +1878,7 @@ fun DocumentRow(
                     Text(doc.displayName)
                     Text("This permanently removes the file from this family's record. Existing medical records are kept. This cannot be undone.")
                     if (OfflineState.offline) MutedText("Connect to the internet to delete this file.")
-                    deleteError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    deleteError?.let { WriteError(it) }
                 }
             },
             dismissButton = { TextButton(onClick = { deleteOpen = false }, enabled = !deleting) { Text("Cancel") } },

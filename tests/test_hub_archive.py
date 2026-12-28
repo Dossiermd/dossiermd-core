@@ -24,6 +24,7 @@ from app.schemas.hubs import (
     TileResult,
 )
 from app.security.boundary import open_family_cipher
+from app.security.envelope import SLOT_PRIVATE
 from app.security.principal import Principal
 from app.services.hubs.archive import (
     HUB_DATA_KEY,
@@ -514,6 +515,7 @@ async def test_hub_ancestry_survives_portable_round_trip(
 
         row = await session.scalar(select(Hub).where(Hub.family_id == other_fid))
         assert row is not None
+        assert row.payload_ciphertext[1] == SLOT_PRIVATE
         identifier, member_id = row.id, row.member_id
     layout = await client.get(f"/families/{other_fid}/hubs/{identifier}", headers=auth(other_token))
     assert layout.status_code == 200, layout.text

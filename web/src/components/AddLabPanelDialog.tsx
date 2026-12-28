@@ -497,9 +497,13 @@ export function AddLabPanelDialog({
       open={open}
       onOpenChange={(o) => {
         if (!o && (mutation.isPending || write.busy)) return;
-        if (!o && write.snapshot) { setConfirmLeave(true); return; }
+        if (!o && write.unconfirmed) { setConfirmLeave(true); return; }
         setOpen(o);
-        if (!o) reset();
+        if (!o) {
+          // A refused panel stored nothing: its fields stay for the next open, under a new key.
+          if (!write.snapshot) reset();
+          else if (!write.editsLocked) write.clear();
+        }
       }}
     >
       {controlledOpen === undefined && (
@@ -739,11 +743,7 @@ export function AddLabPanelDialog({
         </form>
       </DialogContent>
     </Dialog>
-    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => {
-      // A refused panel stored nothing, so there is nothing left to confirm.
-      if (!write.editsLocked) write.clear();
-      setOpen(false);
-    }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => setOpen(false)} />
     </>
   );
 }

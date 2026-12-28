@@ -23,7 +23,6 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.outlined.Delete
 import com.dossiermd.ui.design.ChoicePill
@@ -61,6 +60,9 @@ import com.dossiermd.data.RecordOut
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.moodColor
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -613,7 +615,7 @@ fun JournalScreen(
             }
         }
         if (editable && !draftReady) {
-            CenteredLoader()
+            SectionLoading()
         } else if (editable) {
             val isToday = day == todayIso
             val moved = ready && !sending && !landing && !dayLocked && editor.moved(dayRevision)
@@ -634,7 +636,8 @@ fun JournalScreen(
                     value = editor.text,
                     onValueChange = { editor.text = it },
                     label = { Text("How was your day?") },
-                    modifier = Modifier.fillMaxWidth().height(100.dp),
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 ClinicalTextError(editor.text)
                 // The editor is blank because the day is still loading or could not be read, not
@@ -901,7 +904,7 @@ fun JournalScreen(
             )
         }
 
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        error?.let { WriteError(it) }
 
         ExpandSection("History & mood insights") {
         // On-device mood insights.

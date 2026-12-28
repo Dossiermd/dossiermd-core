@@ -54,6 +54,7 @@ import com.dossiermd.data.RecordOut
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -317,7 +318,7 @@ internal fun AddEventDialog(
     var leaving by remember { mutableStateOf(false) }
     val dismiss = {
         if (!saving) {
-            if (write?.snapshot != null) leaving = true else onDismiss()
+            if (write?.unconfirmed == true) leaving = true else onDismiss()
         }
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = {
@@ -666,7 +667,7 @@ internal fun AddRecordDialog(
     var leaving by remember { mutableStateOf(false) }
     val dismiss = {
         if (!saving) {
-            if (write?.snapshot != null) leaving = true else onDismiss()
+            if (write?.unconfirmed == true) leaving = true else onDismiss()
         }
     }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = {
@@ -1119,5 +1120,5 @@ internal fun FormLeaveConfirmation(open: Boolean, onKeep: () -> Unit, onLeave: (
 internal fun leaveGuard(write: FormWriteState?, busy: Boolean, onDismiss: () -> Unit): () -> Unit {
     var confirmLeave by remember { mutableStateOf(false) }
     FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
-    return { if (!busy) { if (write?.snapshot != null) confirmLeave = true else onDismiss() } }
+    return { if (!busy) { if (write?.unconfirmed == true) confirmLeave = true else onDismiss() } }
 }

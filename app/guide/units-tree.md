@@ -357,7 +357,9 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   previous link revoked; the one 404 once the connection, grant or link is gone or expired. That
   404 does not mean the old link is dead (a sealed copy still opens after its owner made new
   keys), so clients keep a held link on a refusal and offer a new request beside it. Disconnect
-  severs every grant between the pair; a grant whose connection is no longer accepted is FROZEN —
+  severs every grant between the pair. A family being deleted can't be given access or use what it
+  has, and the other family's grants list and request history leave it out; the sweep then severs the
+  grants before it deletes the connection, or a released link would open again without its request. A grant whose connection is no longer accepted is FROZEN —
   `PATCH …/break-glass-grants/{id}` accepts only `active=false` (anything else → 409 "this
   connection has ended — emergency access can only be switched off"), so the ex-family's request
   history can't be fed new terms. **A released link never outgrows its grant:** a
@@ -399,7 +401,9 @@ creating a hereditary record hands it to `dispatcher.propagate` (the worker's
 connected unit holding a blood relative of the subject within the owner unit's
 `SharingPolicy.max_degree` — gated by an enabled policy (hereditary-only by default), a
 record not `exclude_from_processing`, an accepted connection and a confirmed link, and skipped
-for a unit already holding an active share of it. Recipients read it through the Family
+for a unit already holding an active share of it. Someone whose waiting deletion removes them
+completely no longer counts, in either family, nor does a way that runs through them; someone whose
+place is kept does (`assemble_connected_tree(after_deletions=True)`). Recipients read it through the Family
 history endpoint above.
 
 `create_unit` in `app/services/units.py` is the single path for making any unit

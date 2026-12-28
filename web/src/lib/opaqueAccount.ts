@@ -17,6 +17,7 @@
 import { api, ApiError, currentPasswordKey, sessionIdentity, verifyServerKeys } from "./api";
 import { PASSWORD_LENGTH_MESSAGE } from "./authMessages";
 import type { CapabilityHandle } from "@/bootstrap/capability";
+import type { TakeOwnerProof } from "./ownerAdmission";
 import type { Schemas } from "./schema";
 import {
   b64uDecode,
@@ -137,18 +138,21 @@ export type OpaqueReauthProof = { opaque_ceremony_id: string; opaque_ke3: string
  * `POST /auth/opaque/reauth/start {ke1}` → `{ceremony_id, ke2}`, and the request then carries
  * the returned pair with its password field omitted. A wrong password is detected here, from
  * the server's answer, and reads exactly as the server's own refusal.
+ *
+ * `admission`: a mailed sign-in code's grant goes with the start, the step that waits.
  */
 export async function opaqueReauthProof(params: {
   email: string;
   password: string;
   secretKey?: string | null;
+  admission?: TakeOwnerProof;
 }): Promise<OpaqueReauthProof> {
   const state = await opaqueClientStartLogin({
     password: params.password,
     userIdentity: params.email.trim().toLowerCase(),
     secretKey: params.secretKey,
   });
-  const started = await api.opaqueReauthStart({ ke1: b64uEncode(state.ke1) });
+  const started = await api.opaqueReauthStart({ ke1: b64uEncode(state.ke1), ...params.admission?.() });
   let ke3: Uint8Array;
   try {
     const out = await opaqueClientFinishLogin(state, b64uDecode(started.ke2));
@@ -174,23 +178,23 @@ export async function passwordProofFields<K extends "password" | "current_passwo
   field: K,
   password: string,
   account: { email?: string | null } | null | undefined,
-  opts: { omit: true; secretKey?: string | null },
+  opts: { omit: true; secretKey?: string | null; admission?: TakeOwnerProof },
 ): Promise<Partial<Record<K, string>> & Partial<OpaqueReauthProof>>;
 export async function passwordProofFields<K extends "password" | "current_password">(
   field: K,
   password: string,
   account: { email?: string | null } | null | undefined,
-  opts?: { omit?: false; secretKey?: string | null },
+  opts?: { omit?: false; secretKey?: string | null; admission?: TakeOwnerProof },
 ): Promise<Record<K, string> & Partial<OpaqueReauthProof>>;
 export async function passwordProofFields<K extends "password" | "current_password">(
   field: K,
   password: string,
   account: { email?: string | null } | null | undefined,
-  opts: { omit?: boolean; secretKey?: string | null } = {},
+  opts: { omit?: boolean; secretKey?: string | null; admission?: TakeOwnerProof } = {},
 ): Promise<Partial<Record<K, string>> & Partial<OpaqueReauthProof>> {
   if (!account?.email) throw new PasswordProofRefusal(ACCOUNT_KIND_UNREADABLE);
   const sk = await secretKeyFor(opts.secretKey);
-  const proof = await opaqueReauthProof({ email: account.email, password, secretKey: sk });
+  const proof = await opaqueReauthProof({ email: account.email, password, secretKey: sk, admission: opts.admission });
   return (opts.omit ? proof : { [field]: "", ...proof }) as Partial<Record<K, string>> & OpaqueReauthProof;
 }
 
@@ -207,6 +211,7 @@ export async function changeOpaquePassword(params: {
   currentPassword: string;
   newPassword: string;
   secretKey?: string | null;
+  admission?: TakeOwnerProof;
   /** The enrolled second factor's fields (`totp_code`, or a passkey proof), built right before
    *  the finish: the exchange proves the password only. Called once per attempt. */
   secondFactor?: () => Promise<Partial<Pick<Schemas["OpaqueChangePasswordFinishIn"], "totp_code" | "passkey_handle" | "passkey_assertion">>>;
@@ -220,6 +225,7 @@ export async function changeOpaquePassword(params: {
     const started = await api.opaqueChangePasswordStart({
       ke1: b64uEncode(state.ke1),
       blinded_element: b64uEncode(blindedElement),
+      ...params.admission?.(),
     });
     let ke3: Uint8Array;
     let oldMuk: Uint8Array;
@@ -319,6 +325,7 @@ export async function opaqueEmailChangeFields(params: {
   newEmail: string;
   password: string;
   secretKey?: string | null;
+  admission?: TakeOwnerProof;
 }): Promise<OpaqueEmailChangeFields> {
   const secretKey = await secretKeyFor(params.secretKey);
   const vaultKeys = await api.vaultKeys();
@@ -328,7 +335,7 @@ export async function opaqueEmailChangeFields(params: {
     secretKey,
   });
   const { blindScalar, blindedElement } = await oprfBlind(params.password, { secretKey });
-  const started = await api.opaqueReauthStart({ ke1: b64uEncode(state.ke1), blinded_element: b64uEncode(blindedElement) });
+  const started = await api.opaqueReauthStart({ ke1: b64uEncode(state.ke1), blinded_element: b64uEncode(blindedElement), ...params.admission?.() });
   let ke3: Uint8Array;
   let muk: Uint8Array;
   try {

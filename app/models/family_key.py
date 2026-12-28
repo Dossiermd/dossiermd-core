@@ -94,6 +94,11 @@ class FamilyKey(UUIDPrimaryKey, Timestamps, Base):
     rotation_recommended_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), default=None
     )
+    # When a 72-hour recovery last gave a device these keys; cleared when the keys change. Until
+    # then ``/me`` tells the owners (``keys_released``): no cancel takes the copy back.
+    recovery_released_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
 
 
 class FamilyMemberKey(UUIDPrimaryKey, Timestamps, Base):

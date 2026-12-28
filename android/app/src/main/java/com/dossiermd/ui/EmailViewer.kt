@@ -22,6 +22,8 @@ import com.dossiermd.data.DocumentOut
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.ui.design.Dialog
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -82,11 +84,11 @@ fun EmailViewer(
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(doc.displayName, style = MaterialTheme.typography.titleMedium)
-                fallbackError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                fallbackError?.let { WriteError(it) }
                 when (val s = state) {
                     EmailState.Failed -> { Text("Couldn't load this document."); TextButton(onClick = { retry++ }) { Text("Retry") } }
                     EmailState.Unsupported -> { Text(UNSUPPORTED_PREVIEW_COPY); TextButton(onClick = onUnsupported, enabled = isFileServable(doc.scan_status)) { Text("Save or share original") } }
-                    is EmailState.Loading -> CenteredLoader()
+                    is EmailState.Loading -> SectionLoading()
                     is EmailState.Ready -> Text(
                         s.text,
                         style = MaterialTheme.typography.bodyMedium,

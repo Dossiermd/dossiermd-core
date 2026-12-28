@@ -130,6 +130,7 @@ async def publish_going(redis: Any, going: Going) -> None:
 
 async def publish_swept(redis: Any, going: Going) -> None:
     """The worker's part is done: the person's place is shown again without their name and with a
-    hereditary condition that stays, or the links and shares are gone."""
+    hereditary condition that stays, or the links, shares and emergency requests are gone."""
     await publish_each(redis, going.trees, "members", "links", "tree")
+    await publish_each(redis, going.connected, "break-glass", "notifications")
     await publish_each(redis, going.sharing, "shares")
