@@ -3419,6 +3419,7 @@
         "app.realtime.publish_change",
         "app.schemas.quota.quota_responses",
         "app.services.file_safety.classify_file",
+        "app.services.file_scan.forget_interruptions",
         "app.services.photo.set_member_photo",
         "app.services.quota.lock_family",
         "app.tasks.commit_and_run_followups"
@@ -3512,6 +3513,7 @@
       "direct_calls": [
         "app.api.members._lock_member_for_photo",
         "app.realtime.publish_change",
+        "app.services.file_scan.forget_interruptions",
         "app.services.measurement.require_keys_to_replace",
         "app.services.photo.clear_member_photo",
         "app.tasks.commit_and_run_followups"

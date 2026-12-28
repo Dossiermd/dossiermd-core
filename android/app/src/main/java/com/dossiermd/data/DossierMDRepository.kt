@@ -1790,19 +1790,22 @@ class DossierMDRepository(
         val owner = tokens.refreshOwner() ?: return@withContext false
         val reservation = tokens.reserveReauthentication(owner) ?: return@withContext false
         try {
-            val stamp = vault?.scopeStamp()
             val publication = synchronized(vaultSweepLock) { vaultPublication }
-            var retained = vault == null
-            var retainedStamp = stamp
-            if (vault != null && stamp != null) {
+            fun retain(): Boolean {
+                if (vault == null) return true
+                var retained = false
+                val stamp = vault.scopeStamp()
                 vault.withReservedScope(stamp, { reservation.active }) {
                     retained = vault.retainForReauthentication(stamp, leaveUnkept)
-                    if (retained) retainedStamp = vault.scopeStamp()
                 }
+                return retained
             }
-            if (!retained || !reservation.active) return@withContext false
+            if (!retain() || !reservation.active) return@withContext false
             // The marker is durable. Retire only this owner's publications, then remove auth.
-            if (!endReservedVaultSession(reservation, retainedStamp, publication) {}) return@withContext false
+            if (!endReservedVaultSession(reservation, null, publication) {}) return@withContext false
+            // A background write that was already on its way can have made the scope active again. Its
+            // guard is retired now, so holding once more is final. TWIN: iOS beginReauthentication.
+            if (vault?.activeScope() != null && !retain()) return@withContext false
             tokens.finishEnding(reservation)
         } finally { tokens.releaseEnding(reservation) }
     }
