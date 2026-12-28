@@ -68,7 +68,7 @@ from app.services.connector_activity import (
     upsert_pulled_workout,
 )
 from app.services.email import web_base_url
-from app.services.health_import import ImportedSample, day_stamp
+from app.services.health_import import DayFigure, ImportedSample, day_stamp
 from app.services.route_import import MAX_ROUTE_POINTS, valid_route_points
 
 if TYPE_CHECKING:
@@ -818,7 +818,7 @@ def _oura_activity_row(row: dict[str, Any]) -> list[ImportedSample]:
     if value is None:
         return []
     ts = _row_instant(_day_stamp(row.get("day")))
-    return [ImportedSample(MetricType.steps, _row_number(value), None, "steps", ts, None, None)]
+    return [DayFigure(MetricType.steps, _row_number(value), None, "steps", ts, None, None)]
 
 
 def map_oura_activity(body: dict) -> list[ImportedSample]:
@@ -830,9 +830,7 @@ def _oura_spo2_row(row: dict[str, Any]) -> list[ImportedSample]:
     if value is None:
         return []
     ts = _row_instant(_day_stamp(row.get("day")))
-    return [
-        ImportedSample(MetricType.oxygen_saturation, _row_number(value), None, "%", ts, None, None)
-    ]
+    return [DayFigure(MetricType.oxygen_saturation, _row_number(value), None, "%", ts, None, None)]
 
 
 def map_oura_spo2(body: dict) -> list[ImportedSample]:
@@ -1116,7 +1114,7 @@ def map_oura_sleep(body: dict[str, Any]) -> list[ImportedSample]:
             value = _oura_number(value)
             if value is None:
                 break
-            samples.append(ImportedSample(metric, value, None, unit, ts, None, None))
+            samples.append(DayFigure(metric, value, None, unit, ts, None, None))
         else:
             out.extend(samples)
             continue
@@ -1137,7 +1135,7 @@ def _oura_readiness_row(row: dict[str, Any]) -> list[ImportedSample]:
         return []
     ts = _row_instant(_day_stamp(row.get("day")))
     return [
-        ImportedSample(
+        DayFigure(
             MetricType.other, _row_number(value), None, "°C", ts, "temperature_deviation", None
         )
     ]
@@ -1157,9 +1155,8 @@ def map_oura_vo2max(body: dict[str, Any]) -> list[ImportedSample]:
         stamp, day, value = r.get("timestamp"), r.get("day"), r.get("vo2_max")
         if value is None:
             continue  # no estimate that day: no data, not a malformed row
-        ts = (_iso(stamp) if isinstance(stamp, str) else None) or (
-            _day_stamp(day) if isinstance(day, str) else None
-        )
+        at = _iso(stamp) if isinstance(stamp, str) else None
+        ts = at or (_day_stamp(day) if isinstance(day, str) else None)
         if ts is None or isinstance(value, bool) or not isinstance(value, (int, float)):
             skipped += 1
             continue
@@ -1173,7 +1170,8 @@ def map_oura_vo2max(body: dict[str, Any]) -> list[ImportedSample]:
         if not math.isfinite(value):
             skipped += 1
             continue
-        out.append(ImportedSample(MetricType.vo2max, value, None, "mL/kg/min", ts, None, None))
+        kind = ImportedSample if at else DayFigure
+        out.append(kind(MetricType.vo2max, value, None, "mL/kg/min", ts, None, None))
     _note_skipped(skipped, "Oura VO2max")
     return out
 
@@ -1394,9 +1392,9 @@ def map_polar_body_temperature(body: object) -> list[ImportedSample]:
 
 
 def _polar_skin_temperature_row(row: dict[str, Any]) -> list[ImportedSample]:
-    at = _polar_at(row["sleep_date"])
+    at = _row_instant(_day_stamp(row["sleep_date"]))
     return [
-        _polar_sample(MetricType.other, row[key], "°C", at, custom)
+        DayFigure(MetricType.other, float(row[key]), None, "°C", at, custom, None)
         for key, custom in [
             ("sleep_time_skin_temperature_celsius", "skin_temperature"),
             ("deviation_from_baseline_celsius", "temperature_deviation"),
@@ -2114,7 +2112,10 @@ async def _fetch_oura(
             cursor_key="next_token",
             bounded=True,
         )
-    params = {"start_date": since.date().isoformat(), "end_date": until.date().isoformat()}
+    # The last day begun anywhere (UTC+14), so a New Zealand morning gets its own day, plus one:
+    # the sleep endpoint has been seen to leave the end date itself out.
+    last_day = (until + datetime.timedelta(hours=14)).date() + datetime.timedelta(days=1)
+    params = {"start_date": since.date().isoformat(), "end_date": last_day.isoformat()}
     # The third item is the scope a scope-optional endpoint needs (None = required endpoint).
     for name, mapper, scope in [
         ("daily_activity", map_oura_activity, None),
@@ -2629,7 +2630,9 @@ async def _fetch_polar(
                 client,
                 f"{_POLAR_API_BASE}/{path}",
                 token,
-                params,
+                # Without dates Polar answers with the last 28 days, up to the person's own today,
+                # which can be a day ahead of the UTC date.
+                None if name == "sleep-skin-temperature" and end == until.date() else params,
                 mapper,
                 failures=result.failures,
                 skipped=result.skipped,

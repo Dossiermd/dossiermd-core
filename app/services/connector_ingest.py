@@ -29,7 +29,7 @@ from app.security.boundary import open_family_cipher, validate_family_cipher
 from app.security.envelope import FamilyCipher
 from app.security.principal import Principal
 from app.security.tno_metadata import candidate_index_tokens, is_blinded
-from app.services.health_import import ImportedSample
+from app.services.health_import import DayFigure, ImportedSample, day_stamp
 from app.services.integration_authority import lock_integration_actor
 from app.services.measurement import (
     MeasurementDataUnreadable,
@@ -40,6 +40,7 @@ from app.services.measurement import (
     create_measurements_bulk,
     decrypt_measurement,
     explode_chunk,
+    mark_rollups_stale,
     recompute_rollups,
     rollup_key,
 )
@@ -108,6 +109,31 @@ def _utc(value: datetime.datetime) -> datetime.datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=datetime.UTC)
     return value.astimezone(datetime.UTC)
+
+
+def _begun(sample: ImportedSample, now: datetime.datetime) -> bool:
+    """Whether a whole-day figure's day has begun: at UTC+14 first, 24 hours before its
+    ``day_stamp``."""
+    return isinstance(sample, DayFigure) and (
+        now >= sample.measured_at - datetime.timedelta(hours=24)
+    )
+
+
+def _placed(
+    sample: ImportedSample, now: datetime.datetime
+) -> tuple[datetime.datetime, datetime.date | None]:
+    """The ``measured_at`` and ``total_day`` to store. Until its ``day_stamp`` a whole-day figure
+    has the time of the sync, which is on that day where the person is: a provider reports a day
+    only once it has begun there, and no zone's day ends before its stamp. A later sync moves it
+    to the stamp (``_settle_day_figures``)."""
+    if isinstance(sample, DayFigure) and sample.measured_at > now:
+        return now, sample.measured_at.date()
+    return sample.measured_at, None
+
+
+def _pulled_at(row: Measurement) -> datetime.datetime:
+    """The instant a stored reading was pulled with, whenever it is placed."""
+    return day_stamp(row.total_day) if row.total_day else _utc(row.measured_at)
 
 
 def _key(source_id: uuid.UUID, sample: ImportedSample) -> PulledSampleKey:
@@ -185,6 +211,7 @@ async def _strict_existing(
     if not samples:
         return {}, {}, set(), set()
     timestamps = {_utc(sample.measured_at) for sample in samples}
+    days = {at.date() for at in timestamps if at == day_stamp(at.date())}
     predicate = _series_predicate(Measurement, samples, cipher)
     raw = list(
         (
@@ -197,7 +224,7 @@ async def _strict_existing(
                     Measurement.source_id == source_id,
                     Measurement.source_app == source_app,
                     Measurement.origin_id.is_(None),
-                    Measurement.measured_at.in_(timestamps),
+                    or_(Measurement.measured_at.in_(timestamps), Measurement.total_day.in_(days)),
                     predicate,
                 )
                 .order_by(Measurement.id)
@@ -298,7 +325,7 @@ async def _strict_existing(
         try:
             decrypted = decrypt_measurement(cipher, row)
         except MeasurementDataUnreadable:
-            held = _keys_in_series(row, keys_at.get(_utc(row.measured_at), ()), stored_names)
+            held = _keys_in_series(row, keys_at.get(_pulled_at(row), ()), stored_names)
             if row.custom_metric == UNNAMED_SERIES:
                 own = {key for key in held if own_ids.get(key) == row.id}
                 conflicts |= own
@@ -307,7 +334,7 @@ async def _strict_existing(
                 conflicts |= held
             continue
         effective_cm = getattr(row, "_raw_custom_metric", None) or row.custom_metric
-        key = (source_id, row.metric_type, effective_cm, _utc(row.measured_at))
+        key = (source_id, row.metric_type, effective_cm, _pulled_at(row))
         if key not in requested_units:
             continue
         if row.unit != requested_units[key] or key in raw_by_key:
@@ -358,7 +385,7 @@ async def _replaceable_mirror_keys(
                 source_id,
                 primary.metric_type,
                 getattr(primary, "_raw_custom_metric", None) or primary.custom_metric,
-                _utc(primary.measured_at),
+                _pulled_at(primary),
             )
         ].reading
         if (
@@ -616,6 +643,7 @@ async def _persist_batch(
     member: FamilyMember | None,
     cipher: FamilyCipher,
     batch: list[ImportedSample],
+    now: datetime.datetime,
     ledger_key: bytes | None = None,
 ) -> tuple[int, int, int, int]:
     """Write one bounded batch; the caller owns its savepoint. Returns
@@ -713,12 +741,14 @@ async def _persist_batch(
     for row in replacing:
         await session.delete(row)
     await session.flush()
+    placed = {key: _placed(sample, now) for key, sample in desired.items()}
     drafts = [
         MeasurementDraft(
             member_id=integration.member_id,
             metric_type=sample.metric_type,
             unit=sample.unit,
-            measured_at=sample.measured_at,
+            measured_at=placed[key][0],
+            total_day=placed[key][1],
             # A provider correction replaces the primary atom; the patient's note on it survives.
             reading=MeasurementValue(
                 sample.value,
@@ -770,6 +800,7 @@ async def _persist_blind_tno_samples(
     provider: str,
     source: HealthDataSource,
     ordered: list[ImportedSample],
+    now: datetime.datetime,
     counts: PulledCounts,
 ) -> PulledCounts:
     """Zero-vault-decrypt overlap deduplication + ``Envelope v3`` append for offline TNO syncs.
@@ -781,7 +812,7 @@ async def _persist_blind_tno_samples(
     from app.models.audit import AuditAction
     from app.models.integration import IntegrationDedupLedger
     from app.security.boundary import open_public_family_cipher
-    from app.services.measurement import mark_rollups_stale, write_measurement_value
+    from app.services.measurement import write_measurement_value
 
     dedup_key = await _ledger_key(session, integration, principal)
 
@@ -816,6 +847,7 @@ async def _persist_blind_tno_samples(
         session, integration.family_id, member_id=integration.member_id
     ) as pub_cipher:
         for s, sk in fresh:
+            measured_at, total_day = _placed(s, now)
             m = Measurement(
                 id=_ledger_row_id(dedup_key, sk),
                 family_id=integration.family_id,
@@ -823,7 +855,8 @@ async def _persist_blind_tno_samples(
                 metric_type=s.metric_type,
                 custom_metric=s.custom_metric if s.metric_type == MetricType.other else None,
                 unit=s.unit,
-                measured_at=s.measured_at,
+                measured_at=measured_at,
+                total_day=total_day,
                 source=ObservationSource.device,
                 source_id=source.id,
                 source_app=label,
@@ -867,6 +900,42 @@ async def _persist_blind_tno_samples(
     return counts
 
 
+async def _settle_day_figures(
+    session: AsyncSession, *, source: HealthDataSource, now: datetime.datetime
+) -> None:
+    """Move the whole-day figures stored ahead of their ``day_stamp`` (``_placed``), and their
+    copies in other families, to it once it has passed. Needs no keys: the time is a plain column.
+    A reading a person moved has no ``total_day`` any more and stays. The caller holds the locks
+    of every family with a copy."""
+    waiting = await session.scalars(
+        select(Measurement)
+        .where(
+            Measurement.member_id == source.member_id,
+            Measurement.source_id == source.id,
+            Measurement.total_day.is_not(None),
+        )
+        .execution_options(populate_existing=True)
+    )
+    due = [row for row in waiting if _pulled_at(row) <= now]
+    if not due:
+        return
+    copies = await session.scalars(
+        select(Measurement)
+        .where(
+            Measurement.origin_id.in_([row.id for row in due]), Measurement.total_day.is_not(None)
+        )
+        .execution_options(populate_existing=True)
+    )
+    since: dict[uuid.UUID, datetime.date] = {}
+    for row in (*due, *copies):
+        day = _utc(row.measured_at).date()
+        since[row.family_id] = min(day, since.get(row.family_id, day))
+        row.measured_at, row.total_day = _pulled_at(row), None
+    await session.flush()
+    for family_id in sorted(since):
+        await mark_rollups_stale(session, family_id, since=since[family_id])
+
+
 async def persist_pulled_samples(
     session: AsyncSession,
     *,
@@ -881,7 +950,8 @@ async def persist_pulled_samples(
         return counts
     incoming: dict[tuple[MetricType, str | None, datetime.datetime], ImportedSample] = {}
     # The same no-future rule as ``MeasurementCreate._not_in_future``,
-    # so a vendor clock ahead of real time never poses as the latest reading.
+    # so a vendor clock ahead of real time never poses as the latest reading. A whole-day figure
+    # is let in once its day has begun, and is stored no later than now (``_placed``).
     now = _now()
     latest_allowed = now + datetime.timedelta(minutes=5)
     for sample in samples:
@@ -890,7 +960,7 @@ async def persist_pulled_samples(
             counts.skipped += 1
             continue
         admitted = replace(checked, measured_at=_utc(checked.measured_at))
-        if admitted.measured_at > latest_allowed:
+        if admitted.measured_at > latest_allowed and not _begun(admitted, now):
             counts.skipped += 1
             continue
         # The same instant twice in one pull: the later value wins, across batch boundaries too.
@@ -923,6 +993,7 @@ async def persist_pulled_samples(
         user_id=member.user_id if member else None,
         extra_family_ids=mirror_families,
     )
+    await _settle_day_figures(session, source=source, now=now)
     from app.security.grant_context import has_active_vault_bundle_or_grant
 
     # A pull without keys never replaces a stored reading, so a day's steps or calories are
@@ -940,6 +1011,7 @@ async def persist_pulled_samples(
             provider=provider,
             source=source,
             ordered=ordered,
+            now=now,
             counts=counts,
         )
     # A keyed pull keeps the same dedup ledger the keyless path reads.
@@ -961,6 +1033,7 @@ async def persist_pulled_samples(
                         member=member,
                         cipher=cipher,
                         batch=batch,
+                        now=now,
                         ledger_key=ledger_key,
                     )
             except (IncompleteDedupRead, MirrorCheckUnavailable) as exc:
