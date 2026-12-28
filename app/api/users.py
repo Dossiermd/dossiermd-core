@@ -11,15 +11,13 @@ from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import admit_authenticated
-from app.audit.log import record_audit
 from app.db import get_session
 from app.deps import CurrentUser, get_current_user, get_redis
-from app.models.audit import SECURITY_ACTIVITY_PREDICATE, ActorType, AuditAction, AuditLog
-from app.models.family import Family, FamilyMember, Membership, Role
+from app.models.audit import SECURITY_ACTIVITY_PREDICATE, AuditLog
+from app.models.family import Family, Membership, Role
 from app.models.family_key import FamilyKey
-from app.realtime import publish_change, publish_user_change
+from app.realtime import publish_user_change
 from app.schemas import ONBOARDING_GOALS, MeResponse, ProfileUpdate, SecurityActivityOut, UnitOut
-from app.security.tno_metadata import is_tno_v3_family
 from app.services import email_verification as ev
 from app.services.email import email_delivery_configured
 from app.services.feature_flags import (
@@ -110,37 +108,12 @@ async def update_me(
 ) -> MeResponse:
     """Self-service profile edits: display name and self-declared country (the latter
     drives geolocation-based feature-flag targeting — no IP inspection)."""
-    renamed_family_ids: list[uuid.UUID] = []
     if req.display_name is not None and req.display_name.strip():
         new_name = req.display_name.strip()
         if new_name != current.user.display_name:
             current.user.display_name = new_name
-            # Renaming the ACCOUNT renames the person: every FamilyMember row this login
-            # owns (their "self" in each co-owned unit) follows, so the tree/people pages
-            # and the Settings profile never disagree about who you are. Families that hold
-            # their own keys are the exception (below).
-            selves = (
-                await session.execute(
-                    select(FamilyMember).where(FamilyMember.user_id == current.user.id)
-                )
-            ).scalars()
-            for m in selves:
-                if await is_tno_v3_family(session, m.family_id):
-                    # A family that holds its own keys keeps the name only as ciphertext, and
-                    # this request carries no key for it: the client renames that person
-                    # through the member edit, which does. Never write the name in clear.
-                    continue
-                m.display_name = new_name
-                renamed_family_ids.append(m.family_id)
-                await record_audit(
-                    session,
-                    actor_type=ActorType.user,
-                    actor_id=str(current.user.id),
-                    action=AuditAction.member_update,
-                    family_id=m.family_id,
-                    resource=str(m.id),
-                    reason="renamed via profile settings",
-                )
+            # The person's name in each family is sealed with that family's keys, which this
+            # request does not carry: the client renames the person through the member edit.
     # country is normalised in the schema; "" → None clears it. Distinguish "not sent"
     # from "cleared" by checking the field was provided.
     if "country" in req.model_fields_set:
@@ -187,10 +160,6 @@ async def update_me(
     await session.commit()
     # Nudge this user's OTHER open devices to refetch /me (unit system, timezone, temp unit, …).
     await publish_user_change(redis, current.user.id, "profile")
-    # A rename touched FamilyMember rows — refresh co-members' people/tree views live.
-    for fid in dict.fromkeys(renamed_family_ids):
-        await publish_change(redis, fid, "members")
-        await publish_change(redis, fid, "tree")
     return await _me_response(current, session)
 
 

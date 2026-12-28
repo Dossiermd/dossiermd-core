@@ -26,6 +26,7 @@ from app.security.principal import Principal
 from app.services import measurement as svc
 from app.services.connector_ingest import UNNAMED_SERIES
 from tests.connector_policy_support import configured_connectors  # noqa: F401
+from tests.device_transport import open_families_on_the_server
 from tests.quota_cases import legacy_create_unit
 from tests.test_connector_ingest import ImportedSample, put, sample
 from tests.test_measurement_compaction import _compact
@@ -221,7 +222,11 @@ async def test_a_sync_saves_what_it_brings_beside_an_unreadable_reading(rclient)
     assert await _complete(unit) is False
 
 
-async def test_a_sync_saves_the_rest_when_a_copy_in_another_unit_is_unreadable(rclient):  # noqa: F811
+async def test_a_sync_saves_the_rest_when_a_copy_in_another_unit_is_unreadable(
+    rclient,  # noqa: F811
+    monkeypatch,
+):
+    open_families_on_the_server(monkeypatch.setattr)  # a pull holds one family's keys
     token, unit, _, integration_id = await _connected(rclient, "damaged-copy@example.com")
     other = await legacy_create_unit(
         rclient,
@@ -230,6 +235,7 @@ async def test_a_sync_saves_the_rest_when_a_copy_in_another_unit_is_unreadable(r
         json={"name": "Other unit", "password": "correct horse battery staple"},
     )
     assert other.status_code == 201, other.text
+    assert (await _read(rclient, token, other.json()["id"])).status_code == 200  # unlocks it
     at = [BASE + datetime.timedelta(minutes=i) for i in range(3)]
     await put(integration_id, [sample(at[0], 60), sample(at[1], 61)])
     first = next(r["id"] for r in (await _read(rclient, token, unit)).json() if r["value"] == 60)
@@ -517,44 +523,6 @@ async def test_only_the_unreadable_sealed_series_is_left_out_of_an_import(client
                 plan = plan_import(samples, existing=existing, max_rows=9, unreadable=unreadable)
     assert [(r.custom_metric, r.measured_at) for r in plan.staged] == [("strain", T1)]
     assert (plan.unreadable, plan.duplicates) == (3, 0)
-
-
-async def test_a_paused_rebuild_is_tried_again_after_a_week(rclient, monkeypatch):  # noqa: F811
-    from app.worker import main as worker
-
-    monkeypatch.setattr(worker, "SessionLocal", db.SessionLocal)
-    token, unit, member = await _register(rclient, "damaged-retry@example.com")
-    fid = uuid.UUID(unit)
-    bad = (await _save(rclient, token, unit, _body(member, BASE, 60)))["id"]
-    await _damage(bad)
-    await _save(rclient, token, unit, _body(member, BASE + datetime.timedelta(minutes=1), 61))
-
-    async def waiting():
-        async with db.SessionLocal() as session:
-            return await svc.families_needing_rollups(session)
-
-    async def a_week_passes():
-        async with db.SessionLocal() as session:
-            await session.execute(
-                update(ClinicalDataRepairState).values(
-                    updated_at=datetime.datetime.now(tz=datetime.UTC) - svc.ROLLUP_PAUSE
-                )
-            )
-            await session.commit()
-
-    await worker.rollup_backfill({})
-    assert await waiting() == []
-    # Still damaged a week later: one more try, and it rests again.
-    await a_week_passes()
-    assert await waiting() == [fid]
-    await worker.rollup_backfill({})
-    assert await waiting() == []
-    assert await _complete(unit) is False
-    r = await rclient.delete(f"/families/{unit}/measurements/{bad}", headers=_auth(token))
-    assert r.status_code == 204, r.text
-    await a_week_passes()
-    await worker.rollup_backfill({})
-    assert await _complete(unit) is True
 
 
 async def test_compaction_still_stops_when_the_family_key_does_not_open(rclient, monkeypatch):  # noqa: F811

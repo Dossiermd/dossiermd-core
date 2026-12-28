@@ -127,8 +127,8 @@ export function isVaultKeyEpochMismatch(status: number, body: unknown): boolean 
   return !!detail && typeof detail === "object" && (detail as { code?: unknown }).code === VAULT_KEY_EPOCH_CODE;
 }
 
-/** The server's `tno_mode`. A value this build does not know is never read as the older,
- *  weaker mode: it means this build is too old for the server. */
-export function tnoModeOf(value: unknown): "compat" | "enforce" | "update_required" {
-  return value === "compat" || value === "enforce" ? value : "update_required";
+/** The server's `tno_mode`. A value this build does not know means this build is too old for the
+ *  server: a sign-in must not go on guessing. */
+export function tnoModeOf(value: unknown): "enforce" | "update_required" {
+  return value === "enforce" ? value : "update_required";
 }

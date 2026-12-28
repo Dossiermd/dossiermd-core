@@ -258,22 +258,14 @@ schedules — and ONE renderer (web `components/ReportView.tsx`) serves the publ
 viewer, the builder preview, and print. **Saved reports + email schedules:**
 `ReportTemplate` (Tier-0 template, like MealPreset) saves a definition for one-click
 reprint; `ReportSchedule` re-sends it weekly/fortnightly/monthly via the
-`send_report_schedules` worker cron — each run mints a fresh password-protected report
-LINK under the schedule's stored Argon2id `password_hash` and emails only the link (the
-report itself never rides the email; minted links stay listed/revocable per member).
-Clients opt in with `ReportScheduleCreate.shows_password=true` only when they show the
-generated password. Otherwise creation starts paused without a hash, with a null
-`ReportScheduleCreated.password`, including on older released mobile builds.
-Opted-in creation returns one password; `POST .../report-schedules/
-{id}/password` replaces it for future links and returns the new password once, under the
-same member permission as schedule creation. Legacy schedules without a hash send nothing,
-advance `next_run_at`, and show “Set a password to resume sending this schedule.”
-Web, Android and iOS show/copy the password once after opted-in create/replace and show the
-server's run status. `shows_password` defaults false: older clients create a hashless paused
-schedule and receive `password=null`. An `Idempotency-Key` (`report_schedule`) returns the same
-schedule on replay; a password is reissued only if it already has one, and a paused retry stays
-paused. PostgreSQL reservation collisions use a savepoint so the dependency's family lock
-survives; SQLite keeps its rollback path to avoid a premature receipt commit.
+`send_report_schedules` worker cron. A run sends only a copy that a member's device prepared and
+sealed for that occurrence (ADR-0061; `SECURITY.md` → "Device-sealed outward sharing"); without one
+it records `not_prepared`. It emails only the link, never the report, and minted links stay
+listed/revocable per member. The device makes the schedule's keys and password, shows the password
+once and sends only a verifier (`sealed_keys`). Creating, changing the recipient or resuming
+without them is 409 `sealed_keys_required`. An `Idempotency-Key` (`report_schedule`) returns the
+same schedule on replay. PostgreSQL reservation collisions use a savepoint so the dependency's
+family lock survives; SQLite keeps its rollback path to avoid a premature receipt commit.
 New dynamic 400/422 validations must follow `reserve`; a DossierMD JSON refusal of the frozen
 unknown-outcome request can unlock its draft, while a proxy page cannot.
 Departures and demotion to viewer pause the creator's schedules. Every send requires an active,

@@ -336,7 +336,6 @@
         "DM_MASTER_KEY": "TestOnlyConfigLabMasterKeyNotARealSecret000=",
         "DM_KHS_SEED": "",
         "DM_ALLOW_LOCAL_KMS_IN_PROD": "false",
-        "DM_TNO_MODE": "enforce",
         "DM_MIN_CLIENT_VERSION_WEB": "",
         "DM_MIN_CLIENT_VERSION_ANDROID": "",
         "DM_MIN_CLIENT_VERSION_IOS": "",
@@ -350,9 +349,7 @@
         "DM_AI_SERVICE_TOKEN": "TestOnly_ConfigLab_AiServiceToken_NotARealSecret_000000000000000",
         "DM_KMS_RATE_LIMIT_PER_MIN": "6000",
         "DM_KMS_API_SPREAD_ALERT": "100",
-        "DM_KMS_API_SPREAD_LIMIT": "0",
         "DM_KMS_SPREAD_WINDOW_SECONDS": "600",
-        "DM_KMS_CANARY_FAMILIES": "",
         "DM_PARSER_SANDBOX": "true",
         "DM_PARSER_SANDBOX_TIMEOUT_SECONDS": "120",
         "DM_PARSER_RUNNER_TOKEN": "H2QX93eXA86Q02QBad5V1PF8AdK6V3hMSsl2h5jN7wkhJdmOsF2bg2tyOtkTp7hz",
@@ -492,7 +489,6 @@
         "DM_MASTER_KEY": "TestOnlyConfigLabMasterKeyNotARealSecret000=",
         "DM_KHS_SEED": "",
         "DM_ALLOW_LOCAL_KMS_IN_PROD": "false",
-        "DM_TNO_MODE": "enforce",
         "DM_MIN_CLIENT_VERSION_WEB": "",
         "DM_MIN_CLIENT_VERSION_ANDROID": "",
         "DM_MIN_CLIENT_VERSION_IOS": "",
@@ -506,9 +502,7 @@
         "DM_AI_SERVICE_TOKEN": "TestOnly_ConfigLab_AiServiceToken_NotARealSecret_000000000000000",
         "DM_KMS_RATE_LIMIT_PER_MIN": "6000",
         "DM_KMS_API_SPREAD_ALERT": "100",
-        "DM_KMS_API_SPREAD_LIMIT": "0",
         "DM_KMS_SPREAD_WINDOW_SECONDS": "600",
-        "DM_KMS_CANARY_FAMILIES": "",
         "DM_PARSER_SANDBOX": "true",
         "DM_PARSER_SANDBOX_TIMEOUT_SECONDS": "120",
         "DM_PARSER_RUNNER_TOKEN": "H2QX93eXA86Q02QBad5V1PF8AdK6V3hMSsl2h5jN7wkhJdmOsF2bg2tyOtkTp7hz",
@@ -649,7 +643,6 @@
         "DM_MASTER_KEY": "TestOnlyConfigLabMasterKeyNotARealSecret000=",
         "DM_KHS_SEED": "",
         "DM_ALLOW_LOCAL_KMS_IN_PROD": "true",
-        "DM_TNO_MODE": "enforce",
         "DM_MIN_CLIENT_VERSION_WEB": "",
         "DM_MIN_CLIENT_VERSION_ANDROID": "",
         "DM_MIN_CLIENT_VERSION_IOS": "",
@@ -663,9 +656,7 @@
         "DM_AI_SERVICE_TOKEN": "TestOnly_ConfigLab_AiServiceToken_NotARealSecret_000000000000000",
         "DM_KMS_RATE_LIMIT_PER_MIN": "6000",
         "DM_KMS_API_SPREAD_ALERT": "100",
-        "DM_KMS_API_SPREAD_LIMIT": "0",
         "DM_KMS_SPREAD_WINDOW_SECONDS": "600",
-        "DM_KMS_CANARY_FAMILIES": "",
         "DM_PARSER_SANDBOX": "true",
         "DM_PARSER_SANDBOX_TIMEOUT_SECONDS": "120",
         "DM_PARSER_RUNNER_TOKEN": "H2QX93eXA86Q02QBad5V1PF8AdK6V3hMSsl2h5jN7wkhJdmOsF2bg2tyOtkTp7hz",
@@ -804,7 +795,6 @@
         "DM_MASTER_KEY": "TestOnlyConfigLabMasterKeyNotARealSecret000=",
         "DM_KHS_SEED": "",
         "DM_ALLOW_LOCAL_KMS_IN_PROD": "false",
-        "DM_TNO_MODE": "enforce",
         "DM_MIN_CLIENT_VERSION_WEB": "",
         "DM_MIN_CLIENT_VERSION_ANDROID": "",
         "DM_MIN_CLIENT_VERSION_IOS": "",
@@ -818,9 +808,7 @@
         "DM_AI_SERVICE_TOKEN": "TestOnly_ConfigLab_AiServiceToken_NotARealSecret_000000000000000",
         "DM_KMS_RATE_LIMIT_PER_MIN": "6000",
         "DM_KMS_API_SPREAD_ALERT": "100",
-        "DM_KMS_API_SPREAD_LIMIT": "0",
         "DM_KMS_SPREAD_WINDOW_SECONDS": "600",
-        "DM_KMS_CANARY_FAMILIES": "",
         "DM_PARSER_SANDBOX": "true",
         "DM_PARSER_SANDBOX_TIMEOUT_SECONDS": "120",
         "DM_PARSER_RUNNER_TOKEN": "H2QX93eXA86Q02QBad5V1PF8AdK6V3hMSsl2h5jN7wkhJdmOsF2bg2tyOtkTp7hz",
@@ -1336,7 +1324,6 @@
       "base": "server-production",
       "run": "direct",
       "set": {
-        "DM_TNO_MODE": "enforce",
         "DM_DATABASE_URL": "postgresql+asyncpg://dossiermd:TestOnly_ConfigLab_DbPassword@localhost:5432/dossiermd"
       },
       "unset": [
@@ -1469,18 +1456,6 @@
       ]
     },
     {
-      "id": "tno-compat",
-      "title": "Custody mode left at compat",
-      "base": "server-production",
-      "run": "compose",
-      "set": {
-        "DM_TNO_MODE": "compat"
-      },
-      "fail": [
-        "DM_TNO_MODE"
-      ]
-    },
-    {
       "id": "recovery-token-short",
       "title": "Recovery service token too short",
       "base": "server-production",
@@ -1542,8 +1517,7 @@
       "base": "server-local-key",
       "run": "compose-local",
       "set": {
-        "DM_ALLOW_LOCAL_KMS_IN_PROD": "false",
-        "DM_TNO_MODE": "enforce"
+        "DM_ALLOW_LOCAL_KMS_IN_PROD": "false"
       },
       "fail": [
         "DM_KMS_BACKEND"
@@ -1607,18 +1581,6 @@
       },
       "fail": [
         "DM_KMS_API_SPREAD_ALERT"
-      ]
-    },
-    {
-      "id": "kms-canary-bad",
-      "title": "A canary list that is not family ids",
-      "base": "server-production",
-      "run": "compose",
-      "set": {
-        "DM_KMS_CANARY_FAMILIES": "abc"
-      },
-      "fail": [
-        "DM_KMS_CANARY_FAMILIES"
       ]
     },
     {
@@ -1688,7 +1650,6 @@
       "run": "direct",
       "set": {
         "DM_KMS_BACKEND": "service",
-        "DM_TNO_MODE": "enforce",
         "DM_DATABASE_URL": "postgresql+asyncpg://dossiermd:TestOnly_ConfigLab_DbPassword@localhost:5432/dossiermd"
       },
       "fail": [

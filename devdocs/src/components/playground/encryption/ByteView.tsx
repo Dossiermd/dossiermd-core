@@ -1,10 +1,12 @@
 import clsx from "clsx";
 import { useCopy } from "../kit";
-import { type PartName, fieldParts, keyParts, toHex, wrapParts } from "./envelope";
+import { type PartName, fieldParts, keyParts, toHex } from "./envelope";
 import styles from "./encryption.module.css";
 
 const PART_LABEL: Record<PartName, string> = {
   version: "Version",
+  slot: "Key slot",
+  epoch: "Key epoch",
   nonce: "Nonce",
   ciphertext: "Ciphertext",
   tag: "Tag",
@@ -22,12 +24,12 @@ export function ByteView({
 }: {
   label: string;
   bytes: Uint8Array;
-  layout: "field" | "wrap" | "key";
+  layout: "field" | "key";
   /** Index of a byte to mark as changed. */
   highlight?: number;
 }) {
   const { copied, copy } = useCopy();
-  const parts = layout === "field" ? fieldParts(bytes) : layout === "wrap" ? wrapParts(bytes) : keyParts(bytes);
+  const parts = layout === "field" ? fieldParts(bytes) : keyParts(bytes);
   return (
     <figure className={styles.bytes}>
       <figcaption className={styles.bytesHead}>

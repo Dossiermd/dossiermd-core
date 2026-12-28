@@ -39,7 +39,7 @@ alone does not show. A change that touches two subjects needs both. A note elsew
 | Architecture: units, identity & the health tree | [`units-tree.md`](guide/units-tree.md) | families, memberships, invitations, connections, links, family tree, hereditary sharing |
 | Architecture: assistant conversations | [`assistant.md`](guide/assistant.md) | saved assistant threads and who may read them |
 | Architecture: erasure & retention | [`erasure-retention.md`](guide/erasure-retention.md) | `app/services/erasure/`, `app/services/retention.py`, leaving, closing an account, departed logins |
-| Architecture: device-sealed outward sharing | [`outward-sharing.md`](guide/outward-sharing.md) | doctor links, scheduled reports, emergency snapshots in a `tno_v3` family |
+| Architecture: device-sealed outward sharing | [`outward-sharing.md`](guide/outward-sharing.md) | doctor links, scheduled reports, emergency snapshots |
 | Architecture: calendar & reminders | [`calendar.md`](guide/calendar.md) | events, notifications, recurrence, reminders |
 | Architecture: measurements (time-series) | [`measurements.md`](guide/measurements.md) | readings, units, ranges, rollups, compaction, summaries, imports, health sync, connectors |
 | Architecture: treatment cycles (chemo / biologics / infusions) | [`treatments.md`](guide/treatments.md) | `TreatmentCycle` |
@@ -71,14 +71,17 @@ alone does not show. A change that touches two subjects needs both. A note elsew
 
 ## Architecture: the encryption flow (the core idea)
 
-Everything sensitive flows through a **two-level key hierarchy**:
+Each family has its own keys, and the server stores them only sealed (ADR-0059, ADR-0089):
 
 ```
-KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/2 fields
+a member's own key, or the recovery phrase  --opens-->  the family's keys  --encrypts-->  Tier 1/2 fields
 ```
 
-- **`app/security/kms.py`** — KMS interface + `LocalKMS` / `ServiceKMS`. The root
-  of trust. `LocalKMS` holds the master key in process memory for the process lifetime — in the
+A request brings the keys it needs (`X-Vault-Grant`); a background job gets a short-lived ticket
+sealed to the worker. The KMS master key wraps the server's own secrets and never a family key.
+
+- **`app/security/kms.py`** — KMS interface + `LocalKMS` / `ServiceKMS`, the root
+  of trust for the server's own secrets. `LocalKMS` holds the master key in process memory for the process lifetime — in the
   same process that parses uploaded PDFs/images/zips — so **production deployments run
   `DM_KMS_BACKEND=service`**: the `kms/` component holds the key and the app gets only a token
   letting it ASK for wraps/unwraps, over the deployment's PRIVATE network
@@ -88,9 +91,9 @@ KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/
   Remote backends override `wrap_async`/`unwrap_async` so a network round trip never blocks the
   event loop — **use the async variants at every call site**. See **`devdocs/docs/how-to/self-hosting/run-the-kms-sidecar.md`** and ADR-0032. Docker Compose also runs `service` (the key only in the `kms`
   container). The `kms/` process is where bulk-theft tripwires live, because an api
-  compromise can't touch it: separate api/worker tokens (`DM_KMS_WORKER_TOKEN`), a
-  distinct-family alert and api-only cap per window, and canary units
-  (`app/services/canary.py`, CLI `create-canary`) — all logged as `kms.alert`, and counted for
+  compromise can't touch it: separate api/worker tokens (`DM_KMS_WORKER_TOKEN`), an
+  alert on any request for a family's key (always refused) and one on a sweep of 2FA or Email-in
+  secrets — logged as `kms.alert`, and counted for
   `GET /tripwires`, which the worker's token reads. Fair
   admission lives there too (`kms/budgets.py`: 600/family in 5,400 patient, 540 identity, 60
   probe; closed canonical AADs; inbound calls carry `owner_id`): a refusal raises
@@ -108,26 +111,25 @@ KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/
   of an operator- or user-supplied address goes through `net_guard` (which calls
   `exec_guard.declare_host`), or it raises an alert.
 - **`app/security/envelope.py`** — `FamilyCipher`, the per-family AES-GCM
-  cipher. Holds an *unwrapped* DEK; treat instances as secrets. **Crypto-agility:**
-  new writes are `version(1)||nonce||ct`; `decrypt` dual-reads (versioned first, GCM-auth
-  fallback to the legacy `nonce||ct` framing), so old data reads unchanged and a future
-  `version 2` scheme is a localized change — never a big-bang re-encrypt.
+  cipher. Holds the family's open keys; treat instances as secrets. **Crypto-agility:**
+  every blob starts with its version; new writes are envelope 2.1, which also names the key's slot
+  (standard or private) and epoch, so a new scheme is a localized change and never a big-bang
+  re-encrypt.
 - **`app/security/rotation.py`** — key-lifecycle ops. `rewrap_all` rotates the KMS
-  **master key** (re-wraps every family DEK + every `User.totp_secret` and pending `totp_pending_secret`; DEK/data untouched;
-  CLI `rewrap-master`). Stop ingress/workers first: family rewrap commits one family at a
-  time under its crypto lock; a retry verifies/skips envelopes already under the new key.
+  **master key** (re-wraps every secret the server holds: `User.totp_secret`, pending `totp_pending_secret`,
+  Email-in address tokens, connector credentials. Family keys are never under it;
+  CLI `rewrap-master`). Stop ingress/workers first; a retry verifies/skips envelopes already under the new key.
   Retain both old/new keys after interruption, rerun with the same keys, and switch the
   configured key only after completion (TOTP/Email-in tokens commit together last).
-  `rotate_family_dek` rotates ONE family's **DEK** by re-encrypting
-  every Tier-1/2 field under a fresh DEK via the declarative `ENCRYPTED_MODELS` registry
+  `rotate_tno_family_keys` changes ONE family's keys (the owner starts it in the app, under Security)
+  by re-encrypting every Tier-1/2 field under the new keys via the declarative `ENCRYPTED_MODELS` registry
   (a drift test asserts every `*_ciphertext` column is covered or explicitly special-cased —
-  keep it green when you add an encrypted column), mints a new recovery phrase, bumps
-  `key_version` (CLI `rotate-dek`). Replaced files go through `defer_blob_delete`. Recovery-phrase reissue is `boundary.reissue_recovery_phrase`.
+  keep it green when you add an encrypted column) and bumps `key_version`. Replaced files go through `defer_blob_delete`. Recovery-phrase reissue is `boundary.reissue_recovery_phrase`.
 - **`app/security/boundary.py`** — **the only sanctioned path to plaintext.**
-  `open_family_cipher(...)` is an async context manager that unwraps the family
-  DEK, writes a `key_unwrap` audit row, yields a `FamilyCipher` for a single
+  `open_family_cipher(...)` is an async context manager that takes the family keys
+  the request brought (or a job's ticket), writes a `key_unwrap` audit row, yields a `FamilyCipher` for a single
   unit of work, then drops the key. New code that needs to read/write encrypted
-  data MUST go through this — never unwrap a DEK directly.
+  data MUST go through this — never open a key bundle directly.
   Write scopes take the family advisory transaction lock (exclusive) before a refreshed key
   read; `for_write=False` takes it SHARED and cannot encrypt. Pure-read paths (GET handlers,
   their list/summary services) pass `for_write=False` so reads of one family don't serialize;
@@ -140,7 +142,7 @@ KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/
   authority under fresh locks before applying. Dispatch scan/parse/export follow-ups only
   after the owning commit, in a fresh Session.
 - **`app/security/key_commitment.py`** + **`grant_context.ensure_vault_bundle_checked`** — every
-  `tno_v3` key bundle is checked against `family_keys.kc_std`/`kc_priv` before
+  key bundle is checked against `family_keys.kc_std`/`kc_priv` before
   use: at sign-in (`get_current_user` → `check_request_grant`) and at `open_family_cipher`. Never
   read a bundle through `_resolve_raw_bundle` outside `grant_context`
   (`tests/test_vault_bundle_callers.py`); `resolve_vault_bundle_for_family` refuses an unchecked
@@ -149,7 +151,7 @@ KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/
   server computes them wherever it holds the keys (`build_tno_family_key`, rotation, restore,
   demo). Nothing records them later, and the check never writes. Without them a family's keys
   may not write (409 `vault_keys_not_recorded`, `grant_context.vault_keys_unrecorded`) and a read
-  does not fold. Refusal: 403 `vault_keys_unrecognised`. A `tno_v3` write lease records
+  does not fold. Refusal: 403 `vault_keys_unrecognised`. A write lease records
   its epoch; a `before_commit` hook in `boundary.py` refuses the commit with 428
   `vault_key_epoch_mismatch` if the family's epoch moved (`StaleKeyEpochError`). Backups carry
   the commitments and restore checks them. See `SECURITY.md`.
@@ -159,8 +161,7 @@ KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/
 - **`app/security/principal.py`** — `Principal` (user vs worker). Every boundary
   access is attributed to one; this is what makes the audit log meaningful.
 
-GCM **AAD binds ciphertext to context**: KMS binds wrapped DEKs to `family:<id>`,
-field encryption binds to table, row AND column, `record:<id>|title_ciphertext`, built
+GCM **AAD binds ciphertext to context**: field encryption binds to table, row AND column, `record:<id>|title_ciphertext`, built
 only by `app/security/field_aad.py` (`model.aad_context(column)`; ADR-0067). Moving a blob
 between families, records or columns fails decryption by design — preserve this when adding
 encrypted fields: name the column you are writing, never reuse one column's context for another.
@@ -204,8 +205,8 @@ encrypted fields: name the column you are writing, never reuse one column's cont
 - **MedicalRecord** shows the tiering: Tier-0 columns (`record_type`,
   `occurred_on`, `member_id`) are plaintext/indexable; `title_ciphertext` /
   `body_ciphertext` are AES-GCM blobs.
-- **FamilyKey** stores the wrapped DEK (provisioned at family creation in
-  `auth.register`). **RecordChunk** is the assistant's index (encrypted text and vectors, ranked in memory).
+- **FamilyKey** stores the family's public keys, key commitments and recovery copy, and
+  **FamilyMemberKey** one sealed copy of the keys per member. **RecordChunk** is the assistant's index (encrypted text and vectors, ranked in memory).
   **AuditLog** is append-only; write to it via `app/audit/log.record_audit`. Every
   privileged action is recorded — user, `worker` (RAG/cron/parser/propagation), or
   `system` — including the crypto-boundary `key_unwrap`, record/document/measurement/

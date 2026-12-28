@@ -11,10 +11,9 @@ import { clearVaultCustody, storeJournalKey } from "@/lib/vaultCustody";
 import journalArchive from "../../../tests/fixtures/archive_journal_v1.json";
 import type { ExportJob } from "@/lib/types";
 import { BackgroundExports } from "./BackgroundExports";
-import { passwordHashAccount } from "@/test/accountMode";
-import { beforeEach as beforeEachAccountMode } from "vitest";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEachAccountMode(() => { passwordHashAccount(); });
+
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 const me = vi.hoisted(() => ({ id: "" }));

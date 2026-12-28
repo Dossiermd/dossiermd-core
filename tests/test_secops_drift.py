@@ -57,13 +57,12 @@ ADVANCED_TIER_KINDS = frozenset(
 AUDIT_PREFIX = "audit."
 # Pg tests this feature added to files it does not own.
 PG_TESTS_OUTSIDE_THE_SECOPS_FILES = (
-    "tests/test_canary_unit.py",
     *(_HOSTED.PG_TESTS_OUTSIDE_THE_SECOPS_FILES if _HOSTED else ()),
 )
 # `emit` adds this row itself beside the signal that came from a Tor exit.
 RAISED_INSIDE_THE_COLLECTOR = frozenset({SignalKind.FEED_TOR_SEEN})
 # The key service's own counts: the tick writes these rows from its report, never through `emit`.
-WRITTEN_FROM_THE_REPORT = frozenset({SignalKind.KMS_CANARY_UNWRAP, SignalKind.KMS_KEY_SWEEP})
+WRITTEN_FROM_THE_REPORT = frozenset({SignalKind.KMS_FAMILY_KEY_REQUEST, SignalKind.KMS_KEY_SWEEP})
 # A liveness mark, not a signal: only the sensors read it.
 READ_ONLY_BY_THE_SENSORS = frozenset({SignalKind.SENSOR_FLUSHER_ALIVE.value})
 

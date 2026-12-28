@@ -133,7 +133,7 @@ async def test_a_collection_link_rings(client):
     assert link.status_code == 201, link.text
     opened = await document_content(client, link_token(link.json()["url"]))
     assert opened.status_code == 200, opened.text
-    assert opened.content[:2] == b"PK"
+    assert opened.content == b"Synthetic slice"
     assert len(await _rows(link.json()["id"])) == 1
 
 
@@ -156,7 +156,9 @@ async def test_a_wrong_password_rings_nothing(client):
     link = await client.post(
         f"/families/{fid}/documents/{doc_id}/share-links", json={}, headers=_auth(token)
     )
-    refused = await document_content(client, link_token(link.json()["url"]), password="wrong")
+    refused = await document_content(
+        client, link_token(link.json()["url"]), password="PQRSTUVWXYZ2"
+    )
     assert refused.status_code == 401
     assert await _rows(link.json()["id"]) == []
 

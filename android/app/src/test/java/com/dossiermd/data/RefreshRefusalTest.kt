@@ -91,12 +91,4 @@ class RefreshRefusalTest {
         assertFalse(RefreshRefusal.fromCode("refresh_superseded").keepsOfflineData)
         assertTrue(RefreshRefusal.fromCode("refresh_expired").keepsOfflineData)
     }
-
-    @Test fun passwordChangedWithoutTokensIsNotAnIOException() {
-        // An IOException reads as "offline" to OfflinePolicy; a password change that came back with
-        // no tokens is DossierMD answering, and must not be retried or queued as a lost connection.
-        val e: Throwable = PasswordChangedWithoutTokens()
-        assertFalse(e is java.io.IOException)
-        assertTrue(e is Exception)
-    }
 }

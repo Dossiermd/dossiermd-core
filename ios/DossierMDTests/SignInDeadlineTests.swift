@@ -29,6 +29,10 @@ final class SignInDeadlineTests: XCTestCase {
             vm?.onAppBackgrounded()
             vm?.cancelSignIn()
             fixture?.tearDown()
+        }
+        // A round this test gave up may still send its session read, which the next test would count.
+        await RecoveryURLProtocol.cancelAll()
+        await MainActor.run {
             OfflineState.shared.markOnline()
             RecoveryURLProtocol.reset()
         }
@@ -426,7 +430,6 @@ final class SignInDeadlineTests: XCTestCase {
         XCTAssertNil(vm.pendingServerKeyConfirmation)
         XCTAssertEqual(RecoveryURLProtocol.count("/auth/opaque/login/start"), 1)
         XCTAssertNotNil(VaultCustody.currentEpochForTest(), "the signed-in vault has no grant epoch, so it stays locked")
-        XCTAssertTrue(VaultCustody.isZeroKnowledgeSession())
     }
 
     /// A mismatch against an existing pin is a hard refusal: no confirmation to accept, nothing sent.
@@ -459,9 +462,9 @@ final class SignInDeadlineTests: XCTestCase {
         try await signedOut()
         defer { ClientUpgradeState.shared.reset() }
         // The stub server's own (verifying) epoch, with only the mode changed.
-        let known = #""tno_mode":"compat""#
+        let known = #""tno_mode":"enforce""#
         XCTAssertTrue(OpaqueLoginStub.vaultEpochBody.contains("," + known))
-        for mode in [#""tno_mode":"strict""#, #""tno_mode":"""#, #""tno_mode":null"#, nil] {
+        for mode in [#""tno_mode":"compat""#, #""tno_mode":"strict""#, #""tno_mode":"""#, #""tno_mode":null"#, nil] {
             let body = OpaqueLoginStub.vaultEpochBody.replacingOccurrences(
                 of: mode == nil ? "," + known : known, with: mode ?? "")
             ClientUpgradeState.shared.reset()

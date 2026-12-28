@@ -6,7 +6,7 @@ is deliberately narrow: it never creates a membership, never reads or writes a r
 key, and refuses while the family has any owner, a deactivated one included (reactivate that
 login instead, so that deactivating an owner is never a way to replace them).
 
-In a zero-standing-key family the member must already hold a working copy of the family's keys:
+The member must already hold a working copy of the family's keys:
 ownership alone must never become a way to open records the member could not open before.
 """
 
@@ -26,7 +26,6 @@ from app.models.audit import ActorType, AuditAction
 from app.models.family import Family, Membership, Role
 from app.models.family_key import FamilyKey, FamilyMemberKey
 from app.models.user import User
-from app.security.boundary import CUSTODY_TNO_V3
 from app.security.locks import acquire_family_crypto_lock
 from app.services.email import MailIntent, MailResult, email_delivery_configured, send_email
 from app.services.email_verification import trusted_email
@@ -85,9 +84,7 @@ class Assignment:
     recipients: tuple[tuple[uuid.UUID, str], ...]
 
 
-def _blocker(
-    user: User, pending: bool, custody_mode: str | None, wrap: FamilyMemberKey | None
-) -> MemberBlocker | None:
+def _blocker(user: User, pending: bool, wrap: FamilyMemberKey | None) -> MemberBlocker | None:
     if pending:
         return "member_erasure_pending"
     if not user.is_active:
@@ -96,7 +93,7 @@ def _blocker(
         return "member_demo"
     if trusted_email(user) is None:
         return "member_email_unverified"
-    if custody_mode == CUSTODY_TNO_V3 and (wrap is None or not wrap_is_usable(user, wrap)):
+    if wrap is None or not wrap_is_usable(user, wrap):
         return "member_has_no_key"
     return None
 
@@ -110,7 +107,6 @@ async def rosters(
             Membership,
             User,
             pending_login_erasure(User.id),
-            FamilyKey.custody_mode,
             FamilyMemberKey,
         )
         .join(User, User.id == Membership.user_id)
@@ -128,9 +124,9 @@ async def rosters(
         .execution_options(populate_existing=True)
     )
     out: dict[uuid.UUID, list[RosterEntry]] = {}
-    for membership, user, pending, custody_mode, wrap in rows:
+    for membership, user, pending, wrap in rows:
         out.setdefault(membership.family_id, []).append(
-            RosterEntry(membership, user, pending, _blocker(user, pending, custody_mode, wrap))
+            RosterEntry(membership, user, pending, _blocker(user, pending, wrap))
         )
     return out
 

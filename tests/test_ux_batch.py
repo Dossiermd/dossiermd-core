@@ -33,17 +33,22 @@ async def _ctx(client, email: str):
 
 
 @pytest.mark.asyncio
-async def test_profile_rename_propagates_to_self_member(client):
-    """Renaming the ACCOUNT renames the person: the Settings display-name edit must
-    update the user's self FamilyMember too, or the tree/people pages disagree with
-    the profile forever."""
+async def test_profile_rename_leaves_the_sealed_person_to_the_app(client):
+    """A person's name is sealed with the family's keys, which ``PATCH /me`` does not carry. The
+    app renames the account's own person in each family with a second request
+    (``renameSelfInFamilies`` on web, Android and iOS)."""
     token, unit_id, self_id = await _ctx(client, "rename@example.com")
 
     r = await client.patch("/me", json={"display_name": "Riley Renamed"}, headers=_auth(token))
     assert r.status_code == 200, r.text
     assert r.json()["display_name"] == "Riley Renamed"
 
-    members = (await client.get(f"/families/{unit_id}/members", headers=_auth(token))).json()
+    path = f"/families/{unit_id}/members"
+    renamed = await client.patch(
+        f"{path}/{self_id}", json={"display_name": "Riley Renamed"}, headers=_auth(token)
+    )
+    assert renamed.status_code == 200, renamed.text
+    members = (await client.get(path, headers=_auth(token))).json()
     me_row = next(m for m in members if m["id"] == self_id)
     assert me_row["display_name"] == "Riley Renamed"
 

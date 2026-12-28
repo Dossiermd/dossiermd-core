@@ -9,9 +9,10 @@ import { LeaveFamilyDialog } from "./LeaveFamilyDialog";
 import { LeaveFamilyResultProvider } from "@/providers/LeaveFamilyResultProvider";
 import { AuthContext } from "@/providers/AuthProvider";
 import { startAuthentication } from "@simplewebauthn/browser";
-import { passwordHashAccount } from "@/test/accountMode";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEach(() => { passwordHashAccount(); });
+import { proofOf } from "@/test/passwordProof";
+
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
 
 const refreshUser = vi.fn();
 const setActiveUnitId = vi.fn();
@@ -124,7 +125,7 @@ describe("LeaveFamilyDialog", () => {
     await user.selectOptions(screen.getByLabelText("New owner"), "u2");
     await user.click(screen.getByRole("button", { name: "Leave family" }));
     await waitFor(() => expect(api.leaveFamily).toHaveBeenCalledWith("f1", {
-      stays: "nothing", take_copy: true, accept_no_owner: false, new_owner_user_id: "u2", password: "password123", totp_code: "123456",
+      stays: "nothing", take_copy: true, accept_no_owner: false, new_owner_user_id: "u2", password: "", ...proofOf("password123"), totp_code: "123456",
     }));
   });
 
@@ -196,7 +197,7 @@ describe("LeaveFamilyDialog", () => {
     await user.click(screen.getByRole("button", { name: "Leave family" }));
     await screen.findByText("You have left Doe family.");
     expect(api.stepUpPasskeyBegin).toHaveBeenCalledWith({ purpose: "reauth", family_id: "f1" });
-    expect(vi.mocked(api.leaveFamily).mock.calls[1][1]).toMatchObject({ password: "password123", passkey_handle: "h1", passkey_assertion: { id: "cred" } });
+    expect(vi.mocked(api.leaveFamily).mock.calls[1][1]).toMatchObject({ password: "", ...proofOf("password123"), passkey_handle: "h1", passkey_assertion: { id: "cred" } });
   });
 
   it("asks for the passkey up front on an account with a passkey and no authenticator app", async () => {

@@ -132,7 +132,7 @@ async def test_http_schema_is_absent_but_direct_codegen_still_works(client):
     r = await client.get("/openapi.json")
     assert r.status_code == 404
     assert "no-store" in r.headers["cache-control"]
-    assert "/auth/login" in app.openapi()["paths"]
+    assert "/auth/opaque/login/start" in app.openapi()["paths"]
 
 
 @pytest.mark.parametrize(

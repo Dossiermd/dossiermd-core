@@ -16,10 +16,9 @@ import { REGIONS } from "@/lib/regions";
 import { codeSentCopy, RESEND_COPY } from "@/lib/emailVerification";
 import { AuthContext, AuthProvider } from "@/providers/AuthProvider";
 import { PublicOnly } from "@/App";
-import type { RegisterResponse } from "@/lib/types";
 import { RegisterPage } from "./RegisterPage";
 import { accountPolicy, accountAcceptance } from "@/components/AccountAcceptanceFields.fixtures";
-import vectors from "../../../tests/fixtures/password_policy_errors.json";
+import { PASSWORD_LENGTH_MESSAGE } from "@/lib/authMessages";
 
 // The two official region hosts, as regions.ts defines them.
 const EU_HOST = new URL(REGIONS.find((r) => r.id === "eu")!.origin).host;
@@ -34,8 +33,7 @@ const { PHRASE } = vi.hoisted(() => ({
 
 // The sign-up waiting for its mailed code: `api.opaqueRegister` hands the page a ceremony whose
 // keys were built in the browser. The code step completes THAT (`finish(code)`: the code only,
-// never the password); the password-era `api.verifySignup(email, code, password)` is not used.
-// These tests pinned that plain-password call before the server gained the code-bearing finish.
+// never the password).
 const ceremony = vi.hoisted(() => ({ status: "verification_sent" as const, finish: vi.fn(), discard: vi.fn() }));
 
 // Only the network calls are stubbed. `saveTokens` and `ApiError` stay REAL — the storage
@@ -46,9 +44,7 @@ vi.mock("@/lib/api", async () => {
     ...actual,
     api: {
       ...actual.api,
-      register: vi.fn(),
       opaqueRegister: vi.fn(),
-      verifySignup: vi.fn(),
       resendSignup: vi.fn(),
       accountPolicy: vi.fn(),
       countryAvailability: vi.fn(),
@@ -103,56 +99,41 @@ async function acceptAccountPolicy() {
   }
 }
 
-async function renderAndSubmit() {
-  const { container } = renderPage();
+async function renderAndSubmit(password = "correct-horse-battery") {
+  const view = renderPage();
   fireEvent.change(screen.getByLabelText("Your name"), { target: { value: "Ada" } });
   fireEvent.change(screen.getByLabelText("What should we call your space?"), {
     target: { value: "The Lovelaces" },
   });
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: "ada@example.com" } });
-  fireEvent.change(screen.getByLabelText("Password"), {
-    target: { value: "correct-horse-battery" },
-  });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: password } });
   await acceptAccountPolicy();
-  fireEvent.submit(container.querySelector("form")!);
+  fireEvent.submit(view.container.querySelector("form")!);
+  return view;
 }
 
 const available = { country: "GB", available: true, message: null };
 
-it.each([false, true])("retains and focuses signup on a password refusal (pending=%s)", async (pending) => {
-  const message = vectors.cases[0].expected!.message;
-  const refusal = new ApiError(422, message, { code: "password_too_common", field: "password" }, true);
-  if (pending) {
-    vi.mocked(api.opaqueRegister).mockResolvedValue(ceremony as never);
-    ceremony.finish.mockRejectedValueOnce(refusal);
-  } else {
-    vi.mocked(api.opaqueRegister).mockRejectedValueOnce(refusal);
-  }
-  await renderAndSubmit();
-  if (pending) {
-    await screen.findByText(codeSentCopy("ada@example.com"));
-    fireEvent.change(screen.getByRole("textbox", { name: "6-digit code" }), { target: { value: "012345" } });
-    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-  }
-  expect((await screen.findByRole("alert")).textContent).toBe(message);
+// The server never sees the password, so its length is checked here, before anything is sent.
+it("refuses a password that is too short on the device, keeps the form and focuses the field", async () => {
+  vi.mocked(api.opaqueRegister).mockResolvedValue(ceremony as never);
+  const view = await renderAndSubmit("short");
+  expect((await screen.findByRole("alert")).textContent).toBe(PASSWORD_LENGTH_MESSAGE);
+  expect(api.opaqueRegister).not.toHaveBeenCalled();
   const password = screen.getByLabelText("Password");
   expect(document.activeElement).toBe(password);
-  expect(document.getElementById(password.getAttribute("aria-describedby") ?? "")?.textContent).toBe(message);
-  expect(password).toHaveProperty("value", "correct-horse-battery");
+  expect(document.getElementById(password.getAttribute("aria-describedby") ?? "")?.textContent).toBe(PASSWORD_LENGTH_MESSAGE);
+  expect(password).toHaveProperty("value", "short");
   expect(password.hasAttribute("minLength")).toBe(false);
   expect(screen.getByLabelText("Your name")).toHaveProperty("value", "Ada");
   expect(screen.getByLabelText("What should we call your space?")).toHaveProperty("value", "The Lovelaces");
   expect(screen.getByLabelText("Email")).toHaveProperty("value", "ada@example.com");
   expect(screen.getByLabelText("Country")).toHaveProperty("value", "United Kingdom");
   for (const checkbox of screen.getAllByRole("checkbox")) expect(checkbox).toHaveProperty("checked", true);
-  fireEvent.change(password, { target: { value: "short" } });
-  vi.mocked(api.opaqueRegister).mockResolvedValue(ceremony as never);
-  await userEvent.click(screen.getByRole("button", { name: pending ? "Restart signup" : "Create account" }));
+  fireEvent.change(password, { target: { value: "correct-horse-battery" } });
+  fireEvent.submit(view.container.querySelector("form")!);
   await screen.findByText(codeSentCopy("ada@example.com"));
-  expect(api.opaqueRegister).toHaveBeenLastCalledWith(expect.objectContaining({ password: "short", acceptance: accountAcceptance }));
-  expect(api.register).not.toHaveBeenCalled();
-  expect(ceremony.finish).toHaveBeenCalledTimes(pending ? 1 : 0);
-  expect(api.verifySignup).not.toHaveBeenCalled();
+  expect(api.opaqueRegister).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ password: "correct-horse-battery", acceptance: accountAcceptance }));
 });
 
 it("shows the server's sentence instead of the form while sign-up is by invitation only", async () => {
@@ -207,8 +188,7 @@ it("keeps the registration wait after the real cookie sign-in reservation", asyn
 
 // Regression: with verification on (every fresh install) the sign-up start answers
 // `verification_required` and no session. The REAL client then finishes the same ceremony with
-// the mailed code: the password appears in no request, and the password-era
-// `/auth/register/verify` (which took `{email, code, password}`) is never called.
+// the mailed code: the password appears in no request.
 it("finishes a verify-first sign-up with the mailed code and never sends the password", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
   const { FakeOpaqueServer, MAILED_CODE, expectNeverOnWire } = await import("@/test/opaqueServer");
@@ -234,11 +214,9 @@ it("finishes a verify-first sign-up with the mailed code and never sends the pas
     expect(await screen.findByText("One last thing")).toBeTruthy();
 
     const paths = server.requests.map((r) => r.path);
-    expect(paths).not.toContain("/auth/register/verify");
     expect(paths.filter((p) => p === "/auth/opaque/register/start")).toHaveLength(1); // one ceremony
     expect(JSON.parse(server.requests.slice(-1)[0].body).email_code).toBe(MAILED_CODE);
     expectNeverOnWire(server, "correct-horse-battery");
-    expect(api.verifySignup).not.toHaveBeenCalled();
     expect(storedSession()?.access_token).toBe(`access-${server.accounts.get("ada@example.com")!.user_id}`);
   } finally {
     setServerKeyConfirmHandler(null);
@@ -272,49 +250,7 @@ it("returns to the form when the sign-up can no longer be completed", async () =
   expect((await screen.findByRole("alert")).textContent).toBe(message);
   expect(screen.queryByRole("textbox", { name: "6-digit code" })).toBeNull();
   expect(ceremony.discard).toHaveBeenCalled();
-  expect(api.verifySignup).not.toHaveBeenCalled();
 });
-
-// The password-era code step survives only for a server that is not in the new mode and
-// answered in the password-era shape (`api.opaqueRegister` decides; see lib/opaqueAccount.test.ts).
-it("uses the password-era code step only when the client marked the reply as password-era", async () => {
-  vi.mocked(api.opaqueRegister).mockResolvedValue({ status: "verification_sent", legacy: true } as never);
-  vi.mocked(api.verifySignup).mockImplementation(() => publishedSession({ ...browserAccess(1, "tok-legacy"), recovery_code: PHRASE } as never));
-  await renderAndSubmit();
-  await screen.findByText(codeSentCopy("ada@example.com"));
-  fireEvent.change(screen.getByRole("textbox", { name: "6-digit code" }), { target: { value: "012345" } });
-  await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-  await screen.findByText("One last thing");
-  expect(api.verifySignup).toHaveBeenCalledExactlyOnceWith("ada@example.com", "012345", "correct-horse-battery");
-});
-
-// Downgrade: this browser has pinned the server's keys, and the server now answers in the
-// password-era shape AND says it is not in the new mode. The pin outranks both answers: the
-// sign-up is refused plainly and the password-era code step (which posts the password) never runs.
-it("never takes the password-era code step once this browser has pinned the server", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
-  const { FakeOpaqueServer, expectNeverOnWire } = await import("@/test/opaqueServer");
-  const { serverPinStorageKey } = await import("@/lib/vaultCustody");
-  const { b64uEncode, ed25519PublicKeyFromSeed } = await import("@/lib/tnoCrypto");
-  const server = new FakeOpaqueServer();
-  server.mode = "compat";
-  localStorage.setItem(serverPinStorageKey(), JSON.stringify({
-    issuer_pk: b64uEncode(await ed25519PublicKeyFromSeed(new Uint8Array(32).fill(0x41))), recovery_sha256: null,
-  }));
-  vi.mocked(api.opaqueRegister).mockImplementation(actual.api.opaqueRegister);
-  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const res = await server.fetch(input, init); // recorded like every other request
-    return String(input).endsWith("/auth/opaque/register/start")
-      ? new Response(JSON.stringify({ status: "verification_sent" }), { status: 202, headers: { "content-type": "application/json" } })
-      : res;
-  }));
-  await renderAndSubmit();
-  expect(await screen.findByText(actual.SIGNUP_NOT_STARTED, undefined, { timeout: 8000 })).toBeTruthy();
-  expect(screen.queryByRole("textbox", { name: "6-digit code" })).toBeNull();
-  expect(api.verifySignup).not.toHaveBeenCalled();
-  expect(server.requests.map((r) => r.path)).not.toContain("/auth/register/verify");
-  expectNeverOnWire(server, "correct-horse-battery");
-}, 30_000);
 
 beforeEach(async () => {
   localStorage.clear();
@@ -346,6 +282,7 @@ describe("RegisterPage Europe steer", () => {
   it("explains US storage for Germany and still allows signup there", async () => {
     usHost();
     const { container } = renderPage("/register?country=DE");
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct-horse-battery" } });
     expect(screen.getByText(/You're signing up on our United States service/).textContent).toBe(
       "You're signing up on our United States service, so your records would be stored in the US. People in the UK, the EEA, Switzerland, the Crown Dependencies and Gibraltar usually use our Europe service, which keeps records in Europe.",
     );
@@ -417,6 +354,7 @@ describe("RegisterPage Europe steer", () => {
     it("explains Europe storage for the US and still allows signup there", async () => {
       euHost();
       const { container } = renderPage("/register?country=US");
+      fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct-horse-battery" } });
       expect(screen.getByText(/You're signing up on our Europe service/).textContent).toBe(
         "You're signing up on our Europe service, so your records would be stored in Europe. People in the United States usually use our United States service, which keeps records in the US.",
       );
@@ -496,7 +434,6 @@ describe("RegisterPage email verification", () => {
     expect(localStorage.getItem("mm-tokens")).toBeNull();
     expect(api.opaqueRegister).toHaveBeenCalledTimes(1);
     expect(ceremony.finish).toHaveBeenCalledExactlyOnceWith("012345");
-    expect(api.verifySignup).not.toHaveBeenCalled();
 
     await acceptAccountPolicy();
     await userEvent.click(screen.getByRole("button", { name: "Create account" }));
@@ -505,37 +442,6 @@ describe("RegisterPage email verification", () => {
       acceptance: { ...accountAcceptance, terms_version: "updated-terms" },
     });
   });
-
-  it("returns to the intact signup form after a password mismatch without retrying", async () => {
-    vi.mocked(api.opaqueRegister).mockResolvedValue(ceremony as never);
-    ceremony.finish.mockRejectedValue(new ApiError(400, "Password mismatch.", {
-      code: "password_mismatch", message: "Password mismatch.",
-    }));
-    await renderAndSubmit();
-    await screen.findByText(codeSentCopy("ada@example.com"));
-    fireEvent.change(screen.getByRole("textbox", { name: "6-digit code" }), {
-      target: { value: "012345" },
-    });
-    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "A newer sign-up for this address replaced yours, so that code no longer works. Select Create account to get a new code.",
-    );
-    expect(screen.queryByRole("textbox", { name: "6-digit code" })).toBeNull();
-    expect(screen.getByLabelText("Your name")).toHaveProperty("value", "Ada");
-    expect(screen.getByLabelText("What should we call your space?")).toHaveProperty("value", "The Lovelaces");
-    expect(screen.getByLabelText("Email")).toHaveProperty("value", "ada@example.com");
-    expect(screen.getByLabelText("Password")).toHaveProperty("value", "correct-horse-battery");
-    expect(screen.getByLabelText("Country")).toHaveProperty("value", "United Kingdom");
-    for (const checkbox of screen.getAllByRole("checkbox")) {
-      expect(checkbox).toHaveProperty("checked", true);
-    }
-    expect(screen.getByRole("button", { name: "Create account" })).toHaveProperty("disabled", false);
-    expect(api.opaqueRegister).toHaveBeenCalledTimes(1);
-    expect(ceremony.finish).toHaveBeenCalledExactlyOnceWith("012345");
-    expect(api.verifySignup).not.toHaveBeenCalled();
-  });
-
 
   it("shows the code step without saving tokens after verification is sent", async () => {
     vi.mocked(api.opaqueRegister).mockResolvedValue(ceremony as never);
@@ -566,7 +472,6 @@ describe("RegisterPage email verification", () => {
 
     await screen.findByText("Save your recovery phrase");
     expect(ceremony.finish).toHaveBeenCalledExactlyOnceWith("012345");
-    expect(api.verifySignup).not.toHaveBeenCalled();
     expect(storedSession()).toMatchObject({ access_token: "tok-verified", transport: "browser", token_type: "bearer" });
     expect(screen.getByText("zebra")).toBeTruthy();
     expect(Object.values(localStorage).join("\n")).not.toContain("zebra");
@@ -595,7 +500,6 @@ describe("RegisterPage email verification", () => {
     await screen.findByText("Save your recovery phrase");
     expect(storedSession()).toMatchObject({ access_token: "tok-A", transport: "browser", token_type: "bearer" });
     expect(screen.queryByText(/couldn't keep your encryption keys/)).toBeNull();
-    expect(api.verifySignup).not.toHaveBeenCalled();
     expect(screen.queryByRole("textbox", { name: "6-digit code" })).toBeNull();
   });
 
@@ -633,9 +537,6 @@ describe("RegisterPage", () => {
       .toBe("/help/how-encryption-works");
   });
 
-
-
-
   it("keeps access in memory and persists no credentials or recovery phrase", async () => {
     await renderAndSubmit();
 
@@ -665,10 +566,10 @@ describe("RegisterPage", () => {
   });
 
   // The two tests above only prove THIS caller hands saveTokens three fields. The guard has to
-  // hold for the callers that don't: AcceptInvitePage's register-and-graduate passes the whole
-  // RegisterResponse, recovery phrase included.
+  // hold for the callers that don't: a sign-up or a graduation holds the whole
+  // answer, recovery phrase included.
   it("the coordinator allowlists access and never publishes recovery material", async () => {
-    const body: RegisterResponse = {
+    const body = {
       ...browserAccess(1, "tok-A"),
       token_type: "bearer",
       recovery_code: PHRASE,
@@ -783,7 +684,6 @@ describe("RegisterPage country collection", () => {
     );
   });
 });
-
 
 describe("RegisterPage account acceptance", () => {
   it("starts with separate unchecked confirmations and blocks even a form submission until all are checked", async () => {

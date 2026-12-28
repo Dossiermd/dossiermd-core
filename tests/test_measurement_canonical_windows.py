@@ -16,8 +16,6 @@ from app.security.principal import Principal
 from app.services.measurement import MeasurementValue, explode_chunk, write_measurement_value
 from app.services.measurement_compaction import compact_family
 from app.services.measurement_window import parse_measurement_window
-from tests.capability_client import open_capability
-from tests.capability_helpers import link_token
 from tests.measurement_window_cases import VECTORS, as_utc
 from tests.recent_auth_cases import proof_headers
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
@@ -278,33 +276,23 @@ async def test_report_matches_its_exact_window_and_canonical_membership(
     assert live["measurement_excluded_unconvertible"] == 0
     changed = await client.patch("/me", headers=_auth(case["token"]), json={"timezone": case["tz"]})
     assert changed.status_code == 200, changed.text
-    # Mint on the real clock: a capability minted at the fixture's past instant is already
-    # expired (the audit's share-capability check); the shared read then uses that instant.
-    from app.services import report_share
-
-    monkeypatch.setattr(report_share, "_now", lambda: datetime.datetime.now(datetime.UTC))
-    link = await mint_report_link(
-        client,
-        case["family"],
-        case["member"],
-        {"sections": ["measurements"], "window_days": 7, "password_protect": False},
-        _auth(case["token"]),
-    )
-    assert link.status_code == 201, link.text
-    monkeypatch.setattr(report_share, "_now", lambda: case["end"])
-    token = link_token(link.json()["url"])
-    # The recipient reads through the opened handle; the viewer-zone hint the old
-    # URL carried still changes nothing.
-    opened = await open_capability(client, "report", token)
-    assert opened.status_code == 200, opened.text
-    response = await client.post(
-        "/capabilities/report/content",
-        json={},
+    # The copy a device seals for a link: same window, in the account's zone.
+    scope = {"sections": ["measurements"], "window_days": 7}
+    preview = await client.post(
+        f"/families/{case['family']}/members/{case['member']}/report-preview",
         params={"tz": "Pacific/Auckland"},
-        headers={"X-Capability-Handle": opened.json()["handle"]},
+        json=scope,
+        headers=_auth(case["token"]),
     )
-    assert response.status_code == 200, response.text
-    shared = response.json()
+    assert preview.status_code == 200, preview.text
+    prepared = await client.post(
+        f"/families/{case['family']}/members/{case['member']}/report-links/prepare",
+        params={"tz": "Pacific/Auckland"},
+        json={**scope, "password": False, "review_token": preview.json()["review_token"]},
+        headers=_auth(case["token"]),
+    )
+    assert prepared.status_code == 201, prepared.text
+    shared = prepared.json()["report"]
     _assert_report_window(shared, case, start=as_utc(REPORT_STARTS[case["date"]]))
     _assert_originals(shared["measurements"], expected, outside=outside)
     assert shared["measurement_excluded_unconvertible"] == 0

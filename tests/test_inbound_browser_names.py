@@ -256,7 +256,6 @@ async def test_filing_scans_share_one_deadline_and_write_nothing(client, monkeyp
     ctx, row = await _ready(
         client, monkeypatch, "aggregate-scan@example.com", _mail("reports.zip", _zip("report.pdf"))
     )
-    before = await payload_of(row.id)
     original_timeout = asyncio.timeout
     budgets = []
 
@@ -279,7 +278,7 @@ async def test_filing_scans_share_one_deadline_and_write_nothing(client, monkeyp
     assert (response.status_code, response.json()["detail"]) == (503, "malware_scanner_unavailable")
     assert budgets == [120]
     assert (await only_item(ctx.user_id)).status == InboundStatus.ready
-    assert await payload_of(row.id) == before
+    assert all(await payload_of(row.id))  # the message is kept, re-sealed under the family's keys
     async with _db.SessionLocal() as session:
         assert await session.scalar(select(Document.id)) is None
         assert await session.scalar(select(DocumentCollection.id)) is None

@@ -1,6 +1,6 @@
 """Medication supply: how much is on hand, and when it runs out.
 
-This is the ONE definition: the list endpoint and the refill-alert worker both call it, and no
+This is the ONE definition: the list endpoint and the refill alerts both call it, and no
 client re-derives a quantity (clients only format what the server sends), so it is not a twin.
 
 The derivation is pure functions (no I/O, no crypto) over plain values. The database layer at
@@ -25,7 +25,7 @@ from typing import Any, Protocol, cast
 
 from fastapi import HTTPException
 from fastapi import status as http_status
-from sqlalchemy import ColumnElement, Select, and_, case, delete, func, literal, or_, select
+from sqlalchemy import ColumnElement, Select, and_, case, delete, func, literal, or_, select, text
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer, load_only
@@ -37,7 +37,7 @@ from app.models.family import FamilyMember, Membership, Role
 from app.models.schedule import Notification
 from app.models.supplement import Supplement, SupplementIntake, SupplementStockEvent
 from app.models.user import User
-from app.schemas import DoseSchedule, StockEventOut, SupplyIn, SupplyOut
+from app.schemas import DoseSchedule, StockEventOut, SupplementOut, SupplyIn, SupplyOut
 from app.security.boundary import open_family_cipher
 from app.security.envelope import FamilyCipher, PrivateSlotUnavailableError
 from app.security.principal import Principal
@@ -1150,6 +1150,97 @@ async def _owner_zone(session: AsyncSession, family_id: uuid.UUID) -> str | None
     return next((tz for tz in zones if _usable_zone(tz)), None)
 
 
+async def _alerted(
+    session: AsyncSession, family_id: uuid.UUID, statuses: Mapping[uuid.UUID, str]
+) -> set[uuid.UUID]:
+    """The items among ``statuses`` (item to ``low``/``out``) that already had their alert this
+    supply episode: one of that kind, read or not, or a ``supply_out``, which also blocks a later
+    ``supply_low``."""
+    rows = await session.execute(
+        select(Notification.source_record_id, Notification.kind).where(
+            Notification.family_id == family_id,
+            Notification.kind.in_(SUPPLY_ALERT_KINDS),
+            Notification.source_record_id.in_(list(statuses)),
+        )
+    )
+    return {
+        sid
+        for sid, kind in rows
+        if sid is not None and kind in ("supply_out", f"supply_{statuses[sid]}")
+    }
+
+
+# How long an item the list calls low or out is left alone after a check raised nothing for it
+# (its person's day differs from the reader's, say), so a reader's every list does not check it
+# again. Short, because a dose logged meanwhile can make the item low on its own day too. Per
+# process: item and status to the next check.
+_ALERT_RECHECK = datetime.timedelta(minutes=1)
+_recheck_at: dict[tuple[uuid.UUID, str], datetime.datetime] = {}
+# The list is already read when the check runs, so it gives way to a writer of the family rather
+# than hold the answer back. A later read checks again.
+_ALERT_LOCK_WAIT_MS = 500
+
+
+async def items_to_alert(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    items: Sequence[SupplementOut],
+    now: datetime.datetime,
+) -> dict[uuid.UUID, str]:
+    """The listed items (to ``low`` or ``out``) that may need an alert raised: not private, not
+    alerted this episode and not checked in the last minute. No query unless one is low."""
+    statuses = {
+        i.id: i.supply.status
+        for i in items
+        if i.supply is not None
+        and i.supply.status in ("low", "out")
+        and not i.exclude_from_processing
+        and _recheck_at.get((i.id, i.supply.status), now) <= now
+    }
+    if not statuses:
+        return {}
+    alerted = await _alerted(session, family_id, statuses)
+    return {sid: status for sid, status in statuses.items() if sid not in alerted}
+
+
+async def raise_supply_alerts(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    due: Mapping[uuid.UUID, str],
+    now: datetime.datetime,
+    principal: Principal,
+) -> list[Notification]:
+    """``find_supply_alerts`` for a request whose list showed the ``due`` items, committed.
+
+    No job holds the keys of a family whose keys live on its devices, so the alerts are judged
+    while a member reads the regimen, with the keys that request carries. The list is only the
+    hint: it was read in the reader's time zone and in a transaction that has ended.
+
+    Call it in a fresh transaction; it raises when the family stays busy. One request per family
+    checks at a time, and another that comes meanwhile leaves it to that one. That takes a lock of
+    its own: the family's exclusive lock would wait for, or give way to, every other read of the
+    family."""
+    if session.get_bind().dialect.name == "postgresql":
+        await session.execute(text(f"SET LOCAL lock_timeout = {_ALERT_LOCK_WAIT_MS}"))
+        if not await session.scalar(
+            text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"dm_supply_alerts:{family_id}"},
+        ):
+            return []
+    created = await find_supply_alerts(session, family_id, now, principal)
+    await session.flush()
+    # Only an item the check found nothing wrong with waits. One that has its alert must not: a
+    # small refill deletes the alert, and the next read raises a new one.
+    alerted = await _alerted(session, family_id, due)
+    await session.commit()
+    for key in [key for key, at in _recheck_at.items() if at <= now]:
+        del _recheck_at[key]
+    _recheck_at.update(
+        {item: now + _ALERT_RECHECK for item in due.items() if item[0] not in alerted}
+    )
+    return created
+
+
 async def find_supply_alerts(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -1269,27 +1360,15 @@ async def find_supply_alerts(
     alerting = {sid: out.status for sid, out in supply.items() if out.status in ("low", "out")}
     if not alerting:
         return []
-    existing = {
-        (sid, kind)
-        for sid, kind in (
-            await session.execute(
-                select(Notification.source_record_id, Notification.kind).where(
-                    Notification.family_id == family_id,
-                    Notification.kind.in_(SUPPLY_ALERT_KINDS),
-                    Notification.source_record_id.in_(list(alerting)),
-                )
-            )
-        ).all()
-    }
+    alerted = await _alerted(session, family_id, alerting)
     member_of = {s.id: s.member_id for s in live}
     created: list[Notification] = []
     for sid, status in alerting.items():
-        out = status == "out"
-        if (sid, "supply_out") in existing or (not out and (sid, "supply_low") in existing):
+        if sid in alerted:
             continue
         alert = Notification(
             family_id=family_id,
-            kind="supply_out" if out else "supply_low",
+            kind="supply_out" if status == "out" else "supply_low",
             member_id=member_of[sid],
             source_record_id=sid,
             due_on=day_of[sid],

@@ -1,6 +1,6 @@
 import type { Schemas } from "./schema";
 
-export type OwnerProof = Pick<Schemas["LoginRequest"], "preauth_nonce" | "attempt_grant">;
+export type OwnerProof = Pick<Schemas["OpaqueLoginStartIn"], "preauth_nonce" | "attempt_grant">;
 type Exchange = { nonce: string };
 /** Process memory only. Twins: Android ui/SigninCodeState.kt ↔ iOS UI/SigninLinkState.swift.
  * Taking a grant spends it locally even if the reply is lost. The signed challenge carries TOTP. */

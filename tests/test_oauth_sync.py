@@ -476,9 +476,9 @@ async def test_sync_dedups_packed_lookback_without_extra_unwrap(
     # Source-scoped dedup excludes both unrelated glucose and heart-rate chunks
     # before decryption, even when a timestamp overlaps the incoming pull.
     assert exploded == ([matching_chunk_id] if matching_source else [])
-    # Read, fresh-generation recheck and store are separate credential accesses;
-    # non-empty pulls add ONE shared measurement boundary.
-    assert unwraps == (3 if empty else 4)
+    # The connection's credential opens with no family key; a pull that stores something
+    # opens the family once.
+    assert unwraps == (0 if empty else 1)
 
     from app.models.measurement import Measurement
     from app.security.boundary import open_family_cipher

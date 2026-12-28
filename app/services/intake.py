@@ -308,17 +308,13 @@ async def _store_submission(
     )
     session.add(sub)
     await session.flush()  # assign id for AAD binding
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3, open_public_family_cipher
+    from app.security.boundary import open_public_family_cipher
     from app.security.grant_context import peek_vault_bundle_for_family
 
-    custody = await session.scalar(
-        select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
-    )
     unlocked = peek_vault_bundle_for_family(family_id)
     if unlocked is not None:
         unlocked.zeroize()
-    if custody == CUSTODY_TNO_V3 and unlocked is None:
+    if unlocked is None:
         # A public-link submitter is an outsider: its own small pending-batch allowance, so
         # submissions can never use up the one the family's devices and connectors sync with.
         async with open_public_family_cipher(

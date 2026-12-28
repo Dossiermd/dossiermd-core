@@ -38,9 +38,6 @@ interface ApiService {
     @GET("families/{fid}/record-explanations/cache-status")
     suspend fun explanationCacheStatus(@Path("fid") familyId: String, @Query("ids") ids: List<String>): List<CacheStatusOut>
 
-    @POST("auth/login")
-    suspend fun login(@Body body: LoginRequest): LoginResult
-
     @GET("auth/vault-epoch")
     suspend fun vaultEpoch(): VaultEpochOut
 
@@ -1549,13 +1546,6 @@ interface ApiService {
         @Query("days") days: Int = 30,
     ): ApiUsageOut
 
-    // Answers a fresh pair: the change bumps token_version, which kills this device's own tokens
-    // too. Publish it through [DossierMDRepository.changePassword], never discard it. Response<>
-    // because a server from before the pair answers 204 with no body, which a plain TokenPair turned
-    // into a KotlinNullPointerException: the password HAD changed, and the dialog blamed it.
-    @POST("auth/change-password")
-    suspend fun changePassword(@Body body: ChangePasswordRequest): retrofit2.Response<TokenPair>
-
     @POST("auth/change-email")
     suspend fun changeEmail(@Body body: ChangeEmailRequest): retrofit2.Response<ChangeEmailStartOut>
 
@@ -1735,17 +1725,10 @@ interface ApiService {
         @Header("X-Step-Up-Token") stepUpToken:String?=null,
     ): retrofit2.Response<ResponseBody>
 
-    // A zero-standing-key family's recovery wrap, opened on the device to check a phrase
-    // (security/RecoveryCheck.kt); null for a legacy family.
+    // The family's recovery wrap, opened on the device to check a phrase
+    // (security/RecoveryCheck.kt).
     @GET("units/{familyId}/recovery-phrase/wrap")
     suspend fun recoveryPhraseWrap(@Path("familyId") familyId: String): RecoveryWrapOut
-
-    // A legacy family's read-only phrase check; a zero-standing-key family's runs on the device.
-    @POST("units/{familyId}/recovery-phrase/verify")
-    suspend fun verifyRecoveryPhrase(
-        @Path("familyId") familyId: String,
-        @Body body: RecoveryVerifyRequest,
-    ): RecoveryVerifyResponse
 
     // Import (merge) a previously exported archive into this unit: a plain ZIP without the words of
     // sealed journals, from [archiveForImport]. Returns counts of

@@ -18,6 +18,7 @@ from app.models.inbound_mail import (
     InboundVia,
     TrustedSender,
 )
+from app.security import boundary
 from app.services import ai_queue
 from app.services.inbound_mail import addresses, process, receive
 from tests.inbound_mail_fixtures import plain_trusted_forward
@@ -202,7 +203,7 @@ async def test_denied_display_and_receive_never_open_crypto(client, monkeypatch,
     unwrap = AsyncMock(side_effect=AssertionError("must not unwrap"))
     monkeypatch.setattr(addresses, "unwrap_token", unwrap)
     monkeypatch.setattr(
-        receive, "open_family_cipher", Mock(side_effect=AssertionError("must not open"))
+        boundary, "open_public_family_cipher", Mock(side_effect=AssertionError("must not open"))
     )
     monkeypatch.setattr(receive, "put_raw", AsyncMock(side_effect=AssertionError("must not store")))
     response = await client.get("/me/inbound-address", headers=auth_header(ctx.token))
@@ -310,7 +311,9 @@ async def test_each_adapter_requires_exact_binding_and_route(client, monkeypatch
             row.processor_consented_at = None
             await session.commit()
     chosen = via if missing else next(v for v in InboundVia if v != via)
-    monkeypatch.setattr(receive, "open_family_cipher", Mock(side_effect=AssertionError("crypto")))
+    monkeypatch.setattr(
+        boundary, "open_public_family_cipher", Mock(side_effect=AssertionError("crypto"))
+    )
     monkeypatch.setattr(receive, "put_raw", AsyncMock(side_effect=AssertionError("store")))
     monkeypatch.setattr(ai_queue, "enqueue_ai_job", AsyncMock(side_effect=AssertionError("queue")))
     async with db.SessionLocal() as session:

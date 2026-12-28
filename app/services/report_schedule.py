@@ -31,7 +31,6 @@ from app.models.user import User
 from app.schemas import REPORT_CADENCES
 from app.security.locks import FamilyKeyChangeRunning, acquire_family_crypto_lock
 from app.security.principal import Principal
-from app.security.tno_metadata import is_tno_v3_family
 from app.services.email import (
     OUTWARD_SHARE_SUBJECT,
     MailIntent,
@@ -447,17 +446,11 @@ async def send_due_report_schedules(
                     await session.commit()
                     await _send_notices(notices, family_id=notice_family, key=notice_key)
                     continue
-            elif await is_tno_v3_family(session, sched.family_id):
-                # A schedule from before sealing: its password was never on a device, so it
-                # can never be sealed. It waits for a device-made password.
+            else:
+                # Its password was never on a device, so it can never be sealed. It waits for a
+                # device-made password.
                 sched.active = False
                 sched.last_status = RESEAL_REQUIRED_STATUS
-                await session.commit()
-                continue
-            elif not sched.password_hash:
-                sched.next_run_at = nxt
-                if sched.last_status != RECIPIENT_CHANGED_STATUS:
-                    sched.last_status = PASSWORD_REQUIRED_STATUS
                 await session.commit()
                 continue
 

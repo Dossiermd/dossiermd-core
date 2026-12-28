@@ -11,6 +11,7 @@ from app.models.audit import AuditAction, AuditLog
 from app.security.locks import acquire_family_crypto_lock
 from app.services import measurement as measurement_module
 from app.worker import main as worker
+from tests.device_transport import open_families_on_the_server
 from tests.measurement_helpers import ROLLUP_PRINCIPAL, seed_readings
 from tests.restore_helpers import backup_bytes, restore_in_scope
 from tests.test_measurement_validation import _ctx
@@ -106,6 +107,7 @@ async def test_the_command_fails_while_a_reading_stays_unreadable(client, monkey
         good, row.value_ciphertext = row.value_ciphertext, b"broken"
         reading = row.id
         await s.commit()
+    open_families_on_the_server(monkeypatch.setattr)
     monkeypatch.setattr(cli, "SessionLocal", db.SessionLocal)
     args = SimpleNamespace(family=family, since=None, pace_ms=0, max_families=None)
     for _ in range(2):
@@ -131,7 +133,11 @@ async def test_routine_rollup_sweep_contains_exception_text(client, monkeypatch,
     async def fail(*args, **kwargs):
         raise RuntimeError("PHI SQL parameters secret")
 
+    async def due(*args, **kwargs):
+        return [fid]
+
     monkeypatch.setattr(worker, "SessionLocal", db.SessionLocal)
+    monkeypatch.setattr(worker, "families_needing_rollups", due)
     monkeypatch.setattr(worker.get_settings(), "rollup_backfill", "on")
     monkeypatch.setattr(worker, "backfill_rollups", fail)
     assert await worker.rollup_backfill({}) == 0

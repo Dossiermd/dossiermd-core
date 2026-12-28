@@ -1209,8 +1209,15 @@ class MainViewModelOfflineUnlockTest {
         val leave = "families/$FAMILY_ID/leave"
         api.on("auth/close-account/preview", """{"erase":[],"shared":[{"family_id":"$FAMILY_ID","name":"Shared household","is_last_owner":false,"candidates":[]}]}""")
             .on("auth/2fa/status", """{"enabled":false}""")
-            .onMethod(leave, "POST", """{"recovery_code":"one two three four"}""", statusCode = 202)
-            .on("me", "{}", statusCode = 503)
+            // The dialog proves the password first, which needs the account's email.
+            .on("me", Gson().toJson(session.me))
+            .on("auth/vault-keys", """{"user_id":"u-1","has_secret_key":false,"vault_epoch":{}}""")
+            .onPasswordProof(FakeOpaqueAccount(session.me.email, "test-password"))
+            .onMethodResponse(leave, "POST") {
+                api.on("me", "{}", statusCode = 503)
+                okhttp3.mockwebserver.MockResponse().setResponseCode(202).setHeader("Content-Type", "application/json")
+                    .setBody("""{"recovery_code":"one two three four"}""")
+            }
         compose.renderScreen {
             var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
             if (open) LeaveFamilyDialog(model, FAMILY_ID, "Shared household", onDismiss = { open = false })

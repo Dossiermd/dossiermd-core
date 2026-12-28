@@ -168,9 +168,9 @@ async def test_co_members_cannot_read_a_private_journal(client, role, *, mail):
 
 
 @pytest.mark.asyncio
-async def test_shared_journal_is_readable_by_co_members(client, *, mail):
+async def test_shared_journal_opens_to_co_members_with_its_words_still_sealed(client, *, mail):
     token, unit_id, self_id = await _ctx(client, "vis-share@example.com")
-    await _write(client, token, unit_id, self_id, "shared on purpose")
+    written = await _write(client, token, unit_id, self_id, "shared on purpose")
     other = await _join(client, token, unit_id, "co-share@example.com", "member", mail=mail)
 
     assert (await _read(client, other, unit_id, self_id)).status_code == 403
@@ -180,7 +180,8 @@ async def test_shared_journal_is_readable_by_co_members(client, *, mail):
 
     resp = await _read(client, other, unit_id, self_id)
     assert resp.status_code == 200, resp.text
-    assert resp.json()[0]["text"] == "shared on purpose"
+    [row] = resp.json()
+    assert (row["text"], row["encrypted_text"]) == ("", written["encrypted_text"])
 
 
 @pytest.mark.asyncio
@@ -364,7 +365,7 @@ async def _archive_bytes(client, token, unit_id) -> bytes:
 
 
 def _zip_contains(blob: bytes, needle: str) -> bool:
-    """Search EVERY member of the archive — the browsable data/*.json AND the offline
+    """Whether the words are there, as their author's device sealed them. Search EVERY member of the archive — the browsable data/*.json AND the offline
     viewer's data shards both carry journal entries, so checking one would miss a leak."""
     with zipfile.ZipFile(io.BytesIO(blob)) as z:
         for name in z.namelist():
@@ -384,12 +385,13 @@ async def test_private_journal_does_not_ride_a_co_members_archive(client, *, mai
     spouse = await _join(
         client, token, unit_id, "arch-spouse@example.com", "member", member_id=managed, mail=mail
     )
-    await _write(client, spouse, unit_id, managed, "SPOUSEPRIVATEDIARY")
-    await _write(client, token, unit_id, self_id, "OWNEROWNDIARY")
+    private = await _write(client, spouse, unit_id, managed, "SPOUSEPRIVATEDIARY")
+    own = await _write(client, token, unit_id, self_id, "OWNEROWNDIARY")
 
     blob = await _archive_bytes(client, token, unit_id)
-    assert _zip_contains(blob, "OWNEROWNDIARY"), "the exporter's own diary should be present"
-    assert not _zip_contains(blob, "SPOUSEPRIVATEDIARY"), "another person's private diary leaked"
+    assert _zip_contains(blob, own["encrypted_text"]), "the exporter's own diary should be present"
+    assert not _zip_contains(blob, private["encrypted_text"]), "another person's diary leaked"
+    assert not _zip_contains(blob, "SPOUSEPRIVATEDIARY")
 
 
 @pytest.mark.asyncio
@@ -400,11 +402,11 @@ async def test_shared_journal_does_ride_a_co_members_archive(client, *, mail):
     spouse = await _join(
         client, token, unit_id, "arch-spouse2@example.com", "member", member_id=managed, mail=mail
     )
-    await _write(client, spouse, unit_id, managed, "SHAREDONPURPOSE")
+    written = await _write(client, spouse, unit_id, managed, "SHAREDONPURPOSE")
     await _set_visibility(client, spouse, unit_id, managed, "family")
 
     blob = await _archive_bytes(client, token, unit_id)
-    assert _zip_contains(blob, "SHAREDONPURPOSE")
+    assert _zip_contains(blob, written["encrypted_text"])
 
 
 @pytest.mark.asyncio
@@ -415,10 +417,10 @@ async def test_author_archive_still_contains_their_own_private_journal(client, *
     spouse = await _join(
         client, token, unit_id, "arch-spouse3@example.com", "member", member_id=managed, mail=mail
     )
-    await _write(client, spouse, unit_id, managed, "MYOWNPRIVATEWORDS")
+    written = await _write(client, spouse, unit_id, managed, "MYOWNPRIVATEWORDS")
 
     blob = await _archive_bytes(client, spouse, unit_id)
-    assert _zip_contains(blob, "MYOWNPRIVATEWORDS")
+    assert _zip_contains(blob, written["encrypted_text"])
 
 
 @pytest.mark.asyncio

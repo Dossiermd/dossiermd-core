@@ -45,9 +45,9 @@ ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 11, 6, 12, 0, tzinfo=UTC)
 BOOT = "a" * 32
 OTHER_BOOT = "b" * 32
-CANARY = "exfil.key_canary"
+FAMILY_KEY = "exfil.family_key_request"
 SWEEP = "exfil.key_sweep"
-CANARY_KIND = "kms.canary_unwrap"
+FAMILY_KEY_KIND = "kms.family_key_request"
 SWEEP_KIND = "kms.key_sweep"
 EXEC_KIND = "exec.unexpected"
 TRIPWIRE_KIND = "runtime.unexpected"
@@ -56,26 +56,23 @@ WEBHOOK = "https://hooks.example.com/kms"
 SECRET = "s" * 32
 ALL_ON = {
     "split_tokens": True,
-    "canaries_configured": True,
     "spread_alert_on": True,
-    "spread_limit_on": False,
 }
 
 
-def raw(*, boot=BOOT, canary=None, spread=None, spread_limit=None, config=None) -> dict:
+def raw(*, boot=BOOT, family_key=None, spread=None, config=None) -> dict:
     return {
         "boot_id": boot,
-        "canary": {"api": 0, "worker": 0, "app": 0, **(canary or {})},
-        "spread": {"family": 0, "totp": 0, "inbound_address": 0, "other": 0, **(spread or {})},
-        "spread_limit": {"family": 0, **(spread_limit or {})},
+        "family_key": {"api": 0, "worker": 0, "app": 0, **(family_key or {})},
+        "spread": {"totp": 0, "inbound_address": 0, "other": 0, **(spread or {})},
         "config": config or ALL_ON,
     }
 
 
-def shared(*, boot=BOOT, canary=None) -> dict:
+def shared(*, boot=BOOT, family_key=None) -> dict:
     return {
         "boot_id": boot,
-        "canary": {"api": 0, "worker": 0, "app": 0, **(canary or {})},
+        "family_key": {"api": 0, "worker": 0, "app": 0, **(family_key or {})},
         "config": {"split_tokens": False},
     }
 
@@ -174,22 +171,20 @@ async def _ticked(rule_id: str, now: datetime = NOW) -> list[SecopsAlert]:
 
 
 def test_a_full_report_parses():
-    parsed = report(canary={"api": 2}, spread={"totp": 1}, spread_limit={"family": 3})
+    parsed = report(family_key={"api": 2}, spread={"inbound_address": 1})
 
     assert parsed.state == "ok"
     assert parsed.boot_id == BOOT
-    assert parsed.canary == {"api": 2, "worker": 0, "app": 0}
-    assert parsed.spread == {"family": 0, "totp": 1, "inbound_address": 0, "other": 0}
-    assert parsed.spread_limit == {"family": 3}
+    assert parsed.family_key == {"api": 2, "worker": 0, "app": 0}
+    assert parsed.spread == {"totp": 0, "inbound_address": 1, "other": 0}
     assert parsed.config == ALL_ON
 
 
 def test_a_shared_token_report_parses_with_no_spread():
-    parsed = kms_tripwires.parse_report(shared(canary={"app": 1}))
+    parsed = kms_tripwires.parse_report(shared(family_key={"app": 1}))
 
     assert parsed.state == "ok"
     assert parsed.spread is None
-    assert parsed.spread_limit is None
     assert parsed.config == {"split_tokens": False}
 
 
@@ -205,21 +200,20 @@ def test_a_shared_token_report_parses_with_no_spread():
         raw(boot="a" * 33),
         raw(boot="A" * 32),
         raw(boot=1),
-        raw(canary={"family-id": 1}),
-        raw(canary={"api": -1}),
-        raw(canary={"api": True}),
-        raw(canary={"api": "1"}),
-        raw(canary={"api": 1.5}),
+        raw(family_key={"family-id": 1}),
+        raw(family_key={"api": -1}),
+        raw(family_key={"api": True}),
+        raw(family_key={"api": "1"}),
+        raw(family_key={"api": 1.5}),
         raw(spread={"sneaky": 1}),
-        raw(spread_limit={"sneaky": 1}),
         raw(config=ALL_ON | {"threshold": 100}),
         raw(config={"split_tokens": True}),
-        raw(config=ALL_ON | {"canaries_configured": "yes"}),
+        raw(config=ALL_ON | {"spread_alert_on": "yes"}),
         raw(config=ALL_ON | {"split_tokens": False}),
         {key: value for key, value in raw().items() if key != "spread"},
         shared() | {"spread": {}},
         shared() | {"config": {"split_tokens": True}},
-        shared() | {"config": {"split_tokens": False, "canaries_configured": True}},
+        shared() | {"config": {"split_tokens": False, "spread_alert_on": True}},
     ],
 )
 def test_a_bad_shape_is_failed(bad):
@@ -236,7 +230,7 @@ async def test_the_real_client_reads_the_route(monkeypatch):
 
     def handler(request):
         seen.append(request.url.path)
-        return httpx.Response(200, json=raw(canary={"worker": 1}))
+        return httpx.Response(200, json=raw(family_key={"worker": 1}))
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     monkeypatch.setattr(service, "_async_client", lambda: client)
@@ -245,7 +239,7 @@ async def test_the_real_client_reads_the_route(monkeypatch):
     parsed = await kms_tripwires.read_report()
 
     assert seen == ["/tripwires"]
-    assert parsed.canary["worker"] == 1
+    assert parsed.family_key["worker"] == 1
 
 
 async def test_a_404_is_absent(key_service):
@@ -314,59 +308,58 @@ async def test_reading_the_report_opens_no_session(key_service, monkeypatch):
 
 async def test_no_stored_row_owes_the_whole_report(client):
     """A key-service process starts from a known zero, unlike `pg_stat`."""
-    deltas = await _apply(report(canary={"api": 2}, spread={"family": 1}))
+    deltas = await _apply(report(family_key={"api": 2}, spread={"totp": 1}))
 
-    assert deltas == KmsDeltas(canary={"api": 2}, sweep={"family": 1}, limit_hit=frozenset())
+    assert deltas == KmsDeltas(family_key={"api": 2}, sweep={"totp": 1})
     stored = await _stored()
     assert stored["boot_id"] == BOOT
-    assert stored["canary"]["api"] == 2
-    assert stored["spread"]["family"] == 1
+    assert stored["family_key"]["api"] == 2
+    assert stored["spread"]["totp"] == 1
     assert stored["taken_at"] == NOW.isoformat()
     assert stored["posture"] == ALL_ON
 
 
 async def test_the_same_report_again_owes_only_what_no_rule_read(client):
-    first = await _apply(report(canary={"api": 2}))
+    first = await _apply(report(family_key={"api": 2}))
     async with db.SessionLocal() as session:
         await kms_tripwires.settle(session, set())
         await session.commit()
 
-    second = await _apply(report(canary={"api": 2}), NOW + timedelta(minutes=1))
+    second = await _apply(report(family_key={"api": 2}), NOW + timedelta(minutes=1))
 
-    assert first.canary == {"api": 2}
-    assert second == KmsDeltas(canary={}, sweep={}, limit_hit=frozenset())
+    assert first.family_key == {"api": 2}
+    assert second == KmsDeltas(family_key={}, sweep={})
 
 
 async def test_a_counter_moving_owes_the_difference(client):
-    await _apply(report(canary={"api": 2}, spread={"family": 1}))
+    await _apply(report(family_key={"api": 2}, spread={"totp": 1}))
     async with db.SessionLocal() as session:
         await kms_tripwires.settle(session, set())
         await session.commit()
 
-    deltas = await _apply(report(canary={"api": 5}, spread={"family": 3, "totp": 1}))
+    deltas = await _apply(report(family_key={"api": 5}, spread={"totp": 3, "inbound_address": 1}))
 
-    assert deltas.canary == {"api": 3}
-    assert deltas.sweep == {"family": 2, "totp": 1}
+    assert deltas.family_key == {"api": 3}
+    assert deltas.sweep == {"totp": 2, "inbound_address": 1}
 
 
 @pytest.mark.parametrize(
     "row",
     [
-        {"boot_id": 1, "canary": {"api": 2}, "spread": {}, "spread_limit": {}},
-        {"boot_id": BOOT, "canary": "edited", "spread": {}, "spread_limit": {}},
-        {"boot_id": BOOT, "canary": {"api": -1}, "spread": {}, "spread_limit": {}},
-        {"boot_id": BOOT, "canary": {"family-id": 9}, "spread": {}, "spread_limit": {}},
-        {"boot_id": BOOT, "canary": {"api": 2}, "spread": [], "spread_limit": {}},
-        {"boot_id": BOOT, "canary": {"api": 2}, "spread": {}, "spread_limit": True},
+        {"boot_id": 1, "family_key": {"api": 2}, "spread": {}},
+        {"boot_id": BOOT, "family_key": "edited", "spread": {}},
+        {"boot_id": BOOT, "family_key": {"api": -1}, "spread": {}},
+        {"boot_id": BOOT, "family_key": {"family-id": 9}, "spread": {}},
+        {"boot_id": BOOT, "family_key": {"api": 2}, "spread": []},
         {"boot_id": BOOT},
     ],
 )
 async def test_a_malformed_row_owes_the_whole_report(client, row):
     await _store(row)
 
-    deltas = await _apply(report(canary={"api": 2}, spread={"other": 1}))
+    deltas = await _apply(report(family_key={"api": 2}, spread={"other": 1}))
 
-    assert deltas.canary == {"api": 2}
+    assert deltas.family_key == {"api": 2}
     assert deltas.sweep == {"other": 1}
 
 
@@ -377,19 +370,19 @@ NOT_AN_OBJECT = [[1], "edited", 5, None]
 async def test_a_row_that_is_no_object_owes_the_whole_report(client, value):
     await _store_raw(value)
 
-    deltas = await _apply(report(canary={"api": 2}, spread={"other": 1}))
+    deltas = await _apply(report(family_key={"api": 2}, spread={"other": 1}))
 
-    assert deltas.canary == {"api": 2}
+    assert deltas.family_key == {"api": 2}
     assert deltas.sweep == {"other": 1}
     assert (await _stored())["boot_id"] == BOOT
 
 
 @pytest.mark.parametrize("value", NOT_AN_OBJECT, ids=repr)
-async def test_a_row_that_is_no_object_still_raises_the_canary(client, key_service, value):
+async def test_a_row_that_is_no_object_still_raises_the_alarm(client, key_service, value):
     await _store_raw(value)
-    key_service.answer = raw(canary={"api": 1})
+    key_service.answer = raw(family_key={"api": 1})
 
-    [alert] = await _ticked(CANARY)
+    [alert] = await _ticked(FAMILY_KEY)
 
     assert (alert.state, alert.notify_state) == ("open", "pending")
     assert alert.evidence["observed"] == 1
@@ -402,20 +395,20 @@ async def test_a_row_that_is_no_object_cannot_stop_a_tick_with_no_reading(
     await _store_raw(value)
     key_service.answer = status_error(503)
 
-    await _ticked(CANARY)
+    await _ticked(FAMILY_KEY)
 
     assert (await _stored())["read_state"] == "failed"
 
 
 async def test_a_new_boot_id_starts_from_zero(client):
-    await _apply(report(canary={"api": 5}, spread={"family": 4}))
+    await _apply(report(family_key={"api": 5}, spread={"totp": 4}))
     async with db.SessionLocal() as session:
         await kms_tripwires.settle(session, set())
         await session.commit()
 
-    deltas = await _apply(report(boot=OTHER_BOOT, canary={"api": 1}))
+    deltas = await _apply(report(boot=OTHER_BOOT, family_key={"api": 1}))
 
-    assert deltas.canary == {"api": 1}
+    assert deltas.family_key == {"api": 1}
     assert deltas.sweep == {}
     assert (await _stored())["boot_id"] == OTHER_BOOT
 
@@ -423,97 +416,88 @@ async def test_a_new_boot_id_starts_from_zero(client):
 @pytest.mark.parametrize("count", [5, 7], ids=["equal", "higher"])
 async def test_a_new_boot_owes_its_whole_count_even_when_it_did_not_fall(client, count):
     """A restart counts from zero, so the old boot's count says nothing about the new one's."""
-    await _apply(report(canary={"api": 5}, spread={"family": 5}))
+    await _apply(report(family_key={"api": 5}, spread={"totp": 5}))
     async with db.SessionLocal() as session:
         await kms_tripwires.settle(session, set())
         await session.commit()
 
-    deltas = await _apply(report(boot=OTHER_BOOT, canary={"api": count}, spread={"family": count}))
+    deltas = await _apply(
+        report(boot=OTHER_BOOT, family_key={"api": count}, spread={"totp": count})
+    )
 
-    assert deltas.canary == {"api": count}
-    assert deltas.sweep == {"family": count}
+    assert deltas.family_key == {"api": count}
+    assert deltas.sweep == {"totp": count}
 
 
-async def test_a_restart_with_the_same_count_still_raises_the_canary(client, key_service):
-    key_service.answer = raw(canary={"api": 1})
-    await _ticked(CANARY)
+async def test_a_restart_with_the_same_count_still_raises_the_alarm(client, key_service):
+    key_service.answer = raw(family_key={"api": 1})
+    await _ticked(FAMILY_KEY)
 
-    key_service.answer = raw(boot=OTHER_BOOT, canary={"api": 1})
-    [alert] = await _ticked(CANARY, NOW + timedelta(minutes=1))
+    key_service.answer = raw(boot=OTHER_BOOT, family_key={"api": 1})
+    [alert] = await _ticked(FAMILY_KEY, NOW + timedelta(minutes=1))
 
-    assert [row.count for row in await _events(CANARY_KIND)] == [1, 1]
+    assert [row.count for row in await _events(FAMILY_KEY_KIND)] == [1, 1]
     assert alert.occurrences == 2
 
 
 async def test_a_counter_below_the_baseline_owes_the_whole_counter(client):
     """The process did not restart, so a falling count means the row was edited."""
-    await _apply(report(canary={"api": 1, "worker": 3}))
+    await _apply(report(family_key={"api": 1, "worker": 3}))
     async with db.SessionLocal() as session:
         await kms_tripwires.settle(session, set())
         await session.commit()
-    await _store({**await _stored(), "canary": {"api": 9, "worker": 3, "app": 0}})
+    await _store({**await _stored(), "family_key": {"api": 9, "worker": 3, "app": 0}})
 
-    deltas = await _apply(report(canary={"api": 2, "worker": 3}))
+    deltas = await _apply(report(family_key={"api": 2, "worker": 3}))
 
-    assert deltas.canary == {"api": 2}
+    assert deltas.family_key == {"api": 2}
 
 
 async def test_a_report_with_no_spread_leaves_the_spread_baseline_alone(client):
-    await _apply(report(spread={"family": 4}, spread_limit={"family": 2}))
+    await _apply(report(spread={"totp": 4}))
     async with db.SessionLocal() as session:
         await kms_tripwires.settle(session, set())
         await session.commit()
 
-    deltas = await _apply(kms_tripwires.parse_report(shared(canary={"app": 1})))
+    deltas = await _apply(kms_tripwires.parse_report(shared(family_key={"app": 1})))
 
     stored = await _stored()
-    assert deltas == KmsDeltas(canary={"app": 1}, sweep={}, limit_hit=frozenset())
-    assert stored["spread"]["family"] == 4
-    assert stored["spread_limit"]["family"] == 2
+    assert deltas == KmsDeltas(family_key={"app": 1}, sweep={})
+    assert stored["spread"]["totp"] == 4
     assert stored["posture"]["split_tokens"] is False
 
 
-async def test_a_limit_alarm_names_its_namespace(client):
-    deltas = await _apply(report(spread_limit={"family": 1}))
-
-    assert deltas.limit_hit == frozenset({"family"})
-
-
 async def test_a_failed_read_still_delivers_what_is_owed(client):
-    await _apply(report(canary={"api": 2}, spread={"totp": 1}, spread_limit={"family": 1}))
+    await _apply(report(family_key={"api": 2}, spread={"inbound_address": 1}))
 
     async with db.SessionLocal() as session:
         owed = await kms_tripwires.owed(session)
 
-    assert owed == KmsDeltas(canary={"api": 2}, sweep={"totp": 1}, limit_hit=frozenset({"family"}))
+    assert owed == KmsDeltas(family_key={"api": 2}, sweep={"inbound_address": 1})
 
 
 async def test_nothing_stored_owes_nothing(client):
     async with db.SessionLocal() as session:
-        assert await kms_tripwires.owed(session) == KmsDeltas(
-            canary={}, sweep={}, limit_hit=frozenset()
-        )
+        assert await kms_tripwires.owed(session) == KmsDeltas(family_key={}, sweep={})
 
 
 async def test_pending_adds_up_across_readings(client):
-    await _apply(report(canary={"api": 2}))
+    await _apply(report(family_key={"api": 2}))
 
-    deltas = await _apply(report(canary={"api": 3}), NOW + timedelta(minutes=1))
+    deltas = await _apply(report(family_key={"api": 3}), NOW + timedelta(minutes=1))
 
-    assert deltas.canary == {"api": 3}
+    assert deltas.family_key == {"api": 3}
 
 
 async def test_pending_is_rebuilt_from_a_closed_key_set(client):
     await _store(
         {
             "boot_id": BOOT,
-            "canary": {},
+            "family_key": {},
             "spread": {},
-            "spread_limit": {},
             "pending": {
-                "canary": {"api": 1, "sneaky": 5, "worker": -1},
-                "sweep": {"family": True, "totp": 2},
-                "limit_hit": ["family", "sneaky", 3, ["unhashable"]],
+                "family_key": {"api": 1, "sneaky": 5, "worker": -1},
+                "sweep": {"totp": True, "inbound_address": 2},
                 "smuggled": {"a": 1},
             },
         }
@@ -521,36 +505,32 @@ async def test_pending_is_rebuilt_from_a_closed_key_set(client):
 
     deltas = await _apply(report())
 
-    assert deltas == KmsDeltas(
-        canary={"api": 1}, sweep={"totp": 2}, limit_hit=frozenset({"family"})
-    )
-    assert set((await _stored())["pending"]) == {"canary", "sweep", "limit_hit"}
-
-
-@pytest.mark.parametrize("pending", ["edited", ["canary"], 1, {"canary": "x", "sweep": None}])
-async def test_a_malformed_pending_owes_nothing_and_never_raises(client, pending):
-    await _store(
-        {"boot_id": BOOT, "canary": {}, "spread": {}, "spread_limit": {}, "pending": pending}
-    )
-
-    async with db.SessionLocal() as session:
-        assert await kms_tripwires.owed(session) == KmsDeltas(
-            canary={}, sweep={}, limit_hit=frozenset()
-        )
+    assert deltas == KmsDeltas(family_key={"api": 1}, sweep={"inbound_address": 2})
+    assert set((await _stored())["pending"]) == {"family_key", "sweep"}
 
 
 @pytest.mark.parametrize(
-    ("failed", "canary", "sweep", "limit_hit"),
+    "pending", ["edited", ["family_key"], 1, {"family_key": "x", "sweep": None}]
+)
+async def test_a_malformed_pending_owes_nothing_and_never_raises(client, pending):
+    await _store({"boot_id": BOOT, "family_key": {}, "spread": {}, "pending": pending})
+
+    async with db.SessionLocal() as session:
+        assert await kms_tripwires.owed(session) == KmsDeltas(family_key={}, sweep={})
+
+
+@pytest.mark.parametrize(
+    ("failed", "family_key", "sweep"),
     [
-        (set(), {}, {}, frozenset()),
-        ({CANARY}, {"api": 2}, {}, frozenset()),
-        ({SWEEP}, {}, {"family": 1}, frozenset({"family"})),
-        ({CANARY, SWEEP}, {"api": 2}, {"family": 1}, frozenset({"family"})),
-        ({"ato.brute_force"}, {}, {}, frozenset()),
+        (set(), {}, {}),
+        ({FAMILY_KEY}, {"api": 2}, {}),
+        ({SWEEP}, {}, {"totp": 1}),
+        ({FAMILY_KEY, SWEEP}, {"api": 2}, {"totp": 1}),
+        ({"ato.brute_force"}, {}, {}),
     ],
 )
-async def test_settle_keeps_only_a_failed_rules_delta(client, failed, canary, sweep, limit_hit):
-    await _apply(report(canary={"api": 2}, spread={"family": 1}, spread_limit={"family": 1}))
+async def test_settle_keeps_only_a_failed_rules_delta(client, failed, family_key, sweep):
+    await _apply(report(family_key={"api": 2}, spread={"totp": 1}))
 
     async with db.SessionLocal() as session:
         await kms_tripwires.settle(session, failed)
@@ -558,7 +538,7 @@ async def test_settle_keeps_only_a_failed_rules_delta(client, failed, canary, sw
 
     async with db.SessionLocal() as session:
         owed = await kms_tripwires.owed(session)
-    assert owed == KmsDeltas(canary=canary, sweep=sweep, limit_hit=limit_hit)
+    assert owed == KmsDeltas(family_key=family_key, sweep=sweep)
 
 
 async def test_settling_a_row_that_was_never_written_adds_none(client):
@@ -591,15 +571,13 @@ async def test_a_tick_reads_the_sensor_degraded_on_a_shared_token(client, key_se
     assert await _ticked_state() == "degraded"
 
 
-@pytest.mark.parametrize("off", ["canaries_configured", "spread_alert_on"])
-async def test_a_tick_reads_the_sensor_degraded_with_nothing_to_raise(client, key_service, off):
-    """With no canary or no spread alert, a sweep raises nothing, so the sensor must not read live."""
-    key_service.answer = raw(config=ALL_ON | {off: False})
+async def test_a_tick_reads_the_sensor_degraded_with_the_sweep_alert_off(client, key_service):
+    key_service.answer = raw(config=ALL_ON | {"spread_alert_on": False})
 
     assert await _ticked_state() == "degraded"
 
 
-@pytest.mark.parametrize("off", ["split_tokens", "canaries_configured", "spread_alert_on"])
+@pytest.mark.parametrize("off", ["split_tokens", "spread_alert_on"])
 async def test_a_sensor_never_live_raises_no_sensor_alert(client, key_service, off):
     key_service.answer = raw(config=ALL_ON | {off: False})
 
@@ -671,8 +649,8 @@ async def test_a_refusal_keeps_the_baseline_and_writes_once(client, key_service,
     assert len(writes) == 1
     stored = await _stored()
     assert stored["read_state"] == "failed"
-    assert {key: stored[key] for key in ("boot_id", "canary", "taken_at")} == {
-        key: baseline[key] for key in ("boot_id", "canary", "taken_at")
+    assert {key: stored[key] for key in ("boot_id", "family_key", "taken_at")} == {
+        key: baseline[key] for key in ("boot_id", "family_key", "taken_at")
     }
 
 
@@ -680,17 +658,14 @@ async def test_a_refusal_keeps_the_baseline_and_writes_once(client, key_service,
 
 
 async def test_event_rows_carry_the_delta_and_nothing_else(client):
-    await _apply(
-        report(canary={"api": 2, "worker": 1}, spread={"totp": 3}, spread_limit={"family": 1})
-    )
+    await _apply(report(family_key={"api": 2, "worker": 1}, spread={"inbound_address": 3}))
 
     rows = await _events()
     held = sorted((row.kind, sorted(row.attrs.items()), row.count) for row in rows)
     assert held == [
-        (CANARY_KIND, [("caller", "api")], 2),
-        (CANARY_KIND, [("caller", "worker")], 1),
-        (SWEEP_KIND, [("limit_hit", 0), ("namespace", "totp")], 3),
-        (SWEEP_KIND, [("limit_hit", 1), ("namespace", "family")], 1),
+        (FAMILY_KEY_KIND, [("caller", "api")], 2),
+        (FAMILY_KEY_KIND, [("caller", "worker")], 1),
+        (SWEEP_KIND, [("namespace", "inbound_address")], 3),
     ]
     for row in rows:
         assert row.category == "platform"
@@ -701,12 +676,12 @@ async def test_event_rows_carry_the_delta_and_nothing_else(client):
 
 async def test_the_same_cumulative_count_lands_one_row(client):
     """A row edited to replay a delta must not mint a second row in the same minute."""
-    await _apply(report(canary={"api": 2}))
-    await _store({**await _stored(), "canary": {"api": 0, "worker": 0, "app": 0}})
+    await _apply(report(family_key={"api": 2}))
+    await _store({**await _stored(), "family_key": {"api": 0, "worker": 0, "app": 0}})
 
-    await _apply(report(canary={"api": 2}))
+    await _apply(report(family_key={"api": 2}))
 
-    assert [row.count for row in await _events(CANARY_KIND)] == [2]
+    assert [row.count for row in await _events(FAMILY_KEY_KIND)] == [2]
 
 
 async def test_no_delta_writes_no_row(client):
@@ -715,7 +690,7 @@ async def test_no_delta_writes_no_row(client):
     assert await _events() == []
 
 
-# --- The canary rule -------------------------------------------------------------------------
+# --- The family_key rule -------------------------------------------------------------------------
 
 
 def _context(kms: KmsDeltas | None) -> TickContext:
@@ -729,10 +704,10 @@ async def _detect(rule_id: str, kms: KmsDeltas | None):
         return await detectors.detect(session, rule, window, _context(kms))
 
 
-async def test_key_canary_fires(client, key_service):
-    key_service.answer = raw(canary={"api": 2})
+async def test_family_key_request_fires(client, key_service):
+    key_service.answer = raw(family_key={"api": 2})
 
-    [alert] = await _ticked(CANARY)
+    [alert] = await _ticked(FAMILY_KEY)
 
     assert (alert.entity_type, alert.entity_key) == ("instance", "instance")
     assert alert.severity == "critical"
@@ -740,70 +715,48 @@ async def test_key_canary_fires(client, key_service):
     assert alert.notify_state == "pending"
 
 
-async def test_key_canary_near_miss(client, key_service):
+async def test_family_key_request_near_miss(client, key_service):
     """A report the last reading already covered is not a new unwrap."""
-    key_service.answer = raw(canary={"worker": 1})
-    await _ticked(CANARY)
+    key_service.answer = raw(family_key={"worker": 1})
+    await _ticked(FAMILY_KEY)
 
-    [alert] = await _ticked(CANARY, NOW + timedelta(minutes=1))
+    [alert] = await _ticked(FAMILY_KEY, NOW + timedelta(minutes=1))
 
     assert alert.occurrences == 1
 
 
-async def test_key_canary_is_quiet_on_a_clean_report(client, key_service):
-    assert await _ticked(CANARY) == []
+async def test_family_key_request_is_quiet_on_a_clean_report(client, key_service):
+    assert await _ticked(FAMILY_KEY) == []
 
 
-@pytest.mark.parametrize(
-    ("canary", "severity"),
-    [
-        ({"worker": 2}, "high"),
-        ({"api": 1}, "critical"),
-        ({"app": 1}, "critical"),
-        ({"worker": 4, "api": 1}, "critical"),
-    ],
-)
-async def test_a_canary_is_high_only_when_every_unwrap_is_the_workers(
-    client, key_service, canary, severity
-):
-    key_service.answer = raw(canary=canary)
+@pytest.mark.parametrize("caller", ["worker", "api", "app"])
+async def test_a_family_key_request_is_critical_whoever_asked(client, key_service, caller):
+    """No job, and no person's request, has a reason to ask."""
+    build = shared if caller == "app" else raw
+    key_service.answer = build(family_key={caller: 1})
 
-    [alert] = await _ticked(CANARY)
-
-    assert alert.severity == severity
-
-
-async def test_a_canary_behind_a_shared_token_reads_critical(client, key_service):
-    key_service.answer = shared(canary={"app": 1})
-
-    [alert] = await _ticked(CANARY)
+    [alert] = await _ticked(FAMILY_KEY)
 
     assert alert.severity == "critical"
 
 
-async def test_the_canary_ignores_a_context_without_deltas(client):
-    assert await _detect(CANARY, None) == []
-    assert await _detect(CANARY, KmsDeltas({}, {}, frozenset())) == []
+async def test_the_family_key_rule_ignores_a_context_without_deltas(client):
+    assert await _detect(FAMILY_KEY, None) == []
+    assert await _detect(FAMILY_KEY, KmsDeltas({}, {})) == []
 
 
-async def test_the_canary_never_reads_event_rows(client):
+async def test_the_family_key_rule_never_reads_event_rows(client):
     """Database write is the attacker this alarm exists for, so a row decides nothing."""
-    await _apply(report(canary={"api": 2}, spread={"family": 1}))
+    await _apply(report(family_key={"api": 2}, spread={"totp": 1}))
     assert await _events() != []
 
-    assert await _detect(CANARY, KmsDeltas({}, {}, frozenset())) == []
+    assert await _detect(FAMILY_KEY, KmsDeltas({}, {})) == []
 
     async with db.SessionLocal() as session:
         await session.execute(delete(SecopsEvent))
         await session.commit()
-    deltas = KmsDeltas({"api": 2}, {"family": 1}, frozenset())
-    assert [fire.observed for fire in await _detect(CANARY, deltas)] == [2]
-
-
-async def test_a_canary_fire_ignores_a_zero_entry(client):
-    fires = await _detect(CANARY, KmsDeltas({"worker": 1, "api": 0}, {}, frozenset()))
-
-    assert [fire.severity for fire in fires] == ["high"]
+    deltas = KmsDeltas({"api": 2}, {"totp": 1})
+    assert [fire.observed for fire in await _detect(FAMILY_KEY, deltas)] == [2]
 
 
 # --- The exec guard --------------------------------------------------------------------------
@@ -905,32 +858,32 @@ async def test_a_tick_survives_a_broken_stage(client, key_service, monkeypatch):
 
 async def test_a_delivered_delta_does_not_fire_twice_on_sqlite(client, key_service):
     """SQLite has no database deltas, and settling must not hang off them."""
-    key_service.answer = raw(canary={"api": 1})
-    await _ticked(CANARY)
+    key_service.answer = raw(family_key={"api": 1})
+    await _ticked(FAMILY_KEY)
 
-    [alert] = await _ticked(CANARY, NOW + timedelta(minutes=1))
+    [alert] = await _ticked(FAMILY_KEY, NOW + timedelta(minutes=1))
 
     assert alert.occurrences == 1
-    assert (await _stored())["pending"]["canary"] == {}
+    assert (await _stored())["pending"]["family_key"] == {}
 
 
 async def test_a_rule_failure_keeps_the_delta(client, key_service, monkeypatch):
-    key_service.answer = raw(canary={"api": 1})
+    key_service.answer = raw(family_key={"api": 1})
     with monkeypatch.context() as patched:
-        _failing(patched, CANARY)
+        _failing(patched, FAMILY_KEY)
         result = await run_tick(now=NOW)
-    assert result.failed_rules == (CANARY,)
-    assert await _alerts(CANARY) == []
-    assert (await _stored())["pending"]["canary"] == {"api": 1}
+    assert result.failed_rules == (FAMILY_KEY,)
+    assert await _alerts(FAMILY_KEY) == []
+    assert (await _stored())["pending"]["family_key"] == {"api": 1}
 
-    [alert] = await _ticked(CANARY, NOW + timedelta(minutes=1))
+    [alert] = await _ticked(FAMILY_KEY, NOW + timedelta(minutes=1))
 
     assert alert.evidence["observed"] == 1
-    assert (await _stored())["pending"]["canary"] == {}
+    assert (await _stored())["pending"]["family_key"] == {}
 
 
 async def test_a_killed_tick_redelivers_without_a_second_alert(client, key_service, monkeypatch):
-    key_service.answer = raw(canary={"api": 1})
+    key_service.answer = raw(family_key={"api": 1})
 
     async def killed(_failed):
         raise asyncio.CancelledError
@@ -939,18 +892,18 @@ async def test_a_killed_tick_redelivers_without_a_second_alert(client, key_servi
         patched.setattr(engine, "_settle_the_key_service", killed)
         with pytest.raises(asyncio.CancelledError):
             await run_tick(now=NOW)
-    assert (await _stored())["pending"]["canary"] == {"api": 1}
+    assert (await _stored())["pending"]["family_key"] == {"api": 1}
 
-    [alert] = await _ticked(CANARY, NOW + timedelta(minutes=1))
+    [alert] = await _ticked(FAMILY_KEY, NOW + timedelta(minutes=1))
 
     assert alert.occurrences == 2
     assert alert.evidence["observed"] == 1
-    assert (await _stored())["pending"]["canary"] == {}
-    assert len(await _events(CANARY_KIND)) == 1
+    assert (await _stored())["pending"]["family_key"] == {}
+    assert len(await _events(FAMILY_KEY_KIND)) == 1
 
 
 async def test_a_failed_read_still_fires_on_a_killed_ticks_delta(client, key_service, monkeypatch):
-    key_service.answer = raw(canary={"api": 1})
+    key_service.answer = raw(family_key={"api": 1})
 
     async def killed(*_args):
         raise asyncio.CancelledError
@@ -961,7 +914,7 @@ async def test_a_failed_read_still_fires_on_a_killed_ticks_delta(client, key_ser
             await run_tick(now=NOW)
     key_service.answer = status_error(503)
 
-    [alert] = await _ticked(CANARY, NOW + timedelta(minutes=1))
+    [alert] = await _ticked(FAMILY_KEY, NOW + timedelta(minutes=1))
 
     assert alert.evidence["observed"] == 1
 
@@ -980,9 +933,9 @@ async def closure_keeps_only_that_rules_delta(
     key_service, monkeypatch, rule_id: str, field: str, owed: dict
 ) -> None:
     """`evidence_until` is the tick's start, so a closure while it runs swallows a fresh delta."""
-    key_service.answer = raw(canary={"api": 1}, spread={"family": 1})
+    key_service.answer = raw(family_key={"api": 1}, spread={"totp": 1})
     await _ticked(rule_id)
-    key_service.answer = raw(canary={"api": 2}, spread={"family": 2})
+    key_service.answer = raw(family_key={"api": 2}, spread={"totp": 2})
     later = NOW + timedelta(minutes=1)
     real = detectors.detect
 
@@ -999,9 +952,8 @@ async def closure_keeps_only_that_rules_delta(
     assert [row.state for row in await _alerts(rule_id)] == ["resolved"]
     stored = await _stored()
     assert stored["pending"] == {
-        "canary": owed if field == "canary" else {},
+        "family_key": owed if field == "family_key" else {},
         "sweep": owed if field == "sweep" else {},
-        "limit_hit": [],
     }
 
     rows = await _ticked(rule_id, later + timedelta(minutes=1))
@@ -1013,32 +965,32 @@ async def closure_keeps_only_that_rules_delta(
     assert (await _stored())["pending"][field] == {}
 
 
-async def test_a_closure_during_the_tick_keeps_only_the_canarys_delta(
+async def test_a_closure_during_the_tick_keeps_only_the_family_key_delta(
     client, key_service, monkeypatch
 ):
     await closure_keeps_only_that_rules_delta(
-        key_service, monkeypatch, CANARY, "canary", {"api": 1}
+        key_service, monkeypatch, FAMILY_KEY, "family_key", {"api": 1}
     )
 
 
 async def test_a_closure_ahead_of_the_workers_clock_delays_the_fire_and_never_loses_it(
     client, key_service
 ):
-    key_service.answer = raw(canary={"api": 1})
-    await _ticked(CANARY)
-    key_service.answer = raw(canary={"api": 2})
+    key_service.answer = raw(family_key={"api": 1})
+    await _ticked(FAMILY_KEY)
+    key_service.answer = raw(family_key={"api": 2})
     closed = NOW + timedelta(seconds=150)
-    await _closed_by_a_person(CANARY, closed)
+    await _closed_by_a_person(FAMILY_KEY, closed)
 
-    await _ticked(CANARY, NOW + timedelta(seconds=60))
-    assert (await _stored())["pending"]["canary"] == {"api": 1}
-    await _ticked(CANARY, closed)
-    assert (await _stored())["pending"]["canary"] == {"api": 1}
+    await _ticked(FAMILY_KEY, NOW + timedelta(seconds=60))
+    assert (await _stored())["pending"]["family_key"] == {"api": 1}
+    await _ticked(FAMILY_KEY, closed)
+    assert (await _stored())["pending"]["family_key"] == {"api": 1}
 
-    rows = await _ticked(CANARY, closed + timedelta(seconds=60))
+    rows = await _ticked(FAMILY_KEY, closed + timedelta(seconds=60))
 
     assert [row.state for row in rows] == ["resolved", "open"]
-    assert (await _stored())["pending"]["canary"] == {}
+    assert (await _stored())["pending"]["family_key"] == {}
 
 
 async def test_a_second_replica_cannot_raise_it_twice(client, key_service):
@@ -1056,7 +1008,7 @@ async def test_a_second_replica_cannot_raise_it_twice(client, key_service):
         async def ping(self):
             return True
 
-    key_service.answer = raw(canary={"api": 1})
+    key_service.answer = raw(family_key={"api": 1})
     redis = Redis()
     redis.held = True
     assert (await run_tick(now=NOW, redis=redis)).ran is False
@@ -1066,15 +1018,15 @@ async def test_a_second_replica_cannot_raise_it_twice(client, key_service):
     await run_tick(now=NOW, redis=redis)
     await run_tick(now=NOW + timedelta(seconds=30), redis=redis)
 
-    [alert] = await _alerts(CANARY)
+    [alert] = await _alerts(FAMILY_KEY)
     assert alert.occurrences == 1
-    assert len(await _events(CANARY_KIND)) == 1
+    assert len(await _events(FAMILY_KEY_KIND)) == 1
 
 
-async def test_a_mute_cannot_silence_the_canary(client, key_service):
+async def test_a_mute_cannot_silence_a_family_key_request(client, key_service):
     row = SecopsMute(
         id=uuid4(),
-        rule_id=CANARY,
+        rule_id=FAMILY_KEY,
         reason="noisy_rule",
         created_by_admin_id=uuid4(),
         created_at=NOW - timedelta(hours=1),
@@ -1085,18 +1037,18 @@ async def test_a_mute_cannot_silence_the_canary(client, key_service):
     async with db.SessionLocal() as session:
         session.add(row)
         await session.commit()
-    key_service.answer = raw(canary={"api": 1})
+    key_service.answer = raw(family_key={"api": 1})
 
-    [alert] = await _ticked(CANARY)
+    [alert] = await _ticked(FAMILY_KEY)
 
     assert (alert.state, alert.notify_state) == ("open", "pending")
 
 
 async def test_a_tick_with_any_other_backend_stays_quiet(client):
-    await _ticked(CANARY)
+    await _ticked(FAMILY_KEY)
 
     assert await _stored() == {}
-    assert await _events(CANARY_KIND) == []
+    assert await _events(FAMILY_KEY_KIND) == []
 
 
 # --- The wider tripwire ----------------------------------------------------------------------
@@ -1176,19 +1128,19 @@ async def test_the_real_sender_delivers_with_no_store(key_service, monkeypatch):
 
     monkeypatch.setattr(notify, "pinned_client", client)
     monkeypatch.setattr(notify, "validate_public_url", lambda url: ("203.0.113.5",))
-    key_service.answer = raw(canary={"api": 1})
+    key_service.answer = raw(family_key={"api": 1})
     cursor = kms_alarm.Cursor()
 
     await kms_alarm.check(cursor)
 
-    assert [body["canary"] for body in bodies] == [{"api": 1}]
-    assert cursor.canary == key_service.answer["canary"]
+    assert [body["family_key"] for body in bodies] == [{"api": 1}]
+    assert cursor.family_key == key_service.answer["family_key"]
 
 
 @pytest.mark.usefixtures("no_stores", "webhook")
 async def test_a_delta_posts_with_the_switch_off(key_service, posts, monkeypatch):
     monkeypatch.setattr(get_settings(), "secops_enabled", False)
-    key_service.answer = raw(canary={"api": 2}, spread={"family": 1}, spread_limit={"family": 1})
+    key_service.answer = raw(family_key={"api": 2}, spread={"totp": 1})
 
     await kms_alarm.check(kms_alarm.Cursor())
 
@@ -1197,9 +1149,8 @@ async def test_a_delta_posts_with_the_switch_off(key_service, posts, monkeypatch
             "source": "dossiermd-kms",
             "region": get_settings().auth_region,
             "boot_id": BOOT,
-            "canary": {"api": 2},
-            "spread": {"family": 1},
-            "spread_limit": {"family": 1},
+            "family_key": {"api": 2},
+            "spread": {"totp": 1},
         }
     ]
 
@@ -1213,7 +1164,7 @@ async def test_a_clean_report_posts_nothing(key_service, posts):
 
 @pytest.mark.usefixtures("no_stores", "webhook")
 async def test_a_delivered_delta_is_not_posted_again(key_service, posts):
-    key_service.answer = raw(canary={"worker": 1})
+    key_service.answer = raw(family_key={"worker": 1})
     cursor = kms_alarm.Cursor()
 
     await kms_alarm.check(cursor)
@@ -1226,54 +1177,51 @@ async def test_a_delivered_delta_is_not_posted_again(key_service, posts):
 async def test_a_failed_post_retries_and_a_later_pass_delivers(key_service, monkeypatch):
     sent = Posts(False, True)
     monkeypatch.setattr(notify, "post_webhook", sent)
-    key_service.answer = raw(canary={"api": 1})
+    key_service.answer = raw(family_key={"api": 1})
     cursor = kms_alarm.Cursor()
 
     await kms_alarm.check(cursor)
-    key_service.answer = raw(canary={"api": 3})
+    key_service.answer = raw(family_key={"api": 3})
     await kms_alarm.check(cursor)
     await kms_alarm.check(cursor)
 
-    assert [body["canary"] for body in sent.bodies] == [{"api": 1}, {"api": 3}]
+    assert [body["family_key"] for body in sent.bodies] == [{"api": 1}, {"api": 3}]
 
 
 @pytest.mark.usefixtures("no_stores", "webhook")
 async def test_a_delivered_post_is_followed_by_only_what_moved(key_service, posts):
-    key_service.answer = raw(canary={"api": 1}, spread={"family": 2}, spread_limit={"family": 1})
+    key_service.answer = raw(family_key={"api": 1}, spread={"totp": 2})
     cursor = kms_alarm.Cursor()
     await kms_alarm.check(cursor)
 
-    key_service.answer = raw(
-        canary={"api": 3}, spread={"family": 2, "totp": 1}, spread_limit={"family": 1}
-    )
+    key_service.answer = raw(family_key={"api": 3}, spread={"totp": 2, "inbound_address": 1})
     await kms_alarm.check(cursor)
 
     assert len(posts.bodies) == 2
-    assert posts.bodies[1]["canary"] == {"api": 2}
-    assert posts.bodies[1]["spread"] == {"totp": 1}
-    assert posts.bodies[1]["spread_limit"] == {}
+    assert posts.bodies[1]["family_key"] == {"api": 2}
+    assert posts.bodies[1]["spread"] == {"inbound_address": 1}
 
 
 @pytest.mark.usefixtures("no_stores", "webhook")
 async def test_a_new_boot_id_resets_the_cursor(key_service, posts):
-    key_service.answer = raw(canary={"api": 5})
+    key_service.answer = raw(family_key={"api": 5})
     cursor = kms_alarm.Cursor()
     await kms_alarm.check(cursor)
 
-    key_service.answer = raw(boot=OTHER_BOOT, canary={"api": 1})
+    key_service.answer = raw(boot=OTHER_BOOT, family_key={"api": 1})
     await kms_alarm.check(cursor)
 
-    assert posts.bodies[1]["canary"] == {"api": 1}
+    assert posts.bodies[1]["family_key"] == {"api": 1}
     assert posts.bodies[1]["boot_id"] == OTHER_BOOT
 
 
 @pytest.mark.usefixtures("no_stores", "webhook")
 async def test_a_shared_token_report_still_pages(key_service, posts):
-    key_service.answer = shared(canary={"app": 1})
+    key_service.answer = shared(family_key={"app": 1})
 
     await kms_alarm.check(kms_alarm.Cursor())
 
-    assert posts.bodies[0]["canary"] == {"app": 1}
+    assert posts.bodies[0]["family_key"] == {"app": 1}
     assert posts.bodies[0]["spread"] == {}
 
 
@@ -1290,7 +1238,7 @@ async def test_an_unread_report_posts_nothing(key_service, posts, answer):
 @pytest.mark.usefixtures("no_stores", "webhook")
 @pytest.mark.parametrize("answer", [status_error(503), status_error(404), raw(boot="short")])
 async def test_an_unread_pass_leaves_a_used_cursor_alone(key_service, posts, answer):
-    key_service.answer = raw(boot=OTHER_BOOT, canary={"api": 2}, spread={"family": 1})
+    key_service.answer = raw(boot=OTHER_BOOT, family_key={"api": 2}, spread={"totp": 1})
     cursor = kms_alarm.Cursor()
     await kms_alarm.check(cursor)
     held = copy.deepcopy(cursor)
@@ -1299,28 +1247,28 @@ async def test_an_unread_pass_leaves_a_used_cursor_alone(key_service, posts, ans
     await kms_alarm.check(cursor)
     assert cursor == held
 
-    key_service.answer = raw(boot=OTHER_BOOT, canary={"api": 2}, spread={"family": 1})
+    key_service.answer = raw(boot=OTHER_BOOT, family_key={"api": 2}, spread={"totp": 1})
     await kms_alarm.check(cursor)
     assert len(posts.bodies) == 1
 
 
 @pytest.mark.usefixtures("webhook")
 async def test_the_payload_holds_no_identifier(key_service, posts):
-    key_service.answer = raw(canary={"worker": 1})
+    key_service.answer = raw(family_key={"worker": 1})
 
     await kms_alarm.check(kms_alarm.Cursor())
 
     [body] = posts.bodies
-    assert set(body) == {"source", "region", "boot_id", "canary", "spread", "spread_limit"}
-    assert set(body["canary"]) <= {"api", "worker", "app"}
-    assert set(body["spread"]) <= {"family", "totp", "inbound_address", "other"}
+    assert set(body) == {"source", "region", "boot_id", "family_key", "spread"}
+    assert set(body["family_key"]) <= {"api", "worker", "app", "probe"}
+    assert set(body["spread"]) <= {"totp", "inbound_address", "other"}
 
 
 @pytest.mark.usefixtures("no_stores", "webhook")
 async def test_the_payload_names_the_installation_region(key_service, posts, monkeypatch):
     """Regions may share one receiver, which must know whose key service to look at."""
     monkeypatch.setattr(get_settings(), "auth_region", "staging-eu")
-    key_service.answer = raw(canary={"api": 1})
+    key_service.answer = raw(family_key={"api": 1})
 
     await kms_alarm.check(kms_alarm.Cursor())
 

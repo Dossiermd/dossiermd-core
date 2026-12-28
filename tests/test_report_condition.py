@@ -86,16 +86,43 @@ def _token(url: str) -> str:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "creator_state", ["stored-zone", "no-zone", "blank-zone", "invalid-zone", "no-creator"]
-)
-async def test_public_report_uses_creator_zone_then_utc(client, monkeypatch, creator_state):
+@pytest.mark.parametrize("zone", ["Asia/Kathmandu", None, "", "Mars/Olympus_Mons"])
+async def test_a_shared_report_uses_its_creators_zone_then_utc(client, monkeypatch, zone):
     token, family, member = await _ctx(client, "window-public@example.com")
-    if creator_state != "no-zone":
-        changed = await client.patch(
-            "/me", headers=_auth(token), json={"timezone": "Asia/Kathmandu"}
+    # An invalid stored zone (written before validation, or by an older build) must fall back to
+    # UTC like a blank one, never a 500.
+    async with db.SessionLocal() as session:
+        await session.execute(
+            update(User).where(User.email == "window-public@example.com").values(timezone=zone)
         )
-        assert changed.status_code == 200, changed.text
+        await session.commit()
+    as_of = datetime.datetime(2026, 10, 16, 10, tzinfo=datetime.UTC)
+    monkeypatch.setattr("app.services.report_share._now", lambda: as_of)
+    scope = {"sections": ["measurements"], "window_days": 7}
+    member_path = f"/families/{family}/members/{member}"
+    preview = await client.post(f"{member_path}/report-preview", json=scope, headers=_auth(token))
+    assert preview.status_code == 200, preview.text
+    # The report as a device seals it for the link.
+    prepared = await client.post(
+        f"{member_path}/report-links/prepare",
+        json={**scope, "password": False, "review_token": preview.json()["review_token"]},
+        headers=_auth(token),
+    )
+    assert prepared.status_code == 201, prepared.text
+    window = prepared.json()["report"]["measurement_window"]
+    stored = zone == "Asia/Kathmandu"
+    assert window["tz"] == ("Asia/Kathmandu" if stored else "UTC")
+    assert window["assumed_utc"] is not stored
+    expected_start = "2026-10-09T18:15:00Z" if stored else "2026-10-10T00:00:00Z"
+    assert datetime.datetime.fromisoformat(window["start"]) == datetime.datetime.fromisoformat(
+        expected_start
+    )
+    assert datetime.datetime.fromisoformat(window["end_exclusive"]) == as_of
+
+
+@pytest.mark.asyncio
+async def test_a_link_without_its_creator_is_never_served(client):
+    token, family, member = await _ctx(client, "window-no-creator@example.com")
     created = await mint_report_link(
         client,
         family,
@@ -104,40 +131,11 @@ async def test_public_report_uses_creator_zone_then_utc(client, monkeypatch, cre
         _auth(token),
     )
     assert created.status_code == 201, created.text
-    link = created.json()
-    if creator_state in ("blank-zone", "invalid-zone"):
-        # An invalid stored zone (written before validation, or by an older build) must fall
-        # back to UTC like a blank one — never a 500 for the link holder.
-        async with db.SessionLocal() as session:
-            user = (
-                await session.execute(select(User).where(User.email == "window-public@example.com"))
-            ).scalar_one()
-            user.timezone = "" if creator_state == "blank-zone" else "Mars/Olympus_Mons"
-            await session.commit()
-    if creator_state == "no-creator":
-        async with db.SessionLocal() as session:
-            saved = await session.get(ProfileShareLink, uuid.UUID(link["id"]))
-            saved.created_by_user_id = None
-            await session.commit()
-    as_of = datetime.datetime(2026, 10, 16, 10, tzinfo=datetime.UTC)
-    monkeypatch.setattr("app.services.report_share._now", lambda: as_of)
-    # A viewer's zone never steers the link holder's report (the former tz query is gone).
-    response = await report_content(client, _token(link["url"]))
-    if creator_state == "no-creator":
-        # A link whose creator no longer matches its capability grant is never served (the
-        # audit's share-capability check), so there is no zone left to fall back from.
-        assert response.status_code == 404, response.text
-        return
-    assert response.status_code == 200, response.text
-    window = response.json()["measurement_window"]
-    stored = creator_state == "stored-zone"
-    assert window["tz"] == ("Asia/Kathmandu" if stored else "UTC")
-    assert window["assumed_utc"] is not stored
-    expected_start = "2026-10-09T18:15:00Z" if stored else "2026-10-10T00:00:00Z"
-    assert datetime.datetime.fromisoformat(window["start"]) == datetime.datetime.fromisoformat(
-        expected_start
-    )
-    assert datetime.datetime.fromisoformat(window["end_exclusive"]) == as_of
+    async with db.SessionLocal() as session:
+        saved = await session.get(ProfileShareLink, uuid.UUID(created.json()["id"]))
+        saved.created_by_user_id = None
+        await session.commit()
+    assert (await report_content(client, _token(created.json()["url"]))).status_code == 404
 
 
 @pytest.mark.asyncio
@@ -316,7 +314,8 @@ async def test_a_condition_report_names_the_linked_slice_not_its_study(client):
     knee = await _record(client, token, unit_id, self_id, "Knee pain")
     slices = await _folder(client, token, unit_id, self_id, "Oncology follow-up", "imaging")
     async with db.SessionLocal() as session:
-        (await session.get(Document, uuid.UUID(slices[0]["id"]))).filename = "knee.pdf"
+        linked_slice = await session.get(Document, uuid.UUID(slices[0]["id"]))
+        linked_slice.filename, linked_slice.filename_ciphertext = "knee.pdf", None
         await session.commit()
     linked = await client.post(
         f"/families/{unit_id}/documents/{slices[0]['id']}/links",

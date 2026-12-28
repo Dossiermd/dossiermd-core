@@ -37,9 +37,7 @@ import UIKit
         RepoStubURLProtocol.reset()
         if offline { OfflineState.shared.markOffline(nil) } else { OfflineState.shared.markOnline() }
         let tokens = TokenStore()
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [RepoStubURLProtocol.self]
-        let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "http://localhost/")! })
+        let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "http://localhost/")! })
         var item = SupplementOut(id: "s1", member_id: "m", name: "Metformin")
         item.kind = "medication"
         item.supply = supply

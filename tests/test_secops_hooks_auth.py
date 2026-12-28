@@ -42,7 +42,7 @@ from tests.test_auth_session_end import PASSWORD, _register
 from tests.test_auth_step_up import MemoryRedis
 from tests.test_invitation_proof import _start, _verify, invite_case  # noqa: F401
 from tests.test_passkeys import _authentication_setup
-from tests.test_reset_enforcement import _request_reset, _reset
+from tests.test_reset_enforcement import _release, _request_reset, _reset
 from tests.test_secops_response import _secure
 from tests.test_session_enforcement_http import (  # noqa: F401
     NEW_PASSWORD,
@@ -153,23 +153,22 @@ async def test_failed_password_on_no_account_stores_subject_not_user(client):
     assert row.network_hash is not None
 
 
-async def test_inactive_account_still_counts_as_the_account(client):
+@pytest.mark.parametrize("closed", [{"is_active": False}, {"is_demo": True}])
+async def test_an_account_nobody_can_sign_in_to_counts_as_an_unknown_address(client, closed):
     email = "inactive@example.com"
     await _register(client, email, DEVICE)
-    await _set_account(email, is_active=False)
+    await _set_account(email, **closed)
     assert (await _login(client, email)).status_code == 401
     [row] = await _rows(K.LOGIN_FAILED)
-    assert row.user_id == await _user_id(email)
-    assert row.subject_hash is None
+    assert row.user_id is None
+    assert row.subject_hash == pseudonym.subject_hash(email)
 
 
-async def test_demo_emits_nothing(client, mail):
+async def test_a_reset_for_the_demo_emits_nothing(client, mail):
     email = "demo-visitor@example.com"
     await _register(client, email, DEVICE)
     await _set_account(email, is_demo=True)
     collector.reset()
-    assert (await _login(client, email)).status_code == 401
-    assert (await _login(client, email, WRONG)).status_code == 401
     assert (await client.post("/auth/request-reset", json={"email": email})).status_code == 204
     assert await _rows() == []
 
@@ -256,7 +255,8 @@ async def test_a_cut_after_the_installs_own_sign_out_makes_it_a_new_device(
     else:
         if cut == "secure":
             await _secure(await _user_id(email))
-        assert (await _reset(client, await _request_reset(client, mail, email))).status_code == 204
+        assert (await _reset(client, await _request_reset(client, mail, email))).status_code == 202
+        assert await _release() == 1
         password = NEW_PASSWORD
 
     assert (await _login(client, email, password)).status_code == 200
@@ -508,10 +508,13 @@ async def test_reset_completed_is_recorded_once(client, mail, memory_redis, enfo
     assert refused(await _reset(client, "not-a-reset-token"))
     assert await _rows(K.RESET_COMPLETED) == []
     reply = await _reset(client, token)
-    assert reply.status_code == 204, reply.text
+    assert reply.status_code == 202, reply.text
+    assert await _rows(K.RESET_COMPLETED) == [], "the new password still waits"
+    assert await _release() == 1
     [row] = await _rows(K.RESET_COMPLETED)
     assert row.user_id == await _user_id(email)
-    assert row.subject_hash is None and row.network_hash is not None
+    # The clean-up job applies it, so it comes from no address.
+    assert row.subject_hash is None and row.network_hash is None
     assert refused(await _reset(client, token))
     assert _total(await _rows(K.RESET_COMPLETED)) == 1
 
@@ -522,10 +525,11 @@ async def test_rolled_back_reset_emits_nothing(
     email = "reset-rollback@example.com"
     await _register(client, email, DEVICE)
     token = await _request_reset(client, mail, email)
-    # The reset's password_change row is written in password_reset_hold.apply_reset_locked.
-    module = password_reset_hold
-    broken = _break_commit_after(monkeypatch, module, AuditAction.password_change)
-    assert (await _reset(client, token)).status_code == 500
+    assert (await _reset(client, token)).status_code == 202
+    broken = _break_commit_after(
+        monkeypatch, password_reset_hold, AuditAction.password_reset_hold_released
+    )
+    assert await _release() == 0
     assert broken, "the reset never reached its commit"
     assert await _rows(K.RESET_COMPLETED) == []
 
@@ -545,7 +549,7 @@ async def test_recovery_used_after_commit(client, mail, enforced_mode, monkeypat
     assert await _rows(K.RECOVERY_USED) == []
 
     with monkeypatch.context() as patch:
-        broken = _break_commit_after(patch, auth_api, AuditAction.password_change)
+        broken = _break_commit_after(patch, password_reset_hold, AuditAction.password_change)
         failed = await client.post("/auth/recover-account", json=body)
         assert failed.status_code == 500
         assert broken, "the recovery never reached its commit"

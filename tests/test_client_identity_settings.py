@@ -25,7 +25,6 @@ def production_settings(environment, **overrides):
                 "environment": environment,
                 "jwt_secret": secrets.token_urlsafe(48),
                 "kms_backend": "service",
-                "tno_mode": "enforce",
                 "kms_service_url": "http://kms:8002",
                 "kms_service_token": secrets.token_urlsafe(48),
                 "master_key": "",

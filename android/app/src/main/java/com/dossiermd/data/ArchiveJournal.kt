@@ -109,8 +109,8 @@ private fun unchangeable(e: Exception) =
     e is IllegalStateException || e is com.google.gson.JsonParseException || e is java.io.IOException
 
 /** Puts the person's own journal words in the archive in [file]. Other people's entries stay as they
- *  are. [zeroKnowledge] is `repo.zeroKnowledgeAccount()`. Returns what [journalWordsNote] takes. */
-fun addJournalWords(file: File, familyId: String, userId: String, zeroKnowledge: Boolean): Int? {
+ *  are. Returns what [journalWordsNote] takes. */
+fun addJournalWords(file: File, familyId: String, userId: String): Int? {
     var unopened = 0
     try {
         rewriteJournal(file) { row ->
@@ -124,8 +124,7 @@ fun addJournalWords(file: File, familyId: String, userId: String, zeroKnowledge:
         return unopened
     } catch (e: Exception) {
         if (!unchangeable(e)) throw e
-        // Without sealed words of their own there is nothing missing to tell the person about.
-        return if (zeroKnowledge || VaultCustody.hasJournalKey(userId)) null else 0
+        return null
     }
 }
 
@@ -137,15 +136,15 @@ const val ARCHIVE_WORDS_STAY =
 
 /** Makes [file] what an import sends: the plain archive without the words of sealed entries. The
  *  server keeps the sealed text and must not see the words, so a protected archive is opened here
- *  too, and someone whose journal is sealed can't send a file this can't change. */
-fun archiveForImport(file: File, userId: String, zeroKnowledge: Boolean, passphrase: String) {
+ *  too, and a file this can't change is refused. */
+fun archiveForImport(file: File, passphrase: String) {
     openProtectedArchive(file, passphrase)
     try {
         rewriteJournal(file) { row -> if (row.text("text").isNotEmpty() && row.text("encrypted_text").isNotEmpty()) "" else null }
     } catch (e: Exception) {
         // No room for the changed copy: that file still holds the words.
         if (e is java.io.IOException || !unchangeable(e)) throw e
-        if (zeroKnowledge || VaultCustody.hasJournalKey(userId)) throw IllegalStateException(ARCHIVE_WORDS_STAY)
+        throw IllegalStateException(ARCHIVE_WORDS_STAY)
     }
 }
 

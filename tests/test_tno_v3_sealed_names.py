@@ -24,6 +24,7 @@ from app.models.report import ProfileShareLink, ReportSchedule, ReportTemplate
 from app.models.user import User
 from app.security.grant_context import vault_keys_unrecognised_exception, with_vault_bundle
 from app.security.principal import Principal
+from app.security.recovery import prepare_recovery_wrap
 from app.security.rotation import build_tno_family_key
 from app.security.tno_metadata import REDACTED_FILENAME, hydrate_member_display_names
 from app.services.documents import UploadedFile, store_documents
@@ -129,8 +130,9 @@ async def test_create_unit_seals_the_owner_name_on_a_device_held_family(client):
         owner = User(email="tno-create-unit@example.com", password_hash="x", display_name=name)
         db.add(owner)
         await db.flush()
-        key, member_key, bundle, phrase = await build_tno_family_key(
-            family_id, owner_user_id=owner.id, owner_pub_kem=None
+        prepared = await prepare_recovery_wrap(family_id)
+        key, member_key, bundle = await build_tno_family_key(
+            prepared, owner_user_id=owner.id, owner_pub_kem=None
         )
         assert member_key is None
         with _statements() as seen:
@@ -140,8 +142,8 @@ async def test_create_unit_seals_the_owner_name_on_a_device_held_family(client):
                 name="Owner family",
                 is_personal=True,
                 self_member_name=name,
-                prepared_key=(key, phrase),
-                family_id=family_id,
+                prepared_key=key,
+                prepared=prepared,
             )
             await db.commit()
         assert not [params for params in seen if name in params]

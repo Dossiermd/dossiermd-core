@@ -28,7 +28,7 @@ from app.security.worker_ticket import (
     with_worker_vault_ticket,
 )
 from app.services.documents import UploadedFile, store_documents
-from app.services.export_jobs import EXPORT_PRINCIPAL, load_artifact, open_artifact, store_artifact
+from app.services.export_jobs import load_artifact, open_artifact, store_artifact
 from app.services.file_scan import scan_stored_file
 from app.services.malware import MalwareFound
 from app.services.sharing import _encrypt_shared_record, read_shared
@@ -357,11 +357,11 @@ async def test_export_job_artifact_encrypted_at_rest_under_pub_vault(client):
         stored = await load_artifact(loaded_job)
         assert stored == loaded_job.artifact_bytes  # load returns the bytes as stored
         with pytest.raises(HTTPException) as exc_info:
-            await open_artifact(locked_session, loaded_job, stored, EXPORT_PRINCIPAL)
+            open_artifact(loaded_job, stored)
         assert exc_info.value.status_code == 428
 
         # Unlocked session -> decrypts back to exact ZIP bytes via Priv_Vault!
         bundle = _bundle_from_reg(reg)
         with with_vault_bundle(bundle):
-            pt = await open_artifact(locked_session, loaded_job, stored, EXPORT_PRINCIPAL)
+            pt = open_artifact(loaded_job, stored)
             assert pt == raw_zip_sample

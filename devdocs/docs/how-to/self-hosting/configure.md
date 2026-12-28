@@ -70,7 +70,7 @@ check.
 
 | Setting | What it is | Requirement in production |
 | --- | --- | --- |
-| `DM_MASTER_KEY` | The master key. It wraps the authenticator-app secrets, Email-in tokens and connector credentials, the data key of a family created under `compat`, and the key service derives the sign-in keys from it. | 32 bytes, base64 or hex. Read only by the `kms` container under Compose. |
+| `DM_MASTER_KEY` | The master key. It wraps the authenticator-app secrets, Email-in tokens and connector credentials and the key service derives the sign-in keys from it. | 32 bytes, base64 or hex. Read only by the `kms` container under Compose. |
 | `DM_JWT_SECRET` | Signs the access tokens of both login realms. | At least 32 bytes of randomness. |
 | `DM_KMS_SERVICE_TOKEN` | The API's credential for the key service. | At least 32 characters, not the `dev-only` default. |
 | `DM_KMS_WORKER_TOKEN` | The worker's credential for the key service. | At least 32 characters, different from the API's token. |
@@ -86,13 +86,12 @@ sidecar](run-the-kms-sidecar.md) explains the three key-service tokens.
 
 | Setting | Notes |
 | --- | --- |
-| `DM_TNO_MODE` | `enforce`, the value `.env.example` and `docker-compose.yml` set and production requires: each new family gets no key the server can open on its own, and its members' apps send keys with their requests. `compat`, the code's default, is for tests and for an installation that still holds families created before this mode. Set the same value on `api`, `worker` and `kms`. |
 | `DM_RECOVERY_HSM_TOKEN`, `DM_RECOVERY_HSM_SEED` | Turn on the optional 72-hour recovery service, which keeps an escrow copy of each family's standard keys and releases it after a 72-hour notice. It stays off until both are set and real email works. The seed opens every escrow copy: keep it offline and never change it while recoveries are pending. |
 
 The full rules, including the reverse-proxy route the recovery service needs, are in the
 [configuration reference](../../reference/configuration.md#key-management) and its
-[recovery service sections](../../reference/configuration.md#72-hour-recovery-service). What each
-custody mode protects is in [the encryption
+[recovery service sections](../../reference/configuration.md#72-hour-recovery-service). What this
+protects is in [the encryption
 model](../../explanation/security/encryption-model.md#zero-standing-key-families).
 
 ## Public addresses

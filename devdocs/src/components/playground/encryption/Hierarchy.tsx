@@ -4,8 +4,8 @@ import { toHex } from "./envelope";
 import type { FamilyLabel, LabState } from "./experiments";
 import styles from "./encryption.module.css";
 
-/** What the last action changed, so the diagram can mark it. Keys: "master", "A", "B", "fields". */
-export type Touched = Partial<Record<"master" | FamilyLabel | "fields", string>>;
+/** What the last action changed, so the diagram can mark it. Keys: "A", "B", "fields". */
+export type Touched = Partial<Record<FamilyLabel | "fields", string>>;
 
 function fingerprint(b: Uint8Array): string {
   const hex = toHex(b.subarray(0, 4));
@@ -26,7 +26,7 @@ function Node({
   className,
 }: {
   kind: string;
-  tone: "master" | "dek" | "sub" | "field";
+  tone: "dek" | "sub" | "field";
   empty?: boolean;
   badge?: string;
   pulse?: number;
@@ -46,21 +46,16 @@ function Node({
 
 /** One sentence that says what the diagram shows, for screen readers and as its caption. */
 export function describe(state: LabState): string {
-  if (!state.master) return "Nothing has been made yet. Start with step 1.";
-  const parts = [`A master key (generation ${state.master.generation}) is in the page.`];
-  if (state.families.length === 2) {
-    const [a, b] = state.families;
-    parts.push(`It wraps two data keys: Family A's (key version ${a.keyVersion}) and Family B's (key version ${b.keyVersion}).`);
-  } else {
-    parts.push("No family exists yet.");
-  }
+  if (state.families.length !== 2) return "Nothing has been made yet. Start with step 1.";
+  const [a, b] = state.families;
+  const parts = [`Two families have their own keys: Family A (key epoch ${a.keys.epoch}) and Family B (key epoch ${b.keys.epoch}).`];
   if (state.record) {
-    parts.push("Family A's data key derives a subkey for one record, and that subkey encrypts the record's title and notes. Family B holds no record.");
+    parts.push("Family A's standard key derives a subkey for each field of one record, and that subkey encrypts the field. Family B holds no record.");
   }
   return parts.join(" ");
 }
 
-/** The key hierarchy as it stands in the lab: master key, two data keys, one record's subkey and fields. */
+/** The keys as they stand in the lab: two families' keys, one record's subkeys and fields. */
 export function Hierarchy({ state, touched, pulse }: { state: LabState; touched: Touched; pulse: number }) {
   const a = state.families.find((f) => f.label === "A");
   const b = state.families.find((f) => f.label === "B");
@@ -68,31 +63,15 @@ export function Hierarchy({ state, touched, pulse }: { state: LabState; touched:
   return (
     <figure className={styles.map}>
       <div className={styles.mapGrid}>
-        <Node kind="Master key" tone="master" empty={!state.master} badge={touched.master} pulse={pulse} className={styles.span}>
-          {state.master ? (
-            <>
-              <p className={styles.nodeMain}>Generation {state.master.generation}</p>
-              <p className={styles.nodeMono}>{fingerprint(state.master.key)}</p>
-              <p className={styles.nodeFoot}>32 bytes, held by the KMS. Here, in this page.</p>
-            </>
-          ) : (
-            <p className={styles.nodeFoot}>Not made yet</p>
-          )}
-        </Node>
-
-        <div className={styles.branch} aria-hidden="true">
-          <span className={styles.edge}>wraps · AES-256-GCM</span>
-        </div>
-
         {([a, b] as const).map((f, i) => {
           const label = (["A", "B"] as const)[i];
           return (
-            <Node key={label} kind={`Family ${label} data key`} tone="dek" empty={!f} badge={touched[label]} pulse={pulse}>
+            <Node key={label} kind={`Family ${label} standard key`} tone="dek" empty={!f} badge={touched[label]} pulse={pulse}>
               {f ? (
                 <>
-                  <p className={styles.nodeMain}>Key version {f.keyVersion}</p>
-                  <p className={styles.nodeMono}>{fingerprint(f.dek)}</p>
-                  <p className={styles.nodeFoot}>Stored only wrapped</p>
+                  <p className={styles.nodeMain}>Key epoch {f.keys.epoch}</p>
+                  <p className={styles.nodeMono}>{fingerprint(f.keys.standard)}</p>
+                  <p className={styles.nodeFoot}>Held by its members. The server stores no copy it can open.</p>
                 </>
               ) : (
                 <p className={styles.nodeFoot}>Not made yet</p>
@@ -106,11 +85,11 @@ export function Hierarchy({ state, touched, pulse }: { state: LabState; touched:
         </div>
         <div aria-hidden="true" />
 
-        <Node kind="Record subkey" tone="sub" empty={!rec}>
+        <Node kind="Field subkeys" tone="sub" empty={!rec}>
           {rec && a ? (
             <>
               <p className={styles.nodeMono}>record:{short(rec.id)}</p>
-              <p className={styles.nodeFoot}>Derived again on every read. Never stored.</p>
+              <p className={styles.nodeFoot}>One for each field. Derived again on every read. Never stored.</p>
             </>
           ) : (
             <p className={styles.nodeFoot}>No record encrypted yet</p>

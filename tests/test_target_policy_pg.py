@@ -82,7 +82,7 @@ async def test_photo_policy_rechecks_after_each_commit(
                             )
                         )
                     ) == row.rules
-                before = (effects.photo_reads, effects.effects.kms_unwraps)
+                before = effects.photo_reads
                 effects.photo_reads = effects.effects.boundary_opens = (
                     effects.effects.kms_unwraps
                 ) = 0
@@ -92,7 +92,7 @@ async def test_photo_policy_rechecks_after_each_commit(
             async with asyncio.timeout(pg_race.watchdog_seconds):
                 response = await case.post_estimate()
         assert response.status_code == 404, response.text
-        assert before == (1, 1)
+        assert before == 1
         effects.assert_zero()
     async with pg_race.observer() as observer:
         assert len(checkpoint_rows - case.baseline) == 1

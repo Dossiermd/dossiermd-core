@@ -27,7 +27,7 @@ from app.config import Settings, degenerate_master_key_problem
 from app.models.document import DocumentShareLink
 from app.models.report import ProfileShareLink
 from app.services.net_guard import validate_public_url
-from app.services.share_link import check_share_password, hash_token
+from app.services.share_link import hash_token
 from tests.account_acceptance import valid_acceptance
 from tests.auth_settings import AUTH_SETTINGS
 from tests.capability_client import document_content, invite_preview, report_content
@@ -92,7 +92,6 @@ def test_validate_public_url_allows_a_public_host(monkeypatch):
 # deliberately doesn't need them (see Settings.validate_for_production).
 _PROD_DELIVERY = dict(
     **AUTH_SETTINGS,
-    tno_mode="enforce",
     email_backend="smtp",
     smtp_host="smtp.example.com",
     webauthn_rp_id="example.com",
@@ -346,7 +345,6 @@ def test_service_backend_startup_needs_no_master_key():
     service = Settings(
         **AUTH_SETTINGS,
         environment="staging",
-        tno_mode="enforce",
         client_ip_mode="direct",
         jwt_secret="a-strong-random-secret-value-0123456789",
         master_key="",  # by design: the key lives only on the kms component
@@ -530,7 +528,6 @@ def test_staging_accepts_secure_config():
     Settings(
         **AUTH_SETTINGS,
         environment="staging",
-        tno_mode="enforce",
         client_ip_mode="direct",
         jwt_secret="a-strong-random-secret-value-0123456789",
         master_key=_GOOD_MASTER_KEY,
@@ -626,26 +623,6 @@ async def test_document_share_link_token_stored_hashed(client):
 
 
 @pytest.mark.asyncio
-async def test_link_password_stored_with_argon2id(client):
-    token, unit_id, self_id = await _ctx(client, "hash-link-password@example.com")
-    doc_id = await _upload(
-        client,
-        token,
-        unit_id,
-        self_id,
-        filename="a.pdf",
-        content=b"%PDF-1.4 x",
-        content_type="application/pdf",
-    )
-    link = await _doc_link(client, token, unit_id, doc_id, password_protect=True)
-    async with db.SessionLocal() as s:
-        stored = (await s.execute(select(DocumentShareLink))).scalar_one().password_hash
-    assert stored.startswith("$argon2id$")
-    assert check_share_password(stored, link["password"])
-    assert not check_share_password(stored, "AAA-BBB-CCC")
-
-
-@pytest.mark.asyncio
 async def test_invitation_token_stored_hashed(client):
     """Invitation tokens are capability tokens too: a DB leak must yield no working invite
     links. The raw is returned once on create; only its hash is persisted; lookup by the raw
@@ -695,7 +672,7 @@ async def test_report_share_link_token_stored_hashed(client):
     assert row.token == hash_token(raw)
 
 
-# --- 4 + 5. Public responses: no-store + inline safelist (invariant #4) -------
+# --- 4 + 5. Public responses: no-store (invariant #4) ------------------------
 
 
 @pytest.mark.asyncio
@@ -731,65 +708,6 @@ async def test_shared_report_sets_no_store(client):
     resp = await report_content(client, _token_from_url(link["url"]))
     assert resp.status_code == 200
     assert resp.headers["cache-control"] == "no-store"
-
-
-@pytest.mark.asyncio
-async def test_active_content_is_force_downloaded_not_inline(client):
-    """A shared .html / .svg must come back as an attachment with nosniff + a locked-down
-    CSP — otherwise an uploaded HTML doc executes script in the viewer origin (stored XSS
-    against whoever opens the physician link)."""
-    token, unit_id, self_id = await _ctx(client, "xss@example.com")
-    for filename, content_type, body in [
-        ("evil.html", "text/html", b"<script>alert(document.cookie)</script>"),
-        (
-            "evil.svg",
-            "image/svg+xml",
-            b"<svg xmlns='http://www.w3.org/2000/svg'><script>1</script></svg>",
-        ),
-    ]:
-        doc_id = await _upload(
-            client,
-            token,
-            unit_id,
-            self_id,
-            filename=filename,
-            content=body,
-            content_type=content_type,
-        )
-        link = await _doc_link(client, token, unit_id, doc_id)
-        resp = await document_content(client, _token_from_url(link["url"]))
-        assert resp.status_code == 200
-        assert resp.headers["content-disposition"].startswith("attachment"), filename
-        assert resp.headers["x-content-type-options"] == "nosniff"
-        assert "default-src 'none'" in resp.headers.get("content-security-policy", "")
-
-
-@pytest.mark.asyncio
-async def test_safe_image_is_served_inline(client):
-    """The safelist isn't just "attachment for everything": a PNG is a safe, non-active
-    type and is served inline."""
-    import io
-
-    from PIL import Image
-
-    # A decodable PNG: an image leaving through a share link is re-encoded
-    # without metadata, and one that cannot be decoded is refused rather than served.
-    png = io.BytesIO()
-    Image.new("RGB", (1, 1)).save(png, format="PNG")
-    token, unit_id, self_id = await _ctx(client, "png@example.com")
-    doc_id = await _upload(
-        client,
-        token,
-        unit_id,
-        self_id,
-        filename="scan.png",
-        content=png.getvalue(),
-        content_type="image/png",
-    )
-    link = await _doc_link(client, token, unit_id, doc_id)
-    resp = await document_content(client, _token_from_url(link["url"]))
-    assert resp.status_code == 200
-    assert resp.headers["content-disposition"].startswith("inline")
 
 
 # --- 6. Tier-2 never egresses through a report link (invariant #1) -----------
