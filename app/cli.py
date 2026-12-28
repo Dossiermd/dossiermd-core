@@ -28,8 +28,6 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from functools import partial, wraps
 from typing import IO, Any, NoReturn
 
-from arq.connections import ArqRedis
-from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1154,33 +1152,12 @@ async def _archive(args: argparse.Namespace) -> None:
     print(f"wrote {out} ({size} bytes)", file=sys.stderr)
 
 
-@contextlib.asynccontextmanager
-async def _worker_queue(*, to: str) -> AsyncIterator[ArqRedis]:
-    """The Redis queue, for work only the worker can do: it alone may open the sealed keys
-    that a command leaves for a file scan."""
-    from app.config import get_settings
-    from app.services.redis_pool import open_redis
-
-    try:
-        pool = await open_redis(get_settings(), conn_retries=0)
-    except (RedisError, OSError):
-        raise SystemExit(
-            f"cannot {to}: Redis does not answer, and the worker needs it to scan the files"
-        ) from None
-    try:
-        yield pool
-    finally:
-        await pool.aclose()
-
-
 async def _import_archive(args: argparse.Namespace) -> None:
-    from app.tasks import ArqDispatcher, commit_and_run_followups
+    from app.tasks import HeldKeysDispatcher, commit_and_run_followups
 
     family_id = uuid.UUID(args.family)
-    async with (
-        _worker_queue(to="import an archive") as pool,
-        _operator_keys(family_id, args.recovery_code, to="import an archive"),
-    ):
+    dispatcher = HeldKeysDispatcher()
+    async with _operator_keys(family_id, args.recovery_code, to="import an archive"):
         with open(getattr(args, "in"), "rb") as fh:
             async with SessionLocal() as session:
                 # People the archive creates spend a REAL login's daily allowance; an
@@ -1200,11 +1177,19 @@ async def _import_archive(args: argparse.Namespace) -> None:
                     family_id,
                     fh,
                     _OPERATOR,
-                    dispatcher=ArqDispatcher(pool),
+                    dispatcher=dispatcher,
                     actor_user_id=actor_user_id,
                 )
                 await commit_and_run_followups(session)
+                unscanned = await dispatcher.still_pending(session)
     print(json.dumps(outcome.counts, indent=2))
+    if unscanned:
+        print(
+            f"warning: the malware scanner did not answer for {unscanned} imported file(s), which "
+            "stay hidden. A document is scanned after its person's documents are next opened in "
+            "the app; add a profile photo again.",
+            file=sys.stderr,
+        )
 
 
 async def _reindex(args: argparse.Namespace) -> None:

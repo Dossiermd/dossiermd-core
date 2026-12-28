@@ -22,7 +22,6 @@ from app.models.family_key import FamilyKey
 from app.models.record import MedicalRecord
 from app.models.user import User
 from app.security.opaque import b64u_decode, b64u_encode, unwrap_recovery_v4, wrap_recovery_v4
-from tests.cli_queue import use_cli_queue
 from tests.session_cases import issue_access
 from tests.test_tno_backup_key_commitments import _register
 from tests.test_tno_outward_reports import TITLE, _member
@@ -127,7 +126,6 @@ async def test_cli_says_when_a_command_needs_the_recovery_phrase(
     line = [command, "--family", str(reg["family_id"])]
     if command == "import-archive":
         line += ["--in", str(tmp_path / "never-read.zip")]
-        use_cli_queue(monkeypatch)
     run = {"import-archive": cli._import_archive, "reindex": cli._reindex}[command]
     capsys.readouterr()
     with pytest.raises(SystemExit) as exc:
@@ -147,7 +145,6 @@ async def test_cli_archive_import_and_reindex_run_with_the_recovery_phrase(
     async with _appdb.SessionLocal() as session:
         email = await session.scalar(select(User.email).where(User.id == keyed.reg["user_id"]))
     path = str(tmp_path / "archive.zip")
-    use_cli_queue(monkeypatch)
 
     async def run(command, *line):
         capsys.readouterr()

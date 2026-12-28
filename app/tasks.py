@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, Protocol, cast
 
-from sqlalchemy import event, select
+from sqlalchemy import event, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, SessionTransaction
 from sqlalchemy.orm.attributes import set_committed_value
@@ -507,6 +507,43 @@ class ArqDispatcher(InlineDispatcher):
         except Exception:
             logger.warning("erasure wake enqueue failed; running inline")
             await super().wake_erasure()
+
+
+class HeldKeysDispatcher(InlineDispatcher):
+    """For an operator command, which holds the family's keys while it runs and then exits.
+
+    It scans with those keys, in its own process: a sealed ticket can be opened only by the
+    worker, or would be lost with the process."""
+
+    def __init__(self) -> None:
+        self._scans: list[tuple[str, uuid.UUID]] = []
+
+    async def scan_file(
+        self, session: AsyncSession, kind: str, file_id: uuid.UUID, *, scanner: MalwareScanner
+    ) -> None:
+        self._scans.append((kind, file_id))
+        _stage(session, CommittedFollowup("scan", None, file_id, scan_kind=kind), self, scanner)
+
+    async def still_pending(self, session: AsyncSession) -> int:
+        """How many of the files it was asked to scan have no verdict."""
+        from app.models.document import ScanStatus
+        from app.models.family import FamilyMember
+
+        pending = 0
+        for kind, model_id, status in (
+            ("document", Document.id, Document.scan_status),
+            ("member_photo", FamilyMember.id, FamilyMember.photo_scan_status),
+        ):
+            ids = [file_id for scanned, file_id in self._scans if scanned == kind]
+            pending += (
+                await session.scalar(
+                    select(func.count(model_id)).where(
+                        model_id.in_(ids), status == ScanStatus.pending
+                    )
+                )
+                or 0
+            )
+        return pending
 
 
 async def dispatch_document_parse(

@@ -177,10 +177,8 @@ class FileWorld:
                 assert response.status_code == 200, response.text
             else:
                 from app import cli
-                from tests.cli_queue import use_cli_queue
                 from tests.device_transport import open_families_on_the_server
 
-                use_cli_queue(self.monkeypatch)
                 open_families_on_the_server(self.monkeypatch.setattr)
                 self.monkeypatch.setattr(cli, "SessionLocal", db.SessionLocal)
                 path = self.tmp_path / "archive.zip"

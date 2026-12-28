@@ -105,6 +105,7 @@ ORCHESTRATION_CASES = (
     OrchestrationCase(
         (
             "app.tasks.InlineDispatcher.scan_file",
+            "app.tasks.HeldKeysDispatcher.scan_file",
             "app.tasks.InlineDispatcher.propagate",
             "app.tasks.InlineDispatcher.parse_document",
             "app.tasks.InlineDispatcher.run_export",
