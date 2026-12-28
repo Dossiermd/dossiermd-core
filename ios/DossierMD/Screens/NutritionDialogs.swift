@@ -483,7 +483,11 @@ struct AddFoodDialog: View {
     /// Cancel never abandons a write in flight, and an unresolved one asks first.
     private func close() {
         guard !estimateSubmit.saving, !foodSubmit.saving else { return }
-        if foodSubmit.unconfirmed || estimateSubmit.unconfirmed { leaving = true } else { onDismiss() }
+        if foodSubmit.unconfirmed || estimateSubmit.unconfirmed { leaving = true } else {
+            // A refused batch would lock the sheet for every other meal.
+            estimateSubmit.clear()
+            onDismiss()
+        }
     }
 
     var body: some View {
@@ -548,7 +552,7 @@ struct AddFoodDialog: View {
             .disabled(estimateSubmit.editsLocked || foodSubmit.editsLocked)
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(estimateSubmit.unconfirmed || foodSubmit.unconfirmed)
+        .interactiveDismissDisabled(estimateSubmit.snapshot != nil || foodSubmit.unconfirmed)
         .task(id: familyId) {
             await loadEstimateStatus()
         }

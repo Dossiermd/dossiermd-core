@@ -228,7 +228,7 @@ internal fun MeasurementDaySheet(
             TextButton(enabled = !started, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = onSingle) { Text("Enter one reading") }
             // The importer is reachable offline too; uploading itself needs a connection.
             if (importRoute != null) TextButton(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                onClick = { if (unresolved) leaving = importRoute else onImport(importRoute) }) { Text("Import readings from a file") }
+                onClick = { if (unresolved || refused) leaving = importRoute else onImport(importRoute) }) { Text("Import readings from a file") }
             else MutedText(IMPORT_UNAVAILABLE)
         },
     ) {

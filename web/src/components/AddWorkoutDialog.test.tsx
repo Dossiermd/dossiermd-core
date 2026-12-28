@@ -620,7 +620,7 @@ it("offers to discard another family's unfinished workout, never one still runni
   expect(loadWorkoutDraft()).toBeNull();
 });
 
-it("a refused past workout is still there when it is opened again", async () => {
+it("closing a refused past workout asks before it is lost", async () => {
   vi.spyOn(api, "logWorkout").mockRejectedValue(new ApiError(429, "Too many requests", undefined, true));
   const exercises = [{ id: "ex", name: "Synthetic lift", measurement_type: "weight_reps", sets: [{ ...emptySet(), weight: 20, reps: 6 }], rest_seconds: 60 }] as WorkoutExercise[];
   mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" initialExercises={exercises} trigger={<button>Open</button>} />, [
@@ -632,7 +632,11 @@ it("a refused past workout is still there when it is opened again", async () => 
   fireEvent.click(button("Done"));
   await screen.findByRole("button", { name: "Retry" });
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  fireEvent.click(await screen.findByRole("button", { name: "Keep training" }));
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  fireEvent.click(await screen.findByRole("button", { name: "Discard workout" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   fireEvent.click(button("Open"));
-  expect((screen.getByLabelText("kg") as HTMLInputElement).value).toBe("62");
+  expect((screen.getByLabelText("kg") as HTMLInputElement).value).toBe("20");
 });

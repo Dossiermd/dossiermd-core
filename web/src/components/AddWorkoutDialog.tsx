@@ -454,7 +454,7 @@ export function AddWorkoutDialog({
         });
         return;
       }
-      if (!createWrites.some((w) => w.snapshot)) reset(); // a refused one is still here
+      reset();
       if (!isControlled) setOpenU(true);
       onOpenChangeProp?.(true);
       return;
@@ -466,9 +466,13 @@ export function AddWorkoutDialog({
       return;
     }
     // Refused: nothing was stored. A live workout's draft stays for Resume, as after "Leave form";
-    // any other workout stays here for the next open.
+    // any other workout has no draft, so closing would lose it.
     if (createWrites.some((w) => w.snapshot)) {
-      if (liveMode) clearWrites();
+      if (!liveMode) {
+        setConfirmDiscard(true);
+        return;
+      }
+      clearWrites();
       closeDialog();
       return;
     }
