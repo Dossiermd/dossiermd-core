@@ -2,7 +2,7 @@ import { FamilyKeyChangeOffer } from "@/components/FamilyKeyChangeCard";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Mail, RotateCcw, Users, X } from "lucide-react";
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { GeneratedAvatar } from "@/components/GeneratedAvatar";
@@ -23,8 +23,6 @@ import { canManageInvitation, canManageMembership, pendingMembershipRole, PENDIN
 import type { Invitation, Membership, Role } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import { outcomeUnknown, UNCONFIRMED_WRITE_MESSAGE } from "@/lib/writeOutcome";
-import { isOpaqueSession } from "@/lib/vaultCustody";
-import { AuthContext } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
 /**
@@ -103,13 +101,11 @@ function InventoryBody({ familyId, role, owner, isCurrent }: {
     enabled: canManage,
   });
 
-  // Which logins still wait for this family's key. Asked only by a manager whose own session
-  // holds password-wrapped keys: nobody else could share the key, and other accounts have none.
-  const userId = useContext(AuthContext)?.user?.id;
+  // Which logins still wait for this family's key. Asked only by a manager: nobody else can share it.
   const memberKeys = useQuery({
     queryKey: ["member-keys", familyId],
     queryFn: () => api.memberPublicKeys(familyId),
-    enabled: canManage && isOpaqueSession(userId),
+    enabled: canManage,
     retry: false,
   });
   const awaitingKey = new Map((memberKeys.data ?? []).filter((k) => !!k.pub_user_kem && !k.has_family_key).map((k) => [k.user_id, k.reset_on]));

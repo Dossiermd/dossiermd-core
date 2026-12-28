@@ -247,6 +247,13 @@ describe("unlockFromVaultKeys: one family, bound to the wrap's own epoch", () =>
     expect((await getUnlockedTier1ForEscrow(otherFamilyId))?.dkStandard).toEqual(fill(0x61));
   });
 
+  it("takes no copy as old as the keys it holds", async () => {
+    const vk = await keys([await wrapped(familyId, 1, 0x55)]);
+    expect(await unlockFromVaultKeys(vk, muk(), { onlyFamily: familyId })).toBe(0);
+    expect((await getUnlockedTier1ForEscrow(familyId))?.dkStandard).toEqual(fill(0x11));
+    expect(familyKeyState(familyId)).toBeNull();
+  });
+
   it("refuses a wrap presented at another epoch than the one it is bound to", async () => {
     const vk = await keys([await wrapped(familyId, 2, 0x55, 3)]);
     expect(await unlockFromVaultKeys(vk, muk(), { onlyFamily: familyId })).toBe(0);
