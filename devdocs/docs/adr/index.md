@@ -130,6 +130,7 @@ or address.
 | 0078 | [An owner changes a family's keys](/adr/0078-an-owner-changes-the-family-keys) | 2026-12-22 |
 | 0087 | [A handover link opens entries stored after it was sent](/adr/0087-handover-link-opens-later-entries) | 2026-12-27 |
 | 0089 | [Members' devices hold every family's keys](/adr/0089-members-devices-hold-every-key) | 2026-12-28 |
+| 0090 | [A linked person's name is sealed for the other family](/adr/0090-linked-names-sealed-for-the-other-family) | 2026-12-27 |
 
 ### Accounts and access
 
@@ -297,3 +298,4 @@ or address.
 | 0087 | [A handover link opens entries stored after it was sent](/adr/0087-handover-link-opens-later-entries) | 2026-12-27 |
 | 0088 | [Refill alerts are raised when a member reads the regimen](/adr/0088-refill-alerts-raised-on-a-read) | 2026-12-27 |
 | 0089 | [Members' devices hold every family's keys](/adr/0089-members-devices-hold-every-key) | 2026-12-28 |
+| 0090 | [A linked person's name is sealed for the other family](/adr/0090-linked-names-sealed-for-the-other-family) | 2026-12-27 |

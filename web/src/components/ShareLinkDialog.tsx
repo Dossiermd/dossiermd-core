@@ -2,8 +2,6 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Link2, Lock, Share2, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { RecipientEmailField } from "@/components/RecipientEmailField";
-import { rememberShareRecipient } from "@/lib/shareRecipients";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CopyRow, copyQuiet } from "@/components/ui/copy-row";
@@ -24,13 +22,11 @@ import { ScanPendingDescription } from "@/components/FileScanBadge";
 import { api, ApiError } from "@/lib/api";
 import { withSharingAuth } from "@/lib/useRecentAuth";
 import { isFileServable, SHARE_WAIT_ERROR } from "@/lib/fileScan";
-import type { DocumentCollection, DocumentMeta, ShareLink } from "@/lib/types";
+import type { DocumentCollection, DocumentMeta } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import { useAuthRetry } from "@/lib/useAuthRetry";
-import { SHARE_PASSWORD_EMAIL_NOTE } from "@/lib/sharePasswords";
-import { outwardFailureMessage, sealDocumentLink, type SealableFile } from "@/lib/outwardFlows";
+import { outwardFailureMessage, sealDocumentLink, type SealableFile, type SealedLinkResult } from "@/lib/outwardFlows";
 import { COLLECTION_CHANGED, FILES_CHECKING, FILES_LIST_FAILED, FILES_NONE, filesHeading, PREPARING } from "@/lib/outwardSharing";
-import { useSealsOutward } from "@/lib/useOutwardRefresh";
 import { outcomeUnknown } from "@/lib/writeOutcome";
 import { ShareSheetButton } from "@/components/ShareSheetButton";
 
@@ -44,8 +40,8 @@ const EXPIRY_OPTIONS = [
 
 /**
  * Mint/manage temporary public view links for a single document OR a whole
- * collection (served as a .zip) — one component, uniform across file types. Links are
- * password-protected by default (double protection) and can be emailed to a recipient.
+ * collection — one component, uniform across file types. Each file is sealed on this device
+ * (ADR-0061). Links are password-protected by default (double protection).
  */
 export function ShareLinkDialog({
   familyId,
@@ -63,14 +59,11 @@ export function ShareLinkDialog({
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [days, setDays] = useState(14);
-  const [email, setEmail] = useState("");
   const [passwordProtect, setPasswordProtect] = useState(true);
   const [shareError, setShareError] = useState<string | null>(null);
-  const [created, setCreated] = useState<ShareLink | null>(null);
-  // ADR-0061: a device-custody family's link is sealed on this device; its key rides only in
-  // the copied URL, so no email. A lost answer may have made the link live, so
+  const [created, setCreated] = useState<SealedLinkResult | null>(null);
+  // The link's key rides only in the copied URL. A lost answer may have made the link live, so
   // Create stays off until the person refreshes the list (no automatic second link).
-  const sealed = useSealsOutward(familyId);
   const [mintUnconfirmed, setMintUnconfirmed] = useState(false);
 
   const isCollection = !!collection;
@@ -81,7 +74,6 @@ export function ShareLinkDialog({
   const targetName = doc?.display_name ?? doc?.filename ?? collection?.name ?? "";
 
   const reset = () => {
-    setEmail("");
     setPasswordProtect(true);
     setCreated(null);
     setShareError(null);
@@ -103,14 +95,14 @@ export function ShareLinkDialog({
   const collectionFiles = useQuery({
     queryKey: ["share-collection-files", familyId, targetId],
     queryFn: async () => servableFiles((await api.getCollection(familyId, targetId)).documents),
-    enabled: open && sealed && isCollection,
+    enabled: open && isCollection,
   });
   const [listChanged, setListChanged] = useState(false);
 
   // prepare → seal each file on this device → upload → activate. `shown` is the snapshot the
   // dialog rendered when Share was pressed; the prepare answer must name exactly those
   // (`checkPreparedTargets`), or nothing is read or sealed.
-  const sealedCreate = async (shown: readonly DocumentMeta[]): Promise<ShareLink> => {
+  const sealedCreate = async (shown: readonly DocumentMeta[]): Promise<SealedLinkResult> => {
     const byId = new Map(shown.map((d) => [d.id.toLowerCase(), d] as const));
     if (isCollection) {
       const fresh = servableFiles((await api.getCollection(familyId, targetId)).documents);
@@ -130,7 +122,7 @@ export function ShareLinkDialog({
         filename: meta?.filename ?? null,
       };
     };
-    const r = await withSharingAuth(familyId, (stepUp) => sealDocumentLink({
+    return withSharingAuth(familyId, (stepUp) => sealDocumentLink({
       familyId,
       target: isCollection ? { collectionId: targetId, documentIds: shown.map((d) => d.id) } : { documentId: targetId },
       expiresInDays: days,
@@ -139,43 +131,20 @@ export function ShareLinkDialog({
       memberId: doc?.member_id ?? collection?.member_id,
       stepUp,
     }));
-    return {
-      id: r.linkId,
-      token: null,
-      url: r.url,
-      password: r.password,
-      password_protected: r.password !== null,
-      emailed: false,
-      expires_at: r.expiresAt,
-      created_at: r.asOf,
-      last_accessed_at: null,
-      access_count: 0,
-    } as ShareLink;
   };
 
   const create = useMutation({
     mutationFn: (shown: readonly DocumentMeta[] | null) => {
       setShareError(null);
       setListChanged(false);
-      const body = {
-        expires_in_days: days,
-        password_protect: passwordProtect,
-        recipient_email: email.trim() || null,
-      };
-      if (sealed) {
-        return sealedCreate(shown ?? (doc ? [doc] : []));
-      }
-      return withSharingAuth(familyId, (stepUp) => isCollection
-        ? api.createCollectionShareLink(familyId, targetId, body, { stepUp })
-        : api.createShareLink(familyId, targetId, body, { stepUp }));
+      return sealedCreate(shown ?? (doc ? [doc] : []));
     },
     onSuccess: (link) => {
       admission.clear("create");
       qc.invalidateQueries({ queryKey: ["share-links", familyId, targetId] });
-      rememberShareRecipient(email);
       setCreated(link);
-      if (link.url) void copyQuiet(link.url);
-      toast.success(link.emailed ? "Link created & emailed" : "Share link created");
+      void copyQuiet(link.url);
+      toast.success("Share link created");
     },
     onError: (err) => {
       setCreated(null);
@@ -187,7 +156,7 @@ export function ShareLinkDialog({
         setShareError(null);
         return;
       }
-      if (sealed && outcomeUnknown(err)) {
+      if (outcomeUnknown(err)) {
         setShareError("We couldn't confirm the link was created. Refresh the list below to check before trying again.");
         setMintUnconfirmed(true);
         void qc.invalidateQueries({ queryKey: ["share-links", familyId, targetId] });
@@ -256,7 +225,7 @@ export function ShareLinkDialog({
           </DialogTitle>
           <DialogDescription>
             Create a temporary link a physician can open — no account needed. Anyone with the link
-            (and password) can {isCollection ? "download this whole study (as a .zip)" : "view this one file"} until
+            (and password) can {isCollection ? "open the files in this study" : "view this one file"} until
             it expires; revoke it anytime.
           </DialogDescription>
         </DialogHeader>
@@ -268,17 +237,13 @@ export function ShareLinkDialog({
           )}
           {created ? (
             <div className="space-y-3 rounded-md border bg-card p-3">
-              <p className="text-sm font-medium">
-                {created.emailed ? "Link created and emailed." : "Link created."}
-              </p>
-              {created.url && <CopyRow label="Link" value={created.url} wrap />}
-              {sealed && created.url && <ShareSheetButton url={created.url} />}
+              <p className="text-sm font-medium">Link created.</p>
+              <CopyRow label="Link" value={created.url} wrap />
+              <ShareSheetButton url={created.url} />
               {created.password && <CopyRow label="Password" value={created.password} mono />}
               <p className="text-xs text-muted-foreground">
                 {created.password
-                  ? created.emailed
-                    ? SHARE_PASSWORD_EMAIL_NOTE
-                    : "Copy the link and password now — the password is shown only once. Share them with the recipient."
+                  ? "Copy the link and password now — the password is shown only once. Share them with the recipient."
                   : "Copy the link now — it isn't shown again."}
               </p>
               <Button variant="outline" onClick={reset} className="w-full">
@@ -297,19 +262,6 @@ export function ShareLinkDialog({
                 </Select>
               </Field>
 
-              {!sealed && <Field
-                label="Email to recipient (optional)"
-                htmlFor="sl-email"
-                hint="We'll email them the link — pick a care-team contact or type an address"
-              >
-                <RecipientEmailField
-                  familyId={familyId}
-                  value={email}
-                  onChange={setEmail}
-                  id="sl-email"
-                />
-              </Field>}
-
               <label className="flex items-start gap-3 rounded-md border p-3">
                 <Switch checked={passwordProtect} onCheckedChange={setPasswordProtect} className="mt-0.5" />
                 <span className="min-w-0 flex-1">
@@ -323,7 +275,7 @@ export function ShareLinkDialog({
                 </span>
               </label>
 
-              {sealed && isCollection && (
+              {isCollection && (
                 <div className="rounded-md border p-3 text-sm" data-testid="sealed-collection-files">
                   {listChanged && (
                     <p role="alert" className="mb-2 text-destructive">{COLLECTION_CHANGED}</p>
@@ -346,7 +298,7 @@ export function ShareLinkDialog({
                   )}
                 </div>
               )}
-              {sealed && create.isPending && (
+              {create.isPending && (
                 <p role="status" className="text-sm text-muted-foreground">{PREPARING}</p>
               )}
               {mintUnconfirmed && (
@@ -367,12 +319,12 @@ export function ShareLinkDialog({
               )}
               <Button
                 className="w-full"
-                onClick={() => create.mutate(sealed && isCollection ? (collectionFiles.data ?? null) : null)}
+                onClick={() => create.mutate(isCollection ? (collectionFiles.data ?? null) : null)}
                 disabled={
                   create.isPending ||
                   mintUnconfirmed ||
                   !admission.canRetry("create") ||
-                  (sealed && isCollection && !collectionFiles.data?.length)
+                  (isCollection && !collectionFiles.data?.length)
                 }
               >
                 {create.isPending ? <Spinner className="size-4 text-primary-foreground" /> : <Link2 />}

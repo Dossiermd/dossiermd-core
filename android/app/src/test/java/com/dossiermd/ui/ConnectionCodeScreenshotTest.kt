@@ -54,4 +54,21 @@ class ConnectionCodeScreenshotTest {
         Assert.assertFalse(api.requests.any { it.contains("connection-code") })
         compose.capture("screen-connections-member")
     }
+    /** One person linked, one offered to us by name, and one offered whose name can't be read. */
+    @Test fun linkedPeopleNameEveryone() {
+        api.on("units/$FAMILY_ID/connections", """[{"id":"c1","status":"accepted","direction":"incoming","other_family_id":"fam-2","other_family_name":"Smith family"}]""")
+            .on("families/$FAMILY_ID/members", """[{"id":"m1","display_name":"Jane Doe","is_self":true},{"id":"m2","display_name":"John Doe"}]""")
+            .on("families/$FAMILY_ID/connections/c1/links", """[
+                {"id":"l1","connection_id":"c1","status":"confirmed","a_family_id":"fam-2","a_member_id":"x1","a_member_name":"Jane Smith","b_family_id":"$FAMILY_ID","b_member_id":"m1","b_member_name":"Jane Doe"},
+                {"id":"l2","connection_id":"c1","status":"pending","a_family_id":"fam-2","a_member_id":"x2","a_member_name":"Johnny Doe","a_member_birth_year":1988,"b_family_id":"$FAMILY_ID"},
+                {"id":"l3","connection_id":"c1","status":"pending","a_family_id":"fam-2","a_member_id":"x3","a_member_name":null,"b_family_id":"$FAMILY_ID"}]""")
+        val repo = api.repository()
+        compose.renderScreen(heightDp = 1700) { ConnectionsScreen(repo, testSession()) }
+        compose.awaitText("Smith family")
+        compose.onNodeWithText("People and access").performScrollTo().performClick()
+        compose.settleFakeApi()
+        compose.onNodeWithText("Manage links").performScrollTo().performClick()
+        compose.settleFakeApi()
+        compose.capture("screen-connection-links")
+    }
 }

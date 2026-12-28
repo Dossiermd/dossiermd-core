@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page, type Request, type TestInfo } from "@playwright/test";
 import { writeFileSync } from "node:fs";
-import { addPerson, asUser, registerFreshUser, trustServerKeys, type FreshUser } from "./helpers";
+import { addPerson, asUser, confirmIfAsked, registerFreshUser, trustServerKeys, type FreshUser } from "./helpers";
 
 /**
  * The ONE "Share with a doctor" flow, end to end in a real browser against a
@@ -11,8 +11,7 @@ import { addPerson, asUser, registerFreshUser, trustServerKeys, type FreshUser }
  *  - Every account here is device-custody (keys held on devices), so a link is SEALED on this
  *    device (ADR-0061): prepare → one sealed upload → activate, the key only in the URL's
  *    `&k=` fragment. Such a link is never emailed: with a care-team contact on file the delivery
- *    step still offers no email option. (The emailed flow of a server-custody family is covered
- *    by web/src/components/DoctorSharingEntries.test.tsx.)
+ *    step still offers no email option.
  *  - A real, unmodified sealed link opens through the public read with its separately supplied
  *    password; the authorized list shows it and Revoke withdraws it.
  *  - Print / PDF preserves condition and hub-only scope through `/reports/print` (scoped POST,
@@ -147,18 +146,6 @@ async function countPrints(page: Page): Promise<void> {
   });
 }
 const prints = (page: Page) => page.evaluate(() => (window as Window & { doctorPrints?: number }).doctorPrints ?? 0);
-
-/** The sharing step-up: a live `sharing` receipt is asked for once per TTL. */
-async function confirmIfAsked(page: Page, user: FreshUser, settled: Locator): Promise<void> {
-  const prompt = page.getByRole("dialog", { name: "Confirm it's you" });
-  await expect(prompt.or(settled)).toBeVisible();
-  if (await prompt.isVisible()) {
-    await prompt.getByLabel("Current password", { exact: true }).fill(user.password);
-    await prompt.getByRole("button", { name: "Confirm", exact: true }).click();
-    await expect(prompt).toBeHidden();
-  }
-  await expect(settled).toBeVisible();
-}
 
 const flow = (page: Page) => page.getByTestId("doctor.flow");
 
@@ -421,16 +408,11 @@ for (const win of [null, 30] as const) {
     await countPrints(page);
     await signIn(page, account);
     const { writes, reportGets, previews } = watch(page);
-    await page.goto(`/hubs/${encodeURIComponent(hubId)}`);
-    if (win === 30) {
-      await page.getByRole("tab", { name: "30D", exact: true }).click();
-    }
-    await page.getByRole("button", { name: "Share", exact: true }).click();
-    const dialog = flow(page);
-    await reviewToDelivery(page, writes);
-    await dialog.getByRole("radio", { name: "Print / PDF" }).check();
-    await dialog.getByRole("button", { name: PRINT_ACTION, exact: true }).click();
-    await expect(page).toHaveURL(/\/reports\/print\?/);
+    const scope = new URLSearchParams({
+      family: account.familyId, member: account.selfMemberId, sections: "", hub_ref: hubId, expires_in_days: "14",
+    });
+    if (win !== null) scope.set("window", String(win));
+    await page.goto(`/reports/print?${scope}`);
     await expect(page.getByRole("button", { name: PRINT_ACTION, exact: true })).toBeEnabled();
     await expect(page.getByText("HUB_ONLY_INCLUDED").first()).toBeVisible();
     await expect(page.getByText("CONDITION_A_INCLUDED")).toHaveCount(0);

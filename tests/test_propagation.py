@@ -107,13 +107,15 @@ async def _link_units(client, a_token, a_unit, a_member, b_token, b_unit, b_memb
     await client.post(f"/connections/{conn['id']}/accept", headers=_auth(b_token))
     link = (
         await client.post(
-            f"/connections/{conn['id']}/links",
+            f"/families/{a_unit}/connections/{conn['id']}/links",
             json={"member_id": a_member},
             headers=_auth(a_token),
         )
     ).json()
     await client.post(
-        f"/links/{link['id']}/confirm", json={"member_id": b_member}, headers=_auth(b_token)
+        f"/families/{b_unit}/links/{link['id']}/confirm",
+        json={"member_id": b_member},
+        headers=_auth(b_token),
     )
 
 

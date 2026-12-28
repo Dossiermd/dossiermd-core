@@ -248,10 +248,13 @@ class BreakGlassVetoTest {
     }
 
     @Test fun aFailedMembersReadInTheGrantDialogSaysSoWithARetry() {
+        val contactKey = com.dossiermd.security.TnoCrypto.b64uEncode(ByteArray(com.dossiermd.security.TnoCrypto.XWING_PK_LEN) { 1 })
         api.on(grants, "[]")
             .on(available, "[]")
             .on(outgoing, "[]")
             .on("$base/members", """{"detail":"boom"}""", 503)
+            // The contact family's key loads, so the only "Try again" is the people list's.
+            .on("$base/break-glass-contacts/${connection.id}/key", """{"family_id":"fam-2","key_epoch":1,"pub_vault":"$contactKey"}""")
         renderPanel()
 
         compose.waitUntil(20_000) {

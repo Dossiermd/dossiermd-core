@@ -9,7 +9,7 @@ final class ReportScheduleSessionTests: XCTestCase {
     private var vm: MainViewModel!
     /// Holds a late create's reply until the test lets it go, however slow the simulator is.
     private var lateReply = RecoveryResponseGate()
-    private let created = #"{"id":"s1","template_id":"t1","member_id":"member-1","template_name":"Report","recipient_email":"recipient@example.test","cadence":"weekly","active":true,"password_set":true,"next_run_at":"2026-10-11T00:30:00Z","created_at":"2026-10-01","password":"one-time-password"}"#
+    private let created = #"{"id":"s1","template_id":"t1","member_id":"member-1","template_name":"Report","recipient_email":"recipient@example.test","cadence":"weekly","active":true,"password_set":true,"next_run_at":"2026-10-11T00:30:00Z","created_at":"2026-10-01"}"#
 
     @MainActor
     override func setUp() async throws {
@@ -33,6 +33,7 @@ final class ReportScheduleSessionTests: XCTestCase {
             RecoveryURLProtocol.reset()
             OfflineState.shared.markOnline()
         }
+        clearTestFamilyKeys()
     }
 
     @MainActor private func startCreate(held: Bool) async throws -> ReportScheduleWrites {
@@ -43,6 +44,9 @@ final class ReportScheduleSessionTests: XCTestCase {
         let before = RecoveryURLProtocol.count("/report-schedules")
         lateReply = RecoveryResponseGate()
         RecoveryURLProtocol.route("/report-schedules", .init(status: 201, body: created, gate: held ? nil : lateReply))
+        // The password is made on this device; its keys go on the update. Each session end cleared them.
+        RecoveryURLProtocol.route("/report-schedules/s1", .init(body: created))
+        try storeTestFamilyKeys(session.activeFamilyId)
         state.create(fixture.repository, session.activeFamilyId)
         try await waitUntil { RecoveryURLProtocol.count("/report-schedules") > before }
         if held { try await waitUntil { state.password != nil } }
@@ -133,7 +137,7 @@ final class ReportScheduleSessionTests: XCTestCase {
             XCTAssertNil(currentKey.token)
             XCTAssertNil(currentReports.password)
             // A stale confirmation cannot start a fresh replacement in the retired state.
-            let schedule = try JSONDecoder().decode(ReportScheduleCreated.self, from: Data(created.utf8)).schedule
+            let schedule = try JSONDecoder().decode(ReportScheduleOut.self, from: Data(created.utf8))
             reports.replace(fixture.repository, returned.activeFamilyId, schedule)
             XCTAssertNil(reports.writeTask)
         }
@@ -144,9 +148,10 @@ final class ReportScheduleSessionTests: XCTestCase {
         let reports = try await startCreate(held: true)
         let key = vm.apiKeyCreateState(session)
         key.succeeded("shown-once-key")
+        let shown = try XCTUnwrap(reports.password?.password)
         XCTAssertTrue(vm.reportScheduleWrites(session) === reports)
         XCTAssertTrue(vm.apiKeyCreateState(session) === key)
-        XCTAssertEqual(reports.password?.password, "one-time-password")
+        XCTAssertEqual(reports.password?.password, shown)
         XCTAssertEqual(key.token, "shown-once-key")
     }
 

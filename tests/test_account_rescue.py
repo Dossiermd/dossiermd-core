@@ -1250,11 +1250,7 @@ async def test_a_rescue_ends_old_shares_edited_since_the_alert_and_counts_what_i
         paused = await session.get(ReportSchedule, ids[0])
         assert (paused.active, paused.last_status) == (False, ACCESS_PAUSED_STATUS)
         # Resuming it needs a new password: the one set during the takeover is gone.
-        assert (paused.password_hash, paused.auth_verifier, paused.wrapped_schedule_key) == (
-            None,
-            None,
-            None,
-        )
+        assert (paused.auth_verifier, paused.wrapped_schedule_key) == (None, None)
         kept = await session.get(ReportSchedule, ids[1])
         assert kept.active is True and kept.wrapped_schedule_key == b"k" * 60
         ended_grant = await session.get(BreakGlassGrant, ids[2])

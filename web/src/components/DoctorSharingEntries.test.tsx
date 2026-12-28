@@ -5,6 +5,12 @@
 import { vi } from "vitest";
 vi.unmock("@/lib/api");
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
+// Creating a link seals the report on this device; lib/outwardFlows has its own suite.
+const seal = vi.hoisted(() => ({ link: vi.fn() }));
+vi.mock("@/lib/outwardFlows", async (original) => ({
+  ...(await original<typeof import("@/lib/outwardFlows")>()),
+  sealReportLink: seal.link,
+}));
 const active = vi.hoisted(() => ({ adoptMember: vi.fn(), setPageNavigator: vi.fn() }));
 vi.mock("@/providers/ActiveMemberProvider", () => ({ useActiveMember: () => active }));
 vi.mock("@/lib/capabilities", () => ({ useUnitCapabilities: () => ({ soloUsers: false, soloMembers: false }) }));
@@ -23,7 +29,6 @@ for (const name of [
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fixture from "../../../tests/fixtures/doctor_sharing_v1.json";
@@ -48,13 +53,6 @@ const AMINA = {
 const RELATIVE = {
   title: "Familial condition", relative_id: "relative-fixture", relative_name: null,
   relation: "Parent", degree: 1, inheritance_pattern: null, occurred_on: null,
-};
-const HUB_WINDOW = { start: "2026-07-22T00:00:00Z", end: "2026-10-20T00:00:00Z", preset: "90d" };
-const HUB_SHARE = {
-  title: "Hub-only review",
-  unavailable: false,
-  tiles: [{ id: "t1", kind: "note", width: "half", height: "short", title: "Plan", window: null, text: "HUB_ONLY_INCLUDED" }],
-  data: { window: HUB_WINDOW, tz: "UTC", generated_at: HUB_WINDOW.end, tiles: [{ tile_id: "t1", kind: "note", status: "ok", window: HUB_WINDOW }] },
 };
 const UNIT: Unit = { id: "family-1", name: "Example family", is_personal: false, role: "owner" };
 
@@ -107,22 +105,12 @@ beforeEach(async () => {
         review_expires_at: "2026-10-20T12:10:00Z",
         report: report((body?.sections as string[]) ?? [], {
           window_days: body?.window_days ?? null,
-          ...(body?.hub_ref ? { hub: HUB_SHARE } : {}),
           ...(previewOverrides[n - 1] ?? {}),
         }),
       };
       if (holdLaterPreviews && n > 1) return new Promise<Response>((done) => held.push(() => done(jsonResp(200, payload))));
       return jsonResp(200, payload);
     }
-    if (method === "POST" && url.pathname.endsWith("/report-links")) {
-      return jsonResp(201, {
-        id: "l1", token: "tok", url: "https://app.test/report/tok-長谷川-long-share-link", password: "pw-once",
-        password_protected: body?.password_protect ?? true, sections: body?.sections ?? [], hub_ref: body?.hub_ref ?? null,
-        member_id: AMINA.id, expires_at: "2026-11-03T12:00:00Z", created_at: "2026-10-20T12:00:00Z", revoked_at: null,
-        last_accessed_at: null, access_count: 0, emailed: false, label: body?.label ?? null, review_required: false,
-      });
-    }
-    if (method === "GET" && url.pathname.endsWith("/share-preview")) return jsonResp(200, { blocked: false, included: [], dropped: [] });
     if (method === "GET" && url.pathname.endsWith("/members/mem-1/report")) return jsonResp(200, report(["records"]));
     return jsonResp(200, []);
   }));
@@ -148,8 +136,11 @@ beforeEach(async () => {
   ] as const) {
     vi.spyOn(api as unknown as Record<string, () => Promise<unknown>>, method).mockResolvedValue(value);
   }
+  seal.link.mockReset().mockResolvedValue({
+    linkId: "l1", url: "https://app.test/report#token=tok-長谷川-long-share-link&key=k", password: "pw-once",
+    expiresAt: "2026-11-03T12:00:00Z", asOf: "2026-10-20T12:00:00Z",
+  });
   // Writes pass through to the real request()/fetch above.
-  vi.spyOn(api, "createReportLink");
   vi.spyOn(api, "createReportTemplate");
   vi.spyOn(api, "createReportSchedule");
 });
@@ -166,7 +157,7 @@ const auth = {
   loginWithPasskey: async () => {}, logout: () => {}, refreshUser: async () => {},
 };
 
-async function mountAt(path: string, element?: ReactNode) {
+async function mountAt(path: string) {
   const { ReportsPage } = await import("@/pages/ReportsPage");
   const { SharingPage } = await import("@/pages/SharingPage");
   const { PersonPage } = await import("@/pages/PersonPage");
@@ -185,7 +176,6 @@ async function mountAt(path: string, element?: ReactNode) {
                   <Route path="/sharing" element={<SharingPage />} />
                   <Route path="/people/:memberId" element={<PersonPage />} />
                   <Route path="/reports/print" element={<ReportPrintPage />} />
-                  <Route path="/hub" element={element} />
                 </Routes>
               </LeaveFamilyResultProvider>
             </MemoryRouter>
@@ -199,7 +189,7 @@ async function mountAt(path: string, element?: ReactNode) {
 const previews = () => calls.filter((c) => c.method === "POST" && c.path.endsWith("/report-preview"));
 const writes = () => calls.filter((c) => c.method !== "GET" && !c.path.endsWith("/report-preview"));
 function expectNoEffects(print: ReturnType<typeof vi.spyOn>) {
-  expect(api.createReportLink).not.toHaveBeenCalled();
+  expect(seal.link).not.toHaveBeenCalled();
   expect(api.createReportTemplate).not.toHaveBeenCalled();
   expect(api.createReportSchedule).not.toHaveBeenCalled();
   expect(print).not.toHaveBeenCalled();
@@ -258,44 +248,21 @@ describe.each(["/reports", "/sharing", "/people/mem-1"] as const)("Share with a 
     const { user, dialog } = await walkToDelivery(entry);
     await user.click(within(dialog).getByRole("button", { name: DOCTOR_SHARING_COPY.CREATE_LINK }));
     expect(await within(dialog).findByText("Link created.")).toBeTruthy();
-    expect(api.createReportLink).toHaveBeenCalledTimes(1);
-    const mint = calls.filter((c) => c.method === "POST" && c.path.endsWith("/report-links"));
-    expect(mint).toHaveLength(1);
-    expect(mint[0].path).toMatch(/\/families\/family-1\/members\/mem-1\/report-links$/);
-    expect(mint[0].body).toMatchObject({
-      sections: previews()[0].body?.sections,
-      condition_ids: [],
-      expires_in_days: 14,
-      password_protect: true,
-      recipient_email: null,
-      review_token: "receipt-1",
+    expect(seal.link).toHaveBeenCalledTimes(1);
+    expect(seal.link.mock.calls[0][0]).toMatchObject({
+      familyId: "family-1",
+      memberId: "mem-1",
+      password: true,
+      body: {
+        sections: previews()[0].body?.sections,
+        condition_ids: [],
+        expires_in_days: 14,
+        review_token: "receipt-1",
+      },
     });
     expect(within(dialog).getByText("pw-once")).toBeTruthy();
     expect(api.createReportTemplate).not.toHaveBeenCalled();
     expect(api.createReportSchedule).not.toHaveBeenCalled();
-  }, 30_000);
-
-  it("emails the link with an editable address, a summary above Send and the unconfirmed copy", async () => {
-    const { user, dialog } = await walkToDelivery(entry);
-    await user.click(within(dialog).getByRole("radio", { name: DOCTOR_SHARING_COPY.DELIVERY_EMAIL }));
-    expect(within(dialog).getByText(DOCTOR_SHARING_COPY.EMAIL_LINK_ONLY)).toBeTruthy();
-    const field = within(dialog).getByRole("combobox", { name: "Email to recipient" });
-    await user.type(field, "Dr Example <gp@clinic.example>");
-    const summary = within(dialog).getByRole("region", { name: DOCTOR_SHARING_COPY.SUMMARY_HEADING });
-    expect(within(summary).getByText("Dr Example <gp@clinic.example>")).toBeTruthy();
-    expect(within(summary).getByText(AMINA.display_name)).toBeTruthy();
-    expect(within(summary).getByText("14 days")).toBeTruthy();
-    expect(within(summary).getByText(DOCTOR_SHARING_COPY.PROTECTION_PASSWORD)).toBeTruthy();
-    const send = within(dialog).getByRole("button", { name: DOCTOR_SHARING_COPY.SEND_LINK });
-    // The summary sits immediately above the final action.
-    expect(summary.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await user.click(send);
-    expect(await within(dialog).findByText(DOCTOR_SHARING_COPY.EMAIL_UNCONFIRMED)).toBeTruthy();
-    expect(within(dialog).getByText("pw-once")).toBeTruthy();
-    const mint = calls.filter((c) => c.method === "POST" && c.path.endsWith("/report-links"));
-    expect(mint).toHaveLength(1);
-    // Sent as typed (trimmed only): the server normalises, never the client.
-    expect(mint[0].body).toMatchObject({ recipient_email: "Dr Example <gp@clinic.example>", review_token: "receipt-1" });
   }, 30_000);
 
   it("hands the reviewed selection to the print route with no capability and no auto-print", async () => {
@@ -313,7 +280,7 @@ describe.each(["/reports", "/sharing", "/people/mem-1"] as const)("Share with a 
     await act(async () => held.splice(0).forEach((go) => go()));
     await screen.findByRole("heading", { name: REPORT_REVIEW_COPY.REVIEW_HEADING });
     expect(print).not.toHaveBeenCalled();
-    expect(api.createReportLink).not.toHaveBeenCalled();
+    expect(seal.link).not.toHaveBeenCalled();
     expect(writes()).toEqual([]);
   }, 30_000);
 });
@@ -340,42 +307,6 @@ describe("print handoff keeps narrowed scope", () => {
     const ack = screen.getByRole("checkbox", { name: REPORT_REVIEW_COPY.HEREDITARY_ACK }) as HTMLInputElement;
     expect(ack.checked).toBe(false);
     expect((screen.getByRole("button", { name: DOCTOR_SHARING_COPY.PRINT_ACTION }) as HTMLButtonElement).disabled).toBe(true);
-    expect(print).not.toHaveBeenCalled();
-    expect(writes()).toEqual([]);
-  }, 30_000);
-
-  it.each([
-    [{ preset: "90d", start: null, end: null }, `r:${CONDITION}:0`, null],
-    [{ preset: "30d", start: null, end: null }, "hub-1", 30],
-  ] as const)("keeps a hub-only selection (window %j)", async (hubWindow, hubRef, windowDays) => {
-    holdLaterPreviews = true;
-    const user = userEvent.setup();
-    const print = vi.spyOn(window, "print").mockImplementation(() => {});
-    const { ReportShareDialog } = await import("./ReportShareDialog");
-    await mountAt("/hub", (
-      <ReportShareDialog
-        familyId="family-1"
-        member={AMINA}
-        hub={{ id: hubRef, title: "Hub-only review", tiles: [], window: hubWindow, savedWindow: { preset: "90d", start: null, end: null } }}
-      />
-    ));
-    await user.click(await screen.findByRole("button", { name: DOCTOR_SHARING_COPY.ENTRY }));
-    const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: DOCTOR_SHARING_COPY.CONTINUE }));
-    const review = await within(dialog).findByRole("button", { name: REPORT_REVIEW_COPY.REVIEW_ACTION });
-    await waitFor(() => expect((review as HTMLButtonElement).disabled).toBe(false));
-    await user.click(review);
-    await user.click(await within(dialog).findByRole("button", { name: DOCTOR_SHARING_COPY.CONTINUE_TO_DELIVERY }));
-    await user.click(within(dialog).getByRole("radio", { name: DOCTOR_SHARING_COPY.DELIVERY_PRINT }));
-    await user.click(within(dialog).getByRole("button", { name: DOCTOR_SHARING_COPY.PRINT_ACTION }));
-    await waitFor(() => expect(probe.pathname).toBe("/reports/print"));
-    const selection = { sections: [], condition_ids: [], hub_ref: hubRef, window_days: windowDays, expires_in_days: 14 };
-    expect(previews()[0].body).toEqual(selection);
-    expect(readReportPrintScope(new URLSearchParams(probe.search))).toEqual({ familyId: "family-1", memberId: "mem-1", selection });
-    await waitFor(() => expect(previews()).toHaveLength(2));
-    expect(previews()[1].body).toEqual(selection);
-    await act(async () => held.splice(0).forEach((go) => go()));
-    await screen.findByRole("heading", { name: REPORT_REVIEW_COPY.REVIEW_HEADING });
     expect(print).not.toHaveBeenCalled();
     expect(writes()).toEqual([]);
   }, 30_000);

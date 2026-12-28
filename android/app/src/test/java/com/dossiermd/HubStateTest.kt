@@ -31,7 +31,6 @@ import com.dossiermd.ui.TimeRangeSel
 import com.dossiermd.ui.hubActions
 import com.dossiermd.ui.hubBuilderOn
 import com.dossiermd.ui.hubFlags
-import com.dossiermd.ui.shareWindowPhrase
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import com.dossiermd.ui.hubForRecord
@@ -45,15 +44,12 @@ import com.dossiermd.ui.hubWindowOf
 import com.dossiermd.ui.newHubCreate
 import com.dossiermd.ui.previewKey
 import com.dossiermd.ui.rangeSelOf
-import com.dossiermd.ui.shareWindowDays
 import com.dossiermd.ui.tileKindAvailable
 import com.dossiermd.ui.tileKindVisible
 import java.net.URLDecoder
 import java.time.LocalDate
 import com.dossiermd.data.CompareRow
-import com.dossiermd.data.DroppedItem
 import com.dossiermd.data.HubSeriesOut
-import com.dossiermd.data.HubSharePreviewOut
 import com.dossiermd.data.OverlaySeries
 import com.dossiermd.data.ResolvedWindow
 import com.dossiermd.data.SeriesRef
@@ -80,7 +76,6 @@ import com.dossiermd.ui.inRangeLabel
 import com.dossiermd.ui.sameRef
 import com.dossiermd.ui.seriesAllowed
 import com.dossiermd.ui.seriesMeta
-import com.dossiermd.ui.shareDrops
 import com.dossiermd.ui.statDeltaText
 import com.dossiermd.ui.statValueText
 import com.dossiermd.ui.tileConfigProblem
@@ -269,25 +264,6 @@ class HubStateTest {
             rangeSelOf(HubWindow(start = "2026-01-01", end = "2026-02-01")),
         )
         assertEquals(TimeRangeSel(preset = "90d"), rangeSelOf(null))
-    }
-
-    @Test
-    fun share_window_days_use_null_for_the_hubs_own_default_window() {
-        val today = LocalDate.parse("2026-09-28")
-        val ninety = HubWindow(preset = "90d")
-        // Null = the hub's default window (incl. All) — the server resolves it.
-        assertNull(shareWindowDays(TimeRangeSel(preset = "90d"), ninety, today))
-        assertNull(shareWindowDays(TimeRangeSel(preset = "all"), HubWindow(preset = "all"), today))
-        // Any other window is sent as days, inside the report link's 7…365 bound.
-        assertEquals(7, shareWindowDays(TimeRangeSel(preset = "7d"), ninety, today))
-        assertEquals(365, shareWindowDays(TimeRangeSel(preset = "1y"), ninety, today))
-        assertEquals(365, shareWindowDays(TimeRangeSel(preset = "all"), ninety, today))
-        assertEquals(7, shareWindowDays(TimeRangeSel("custom", "2026-01-01", "2026-01-03"), ninety, today))
-        assertEquals(365, shareWindowDays(TimeRangeSel("custom", "2024-01-01", "2026-01-01"), ninety, today))
-        assertEquals(31, shareWindowDays(TimeRangeSel("custom", "2026-01-01", "2026-01-31"), ninety, today))
-        assertEquals("in the last 30 days", shareWindowPhrase(30, ninety))
-        assertEquals("in the last 90 days", shareWindowPhrase(null, ninety))
-        assertEquals("on record", shareWindowPhrase(null, HubWindow(preset = "all")))
     }
 
     @Test
@@ -500,9 +476,6 @@ class HubStateTest {
         assertFalse(gson.fromJson(layoutJson, HubOut::class.java).template_restorable)
         assertTrue(gson.fromJson(summaryJson.dropLast(1) + ""","template_restorable":true}""", HubSummaryOut::class.java).template_restorable)
         assertTrue(gson.fromJson(layoutJson.dropLast(1) + ""","template_restorable":true}""", HubOut::class.java).template_restorable)
-        assertEquals(emptyList<HubTile>(), gson.fromJson("{}", HubSharePreviewOut::class.java).tiles)
-        val preview = gson.fromJson("""{"tiles":[{"id":"n1","kind":"note","text":"Shared"}]}""", HubSharePreviewOut::class.java)
-        assertEquals(listOf(HubTile(id = "n1", kind = "note", text = "Shared")), preview.tiles)
     }
 
     @Test
@@ -736,28 +709,6 @@ class HubStateTest {
     }
 
     @Test
-    fun the_share_preview_names_what_is_left_out() {
-        val tiles = listOf(HubTile(id = "m", kind = "mood", title = "Mood"), HubTile(id = "o", kind = "overlay"))
-        val preview = HubSharePreviewOut(
-            included = listOf("o"),
-            dropped = listOf(
-                DroppedItem(tile_id = "m", reason = "journal"),
-                DroppedItem(tile_id = "o", series_label = "Birth control", reason = "private_item"),
-                // The server's own title wins over our fallback (DroppedItem.tile_title).
-                DroppedItem(tile_id = "gone", tile_title = "Old overlay", reason = "private_item"),
-            ),
-        )
-        assertEquals(
-            listOf(
-                "Mood" to HubCopy.DROP_JOURNAL,
-                "Birth control" to HubCopy.DROP_PRIVATE,
-                "Old overlay" to HubCopy.DROP_PRIVATE,
-            ),
-            shareDrops(preview, tiles),
-        )
-    }
-
-    @Test
     fun write_failures_read_as_offline_or_the_servers_reason() {
         assertEquals(HubCopy.OFFLINE, hubWriteError(java.io.IOException("down")))
         val http = HttpException(
@@ -780,7 +731,7 @@ class HubStateTest {
         val titles = mapOf(
             "build-your-own-hub" to "Build your own hub",
             "reading-a-correlation" to "Reading a correlation",
-            "sharing-a-hub" to "Sharing a hub with your clinician",
+            "sharing-a-hub" to "Printing a hub for your clinician",
         )
         for ((slug, title) in titles) assertEquals(slug, title, helpArticle(slug)?.title)
         // Wellness posture: the correlation article leads its caveat with the tile's own caption.

@@ -14,9 +14,6 @@ import java.util.Locale
 const val SHARE_PASSWORD_EMAIL_NOTE = "The email does not include the password. Copy it now — it is shown only once. Give it to the recipient another way, such as a text or a call."
 
 // ↔ web/src/lib/sharePasswords.ts ↔ iOS UI/SharePasswords.swift
-const val SCHEDULE_PASSWORD_NOTE = "Copy this password now — it is shown only once. Each future link from this schedule uses it. Emails do not include it; give it to the recipient another way, such as a text or a call. Already-sent links keep their previous password until they expire or you revoke them."
-
-// ↔ web/src/lib/sharePasswords.ts ↔ iOS UI/SharePasswords.swift
 const val SCHEDULE_PASSWORD_TITLE = "Schedule password"
 const val SCHEDULE_CREATE_NOTE = "Each run emails a fresh report link. One password protects every future link from this schedule; you will see it once after creating the schedule. Give it to the recipient by a text or a call. The first send is one period from now."
 const val SCHEDULE_CREATE_FAILED = "Couldn't create the schedule. Try again."

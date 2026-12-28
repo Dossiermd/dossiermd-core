@@ -401,20 +401,18 @@ describe("request(): method, path, headers, body", () => {
     }
   });
 
-  it("unlocks public share metadata through the password header without sending a session token", async () => {
-    const meta = { filename: "original.pdf", display_name: "Sleep test results" };
+  it("reads public share metadata with the handle in a header and no session token", async () => {
+    const meta = { protected: true };
     fetchMock.mockResolvedValue(resp(200, meta));
-    expect(await api.getShareMeta(HANDLE, "ABC-DEF-GHJ")).toEqual(meta);
+    expect(await api.getShareMeta(HANDLE)).toEqual(meta);
     const [url, init] = lastCall();
     // A POST to a fixed path; the handle rides a header, never the URL.
     expect(url).toBe(`${BASE}/capabilities/document/meta`);
     expect(init.method).toBe("POST");
     const headers = new Headers(init.headers);
     expect(headers.get("X-Capability-Handle")).toBe(HANDLE);
-    expect(headers.get("X-Share-Password")).toBe("ABC-DEF-GHJ");
+    expect(headers.has("X-Share-Password")).toBe(false);
     expect(headers.has("authorization")).toBe(false);
-    await api.getShareMeta(HANDLE);
-    expect(new Headers(lastCall()[1].headers).has("X-Share-Password")).toBe(false);
   });
 
   it("resends a hub create's Idempotency-Key after an unanswered response", async () => {
@@ -860,7 +858,7 @@ describe("request(): 401 refresh-and-retry", () => {
   it("does NOT clear the session on a 401 from an unauthenticated call", async () => {
     // A public gate (auth:false) 401 must not log the user out.
     fetchMock.mockResolvedValueOnce(resp(401, { detail: "password_required" }));
-    await expect(api.getSharedReport(HANDLE)).rejects.toMatchObject({ status: 401 });
+    await expect(api.getSharedReportMeta(HANDLE)).rejects.toMatchObject({ status: 401 });
     expect(hasSession()).toBe(true);
   });
 });
@@ -1028,7 +1026,7 @@ describe("Idempotency-Key on creates", () => {
     ["createTreatmentCycle", () => api.createTreatmentCycle("fam", { member_id: "m1" }, opts)],
     ["createLabPanel", () => api.createLabPanel("fam", { member_id: "m1" }, opts)],
     ["inviteMember", () => api.inviteMember("fam", { email: "a@b.c" }, opts)],
-    ["createReportSchedule", () => api.createReportSchedule("fam", { template_id: "t1", recipient_email: "recipient@example.com", cadence: "weekly", shows_password: true }, opts)],
+    ["createReportSchedule", () => api.createReportSchedule("fam", { template_id: "t1", recipient_email: "recipient@example.com", cadence: "weekly" }, opts)],
   ];
 
   it.each(cases)("%s sends the key", async (_name, call) => {

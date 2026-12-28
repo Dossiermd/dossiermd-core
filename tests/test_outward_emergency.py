@@ -183,7 +183,7 @@ async def _request_and_release(
     )
     assert polled.status_code == 200, polled.text
     [row] = [r for r in polled.json() if r["id"] == made.json()["id"]]
-    assert row["status"] == "released" and row["url"] is None
+    assert row["status"] == "released" and row["emergency"] is not None
     return row
 
 
@@ -228,7 +228,7 @@ async def _open(client, token: str, k: bytes) -> dict:
     handle = await open_handle(client, "report", token)
     meta = await client.post("/capabilities/report/meta", json={}, headers=handle)
     assert meta.status_code == 200, meta.text
-    assert meta.json()["sealed"] is True and meta.json()["needs_link_key"] is True
+    assert meta.json()["needs_link_key"] is True
     got = await client.post("/capabilities/report/sealed", json={}, headers=handle)
     assert got.status_code == 200, got.text
     assert "no-store" in got.headers["cache-control"]
@@ -268,7 +268,6 @@ async def test_emergency_round_trip_moves_the_snapshot_and_closes_the_epoch(clie
         assert blob.state == BLOB_RELEASED
         assert await session.get(EmergencySnapshot, grant.id) is None
         assert grant.epoch_released is True
-        assert link.password_hash is None and link.sealing == "v1"
         assert link.expires_at == blob.expires_at
         assert (
             await session.scalar(
