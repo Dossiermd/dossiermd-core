@@ -84,6 +84,7 @@ from app.schemas import (
     RecoveryCodesReplacedError,
     RefreshRequest,
     RequestResetRequest,
+    ResetHoldCancelOut,
     ResetHoldCancelRequest,
     SigninLinkExchangeRequest,
     SigninLinkRequest,
@@ -3018,11 +3019,7 @@ RESET_HOLD_PASSKEY_TOO_NEW = {
 }
 
 
-@router.delete(
-    "/reset-hold",
-    status_code=status.HTTP_204_NO_CONTENT,
-    responses={204: {"description": "No password reset is waiting."}},
-)
+@router.delete("/reset-hold", response_model=ResetHoldCancelOut)
 async def cancel_reset_hold(
     request: Request,
     req: Annotated[ResetHoldCancelRequest | None, Body()] = None,
@@ -3030,7 +3027,7 @@ async def cancel_reset_hold(
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
     redis_degraded: bool = Depends(get_redis_degraded),
-) -> None:
+) -> ResetHoldCancelOut:
     """Cancel a waiting password reset. The password hasn't changed, and nothing else does.
 
     A session alone is not enough, or a passkey an attacker added
@@ -3080,6 +3077,7 @@ async def cancel_reset_hold(
     # ``cancel_hold`` queues, in this transaction, the durable end of each recovery-service
     # hold it lets go of. Commit the cancel FIRST: a recovery-service outage must never roll
     # it back, or the requester could still release at hour 72 (the rescue link does the same).
+    keys_released = reset_hold.recovery_released(user)
     cancelled = await reset_hold.cancel_hold(
         session, current.user_id, reason=reset_hold.CANCELLED_BY_OWNER
     )
@@ -3097,6 +3095,7 @@ async def cancel_reset_hold(
     if cancelled:
         with contextlib.suppress(Exception):  # realtime is best-effort
             await publish_user_change(redis, current.user_id, "profile")
+    return ResetHoldCancelOut(keys_released=keys_released)
 
 
 def _as_utc(value: datetime) -> datetime:

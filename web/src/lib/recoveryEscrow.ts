@@ -67,6 +67,8 @@ export const RECOVERY_ESCROW_COPY = {
   banner_cancel_recovery: "Cancel recovery",
   cancelled_reset: "Password reset cancelled",
   cancelled_recovery: "Recovery cancelled",
+  cancelled_keys_released:
+    "The recovery is stopped, but the device that asked already has a copy of your family's keys. Next, change the keys of each family you own, on this page.",
   error_disabled: "72-hour recovery isn't available on this server.",
   error_refused:
     "A 72-hour recovery can't be started with this link. The link may already be used or expired, or recovery isn't switched on for your family. Request a new reset link to try again.",
@@ -187,6 +189,13 @@ export function recoveryEscrowOffered(
 ): boolean {
   return serverEnabled && families.some((f) => f.recovery_escrow === true);
 }
+
+/** Web only, for the pages the mailed cancel links open: the keys went out before the cancel. */
+export const RECOVERY_TOO_LATE = {
+  title: "This recovery already went through",
+  subtitle: "Your family's keys were released before you cancelled.",
+  body: "We've blocked that device from setting a new password, if it hadn't already. It still has a copy of your family's keys. Secure your email account first. Then sign in, change your password, and change the keys of each family you own on the Security page. If another warning email arrives, use its link too: a new request needs its own.",
+};
 
 export type ResetHoldKind = "reset" | "recovery" | "recovery_ready";
 

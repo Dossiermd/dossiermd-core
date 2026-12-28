@@ -54,7 +54,9 @@ from recovery_hsm.main import (
 )
 from tests.test_tno_account_reset import NEW_PASSWORD, PASSWORD, _reset, _reset_token
 from tests.test_tno_account_support import (
+    bearer,
     login,
+    reauth_proof,
     register,
     register_finish_body,
     register_start,
@@ -204,6 +206,29 @@ async def test_a_release_hands_only_sealed_data_and_repeats_until_the_reset(clie
     # Done: the recovery-service hold is deleted outright and the release answers no more.
     assert _hsm_hold(escrow.state, hold_id) is None
     assert (await escrow.release(account, hold_id)).status_code in (404, 409)
+
+
+async def test_a_signed_in_cancel_says_when_the_keys_were_already_released(client, escrow):
+    async def cancel(account: dict) -> bool:
+        reply = await client.request(
+            "DELETE",
+            "/auth/reset-hold",
+            headers=bearer(account["tokens"]),
+            json=await reauth_proof(client, account),
+        )
+        assert reply.status_code == 200, reply.text
+        return reply.json()["keys_released"]
+
+    waiting = await escrow.make_account("tno-early-cancel@example.com")
+    await escrow.start(waiting)
+    assert await cancel(waiting) is False
+
+    released = await escrow.make_account("tno-late-cancel@example.com")
+    _, hold_id = await escrow.start(released)
+    escrow.clock[0] += 73 * 3600
+    assert (await escrow.release(released, hold_id)).status_code == 200
+    # A page opened before the release still shows the wait: only this answer can tell it.
+    assert await cancel(released) is True
 
 
 async def test_a_grant_dies_when_the_owner_cancels_from_the_emailed_link(client, escrow):

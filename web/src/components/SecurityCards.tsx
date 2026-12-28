@@ -80,6 +80,7 @@ export function ResetHoldBanner() {
   const { activeUnit } = useUnit();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [keysReleased, setKeysReleased] = useState(false);
   const owner = useReauthOwner(open ? "reset-hold" : "closed");
   const retry = useAuthRetry();
   const provePassword = usePasswordProofOmitting();
@@ -93,9 +94,10 @@ export function ResetHoldBanner() {
       const proof = password !== null ? await provePassword(password) : await reauthPasskeyProof(familyId!);
       return api.cancelResetHold({ ...proof, ...owner.take() });
     },
-    onSuccess: () => {
+    onSuccess: ({ keys_released }) => {
       close();
-      toast.success(kind === "reset" ? RECOVERY_ESCROW_COPY.cancelled_reset : RECOVERY_ESCROW_COPY.cancelled_recovery);
+      if (keys_released) setKeysReleased(true);
+      else toast.success(kind === "reset" ? RECOVERY_ESCROW_COPY.cancelled_reset : RECOVERY_ESCROW_COPY.cancelled_recovery);
     },
     onError: (err, _password, recordRetry) => {
       if (recordRetry?.("cancel", err)) return;
@@ -107,6 +109,14 @@ export function ResetHoldBanner() {
   // An older server sends no kind: a release time alone is a reset hold.
   const kind = user?.reset_hold_kind ?? (user?.reset_hold_release_at ? "reset" : null);
   const banner = holdBanner(kind, user?.reset_hold_release_at ? formatDateTime(user.reset_hold_release_at) : null);
+  // It asks for a next step, so it stays; a banner still waiting (another request) goes first.
+  if (!banner && keysReleased) {
+    return (
+      <p role="alert" className="mb-4 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">
+        {RECOVERY_ESCROW_COPY.cancelled_keys_released}
+      </p>
+    );
+  }
   if (!banner) return null;
   return (
     <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">

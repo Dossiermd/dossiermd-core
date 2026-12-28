@@ -1126,6 +1126,8 @@ struct StepUpRequest:Encodable {
 struct StepUpOut:Decodable {let step_up_token:String;let expires_at:String}
 struct StepUpPasskeyBeginRequest:Encodable {let family_id:String;var purpose="bulk_egress"}
 struct StepUpPasskeyBeginOut:Decodable {let handle:String;let options:[String:JSONValue]}
+/// `keys_released`: a recovery had already handed out the family keys. TWIN: Android data/ApiModels.kt.
+struct ResetHoldCancelOut:Decodable {let keys_released:Bool}
 /// Cancel a held reset: exactly one of the password or an older passkey's assertion
 /// (ceremony purpose "reauth"), plus the owner admission (`preauth_nonce` + `attempt_grant`) when a
 /// sign-in code was accepted. TWIN: Android data/ApiModels.kt ResetHoldCancelRequest.

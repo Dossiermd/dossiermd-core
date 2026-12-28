@@ -158,7 +158,15 @@ internal fun ResetHoldBanner(vm: MainViewModel, releaseAt: String?, passkeys: St
     // `/me.reset_hold_kind`; an older server sends no kind, and a release time alone is a reset
     // hold. The sentence and button come from the recovery twin (`ui/RecoveryEscrow.kt` holdBanner).
     val holdKind = kind ?: if (releaseAt != null) "reset" else null
-    val banner = holdBanner(holdKind, releaseAt?.let { fmtDateTime(it) }) ?: return
+    var keysReleased by remember { mutableStateOf(false) }
+    val banner = holdBanner(holdKind, releaseAt?.let { fmtDateTime(it) })
+    if (banner == null) {
+        // It asks for a next step, so it stays on the page.
+        if (keysReleased) SectionCard(tone = Tone.CLAY) {
+            Text(RecoveryEscrowCopy.cancelled_keys_released, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
+        }
+        return
+    }
     val write = rememberFormWrite(releaseAt to holdKind)
     val context = LocalContext.current
     val adapter = remember(passkeys) { passkeys ?: StepUpPasskeys.platform(context) }
@@ -173,9 +181,9 @@ internal fun ResetHoldBanner(vm: MainViewModel, releaseAt: String?, passkeys: St
                     val passkey = if (password != null) null else reauthPasskeyProof(vm.repo.api,
                         (vm.auth as? AuthState.LoggedIn)?.session?.activeFamilyId ?: throw ReauthPasskeyRefusal(RECENT_AUTH_FAILED), adapter)
                     owner.attempt { proof ->
-                        vm.repo.api.cancelResetHold(ResetHoldCancelRequest(current_password = password,
+                        keysReleased = vm.repo.api.cancelResetHold(ResetHoldCancelRequest(current_password = password,
                             passkey_handle = passkey?.handle, passkey_assertion = passkey?.assertion,
-                            preauth_nonce = proof?.nonce, attempt_grant = proof?.grant))
+                            preauth_nonce = proof?.nonce, attempt_grant = proof?.grant)).keys_released
                     }
                 }
                 // Either way /me knows whether a hold is still waiting.
@@ -186,7 +194,7 @@ internal fun ResetHoldBanner(vm: MainViewModel, releaseAt: String?, passkeys: St
             }
         }, onSuccess = {
             proving = false
-            Toast.makeText(context, if (holdKind == "reset") RecoveryEscrowCopy.cancelled_reset else RecoveryEscrowCopy.cancelled_recovery, Toast.LENGTH_SHORT).showUnlessLocked()
+            if (!keysReleased) Toast.makeText(context, if (holdKind == "reset") RecoveryEscrowCopy.cancelled_reset else RecoveryEscrowCopy.cancelled_recovery, Toast.LENGTH_SHORT).showUnlessLocked()
         }, deadlineMs = SHARING_WRITE_DEADLINE_MS)
     }
     SectionCard(tone = Tone.CLAY) {

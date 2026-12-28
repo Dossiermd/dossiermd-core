@@ -134,6 +134,8 @@ struct ResetHoldBanner: View {
     /// The cancelled toast's text (`cancelled_reset` / `cancelled_recovery`); the host owns the
     /// toast because this banner leaves the screen once `/me` says nothing is waiting.
     var onCancelled: (String) -> Void = { _ in }
+    /// The keys were already out: the host keeps `cancelled_keys_released` on the page.
+    var onKeysReleased: () -> Void = {}
 
     /// The hold's sentence and button (UI/RecoveryEscrow.swift `holdBanner`, web `ResetHoldBanner`).
     static func banner(kind: String?, releaseAt: String?) -> (text: String, button: String)? {
@@ -158,13 +160,17 @@ struct ResetHoldBanner: View {
             do {
                 let request = try await body()
                 let repo = vm.repo
-                try await ownerCode.perform(repo, request) { sending in
+                let out = try await ownerCode.perform(repo, request) { sending in
                     try await boundedFormWrite { try await repo.api.cancelResetHold(sending) }
                 }
                 ownerCode.clear()
                 proving = false
-                onCancelled((kind ?? "reset") == "reset" ? RECOVERY_ESCROW_COPY.cancelled_reset
-                                                         : RECOVERY_ESCROW_COPY.cancelled_recovery)
+                if out.keys_released {
+                    onKeysReleased()
+                } else {
+                    onCancelled((kind ?? "reset") == "reset" ? RECOVERY_ESCROW_COPY.cancelled_reset
+                                                             : RECOVERY_ESCROW_COPY.cancelled_recovery)
+                }
             } catch is CancellationError {
                 return
             } catch {

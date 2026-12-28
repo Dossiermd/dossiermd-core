@@ -1,5 +1,7 @@
 package com.dossiermd.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -182,7 +184,7 @@ class AccountTakeoverClientTest {
         val bodies = java.util.concurrent.ConcurrentLinkedQueue<String>()
         api.onMethodResponse("auth/reset-hold", "DELETE") { request ->
             bodies += request.body.readUtf8()
-            okhttp3.mockwebserver.MockResponse().setResponseCode(204)
+            okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody("""{"keys_released":false}""")
         }
         // A legacy (pre-OPAQUE) session: only that one may send its password. Every in-app sign-in
         // is now OPAQUE, which marks the account password-never-sent and refuses this proof.
@@ -198,12 +200,31 @@ class AccountTakeoverClientTest {
         assertEquals(JsonParser.parseString("""{"current_password":"correct horse"}"""), JsonParser.parseString(bodies.single()))
     }
 
+    @Test fun aCancelAfterTheReleaseKeepsTheNextStepOnTheSecurityScreen() {
+        // The hold is gone from /me by then: the screen itself must still say the keys are out.
+        api.onMethodResponse("auth/reset-hold", "DELETE") {
+            okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody("""{"keys_released":true}""")
+        }
+        val vm = legacySession()
+        val session = (vm.auth as AuthState.LoggedIn).session
+        var me by androidx.compose.runtime.mutableStateOf(session.me.copy(reset_hold_kind = "recovery_ready"))
+        compose.renderScreen { SecurityScreen(vm, session.copy(me = me)) }
+        compose.onNodeWithText("Cancel recovery").performClick()
+        compose.awaitText(RESET_HOLD_PROOF_REQUIRED)
+        compose.onNodeWithText("Current password").performTextInput("correct horse")
+        compose.onNodeWithText("Confirm").performClick()
+        compose.waitForSessionCondition { api.requests.contains("DELETE auth/reset-hold") }
+        compose.runOnIdle { me = session.me }
+        compose.awaitText(RecoveryEscrowCopy.cancelled_keys_released)
+        compose.onNodeWithText("Cancel recovery").assertDoesNotExist()
+    }
+
     @Test fun cancelCarriesTheOwnerAdmissionFromAnAcceptedSigninCode() {
         // The reset-hold cancel takes the same owner admission as every re-auth prompt.
         val bodies = java.util.concurrent.ConcurrentLinkedQueue<String>()
         api.onMethodResponse("auth/reset-hold", "DELETE") { request ->
             bodies += request.body.readUtf8()
-            okhttp3.mockwebserver.MockResponse().setResponseCode(204)
+            okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody("""{"keys_released":false}""")
         }
         api.on("auth/signin-link/exchange", """{"attempt_grant":"owner-grant","expires_in":300}""")
         // A legacy (pre-OPAQUE) session: only that one may send its password. Every in-app sign-in

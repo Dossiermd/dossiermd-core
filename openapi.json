@@ -278,7 +278,8 @@
             "enum": [
               "email_restored",
               "account_secured",
-              "reset_cancelled"
+              "reset_cancelled",
+              "keys_released"
             ],
             "title": "Outcome",
             "type": "string"
@@ -36563,6 +36564,20 @@
         "title": "ResetFamilyOut",
         "type": "object"
       },
+      "ResetHoldCancelOut": {
+        "description": "``keys_released``: a 72-hour recovery had already given its device the family keys, so\nthis cancel stopped only the reset they were for.",
+        "properties": {
+          "keys_released": {
+            "title": "Keys Released",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "keys_released"
+        ],
+        "title": "ResetHoldCancelOut",
+        "type": "object"
+      },
       "ResetHoldCancelRequest": {
         "description": "Cancelling a held reset needs a proof older than the hold: the\ncurrent password, or a passkey added before the reset was requested.",
         "properties": {
@@ -63082,8 +63097,15 @@
           }
         },
         "responses": {
-          "204": {
-            "description": "No password reset is waiting."
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetHoldCancelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
           },
           "400": {
             "description": "The credential or ceremony could not be verified."

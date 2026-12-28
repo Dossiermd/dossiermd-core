@@ -6222,6 +6222,8 @@ class ResetHoldCancelRequest(val current_password:String?=null,val passkey_handl
     val preauth_nonce:String?=null,val attempt_grant:String?=null) {
     override fun toString()="ResetHoldCancelRequest([redacted])"
 }
+/** `keys_released`: a recovery had already handed out the family keys. TWIN: iOS Data/ApiModelsCore.swift. */
+data class ResetHoldCancelOut(val keys_released: Boolean)
 class StepUpPasskeyBeginOut(val handle:String,val options:com.google.gson.JsonObject)
 
 

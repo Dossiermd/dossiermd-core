@@ -708,8 +708,10 @@
         "app.api.auth.recheck_owner_session",
         "app.api.auth.recheck_reauth",
         "app.realtime.publish_user_change",
+        "app.schemas.ResetHoldCancelOut",
         "app.services.api_key.lock_credential_user",
         "app.services.password_reset_hold.cancel_hold",
+        "app.services.password_reset_hold.recovery_released",
         "app.services.recovery_hold_cancels.send_hold_ends",
         "app.services.recovery_hsm_client.get_recovery_hsm_client"
       ],

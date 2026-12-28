@@ -893,9 +893,8 @@ fun SecurityScreen(
         }
     }
     ScreenColumn("Security", eyebrow = "More · System") {
-        if (session.me.reset_hold_kind != null || session.me.reset_hold_release_at != null) {
-            ResetHoldBanner(vm, session.me.reset_hold_release_at, kind = session.me.reset_hold_kind)
-        }
+        // Always composed: without a hold it still shows that a recovery's keys were already out.
+        ResetHoldBanner(vm, session.me.reset_hold_release_at, kind = session.me.reset_hold_kind)
         SignInProtectionCard(repo, offline, onOpenProtection)
         SectionCard("Email address") {
             MutedText(

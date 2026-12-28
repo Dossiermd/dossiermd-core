@@ -381,6 +381,11 @@
       "change": "operation-removed POST /units/{family_id}/recovery-phrase/verify",
       "reason": "A phrase is checked on the device, so it never reaches the server. Released apps call this route only for a family whose key the server held, and no such family is left.",
       "added": "2026-12-27"
+    },
+    {
+      "change": "response-status-removed DELETE /auth/reset-hold 204",
+      "reason": "The answer is now a 200 that says whether a recovery's keys had already gone out. Every released app ignored the empty 204 and accepts any 2xx.",
+      "added": "2026-12-28"
     }
   ]
 }

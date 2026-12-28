@@ -360,6 +360,13 @@ class PasskeyRegisterBeginRequest(OwnerProofRequest):
         return self
 
 
+class ResetHoldCancelOut(BaseModel):
+    """``keys_released``: a 72-hour recovery had already given its device the family keys, so
+    this cancel stopped only the reset they were for."""
+
+    keys_released: bool
+
+
 class ResetHoldCancelRequest(OwnerProofRequest):
     """Cancelling a held reset needs a proof older than the hold: the
     current password, or a passkey added before the reset was requested."""
@@ -573,8 +580,9 @@ class RescueSharesEndedOut(BaseModel):
 
 
 class AccountRescueOut(BaseModel):
-    outcome: Literal["email_restored", "account_secured", "reset_cancelled"]
-    # Absent for ``reset_cancelled``: that link only cancels a waiting reset.
+    outcome: Literal["email_restored", "account_secured", "reset_cancelled", "keys_released"]
+    # ``keys_released``: a reset was cancelled, but its recovery had already released the keys.
+    # Absent for these two: that link only cancels a waiting reset.
     shares_ended: RescueSharesEndedOut | None = None
 
 

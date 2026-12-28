@@ -1908,7 +1908,7 @@ export const api = {
   rescueAccount: (token: string) =>
     request<Schemas["AccountRescueOut"]>("/auth/rescue", { method: "POST", body: { token }, auth: false, retry: false }),
   // Cancelling needs the current password or a passkey made before the reset was requested.
-  cancelResetHold: (body: Schemas["ResetHoldCancelRequest"]) => request<void>("/auth/reset-hold", { method: "DELETE", body }),
+  cancelResetHold: (body: Schemas["ResetHoldCancelRequest"]) => request<Schemas["ResetHoldCancelOut"]>("/auth/reset-hold", { method: "DELETE", body }),
   securityActivity: (params: { limit?: number; before?: string } = {}) => {
     const query = new URLSearchParams();
     if (params.limit !== undefined) query.set("limit", String(params.limit));

@@ -9058,7 +9058,7 @@ export interface components {
              * Outcome
              * @enum {string}
              */
-            outcome: "email_restored" | "account_secured" | "reset_cancelled";
+            outcome: "email_restored" | "account_secured" | "reset_cancelled" | "keys_released";
             shares_ended?: components["schemas"]["RescueSharesEndedOut"] | null;
         };
         /** AccountRescueRequest */
@@ -22931,6 +22931,15 @@ export interface components {
             sole_key_holder: boolean;
         };
         /**
+         * ResetHoldCancelOut
+         * @description ``keys_released``: a 72-hour recovery had already given its device the family keys, so
+         *     this cancel stopped only the reset they were for.
+         */
+        ResetHoldCancelOut: {
+            /** Keys Released */
+            keys_released: boolean;
+        };
+        /**
          * ResetHoldCancelRequest
          * @description Cancelling a held reset needs a proof older than the hold: the
          *     current password, or a passkey added before the reset was requested.
@@ -35483,12 +35492,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description No password reset is waiting. */
-            204: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ResetHoldCancelOut"];
+                };
             };
             /** @description The credential or ceremony could not be verified. */
             400: {

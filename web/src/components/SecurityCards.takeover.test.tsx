@@ -53,7 +53,7 @@ describe("the reset hold banner", () => {
   });
 
   it("states when the reset lands in account format, and cancels with the password", async () => {
-    const cancel = vi.spyOn(api, "cancelResetHold").mockResolvedValue(undefined);
+    const cancel = vi.spyOn(api, "cancelResetHold").mockResolvedValue({ keys_released: false });
     const auth = mount(<ResetHoldBanner />, { reset_hold_release_at: at });
     expect(screen.getByText(`A password reset is waiting. It takes effect on ${formatDateTime(at)}. If this wasn't you, cancel it.`)).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Cancel reset" }));
@@ -67,7 +67,7 @@ describe("the reset hold banner", () => {
   });
 
   it("names a waiting 72-hour recovery and cancels it the same way", async () => {
-    const cancel = vi.spyOn(api, "cancelResetHold").mockResolvedValue(undefined);
+    const cancel = vi.spyOn(api, "cancelResetHold").mockResolvedValue({ keys_released: false });
     mount(<ResetHoldBanner />, { reset_hold_release_at: at, reset_hold_kind: "recovery" });
     expect(screen.getByText(withRelease(RECOVERY_ESCROW_COPY.banner_recovery, formatDateTime(at)))).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Cancel reset" })).toBeNull();
@@ -84,10 +84,23 @@ describe("the reset hold banner", () => {
     expect(screen.getByRole("button", { name: "Cancel recovery" })).toBeTruthy();
   });
 
+  it("says the keys were already released, even when the page still showed the wait", async () => {
+    vi.spyOn(api, "cancelResetHold").mockResolvedValue({ keys_released: true });
+    const view = mount(<ResetHoldBanner />, { reset_hold_release_at: at, reset_hold_kind: "recovery" });
+    view.refreshUser.mockImplementation(async () => { view.user = { ...view.user, reset_hold_release_at: null, reset_hold_kind: null }; });
+    await userEvent.click(screen.getByRole("button", { name: "Cancel recovery" }));
+    await userEvent.type(await screen.findByLabelText("Current password"), "current password");
+    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(view.refreshUser).toHaveBeenCalled());
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(await screen.findByText(RECOVERY_ESCROW_COPY.cancelled_keys_released)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Cancel recovery" })).toBeNull();
+  });
+
   it("cancels with a passkey assertion and no password", async () => {
     const begin = vi.spyOn(api, "stepUpPasskeyBegin").mockResolvedValue({ handle: "h1", options: {} } as never);
     vi.mocked(startAuthentication).mockResolvedValue({ id: "cred" } as never);
-    const cancel = vi.spyOn(api, "cancelResetHold").mockResolvedValue(undefined);
+    const cancel = vi.spyOn(api, "cancelResetHold").mockResolvedValue({ keys_released: false });
     mount(<ResetHoldBanner />, { reset_hold_release_at: at });
     await userEvent.click(screen.getByRole("button", { name: "Cancel reset" }));
     await userEvent.click(await screen.findByRole("button", { name: "Use a passkey" }));

@@ -221,7 +221,9 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
   - **Public endpoints.** Only `/public/holds/cancel` and `/public/breakglass/veto` are
     unauthenticated, and only that prefix is routed from the web origin
     (`/recovery-hsm/public/*`). Their limiter counts FAILED attempts only, so a shared proxy
-    address cannot lock a valid link out.
+    address cannot lock a valid link out. A valid link answers what it could still do:
+    `cancelled`/`vetoed`, `already_released` when the keys had already gone out, or `superseded`
+    when a newer request replaced the one it was for.
   - **Secrets.** The published development seed is refused in production/staging and beside any
     real token; Compose blanks the seed on the api and worker and gives them no fallback token,
     so the feature stays off until the operator sets `DM_RECOVERY_HSM_TOKEN`,

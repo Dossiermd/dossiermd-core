@@ -72,6 +72,8 @@ object RecoveryEscrowCopy {
     const val banner_cancel_recovery = "Cancel recovery"
     const val cancelled_reset = "Password reset cancelled"
     const val cancelled_recovery = "Recovery cancelled"
+    const val cancelled_keys_released =
+        "The recovery is stopped, but the device that asked already has a copy of your family's keys. Next, change the keys of each family you own, on this page."
     const val error_disabled = "72-hour recovery isn't available on this server."
     const val error_refused =
         "A 72-hour recovery can't be started with this link. The link may already be used or expired, or recovery isn't switched on for your family. Request a new reset link to try again."
@@ -107,7 +109,7 @@ object RecoveryEscrowCopy {
         "banner_reset" to banner_reset, "banner_recovery" to banner_recovery,
         "banner_recovery_ready" to banner_recovery_ready, "banner_cancel_reset" to banner_cancel_reset,
         "banner_cancel_recovery" to banner_cancel_recovery, "cancelled_reset" to cancelled_reset,
-        "cancelled_recovery" to cancelled_recovery, "error_disabled" to error_disabled,
+        "cancelled_recovery" to cancelled_recovery, "cancelled_keys_released" to cancelled_keys_released, "error_disabled" to error_disabled,
         "error_refused" to error_refused, "error_unavailable" to error_unavailable,
         "error_pending" to error_pending, "error_key_required" to error_key_required,
         "error_stale" to error_stale, "error_key_mismatch" to error_key_mismatch,

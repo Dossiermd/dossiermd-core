@@ -48,6 +48,7 @@
     "banner_cancel_recovery": "Cancel recovery",
     "cancelled_reset": "Password reset cancelled",
     "cancelled_recovery": "Recovery cancelled",
+    "cancelled_keys_released": "The recovery is stopped, but the device that asked already has a copy of your family's keys. Next, change the keys of each family you own, on this page.",
     "error_disabled": "72-hour recovery isn't available on this server.",
     "error_refused": "A 72-hour recovery can't be started with this link. The link may already be used or expired, or recovery isn't switched on for your family. Request a new reset link to try again.",
     "error_unavailable": "The recovery service isn't answering right now. Nothing has changed. Try again in a few minutes.",
