@@ -1661,9 +1661,10 @@ private fun MainShellContent(
         val needsKeys = com.dossiermd.data.VaultUnlockPrompt.knows(state.session.activeFamilyId, 1)
         LaunchedEffect(state.session.selfLocked, state.session.activeFamilyId, needsKeys) {
             // Read-safe: until a reload answers, the app goes on without knowing the login's own person.
+            // Six tries: a refusal the held key can't answer (a wrong device clock) would never end.
             var wait = com.dossiermd.data.offline.OfflinePolicy.RECOVERY_RETRY_INITIAL_MS
-            while (state.session.selfLocked && !needsKeys &&
-                com.dossiermd.security.VaultCustody.heldKeyEpoch(state.session.activeFamilyId) != null) {
+            if (state.session.selfLocked && !needsKeys &&
+                com.dossiermd.security.VaultCustody.heldKeyEpoch(state.session.activeFamilyId) != null) repeat(6) {
                 vm.reloadSession()
                 kotlinx.coroutines.delay(wait)
                 wait = (wait * 2).coerceAtMost(com.dossiermd.data.offline.OfflinePolicy.RECOVERY_RETRY_MAX_MS)

@@ -1139,6 +1139,8 @@ class MainViewModel(
                                 com.dossiermd.data.offline.ReplayTrigger.SESSION_READY,
                             )
                         }
+                        // Without the family's key every read of the saved copy would be refused.
+                        if (fresh.selfLocked) return@launch
                         val publication = VaultRefreshGuard()
                         recoveryPublication = publication
                         recoverySnapshotOwner = owner

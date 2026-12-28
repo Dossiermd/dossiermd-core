@@ -324,9 +324,11 @@ struct MainShell: View {
         }
         .task(id: "\(session.selfLocked)|\(session.activeFamilyId)|\(keyPrompt.knows(session.activeFamilyId, epoch: 1))") {
             // Until a reload answers, the app goes on without knowing the login's own person.
+            // Six tries: a refusal the held key can't answer (a wrong device clock) would never end.
             var wait = OfflinePolicy.recoveryRetryInitial
-            while !Task.isCancelled, session.selfLocked, !keyPrompt.knows(session.activeFamilyId, epoch: 1),
-                  VaultCustody.heldKeyEpoch(session.activeFamilyId) != nil {
+            guard session.selfLocked, !keyPrompt.knows(session.activeFamilyId, epoch: 1),
+                  VaultCustody.heldKeyEpoch(session.activeFamilyId) != nil else { return }
+            for _ in 0..<6 where !Task.isCancelled {
                 vm.reloadSession()
                 try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
                 wait = min(wait * 2, OfflinePolicy.recoveryRetryMax)

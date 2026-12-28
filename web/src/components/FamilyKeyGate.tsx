@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/feedback";
@@ -8,6 +8,7 @@ import {
   familyKeyState,
   isAwaitingFamilyKey,
   notePendingFamilyKeys,
+  recheckUnreadableFamily,
   subscribeFamilyKeys,
 } from "@/lib/vaultCustody";
 
@@ -40,6 +41,13 @@ export function FamilyKeyGate({ familyId, children }: { familyId: string | undef
   const state = useSyncExternalStore(subscribeFamilyKeys, () => familyKeyState(familyId));
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (state !== "unreadable" || !familyId) return;
+    const recheck = () => void recheckUnreadableFamily(familyId);
+    recheck();
+    window.addEventListener("focus", recheck);
+    return () => window.removeEventListener("focus", recheck);
+  }, [state, familyId]);
   if (!state || OPEN_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return <>{children}</>;
 
   const unreadable = state === "unreadable";

@@ -457,7 +457,7 @@ describe("vaultCustody", () => {
     ).toBe(0);
     expect(familyKeyState(familyId)).toBe("unreadable");
     // Kept for a reload, which has no password to find it out with.
-    expect(sessionStorage.getItem("dm-unreadable-families-v1")).toBe(JSON.stringify([familyId]));
+    expect(sessionStorage.getItem("dm-unreadable-families-v1")).toBe(JSON.stringify([[familyId, 1]]));
 
     // Fail-closed 0x04 personal diary prose when vault is locked (never downgrades to plaintext,
     // and attaches `{ status: 428, nothingSent: true }` for `useFormWrite`):

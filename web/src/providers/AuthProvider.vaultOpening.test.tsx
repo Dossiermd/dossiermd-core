@@ -243,8 +243,8 @@ describe("a vault that really is locked", () => {
     // The read was refused, but the password was typed a moment ago: asking again helps nobody.
     expect(screen.queryByText(PROMPT)).toBeNull();
 
-    const tryAgain = async () => {
-      act(() => { window.dispatchEvent(new CustomEvent(VAULT_LOCKED_EVENT, { detail: { code: "vault_locked", family_id: familyOf(), asked: true } })); });
+    const tryAgain = async (why: object = { code: "vault_locked", asked: true }) => {
+      act(() => { window.dispatchEvent(new CustomEvent(VAULT_LOCKED_EVENT, { detail: { family_id: familyOf(), ...why } })); });
       const dialog = await screen.findByRole("dialog", { name: PROMPT });
       fireEvent.change(within(dialog).getByLabelText("Password"), { target: { value: PASSWORD } });
       await act(async () => { fireEvent.submit(within(dialog).getByLabelText("Password").closest("form")!); });
@@ -256,7 +256,8 @@ describe("a vault that really is locked", () => {
       expect(warning).toHaveBeenCalledWith(FAMILY_KEY_UNREADABLE_TITLE);
       expect(success).not.toHaveBeenCalled();
       copy.wrapped_vk = good;
-      await tryAgain();
+      // The family changed its keys: the new copy may open, so the app asks by itself.
+      await tryAgain({ code: "vault_key_epoch_mismatch", expected_key_epoch: 2 });
       expect(success).toHaveBeenCalledWith("Vault unlocked");
       expect(warning).toHaveBeenCalledTimes(1);
       expect(familyKeyState(familyOf())).toBeNull();

@@ -41,6 +41,7 @@ import {
   clearVaultCustody,
   familyKeyState,
   isAwaitingFamilyKey,
+  noteNeededKeyEpoch,
   notePendingFamilyKeys,
   restoreVaultCustodyFromReloadShare,
   serverKeyPromptCopy,
@@ -398,9 +399,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!me || me.is_demo || signingOut.current) return;
       // A family still waiting for an owner to share its key is not locked: no password opens
       // it, so no password is asked for (components/FamilyKeyGate.tsx says what is happening).
-      // Neither is one whose key did not open here, until the person asks to try again.
-      const detail = (event as CustomEvent<{ family_id?: string; asked?: boolean } | undefined>).detail;
+      // Neither is one whose key did not open here, until the family has newer keys or the person asks.
+      const detail = (event as CustomEvent<{ family_id?: string; asked?: boolean; expected_key_epoch?: number } | undefined>).detail;
       const lockedFamily = detail?.family_id;
+      if (lockedFamily && detail.expected_key_epoch) noteNeededKeyEpoch(lockedFamily, detail.expected_key_epoch);
       if (familyKeyState(lockedFamily) && !detail?.asked) return;
       if (vaultUnlockOpenRef.current || vaultKeysProbeInFlightRef.current) return;
       vaultUnlockFamily.current = lockedFamily;

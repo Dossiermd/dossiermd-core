@@ -1601,6 +1601,8 @@ final class MainViewModel: ObservableObject {
                     guard current() else { return }
                     guard OfflineState.shared.markReachable() else { continue }
                     if self.startBackgroundWork { OfflineReplay.schedule() }
+                    // Without the family's key every read of the saved copy would be refused.
+                    if fresh.selfLocked { return }
                     let publication = VaultRefreshGuard()
                     self.recoveryPublication = publication
                     self.recoverySnapshotOwner = owner

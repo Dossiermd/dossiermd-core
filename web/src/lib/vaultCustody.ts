@@ -67,7 +67,7 @@ import { SERVER_KEY_PROMPT, type ServerKeyPromptReason } from "./outwardSharing"
 
 /** `sessionStorage` key holding Share A (`K_Reload`); registered in `LOCAL_PHI_KEYS` in `api.ts`. */
 export const VAULT_RELOAD_SESSION_KEY = "dm-tno-reload-share-v1";
-/** The ids of `unreadableFamilyKeys`, kept beside the reload share: a reload keeps the other families open. */
+/** `unreadableFamilyKeys`, kept beside the reload share: a reload keeps the other families open. */
 const UNREADABLE_FAMILIES_SESSION_KEY = "dm-unreadable-families-v1";
 export const VAULT_LOCKED_EVENT = "dm-vault-locked";
 export const SERVER_PIN_STORAGE_PREFIX = "dm:tno:server_pin:v1:";
@@ -161,11 +161,11 @@ export const FAMILY_KEYS_CHANGED_EVENT = "dm-family-keys-changed";
 /** Families this login belongs to but holds no usable key for (`awaiting_family_key`): family id
  *  → key epoch. Ids and epochs only, never key material. Twin: Android/iOS pending family keys. */
 const pendingFamilyKeys = new Map<string, number>();
-/** Families whose key was shared with this login but could not be opened here (`unlockFromVaultKeys`).
- *  Lowercase ids only. The login's other families stay open. */
-const unreadableFamilyKeys = new Set<string>();
+/** Families whose key was shared with this login but could not be opened here (`unlockFromVaultKeys`):
+ *  lowercase family id → the key epoch that didn't open. The login's other families stay open. */
+const unreadableFamilyKeys = new Map<string, number>();
 
-function publishFamilyKeyStates(pending: Map<string, number>, unreadable: Set<string>): void {
+function publishFamilyKeyStates(pending: Map<string, number>, unreadable: Map<string, number>): void {
   try {
     sessionStorage.setItem(UNREADABLE_FAMILIES_SESSION_KEY, JSON.stringify(Array.from(unreadable)));
   } catch {
@@ -173,28 +173,48 @@ function publishFamilyKeyStates(pending: Map<string, number>, unreadable: Set<st
   }
   const same = pending.size === pendingFamilyKeys.size && unreadable.size === unreadableFamilyKeys.size &&
     Array.from(pending).every(([k, v]) => pendingFamilyKeys.get(k) === v) &&
-    Array.from(unreadable).every((k) => unreadableFamilyKeys.has(k));
+    Array.from(unreadable).every(([k, v]) => unreadableFamilyKeys.get(k) === v);
   if (same) return;
   pendingFamilyKeys.clear();
   for (const [k, v] of pending) pendingFamilyKeys.set(k, v);
   unreadableFamilyKeys.clear();
-  for (const k of unreadable) unreadableFamilyKeys.add(k);
+  for (const [k, v] of unreadable) unreadableFamilyKeys.set(k, v);
   if (typeof window !== "undefined") window.dispatchEvent(new Event(FAMILY_KEYS_CHANGED_EVENT));
 }
 
 function restoreUnreadableFamilies(): void {
   try {
-    const ids: unknown = JSON.parse(sessionStorage.getItem(UNREADABLE_FAMILIES_SESSION_KEY) ?? "[]");
-    if (Array.isArray(ids) && ids.length > 0) {
-      publishFamilyKeyStates(new Map(pendingFamilyKeys), new Set(ids.filter((id): id is string => typeof id === "string")));
-    }
+    const saved = JSON.parse(sessionStorage.getItem(UNREADABLE_FAMILIES_SESSION_KEY) ?? "[]") as [string, number][];
+    if (saved.length > 0) publishFamilyKeyStates(new Map(pendingFamilyKeys), new Map(saved));
   } catch {
     /* as above */
   }
 }
 
+/** Keys of `epoch` are here, or are what the server asks for now: a copy that didn't open before
+ *  says nothing about them. Twins: Android/iOS `VaultUnlockPrompt.held` and `raise`. */
+function forgetUnreadable(familyId: string, stillUnreadable: (epoch: number) => boolean): void {
+  const id = familyId.toLowerCase();
+  const epoch = unreadableFamilyKeys.get(id);
+  if (epoch === undefined || stillUnreadable(epoch)) return;
+  const left = new Map(unreadableFamilyKeys);
+  left.delete(id);
+  publishFamilyKeyStates(new Map(pendingFamilyKeys), left);
+}
+
+/** The server named `needed` as the family's current key epoch (428 `vault_key_epoch_mismatch`). */
+export function noteNeededKeyEpoch(familyId: string, needed: number): void {
+  forgetUnreadable(familyId, (epoch) => epoch >= needed);
+}
+
+/** Another tab may have opened the family since: the keys are shared, the note about them is not. */
+export async function recheckUnreadableFamily(familyId: string): Promise<void> {
+  const held = await heldKeyEpoch(familyId);
+  if (held !== null) forgetUnreadable(familyId, (epoch) => epoch > held);
+}
+
 /** Record what a `GET /auth/vault-keys` answer says about families still waiting for their key.
- *  A family the answer no longer seals a key for is not "unreadable" any more. */
+ *  A family the answer seals no key for, or a newer one, is not "unreadable" any more. */
 export function notePendingFamilyKeys(
   vaultKeys: Pick<Schemas["VaultKeysOut"], "pending_family_keys"> & Partial<Pick<Schemas["VaultKeysOut"], "family_keys">>,
 ): void {
@@ -202,9 +222,10 @@ export function notePendingFamilyKeys(
   for (const p of vaultKeys.pending_family_keys ?? []) {
     if (p.code === "awaiting_family_key") next.set(p.family_id.toLowerCase(), p.key_epoch);
   }
-  const sealed = vaultKeys.family_keys?.map((k) => k.family_id.toLowerCase());
-  const unreadable = Array.from(unreadableFamilyKeys).filter((id) => !next.has(id) && (!sealed || sealed.includes(id)));
-  publishFamilyKeyStates(next, new Set(unreadable));
+  const sealed = vaultKeys.family_keys && new Map(vaultKeys.family_keys.map((k) => [k.family_id.toLowerCase(), k.key_epoch]));
+  const unreadable = Array.from(unreadableFamilyKeys)
+    .filter(([id, epoch]) => !next.has(id) && (!sealed || (sealed.get(id) ?? Infinity) <= epoch));
+  publishFamilyKeyStates(next, new Map(unreadable));
 }
 
 /** Why `familyId` has no usable key here, or null: `waiting` for an owner to share it, or
@@ -1224,6 +1245,7 @@ export async function storeVaultBundles(
     if (inWorker === null) fallbackBundles.set(k, cloneBundle(b));
     else fallbackBundles.delete(k);
     if (b.dkPrivate) privateKeyArrived(k);
+    forgetUnreadable(k, (unopened) => unopened > b.keyEpoch);
   }
   if (opts.persistReload !== false) {
     await persistReloadShare(bundles, [], fallbackEpoch);
@@ -1622,7 +1644,7 @@ export async function ownVaultPublicKey(familyId: string): Promise<Uint8Array | 
 export async function clearVaultCustody(): Promise<void> {
   clearPendingTwofaMuk();
   clearOpaqueSession();
-  publishFamilyKeyStates(new Map(), new Set());
+  publishFamilyKeyStates(new Map(), new Map());
   for (const b of fallbackBundles.values()) wipeBundle(b);
   fallbackBundles.clear();
   for (const k of fallbackJournalKeys.values()) zeroizeBytes(k);
@@ -2135,11 +2157,11 @@ export async function unlockFromVaultKeys(
         unlocked.splice(i, 1);
       }
     }
-    const unreadable = new Set(unreadableFamilyKeys);
+    const unreadable = new Map(unreadableFamilyKeys);
     for (const b of unlocked) unreadable.delete(b.familyId.toLowerCase());
     for (const r of refused) {
       const held = await heldKeyEpoch(r.familyId);
-      if (held === null || !(held >= r.keyEpoch)) unreadable.add(r.familyId.toLowerCase());
+      if (held === null || !(held >= r.keyEpoch)) unreadable.set(r.familyId.toLowerCase(), r.keyEpoch);
     }
     if (unlocked.length > 0) {
       await storeVaultBundles(unlocked, epoch, { persistReload: false });
