@@ -770,7 +770,6 @@ async def request_import(
             kind="import",
             source=source,
             source_fingerprint=fingerprint,
-            principal=current.principal,
         )
     except ArtifactTooLarge:
         raise HTTPException(413, "archive too large to import here") from None

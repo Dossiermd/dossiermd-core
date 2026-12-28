@@ -459,9 +459,9 @@ async def create_export_job(
     request_device_id: uuid.UUID | None = None,
 ) -> ExportJob:
     """Create a pending job. For ``kind='import'`` ``source`` is the uploaded archive bytes,
-    stored now (sealed to the family's vault key, backend-aware) so the worker
-    can read them off-request, and ``source_fingerprint`` is that archive's hash — the duplicate check already ran at request
-    time; the worker records the import against it once the rows land."""
+    stored now (sealed to the family's vault key, backend-aware) so the worker can read them
+    off-request, and ``source_fingerprint`` is that archive's hash — the duplicate check already
+    ran at request time; the worker records the import against it once the rows land."""
     job = ExportJob(
         family_id=family_id,
         requested_by=requested_by,
