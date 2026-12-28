@@ -33,6 +33,8 @@ Alert on the word `degraded` as well if your checker can match text.
 
 It also carries `build`, the commit the API image was built from, or `unknown` when a build from
 source did not name one. Use it to [check an upgrade](upgrade.md#6-start-the-new-release).
+Anyone who can reach the server can read it. The source is public, so the commit is not a secret,
+but it does show who runs an old release: upgrade soon after a security fix.
 
 To be alerted when the installation is down, point an uptime checker that runs somewhere other than
 your server at:
