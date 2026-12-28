@@ -380,29 +380,6 @@ async def test_a_dismissed_offer_shows_nobody_who_it_was_about(client):
         assert (row["a_member_name"], row["a_member_birth_year"]) == (None, None)
 
 
-@pytest.mark.asyncio
-async def test_a_sealed_name_reaches_a_family_whose_key_the_server_holds(client):
-    from tests.test_tno_outward_reports import _member as keyed_member
-
-    amy, amy_self = await keyed_member(client, "mixed-amy")
-    b_token, b_unit, b_self = await _ctx(client, "mixed-b@example.com")
-    asked = await amy.post(f"/units/{amy.fid}/connections", {"target_family_id": b_unit})
-    conn_id = asked.json()["id"]
-    await client.post(f"/connections/{conn_id}/accept", headers=_auth(b_token))
-    link = await amy.post(
-        f"/families/{amy.fid}/connections/{conn_id}/links", {"member_id": amy_self}
-    )
-    assert link.status_code == 201, link.text
-    confirmed = await client.post(
-        f"/families/{b_unit}/links/{link.json()['id']}/confirm",
-        json={"member_id": b_self},
-        headers=_auth(b_token),
-    )
-    assert confirmed.status_code == 200, confirmed.text
-    assert confirmed.json()["a_member_name"] == link.json()["a_member_name"]
-    assert confirmed.json()["a_member_name"]
-
-
 @pytest.mark.foundation_redis
 @pytest.mark.asyncio
 async def test_link_routes_have_their_own_budgets(client, real_auth_redis):

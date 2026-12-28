@@ -41,6 +41,7 @@ from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fix
     review_token,
     reviewed_template,
 )
+from tests.schedule_helpers import set_schedule_password
 from tests.test_report_builder import _auth, _ctx
 
 pytestmark = pytest.mark.usefixtures("enforced_mode")
@@ -343,16 +344,14 @@ async def _legacy_link(client, token: str, unit: str, me: str, csv: str):
 
 
 @pytest.mark.asyncio
-async def test_unknown_only_legacy_link_is_unavailable_never_broadened(client):
+async def test_a_link_without_a_sealed_copy_is_unavailable_and_asks_for_a_review(client):
     token, unit, me = await _ctx(client, "sections-legacy-link@example.com")
     _, raw = await _legacy_link(client, token, unit, me, "future_domain")
     r = await report_content(client, raw)
     assert r.status_code == 404
     assert r.headers["cache-control"] == "no-store"
     _, safe_raw = await _legacy_link(client, token, unit, me, "records,future_domain")
-    ok = await report_content(client, safe_raw)
-    assert ok.status_code == 200, ok.text
-    assert ok.json()["sections"] == ["records"]
+    assert (await report_content(client, safe_raw)).status_code == 404
     listed = (
         await client.get(f"/families/{unit}/members/{me}/report-links", headers=_auth(token))
     ).json()
@@ -527,6 +526,7 @@ async def test_resume_refuses_a_legacy_template_needing_review_until_edited(clie
         await session.commit()
         template_id, schedule_id = template.id, schedule.id
     url = f"/families/{unit}/report-schedules/{schedule_id}"
+    await set_schedule_password(client, _auth(token), unit, str(schedule_id))
     refused = await client.patch(url, json={"active": True}, headers=_auth(token))
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["code"] == "report_review_required"

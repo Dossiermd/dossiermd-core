@@ -119,9 +119,9 @@ SENSORS: tuple[SensorSpec, ...] = (
     SensorSpec(
         "kms_tripwires",
         "Key service tripwires",
-        "A sweep that picks units by their members or data, which skips every canary, when it "
-        "stays below the threshold or runs under the worker's key access, including work a "
-        "compromised API queues for it, and alarms in the seconds before a kms restart",
+        "A sweep that stays below the threshold or runs under the worker's key access, "
+        "including work a compromised API queues for it, and alarms in the seconds before a kms "
+        "restart",
     ),
     SensorSpec("mail", "Alert mail", "Mail lost after the relay accepted it"),
     SensorSpec("webhook", "Alert webhook", "Delivery after the receiver answered"),
@@ -361,11 +361,10 @@ def _tripwires_state(
     if read == "absent" and not baseline.get("boot_id"):
         return "unsupported"
     posture = baseline.get("posture")
-    # The first three of the `key_tripwires` posture check's conditions (it also needs a usable
-    # webhook): without any one of these, no sweep alarm can fire.
+    # The first two of the `key_tripwires` posture check's conditions (it also needs a usable
+    # webhook): without either of these, no sweep alarm can fire.
     armed = isinstance(posture, Mapping) and all(
-        posture.get(name) is True
-        for name in ("split_tokens", "canaries_configured", "spread_alert_on")
+        posture.get(name) is True for name in ("split_tokens", "spread_alert_on")
     )
     fresh = is_fresh(parse_time(baseline.get("taken_at")), now, TICK_STALE_S)
     return "live" if read == "ok" and armed and fresh else "degraded"

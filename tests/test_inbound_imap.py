@@ -991,6 +991,7 @@ async def test_consent_denied_mail_is_deliberately_cleaned_not_retried(
 
     import app.db as db
     from app.models.inbound_mail import InboundAddress
+    from app.security import boundary
     from app.services.inbound_mail import receive
 
     address = await _address(client, "revoked-imap@example.com")
@@ -1001,7 +1002,9 @@ async def test_consent_denied_mail_is_deliberately_cleaned_not_retried(
     mailbox = {b"7": _raw(delivered_to=address)}
     fake, state = _fake_imap(mailbox)
     monkeypatch.setattr(imap_adapter.imaplib, "IMAP4_SSL", fake)
-    monkeypatch.setattr(receive, "open_family_cipher", Mock(side_effect=AssertionError("crypto")))
+    monkeypatch.setattr(
+        boundary, "open_public_family_cipher", Mock(side_effect=AssertionError("crypto"))
+    )
     monkeypatch.setattr(receive, "put_raw", AsyncMock(side_effect=AssertionError("store")))
     assert await _poll() == 1
     assert mailbox == {}

@@ -50,7 +50,7 @@ PERSON_RESERVED = (
 )
 # Worker principals that read EVERY journal: the operator CLI (the data-owner's own escape
 # hatch) and "moveout" — the transport that carries a journal to its author; a graduation
-# transport must be built under "moveout" too. "graduation" (register-and-graduate's caller
+# transport must be built under "moveout" too. "graduation" (the graduation caller
 # identity, app/api/auth.py) is deliberately NOT listed, so a transport built under it
 # carries no journal: don't widen this set, build the transport under "moveout". Any other
 # worker — the async export, a future job — gets none: fail closed.

@@ -18,6 +18,7 @@ import com.dossiermd.data.MemberDto
 import com.dossiermd.data.MetricRangeOut
 import com.dossiermd.data.NewbornLogOut
 import com.dossiermd.data.PregnancyOut
+import com.dossiermd.data.SeriesSummaryOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.SleepEntryOut
 import com.dossiermd.data.SupplementOut
@@ -32,6 +33,7 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 
@@ -144,6 +146,9 @@ internal fun trendMetricRowsFromBuckets(
     ranges: List<MetricRangeOut>?,
     today: LocalDate,
     me: Me? = null,
+    // The UTC days the window holds only a part of; none for an account in UTC. With any, a bucket is
+    // not one of the account's days, so only the summary knows the latest day's total.
+    partialDays: Set<String> = emptySet(),
     policyFor: (metric: String, custom: String?, unit: String?) -> SummaryState = { _, _, _ -> SummaryState.Unavailable() },
 ): List<TrendMetricRow> = days.filter { it.grain == "day" }.mapNotNull { d ->
     accountDisplayUnit(d.metric_type, me).let { unit -> if (unit == null) d else measurementDailyForDisplay(d, unit) }
@@ -156,19 +161,36 @@ internal fun trendMetricRowsFromBuckets(
     val last = sorted.last()
     val (type, custom) = metricKeyParts(key)
     val cumulative = isCumulativeMetric(type, custom)
+    val policy = policyFor(type, custom, if (type == "other") buckets.first().unit else null)
+    // The newest reading, both halves of it, and its own account day come from the summary; a bucket
+    // has neither. Without one the newest bucket stands in where it can.
+    val summary = rowSummary(policy, last.unit)
+    val latest = summary?.latest
+    val fromBucket = measurementBucketLatestAvailable(last) && (partialDays.isEmpty() || !cumulative)
     trendRow(
         key = key,
-        value = (if (cumulative) last.total else last.last)?.takeIf { it.isFinite() && measurementBucketLatestAvailable(last) },
-        value2 = if (cumulative) null else last.value2_last,
+        value = when {
+            cumulative -> summary?.daily_totals?.last ?: last.total.takeIf { fromBucket }
+            latest != null -> latest.value
+            // A pair without its second half is not a blood pressure.
+            type == "blood_pressure" && last.value2_last == null -> null
+            else -> last.last.takeIf { fromBucket }
+        }?.takeIf { it.isFinite() && summary?.latest_observation_excluded != true },
+        value2 = if (cumulative) null else if (latest != null) latest.value2 else last.value2_last,
         unit = last.unit,
-        day = last.day,
-        points = sorted.mapNotNull { if (cumulative) it.total else it.mean },
+        day = latest?.let { localDayOf(it.measured_at, displayZone()).toString() } ?: minOf(last.day, today.toString()),
+        // A part of a day's total would draw as a drop.
+        points = sorted.mapNotNull { if (!cumulative) it.mean else if (it.day in partialDays) null else it.total },
         ranges = ranges,
         today = today,
         excluded = sorted.sumOf { it.excluded_unconvertible },
-        policy = policyFor(type, custom, if (type == "other") buckets.first().unit else null),
+        policy = policy,
     )
 }
+
+/** The delivered summary in the row's [unit], or null when there is none or it holds nothing. */
+private fun rowSummary(policy: SummaryState, unit: String?): SeriesSummaryOut? =
+    (policy as? SummaryState.Ready)?.summary?.takeIf { it.n > 0 }?.let { if (unit == null) it else summaryForDisplay(it, unit) }
 
 internal fun trendMetricRowsFromReadings(
     readings: List<MeasurementOut>, ranges: List<MetricRangeOut>?, today: LocalDate, zone: ZoneId = displayZone(), me: Me? = null,
@@ -181,10 +203,12 @@ internal fun trendMetricRowsFromReadings(
     val cumulative=isCumulativeMetric(original.metric_type,original.custom_metric)
     val daily=sorted.groupBy { localDayOf(it.measured_at,zone) }.mapValues { (_,v) -> countedInDayTotal(v) { "" }.sumOf { it.value } }.toSortedMap()
     val day=localDayOf(original.measured_at,zone)
-    trendRow(key,if (newest == null) null else if(cumulative) daily[day] else newest.value,
+    val policy=policyFor(original.metric_type,original.custom_metric,if (original.metric_type == "other") original.unit else null)
+    // These rows may be thinned, so a day's total is the summary's whenever it has one.
+    trendRow(key,if (newest == null) null else if(cumulative) rowSummary(policy,newest.unit)?.daily_totals?.last ?: daily[day] else newest.value,
         if(cumulative) null else newest?.value2,newest?.unit ?: original.unit,day.toString(),
         if(cumulative) daily.values.toList() else sorted.map { it.value },ranges,today,excluded=rows.size-sorted.size,
-        policy=policyFor(original.metric_type,original.custom_metric,if (original.metric_type == "other") original.unit else null))
+        policy=policy)
 }
 
 internal fun orderTrendMetricRows(rows: List<TrendMetricRow>): List<TrendMetricRow> = rows.sortedWith(
@@ -210,7 +234,9 @@ internal suspend fun loadTrendMetricRows(
 ): List<TrendMetricRow> = coroutineScope {
     val window = measurementFetchBounds(TimeRangeSel("custom", today.minusDays(89).toString(), today.toString()))
     val start = window.start
-    val utcBuckets = measurementBucketBounds(window)
+    // Whole UTC days from the cache, and the window's part of the first and last ones read exactly
+    // (ui/Rollup.kt bucketPlan), so every time zone gets the same rows. TWIN: MeasurementsRead.kt.
+    val plan = bucketPlan(window, Grain.DAY)
     val ranges = async {
         boundedRead(OfflinePolicy.VAULT_ATTEMPT_DEADLINE_MS) { repo.api.metricRanges(familyId, memberId) }.getOrNull()
     }
@@ -221,8 +247,15 @@ internal suspend fun loadTrendMetricRows(
     // Bounded to leave room for the raw-readings fallback below, which — via `repo.api` —
     // carries its own VAULT_ATTEMPT_DEADLINE_MS vault attempt inside OfflineFallbackApi; the two
     // legs must fit inside the caller's outer READ_DEADLINE_MS or the vault never gets to answer.
-    val buckets = if (utcBuckets == null) null else boundedRead(OfflinePolicy.READ_DEADLINE_MS - OfflinePolicy.VAULT_ATTEMPT_DEADLINE_MS) {
-        repo.measurementsDaily(familyId, memberId, metricType = null, grain = "day", start = utcBuckets.first, end = utcBuckets.second)
+    val buckets = boundedRead(OfflinePolicy.READ_DEADLINE_MS - OfflinePolicy.VAULT_ATTEMPT_DEADLINE_MS) {
+        coroutineScope {
+            val edges = plan.edges.map { edge -> async {
+                repo.rawApi.measurementsSummary(familyId, memberId, start = Instant.ofEpochMilli(edge.startMs).toString(),
+                    end = Instant.ofEpochMilli(edge.endMs).toString(), tz = window.tz).map { edgeBucket(it, edge, Grain.DAY) }
+            } }
+            val daily = repo.measurementsDaily(familyId, memberId, metricType = null, grain = "day", start = plan.start, end = plan.end)
+            daily.copy(days = windowBuckets(daily.days, window, edges.awaitAll().flatten()))
+        }
     }.getOrNull()
     val delivered = summaries.await()
     val policyFor = { metric: String, custom: String?, unit: String? ->
@@ -235,7 +268,7 @@ internal suspend fun loadTrendMetricRows(
         // or one mislabelled lb weight would force a raw re-decrypt of a CGM's whole history on
         // every Trends visit.
         val mixedTypes = buckets.days.filter { it.mixed_units }.map { it.metric_type }.toSet()
-        val bucketRows = trendMetricRowsFromBuckets(buckets.days.filterNot { it.metric_type in mixedTypes }, ranges.await(), today, me, policyFor)
+        val bucketRows = trendMetricRowsFromBuckets(buckets.days.filterNot { it.metric_type in mixedTypes }, ranges.await(), today, me, partialDays = plan.edges.map { it.day }.toSet(), policyFor = policyFor)
         val fallbackRows = mixedTypes.flatMap { type ->
             trendMetricRowsFromReadings(
                 measurementRequestBounds(start = start, end = window.end, tz = window.tz).let { measurementBounds -> repo.api.measurements(familyId, memberId, metricType = type, start = measurementBounds.start, end = measurementBounds.end, limit = null, offset = null, maxPoints = 1000, tz = measurementBounds.tz) },

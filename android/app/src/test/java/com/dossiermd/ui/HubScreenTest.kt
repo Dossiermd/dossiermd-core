@@ -488,13 +488,15 @@ class HubScreenTest {
         Assert.assertEquals(HubSaveResult.Offline, repo.saveHub(fid, hub.id, draftFrom(hub).toUpdate()))
     }
 
-    @Test fun historicalGlucoseUsesItsAlreadyFetchedWindow() {
-        val points = listOf(MeasurementOut("r1", "mem-1", "blood_glucose", unit = "mmol/L",
-            measured_at = "2020-01-02T12:00:00Z", value = 6.0,
-            canonical_value = 6.0, canonical_unit = "mmol/L", canonical_status = "ready", canonical_version = 1))
-        compose.renderScreen { GlucoseAnalyticsCard(points, "mmol/L", controlledWindow = TimeRangeSel("custom", "2020-01-01", "2020-01-03")) }
-        compose.awaitText("% of time in range")
-        compose.onNodeWithText("No readings in this range.").assertDoesNotExist()
+    @Test fun aHistoricalGlucoseTileReadsTheWholeOfTheHubsOwnWindow() {
+        // More than the 90 days the old raw read was cut to.
+        api.onSummaryRead(fid) { contractSummary("complete") }
+        val ctx = HubTileContext(api.repository(), session, fid, "mem-1", null, TimeRangeSel("custom", "2020-01-01", "2020-12-31"), "UTC")
+        compose.renderScreen { HubGlucosePanel(ctx) }
+        compose.awaitText("Consensus bands")
+        val sent = api.requestUrls.map { it.toHttpUrl() }.last { it.encodedPath.endsWith("/measurements/summary") }
+        Assert.assertEquals("2020-01-01T00:00:00Z" to "2021-01-01T00:00:00Z", sent.queryParameter("start") to sent.queryParameter("end"))
+        Assert.assertTrue(api.requests.none { it.endsWith("/measurements") })
     }
 
     @Test fun coldOfflineTriggerPanelKeepsTheAttackCaptureAffordance() {
@@ -520,24 +522,19 @@ class HubScreenTest {
         OfflineState.markOffline(System.currentTimeMillis())
         val ctx = HubTileContext(api.repository(v), session, fid, "mem-1", null, TimeRangeSel("14d"), "UTC")
         compose.renderScreen { HubGlucosePanel(ctx) }
-        compose.awaitText("Individual glucose analytics need a connection.")
-        compose.onNodeWithText("% of time in range", substring = true).assertDoesNotExist()
-        Assert.assertTrue(api.requests.isEmpty())
+        compose.awaitText(SUMMARY_UNAVAILABLE_OFFLINE)
+        compose.onNodeWithText("Consensus bands", substring = true).assertDoesNotExist()
     }
 
     @Test fun aUsAccountsGlucoseTileReadsInMgPerDl() {
-        val rows = (0 until 5).map {
-            canonicalReadingFixture(MeasurementOut("g$it", "mem-1", "blood_glucose", unit = "mg/dL", source = "manual",
-                measured_at = java.time.Instant.now().minus(java.time.Duration.ofHours(it + 1L)).toString(), value = 180.0))
-        }
-        api.on("$base/measurements", gson.toJson(rows))
+        api.onSummaryRead(fid) { contractSummary("complete") }
         val us = session.copy(me = session.me.copy(country = "US"))
         val ctx = HubTileContext(api.repository(), us, fid, "mem-1", null, TimeRangeSel("14d"), "UTC")
         compose.renderScreen { HubGlucosePanel(ctx) }
-        compose.awaitText("180.0 mg/dL")
-        compose.onNodeWithText("Target (70–180)").assertExists()
+        compose.awaitText("136.6 mg/dL")
+        compose.onNodeWithText("In range (70–180)").assertExists()
         compose.onNodeWithText("Very high (>250)").assertExists()
-        compose.onNodeWithText("7.6%").assertExists() // 3.31 + 0.02392 × 180
+        compose.onNodeWithText("74.9%").assertExists() // the mg/dL table's own share
         compose.onNodeWithText("mmol/L", substring = true).assertDoesNotExist()
         // Five readings on one day are no daily pattern.
         compose.onNodeWithText(AGP_NOT_ENOUGH).assertExists()
@@ -549,11 +546,11 @@ class HubScreenTest {
         val saved = DateFormatPrefs.timeZone
         try {
             DateFormatPrefs.timeZone = "Asia/Kathmandu"
-            api.on("$base/measurements", "[]")
+            api.onSummaryRead(fid) { contractSummary("complete").copy(n = 0) }
             val ctx = HubTileContext(api.repository(), session, fid, "mem-1", null, TimeRangeSel("14d"), "Not/AZone")
             compose.renderScreen { HubGlucosePanel(ctx) }
-            compose.awaitText("No glucose readings in this window yet.")
-            val sent = api.requestUrls.map { it.toHttpUrl() }.last { it.encodedPath.endsWith("/measurements") }
+            compose.awaitText("No glucose readings in this range.")
+            val sent = api.requestUrls.map { it.toHttpUrl() }.last { it.encodedPath.endsWith("/measurements/summary") }
             Assert.assertEquals("Asia/Kathmandu", sent.queryParameter("tz"))
             Assert.assertTrue(sent.queryParameter("start")!!.endsWith("T18:15:00Z"))
         } finally { DateFormatPrefs.timeZone = saved }

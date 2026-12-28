@@ -23,10 +23,12 @@ import os
 import re
 import time
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
+from cryptography.exceptions import InvalidTag
 
 from app.models.family_key import FamilyKey
 from app.security.envelope import (
@@ -129,21 +131,29 @@ class _Forgetful(set[uuid.UUID]):
         pass
 
 
+def as_own_request() -> None:
+    """Give the current task its own request, whose devices hold their keys. Two tasks that share
+    one can put back each other's bundle when they overlap; two real requests never share."""
+    from app.security.grant_context import GrantRequestContext, _grant_ctx
+
+    _grant_ctx.set(
+        GrantRequestContext(bundles=_HeldKeys(), installed=_HeldFamilies(), checked=_Forgetful())
+    )
+
+
 def hold_keys_in_tests() -> None:
     """Let a test that calls a service directly use the keys its devices hold, as the request
     of a signed-in device would. Requests, background jobs and operator commands start without
     them, as they do in production."""
     from app import cli
     from app.api import inbound_webhook
-    from app.security.grant_context import GrantRequestContext, _grant_ctx
+    from app.security.grant_context import _grant_ctx
     from app.services import ai_queue
     from app.services.inbound_mail import receive
     from app.services.inbound_mail.adapters import imap
     from app.worker import main as worker
 
-    _grant_ctx.set(
-        GrantRequestContext(bundles=_HeldKeys(), installed=_HeldFamilies(), checked=_Forgetful())
-    )
+    as_own_request()
 
     def without_keys(run: Any) -> Any:
         @functools.wraps(run)
@@ -186,35 +196,67 @@ async def provision_family_key(
 ) -> tuple[FamilyKey, str]:
     """Give a family a test wrote straight to the database its keys, held by a device of this
     test. Returns the key row and the recovery phrase."""
-    from app.config import get_settings
-    from app.security import boundary
     from app.security.locks import acquire_family_crypto_lock
-    from app.security.rotation import build_tno_family_key
+    from app.security.recovery import prepare_recovery_wrap
 
-    if get_settings().tno_mode != "enforce":
-        return await boundary.provision_family_key(
-            session, family_id, recovery_holder_user_id=recovery_holder_user_id, prepared=prepared
-        )
     owner_id = recovery_holder_user_id or uuid.uuid4()
-    key, _, bundle, phrase = await build_tno_family_key(
-        family_id,
-        owner_user_id=owner_id,
-        owner_pub_kem=None,
-        recovery_phrase=prepared.phrase if prepared is not None else None,
-    )
+    prepared = prepared or await prepare_recovery_wrap(family_id)
+    phrase = prepared.phrase
+    key = await family_key_on_a_device(prepared, owner_id)
     key.recovery_holder_user_id = recovery_holder_user_id
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     session.add(key)
+    return key, phrase
+
+
+async def family_key_on_a_device(prepared: Any, owner_id: uuid.UUID) -> FamilyKey:
+    """A new family's key row, its keys held by a device of this test."""
+    from app.security.rotation import build_tno_family_key
+
+    key, _, bundle = await build_tno_family_key(
+        prepared, owner_user_id=owner_id, owner_pub_kem=None
+    )
     device = Device(f"{owner_id}@example.com", "", owner_id, os.urandom(32), os.urandom(32))
     vk = (bundle.dk_standard, bundle.priv_vault_seed, bundle.dk_private)
-    device.hold(family_id, 1, bytes(b"".join((*vk, bundle.priv_vault_private_seed))))
+    device.hold(prepared.family_id, 1, bytes(b"".join((*vk, bundle.priv_vault_private_seed))))
     bundle.zeroize()
-    return key, phrase
+    return key
 
 
 def _kept(answer: httpx.Response) -> dict[str, str]:
     """An answer's headers, for one rewritten in the older shape."""
     return {k: v for k, v in answer.headers.items() if k != "content-length"}
+
+
+def open_families_on_the_server(setattr: Any = setattr) -> None:
+    """Treat every family of this test like the public demo's: the server can open it with no
+    device present. For what only the demo's families can still do without a request."""
+    from app.security import boundary
+
+    real_check = boundary._is_demo_only_family
+    real_bundle = boundary.deterministic_demo_vault_bundle
+
+    async def is_demo(session: Any, family_id: uuid.UUID) -> bool:
+        return family_id in _family_devices or await real_check(session, family_id)
+
+    def bundle(family_id: uuid.UUID, *, key_epoch: int = 1) -> Any:
+        device = _family_devices.get(family_id)
+        return device.bundle(family_id) if device else real_bundle(family_id, key_epoch=key_epoch)
+
+    setattr(boundary, "_is_demo_only_family", is_demo)
+    setattr(boundary, "deterministic_demo_vault_bundle", bundle)
+
+
+@contextlib.contextmanager
+def holding_keys(*families: uuid.UUID | str) -> Iterator[None]:
+    """Run service code as a request that carries these families' keys."""
+    from app.security.grant_context import with_vault_bundle
+
+    with contextlib.ExitStack() as stack:
+        for family in families:
+            family_id = uuid.UUID(str(family))
+            stack.enter_context(with_vault_bundle(_family_devices[family_id].bundle(family_id)))
+        yield
 
 
 def forget_devices() -> None:
@@ -305,12 +347,15 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         rows = answer.json()
         for row in rows if isinstance(rows, list) else [rows]:
             if row.get("encrypted_text") and row["author_user_id"] == str(device.user_id):
-                row["text"] = decrypt_journal_prose(
-                    device.vk_journal,
-                    row.pop("encrypted_text"),
-                    author_user_id=device.user_id,
-                    entry_date_iso=row["entry_date"],
-                )
+                try:
+                    row["text"] = decrypt_journal_prose(
+                        device.vk_journal,
+                        row["encrypted_text"],
+                        author_user_id=device.user_id,
+                        entry_date_iso=row["entry_date"],
+                    )
+                except InvalidTag:
+                    continue  # words the test sealed itself, under a key of its own
         return httpx.Response(200, json=rows, headers=_kept(answer), request=request)
 
     async def _as_a_ceremony(self, request: httpx.Request) -> httpx.Response | None:
@@ -320,6 +365,8 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
             "content-type", ""
         ):
             return None
+        if not isinstance(request.stream, httpx.ByteStream):
+            return None  # a test of the raw body, which the server must cut off by itself
         await request.aread()
         try:
             body = json.loads(request.content)
@@ -340,7 +387,26 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         if path == "/auth/invitations/verify" and isinstance(body.get("password"), str):
             return await self._finish_join(request, body)
         if path == "/capabilities/reset/confirm" and isinstance(body.get("new_password"), str):
-            return await self._reset(request, body["new_password"])
+            token = self._handle_link(request)
+            device = self._device_named(token)
+            if device is None:
+                return None
+            # The page asks for the address the link was mailed to: the account's current one.
+            from app.db import SessionLocal
+            from app.models.user import User
+
+            async with SessionLocal() as session:
+                user = await session.get(User, device.user_id)
+            return await self._reset(
+                request, body["new_password"], user.email, {"reset_token": token}
+            )
+        if path == "/auth/recover-account" and {"email", "new_password"} <= body.keys():
+            return await self._reset(
+                request,
+                body["new_password"],
+                body["email"],
+                {"recovery_phrase": body.get("recovery_code", "")},
+            )
         device = self._device(request)
         if device is None:
             return None
@@ -363,16 +429,24 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
             subject = json.loads(base64.urlsafe_b64decode(claims + "=" * (-len(claims) % 4)))["sub"]
         except (IndexError, KeyError, TypeError, ValueError):
             return None  # no session: signed out, an API token or a made-up one
-        return next((d for d in self.logins.values() if str(d.user_id) == subject), None)
+        return self._device_with(subject)
+
+    def _device_with(self, user_id: str) -> Device | None:
+        return next((d for d in self.logins.values() if str(d.user_id) == user_id), None)
 
     @staticmethod
     def _bearer(request: httpx.Request) -> str:
-        return request.headers.get("authorization", "").removeprefix("Bearer ")
+        return request.headers.get("authorization", "")[len("Bearer ") :]
 
     async def _send_sealed(self, request: httpx.Request) -> httpx.Response:
         device = self._device(request)
         if device is not None and "x-vault-grant" not in request.headers:
-            family_id = await self._family_named_in(request) or next(iter(device.families), None)
+            match = _FAMILY_IN_PATH.search(request.url.path)  # the apps send keys on these
+            family_id = (
+                uuid.UUID(match[1])
+                if match
+                else await self._named_family(request, device) or await self._linked_family(request)
+            )
             if family_id is not None and family_id not in device.families:
                 await self._find_keys(device, family_id)
             if family_id in device.families:
@@ -380,19 +454,45 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         return await super().handle_async_request(request)
 
     @staticmethod
-    async def _family_named_in(request: httpx.Request) -> uuid.UUID | None:
-        """The family a request is about: in its path, its query or its JSON body."""
-        if match := _FAMILY_IN_PATH.search(request.url.path):
-            return uuid.UUID(match[1])
-        named: Any = request.url.params.get("family_id")
-        if "json" in request.headers.get("content-type", ""):
-            with contextlib.suppress(ValueError):
-                body = json.loads(await request.aread())
-                named = body.get("family_id") if isinstance(body, dict) else None
-        try:
-            return uuid.UUID(named) if isinstance(named, str) else None
-        except ValueError:
+    async def _named_family(request: httpx.Request, device: Device) -> uuid.UUID | None:
+        """The family a request names outside its path. The apps send its keys with a new API key
+        or AI assistant connection, which keeps a copy, and with a dictated clip, whose hints
+        the server checks. A token test that names none means the login's first."""
+        path = request.url.path
+        if path == "/voice/transcribe" and "family_id" in request.url.params:
+            return uuid.UUID(request.url.params["family_id"])  # the web app names it in the query
+        if request.method != "POST" or not (
+            path in ("/me/api-tokens", "/me/mcp/tokens") or path.startswith("/me/mcp/authorize/")
+        ):
             return None
+        from sqlalchemy import select
+
+        from app import db
+        from app.models.family import Membership
+
+        with contextlib.suppress(KeyError, TypeError, ValueError):
+            return uuid.UUID(json.loads(await request.aread())["family_id"])
+        async with db.SessionLocal() as session:
+            return await session.scalar(
+                select(Membership.family_id)
+                .where(Membership.user_id == device.user_id)
+                .order_by(Membership.created_at, Membership.id)
+                .limit(1)
+            )
+
+    @staticmethod
+    async def _linked_family(request: httpx.Request) -> uuid.UUID | None:
+        """The family of the person a link names. Offering and confirming a link still open that
+        person's name, with keys no app sends there, so the apps can't link two such families."""
+        if request.method != "POST" or not re.search(r"/links(/|$)", request.url.path):
+            return None
+        from app import db
+        from app.models.family import FamilyMember
+
+        member_id = json.loads(await request.aread() or b"{}").get("member_id")
+        async with db.SessionLocal() as session:
+            member = await session.get(FamilyMember, uuid.UUID(member_id)) if member_id else None
+            return member.family_id if member else None
 
     @staticmethod
     def _grant(request: httpx.Request, device: Device, family_id: uuid.UUID) -> str:
@@ -634,33 +734,34 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
             device.password = password
         return finished
 
-    async def _reset(self, request: httpx.Request, password: str) -> httpx.Response | None:
-        """A mailed reset link, opened on the device that still holds the login's keys."""
+    async def _reset(
+        self, request: httpx.Request, password: str, email: str, proof: dict[str, str]
+    ) -> httpx.Response:
+        """A new password, proved by a mailed link (which waits) or the recovery phrase (which
+        applies now), on the device that still holds the login's keys."""
         from app.security.opaque import oprf_blind
         from tests.test_tno_account_reset import _possession_proof
         from tests.test_tno_account_support import new_credential, wrap_family_key
 
-        token = self._handle_link(request)
-        device = self._device_named(token)
-        if device is None:
-            return None
         blind, blinded = oprf_blind(password)
         started = await self._call(
             request,
             "POST",
             "/auth/opaque/reset/start",
             {
-                "email": device.email,
+                "email": email,
                 "blinded_element": b64u_encode(blinded),
-                "reset_token": token,
+                **proof,
             },
         )
         if started.status_code != 200:
             return started
         start = started.json()
+        email = email.strip().lower()
+        device = self._device_with(start["user_id"])
         credential = new_credential(
             password,
-            email=device.email,
+            email=email,
             user_id=device.user_id,
             blind_scalar=blind,
             evaluated_element=start["evaluated_element"],
@@ -669,6 +770,8 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         family_keys = []
         for family in start["families"]:
             family_id = uuid.UUID(family["family_id"])
+            if family_id not in device.families:
+                await self._find_keys(device, family_id)
             if family_id not in device.families or family["possession_challenge"] is None:
                 continue
             epoch, vk = device.families[family_id]
@@ -698,17 +801,22 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
             "/auth/opaque/reset/finish",
             {
                 "ceremony_id": start["ceremony_id"],
-                "email": device.email,
+                "email": email,
                 "cred_version": start["cred_version"],
                 "has_secret_key": False,
                 **credential["body"],
                 "family_keys": family_keys,
-                "reset_token": token,
+                # The finish repeats a link's token, never the phrase.
+                **{k: v for k, v in proof.items() if k == "reset_token"},
             },
         )
         if finished.status_code != 200:
             return finished
         device.staged = (password, credential["xwing_seed"], credential["ed_seed"])
+        device.email = email
+        self.logins[email] = device
+        if not finished.json()["held"]:
+            return httpx.Response(204, headers=_kept(finished), request=request)
         return httpx.Response(202, json=finished.json(), headers=_kept(finished), request=request)
 
     async def _change_email(
@@ -800,27 +908,22 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         with another password is refused as finishing on another device is."""
         return b64u_encode(hashlib.sha256(password.encode()).digest())
 
-    async def _finish_join(self, request: httpx.Request, body: dict[str, Any]) -> httpx.Response:
+    async def join_credential(self, challenge_id: str, password: str) -> tuple[str, dict[str, Any]]:
+        """The address of a started join, and the login its device builds for it."""
         from sqlalchemy import select
 
         from app import db
         from app.models.email_challenge import EmailChallenge
         from tests.test_tno_account_support import new_credential
 
-        password = body["password"]
-        kept = self.joins.get(body.get("challenge_id"), self.join)
-        if kept is None:
-            return await self._send_sealed(request)
-        blind, start = kept
+        blind, start = self.joins[challenge_id]
         # The invitation shows its address; the test's device reads it from the challenge.
         async with db.SessionLocal() as session:
             email = await session.scalar(
-                select(EmailChallenge.email).where(
-                    EmailChallenge.id == uuid.UUID(start["challenge_id"])
-                )
+                select(EmailChallenge.email).where(EmailChallenge.id == uuid.UUID(challenge_id))
             )
         email = email or "nobody@example.com"
-        credential = new_credential(
+        return email, new_credential(
             password,
             email=email,
             user_id=start["user_id"],
@@ -828,6 +931,14 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
             evaluated_element=start["evaluated_element"],
             server_public_key=start["server_public_key"],
         )
+
+    async def _finish_join(self, request: httpx.Request, body: dict[str, Any]) -> httpx.Response:
+        password = body["password"]
+        kept = self.joins.get(body.get("challenge_id"), self.join)
+        if kept is None:
+            return await self._send_sealed(request)
+        start = kept[1]
+        email, credential = await self.join_credential(start["challenge_id"], password)
         finished = await self._call(
             request,
             "POST",

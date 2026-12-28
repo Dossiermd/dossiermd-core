@@ -19,11 +19,9 @@ from app.services.erasure import sweep
 from app.services.hubs.resolve import resolve_tiles
 from tests.erasure_helpers import _add_member
 from tests.hub_helpers import resolve_ctx
-from tests.invitation_helpers import complete_invite_signup
 from tests.test_api_v1 import _auth, _ctx, _mint
 from tests.test_api_v1_events_privacy import _event, _record
 from tests.test_creator_access_pg import WAIT_S, _blocked, _tasks
-from tests.test_graduation import PASSWORD, _graduation_invite
 from tests.test_privacy_archive import _document
 
 
@@ -403,54 +401,3 @@ async def test_person_sweep_serializes_late_source_insert_before_parent_cascade(
         )
         assert (await session.get(model, values["id"]) is not None) is (stays == "placeholder")
     await _assert_visibility(pg_client, token, family, owner, event_id, True)
-
-
-@pytest.mark.asyncio
-async def test_graduation_retention_purge_keeps_cross_person_event_sources_private(
-    client, monkeypatch, tmp_path, *, mail
-):
-    from app.config import get_settings
-    from tests.account_acceptance import valid_acceptance
-
-    monkeypatch.setattr(get_settings(), "erasure_ledger_dir", str(tmp_path / "ledger"))
-    token, family, owner = await _ctx(client, "bulk-graduation-owner@example.com")
-    subject = (await _add_member(client, token, family, "Synthetic subject"))["id"]
-    events = []
-    for source in ("record", "document"):
-        _, event_id = await _linked_source(client, token, family, subject, owner, source, True)
-        events.append(event_id)
-    invite = await _graduation_invite(
-        client,
-        token,
-        family,
-        subject,
-        "bulk-graduation-subject@example.com",
-        retention="placeholder",
-        create_connection=False,
-    )
-    assert invite.status_code == 201, invite.text
-    response = await complete_invite_signup(
-        client,
-        mail,
-        path="/auth/register-and-graduate",
-        body={
-            "acceptance": valid_acceptance(),
-            "token": invite.json()["token"],
-            "password": PASSWORD,
-            "country": "GB",
-        },
-    )
-    assert response.status_code == 201, response.text
-    pat = await _mint(client, token, ["events:read"])
-    response = await client.get("/api/v1/events", headers=_auth(pat))
-    assert response.status_code == 200, response.text
-    assert response.json() == []
-    async with db.SessionLocal() as session:
-        for event_id in events:
-            event = await session.get(CalendarEvent, uuid.UUID(event_id))
-            assert event.exclude_from_processing
-            assert event.record_id is None and event.document_id is None
-    tiles = TypeAdapter(list[Tile]).validate_python([{"id": "a", "kind": "appointments"}])
-    async with resolve_ctx(uuid.UUID(family), uuid.UUID(owner), mode="egress") as context:
-        result = await resolve_tiles(context, tiles, HubWindow(preset="30d"))
-    assert result.tiles[0].events == []

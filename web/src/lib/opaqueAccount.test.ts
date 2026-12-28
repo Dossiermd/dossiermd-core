@@ -9,9 +9,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CapabilityHandle } from "@/bootstrap/capability";
 import { api, ApiError, clearTokens, type PendingOpaqueSignup } from "@/lib/api";
 import {
-  accountCredentialKind,
   changeOpaquePassword,
-  forgetAccountCredentialKind,
+  forgetAccountNeedsSecretKey,
   opaqueReauthProof,
   PasswordProofRefusal,
   passwordProofFields,
@@ -45,7 +44,7 @@ beforeEach(() => {
 afterEach(async () => {
   setServerKeyConfirmHandler(null);
   setSecretKeyPrompt(null);
-  forgetAccountCredentialKind();
+  forgetAccountNeedsSecretKey();
   await clearVaultCustody();
   await clearTokens();
   localStorage.clear();
@@ -57,7 +56,7 @@ async function signUp(email = EMAIL, password = PASSWORD) {
   const done = await (pending as PendingOpaqueSignup).finish(MAILED_CODE);
   const account = server.accounts.get(email)!;
   const family = [...server.families.values()].find((f) => f.roles.get(account.user_id) === "owner")!;
-  forgetAccountCredentialKind();
+  forgetAccountNeedsSecretKey();
   return { phrase: done.recovery_code!, userId: account.user_id, familyId: family.family_id };
 }
 
@@ -95,8 +94,6 @@ describe("sign-up with email verification", () => {
       "/auth/opaque/register/start", "/auth/vault-epoch",
       "/auth/opaque/register/finish", "/auth/opaque/register/finish",
     ]);
-    // The password-era code step is never used, and the finish carries the code.
-    expect(paths(server)).not.toContain("/auth/register/verify");
     const finish = bodyOf(server, "/auth/opaque/register/finish");
     expect(finish.email_code).toBe(MAILED_CODE);
     expect(Object.keys(finish)).not.toContain("password");
@@ -115,19 +112,6 @@ describe("sign-up with email verification", () => {
     expect(server.requests).toHaveLength(sent); // nothing was sent for a wiped ceremony
   });
 
-  it("refuses the password-era code step on a server in the new mode", async () => {
-    const real = server.fetch;
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
-      String(input).endsWith("/auth/opaque/register/start")
-        ? new Response(JSON.stringify({ status: "verification_sent" }), { status: 202, headers: { "content-type": "application/json" } })
-        : real(input, init)));
-    await expect(api.opaqueRegister({ email: EMAIL, password: PASSWORD, display_name: "Owner", family_name: "Unit", country: "GB", acceptance: ACCEPTANCE }))
-      .rejects.toBeInstanceOf(ApiError);
-    // Not in the new mode: the password-era step is the one offered (and only then).
-    server.mode = "compat";
-    await expect(api.opaqueRegister({ email: EMAIL, password: PASSWORD, display_name: "Owner", family_name: "Unit", country: "GB", acceptance: ACCEPTANCE }))
-      .resolves.toEqual({ status: "verification_sent", legacy: true });
-  });
 });
 
 describe("re-authentication for sensitive forms", () => {
@@ -156,28 +140,10 @@ describe("re-authentication for sensitive forms", () => {
     expectNeverOnWire(server, "not-the-password");
   });
 
-  it("keeps a password-hash account exactly as before, and sends nothing when the kind cannot be read", async () => {
+  it("sends nothing when it cannot be read whether the account has a Secret Key", async () => {
     await signUp();
-    server.current = null; // the signed-in login has no password-wrapped keys
-    forgetAccountCredentialKind();
+    forgetAccountNeedsSecretKey();
     server.requests.length = 0;
-    // Downgrade: this browser signed in without sending its password and pinned the server.
-    // "No keys here" is then a refusal, never a reason to post the password.
-    const downgraded = await passwordProofFields("current_password", PASSWORD, { email: EMAIL }).catch((e: unknown) => e);
-    expect(downgraded).toBeInstanceOf(PasswordProofRefusal);
-    expect((downgraded as PasswordProofRefusal).nothingSent).toBe(true);
-    expectNeverOnWire(server, PASSWORD);
-
-    // A browser with no such evidence (a password-era session) keeps the old behaviour.
-    await clearVaultCustody();
-    localStorage.clear();
-    forgetAccountCredentialKind();
-    server.requests.length = 0;
-    await expect(accountCredentialKind()).resolves.toEqual({ opaque: false, hasSecretKey: false });
-    await expect(passwordProofFields("current_password", PASSWORD, { email: EMAIL })).resolves.toEqual({ current_password: PASSWORD });
-    expect(paths(server)).toEqual(["/auth/vault-keys"]); // read once per session, no proof exchange
-
-    forgetAccountCredentialKind();
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     const refused = await passwordProofFields("password", PASSWORD, { email: EMAIL }).catch((e: unknown) => e);
     expect(refused).toBeInstanceOf(PasswordProofRefusal);
@@ -187,7 +153,7 @@ describe("re-authentication for sensitive forms", () => {
   it("asks for the Secret Key through the one prompt when the account has one, and sends nothing without it", async () => {
     await signUp();
     server.accounts.get(EMAIL)!.has_secret_key = true;
-    forgetAccountCredentialKind();
+    forgetAccountNeedsSecretKey();
     server.requests.length = 0;
     await expect(passwordProofFields("password", PASSWORD, { email: EMAIL })).rejects.toBeInstanceOf(PasswordProofRefusal);
     expect(paths(server)).toEqual(["/auth/vault-keys"]);
@@ -388,7 +354,7 @@ describe("invitation acceptance for a new login, and the owner sharing the famil
 
     // The owner shares the key with an explicit call naming the member.
     server.current = owner.userId;
-    forgetAccountCredentialKind();
+    forgetAccountNeedsSecretKey();
     server.requests.length = 0;
     server.charged.set(EMAIL, 0);
     await expect(shareFamilyKeyWithMember({ familyId: owner.familyId, memberUserId: member.user_id, email: EMAIL, password: PASSWORD }))
@@ -424,7 +390,7 @@ describe("invitation acceptance for a new login, and the owner sharing the famil
     await ceremony.finish(MAILED_CODE);
     const member = server.accounts.get(INVITEE)!;
     server.current = owner.userId;
-    forgetAccountCredentialKind();
+    forgetAccountNeedsSecretKey();
     server.charged.set(EMAIL, 0);
     server.requests.length = 0;
     await expect(shareFamilyKeyWithMember({ familyId: owner.familyId, memberUserId: member.user_id, email: EMAIL, password: "not-the-owner-pw" }))

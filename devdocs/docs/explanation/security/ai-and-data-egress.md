@@ -24,7 +24,7 @@ A server cannot search or summarise data it cannot read. DossierMD chose to keep
 server, narrow and audited, rather than make the server blind and give up these features
 ([ADR-0005](/adr/0005-server-held-keys-not-end-to-end)). Every decryption for an AI feature goes
 through the same audited boundary as any other read (see [the encryption model](encryption-model.md)).
-In a zero-standing-key family, created under `DM_TNO_MODE=enforce`, the server has no key of its
+The server has no key of its
 own to do this with. The assistant and search decrypt with the key the asking member's request
 carries, and indexing, document parsing and record explanations run in the worker with a ticket
 that a member's request left, valid for at most 30 minutes; with no ticket the job does not read
@@ -201,7 +201,7 @@ leads with the destination host.
   family, its endpoints answer `404`.
 - Connecting needs a recent re-authentication, like any other share. Tokens are stored as SHA-256
   digests and work only on the connector endpoint.
-- For a zero-standing-key family, the connector token carries its own wrapped copy of the
+- The connector token carries its own wrapped copy of the
   family's standard key, which the token opens. It never carries the private key. While the
   connection exists, the server can open that family's standard records whenever the token is
   used. Turning on strict mode revokes the connection.
@@ -224,7 +224,7 @@ An item marked "Keep private" (`exclude_from_processing`, Tier 2) is never decry
 It is not indexed for search, so it cannot appear in an assistant's excerpts
 ([`app/rag/indexer.py`](gh:app/rag/indexer.py)). The connector drops private rows in the database
 query, before any count, search hit or decryption. Private medications are left out of voice hints.
-In a zero-standing-key family the rule is also a matter of keys: private content is under its own
+The rule is also a matter of keys: private content is under its own
 key, and the tickets these jobs run with and the connector's token never hold it.
 The full rule, and every other egress path it applies to, are in
 [Data tiers and the processing opt-out](data-tiers.md) and the

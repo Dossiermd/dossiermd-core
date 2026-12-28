@@ -26,6 +26,7 @@ from app.models.family import Family, FamilyMember, Membership, Role
 from app.models.quota import PersonCreationDaily
 from app.services import exercise as exercise_service
 from app.services import quota as quota_service
+from tests.device_transport import provision_family_key
 from tests.test_quotas_taxonomy import _auth, _ctx
 
 pytestmark = [pytest.mark.pg_race, pytest.mark.security_foundation, pytest.mark.asyncio]
@@ -292,6 +293,7 @@ async def _two_family_user(pg_race, pg_client) -> tuple[str, str, str, uuid.UUID
         await s.flush()
         s.add(Membership(user_id=user_id, family_id=second, role=Role.owner))
         s.add(FamilyMember(family_id=second, display_name="Legacy self", user_id=user_id))
+        await provision_family_key(s, second, recovery_holder_user_id=user_id)
         await s.commit()
     return token, fid, str(second), user_id
 

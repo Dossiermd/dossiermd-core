@@ -8,53 +8,6 @@ import XCTest
 /// See android/app/src/test/java/com/dossiermd/TwinLogicTest.kt — kept in lockstep.
 final class TwinLogicTests: XCTestCase {
 
-    // TWIN: Android TwinLogicTest; server mmol/L consensus counts and flat-segment ownership.
-    func testGlucoseConsensusEdgesMatchCountsAndFlatTimeSegments() throws {
-        struct Vector: Decodable { let unit: String; let values: [Double]; let indices: [Int] }
-        struct Fixture: Decodable { let consensus: [Vector] }
-        let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "measurement_summary_policy_v1", withExtension: "json"))
-        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
-        let vector = try XCTUnwrap(fixture.consensus.first { $0.unit == "mmol/L" })
-        func row(_ value: Double, _ time: String) throws -> MeasurementOut {
-            let json = #"{"id":"g","member_id":"p","metric_type":"blood_glucose","value":\#(value),"unit":"mmol/L","measured_at":"\#(time)","source":"device"}"#
-            return try JSONDecoder().decode(MeasurementOut.self, from: Data(json.utf8))
-        }
-        for (value, expected) in zip(vector.values, vector.indices) {
-            XCTAssertEqual(glucoseBandIndex(value), expected)
-            let rows = try [row(value, "2026-10-16T08:00:00Z"), row(value, "2026-10-16T08:15:00Z")]
-            let weights = try XCTUnwrap(timeWeightedTir(rows))
-            for (index, fraction) in weights.enumerated() { XCTAssertEqual(fraction, index == expected ? 1 : 0, accuracy: 1e-12) }
-        }
-        XCTAssertEqual(glucoseBandCounts(vector.values), [1, 2, 2, 2, 1])
-        for (a, b) in [(3.9, 13.9), (13.9, 3.9)] {
-            let rows = try [row(a, "2026-10-16T08:00:00Z"), row(b, "2026-10-16T09:00:00Z")]
-            let weights = try XCTUnwrap(timeWeightedTir(rows))
-            XCTAssertEqual(weights[2], 0.61, accuracy: 1e-12)
-            XCTAssertEqual(weights[3], 0.39, accuracy: 1e-12)
-        }
-    }
-
-    // TWIN: Android TwinLogicTest; the server's mg/dL consensus vectors.
-    func testGlucoseConsensusEdgesInMgPerDl() throws {
-        struct Vector: Decodable { let unit: String; let values: [Double]; let indices: [Int] }
-        struct Fixture: Decodable { let consensus: [Vector] }
-        let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "measurement_summary_policy_v1", withExtension: "json"))
-        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
-        let vector = try XCTUnwrap(fixture.consensus.first { $0.unit == "mg/dL" })
-        XCTAssertEqual(vector.values.map { glucoseBandIndex($0, "mg/dL") }, vector.indices)
-        XCTAssertEqual(glucoseBandCounts(vector.values, "mg/dL"), [1, 2, 2, 2, 1])
-        // 70 mg/dL is stored in mmol/L and comes back as 69.99999999999999, which is "Low".
-        let edges: [Double] = [54, 70, 180, 250]
-        let rows = try edges.map { edge in
-            let canonical = try XCTUnwrap(metricValueOrNull("blood_glucose", edge, "mg/dL", "mmol/L"))
-            let json = #"{"id":"g","member_id":"p","metric_type":"blood_glucose","value":\#(edge),"unit":"mg/dL","canonical_value":\#(canonical),"canonical_unit":"mmol/L","canonical_status":"ready","canonical_version":1,"measured_at":"2026-10-16T08:00:00Z","source":"manual"}"#
-            return try JSONDecoder().decode(MeasurementOut.self, from: Data(json.utf8))
-        }
-        let shown = normaliseGlucoseRows(rows, "mg/dL").map(\.value)
-        XCTAssertEqual(shown, edges)
-        XCTAssertEqual(shown.map { glucoseBandIndex($0, "mg/dL") }, [1, 2, 2, 3])
-    }
-
     // TWIN: web units.test.ts ↔ Android TwinLogicTest.
     func testIntervalScalesAreTheTemperatures() {
         let vectors: [(String, String?, Bool)] = [
@@ -763,14 +716,10 @@ final class TwinLogicTests: XCTestCase {
 
 
     // TWIN: web schedule/glucoseSummary tests, Android TwinLogicTest, Python measurement_policy.py.
-    func testSummaryPolicyReferenceAndConsensusVectors() throws {
+    func testSummaryPolicyReferenceVectors() throws {
         struct Reference: Decodable { let metric: String; let unit: String?; let range: [Double]? }
         struct Cumulative: Decodable { let name: String?; let expected: Bool }
-        struct Consensus: Decodable {
-            let unit: String; let edges: [Double]; let keys: [String]
-            let lo_inclusive: [Bool]; let hi_inclusive: [Bool]; let values: [Double]; let indices: [Int]
-        }
-        struct Fixture: Decodable { let general_references: [Reference]; let custom_cumulative: [Cumulative]; let consensus: [Consensus] }
+        struct Fixture: Decodable { let general_references: [Reference]; let custom_cumulative: [Cumulative] }
         let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "measurement_summary_policy_v1", withExtension: "json"))
         let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
         for v in fixture.general_references {
@@ -781,23 +730,6 @@ final class TwinLogicTests: XCTestCase {
             } else { XCTAssertNil(actual) }
         }
         for v in fixture.custom_cumulative { XCTAssertEqual(isCumulativeMetric("other", v.name), v.expected) }
-        for v in fixture.consensus {
-            let bands = try XCTUnwrap(glucoseConsensusBands(v.unit))
-            XCTAssertEqual(bands.dropLast().compactMap { $0.hi }, v.edges)
-            XCTAssertEqual(bands.map { $0.key }, v.keys)
-            XCTAssertEqual(bands.map { $0.lo_inclusive }, v.lo_inclusive)
-            XCTAssertEqual(bands.map { $0.hi_inclusive }, v.hi_inclusive)
-            XCTAssertTrue(bands.allSatisfy { $0.unit == v.unit })
-            for (value, expected) in zip(v.values, v.indices) {
-                let index = bands.firstIndex { b in
-                    (b.lo == nil || value > b.lo! || (b.lo_inclusive && value == b.lo!)) &&
-                        (b.hi == nil || value < b.hi! || (b.hi_inclusive && value == b.hi!))
-                }
-                XCTAssertEqual(index, expected)
-            }
-        }
-        XCTAssertEqual(glucoseConsensusBands("mg/dL"), glucoseConsensusBands("mg / dl"))
-        XCTAssertNil(glucoseConsensusBands("cups"))
     }
 
     func testEffectiveRangeProjectsTheDeliveredRangeAndNeverResolvesLocally() throws {
@@ -1425,19 +1357,6 @@ final class TwinLogicTests: XCTestCase {
         XCTAssertEqual("high", classifyRange(9, nil, highOnly))
     }
 
-    func testOneSidedBandsGiveNoShareAndNoWithinTile() {
-        // Time-in-range shares need both edges (the server suppresses `range_shares` for a one-sided band).
-        XCTAssertNil(rangeDistribution([1, 2, 3], 2, nil))
-        XCTAssertNil(rangeDistribution([1, 2, 3], nil, 2))
-        XCTAssertNil(rangeDistribution([1, 2], nil, nil))
-        XCTAssertEqual(RangeDist(below: 33, within: 33, above: 33), rangeDistribution([1, 2, 3], 2, 2))
-        // A paired share needs all four edges.
-        let oneSide = bpSeries([(110, 70), (125, 75)])
-        XCTAssertNil(bpRangeDistribution(oneSide, DrawableBand(low: 90, high: 120)))
-        XCTAssertNil(bpRangeDistribution(oneSide, DrawableBand(low: 90, high: 120, value2Low: 60)))
-        XCTAssertNotNil(bpRangeDistribution(oneSide, DrawableBand(low: 90, high: 120, value2Low: 60, value2High: 80)))
-    }
-
     func testTheSuggestionNoteShowsForAnyAvailableEdge() {
         func suggestion(_ low: Double?, _ high: Double?, _ low2: Double? = nil, _ high2: Double? = nil) -> ResolvedRangeOut {
             testDelivered("mmHg", low, high, low2, high2, label: "General reference", source: "general")
@@ -1694,169 +1613,6 @@ final class TwinLogicTests: XCTestCase {
 
     // --- BP paired analytics (twin: web lib/analytics.ts, Android TwinLogicTest.kt) ------------
 
-    /// An ISO instant for a LOCAL wall-clock time — the helpers bucket in the device zone.
-    private func localIso(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int = 0) -> String {
-        let date = Calendar.current.date(
-            from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)
-        )!
-        return ISO8601DateFormatter().string(from: date)
-    }
-
-    /// One BP reading per day at 08:00 local from 2026-01-05, oldest first.
-    private func bpSeries(_ pairs: [(Double, Double?)]) -> [MeasurementOut] {
-        pairs.enumerated().map { i, p in
-            MeasurementOut(
-                id: "bp\(i)", member_id: "m1", metric_type: "blood_pressure", unit: "mmHg",
-                measured_at: localIso(2026, 1, 5 + i, 8), value: p.0, value2: p.1
-            )
-        }
-    }
-
-    private var bpV1: [MeasurementOut] { bpSeries([(118, 72), (132, 88), (121, 79), (128, 84), (120, 80)]) }
-    private var bpV3: [MeasurementOut] { bpSeries([(118, 76), (125, nil), (131, 84)]) }
-    private var bpV4: [MeasurementOut] { bpSeries([(118, 76), (131, 84), (125, nil)]) }
-    private var bpV5: [MeasurementOut] { bpSeries([(118, nil), (125, nil)]) }
-    private var bpSplit: [MeasurementOut] { bpSeries([(118, 95), (85, 70), (130, 55), (110, 55), (110, 70)]) }
-
-    private func bpInsightTiles(_ s: [MeasurementOut], minor: Bool = false) -> [(String, String)] {
-        metricInsightTiles("blood_pressure", s, analyzeSeries(s, false)!, "mmHg", 90, 120, false, minor)
-    }
-
-    func testDiastolicSeriesIsTheSecondValueAsItsOwnSeries() {
-        let v3 = bpV3
-        let dia = diastolicSeries(v3)
-        XCTAssertEqual([76.0, 84.0], dia.map { $0.value })
-        XCTAssertTrue(dia.allSatisfy { $0.value2 == nil })
-        // The same readings, times and ids — a reading without a diastolic is dropped.
-        XCTAssertEqual(["bp0", "bp2"], dia.map { $0.id })
-        XCTAssertEqual([v3[0].measured_at, v3[2].measured_at], dia.map { $0.measured_at })
-        XCTAssertTrue(diastolicSeries(bpV5).isEmpty)
-    }
-
-    func testBpFiguresPairTheNewestReadingAndRoundWholeMmHg() {
-        XCTAssertEqual(
-            BpFigures(
-                latestSys: 120, latestDia: 80, meanSys: 124, meanDia: 81, // 123.8, 80.6
-                minSys: 118, maxSys: 132, minDia: 72, maxDia: 88
-            ),
-            bpFigures(bpV1)
-        )
-
-        let v3 = bpFigures(bpV3)!
-        XCTAssertEqual(125, v3.meanSys)
-        XCTAssertEqual(80, v3.meanDia)
-        XCTAssertEqual(131.0, v3.latestSys)
-        XCTAssertEqual(84.0, v3.latestDia)
-        XCTAssertEqual(76.0, v3.minDia)
-        XCTAssertEqual(84.0, v3.maxDia)
-
-        // Both halves of "Latest" come from the SAME reading — never the newest diastolic on hand.
-        let v4 = bpFigures(bpV4)!
-        XCTAssertEqual(125.0, v4.latestSys)
-        XCTAssertNil(v4.latestDia)
-
-        XCTAssertNil(bpFigures(bpV5))
-        XCTAssertNil(bpFigures([]))
-        // Half-up, never truncated.
-        XCTAssertEqual(120, bpFigures(bpSeries([(119, 79), (120, 79)]))!.meanSys)
-        // The newest reading is found by time, not by position…
-        let v1 = bpV1
-        let shuffled = bpFigures([v1[4], v1[0], v1[2], v1[1], v1[3]])!
-        XCTAssertEqual(120.0, shuffled.latestSys)
-        XCTAssertEqual(80.0, shuffled.latestDia)
-        // …and readings taken at the same moment keep their input order.
-        var first = v1[0]
-        first.value = 120
-        first.value2 = 80
-        var later = v1[0]
-        later.id = "later"
-        later.value = 125
-        later.value2 = 85
-        XCTAssertEqual(125.0, bpFigures([first, later])!.latestSys)
-    }
-
-    func testBpKeyFigureTilesReadLikeTheWebKeyFigures() {
-        let tiles = bpKeyFigureTiles(bpV1, "mmHg")
-        XCTAssertEqual(["Latest", "Range"], tiles.map { $0.0 })
-        XCTAssertEqual(["120/80 mmHg", "118/72–132/88 mmHg"], tiles.map { $0.1 })
-        XCTAssertEqual("125/— mmHg", bpKeyFigureTiles(bpV4, "mmHg").first?.1)
-        XCTAssertEqual("120/80", bpKeyFigureTiles(bpV1, nil).first?.1)
-        XCTAssertTrue(bpKeyFigureTiles(bpV5, "mmHg").isEmpty)
-    }
-
-    func testBpBelowStage1PctCountsOnlyReadingsWithBothValues() {
-        // 118/76 and 124/79 are below; 131/84 and 126/82 are not; 120/— has no pair and doesn't
-        // count at all (the old filter read it as 120/0, "below").
-        XCTAssertEqual(50, bpBelowStage1Pct(bpSeries([(118, 76), (124, 79), (131, 84), (120, nil), (126, 82)])))
-        XCTAssertEqual(40, bpBelowStage1Pct(bpV1))
-        // (125, —) is in neither numerator nor denominator: 1 of 2.
-        XCTAssertEqual(50, bpBelowStage1Pct(bpV3))
-        // Half-up: 2 of 3 is 67, not 66.
-        XCTAssertEqual(67, bpBelowStage1Pct(bpSeries([(118, 76), (124, 79), (131, 84)])))
-        // Strict cut-offs: 129/79 is below, 130/79 and 129/80 are not.
-        XCTAssertEqual(100, bpBelowStage1Pct(bpSeries([(129, 79)])))
-        XCTAssertEqual(0, bpBelowStage1Pct(bpSeries([(130, 79)])))
-        XCTAssertEqual(0, bpBelowStage1Pct(bpSeries([(129, 80)])))
-        XCTAssertNil(bpBelowStage1Pct(bpV5))
-        XCTAssertNil(bpBelowStage1Pct([]))
-    }
-
-    func testBelow13080IsExactlyTheNormalAndElevatedCategories() {
-        // The tile and the Category tile must never contradict each other on one reading value.
-        // Five of each component: a mean category needs them (bpMeanSufficient).
-        for sys in [100.0, 119, 120, 129, 130, 139, 140, 179, 180] {
-            for dia in [60.0, 79, 80, 89, 90, 119, 120] {
-                let five = bpSeries(Array(repeating: (sys, dia), count: 5))
-                let category = bpInsightTiles(five).first { $0.0 == "Category" }?.1
-                let below = category == "Normal" || category == "Elevated"
-                XCTAssertEqual(below ? 100 : 0, bpBelowStage1Pct(five), "\(sys)/\(dia)")
-            }
-        }
-    }
-
-    func testRangeDistributionRoundsHalfUpLikeTheWebTwin() {
-        XCTAssertEqual(RangeDist(below: 20, within: 60, above: 20), rangeDistribution([1, 2, 3, 4, 5], 2, 4))
-        XCTAssertEqual(RangeDist(below: 33, within: 67, above: 0), rangeDistribution([1, 2, 3], 2, 3))
-        XCTAssertEqual(RangeDist(below: 0, within: 67, above: 33), rangeDistribution([1, 2, 3], 1, 2))
-        XCTAssertNil(rangeDistribution([1, 2], nil, nil))
-        XCTAssertNil(rangeDistribution([], 1, 2))
-    }
-
-    func testBpMeanVerdictRequiresFiveOfEachComponent() {
-        // ↔ web analytics.test.ts / Python summary policy / Android TwinLogicTest.
-        for count in [0, 1, 4] {
-            XCTAssertFalse(bpMeanSufficient(5, count))
-            XCTAssertFalse(bpMeanSufficient(count, 5))
-        }
-        XCTAssertTrue(bpMeanSufficient(5, 5))
-    }
-
-    func testBpRangeDistributionCountsAReadingOutIfEitherValueIs() {
-        let band = DrawableBand(low: 90, high: 120, value2Low: 60, value2High: 80)
-        // 118/95 above (diastolic) · 110/70 within · 125/75 above · 85/70 below · 100/65 within
-        XCTAssertEqual(
-            RangeDist(below: 20, within: 40, above: 40),
-            bpRangeDistribution(bpSeries([(118, 95), (110, 70), (125, 75), (85, 70), (100, 65)]), band)
-        )
-        XCTAssertEqual(RangeDist(below: 0, within: 40, above: 60), bpRangeDistribution(bpV1, band))
-        // High wins a split.
-        XCTAssertEqual(RangeDist(below: 0, within: 0, above: 100), bpRangeDistribution(bpSeries([(85, 95)]), band))
-        XCTAssertEqual(RangeDist(below: 40, within: 20, above: 40), bpRangeDistribution(bpSplit, band))
-        // A missing partner cannot establish a normal paired share.
-        XCTAssertNil(bpRangeDistribution(bpSeries([(110, nil)]), band))
-        XCTAssertNil(bpRangeDistribution(bpSeries([(125, nil)]), band))
-        // ↔ web analytics.test.ts / Python summary policy / Android TwinLogicTest.
-        let paired = bpSeries(Array(repeating: (110, 70), count: 100))
-        XCTAssertEqual(RangeDist(below: 0, within: 100, above: 0), bpRangeDistribution(paired + bpSeries([(110, nil)]), band))
-        XCTAssertEqual(RangeDist(below: 0, within: 100, above: 0), bpRangeDistribution(paired + bpSeries([(125, nil)]), band))
-        // No diastolic band: a paired share needs both pairs, so there is no share at all.
-        let sysOnly = DrawableBand(low: 90, high: 120)
-        XCTAssertNil(bpRangeDistribution(bpSeries([(110, 95)]), sysOnly))
-        // Nil without a systolic band or without readings.
-        XCTAssertNil(bpRangeDistribution(bpV1, DrawableBand(value2Low: 60, value2High: 80)))
-        XCTAssertNil(bpRangeDistribution([], band))
-    }
-
     func testBpRangeCaptionNamesBothBands() {
         XCTAssertEqual(
             "Systolic 90–120 · diastolic 60–80 mmHg. A reading counts as above or below if either value is.",
@@ -1882,40 +1638,6 @@ final class TwinLogicTests: XCTestCase {
         XCTAssertNil(bpRangeCaption(90, nil, 60, 80, "mmHg"))
     }
 
-    func testTheDiastolicSeriesRunsThroughTheExistingPatternHelpers() {
-        func bp(_ i: Int, _ sys: Double, _ dia: Double?, _ iso: String) -> MeasurementOut {
-            MeasurementOut(
-                id: "p\(i)", member_id: "m1", metric_type: "blood_pressure", unit: "mmHg",
-                measured_at: iso, value: sys, value2: dia
-            )
-        }
-        let parts = [
-            bp(0, 130, 80, localIso(2026, 1, 5, 2)),
-            bp(1, 140, 90, localIso(2026, 1, 5, 8)),
-            bp(2, 120, nil, localIso(2026, 1, 5, 8, 30)),
-        ]
-        let dia = partOfDayAverages(diastolicSeries(parts))
-        XCTAssertEqual(80.0, dia[0].mean, accuracy: eps)
-        XCTAssertEqual(1, dia[0].count)
-        XCTAssertEqual(90.0, dia[1].mean, accuracy: eps)
-        XCTAssertEqual(1, dia[1].count)
-        // The systolic series is unchanged: Morning averages both 08:xx readings.
-        let sys = partOfDayAverages(parts)
-        XCTAssertEqual(130.0, sys[1].mean, accuracy: eps)
-        XCTAssertEqual(2, sys[1].count)
-
-        let days = [
-            bp(0, 130, 80, localIso(2026, 1, 5, 8)),
-            bp(1, 140, 90, localIso(2026, 1, 5, 20)),
-            bp(2, 120, nil, localIso(2026, 1, 6, 8)),
-        ]
-        let week = dayOfWeekAverages(diastolicSeries(days), false)
-        XCTAssertEqual("Mon", week[0].label)
-        XCTAssertEqual(85.0, week[0].mean, accuracy: eps)
-        XCTAssertEqual(1, week[0].count)
-        XCTAssertEqual(0, week[1].count) // Tuesday's reading had no diastolic
-    }
-
     // The same people as tests/test_report_builder.py and viewer report.test.ts.
     func testAKnownMinorIsUnder18ByEitherBirthField() {
         let today = LocalDate.parse("2026-07-01")!
@@ -1930,43 +1652,6 @@ final class TwinLogicTests: XCTestCase {
         // The people list hasn't loaded or failed to load.
         XCTAssertTrue(mayBeMinor(nil))
         XCTAssertNil(minorIfRead(nil))
-    }
-
-    func testBpInsightTilesRoundTheAverageAndLabelTheStage1Share() {
-        // A mean of 119.5 is 120 — "Elevated" — not a truncated 119 "Normal".
-        let tiles = bpInsightTiles(bpSeries([(119, 79), (120, 79), (119, 79), (120, 79), (119.5, 79)]))
-        XCTAssertEqual(["Average BP", "Category", "Below 130/80"], tiles.map { $0.0 })
-        XCTAssertEqual(["120/79 mmHg", "Elevated", "100%"], tiles.map { $0.1 })
-        // The stages are adults' cut-points: a known child gets the average alone.
-        let five = bpSeries([(119, 79), (120, 79), (119, 79), (120, 79), (119.5, 79)])
-        XCTAssertEqual(["Average BP"], bpInsightTiles(five, minor: true).map { $0.0 })
-        XCTAssertEqual(["120/79 mmHg"], bpInsightTiles(five, minor: true).map { $0.1 })
-        // Fewer than five of each component: no mean category (bpMeanSufficient).
-        let two = bpInsightTiles(bpSeries([(119, 79), (120, 79)]))
-        XCTAssertEqual(["Average BP", "Below 130/80"], two.map { $0.0 })
-        // No diastolic at all: an average, no invented "/0", no share of nothing and no category.
-        let sysOnly = bpInsightTiles(bpV5)
-        XCTAssertEqual(["Average BP"], sysOnly.map { $0.0 })
-        XCTAssertEqual(["122/— mmHg"], sysOnly.map { $0.1 })
-    }
-
-    func testEveryMobileInsightPercentageRoundsHalfUp() {
-        func series(_ metric: String, _ values: [Double]) -> [MeasurementOut] {
-            values.enumerated().map { i, v in
-                MeasurementOut(
-                    id: "\(metric)\(i)", member_id: "m1", metric_type: metric,
-                    measured_at: localIso(2026, 1, 5 + i, 0), value: v
-                )
-            }
-        }
-        func tile(_ metric: String, _ s: [MeasurementOut], _ label: String, _ low: Double? = nil, _ high: Double? = nil) -> String? {
-            metricInsightTiles(metric, s, analyzeSeries(s, false)!, nil, low, high, false).first { $0.0 == label }?.1
-        }
-        // Two of three is 67% on web (Math.round); the mobile floor division said 66%.
-        // The fixed-band tiles ("In 60–100 bpm", "In 12–20 /min") are gone: only a range the person chose is compared with.
-        XCTAssertNil(tile("heart_rate", series("heart_rate", [58, 72, 90]), "In 60–100 bpm"))
-        XCTAssertNil(tile("respiratory_rate", series("respiratory_rate", [14, 16, 22]), "In 12–20 /min"))
-        XCTAssertEqual("67%", tile("other", series("other", [3, 4, 6]), "Within range", 1, 5))
     }
 
     // --- body composition (web twin: schedule.ts) -----------------------------------------
@@ -1988,18 +1673,6 @@ final class TwinLogicTests: XCTestCase {
         XCTAssertEqual("Underweight", bmiCategory(16.0))
         XCTAssertNil(bmiCategory(31.0, true))
         XCTAssertEqual("Obese", bmiCategory(31.0, false))
-        // The analytics panel's tiles: a known child keeps "Latest BMI" but gets no "Category".
-        let bmi = [15.8, 16.0].enumerated().map { i, v in
-            MeasurementOut(
-                id: "bmi\(i)", member_id: "m1", metric_type: "bmi",
-                measured_at: localIso(2026, 1, 5 + i, 0), value: v
-            )
-        }
-        func tiles(_ minor: Bool) -> [String] {
-            metricInsightTiles("bmi", bmi, analyzeSeries(bmi, false)!, nil, nil, nil, false, minor).map { "\($0.0)=\($0.1)" }
-        }
-        XCTAssertEqual(["Latest BMI=16"], tiles(true))
-        XCTAssertEqual(["Latest BMI=16", "Category=Underweight"], tiles(false))
     }
 
     // The body-shape cut-points are adults' too. Same vectors as web analytics.test.ts /
@@ -2055,14 +1728,6 @@ final class TwinLogicTests: XCTestCase {
         // Born after the reference day: no age, never a negative one.
         XCTAssertNil(memberAgeYears("2027-01-01", nil, false, nil, today))
         XCTAssertNil(memberAgeYears(nil, 2027, false, nil, today))
-    }
-
-    // --- medianOf (web twin: percentiles.ts) ----------------------------------------------
-
-    func testMedianHandlesOddEvenAndEmpty() {
-        XCTAssertEqual(2.0, medianOf([3.0, 1.0, 2.0])!, accuracy: eps) // unsorted, odd
-        XCTAssertEqual(2.5, medianOf([1.0, 2.0, 3.0, 4.0])!, accuracy: eps) // even → mean of middle two
-        XCTAssertNil(medianOf([]))
     }
 
     // --- pearson (web twin: analytics.ts) -------------------------------------------------
@@ -3361,8 +3026,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual("day", Grain.day.rawValue)
         // The server's own per-request bound (`Settings.rollup_max_days`) — a wider span 422s.
         XCTAssertEqual(3660, bucketMaxDays)
-        XCTAssertEqual(30, rawAnalyticsDays)
-        XCTAssertEqual(90, rawTirDays)
     }
 
     // A raw window the server refuses (422 raw_window_too_large) is charted from
@@ -3508,36 +3171,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual(78.0, (try XCTUnwrap(bucketToPoint(bp))).value2!, accuracy: eps)
     }
 
-    /// Twin: android `bucket_weighted_mean_averages_readings_not_bucket_means`,
-    /// web `bucketWeightedMean` cases in rollup.test.ts.
-    func testBucketWeightedMeanAveragesReadingsNotBucketMeans() {
-        func bucket(_ day: String, _ count: Int, _ mean: Double) -> MeasurementDailyOut {
-            MeasurementDailyOut(
-                member_id: "m1", metric_type: "blood_glucose", day: day, grain: "day", hour: -1,
-                count: count, mean: mean, min: mean, max: mean, first: mean, last: mean,
-                total: Double(count) * mean, unit: "mmol/L"
-            )
-        }
-        let days = [
-            bucket("2026-08-06", 288, 5.0),
-            bucket("2026-08-07", 288, 5.0),
-            bucket("2026-08-08", 288, 5.0),
-            bucket("2026-08-09", 288, 5.0),
-            bucket("2026-08-10", 3, 15.0),
-        ]
-        XCTAssertEqual(5805.0 / 1155.0, bucketWeightedMean(days)!, accuracy: eps)
-        // What it must NOT report: a 3-reading day weighted like a 288-reading day.
-        XCTAssertEqual(7.0, days.compactMap { $0.mean }.reduce(0, +) / 5.0, accuracy: eps)
-        // Equal counts collapse to the plain mean; nothing to weight a reading-less window by.
-        XCTAssertEqual(
-            6.0,
-            bucketWeightedMean([bucket("2026-08-09", 96, 5.0), bucket("2026-08-10", 96, 7.0)])!,
-            accuracy: eps
-        )
-        XCTAssertNil(bucketWeightedMean([]))
-        XCTAssertNil(bucketWeightedMean([bucket("2026-08-10", 0, 0.0)]))
-    }
-
     // --- sparse series ----
     // TWIN: web rollup.test.ts / timeRange.test.ts / analytics.test.ts / schedule.test.ts and
     // android TwinLogicTest.kt pin these SAME vectors, so a one-reading series opens on the same
@@ -3632,61 +3265,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual("Show all", showWindowLabel("all"))
     }
 
-    private func inrReading(_ day: Int, _ value: Double) -> MeasurementOut {
-        MeasurementOut(
-            id: "inr\(day)", member_id: "p1", metric_type: "inr",
-            measured_at: "2026-01-0\(day + 1)T12:00:00Z", value: value, source: "home_test"
-        )
-    }
-
-    func testAnalyticsTierHidesBelowTwoTrimsBelowFiveShowsAllFromFive() {
-        XCTAssertEqual(AnalyticsTier.hidden, analyticsTier(0))
-        XCTAssertEqual(AnalyticsTier.hidden, analyticsTier(1))
-        XCTAssertEqual(AnalyticsTier.sparse, analyticsTier(2))
-        XCTAssertEqual(AnalyticsTier.sparse, analyticsTier(4))
-        XCTAssertEqual(AnalyticsTier.full, analyticsTier(5))
-    }
-
-    func testAnalyticsTierCountCountsReadingsPreferringTheServersCount() {
-        let three = analyzeSeries([inrReading(0, 2.5), inrReading(1, 2.6), inrReading(2, 2.7)], false)
-        XCTAssertEqual(3, analyticsTierCount(three))
-        XCTAssertEqual(40, analyticsTierCount(three, 40))
-        XCTAssertEqual(0, analyticsTierCount(nil))
-    }
-
-    func testThePanelHeaderStatesTheTrueReadingCount() {
-        // Under a chart reading "n = 4032 (showing 1000)", the panel said "1000 readings".
-        // The screen's true count (the summary's n) wins; buckets and day totals keep their nouns.
-        let six = (0..<6).map { inrReading($0, 2.0 + Double($0) * 0.1) }
-        let raw = analyzeSeries(six, false)!
-        XCTAssertEqual("4032 readings", analyticsCountLine(raw, .raw, false, 4032))
-        XCTAssertEqual("6 readings", analyticsCountLine(raw, .raw, false, nil))
-        XCTAssertEqual("6 days", analyticsCountLine(raw, .day, false, 4032))
-        XCTAssertEqual("6 hours", analyticsCountLine(raw, .hour, false, nil))
-        let water = six.map { r -> MeasurementOut in
-            var w = r
-            w.metric_type = "other"
-            w.custom_metric = "water"
-            return w
-        }
-        XCTAssertEqual("6 days", analyticsCountLine(analyzeSeries(water, true)!, .raw, true, 40))
-    }
-
-    func testAnalyticsTierCountCountsDaysForACumulativeMetric() {
-        // Five water readings minutes apart are ONE day of data (the minutes keep them on one
-        // local day in every zone).
-        let sameDay = (0..<5).map { i in
-            MeasurementOut(
-                id: "w\(i)", member_id: "p1", metric_type: "other",
-                measured_at: "2026-01-01T12:0\(i):00Z", value: 250.0, source: "manual",
-                custom_metric: "water"
-            )
-        }
-        let stats = analyzeSeries(sameDay, true)
-        XCTAssertEqual(1, analyticsTierCount(stats, 5))
-        XCTAssertEqual(AnalyticsTier.hidden, analyticsTier(analyticsTierCount(stats, 5)))
-    }
-
     func testSparseStatsHintSaysWhatUnlocksTheRestInTheUnitTheTierCounts() {
         XCTAssertEqual(
             "Median, spread and patterns appear once there are 5 readings in this window.",
@@ -3725,7 +3303,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual(70.01, a.low, accuracy: eps)
         XCTAssertEqual(95.39, a.high, accuracy: eps)
         XCTAssertEqual([0, 1], [a.below, a.above])
-        XCTAssertEqual(82.5, a.fencedMean, accuracy: eps)
         XCTAssertEqual([82.0, 83.0], [a.typicalMin, a.typicalMax])
         // Order-independent.
         XCTAssertEqual(a, extremeReadings([260, 83.0, 82.0, 82.6, 82.4]))
@@ -3741,27 +3318,23 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual(69.7, e.low, accuracy: eps)
         XCTAssertEqual(94.3, e.high, accuracy: eps)
         XCTAssertEqual(1, e.above)
-        XCTAssertEqual(82.0, e.fencedMean, accuracy: eps)
         XCTAssertEqual([82.0, 82.0], [e.typicalMin, e.typicalMax])
         // F: a reading far BELOW the rest (stones typed as kg).
         let f = extremeReadings([82.1, 82.3, 82.5, 82.8, 83.0, 13.0])!
         XCTAssertEqual(69.79, f.low, accuracy: eps)
         XCTAssertEqual(95.085, f.high, accuracy: eps)
         XCTAssertEqual([1, 0], [f.below, f.above])
-        XCTAssertEqual(82.54, f.fencedMean, accuracy: eps)
         XCTAssertEqual([82.1, 83.0], [f.typicalMin, f.typicalMax])
         // G: several extremes.
         let g = extremeReadings([60, 62, 64, 66, 68, 70, 72, 200, 210])!
         XCTAssertEqual([40.0, 96.0], [g.low, g.high])
         XCTAssertEqual(2, g.above)
-        XCTAssertEqual(66.0, g.fencedMean, accuracy: eps)
         XCTAssertEqual([60.0, 72.0], [g.typicalMin, g.typicalMax])
         // H: a reading exactly on a fence is an inlier.
         XCTAssertNil(extremeReadings([10, 10, 10, 10, 11.5]))
         let h = extremeReadings([10, 10, 10, 10, 11.6])!
         XCTAssertEqual(11.5, h.high, accuracy: eps)
         XCTAssertEqual(1, h.above)
-        XCTAssertEqual(10.0, h.fencedMean, accuracy: eps)
     }
 
     func testExtremeReadingsFenceEachBloodPressureSeriesOnItsOwn() {
@@ -3769,24 +3342,11 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual(101.7, sys.low, accuracy: eps)
         XCTAssertEqual(143.3, sys.high, accuracy: eps)
         XCTAssertEqual(1, sys.above)
-        XCTAssertEqual(121.25, sys.fencedMean, accuracy: eps)
         // Pooled with the diastolic values, the systolic typo hides.
         XCTAssertNil(extremeReadings([118, 120, 122, 125, 240, 78, 80, 79, 81, 82]))
     }
 
-    func testExtremeAverageNoteAndOffAxisCaptionCopyIsIdentical() {
-        XCTAssertEqual(
-            "1 extreme reading pulls this average up. Without it: 82.5 kg.",
-            extremeAverageNote(0, 1, true, "82.5 kg")
-        )
-        XCTAssertEqual(
-            "2 extreme readings pull this average up. Without them: 66 bpm.",
-            extremeAverageNote(0, 2, true, "66 bpm")
-        )
-        XCTAssertEqual(
-            "1 extreme reading pulls this average down. Without it: 82.5 kg.",
-            extremeAverageNote(1, 0, false, "82.5 kg")
-        )
+    func testOffAxisCaptionCopyIsIdentical() {
         XCTAssertEqual("Focused on usual readings: 1 reading above the axis", offAxisCaption(1, 0))
         XCTAssertEqual("Focused on usual readings: 2 readings above and 1 below the axis", offAxisCaption(2, 1))
         XCTAssertEqual("Focused on usual readings: 1 reading below the axis", offAxisCaption(0, 1))
@@ -7088,7 +6648,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         let missing = MeasurementDailyOut(member_id: "m", metric_type: "blood_glucose", day: "2026-10-25", count: 0, n_total: 1, excluded_unconvertible: 1, unavailable_reason: "no_convertible_values", mean: nil, min: nil, max: nil, total: nil)
         XCTAssertNil(bucketToPoint(missing))
         XCTAssertNil(bucketToBand(missing))
-        XCTAssertNil(bucketWeightedMean([missing]))
         var incomplete = missing
         incomplete.count = 1
         incomplete.unavailable_reason = nil
@@ -7096,7 +6655,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         incomplete.min = 4
         incomplete.max = 6
         XCTAssertNil(bucketToPoint(incomplete))
-        XCTAssertNil(bucketWeightedMean([incomplete]))
     }
     func test_overnight_samples_and_resp_average_are_canonical() {
         let start=measuredMillis("2026-10-16T00:00:00Z"),win=NightWindow(start:measuredMillis("2026-10-16T00:00:00Z"),end:measuredMillis("2026-10-16T01:00:00Z"))

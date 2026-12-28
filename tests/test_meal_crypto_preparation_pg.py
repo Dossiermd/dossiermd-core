@@ -13,8 +13,8 @@ from app.models.family_key import FamilyKey
 from app.models.nutrition import MealPhoto
 from app.security import recovery
 from app.security.locks import acquire_family_crypto_lock
-from app.security.rotation import rotate_family_dek
 from app.services import image_sanitize, meal_photo
+from tests.key_change_helpers import change_family_keys
 from tests.test_meal_crypto_preparation import ORIGINAL, PREPARED, run_upload, seed_upload
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race]
@@ -71,7 +71,7 @@ async def test_meal_photo_sanitize_finite_quota_keeps_locks_available(pg_race, m
                 async with pg_race.observer() as competitor:
                     assert await acquire_family_crypto_lock(competitor, seed.family_id)
                     if change == "rotation":
-                        await rotate_family_dek(
+                        await change_family_keys(
                             competitor, seed.family_id, current.principal, prepared=material
                         )
                     elif change == "member":

@@ -15,6 +15,7 @@ from sqlalchemy import event, func, select
 from sqlalchemy.exc import OperationalError
 
 from app import db
+from app.api import opaque_auth
 from app.audit.context import (
     AuditContextMiddleware,
     AuditRequestContext,
@@ -248,7 +249,7 @@ async def test_an_attempt_refused_by_admission_writes_nothing(client, monkeypatc
     async def refused(*_, **__):
         raise HTTPException(429, "slow down")
 
-    monkeypatch.setattr("app.api.auth.auth_admit", refused)
+    monkeypatch.setattr("app.api.opaque_auth.auth_admit", refused)
     reply = await password_login(client, EMAIL, "not the password at all", device=DEVICE)
     assert reply.status_code == 429
     assert await rows(AuditAction.login_failed) == []
@@ -269,10 +270,13 @@ async def test_a_failed_audit_write_leaves_the_refusal_a_401(client, monkeypatch
 async def test_a_ledger_outage_still_leaves_the_row(client, monkeypatch):
     await _register(client, EMAIL, DEVICE)
 
-    async def unfinished(*_, **__):
-        return False
+    real, calls = opaque_auth.auth_finish, []
 
-    monkeypatch.setattr("app.api.auth.auth_finish", unfinished)
+    async def unfinished(*args, **kwargs):
+        calls.append(kwargs)  # the start's own charge is stored; the finish's is not
+        return await real(*args, **kwargs) if len(calls) == 1 else False
+
+    monkeypatch.setattr("app.api.opaque_auth.auth_finish", unfinished)
     reply = await password_login(client, EMAIL, "not the password at all", device=DEVICE)
     assert reply.status_code == 503
     assert len(await rows(AuditAction.login_failed)) == 1

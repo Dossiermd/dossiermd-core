@@ -154,8 +154,8 @@ final class ClientSignalTests: XCTestCase {
             },
             "tno_mode": { [self] in
                 let table = try XCTUnwrap(fixture["tno_mode"] as? [String: Any])
-                XCTAssertEqual(table["known"] as? [String], ["compat", "enforce"])
-                let names: [TnoMode: String] = [.compat: "compat", .enforce: "enforce", .updateRequired: "update_required"]
+                XCTAssertEqual(table["known"] as? [String], ["enforce"])
+                let names: [TnoMode: String] = [.enforce: "enforce", .updateRequired: "update_required"]
                 let cases = try XCTUnwrap(table["cases"] as? [[String: Any]])
                 XCTAssertFalse(cases.isEmpty)
                 for row in cases {

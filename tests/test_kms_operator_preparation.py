@@ -15,11 +15,9 @@ import uuid
 
 import httpx
 import pytest
-from cryptography.exceptions import InvalidTag
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.models.family_key import FamilyKey
 from app.models.family_key_change import FamilyKeyChange
 from app.models.inbound_mail import InboundAddress
 from app.models.integration import Integration
@@ -27,7 +25,7 @@ from app.models.user import User
 from app.security import rotation
 from app.security.kms import KMSBusy, LocalKMS, ServiceKMS
 from app.security.kms_preparation import OperatorPacer
-from app.security.rotation import _family_aad, rewrap_all
+from app.security.rotation import rewrap_all
 from app.services.oauth_health import join_kms_credential, kms_credential_aad
 from kms.budgets import Budgets
 from tests.kms_cases import SERVICE_TOKEN, load_service
@@ -71,7 +69,6 @@ async def _engine():
                 sync,
                 tables=[
                     User.__table__,
-                    FamilyKey.__table__,
                     InboundAddress.__table__,
                     Integration.__table__,
                     FamilyKeyChange.__table__,
@@ -81,14 +78,7 @@ async def _engine():
     return engine
 
 
-async def _seed(session, local: LocalKMS, *, families: int, users: int):
-    deks = {}
-    for n in range(families):
-        fid = uuid.UUID(int=n + 1)
-        deks[fid] = secrets.token_bytes(32)
-        session.add(
-            FamilyKey(family_id=fid, wrapped_dek=local.wrap(deks[fid], aad=_family_aad(fid)))
-        )
+async def _seed(session, local: LocalKMS, *, users: int):
     secrets_by_user = {}
     tokens = {}
     for n in range(users):
@@ -122,7 +112,7 @@ async def _seed(session, local: LocalKMS, *, families: int, users: int):
             )
         )
     await session.commit()
-    return deks, secrets_by_user, tokens
+    return secrets_by_user, tokens
 
 
 @pytest.mark.asyncio
@@ -139,7 +129,6 @@ async def test_master_rewrap_can_run_again_after_it_finished(scaled_service):
 
     async def stored(session):
         return (
-            list(await session.scalars(select(FamilyKey.wrapped_dek))),
             list(await session.scalars(select(User.totp_secret))),
             list(await session.scalars(select(InboundAddress.token_wrapped))),
             list(await session.scalars(select(Integration.credentials_ciphertext))),
@@ -147,7 +136,7 @@ async def test_master_rewrap_can_run_again_after_it_finished(scaled_service):
 
     try:
         async with async_sessionmaker(engine)() as session:
-            await _seed(session, local_old, families=1, users=2)
+            await _seed(session, local_old, users=2)
             connector = uuid.uuid4()
             session.add(
                 Integration(
@@ -169,15 +158,11 @@ async def test_master_rewrap_can_run_again_after_it_finished(scaled_service):
             moved = await stored(session)
 
             for key, skipped in ((new, (0, 0, 0)), (LocalKMS(secrets.token_bytes(32)), (2, 2, 1))):
-                # A family's own key still stops a wrong new key; these have none to stop it.
-                if key is not new:
-                    await session.execute(delete(FamilyKey))
                 again = await rewrap_all(
                     session, old, key, pacer=OperatorPacer(clock=clock, sleep=sleep)
                 )
                 await session.commit()
                 assert again == {
-                    "families": 0,
                     "totp_rewrapped": 0,
                     "totp_skipped": skipped[0],
                     "inbound_rewrapped": 0,
@@ -185,7 +170,7 @@ async def test_master_rewrap_can_run_again_after_it_finished(scaled_service):
                     "integrations_rewrapped": 0,
                     "integrations_skipped": skipped[2],
                 }
-                assert (await stored(session))[1:] == moved[1:]
+                assert await stored(session) == moved
 
             # A credential too short to be a wrap is skipped without asking the key service.
             row = await session.get(Integration, connector)
@@ -216,7 +201,7 @@ async def test_master_rewrap_succeeds_beyond_one_window_with_nothing_held(scaled
     engine = await _engine()
     try:
         async with async_sessionmaker(engine)() as session:
-            deks, totps, tokens = await _seed(session, local_old, families=4, users=3)
+            totps, tokens = await _seed(session, local_old, users=3)
             waits: list[tuple[bool, dict]] = []
 
             async def sleep(seconds: float) -> None:
@@ -232,7 +217,6 @@ async def test_master_rewrap_succeeds_beyond_one_window_with_nothing_held(scaled
             await session.commit()
             assert len(calls) == apply_calls_before_commit  # the commit makes no KMS call
             assert counts == {
-                "families": 4,
                 "totp_rewrapped": 3,
                 "totp_skipped": 0,
                 "inbound_rewrapped": 3,
@@ -243,15 +227,8 @@ async def test_master_rewrap_succeeds_beyond_one_window_with_nothing_held(scaled
             assert pacer.busy_count > 0 and pacer.waited_seconds >= 60
             assert waits and all(not open_tx and not locks for open_tx, locks in waits)
             # Exactly the operations needed plus the refused attempts: nothing replayed.
-            admitted = 4 + 3 + 3
+            admitted = 3 + 3
             assert len(calls) == admitted + pacer.busy_count
-            for row in await session.scalars(select(FamilyKey)):
-                assert (
-                    new.unwrap(row.wrapped_dek, aad=_family_aad(row.family_id))
-                    == deks[row.family_id]
-                )
-                with pytest.raises(InvalidTag):
-                    local_old.unwrap(row.wrapped_dek, aad=_family_aad(row.family_id))
             for user in await session.scalars(select(User)):
                 raw = base64.b64decode(user.totp_secret)
                 assert new.unwrap(raw, aad=f"totp:{user.id}".encode()) == totps[user.id]
@@ -271,7 +248,7 @@ async def test_a_terminal_refusal_after_the_deadline_leaves_every_credential_old
     engine = await _engine()
     try:
         async with async_sessionmaker(engine)() as session:
-            _, totps, _ = await _seed(session, local_old, families=1, users=3)
+            totps, _ = await _seed(session, local_old, users=3)
             before = {u.id: u.totp_secret for u in await session.scalars(select(User))}
 
             async def sleep(seconds: float) -> None:
@@ -299,7 +276,7 @@ async def test_a_credential_changed_after_preparation_aborts_the_whole_apply(sca
     engine = await _engine()
     try:
         async with async_sessionmaker(engine)() as session:
-            await _seed(session, local_old, families=0, users=2)
+            await _seed(session, local_old, users=2)
             from app.security import rotation
 
             real_apply = rotation._apply_totp
@@ -355,16 +332,3 @@ def test_cli_terminal_busy_is_one_fixed_line_and_exit_1(monkeypatch, capsys):
     assert captured.out == ""
     assert captured.err == "error: key service is busy. Try again in 7 seconds.\n"
     assert cli.kms_busy_diagnostic(1) == "error: key service is busy. Try again in 1 second."
-
-
-def test_rotation_wraps_the_new_key_before_touching_any_row():
-    """A refusal on the new master wrap leaves nothing staged (no new blobs to orphan)."""
-    import inspect
-
-    from app.security import rotation
-
-    source = inspect.getsource(rotation.rotate_family_dek)
-    assert source.index("new_wrapped_dek = await get_kms().wrap_async") < source.index(
-        "_reencrypt_model("
-    )
-    assert "key_row.wrapped_dek = await" not in source

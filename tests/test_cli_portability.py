@@ -10,8 +10,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app import cli, db
 from app.backup.archive import create_backup_archive
 from app.config import get_settings
-from app.security import boundary
-from app.security.kms import LocalKMS
 from app.security.principal import Principal
 from tests.edition import hosted_cases
 from tests.test_scaling_backup import (
@@ -49,7 +47,6 @@ async def test_cli_restore_and_export_work_with_http_import_off(
     destination = async_sessionmaker(db_session.bind, expire_on_commit=False)
     monkeypatch.setattr(cli, "SessionLocal", destination)
     monkeypatch.setattr(db, "SessionLocal", destination)
-    monkeypatch.setattr(boundary, "get_kms", lambda: LocalKMS(b"\x17" * 32))
 
     async def forbidden(*args, **kwargs):
         raise AssertionError("operator portability must not call billing, HTTP import or step-up")
@@ -84,6 +81,8 @@ async def test_cli_restore_and_export_work_with_http_import_off(
                 "json",
                 "--out",
                 str(readable),
+                "--recovery-code",
+                phrase,
             ]
         )
     )
@@ -97,6 +96,8 @@ async def test_cli_restore_and_export_work_with_http_import_off(
                 family,
                 "--out",
                 str(archive_path),
+                "--recovery-code",
+                phrase,
             ]
         )
     )

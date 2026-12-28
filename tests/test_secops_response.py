@@ -63,7 +63,7 @@ from tests.session_cases import request_id
 from tests.test_auth_session_end import PASSWORD, _refusal_code, _register
 from tests.test_auth_step_up import MemoryRedis
 from tests.test_passkeys import _authentication_setup
-from tests.test_reset_enforcement import UNAVAILABLE, _request_reset, _reset
+from tests.test_reset_enforcement import UNAVAILABLE, _release, _request_reset, _reset
 from tests.test_session_enforcement_http import (
     NEW_PASSWORD,
     _login,
@@ -129,7 +129,8 @@ async def test_password_stops_working_and_mailbox_reset_restores_it(
 
     assert (await _login(client, email, DEVICE)).status_code == 401
     token = await _request_reset(client, mail, email)
-    assert (await _reset(client, token)).status_code == 204
+    assert (await _reset(client, token)).status_code == 202
+    assert await _release() == 1
     assert (await _login(client, email, DEVICE)).status_code == 401
     assert (await _login(client, email, DEVICE, NEW_PASSWORD)).status_code == 200
 
@@ -953,7 +954,7 @@ _SET_UP_AND_LEFT = {
     "export_jobs": "a job the account ran; its download needs a session",
     "family_key_changes": "a key change an owner asked for; signing the account out ends one that "
     "waits, and a finished one opens nothing to anyone",
-    "family_keys": "the recovery phrase holder; a reissued phrase is the rotate-dek case",
+    "family_keys": "the recovery phrase holder; a reissued phrase needs a change of the family's keys",
     "family_member_keys": "a family-key wrap this login signed for a member; it opens the key "
     "only to that member's own login, and whether they stay a member is the owner's call (the "
     "notice asks them to check Users & access); ending it would lock a real member out",

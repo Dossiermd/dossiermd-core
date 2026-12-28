@@ -80,10 +80,9 @@ export function useReauthPasskey(twoFactorEnabled: boolean | undefined, familyId
 
 /**
  * The ONE way a form confirms the current password. `prove("password", typed)` returns the body
- * fields to spread into the sensitive request: the password under that field for a password-hash
- * account, or `opaque_ceremony_id` + `opaque_ke3` with NO password for an account whose password
- * is never sent (`lib/opaqueAccount.ts`). The person types into the same field either way. Call
- * it last, right before the request: one proof is good for one request.
+ * fields to spread into the sensitive request: `opaque_ceremony_id` + `opaque_ke3`, and that
+ * field EMPTY, because the password is never sent (`lib/opaqueAccount.ts`). Call it last, right
+ * before the request: one proof is good for one request.
  */
 export function usePasswordProof() {
   const email = useContext(AuthContext)?.user?.email;

@@ -900,7 +900,14 @@ async def test_cli_unwrap_attribution(client, secops_on, monkeypatch, capsys):
     family_id = await first_family(client, registration)
     monkeypatch.setattr(cli, "SessionLocal", db.SessionLocal)
 
-    await cli._export(argparse.Namespace(family=str(family_id), format="json", out=None))
+    await cli._export(
+        argparse.Namespace(
+            family=str(family_id),
+            format="json",
+            out=None,
+            recovery_code=registration["recovery_code"],
+        )
+    )
 
     [unwrap] = [row for row in await audits(AuditAction.key_unwrap) if row.actor_id == "cli"]
     assert unwrap.actor_type is ActorType.worker

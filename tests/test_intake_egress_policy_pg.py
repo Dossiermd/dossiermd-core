@@ -153,12 +153,7 @@ async def run_intake_authority_race(
                         status = 200
                         released = len(
                             unpack_archive(
-                                await export_jobs.open_artifact(
-                                    node.session,
-                                    job,
-                                    await export_jobs.load_artifact(job),
-                                    export_jobs.EXPORT_PRINCIPAL,
-                                )
+                                export_jobs.open_artifact(job, await export_jobs.load_artifact(job))
                             )["intake_submissions"]
                         )
                     else:

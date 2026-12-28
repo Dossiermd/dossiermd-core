@@ -121,18 +121,6 @@ final class PatientFormattingDisplayTests: XCTestCase {
         XCTAssertTrue(hasLabel(host.view, "22/06/2026"))
     }
 
-    @MainActor func testCumulativeBestDayUsesCanonicalYearlessFieldsWithoutChangingTotals() async throws {
-        let rows = (0...6).map { i in #"{"id":"s\#(i)","member_id":"mem-1","metric_type":"steps","unit":"steps","value":\#((i + 1) * 100),"measured_at":"2026-06-\#(16 + i)T12:00:00Z"}"# }
-        let series = try JSONDecoder().decode([MeasurementOut].self, from: Data(("[" + rows.joined(separator: ",") + "]").utf8))
-        let host = UIHostingController(rootView: MetricAnalyticsPanel(series: series, metric: "steps", customMetric: nil,
-            unit: "steps", low: nil, high: nil, cumulative: true))
-        let window = mount(host)
-        defer { window.isHidden = true }
-        try await waitFor { self.hasLabel(host.view, "Best day · 22 Jun") }
-        XCTAssertEqual(analyzeSeries(series, true)?.bestDay?.0, "2026-06-22")
-        XCTAssertEqual(analyzeSeries(series, true)?.total, 2800)
-    }
-
     @MainActor func testPendingWorkoutDayUsesTheAccountFormatWithoutChangingTheStoredBody() async throws {
         let fixture = VMFixture.make()
         defer { fixture.tearDown() }

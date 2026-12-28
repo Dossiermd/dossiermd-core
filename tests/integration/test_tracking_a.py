@@ -347,7 +347,8 @@ async def test_journal_is_private_until_its_author_shares_it(client, *, mail):
 
     allowed = await read()
     assert allowed.status_code == 200, allowed.text
-    assert allowed.json()[0]["text"] == "Private words."
+    [row] = allowed.json()  # its words stay sealed with the author's own key
+    assert row["text"] == "" and row["encrypted_text"]
 
     # …but reading is not writing.
     wrote = await client.put(

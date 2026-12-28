@@ -68,10 +68,7 @@ export async function renderSettings(profilePatch: Partial<Me>, options: Options
     }, listTrustedSenders: [],
     logout: undefined, accountPolicy: {...accountPolicy, terms_url: null, privacy_url: null},
     twofaStatus: {enabled: false}, securityActivity: [], getCloseAccountPreview: {erase: [], shared: []},
-    // The Security and Devices screens read the server's mode and the login's key kind before
-    // offering any password form: by default a password-era server and a password-hash account
-    // (`src/test/accountMode.ts` describes the same two answers).
-    vaultEpoch: {epoch: {}, tno_mode: "compat", recovery_escrow_enabled: false, pub_recovery: null},
+    vaultEpoch: {epoch: {}, tno_mode: "enforce", recovery_escrow_enabled: false, pub_recovery: null},
     vaultKeys: {user_id: demoMe.id, has_secret_key: false, wrapped_user_keys: null, family_keys: [],
       pending_family_keys: [], demo_bundles: [], vault_epoch: {}},
     ...options.replies,

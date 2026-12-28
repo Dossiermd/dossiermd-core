@@ -1792,7 +1792,16 @@ def test_measurement_reference_sealed_input_amendment():
         ("POST", "/invitations/accept"),
         ("POST", "/auth/email/verify-link"),
         ("POST", "/auth/reset-password"),
+        ("POST", "/auth/register"),
+        ("POST", "/auth/register/verify"),
+        ("POST", "/auth/register-and-accept"),
+        ("POST", "/auth/register-and-graduate"),
+        ("POST", "/auth/invitations/verify"),
+        ("POST", "/auth/login"),
+        ("POST", "/auth/recover-account"),
+        ("POST", "/auth/change-password"),
         ("POST", "/inbound/confirm-sender"),
+        ("POST", "/units/{family_id}/recovery-phrase/verify"),
         ("GET", "/shared/report/{token}"),
         ("GET", "/shared/report/{token}/meta"),
         ("GET", "/shared/intake/{token}"),
@@ -2615,7 +2624,6 @@ def test_reviewed_counter_bindings_match_their_actual_operations():
         ),
         "app.api.hubs.resolve_hub_data": ("hubs.data",),
         "app.api.units.reissue_unit_recovery_phrase": ("auth.recovery_reissue.session",),
-        "app.api.units.verify_unit_recovery_phrase": ("recovery.verify",),
     }
     for handler in (
         "export_data",
@@ -2754,7 +2762,7 @@ async def test_bound_counter_refuses_before_handler_work(endpoint, prefix, clien
 @pytest.mark.parametrize(
     "endpoint,body_debt",
     [
-        ("app.api.auth.register_and_graduate", False),
+        ("app.api.opaque_auth.opaque_invitation_start", False),
         ("app.api.passkeys.register_complete", False),
         ("app.api.passkeys.login_complete", False),
         ("app.api.inbox.inbox_part", True),
@@ -2771,15 +2779,15 @@ def test_fragment_a_debt_derivation_is_reconciled(endpoint, body_debt):
     policies, endpoints, _, _, _ = load_inputs()
     policy = next(p for k, p in policies.items() if endpoints[k] == endpoint)
     debt = policy.legacy_cost_debt
-    if endpoint == "app.api.auth.register_and_graduate":
+    if endpoint == "app.api.opaque_auth.opaque_invitation_start":
         # The 202 starter has only the received request bound. KDF/copy
         # admission and expanded transport bounds belong to proof completion.
         assert debt is None
         assert {bound.requirement for bound in policy.payload_bounds} == {"body-limit"}
-        assert {"anonymous.global", "invitation.start", "auth.register_graduate.network"} <= set(
+        assert {"anonymous.global", "invitation.start", "auth.register.network"} <= set(
             policy.limiter_ids
         )
-        completion = policies[OperationKey("POST", "/auth/invitations/verify")]
+        completion = policies[OperationKey("POST", "/auth/opaque/invitations/finish")]
         assert {bound.requirement for bound in completion.payload_bounds} == {
             "body-limit",
             "decoded-limit",
@@ -3201,8 +3209,6 @@ def test_invitation_email_budgets_have_executed_refs_for_all_proof_paths():
             3,
             3600,
             {
-                "register_and_accept",
-                "register_and_graduate",
                 "start_accept_invitation",
                 "opaque_invitation_start",
             },
@@ -3212,8 +3218,6 @@ def test_invitation_email_budgets_have_executed_refs_for_all_proof_paths():
             10,
             86400,
             {
-                "register_and_accept",
-                "register_and_graduate",
                 "start_accept_invitation",
                 "opaque_invitation_start",
             },
@@ -3222,7 +3226,7 @@ def test_invitation_email_budgets_have_executed_refs_for_all_proof_paths():
             "invitation.email.verify.hour",
             10,
             3600,
-            {"verify_invitation", "invite_accept", "opaque_invitation_finish"},
+            {"invite_accept", "opaque_invitation_finish"},
         ),
     ]:
         budget = registry[id]
@@ -3297,8 +3301,6 @@ def test_job_b_registry_pins_purpose_budgets_and_strict_regressions():
     ) == (5, 3600)
     for purpose, cap in [
         ("register", 10),
-        ("register_accept", 10),
-        ("register_graduate", 10),
         ("signup_confirm", 20),
         ("email_confirm", 20),
         ("reset_password", 20),
@@ -3314,8 +3316,7 @@ def test_job_b_registry_pins_purpose_budgets_and_strict_regressions():
             ref.regression_node
             == (
                 "tests/test_auth_admission_tip_merge.py::test_real_redis_tip_invitation_admission"
-                if purpose in ("register_accept", "register_graduate")
-                or ref.call_chain[0] in {"app.api.units.start_accept_invitation"}
+                if ref.call_chain[0] in {"app.api.units.start_accept_invitation"}
                 # The capability adapters share the purpose budget under their own strict node.
                 else "tests/test_capability_policy.py::test_real_redis_capability_route_enforcement"
                 if ref.call_chain[0].startswith("app.api.capabilities.")

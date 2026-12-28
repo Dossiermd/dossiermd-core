@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performTextInput
 import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.prepareChanges
 import com.dossiermd.data.TokenStore
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.OfflineVault
@@ -84,7 +85,7 @@ class ChangeEmailSessionTest {
             .addConverterFactory(GsonConverterFactory.create(AppGson))
             .build()
             .create(ApiService::class.java)
-        return DossierMDRepository(service, TokenStore(ctx), HealthConnectManager(ctx), vault = vault)
+        return DossierMDRepository(service, TokenStore(ctx), HealthConnectManager(ctx), vault = vault).prepareChanges()
     }
 
     private fun typeAndSave() {
@@ -153,7 +154,7 @@ class ChangeEmailSessionTest {
             )
         }
         val repo = repoOver(vault) { json(404, """{"detail":"Not Found"}""") }
-        compose.renderScreen { ChangeEmailDialog(repo, onChanged = {}, onDismiss = {}) }
+        compose.renderScreen { ChangeEmailDialog(repo, onChanged = {}, onDismiss = {}, me = testSession().me) }
 
         // A queue that cannot be opened is its own answer since the queue learned to tell
         // "cannot open" from "empty": the dialog names it instead of the can't-tell copy.
@@ -181,7 +182,7 @@ class ChangeEmailSessionTest {
                 )
             }
         }
-        compose.renderScreen { ChangeEmailDialog(repo, onChanged = {}, onDismiss = {}) }
+        compose.renderScreen { ChangeEmailDialog(repo, onChanged = {}, onDismiss = {}, me = testSession().me) }
 
         compose.awaitText("2 entries saved on this device have not been sent yet. Signing out deletes them.")
     }
@@ -191,7 +192,7 @@ class ChangeEmailSessionTest {
         val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { 7 }, "AES") }
         vault.setActiveScope("user-1", FAMILY_ID)
         val repo = repoOver(vault) { json(404, """{"detail":"Not Found"}""") }
-        compose.renderScreen { ChangeEmailDialog(repo, onChanged = {}, onDismiss = {}) }
+        compose.renderScreen { ChangeEmailDialog(repo, onChanged = {}, onDismiss = {}, me = testSession().me) }
 
         compose.awaitText("New email address")
         compose.waitForIdle()
@@ -203,7 +204,7 @@ class ChangeEmailSessionTest {
     @Test fun aLostAnswerIsNotBlamedOnThePassword() {
         val repo = repoOver { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
         var changed = 0
-        compose.renderScreen { ChangeEmailDialog(repo, onChanged = { changed++ }, onDismiss = {}) }
+        compose.renderScreen { ChangeEmailDialog(repo, onChanged = { changed++ }, onDismiss = {}, me = testSession().me) }
 
         typeAndSave()
 
@@ -215,7 +216,7 @@ class ChangeEmailSessionTest {
     /** DossierMD's own JSON refusal is the one failure that may blame the password. */
     @Test fun aJson400SaysCheckYourPassword() {
         val repo = repoOver { json(400, """{"detail":"email already in use"}""") }
-        compose.renderScreen { ChangeEmailDialog(repo, onChanged = {}, onDismiss = {}) }
+        compose.renderScreen { ChangeEmailDialog(repo, onChanged = {}, onDismiss = {}, me = testSession().me) }
 
         typeAndSave()
 
@@ -226,7 +227,7 @@ class ChangeEmailSessionTest {
     @Test fun anOffSwitch204KeepsTheExistingSignOutFlow() {
         val repo = repoOver { MockResponse().setResponseCode(204) }
         var changed = 0
-        compose.renderScreen { ChangeEmailDialog(repo, onChanged = { changed++ }, onDismiss = {}) }
+        compose.renderScreen { ChangeEmailDialog(repo, onChanged = { changed++ }, onDismiss = {}, me = testSession().me) }
 
         typeAndSave()
 
@@ -243,7 +244,7 @@ class ChangeEmailSessionTest {
             }
         }
         var changed = 0
-        compose.renderScreen { ChangeEmailDialog(repo, onChanged = { changed++ }, onDismiss = {}) }
+        compose.renderScreen { ChangeEmailDialog(repo, onChanged = { changed++ }, onDismiss = {}, me = testSession().me) }
 
         typeAndSave()
 

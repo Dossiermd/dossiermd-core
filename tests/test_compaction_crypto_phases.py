@@ -13,7 +13,6 @@ from app.models.family_key import FamilyKey
 from app.models.measurement import Measurement, MeasurementChunk, MetricType, ObservationSource
 from app.security import recovery
 from app.security.locks import acquire_family_crypto_lock
-from app.security.rotation import rotate_family_dek
 from app.services import measurement_compaction as compaction
 from app.services.measurement import MeasurementDraft, MeasurementValue, create_measurements_bulk
 from app.services.measurement_codec import ChunkSample, pack_samples
@@ -25,6 +24,7 @@ from tests.crypto_write_cases import (
     seed_crypto_family,
     writer_ordering_observer,
 )
+from tests.key_change_helpers import change_family_keys
 
 pytestmark = pytest.mark.security_foundation
 
@@ -154,7 +154,7 @@ async def test_compactor_gets_fresh_lease_after_each_group(db_session, monkeypat
             with pytest.raises(RuntimeError, match="cipher is no longer active"):
                 leases[0].encrypt_str("synthetic stale lease")
             async with AsyncSession(db_session.bind, expire_on_commit=False) as rotation:
-                await rotate_family_dek(rotation, seed.family_id, PRINCIPAL)
+                await change_family_keys(rotation, seed.family_id, PRINCIPAL)
                 await rotation.commit()
         result = await real_group(session, **kwargs)
         groups.append(kwargs["group"].day)
@@ -251,7 +251,7 @@ async def test_compactor_pg_audit_and_rotation_between_groups(pg_race, monkeypat
                 # A real try-lock witnesses release after group 1, independent of
                 # Python session flags; rotation rewrites its committed chunk/rows.
                 assert await acquire_family_crypto_lock(rotation.session, seed.family_id)
-                await rotate_family_dek(
+                await change_family_keys(
                     rotation.session, seed.family_id, PRINCIPAL, prepared=material
                 )
                 await rotation.session.commit()

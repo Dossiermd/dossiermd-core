@@ -269,6 +269,6 @@ async def test_only_a_credential_that_no_longer_opens_is_replaced_without_its_le
         integ.credentials_ciphertext = stored
         for no_answer in (KMSBusy(1), ValueError("unreadable answer")):
             unwrap = AsyncMock(side_effect=no_answer)
-            monkeypatch.setattr(type(get_kms()), "unwrap_async", unwrap)
+            monkeypatch.setattr(get_kms(), "unwrap_async", unwrap)
             with pytest.raises(type(no_answer)):
                 await kept({})

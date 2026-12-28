@@ -94,7 +94,6 @@ COUNTER_IDS = {
     "support:reply:": "support.reply",
     "hubdata:": "hubs.data",
     "measurecsv:user:": "measurements.csv",
-    "recovery-verify:user:": "recovery.verify",
     "break-glass-reissue:user:": "breakglass.reissue",
     "treatment:user:": "treatment.write",
     "inbound:confirm-sender:ip:": "inbound.confirm.network",

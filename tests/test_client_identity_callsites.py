@@ -18,6 +18,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED = {
     "app.services.ratelimit:client_identity": "policy: sole verified request-identity reader",
+    "kms.main:_refuse_family_key": "internal service peer in the audit of a refused family key; not request identity",
     "kms.main:wrap": "internal service peer for DEK audit; not request identity; KMS is never patient-facing",
     "kms.main:unwrap": "internal service peer for DEK audit; not request identity; KMS is never patient-facing",
 }

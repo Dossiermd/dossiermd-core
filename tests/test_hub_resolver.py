@@ -373,18 +373,17 @@ async def test_regimen_uses_one_unwrap_and_charges_supplements(client, monkeypat
     token, fid, me = await ctx(client, "chart-regimen@example.com")
     for name in ("Iron", "Zinc", "Vitamin D"):
         await add_supplement(client, token, fid, me, name)
-    kms = boundary.get_kms()
-    unwrap = kms.unwrap_async
+    opened = boundary.build_tno_family_cipher
     calls = []
 
     async def counted(*args, **kwargs):
         calls.append(1)
-        return await unwrap(*args, **kwargs)
+        return await opened(*args, **kwargs)
 
-    monkeypatch.setattr(kms, "unwrap_async", counted)
+    monkeypatch.setattr(boundary, "build_tno_family_cipher", counted)
     c = (await hub_data(client, token, fid, me, [_chart("c", "weight", regimen=True)]))["c"]
     assert c["status"] == "empty" and len(c["supplements"]) == 3
-    assert len(calls) == 1
+    assert len(calls) == 2  # the person's sealed name, then the whole page
     monkeypatch.setattr(
         resolve_mod, "get_settings", lambda: types.SimpleNamespace(hub_decrypt_budget=2)
     )

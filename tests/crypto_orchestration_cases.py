@@ -222,15 +222,11 @@ ORCHESTRATION_CASES = (
     ),
     OrchestrationCase(
         (
-            "app.security.boundary.provision_family_key",
-            "app.security.boundary.rewrap_from_recovery",
             "app.security.boundary.reissue_recovery_phrase",
-            "app.security.rotation.rotate_family_dek",
-            "app.services.canary.create_canary_unit",
             "app.services.units.create_unit",
         ),
         ("kdf",),
-        "prepare material before locks; select/wrap current key inside",
+        "prepare material before locks; seal the current keys inside",
         ("tests/test_family_crypto_transactions.py::test_reissue_prepares_before_crypto_lock",),
     ),
     OrchestrationCase(
@@ -308,19 +304,12 @@ ORCHESTRATION_CASES = (
         ("tests/test_measurement_compaction.py::test_compaction_is_lossless_and_read_equivalent",),
     ),
     OrchestrationCase(
-        (
-            "app.api.auth.register",
-            "app.api.auth._create_account",
-            "app.api.auth_email._prepare_signup",
-            "app.api.auth_email._complete_signup",
-            "app.api.auth_email.verify_signup",
-        ),
+        ("app.api.opaque_auth.opaque_register_finish",),
         ("kdf", "challenge", "row_lock"),
-        "prepare destination and password before challenge/user writes; refresh single-use proof",
+        "the device prepares the password and the family's keys; refresh single-use proof",
         (
             "tests/test_auth_flow.py::test_register_creates_personal_unit_with_recovery_code",
             "tests/test_email_verification.py::test_verify_creates_a_verified_account_with_a_recovery_phrase",
-            "tests/test_lifecycle_crypto_preparation_pg.py::test_signup_code_and_link_park_real_password_and_recovery_kdf",
         ),
     ),
     OrchestrationCase(
@@ -329,8 +318,6 @@ ORCHESTRATION_CASES = (
             "app.api.auth._complete_invite_graduation",
             "app.api.auth._finish_proved_invitation",
             "app.api.capabilities.invite_accept",
-            "app.api.auth.register_and_accept",
-            "app.api.auth.register_and_graduate",
             "app.services.invitations.get_valid_invitation_by_hash",
             "app.services.invitations.apply_acceptance",
         ),
@@ -339,22 +326,19 @@ ORCHESTRATION_CASES = (
         (
             "tests/test_invitation_proof.py::test_proof_completes_once_after_password_and_commit",
             "tests/test_invitation_proof_pg.py::test_invite_authority_races",
-            "tests/test_lifecycle_crypto_preparation_pg.py::test_auth_password_kdf_releases_rows_and_refuses_changed_proofs",
         ),
     ),
     OrchestrationCase(
         (
             "app.api.units.create_new_unit",
             "app.api.units.reissue_unit_recovery_phrase",
-            "app.api.units.verify_unit_recovery_phrase",
-            "app.api.auth.recover_account",
         ),
         ("kdf", "row_lock", "session_proof"),
         "prepare before locked authorization; compare original password/session/recovery proof",
         (
             "tests/test_auth_flow.py::test_create_additional_unit",
             "tests/test_lifecycle_crypto_preparation_pg.py::test_lifecycle_recovery_kdf_has_no_crypto_or_target_lock",
-            "tests/test_lifecycle_crypto_preparation_pg.py::test_auth_password_kdf_releases_rows_and_refuses_changed_proofs",
+            "tests/test_lifecycle_crypto_preparation_pg.py::test_a_new_phrase_is_prepared_without_locks_and_refuses_changed_proofs",
         ),
     ),
     OrchestrationCase(
@@ -535,10 +519,9 @@ ORCHESTRATION_CASES = (
             "app.services.erasure.outbox._run_one",
         ),
         ("smtp", "vendor", "row_lock"),
-        "retain committed outbound intent before side effects; zero password KDF in locked link mint",
+        "retain committed outbound intent before side effects",
         (
             "tests/test_report_schedule_safety.py::test_cron_sends_after_commit_and_audits_real_link_id",
-            "tests/test_report_schedule_safety.py::test_passwords_are_hashed_before_locking_the_schedule",
             "tests/test_erasure_outbox.py::test_notice_final_smtp_reply_controls_completion",
         ),
     ),
@@ -557,18 +540,12 @@ ORCHESTRATION_CASES = (
         ),
     ),
     OrchestrationCase(
+        ("app.cli._rewrap_master",),
+        ("kms",),
+        "every credential is prepared with nothing held, then applied in one transaction",
         (
-            "app.security.rotation._rewrap_family",
-            "app.security.rotation.rewrap_all_families",
-            "app.cli._rewrap_master",
-        ),
-        ("multi_family", "kms", "row_lock"),
-        "one refreshed family under its crypto lock per commit; verify new wraps and resume after failure",
-        (
-            "tests/test_family_crypto_transactions.py::test_master_rewrap_refuses_a_family_discovered_after_lock_selection",
-            "tests/test_rotation_rewrap.py::test_many_families_commit_with_only_one_crypto_lock",
-            "tests/test_rotation_rewrap.py::test_interrupted_rewrap_resumes_and_verifies_completed_families",
-            "tests/test_scaling_crypto.py::test_rewrap_master_rewraps_dek_and_totp_without_touching_data",
+            "tests/test_kms_operator_preparation.py::test_master_rewrap_succeeds_beyond_one_window_with_nothing_held",
+            "tests/test_scaling_crypto.py::test_rewrap_master_rewraps_totp",
         ),
     ),
     OrchestrationCase(
@@ -619,7 +596,7 @@ ORCHESTRATION_CASES = (
         "retain restore recovery preparation before key reconstruction; hostile-input runner policy belongs to Tasks 4–6",
         (
             "tests/test_scaling_backup.py::test_backup_restores_no_sign_in_state",
-            "tests/test_scaling_backup.py::test_backup_v2_zip_round_trip",
+            "tests/test_scaling_backup.py::test_backup_zip_round_trip",
         ),
     ),
     OrchestrationCase(

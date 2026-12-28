@@ -275,7 +275,7 @@ import XCTest
         XCTAssertFalse(held.willReplay)
         XCTAssertTrue(isJournalConflict(held))
         XCTAssertEqual(try puts().count, 1, "never sent again as it stands")
-        XCTAssertEqual(capturedJournalDraft(held, "user-1", "family-1", nil)?.text, "Typed on the train.")
+        XCTAssertEqual(capturedJournalDraft(held, "user-1")?.text, "Typed on the train.")
     }
 
     func testARefusedSaveOlderThanTheListIsComparedWithItsOwnDay() async throws {

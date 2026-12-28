@@ -13,7 +13,6 @@ from app.models.family_key import FamilyKey, VaultBatch
 from app.models.record import MedicalRecord, RecordType
 from app.models.user import User
 from app.security.boundary import (
-    CUSTODY_TNO_V3,
     open_family_cipher,
     open_public_family_cipher,
     provision_tno_family_key,
@@ -46,7 +45,7 @@ async def test_tno_v3_vault_zero_standing_keys_http_428_and_public_batch_ingest(
         s.add_all([member, Membership(user_id=user.id, family_id=fam.id, role=Role.owner)])
         await s.flush()
 
-        fk = await provision_tno_family_key(
+        await provision_tno_family_key(
             s,
             fam.id,
             owner_user_id=user.id,
@@ -54,8 +53,6 @@ async def test_tno_v3_vault_zero_standing_keys_http_428_and_public_batch_ingest(
             pub_vault=vault_kp.public_key,
             pub_vault_private=vault_priv_kp.public_key,
         )
-        assert fk.custody_mode == CUSTODY_TNO_V3
-        assert fk.wrapped_dek == b""  # ZERO standing DEKs at rest
 
         # Headless 3:00 AM background writer seals a record via PublicFamilyCipher (0 read keys!)
         rec = MedicalRecord(

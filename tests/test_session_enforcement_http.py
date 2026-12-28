@@ -266,50 +266,6 @@ async def test_passkey_signin_issues_a_session_or_only_a_factor_challenge(
         assert after == before + 1
 
 
-async def test_verify_first_signup_by_code_and_by_link(client, enforced_mode, mail, monkeypatch):
-    monkeypatch.setattr(enforced_mode.settings, "email_verification", True)
-
-    def body(email):
-        return {
-            "acceptance": valid_acceptance(),
-            "email": email,
-            "password": PASSWORD,
-            "display_name": "T",
-            "family_name": "U",
-            "country": "GB",
-        }
-
-    started = await client.post("/auth/register", json=body("by-code@example.com"))
-    assert started.status_code == 202, started.text
-    await mail.flush()
-    coded = await client.post(
-        "/auth/register/verify",
-        json={
-            "email": "by-code@example.com",
-            "code": mail.last_code("by-code@example.com"),
-            "password": PASSWORD,
-        },
-    )
-    assert coded.status_code == 201, coded.text
-    _native(coded.json())
-    assert coded.json()["recovery_code"]
-
-    assert (
-        await client.post("/auth/register", json=body("by-link@example.com"))
-    ).status_code == 202
-    await mail.flush()
-    linked = await _verify_link(
-        client, mail.last_link_token("by-link@example.com"), {"password": PASSWORD}
-    )
-    assert linked.status_code == 200, linked.text
-    _native(linked.json())
-    assert linked.json()["purpose"] == "signup"
-    assert linked.json()["email"] == "by-link@example.com"
-    assert linked.json()["recovery_code"]
-    for email in ("by-code@example.com", "by-link@example.com"):
-        assert len(await _live((await _user(email)).id)) == 1
-
-
 @pytest.fixture
 def handle_store():
     """Capability handle keys in memory (the same double tests/test_capability_actions.py uses)."""
@@ -345,16 +301,13 @@ async def _browser_signin(client, origin: str) -> dict[str, str]:
 
 
 @pytest.mark.parametrize("transport", ["native", "browser"])
-async def test_verify_email_handle_signup_issues_one_session(
+async def test_a_signup_code_issues_one_session(
     client, enforced_mode, mail, monkeypatch, handle_store, transport
 ):
-    """The capability handle is the same issuer as /auth/email/verify-link."""
-    from tests.capability_helpers import open_handle
-
     monkeypatch.setattr(enforced_mode.settings, "email_verification", True)
     origin = "https://app.eu.example.org"
     monkeypatch.setattr(enforced_mode.settings, "browser_user_origins", [origin])
-    email = f"by-handle-{transport}@example.com"
+    email = f"by-code-{transport}@example.com"
     started = await client.post(
         "/auth/register",
         json={
@@ -368,16 +321,17 @@ async def test_verify_email_handle_signup_issues_one_session(
     )
     assert started.status_code == 202, started.text
     await mail.flush()
-    handle = await open_handle(client, "verify_email", mail.last_link_token(email))
-    headers = {"X-Capability-Handle": handle, "X-Device-Id": f"handle-device-{transport}"}
+    headers = {"X-Device-Id": f"signup-device-{transport}"}
     if transport == "browser":
         headers |= await _browser_signin(client, origin)
     done = await client.post(
-        "/capabilities/verify_email/confirm", json={"password": PASSWORD}, headers=headers
+        "/auth/register/verify",
+        json={"email": email, "code": mail.last_code(email), "password": PASSWORD},
+        headers=headers,
     )
-    assert done.status_code == 200, done.text
+    assert done.status_code == 201, done.text
     body = done.json()
-    assert (body["purpose"], body["email"]) == ("signup", email) and body["recovery_code"]
+    assert body["recovery_code"]
     user = await _user(email)
     live = await _live(user.id)
     assert len(live) == 1

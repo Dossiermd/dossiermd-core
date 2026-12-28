@@ -5,14 +5,13 @@ Run ONLY against the pre-precision tree named in ``provenance.json`` (see README
     DM_CAPTURE_RECORD_PRECISION_LEGACY=1 python -m pytest -p no:cacheprovider -q \
         tests/fixtures/record_precision_legacy/capture.py
 
-It writes the four payloads, ``provenance.json`` and ``SHA256SUMS`` beside this file using the
+It writes the payloads, ``provenance.json`` and ``SHA256SUMS`` beside this file using the
 real writers of that tree. Re-running it with later code would produce NEW-writer bytes, which
 is exactly what the frozen fixtures must not be, so it refuses when the precision columns exist.
 """
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import os
@@ -22,7 +21,6 @@ import uuid
 import pytest
 
 from app import db
-from app.backup.archive import create_backup_archive
 from app.export.exporter import export_family
 from app.export.portable import build_portable_archive
 from app.models.record import MedicalRecord
@@ -43,8 +41,6 @@ SOURCES = (
     "app/export/portable.py",
     "app/export/fhir.py",
 )
-SOURCE_KMS_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="  # tests/conftest.py default
-DESTINATION_KMS_KEY = base64.b64encode(b"\x07" * 32).decode()
 RECORDS = [
     {
         "record_type": "condition",
@@ -104,7 +100,7 @@ async def test_capture_legacy_record_artifacts(client):
         },
     )
     assert reg.status_code == 201, reg.text
-    token, recovery = reg.json()["access_token"], reg.json()["recovery_code"]
+    token = reg.json()["access_token"]
     family = (await client.get("/me", headers=_auth(token))).json()["units"][0]["id"]
     members = (await client.get(f"/families/{family}/members", headers=_auth(token))).json()
     member = next(m for m in members if m["is_self"])["id"]
@@ -140,10 +136,6 @@ async def test_capture_legacy_record_artifacts(client):
     payloads: dict[str, bytes] = {}
     async with db.SessionLocal() as session:
         await session.commit()
-        spool, _ = await create_backup_archive(session, family_id, principal)
-        await session.commit()
-        payloads["backup-v2.zip"] = spool.read()
-        spool.close()
         readable = await export_family(session, family_id, principal, fmt="json")
         await session.commit()
         payloads["export.json"] = json.dumps(readable, indent=1, sort_keys=True).encode()
@@ -165,10 +157,7 @@ async def test_capture_legacy_record_artifacts(client):
         "phase": "before-record-date-precision",
         "source_revision": revision,
         "record_precision_columns_present": False,
-        "recovery_phrase": recovery,
         "family_id": family,
-        "source_kms_key": SOURCE_KMS_KEY,
-        "destination_kms_key": DESTINATION_KMS_KEY,
         "expected_records": expected,
         "source_module_sha256": {
             path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest() for path in SOURCES

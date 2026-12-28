@@ -1,8 +1,7 @@
 import Foundation
 
 /// Device-sealed outward sharing (ADR-0061):
-/// prepare → seal on this device → upload → activate, for a family whose keys this device holds
-/// (`tno_v3`). A server-custody family keeps its one-shot mint; `sealsOnDevice` decides.
+/// prepare → seal on this device → upload → activate.
 ///
 /// Secrets: the link key, the password and every derived key live in locals of one call. The
 /// link key leaves only inside the URL fragment of the result, which the person copies or shares
@@ -20,8 +19,7 @@ enum OutwardShares {
     static let familyKeysLocked = "This device can't unlock this family's keys right now."
 
     /// Whether shares from `familyId` are sealed on this device: it holds the family's vault keys.
-    /// A server-custody family never has a bundle here (its prepare would answer 409
-    /// `sealing_not_available`); a device-held family's legacy mint answers 409 `sealed_mint_required`.
+    /// A mint that is not sealed answers 409 `sealed_mint_required`.
     static func sealsOnDevice(_ familyId: String) -> Bool { VaultCustody.hasBundle(familyId) }
 
     /// The web origin a capability opens on (the `invitationLink` rule).

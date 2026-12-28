@@ -923,22 +923,16 @@ async def persist_pulled_samples(
         user_id=member.user_id if member else None,
         extra_family_ids=mirror_families,
     )
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3
     from app.security.grant_context import has_active_vault_bundle_or_grant
 
-    custody = await session.scalar(
-        select(FamilyKey.custody_mode).where(FamilyKey.family_id == integration.family_id)
-    )
-    if custody == CUSTODY_TNO_V3:
-        # A pull without keys never replaces a stored reading, so a day's steps or calories are
-        # stored once, when the day is over. A pull with keys waits too: the next one may have none.
-        final = [sample for sample in ordered if not _day_still_running(sample, now)]
-        counts.skipped += len(ordered) - len(final)
-        ordered = final
-        if not ordered:
-            return counts
-    if custody == CUSTODY_TNO_V3 and not has_active_vault_bundle_or_grant(integration.family_id):
+    # A pull without keys never replaces a stored reading, so a day's steps or calories are
+    # stored once, when the day is over. A pull with keys waits too: the next one may have none.
+    final = [sample for sample in ordered if not _day_still_running(sample, now)]
+    counts.skipped += len(ordered) - len(final)
+    ordered = final
+    if not ordered:
+        return counts
+    if not has_active_vault_bundle_or_grant(integration.family_id):
         return await _persist_blind_tno_samples(
             session,
             integration=integration,
@@ -948,10 +942,8 @@ async def persist_pulled_samples(
             ordered=ordered,
             counts=counts,
         )
-    # A keyed pull on a tno_v3 family keeps the same dedup ledger the keyless path reads.
-    ledger_key = (
-        await _ledger_key(session, integration, principal) if custody == CUSTODY_TNO_V3 else None
-    )
+    # A keyed pull keeps the same dedup ledger the keyless path reads.
+    ledger_key = await _ledger_key(session, integration, principal)
     # One boundary open (one key_unwrap audit row, outside every savepoint) for the whole pull.
     async with open_family_cipher(
         session, integration.family_id, principal, reason=f"sync {provider} readings"

@@ -9,7 +9,6 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.schedule import CalendarEvent
 from app.security.tno_metadata import (
-    is_tno_v3_family,
     open_private_latch_cipher,
     private_latch_needs_key,
 )
@@ -51,41 +50,36 @@ async def preserve_linked_event_privacy(
             if session.get_bind().dialect.name == "postgresql"
             else link.in_(private_ids)
         )
-        tno = await is_tno_v3_family(session, family_id)
-        if tno:
-            has_linked = await session.scalar(
-                select(CalendarEvent.id)
-                .where(CalendarEvent.family_id == family_id, linked)
-                .limit(1)
-            )
-            if has_linked is None:
-                continue
-        # Before the flag: a tno_v3 event marked private must also move to the private slot.
-        must_reencrypt = tno and private_latch_needs_key(family_id)
+        has_linked = await session.scalar(
+            select(CalendarEvent.id).where(CalendarEvent.family_id == family_id, linked).limit(1)
+        )
+        if has_linked is None:
+            continue
+        # Before the flag: an event marked private must also move to the private slot.
+        must_reencrypt = private_latch_needs_key(family_id)
         await session.execute(
             update(CalendarEvent)
             .where(CalendarEvent.family_id == family_id, linked)
             .values(exclude_from_processing=True)
         )
-        if tno:
-            tc = await open_private_latch_cipher(session, family_id, required=must_reencrypt)
-            if tc is not None:
-                try:
-                    for ev in await session.scalars(
-                        select(CalendarEvent)
-                        .where(CalendarEvent.family_id == family_id, linked)
-                        .execution_options(populate_existing=True)
+        tc = await open_private_latch_cipher(session, family_id, required=must_reencrypt)
+        if tc is not None:
+            try:
+                for ev in await session.scalars(
+                    select(CalendarEvent)
+                    .where(CalendarEvent.family_id == family_id, linked)
+                    .execution_options(populate_existing=True)
+                ):
+                    for attr in (
+                        "title_ciphertext",
+                        "notes_ciphertext",
+                        "location_ciphertext",
                     ):
-                        for attr in (
-                            "title_ciphertext",
-                            "notes_ciphertext",
-                            "location_ciphertext",
-                        ):
-                            blob = getattr(ev, attr)
-                            if blob:
-                                ectx = ev.aad_context(attr)
-                                pt = tc.decrypt(blob, context=ectx)
-                                setattr(ev, attr, tc.encrypt(pt, context=ectx, private=True))
-                finally:
-                    tc.close()
+                        blob = getattr(ev, attr)
+                        if blob:
+                            ectx = ev.aad_context(attr)
+                            pt = tc.decrypt(blob, context=ectx)
+                            setattr(ev, attr, tc.encrypt(pt, context=ectx, private=True))
+            finally:
+                tc.close()
     return cohort

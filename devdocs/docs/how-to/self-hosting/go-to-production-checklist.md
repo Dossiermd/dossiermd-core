@@ -29,7 +29,7 @@ A healthy `api` therefore means the checks passed. The checks are in
 
 - a missing or weak `DM_JWT_SECRET`, or development key-service tokens
 - the development database password (set `DM_POSTGRES_PASSWORD`)
-- `DM_TNO_MODE` set to anything but `enforce`, and `DM_KMS_BACKEND=local` unless
+- `DM_KMS_BACKEND=local` unless
   `DM_ALLOW_LOCAL_KMS_IN_PROD=true`
 - a `DM_RECOVERY_HSM_TOKEN` shorter than 32 characters, or the published development token
 - `DM_MASTER_KEY` in the API's environment when the key service holds the key
@@ -46,17 +46,15 @@ setting.
 
 ## Families get no standing key on the server
 
-- [ ] `.env` sets `DM_TNO_MODE=enforce`, and `api`, `worker` and `kms` all see that value.
 - [ ] `DM_KMS_WORKER_TOKEN` is set, so background jobs can receive the keys a request hands them.
 - [ ] You decided whether to run the 72-hour recovery service. It stays off until
       `DM_RECOVERY_HSM_TOKEN`, `DM_RECOVERY_HSM_SEED` and real email are all set; if you turn it
       on, keep a copy of the seed offline and route `/recovery-hsm/public/` through your proxy.
 
-Under `enforce`, every family created is in the zero-standing-key custody mode: the server stores
-no key that opens it, and a family created earlier under `compat` cannot be opened. The settings
+The server stores no key that opens a family's data. The settings
 are in the [configuration reference](../../reference/configuration.md#key-management) and the
-[recovery service sections](../../reference/configuration.md#72-hour-recovery-service); what the
-mode protects, and what it does not, is in [the encryption
+[recovery service sections](../../reference/configuration.md#72-hour-recovery-service); what that
+protects, and what it does not, is in [the encryption
 model](../../explanation/security/encryption-model.md#zero-standing-key-families).
 
 ## Secrets are real and kept safe
@@ -72,8 +70,8 @@ See [Configure your installation](configure.md#secrets).
 Every database dump is unreadable without the `DM_MASTER_KEY` that was set when it was taken. The
 key service also derives the sign-in keys of every account from it, so with a different key nobody
 can sign in. If the server's disk is lost with the only copy of the key, only each family's
-encrypted backup and recovery phrase can bring their data back. Do not rotate it while any family
-is in the zero-standing-key mode (see [Rotate the master key](rotate-the-master-key.md)).
+encrypted backup and recovery phrase can bring their data back. Before you rotate it, pin the key
+service's seed (see [Rotate the master key](rotate-the-master-key.md)).
 :::
 
 ## The master key lives only in the key service
@@ -134,7 +132,7 @@ installation](configure.md#the-terms-new-accounts-accept).
 - [ ] Each family that signs up knows to do the same.
 
 The phrase is shown once. It opens the family's encrypted backups, independently of the master
-key. Under `DM_TNO_MODE=enforce` it is also how a person who is the only holder of the family's
+key. It is also how a person who is the only holder of the family's
 keys gets back in after forgetting their password. The 72-hour recovery service covers that case
 too, in the web app only, on the browser that started the recovery. [Authentication, sessions and account
 recovery](../../explanation/security/authentication-and-sessions.md#account-recovery) explains what

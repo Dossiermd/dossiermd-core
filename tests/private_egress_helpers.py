@@ -12,7 +12,7 @@ from app.models.document import RecordDocumentLink
 from app.models.family import Family, FamilyMember
 from app.services.feature_flags import PolicyActor
 from app.services.private_egress import SourceRef
-from tests.capability_client import handle_headers, report_content
+from tests.capability_client import report_content
 from tests.hub_helpers import ctx
 from tests.policy_assertions import row_of
 from tests.record_share_helpers import share_with
@@ -359,25 +359,25 @@ class ReportSourceCase:
     params: dict
     mutation_url: str
     mutation_body: dict
-    # A hub share link is read through its opened handle, not a token URL.
-    share_token: str | None = None
-    share_handle: dict | None = None
-
-    async def open(self) -> None:
-        """Open the share link now (e.g. before a race), so ``read`` exercises only the
-        action's own authority recheck."""
-        if self.share_token is not None:
-            headers = await handle_headers(self.client, "report", self.share_token)
-            assert isinstance(headers, dict), headers
-            self.share_handle = headers
+    # Appointments reach a report only through a condition page's shared copy.
+    hub_id: str | None = None
 
     async def read(self):
-        if self.share_handle is not None:
-            return await self.client.post(
-                "/capabilities/report/content", json={}, headers=self.share_handle
+        if self.hub_id is not None:
+            from tests.test_hub_share import mint
+
+            # The copy is assembled when it is made, so making one is the read.
+            made = await mint(
+                self.client,
+                self.token,
+                self.family_id,
+                self.member_id,
+                self.hub_id,
+                password_protect=False,
             )
-        if self.share_token is not None:
-            return await report_content(self.client, self.share_token)
+            if made.status_code != 201:
+                return made
+            return await report_content(self.client, made.json()["token"])
         return await self.client.get(
             self.url, params=self.params, headers={"Authorization": f"Bearer {self.token}"}
         )
@@ -414,7 +414,7 @@ async def prepare_report_source_case(client, *, kind, state, today):
     from app.models.supplement import Supplement
     from app.models.treatment import TreatmentCycle
     from tests.hub_helpers import enable_flag
-    from tests.test_hub_share import make_hub, mint
+    from tests.test_hub_share import make_hub
 
     token, fid, mid = await ctx(client, f"report-source-{uuid.uuid4().hex}@example.com")
     headers = {"Authorization": f"Bearer {token}"}
@@ -479,7 +479,7 @@ async def prepare_report_source_case(client, *, kind, state, today):
             await session.commit()
         ids.append(sid)
     url, params = f"{base}/members/{mid}/report", {"sections": section}
-    share_token = None
+    hub_id = None
     if kind == "calendar_events":
         hub = await make_hub(
             client,
@@ -496,10 +496,7 @@ async def prepare_report_source_case(client, *, kind, state, today):
                 }
             ],
         )
-        shared = await mint(client, token, fid, mid, hub["id"], password_protect=False)
-        assert shared.status_code == 201, shared.text
-        url, params = "/capabilities/report/content", {}
-        share_token = shared.json()["token"]
+        hub_id = hub["id"]
     mutation_body = {"exclude_from_processing": True}
     mutation_url = f"{base}/{path}/{ids[0]}"
     if kind == "cycle_logs":
@@ -517,7 +514,7 @@ async def prepare_report_source_case(client, *, kind, state, today):
         params,
         mutation_url,
         mutation_body,
-        share_token,
+        hub_id,
     )
 
 

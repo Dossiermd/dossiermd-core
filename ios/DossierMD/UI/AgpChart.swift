@@ -3,25 +3,13 @@ import SwiftUI
 // The ambulatory-glucose-profile (AGP) day overlay — the base iOS renderer.
 //
 // Every day in the window collapses onto ONE 24-hour clock as a p5/p25/p50/p75/p95 envelope.
-// The glucose card computes it from the same complete raw readings as its time in range, as Android
-// does. A slot with too few readings or days is a gap — runs are drawn separately and never bridged —
-// and slots are cut in the person's own time zone. Readings that cover too little of the day draw no
-// pattern at all (`agpPattern`).
+// The slots are the server's own, computed over every reading in the window in the person's time zone.
+// A slot with too few readings or days is a gap — runs are drawn separately and never bridged.
+// Readings that cover too little of the day draw no pattern at all (`agpPattern`).
 //
 // TWIN: web components/AgpChart.tsx ↔ Android ui/AgpChart.kt ↔ server
 // app/services/measurement_summary.py `_agp_profile`; vectors in
 // tests/fixtures/measurement_summary_policy_v1.json "agp".
-
-/// Linear-interpolation quantile over a pre-sorted list. Twin of the server's `_quantile`.
-func agpQuantile(_ sorted: [Double], _ q: Double) -> Double? {
-    guard !sorted.isEmpty else { return nil }
-    if sorted.count == 1 { return sorted[0] }
-    let pos = q * TimeInterval(sorted.count - 1)
-    let lo = Int(pos.rounded(.down))
-    let hi = Int(pos.rounded(.up))
-    if lo == hi { return sorted[lo] }
-    return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - TimeInterval(lo))
-}
 
 /// Shown in place of the daily glucose pattern. TWIN: web lib/agp.ts ↔ Android ui/AgpChart.kt.
 let AGP_NOT_ENOUGH = "Not enough readings across the day to show a daily pattern. This view works best with frequent readings " +
@@ -68,33 +56,6 @@ func agpRunPoints(_ run: [AgpSlot]) -> [(slot: AgpSlot, minute: Double)] {
         return [(slot: run[0], minute: Double(run[0].from_minute)), (slot: run[0], minute: Double(run[0].to_minute))]
     }
     return run.map { (slot: $0, minute: Double($0.from_minute + $0.to_minute) / 2) }
-}
-
-/// Collapse every day onto one 24-hour axis, in the unit of `readings`: rows already checked and
-/// projected by `normaliseGlucoseRows`, never a thinned list. Empty slots are omitted.
-/// TWIN: Android ui/AgpChart.kt `agpProfile`.
-func agpProfile(_ readings: [MeasurementOut], slots: Int = 48, zone: TimeZone) -> [AgpSlot] {
-    guard slots >= 1 else { return [] }
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = zone
-    var buckets: [Int: [Double]] = [:]
-    var days: [Int: Set<DateComponents>] = [:]
-    for m in readings {
-        guard let ms = parseOffsetMillis(m.measured_at) else { continue }
-        let at = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
-        let local = calendar.dateComponents([.hour, .minute], from: at)
-        let minute = (local.hour ?? 0) * 60 + (local.minute ?? 0)
-        let slot = min(slots - 1, minute * slots / 1440)
-        buckets[slot, default: []].append(m.value)
-        days[slot, default: []].insert(calendar.dateComponents([.year, .month, .day], from: at))
-    }
-    return buckets.keys.sorted().map { slot in
-        let vals = buckets[slot]!.sorted()
-        return AgpSlot(days_observed: days[slot]!.count, from_minute: slot * 1440 / slots, n: vals.count,
-                       p25: agpQuantile(vals, 0.25), p5: agpQuantile(vals, 0.05), p50: agpQuantile(vals, 0.5),
-                       p75: agpQuantile(vals, 0.75), p95: agpQuantile(vals, 0.95),
-                       slot: slot, to_minute: (slot + 1) * 1440 / slots)
-    }
 }
 
 /// The Y-axis title. TWIN: web `agpYAxisTitle` ↔ Android `agpYAxisTitle`.

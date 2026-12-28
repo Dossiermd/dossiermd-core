@@ -79,10 +79,8 @@ gain privileges through a setuid binary. The
 routes fall into three groups:
 
 - `POST /wrap` and `POST /unwrap` for wrapped secrets: authenticator seeds, Email in address
-  tokens, connector credentials and, under `DM_TNO_MODE=compat`, legacy families' data keys.
-  With `DM_TNO_MODE=enforce`, the setting the shipped Compose file uses and production requires,
-  it refuses every wrap and unwrap of a family key with a 403.
-- The routes the zero-standing-key custody mode needs, each using a key derived from the master
+  tokens, and connector credentials. It refuses every wrap and unwrap of a family key with a 403.
+- The routes that let members' devices hold the keys, each using a key derived from the master
   key: `POST /oprf/evaluate` for OPAQUE sign-in, `GET /grant-epochs` for the signed hourly keys
   that members' apps seal their family keys to, `POST /pub-vault/mac` for the tag that protects a
   family's stored public key against a swap, and `GET /worker-epochs` for the keys that open
@@ -97,7 +95,7 @@ processes for their whole lifetime. Those are the same processes that read uploa
 hold the database connection. A remote-code-execution bug there would expose the root of every
 family's encryption. With the key service, the same bug yields a service token instead. The
 attacker can ask for unwraps, which the key service rate-limits and logs, but cannot take the
-key away. Under `enforce` there is no family key to ask for: the attacker is left with the keys
+key away. There is no family key to ask for: the attacker is left with the keys
 that members' requests bring while they are in place
 ([threat model](../security/threat-model.md#attacker-running-code-in-the-api)).
 
@@ -106,16 +104,13 @@ controls the API's own logs but not this process:
 
 - The API and worker present different tokens (`DM_KMS_SERVICE_TOKEN` and
   `DM_KMS_WORKER_TOKEN`), so the service knows which one is asking.
-- For legacy families, it counts how many distinct families the API unwraps in a time window. A real user's request
-  touches one family; bulk theft touches many. Crossing `DM_KMS_API_SPREAD_ALERT` logs a
-  `kms.alert` line, and the optional `DM_KMS_API_SPREAD_LIMIT` (off by default) refuses new
-  families for the rest of the window. The spread alarm watches the API's token; the
+- Nothing in the product asks for a family's key, because the server holds none. The service
+  refuses every such request and logs a `kms.alert` line for it.
+- It counts how many distinct authenticator-app secrets and Email in addresses the API unwraps in
+  a time window. A real user's request touches one; bulk theft touches many. Crossing
+  `DM_KMS_API_SPREAD_ALERT` logs a `kms.alert` line. This alarm watches the API's token; the
   [threat model](../security/threat-model.md#attacker-running-code-in-the-api) explains the
   worker's position.
-- Canary families, created with `python -m app.cli create-canary` and listed in
-  `DM_KMS_CANARY_FAMILIES`, raise an alert if anything ever unwraps them. Under `enforce` a
-  family unwrap is refused before this check, so the family spread count and the canaries detect
-  nothing there.
 - Each family has a fair share of unwrap capacity, so one busy family cannot starve the rest. A
   refusal reaches the client as a retryable 503 `kms_busy`.
 
@@ -127,7 +122,7 @@ processes and blanks `DM_MASTER_KEY` in their environment, so the key exists onl
 container.
 
 **Without it.** If the backend is `service` and the key service is down, nothing that needs it
-can run: unwrapping a legacy family's key, an OPAQUE sign-in, or fetching the next hourly key
+can run: an OPAQUE sign-in, a connector sync, or fetching the next hourly key
 that members' apps seal their family keys to. `/readyz` answers 503 while `/healthz` stays up, so a load balancer stops
 sending traffic instead of restarting the API. An install that does not want a separate process
 can use the `local` backend; production refuses `local` unless `DM_ALLOW_LOCAL_KMS_IN_PROD` is
@@ -138,8 +133,7 @@ and [ADR-0032](/adr/0032-kms-sidecar).
 ## recovery-hsm: the recovery service
 
 **What it does.** [`recovery_hsm/main.py`](gh:recovery_hsm/main.py) serves the
-[72-hour recovery escrow](../security/authentication-and-sessions.md) of zero-standing-key
-families and one half of the key of an [emergency release](../security/sharing-and-links.md).
+[72-hour recovery escrow](../security/authentication-and-sessions.md) and one half of the key of an [emergency release](../security/sharing-and-links.md).
 It holds the escrow's private key, derived from `DM_RECOVERY_HSM_SEED`, and keeps each hold and
 its timer in its own SQLite file. The escrow covers a family's standard keys only, never the key
 of its private items. After the wait, it re-seals the keys to the device that asked, so they do

@@ -33,11 +33,11 @@ BRUTE_FORCE = RULE_BY_ID["ato.brute_force"]  # medium, live
 SECOND_FACTOR = RULE_BY_ID["ato.second_factor_burst"]  # high, live
 STUFFING = RULE_BY_ID["ato.credential_stuffing"]  # high, live, network
 RECOVERY = RULE_BY_ID["ato.recovery_used"]  # medium, live, one-shot
-KEY_CANARY = RULE_BY_ID["exfil.key_canary"]  # critical, exfil
+FAMILY_KEY = RULE_BY_ID["exfil.family_key_request"]  # critical, exfil
 OPERATOR = RULE_BY_ID["insider.privileged_change"]  # high, live, operator
 # Shapes no basic-tier rule has: every one of them runs live, and none reads the database.
 SHADOW = replace(SECOND_FACTOR, mode="shadow")  # high, shadow
-DATABASE = replace(KEY_CANARY, category="database")  # critical, database
+DATABASE = replace(FAMILY_KEY, category="database")  # critical, database
 EXFIL = replace(SECOND_FACTOR, category="exfil", window_seconds=86400)  # high, exfil, 24 h
 
 

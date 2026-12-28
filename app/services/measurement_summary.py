@@ -148,7 +148,7 @@ def _quantile(sorted_values: list[float], q: float) -> float | None:
 def _spread(values: list[float]) -> dict:
     """Mean plus BOTH spreads, named.
 
-    ``sd`` is the SAMPLE SD — what the clients' ``analyzeSeries`` computes, and what a CV
+    ``sd`` is the SAMPLE SD — the one every client shows, and what a CV
     quoted against a clinical target means. ``sd_population`` treats the window as the whole
     population. They are different statistics and conflating them is how a "spread" number
     silently changes meaning between two surfaces, so both are returned and named.
@@ -783,7 +783,7 @@ def reduce_measurement_summary(
     if analytics_count >= minimum:
         mean = sum(analytics_values) / analytics_count
         value2_mean = paired.mean if paired else None
-        # ↔ web/Android/iOS bpMeanSufficient: both components need five readings.
+        # Both components need five readings.
         code = (
             measurement_range_code(key.metric_type, mean, value2_mean, range_, minor=minor)
             if key.metric_type != MetricType.blood_pressure or (paired and paired.n >= minimum)

@@ -40,7 +40,7 @@ serialized — clients get only `FamilyMemberOut.journal_sealed`) is stamped by 
 `@validates("user_id")` hook the first time a login is linked and never cleared on detach.
 A journal whose author is not the person's current login is **SEALED**: closed to everyone,
 the author included, and any `family` share lapses, until that same account is linked again.
-**Every claim path** (invite accept incl. register-and-accept, claim-self) goes through
+**Every claim path** (invite accept, claim-self) goes through
 `claim_journal_for`; direct claim-self additionally consumes a hashed, 24-hour, single-use
 grant issued for that person and claimant by a different verified owner/admin, under the
 family lock with current authority and stored adult-age evidence rechecked. Invitation
@@ -59,7 +59,7 @@ unless it is an allow-listed transport in `_UNFILTERED_TRANSPORTS` — `cli` or 
 async archive job is built under its requester), while the **encrypted backup deliberately
 keeps every row** (it is the only complete copy — filtering it would corrupt restore) but not
 `journal_author_user_id`, so a restored journal is tied to no login. This is an
-*authorization* control over the family DEK, **not** per-user encryption: a recovery-phrase
+*authorization* control over the family's keys, **not** per-user encryption: a recovery-phrase
 holder can still read everything via a backup, and the UI copy says so.
 
 **Privacy invariant:

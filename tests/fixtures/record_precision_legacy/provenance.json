@@ -1,5 +1,4 @@
 {
-  "destination_kms_key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
   "expected_records": [
     {
       "body": null,
@@ -83,13 +82,10 @@
   "package": "record-date-precision",
   "phase": "before-record-date-precision",
   "record_precision_columns_present": false,
-  "recovery_phrase": "vintage unit pear situate win purpose math gaze hungry stem hint worth subway valve wage game rate jewel lonely cry wrist game paper material",
   "sha256": {
-    "backup-v2.zip": "9291c768ad053261f183cd21142839968ea14d2be6aa46ecbc0a47d350a3abf3",
     "export.json": "dcbc48d8b32fe9e07163618a410b8a5de316fa916eb372f792239f720e816958",
     "portable.zip": "9e3ad90758dd39e824af74b6c92bdfb2e76584d1733b5f2d4531227d5a17d624"
   },
-  "source_kms_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
   "source_module_sha256": {
     "app/api/records.py": "a924298467a0c392daa52130cf7bdeb8070d50569f5b50a51082b2844983e848",
     "app/backup/archive.py": "8c6a5e32957322be9bf3e807024dad4a2b7fd15f109351cbbabf1628e8105588",

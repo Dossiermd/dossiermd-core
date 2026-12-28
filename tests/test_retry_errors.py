@@ -41,13 +41,18 @@ def test_all_429s_have_canonical_body(detail, headers, seconds):
 
 @pytest.mark.asyncio
 async def test_actual_cors_errors_expose_retry_after(client, monkeypatch):
-    from app.api import auth
+    from app.api import opaque_auth
+    from app.security.opaque import b64u_encode, opaque_client_start_login
     from app.services.ratelimit import security_store_unavailable
 
-    monkeypatch.setattr(auth, "auth_admit", AsyncMock(side_effect=security_store_unavailable()))
+    ke1 = opaque_client_start_login("bad", user_identity="cors@example.com").ke1
+
+    monkeypatch.setattr(
+        opaque_auth, "auth_admit", AsyncMock(side_effect=security_store_unavailable())
+    )
     response = await client.post(
-        "/auth/login",
-        json={"email": "cors@example.com", "password": "bad"},
+        "/auth/opaque/login/start",
+        json={"email": "cors@example.com", "ke1": b64u_encode(ke1)},
         headers={
             "Origin": "http://localhost:7401",
             "X-Session-Transport": "browser",
@@ -294,7 +299,7 @@ def test_429_drops_unrecognized_structured_fields():
 
 def test_payload_error_schema_and_old_auth_request_bodies():
     from app.api.passkeys import LoginComplete, RegisterComplete
-    from app.schemas import LoginRequest, RefreshRequest, TwoFAVerifyRequest
+    from app.schemas import RefreshRequest, TwoFAVerifyRequest
     from app.services.retry_errors import AUTH_RESPONSES, PayloadError
 
     assert (
@@ -302,12 +307,6 @@ def test_payload_error_schema_and_old_auth_request_bodies():
             {"detail": {"code": "payload_too_large", "message": "Request too large."}}
         ).detail.code
         == "payload_too_large"
-    )
-    assert (
-        LoginRequest.model_validate(
-            {"email": "old@example.com", "password": "old-password"}
-        ).password
-        == "old-password"
     )
     assert (
         RefreshRequest.model_validate({"refresh_token": "old-token"}).refresh_token == "old-token"

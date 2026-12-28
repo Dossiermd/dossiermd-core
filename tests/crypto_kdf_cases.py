@@ -16,27 +16,14 @@ from tests.edition import hosted, hosted_cases
 KDF_PREPARATION_CASES = tuple(
     (operation, change)
     for operations, changes in (
-        (("provision", "unit_create", "demo_unit_create"), ("unchanged", "destination_created")),
-        (("reissue", "rotation"), ("unchanged", "rotation", "reissue")),
+        (("unit_create", "demo_unit_create"), ("unchanged", "destination_created")),
+        (("reissue",), ("unchanged", "rotation", "reissue")),
         (
             ("detach_reprovision", "erasure_reprovision", "move_out"),
             ("unchanged", "rotation", "membership_revoked"),
         ),
-        (
-            ("graduation_password", "invite_registration_password"),
-            ("unchanged", "invitation_spent", "subject_changed"),
-        ),
-        (
-            ("signup_verify", "signup_link"),
-            ("unchanged", "challenge_consumed", "challenge_payload_changed"),
-        ),
         (("demo_password",), ("unchanged", "demo_owner_changed")),
-        (("account_recovery_password",), ("unchanged", "reissue", "password_changed")),
-        (
-            ("reissue_password", "change_email_password"),
-            ("unchanged", "password_changed", "membership_revoked"),
-        ),
-        (("closure_password",), ("unchanged", "password_changed", "membership_set_changed")),
+        (("reissue_password",), ("unchanged", "password_changed", "membership_revoked")),
     )
     for operation in operations
     for change in changes
@@ -165,14 +152,7 @@ async def run_parked_kdf(harness, *, operation: str, change: str) -> KdfPreparat
                 elif (operation, change) in lifecycle.CORE_CASES:
                     await lifecycle._run_core(harness, client, monkeypatch, operation, change)
                 elif (operation, change) in lifecycle.AUTH_CASES:
-                    await lifecycle._run_auth(harness, client, monkeypatch, operation, change, mail)
-                elif (operation, change) in lifecycle.SIGNUP_CASES:
-                    # Both password and recovery KDF phases belong to each signup pair.
-                    for phase in ("verify", "recovery"):
-                        with pytest.MonkeyPatch.context() as phase_patch:
-                            await lifecycle._run_signup(
-                                harness, client, phase_patch, mail, operation, change, phase
-                            )
+                    await lifecycle._run_auth(harness, client, monkeypatch, operation, change)
                 elif (operation, change) in lifecycle.DEPARTURE_CASES:
                     await lifecycle._run_departure(
                         harness, client, monkeypatch, operation, change, mail

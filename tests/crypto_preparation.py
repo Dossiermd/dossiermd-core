@@ -27,10 +27,10 @@ from app.security.boundary import open_family_cipher
 from app.security.field_aad import field_aad
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
-from app.security.rotation import rotate_family_dek
 from app.services import oauth_health
 from app.services.health_import import ImportedSample
 from tests.crypto_write_cases import PRINCIPAL, seed_crypto_family, write_record
+from tests.key_change_helpers import change_family_keys
 from tests.test_connector_crypto_phases import AT, seed_integration
 
 PREPARATION_CASES = (
@@ -153,10 +153,7 @@ async def _connector(harness, kind):
             row = await session.get(Integration, row_id)
 
             async def park():
-                # A pull after a token refresh follows the committed seal of the rotated
-                # bundle (two more attributed unwraps: the locked grant check and the seal); the
-                # refresh itself does not.
-                unwraps = 3 if kind == "oauth_fetch" else 1
+                # The connection's tokens are sealed for the worker: no family key is opened.
                 observed.append(
                     await _available(
                         db,
@@ -166,7 +163,7 @@ async def _connector(harness, kind):
                         row_id,
                         PRINCIPAL,
                         baseline_unwraps,
-                        unwraps,
+                        0,
                     )
                 )
                 entered.set()
@@ -196,7 +193,7 @@ async def _connector(harness, kind):
                 await entered.wait()
                 async with db.observer() as writer:
                     if change == "rotation":
-                        await rotate_family_dek(writer, family_id, PRINCIPAL, prepared=prepared)
+                        await change_family_keys(writer, family_id, PRINCIPAL, prepared=prepared)
                     else:
                         await acquire_family_crypto_lock(writer, family_id, blocking=True)
                         current = await writer.scalar(
@@ -245,12 +242,8 @@ async def _connector(harness, kind):
                     assert payload == {"value": 66.0, "value2": None}
                 grant = await observer.get(Integration, row_id)
                 if grant is not None:
-                    credentials = json.loads(
-                        cipher.decrypt_str(
-                            grant.credentials_ciphertext,
-                            context=grant.aad_context("credentials_ciphertext"),
-                        )
-                    )
+                    credentials = await oauth_health._load_bundle(observer, grant, PRINCIPAL)
+                    credentials.pop("_dedup_hmac_key", None)
                     if not stale:
                         assert credentials["access_token"] == "fresh"
                     if change == "reconnect":
@@ -344,7 +337,7 @@ async def _rag(harness, kind):
                 await entered.wait()
                 async with db.observer() as writer:
                     if change == "rotation":
-                        await rotate_family_dek(
+                        await change_family_keys(
                             writer, seed.family_id, PRINCIPAL, prepared=prepared
                         )
                     else:

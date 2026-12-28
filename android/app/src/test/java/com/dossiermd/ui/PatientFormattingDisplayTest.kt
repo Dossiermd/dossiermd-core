@@ -253,15 +253,6 @@ class PatientFormattingDisplayTest {
         compose.onNodeWithText("Created: 23/06/2026 05:15").performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun cumulativeBestDayUsesCanonicalYearlessFieldsWithoutChangingTotals() {
-        val series = (0..6).map { i -> com.dossiermd.data.MeasurementOut("steps-$i", "mem-1", "steps", "steps",
-            "2026-06-${16 + i}T12:00:00Z", (i + 1) * 100.0) }
-        compose.renderScreen { MetricAnalyticsPanel(series, "steps", null, "steps", null, null, cumulative = true) }
-        compose.onNodeWithText("Best day · 22 Jun").assertExists()
-        assertEquals("2026-06-22", analyzeSeries(series, true)!!.bestDay!!.first)
-        assertEquals(2800.0, analyzeSeries(series, true)!!.total, 0.0)
-    }
-
     @Test fun hereditaryAndRecordRowsFormatCivilDatesAndKeepTheirStoredKeys() {
         val risk = Gson().fromJson("""{"title":"Family condition","date_precision":"day","occurred_on":"2026-06-22"}""", com.dossiermd.data.HereditaryRiskOut::class.java)
         val original = Gson().fromJson("""{"id":"record-1","member_id":"mem-1","record_type":"condition","title":"Recorded condition","date_precision":"day","occurred_on":"2026-06-22","ended_on":"2026-06-23","occurred_on_approximate":true}""", com.dossiermd.data.RecordOut::class.java)

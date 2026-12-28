@@ -12,6 +12,7 @@ from app.models.document import Document, ScanStatus
 from app.models.family import FamilyMember
 from tests.archive_helpers import archive_manifest
 from tests.crypto_write_cases import seed_crypto_family
+from tests.device_transport import open_families_on_the_server
 from tests.test_portable import DOC, PNG
 
 pytestmark = pytest.mark.security_foundation
@@ -27,6 +28,7 @@ async def test_cli_archive_import_scans_committed_files(client, tmp_path, monkey
         seed = await seed_crypto_family(session)
         await session.commit()
     monkeypatch.setattr(cli, "SessionLocal", db.SessionLocal)
+    open_families_on_the_server(monkeypatch.setattr)
     monkeypatch.setattr(get_settings(), "clamav_host", "synthetic-clamd")
     source_family, source_member, source_document = (str(uuid.uuid4()) for _ in range(3))
     content = DOC if kind == "document" else PNG

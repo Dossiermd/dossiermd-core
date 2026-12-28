@@ -43,8 +43,6 @@ async def test_http_backup_restores_under_a_new_master_and_exports(
     from app.backup.archive import restore_backup_archive
     from app.export.exporter import export_family
     from app.export.portable import build_portable_archive
-    from app.security import boundary
-    from app.security.kms import LocalKMS
 
     await _seed(client, egress_actor.token, egress_actor.family_id, egress_actor.self_id)
     response = await client.get(
@@ -53,7 +51,6 @@ async def test_http_backup_restores_under_a_new_master_and_exports(
     )
     assert response.status_code == 200
     assert SECRET_TITLE.encode() not in response.content and DOC_BYTES not in response.content
-    monkeypatch.setattr(boundary, "get_kms", lambda: LocalKMS(b"\x93" * 32))
     family = await restore_in_scope(
         restore_backup_archive,
         db_session,
@@ -87,8 +84,6 @@ async def test_operator_paths_need_no_receipt_store(
     client, egress_actor, db_session, tmp_path, monkeypatch
 ):
     from app import cli
-    from app.security import boundary
-    from app.security.kms import LocalKMS
     from app.services import recent_auth
 
     await _seed(client, egress_actor.token, egress_actor.family_id, egress_actor.self_id)
@@ -100,37 +95,20 @@ async def test_operator_paths_need_no_receipt_store(
         tmp_path / name for name in ["backup.zip", "archive.zip", "record.json"]
     ]
     await cli._backup(argparse.Namespace(family=egress_actor.family_id, out=str(backup)))
-    await cli._archive(argparse.Namespace(family=egress_actor.family_id, out=str(archive)))
+    operator = {"family": egress_actor.family_id, "recovery_code": egress_actor.recovery_phrase}
+    await cli._archive(argparse.Namespace(**operator, out=str(archive)))
     assert backup.is_file() and archive.is_file()
     restored = async_sessionmaker(db_session.bind, expire_on_commit=False)
     monkeypatch.setattr(cli, "SessionLocal", restored)
     monkeypatch.setattr(db, "SessionLocal", restored)
-    monkeypatch.setattr(boundary, "get_kms", lambda: LocalKMS(b"\x73" * 32))
     await cli._restore(
         cli.build_parser().parse_args(
             ["restore", "--in", str(backup), "--recovery-code", egress_actor.recovery_phrase]
         )
     )
-    await cli._export(
-        argparse.Namespace(family=egress_actor.family_id, format="json", out=str(readable))
-    )
+    await cli._export(argparse.Namespace(**operator, format="json", out=str(readable)))
     assert SECRET_TITLE in readable.read_text()
-    from app.models.user import User
-
-    # People the archive creates spend a REAL active login's daily budget. A restore
-    # carries family data, not logins, so the operator names one that exists here.
-    actor_email = "operator-import@example.com"
-    async with restored() as session:
-        session.add(
-            User(email=actor_email, password_hash="synthetic-unused-hash", display_name="Op")
-        )
-        await session.commit()
-    await cli._import_archive(
-        argparse.Namespace(
-            **{"family": egress_actor.family_id, "in": str(archive), "actor_email": actor_email}
-        )
-    )
-    await cli._archive(argparse.Namespace(family=egress_actor.family_id, out=str(archive)))
+    await cli._archive(argparse.Namespace(**operator, out=str(archive)))
     with zipfile.ZipFile(archive) as result:
-        assert len(json.loads(result.read("data/records.json"))) == 2
+        assert len(json.loads(result.read("data/records.json"))) == 1
     forbidden.assert_not_called()

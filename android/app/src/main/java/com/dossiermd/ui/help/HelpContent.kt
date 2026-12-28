@@ -1271,8 +1271,8 @@ private val supplements = listOf(
                     "when 5 doses' worth or fewer are left. You can change either number. Your doses card on Home " +
                     "also lists your items that are running low or have run out. An item you keep private gets no " +
                     "alert, but its own card still says when it's running low. Other items also get an alert in the " +
-                    "notifications bell, and on Android a phone notification. Alerts are checked once a day and never " +
-                    "arrive overnight.",
+                    "notifications bell, and on Android a phone notification. The app checks for these when " +
+                    "you open it, and alerts never arrive overnight.",
             ),
             Block.Action("Open your stack", HelpRoutes.SUPPLEMENTS, outline = true),
         ),
@@ -2823,6 +2823,7 @@ private val backupExport = listOf(
                     "journals are included only when you have access to them. Store the ZIP somewhere only authorised " +
                     "people can reach.",
             ),
+            Block.Para("In a family that holds its own keys, only your device can read the words of your journal. DossierMD adds them to your archive on your device, after the download. Another person's archive never contains them. If this device cannot open some entries, the app tells you."),
             Block.Para("An optional archive passphrase protects the downloaded archive; it is separate from your recovery phrase. A forgotten archive passphrase cannot be recovered."),
             Block.Para("The protected download is an encrypted .enc file. To open it, use the unlock page on a computer: it gives you back the ZIP, with no internet and no DossierMD server. Save the page from Your data and keep it with the file."),
             Block.Para("Your server's operator may enable archive upload after the required security checks. It appears only when available to your account."),

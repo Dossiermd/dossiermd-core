@@ -31,6 +31,7 @@ from tests.account_acceptance import valid_acceptance
 from tests.capability_client import reset_password
 from tests.integration.helpers import PASSWORD, add_member, register
 from tests.session_cases import forget_used_codes
+from tests.test_reset_enforcement import _release
 
 
 def _code(secret: str) -> str:
@@ -141,8 +142,8 @@ async def test_recover_account_with_recovery_phrase(client):
 
 @pytest.mark.asyncio
 async def test_password_reset_by_email(client, monkeypatch):
-    """auth.py request-reset + the reset link: 204 email → token from the link → reset returns
-    no session. The reset token isn't returned by the API, so we capture the emailed link via a
+    """auth.py request-reset + the reset link: 204 email → token from the link → the new password
+    waits 72 hours and no session is returned. The reset token isn't returned by the API, so we capture the emailed link via a
     monkeypatched sender (the token rides ``{web}/reset?token=<jwt>``)."""
 
     sent: list[dict] = []
@@ -165,8 +166,9 @@ async def test_password_reset_by_email(client, monkeypatch):
     token = re.search(r"token=(\S+)", sent[0]["text"]).group(1)
 
     reset = await reset_password(client, token, "post reset strong password 1")
-    assert reset.status_code == 204, reset.text
-    assert reset.content == b""
+    assert reset.status_code == 202, reset.text
+    assert set(reset.json()) == {"held", "release_at"}
+    assert await _release() == 1
 
     good = await client.post(
         "/auth/login",
