@@ -3716,7 +3716,7 @@ class MainViewModel(
             result
                 .onSuccess { r -> recordHealthSync(session, r.count, false, nights = r.sleepImported); syncMessage = "Re-imported ${healthSyncFigure(r)}." }
                 .onFailure {
-                    val unfinished = repo.tokens.healthReimportStarted()
+                    val unfinished = repo.tokens.healthReimportUnit() != null
                     syncMessage = friendlyWriteError(it, "Re-import failed.") + if (unfinished) REIMPORT_CONTINUES else ""
                 }
             syncing = false

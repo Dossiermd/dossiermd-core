@@ -43,7 +43,7 @@ final class HealthSyncCursorTests: XCTestCase {
         // A registered Apple Health source, so the sync goes straight to the upload.
         tokens.setHealthSourceId("source-1")
         UserDefaults.standard.removeObject(forKey: "health_first_sync_started")
-        UserDefaults.standard.removeObject(forKey: "health_reimport_started")
+        UserDefaults.standard.removeObject(forKey: "health_reimport_unit")
         health = FakeHealthStore()
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session())
         repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, health: health)
@@ -52,17 +52,17 @@ final class HealthSyncCursorTests: XCTestCase {
     override func tearDown() {
         tokens?.clear()
         UserDefaults.standard.removeObject(forKey: "health_first_sync_started")
-        UserDefaults.standard.removeObject(forKey: "health_reimport_started")
+        UserDefaults.standard.removeObject(forKey: "health_reimport_unit")
         RepoStubURLProtocol.reset()
     }
 
     // MARK: - fixtures
 
-    private func session() -> Session {
+    private func session(_ unit: String = "family-1") -> Session {
         let me = try! JSONDecoder().decode(Me.self, from: Data(
             #"{"id":"user-1","email":"ada@example.com","display_name":"Ada","units":[{"id":"family-1","name":"Family","is_personal":true,"role":"owner"}]}"#.utf8
         ))
-        return Session(me: me, activeFamilyId: "family-1", selfMemberId: "member-1", flagResolution: .resolved)
+        return Session(me: me, activeFamilyId: unit, selfMemberId: "member-1", flagResolution: .resolved)
     }
 
     private static let reading = HcSample(
@@ -695,57 +695,57 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertNotNil(tokens.lastSync())
     }
 
-    /// Without the keys the readings wait on the phone, and the next sync still sends the whole year.
-    func testAReImportWithoutTheKeysIsFinishedByTheNextSync() async throws {
+    /// Without the keys the readings wait on the phone. The next sync on screen, in the same unit, sends
+    /// the whole year. Until then a background run sends the last days as always, and another unit's
+    /// readings are not replaced.
+    func testAReImportWithoutTheKeysIsFinishedOnScreen() async throws {
         health.samples = [Self.reading]
         tokens.setLastSync("2026-09-01T00:00:00Z")
         RepoStubURLProtocol.respond { request in
             guard request.url?.path.hasSuffix("/measurements/batch") == true else { return Self.server()(request) }
             return Self.json(428, #"{"detail":{"code":"vault_locked","family_id":"family-1"}}"#)
         }
-        let locked = try await repo.resyncHealthFromScratch(session())
-        XCTAssertEqual(locked.heldForKeys, 1)
-        XCTAssertNil(tokens.lastSync())
+        let held = try await repo.resyncHealthFromScratch(session())
+        XCTAssertFalse(held.incremental)
+        XCTAssertEqual(held.heldForKeys, 1)
+
+        RepoStubURLProtocol.respond(Self.server())
+        let background = try await ApiService.$backgroundWrite.withValue(true) { try await repo.syncHealth(session()) }
+        XCTAssertTrue(background.incremental)
+        let elsewhere = try await repo.syncHealth(session("family-2"))
+        XCTAssertTrue(elsewhere.incremental)
 
         RepoStubURLProtocol.reset()
         RepoStubURLProtocol.respond(Self.server())
-        let unlocked = try await repo.syncHealth(session())
-        XCTAssertFalse(unlocked.incremental)
+        let finished = try await repo.syncHealth(session())
+        XCTAssertFalse(finished.incremental)
         XCTAssertEqual(overwriteFlags(), [true])
-        XCTAssertNotNil(tokens.lastSync())
+        XCTAssertEqual(sentBatches().map(\.marked), [false])
+        let next = try await repo.syncHealth(session())
+        XCTAssertTrue(next.incremental)
     }
 
-    /// A night that failed keeps the window open, not the re-import: the next sync must not undo a
-    /// correction made since.
+    /// A night that failed does not keep the re-import open: the next sync must not undo a correction
+    /// made since.
     func testAReImportEndsWithItsReadings() async throws {
+        let cursor = "2026-09-01T00:00:00Z"
+        tokens.setLastSync(cursor)
         health.samples = [Self.reading]
         health.sleep = [Self.night]
         RepoStubURLProtocol.respond(Self.server(sleepPost: 503))
         _ = try await repo.resyncHealthFromScratch(session())
-        XCTAssertNil(tokens.lastSync())
+        XCTAssertEqual(tokens.lastSync(), cursor)
 
-        RepoStubURLProtocol.reset()
-        RepoStubURLProtocol.respond(Self.server())
         let next = try await repo.syncHealth(session())
-        XCTAssertFalse(next.incremental)
-        XCTAssertEqual(sentBatches().map(\.marked), [true])
+        XCTAssertTrue(next.incremental)
     }
 
-    /// A background sync that began before the re-import ends during it and sets the cursor again.
-    func testAReImportSurvivesACursorSetByAnotherSync() async throws {
-        health.samples = [Self.reading]
-        RepoStubURLProtocol.respond { request in
-            guard request.url?.path.hasSuffix("/measurements/batch") == true else { return Self.server()(request) }
-            return Self.json(428, #"{"detail":{"code":"vault_locked","family_id":"family-1"}}"#)
-        }
-        _ = try await repo.resyncHealthFromScratch(session())
-        tokens.setLastSync("2026-09-01T00:00:00Z")
-
-        RepoStubURLProtocol.reset()
+    /// A locked phone reads as empty. That does not finish the re-import.
+    func testAReImportThatReadNothingStaysOpen() async throws {
+        health.samples = []
         RepoStubURLProtocol.respond(Self.server())
-        let next = try await repo.syncHealth(session())
-        XCTAssertFalse(next.incremental, "the rest of the year was never sent")
-        XCTAssertEqual(sentBatches().map(\.marked), [false])
+        _ = try await repo.resyncHealthFromScratch(session())
+        XCTAssertEqual(repo.healthReimportUnit(), "family-1")
     }
 
     /// With no source to be found nothing starts, so no later sync replaces anything.
@@ -755,7 +755,7 @@ final class HealthSyncCursorTests: XCTestCase {
         tokens.clearHealthSourceId()
         RepoStubURLProtocol.respond { _ in Self.unavailable }
         do { _ = try await repo.resyncHealthFromScratch(session()); XCTFail("there was no source") } catch {}
-        XCTAssertFalse(repo.healthReimportStarted())
+        XCTAssertNil(repo.healthReimportUnit())
         XCTAssertEqual(tokens.lastSync(), cursor)
     }
 

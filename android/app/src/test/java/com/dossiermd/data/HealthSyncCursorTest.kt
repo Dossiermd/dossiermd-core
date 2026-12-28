@@ -191,30 +191,33 @@ class HealthSyncCursorTest {
         assertNotNull(repo.tokens.lastSync())
     }
 
-    /** Without the keys the readings wait on the phone, and the next sync still sends the whole year. */
-    @Test fun aReimportWithoutTheKeysIsFinishedByTheNextSync() = runBlocking {
+    /** Without the keys the readings wait on the phone. The next sync on screen, in the same unit, sends the whole
+     *  year. Until then a worker sends the last days as always, and another unit's readings are not replaced. */
+    @Test fun aReimportWithoutTheKeysIsFinishedOnScreen() = runBlocking {
         repo.syncHealth(session)
         keyedBatchFailure = httpError(428)
-        assertTrue(repo.resyncHealthFromScratch(session).heldForKeys > 0)
-        assertNull(repo.tokens.lastSync())
+        val held = repo.resyncHealthFromScratch(session)
+        assertFalse(held.incremental)
+        assertTrue(held.heldForKeys > 0)
         keyedBatchFailure = null
+        assertTrue(repo.syncHealth(session, background = true).incremental)
+        assertTrue(repo.syncHealth(session.copy(activeFamilyId = "fam-other")).incremental)
         val before = batches.size
         assertFalse(repo.syncHealth(session).incremental)
         assertTrue(batches.drop(before).flatMap { it.measurements }.all { it.overwrite })
-        assertNotNull(repo.tokens.lastSync())
+        assertTrue(batchMarkers.drop(before).all { it.isEmpty() })
+        assertTrue(repo.syncHealth(session).incremental)
     }
 
-    /** A night that failed keeps the window open, not the re-import: the next sync must not undo a correction made since. */
+    /** A night that failed, or a record type that could not be read, does not keep the re-import open: the next
+     *  sync must not undo a correction made since. */
     @Test fun aReimportEndsWithItsReadings() = runBlocking {
+        val cursor = Instant.now().minus(Duration.ofDays(1)).toString()
+        repo.tokens.setLastSync(cursor)
         sleepFailure = httpError(503)
-        repo.resyncHealthFromScratch(session)
-        assertNull(repo.tokens.lastSync())
-        val before = batches.size
-        assertFalse(repo.syncHealth(session).incremental)
-        val again = batches.zip(batchMarkers).drop(before)
-        val keyless = again.filter { it.second.isNotEmpty() }.flatMap { it.first.measurements }
-        assertEquals(again.flatMap { it.first.measurements }.filterNot(::needsVaultKeysToReplace), keyless)
-        assertTrue(keyless.isNotEmpty())
+        assertFalse(repo.resyncHealthFromScratch(session).incremental)
+        assertEquals(cursor, repo.tokens.lastSync())
+        assertTrue(repo.syncHealth(session).incremental)
     }
 
     /** With no source to be found nothing starts, so no later sync replaces anything. */
@@ -224,7 +227,7 @@ class HealthSyncCursorTest {
         repo.tokens.clearHealthSourceId()
         sourceLookupFailure = httpError(503)
         assertTrue(runCatching { repo.resyncHealthFromScratch(session) }.isFailure)
-        assertFalse(repo.tokens.healthReimportStarted())
+        assertNull(repo.tokens.healthReimportUnit())
         assertEquals(cursor, repo.tokens.lastSync())
     }
 

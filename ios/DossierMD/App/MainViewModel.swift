@@ -3011,7 +3011,7 @@ final class MainViewModel: ObservableObject {
             } catch {
                 if Task.isCancelled { return }
                 syncMessage = friendlyWriteError(error, "Re-import failed.")
-                    + (repo.healthReimportStarted() ? REIMPORT_CONTINUES : "")
+                    + (repo.healthReimportUnit() != nil ? REIMPORT_CONTINUES : "")
             }
         }
     }

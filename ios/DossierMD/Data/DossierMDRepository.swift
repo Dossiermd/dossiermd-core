@@ -443,11 +443,10 @@ final class DossierMDRepository: @unchecked Sendable {
     // Set while a FIRST health-store sync (no cursor yet) has begun sending and not yet advanced the
     // cursor — see syncHealth. The Android key string.
     private static let HEALTH_FIRST_SYNC_STARTED = "health_first_sync_started"
-    // Set while a "Re-import" was asked for and not all its readings were sent: only then does a year
-    // go up with the family's keys to replace the stored readings. A sign-in that finds its old source,
-    // or a later sync that only a night holds open, must not undo the person's corrections. The Android
-    // key string.
-    private static let HEALTH_REIMPORT_STARTED = "health_reimport_started"
+    // The unit a "Re-import" was asked for in, until its readings are sent: only then does a year go up
+    // with the family's keys to replace the stored readings. A sign-in that finds its old source, or a
+    // later sync that only a night holds open, must not undo the person's corrections. The Android key string.
+    private static let HEALTH_REIMPORT_UNIT = "health_reimport_unit"
 
     private static let isoInstant: ISO8601DateFormatter = {
         let fmt = ISO8601DateFormatter()
@@ -3087,14 +3086,13 @@ final class DossierMDRepository: @unchecked Sendable {
         // Resolved first: with no connection nothing starts, and no later sync replaces anything.
         _ = try await ensureSource(session.activeFamilyId, memberId, login)
         try tokens.withLogin(login) {
-            UserDefaults.standard.set(true, forKey: Self.HEALTH_FIRST_SYNC_STARTED)
-            UserDefaults.standard.set(true, forKey: Self.HEALTH_REIMPORT_STARTED)
-            tokens.clearLastSync()
+            // The cursor stays: if the read is cut short, later syncs go on from it, as before the re-import.
+            UserDefaults.standard.set(session.activeFamilyId, forKey: Self.HEALTH_REIMPORT_UNIT)
         }
         return try await syncHealth(session, login: login)
     }
 
-    func healthReimportStarted() -> Bool { UserDefaults.standard.bool(forKey: Self.HEALTH_REIMPORT_STARTED) }
+    func healthReimportUnit() -> String? { UserDefaults.standard.string(forKey: Self.HEALTH_REIMPORT_UNIT) }
 
     /// Read the health store since the last sync and push to the encrypted record via
     /// the batch endpoint (stamped with our registered source). [HealthSyncResult.incremental]
@@ -3113,8 +3111,9 @@ final class DossierMDRepository: @unchecked Sendable {
         // First sync (or after a reset): look back a full year so existing history is
         // pulled, not just data created since install. Then incremental from the cursor.
         let lastSyncIso = tokens.lastSync()
-        // A background sync that began before a re-import can end during it and set the cursor again.
-        let reimporting = healthReimportStarted()
+        // A background run holds no keys: it leaves an unfinished re-import to the app on screen and
+        // sends the new readings as always.
+        let reimporting = !ApiService.backgroundWrite && healthReimportUnit() == familyId
         let cursor = reimporting ? nil : lastSyncIso.flatMap { Self.parseInstant($0) }
         let incremental = cursor != nil
         // True when a previous FIRST sync began sending and never reached the cursor advance — i.e.
@@ -3187,8 +3186,9 @@ final class DossierMDRepository: @unchecked Sendable {
                 throw error
             }
         }
-        if reimporting, heldForKeys == 0 {
-            try tokens.withLogin(login) { UserDefaults.standard.removeObject(forKey: Self.HEALTH_REIMPORT_STARTED) }
+        // No readings at all can also mean that the phone was locked.
+        if reimporting, !measurements.isEmpty, heldForKeys == 0 {
+            try tokens.withLogin(login) { UserDefaults.standard.removeObject(forKey: Self.HEALTH_REIMPORT_UNIT) }
         }
         // Sleep sessions go up one POST per night, and each can fail on its own. Every failure used
         // to vanish into `try?`, and the cursor then advanced on the readings alone — with only

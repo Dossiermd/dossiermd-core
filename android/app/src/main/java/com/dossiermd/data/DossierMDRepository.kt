@@ -3245,7 +3245,8 @@ class DossierMDRepository(
             healthSyncLock.withLock {
                 // Resolved first: with no connection nothing starts, and no later sync replaces anything.
                 ensureSource(session.activeFamilyId, session.selfMemberId ?: error("no personal record to sync into"))
-                tokens.startHealthReimport()
+                // The cursor stays: if the read is cut short, later syncs go on from it, as before the re-import.
+                tokens.setHealthReimportUnit(session.activeFamilyId)
                 syncHealthNow(session)
             }
         }
@@ -3254,10 +3255,12 @@ class DossierMDRepository(
      *  and a sync that ends during a re-import would set the cursor again, so the year would not be sent. */
     private val healthSyncLock = kotlinx.coroutines.sync.Mutex()
 
-    suspend fun syncHealth(session: Session): HealthSyncResult =
-        tokens.duringLogin { healthSyncLock.withLock { syncHealthNow(session) } }
+    /** [background]: a worker's run, which may hold no keys, leaves an unfinished re-import to the app on screen
+     *  and sends the new readings as always. */
+    suspend fun syncHealth(session: Session, background: Boolean = false): HealthSyncResult =
+        tokens.duringLogin { healthSyncLock.withLock { syncHealthNow(session, background) } }
 
-    private suspend fun syncHealthNow(session: Session): HealthSyncResult {
+    private suspend fun syncHealthNow(session: Session, background: Boolean = false): HealthSyncResult {
         val memberId = session.selfMemberId ?: error("no personal record to sync into")
         val familyId = session.activeFamilyId
         val sourceId = ensureSource(familyId, memberId)
@@ -3265,7 +3268,7 @@ class DossierMDRepository(
         // First sync (or after a reset): look back a full year so existing history is
         // pulled, not just data created since install. Then incremental from the cursor.
         val lastSyncIso = tokens.lastSync()
-        val reimporting = tokens.healthReimportStarted()
+        val reimporting = !background && tokens.healthReimportUnit() == familyId
         val cursor = lastSyncIso?.takeUnless { reimporting }?.let { runCatching { Instant.parse(it) }.getOrNull() }
         val incremental = cursor != null
         // True when a previous FIRST sync began sending and never reached the cursor advance —
@@ -3403,7 +3406,7 @@ class DossierMDRepository(
         }
         sendKeyless(1)
         sendKeyed(1)
-        if (reimporting && heldForKeys == 0) tokens.endHealthReimport()
+        if (reimporting && found > 0 && heldForKeys == 0) tokens.setHealthReimportUnit(null)
         // Sleep sessions and workouts go up one POST per item, and each can fail on its own. Every
         // failure used to vanish into runCatching, and the cursor then advanced on the measurements
         // alone — BACKFILL_LOOKBACK_DAYS behind it, a night that failed a week ago was never re-read.
