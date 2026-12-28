@@ -15,6 +15,7 @@ import pytest
 from sqlalchemy import select
 
 from app import db
+from app.models.document import DocumentShareLink
 from app.models.outward import BLOB_DELETED, OutwardBlob, OutwardSource
 from app.models.report import ProfileShareLink
 from app.models.schedule import Notification
@@ -436,6 +437,19 @@ async def test_document_link_round_trip_and_scan_block_at_view(client):
         "/capabilities/document/sealed", json={"index": 1}, headers=handle
     )
     assert out_of_range.status_code == 404
+    # A link from before sealing was never activated: it stays unavailable, not open to anyone.
+    async with db.SessionLocal() as session:
+        link = await session.get(DocumentShareLink, uuid.UUID(p["link_id"]))
+        assert link is not None
+        activated_at, link.activated_at = link.activated_at, None
+        await session.commit()
+    unsealed = await client.post("/capabilities/document/sealed", json={"index": 0}, headers=handle)
+    assert (unsealed.status_code, unsealed.json()) == (404, UNAVAILABLE)
+    async with db.SessionLocal() as session:
+        link = await session.get(DocumentShareLink, uuid.UUID(p["link_id"]))
+        assert link is not None
+        link.activated_at = activated_at
+        await session.commit()
     async with db.SessionLocal() as session:
         doc = await session.get(Document, uuid.UUID(doc_id))
         assert doc is not None

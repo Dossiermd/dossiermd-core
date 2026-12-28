@@ -507,7 +507,7 @@ async def send_due_report_schedules(
                 else None
             )
             subject = OUTWARD_SHARE_SUBJECT
-            intro = outward_share_intro(sender, link.expires_at, password=True)
+            intro = outward_share_intro(sender, link.expires_at)
             auth_verifier = sched.auth_verifier
             run_id = run.id
             creator_id = sched.created_by_user_id
