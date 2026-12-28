@@ -10,7 +10,7 @@ import XCTest
             defer{tokens.clear();AuthStubURLProtocol.reset()}
             let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[AuthStubURLProtocol.self]
             let api=ApiService(tokens:tokens,session:URLSession(configuration:config),baseURL:{URL(string:"https://example.test/")!})
-            let repo=DossierMDRepository(api:api,tokens:tokens)
+            let repo=DossierMDRepository(api:api.provingPasswords(),tokens:tokens)
             AuthStubURLProtocol.reset()
             AuthStubURLProtocol.respond{request in
                 if request.url!.path.hasSuffix("2fa/status"){return .init(status:200,contentType:"application/json",body:#"{"enabled":true}"#)}

@@ -18,19 +18,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.dossiermd.data.MeasurementOut
 import com.dossiermd.ui.theme.agpTargetBandFill
-import java.time.OffsetDateTime
-import java.time.ZoneId
-import kotlin.math.ceil
 import kotlin.math.floor
 
 /**
  * The ambulatory-glucose-profile (AGP) day overlay.
  *
- * TWIN: `web/src/components/AgpChart.tsx` + the server's `_agp_profile`
- * (`app/services/measurement_summary.py`) — keep the slot maths and the percentile ladder
- * identical, or the same fortnight reads differently per platform.
+ * TWIN: `web/src/components/AgpChart.tsx`. The slots are the server's own (`_agp_profile` in
+ * `app/services/measurement_summary.py`), so the same fortnight reads the same on every platform.
  *
  * A CGM's chronological line is unreadable at any real width, and the daily *pattern* —
  * "my mornings run high" — is exactly what it hides. So collapse every day in the window
@@ -41,9 +36,7 @@ import kotlin.math.floor
  *  - A slot with too few readings or days is a GAP, never interpolated across. Missing data is
  *    information (the sensor was off), and a smooth line over it is a lie.
  *  - Readings that cover too little of the day draw no pattern at all ([agpPattern]).
- *  - It is computed over EVERY reading in the window, never a decimated payload —
- *    which is why the caller passes the same raw list the time-in-range card uses.
- *  - Slots are cut in the person's own timezone; "time of day" means nothing otherwise.
+ *  - The server computes it over EVERY reading in the window, in the person's own timezone.
  */
 data class AgpSlot(
     val slot: Int,
@@ -58,56 +51,6 @@ data class AgpSlot(
     val p75: Double,
     val p95: Double,
 )
-
-/** Linear-interpolation quantile over a pre-sorted list. Twin of the server's `_quantile`. */
-internal fun agpQuantile(sorted: List<Double>, q: Double): Double? {
-    if (sorted.isEmpty()) return null
-    if (sorted.size == 1) return sorted[0]
-    val pos = q * (sorted.size - 1)
-    val lo = floor(pos).toInt()
-    val hi = ceil(pos).toInt()
-    if (lo == hi) return sorted[pos.toInt()]
-    return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo)
-}
-
-/**
- * Collapse every day onto one 24-hour axis. Empty slots are OMITTED rather than
- * interpolated — see the class doc.
- */
-fun agpProfile(
-    points: List<MeasurementOut>,
-    slots: Int = 48,
-    zone: ZoneId = displayZone(),
-): List<AgpSlot> {
-    if (slots < 1) return emptyList()
-    val width = 1440.0 / slots
-    val buckets = HashMap<Int, MutableList<Double>>()
-    val days = HashMap<Int, MutableSet<java.time.LocalDate>>()
-    for (m in points) {
-        val local = runCatching {
-            OffsetDateTime.parse(m.measured_at).atZoneSameInstant(zone)
-        }.getOrNull() ?: continue
-        val minute = local.hour * 60 + local.minute
-        val slot = minOf(slots - 1, (minute / width).toInt())
-        buckets.getOrPut(slot) { mutableListOf() }.add(m.value)
-        days.getOrPut(slot) { mutableSetOf() }.add(local.toLocalDate())
-    }
-    return buckets.keys.sorted().map { slot ->
-        val vals = buckets.getValue(slot).sorted()
-        AgpSlot(
-            slot = slot,
-            fromMinute = (slot * width).toInt(),
-            toMinute = ((slot + 1) * width).toInt(),
-            n = vals.size,
-            daysObserved = days.getValue(slot).size,
-            p5 = agpQuantile(vals, 0.05)!!,
-            p25 = agpQuantile(vals, 0.25)!!,
-            p50 = agpQuantile(vals, 0.50)!!,
-            p75 = agpQuantile(vals, 0.75)!!,
-            p95 = agpQuantile(vals, 0.95)!!,
-        )
-    }
-}
 
 /**
  * The server summary's wire profile as the renderer's slots. A slot missing any

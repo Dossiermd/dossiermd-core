@@ -373,7 +373,7 @@ private struct DoctorSharingFlowBody: View {
         .loadTask(id: "\(fid)|\(memberId ?? "")|\(hubOnly)|\(recordsRetry)", into: $records) {
             guard let memberId, !hubOnly else { return RecordsRead(rows: [], complete: true, observation: ReadObservation()) }
             return try await owned {
-                let read = try await withReadObservation { try await repo.api.allRecords(fid, memberId: memberId) }
+                let read = try await withReadObservation("records", memberId) { try await repo.api.allRecords(fid, memberId: memberId) }
                 return RecordsRead(rows: read.value, complete: true, observation: read.observation)
             }
         }

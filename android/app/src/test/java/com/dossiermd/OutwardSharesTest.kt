@@ -352,7 +352,7 @@ class OutwardSharesTest {
         }
         // DossierMD's own refusal of the prepare stays the server's answer (mapped by the flow).
         server.enqueue(MockResponse().setResponseCode(409)
-            .setBody("""{"detail":{"code":"sealing_not_available","message":"m"}}"""))
+            .setBody("""{"detail":{"code":"report_changed","message":"m"}}"""))
         try {
             OutwardShares.shareReport(api, fid, mid, ReportLinkPrepare(), null, null, origin)
             fail()

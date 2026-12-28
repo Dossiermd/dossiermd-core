@@ -205,7 +205,7 @@ See the [configuration reference](../../reference/configuration.md).
   `sessionStorage`. Tabs coordinate refreshes through a `BroadcastChannel` and a Web Lock, so two
   tabs do not spend the same refresh credential
   ([`shared/src/browserSession.ts`](gh:shared/src/browserSession.ts)). Tokens left in storage by an
-  older version are read once, deleted and exchanged. In a zero-standing-key family the family's
+  older version are read once, deleted and exchanged. The family's
 keys are a separate matter: a shared worker holds them in memory, and the key that protects them
 across a reload is split into a share in `sessionStorage` and a non-extractable key in IndexedDB
 (see

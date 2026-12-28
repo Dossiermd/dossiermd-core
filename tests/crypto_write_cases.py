@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.family import Family, FamilyMember
 from app.security import recovery
-from app.security.kms import KMS
 from app.security.principal import Principal
 from tests.device_transport import provision_family_key
 from tests.edition import MODULE_PREFIXES
@@ -843,7 +842,7 @@ async def write_immunization(session, seed):
         given_on=DAY,
         payload=payload,
     )
-    return [_cell(row, payload)]
+    return [_cell(row, {**payload, "vaccine_code": "influenza"})]
 
 
 async def write_member_photo(session, seed):
@@ -973,7 +972,7 @@ async def _panel_cells(session, panel, name):
         "notes": "Synthetic result",
     }
     return [
-        _cell(panel, name, "panel_name_ciphertext", raw=True),
+        _cell(panel, {"panel_name": name, "panel_type": "metabolic"}, "panel_name_ciphertext"),
         _cell(panel, "Synthetic laboratory", "lab_name_ciphertext", raw=True),
         _cell(panel, "Synthetic panel note", "notes_ciphertext", raw=True),
         _cell(result, payload, "data_ciphertext"),
@@ -1355,6 +1354,9 @@ class WriteCase:
     nonblocking: bool = False
     race_phase: int = 1
     multi_family: bool = False
+    # False for a write that takes no family key, and for the key change itself
+    # (test_family_key_change.py::test_a_second_request_waits_for_the_first).
+    races_key_change: bool = True
 
 
 @dataclass(frozen=True)
@@ -1388,58 +1390,16 @@ def _patch_app_aliases(original, replacement):
         replace(replacement, original)
 
 
-class FamilyRewrapKMS(KMS):
-    """Use the new key only for the family whose transaction this race commits."""
-
-    def __init__(self, old, new, family_id):
-        self.old, self.new = old, new
-        self.aad = f"family:{family_id}".encode()
-
-    def wrap(self, dek, *, aad, owner_id=None):
-        return (self.new if aad == self.aad else self.old).wrap(dek, aad=aad, owner_id=owner_id)
-
-    def unwrap(self, wrapped, *, aad, owner_id=None):
-        kms = self.new if aad == self.aad else self.old
-        return kms.unwrap(wrapped, aad=aad, owner_id=owner_id)
-
-    async def wrap_async(self, dek, *, aad, owner_id=None):
-        kms = self.new if aad == self.aad else self.old
-        return await kms.wrap_async(dek, aad=aad, owner_id=owner_id)
-
-    async def unwrap_async(self, wrapped, *, aad, owner_id=None):
-        kms = self.new if aad == self.aad else self.old
-        return await kms.unwrap_async(wrapped, aad=aad, owner_id=owner_id)
-
-
-async def commit_master_rewrap(session, active_kms, new_kms, rewrap_committed):
-    """Finish the real cutover before cancellation permits reverse-wrap cleanup."""
-    import asyncio
-
-    async def commit():
-        active_kms[0] = new_kms
-        await session.commit()
-        rewrap_committed[0] = True
-
-    finish = asyncio.create_task(commit())
-    try:
-        await asyncio.shield(finish)
-    except asyncio.CancelledError:
-        await finish
-        raise
-
-
 async def run_write_rotation_race(
     harness,
     case: WriteCase,
     *,
     first: str,
     outcome: str,
-    operation: str = "rotation",
     cleanup_seed: bool = False,
 ) -> RaceResult:
     """Race real writers and key changes, returning only independently witnessed facts."""
     import asyncio
-    import os
 
     import pytest
     from sqlalchemy import delete, select, text
@@ -1447,8 +1407,8 @@ async def run_write_rotation_race(
 
     from app.models import Base
     from app.models.family_key import FamilyKey
-    from app.security.kms import LocalKMS, get_kms
-    from app.security.rotation import _rewrap_family, rotate_family_dek
+    from tests.device_transport import as_own_request
+    from tests.key_change_helpers import change_family_keys
 
     with ExitStack() as patched_aliases:
         from app.security import locks
@@ -1463,15 +1423,7 @@ async def run_write_rotation_race(
         prepared = await recovery.prepare_recovery_wrap(
             seed.family_id, family_engine=harness.engine
         )
-        old_kms = get_kms()
-        new_kms = FamilyRewrapKMS(old_kms, LocalKMS(os.urandom(32)), seed.family_id)
-        active_kms = [old_kms]
-        rewrap_committed = [False]
-        if operation == "rewrap":
-            patched_aliases.enter_context(_patch_app_aliases(get_kms, lambda: active_kms[0]))
         real_lock = locks.acquire_family_crypto_lock
-        # The production rewrap unit is one family transaction. The orchestrator's
-        # separate commits/resume contract is covered by test_rotation_rewrap.
         race_family = seed.family_id
         held = harness.checkpoint("holder")
         waiting = harness.checkpoint("waiter")
@@ -1563,6 +1515,7 @@ async def run_write_rotation_race(
 
                 async def run_writer():
                     nonlocal cells
+                    as_own_request()
                     if first != "writer":
                         await held.arrived.wait()
                     finish = outcome if first == "writer" else "commit"
@@ -1580,15 +1533,9 @@ async def run_write_rotation_race(
 
                 async def change_key():
                     progress["rotation"] = "staging key change"
-                    if operation == "rotation":
-                        await rotate_family_dek(
-                            rotation.session,
-                            seed.family_id,
-                            PRINCIPAL,
-                            prepared=prepared,
-                        )
-                    else:
-                        await _rewrap_family(rotation.session, seed.family_id, old_kms, new_kms)
+                    await change_family_keys(
+                        rotation.session, seed.family_id, PRINCIPAL, prepared=prepared
+                    )
                     progress["rotation"] = "key change staged"
 
                 async def run_rotation():
@@ -1600,14 +1547,7 @@ async def run_write_rotation_race(
                         await change_key()
                     finish = outcome if first == "rotation" else "commit"
                     progress["rotation"] = finish
-                    if operation == "rewrap" and finish == "commit":
-                        # The waiter selects the new wrap after the real commit releases
-                        # the lock. Drain it on cancellation so cleanup knows its outcome.
-                        await commit_master_rewrap(
-                            rotation.session, active_kms, new_kms, rewrap_committed
-                        )
-                    else:
-                        await getattr(rotation.session, finish)()
+                    await getattr(rotation.session, finish)()
                     progress["rotation"] = "finished"
                     with pytest.raises(RuntimeError, match="cipher is no longer active"):
                         retired.encrypt_str("synthetic")
@@ -1643,7 +1583,7 @@ async def run_write_rotation_race(
                             await harness.run(run_writer, run_rotation, witness)
                     except TimeoutError as exc:
                         raise AssertionError(
-                            f"{case.name} {operation} {first}-first race timed out: "
+                            f"{case.name} {first}-first race timed out: "
                             f"holder={held.arrived.is_set()}, waiter={waiting.arrived.is_set()}, "
                             f"blocking_edge={blocking_edge_seen}, "
                             f"released={held.release.is_set()}, progress={progress}, "
@@ -1672,9 +1612,7 @@ async def run_write_rotation_race(
                         observer,
                         seed.family_id,
                         list(expected.values()),
-                        rag_chunks_dropped=(
-                            operation == "rotation" and first == "writer" and outcome == "commit"
-                        ),
+                        rag_chunks_dropped=(first == "writer" and outcome == "commit"),
                     )
                     readable = True
             assert retired_rejected
@@ -1688,27 +1626,19 @@ async def run_write_rotation_race(
             )
         finally:
             prepared.close()
-            if rewrap_committed[0] or cleanup_seed:
+            if cleanup_seed:
+                # Remove only this case's synthetic IDs after all assertions
+                # (independent committed-state observation).
+                # Other callers retain their seeds for post-race assertions.
+                family_ids = {seed.family_id, seed.rows.get("other_family", seed.family_id)}
                 async with harness.observer() as cleanup:
-                    if rewrap_committed[0]:
-                        await _rewrap_family(cleanup, seed.family_id, new_kms, old_kms)
-                        await cleanup.commit()
-                        active_kms[0] = old_kms
-                    if cleanup_seed:
-                        # Remove only this case's synthetic IDs after all assertions
-                        # (independent committed-state observation).
-                        # Other callers retain their seeds for post-race assertions.
-                        family_ids = {
-                            seed.family_id,
-                            seed.rows.get("other_family", seed.family_id),
-                        }
-                        for family_id in sorted(family_ids, key=str):
-                            await real_lock(cleanup, family_id, blocking=True)
-                        # FamilyKey deliberately has no family FK/cascade.
-                        await cleanup.execute(
-                            delete(FamilyKey).where(FamilyKey.family_id.in_(family_ids))
-                        )
-                        await cleanup.execute(delete(Family).where(Family.id.in_(family_ids)))
+                    for family_id in sorted(family_ids, key=str):
+                        await real_lock(cleanup, family_id, blocking=True)
+                    # FamilyKey deliberately has no family FK/cascade.
+                    await cleanup.execute(
+                        delete(FamilyKey).where(FamilyKey.family_id.in_(family_ids))
+                    )
+                    await cleanup.execute(delete(Family).where(Family.id.in_(family_ids)))
                     await cleanup.commit()
 
 
@@ -1940,8 +1870,12 @@ async def _lockless_probe_lease(session, family_id, principal, *, reason):
 async def assert_cells_current(session, family_id, cells, *, rag_chunks_dropped=False):
     from sqlalchemy import select
 
+    from app.models.document import Document
     from app.models.embedding import DocumentChunk, RecordChunk
+    from app.models.integration import Integration
+    from app.security.envelope import decrypt_with_file_dek
     from app.security.principal import Principal
+    from app.services import oauth_health
 
     families = sorted({cell.family_id or family_id for cell in cells}, key=str)
     for current_family in families:
@@ -1972,8 +1906,27 @@ async def assert_cells_current(session, family_id, cells, *, rag_chunks_dropped=
                 value = row[0]
                 if cell.encrypted:
                     assert value is not None, "NULL ciphertext in surviving cell"
-                actual = cipher.decrypt(value, context=cell.context) if cell.encrypted else value
-                assert actual == cell.expected_plaintext
+                if cell.model is Document and cell.column == "content_ciphertext":
+                    wrapped = await session.scalar(
+                        select(Document.wrapped_file_dek).where(Document.id == cell.row_id)
+                    )
+                    actual = decrypt_with_file_dek(
+                        cipher.unwrap_file_dek(wrapped, doc_id=cell.row_id),
+                        value,
+                        family_id=str(current_family),
+                        doc_id=cell.row_id,
+                    )
+                elif cell.model is Integration:
+                    # A connection's tokens are sealed for the worker, not under the family key.
+                    row = await session.get(Integration, cell.row_id, populate_existing=True)
+                    bundle = await oauth_health._load_bundle(session, row, PRINCIPAL)
+                    bundle.pop("_dedup_hmac_key", None)
+                    actual = json.dumps(bundle).encode()
+                else:
+                    actual = (
+                        cipher.decrypt(value, context=cell.context) if cell.encrypted else value
+                    )
+                assert actual == cell.expected_plaintext, (cell.model, cell.column)
 
 
 from tests.crypto_restore_cases import restore_write_cases  # noqa: E402

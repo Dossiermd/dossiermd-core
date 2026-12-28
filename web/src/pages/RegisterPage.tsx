@@ -5,7 +5,7 @@ import { AuthLayout } from "@/components/AuthLayout";
 import { AccountAcceptanceFields, useAccountAcceptance } from "@/components/AccountAcceptanceFields";
 import { CountryField } from "@/components/CountryField";
 import { NewPasswordField } from "@/components/NewPasswordField";
-import { passwordPolicyError } from "@/lib/authMessages";
+import { newPasswordLengthError } from "@/lib/opaqueAccount";
 import { EmailCodeStep } from "@/components/EmailCodeStep";
 import { guessCountryCode } from "@/lib/countryGuess";
 import { isCountryCode } from "@/lib/countries";
@@ -55,14 +55,12 @@ export function RegisterPage() {
   });
   const [error, setError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string>();
-  const [restartSignup, setRestartSignup] = useState(false);
   const [busy, setBusy] = useState(false);
   const retry = useAuthRetry();
   // The code step. `ceremony` is the sign-up waiting for its code: its keys were built in this
-  // tab and live in memory only, so the code is entered here. Without one (a server that is not
-  // in the new mode answered in the password-era shape) the password-era code step runs.
-  const [pending, setPending] = useState<{ email: string; ceremony: PendingOpaqueSignup | null } | null>(null);
-  const leaveCodeStep = () => { pending?.ceremony?.discard(); setPending(null); };
+  // tab and live in memory only, so the code is entered here.
+  const [pending, setPending] = useState<{ email: string; ceremony: PendingOpaqueSignup } | null>(null);
+  const leaveCodeStep = () => { pending?.ceremony.discard(); setPending(null); };
   // Leaving the page ends the ceremony: its keys are wiped, never kept to wait for the code.
   const ceremony = useRef<PendingOpaqueSignup | null>(null);
   ceremony.current = pending?.ceremony ?? null;
@@ -110,6 +108,8 @@ export function RegisterPage() {
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy || !retry.canRetry("register") || !accountAcceptance.acceptance) return;
+    const short = newPasswordLengthError(form.password);
+    if (short) { setPasswordError(short); return; }
     setBusy(true);
     setError(null);
     setPasswordError(undefined);
@@ -123,7 +123,7 @@ export function RegisterPage() {
       retry.clear("register");
       if (isVerificationSent(res)) {
         signupPlan?.remember(form.email, searchParams);
-        setPending({ email: form.email, ceremony: res.legacy ? null : res });
+        setPending({ email: form.email, ceremony: res });
       } else {
         completeRegistration(res);
       }
@@ -133,10 +133,7 @@ export function RegisterPage() {
       // 451 = this server does not serve the declared country. It belongs against the field, not
       // in the generic error line — and it can land here even after a green pre-check if
       // an operator changed the policy in between.
-      const issue = err instanceof ApiError ? passwordPolicyError(err.status, err.detail) : null;
-      if (issue) {
-        setPasswordError(issue.message);
-      } else if (err instanceof ApiError && err.status === 451) {
+      if (err instanceof ApiError && err.status === 451) {
         const detail = err.detail as { message?: string } | undefined;
         setUnavailable(detail?.message ?? err.message);
       } else {
@@ -176,26 +173,16 @@ export function RegisterPage() {
                 try {
                   // The mailed code completes the ceremony this tab started: the request
                   // carries the code and the keys built here, never the password.
-                  const res = pending.ceremony
-                    ? await pending.ceremony.finish(code)
-                    : await api.verifySignup(pending.email, code, form.password);
+                  const res = await pending.ceremony.finish(code);
                   signupPlan?.recall(pending.email);
                   completeRegistration(res);
                 } catch (err) {
-                  const issue = err instanceof ApiError ? passwordPolicyError(err.status, err.detail) : null;
                   const detailCode = err instanceof ApiError && err.status === 400
                     ? (err.detail as { code?: string } | null)?.code : undefined;
-                  if (issue) {
-                    leaveCodeStep();
-                    setPasswordError(issue.message);
-                    setRestartSignup(true);
-                  } else if (detailCode === "account_policy_changed") {
+                  if (detailCode === "account_policy_changed") {
                     leaveCodeStep();
                     accountAcceptance.refreshChangedPolicy(err);
                     setError((err as ApiError).message);
-                  } else if (detailCode === "password_mismatch") {
-                    leaveCodeStep();
-                    setError("A newer sign-up for this address replaced yours, so that code no longer works. Select Create account to get a new code.");
                   } else if (detailCode === "signup_unavailable" || detailCode === "email_code_required") {
                     // The ceremony is spent (or was never this tab's): only a new start continues.
                     leaveCodeStep();
@@ -288,13 +275,12 @@ export function RegisterPage() {
             </Field>
             <NewPasswordField id="password" label="Password" value={form.password}
               onChange={(e) => { set("password")(e); setPasswordError(undefined); }} error={passwordError} />
-            {restartSignup && <p className="text-sm text-muted-foreground">Choose a different password, then restart signup to get a new code.</p>}
             <AccountAcceptanceFields state={accountAcceptance} disabled={busy} />
             <FormError message={retry.message("register") ?? error} />
             {referralCode && signupReferral && <signupReferral.Notice />}
             <Button type="submit" className="w-full" disabled={busy || !retry.canRetry("register") || !form.country || !!unavailable || !accountAcceptance.acceptance}>
               {busy && <Spinner className="size-4 text-primary-foreground" />}
-              {retry.label("register", restartSignup ? "Restart signup" : "Create account")}
+              {retry.label("register", "Create account")}
             </Button>
           </form>
           )}

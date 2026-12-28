@@ -20,8 +20,7 @@ check that a path does what it should.
 
 1. It runs `Settings.validate_for_production()`, which refuses to start a production deployment
    with insecure defaults (a weak JWT secret, SQL echo on, a master key beside a remote
-   key service, and so on). Production and staging must also run `DM_TNO_MODE=enforce`, the
-   zero-standing-key custody mode. In every environment, development included, it refuses the
+   key service, and so on). In every environment, development included, it refuses the
    published default JWT secret and a degenerate master key, such as all zeros.
 2. With the `local` key backend, it checks that the master key loads. It installs the
    process-launch guard (`app/security/exec_guard.py`), which logs any child process the API
@@ -84,8 +83,8 @@ The stack is assembled in `create_app` and `_CorsOutermostApp.build_middleware_s
   older than the operator's minimum version
   ([ADR-0062](/adr/0062-client-version-signal-and-minimum-version)).
 - **The vault grant** layer notes when the request's headers arrived and keeps its
-  `X-Vault-Grant` header for the crypto boundary. That header carries a zero-standing-key
-  family's key, sealed by the member's app ([the crypto boundary](#the-crypto-boundary)).
+  `X-Vault-Grant` header for the crypto boundary. That header carries the
+  family's keys, sealed by the member's app ([the crypto boundary](#the-crypto-boundary)).
 - **The body cap** counts request-body bytes against a per-route limit: small for public and
   sign-in routes, larger for uploads.
 - **Metrics** time the routed handler, and **audit context** records the request's client
@@ -138,7 +137,7 @@ flowchart TB
   access is asynchronous, through asyncpg.
 - **[`app/security/`](gh:app/security/)** holds the key hierarchy (`kms.py`, `envelope.py`,
   `boundary.py`, `rotation.py`, `recovery.py`), OPAQUE sign-in (`opaque.py`), the paths by which
-  a zero-standing-key family's keys reach a request or a job (`vault_grant.py`,
+  a family's keys reach a request or a job (`vault_grant.py`,
   `grant_context.py`, `worker_ticket.py`), tokens and passwords, the data tiers and the
   per-family locks.
 - **[`app/audit/`](gh:app/audit/)** writes the append-only audit log. Every privileged action
@@ -211,19 +210,15 @@ The context manager takes the family's crypto lock, obtains the family's key, wr
 the row keeps a fixed text or the unwrap count), and yields a `FamilyCipher` for that unit of
 work. When the block ends, the key is dropped.
 
-Where the key comes from depends on the family's custody mode
-([the encryption model](../security/encryption-model.md#zero-standing-key-families)):
-
-- **A zero-standing-key family** (created under `DM_TNO_MODE=enforce`). The server stores no key
-  it can open. The boundary uses the key the caller supplied: the request's `X-Vault-Grant`
-  header, the wrapped key inside a personal access token or connector token, or a worker job's
-  ticket. With none, it raises a 428 with a code the client acts on: `vault_locked`,
-  `vault_grant_stale`, `vault_key_epoch_mismatch`, `vault_private_key_required` when the
-  work needs the key for private items, or `vault_pending_batches` when it needs the seed that opens
-  entries stored without a key. A device that holds no private key says so inside its grant, and
-  lists then leave private entries out; the answer carries `X-Vault-Private-Omitted: 1`.
-- **A legacy family** (created under `compat`). The boundary reads the wrapped data key and asks
-  the key service to unwrap it. With `enforce` set, this path is refused.
+The server stores no key it can open
+([the encryption model](../security/encryption-model.md#zero-standing-key-families)). The boundary
+uses the key the caller supplied: the request's `X-Vault-Grant` header, the wrapped key inside a
+personal access token or connector token, or a worker job's ticket. With none, it raises a 428 with
+a code the client acts on: `vault_locked`, `vault_grant_stale`, `vault_key_epoch_mismatch`,
+`vault_private_key_required` when the work needs the key for private items, or
+`vault_pending_batches` when it needs the seed that opens entries stored without a key. A device
+that holds no private key says so inside its grant, and lists then leave private entries out; the
+answer carries `X-Vault-Private-Omitted: 1`.
 
 Code that must write with no key present, such as Email in or a connector sync, does not use
 this boundary to read. It encrypts to the family's public key, and the next keyed request folds
@@ -269,7 +264,7 @@ message or, where a client must branch on it, a closed code: `{"detail": {"code"
   `measurement_data_unreadable`.
 - **422 validation errors never echo input.** The handler drops each error's `input` field, so a
   submitted password or other secret is never sent back.
-- **428 asks the client for something and to retry.** A zero-standing-key family's request
+- **428 asks the client for something and to retry.** A family's request
   without a usable key gets one of the `vault_*` codes above, and an action that needs recent
   authentication gets its own 428. Neither ends a session.
 - **429 and 503 carry `Retry-After`.** A busy key service answers 503 `kms_busy`, never a 401 or

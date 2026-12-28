@@ -369,35 +369,12 @@ export function windowBuckets(days: MeasurementDaily[], win: InstantWindow, edge
 
 /** A chart point that came from a bucket: the mean, plus the bucket's EXACT extremes so the
  *  chart can shade the range behind the mean line. Plain readings simply omit them.
- *  `bucketCount`/`bucketTotal` are the bucket's own n and Σ — they are what makes the window's
- *  exact mean OF READINGS computable (`bucketWeightedMean`); the mean of the bucket means is a
- *  different number whenever the buckets hold unequal numbers of readings. */
+ *  `bucketCount`/`bucketTotal` are the bucket's own n and Σ. */
 export interface BucketPoint extends Measurement {
   bucketMin?: number;
   bucketMax?: number;
   bucketCount?: number;
   bucketTotal?: number;
-}
-
-/**
- * The window's exact mean OF READINGS across a bucketed series: Σ(bucket totals) / Σ(bucket
- * counts). Averaging the bucket MEANS instead weights a day holding 2 readings the same as a day
- * holding 288 — a different statistic reported under the same name. Null when no point carries a
- * count (nothing to weight by), so the caller falls back to what it does have.
- * TWIN: Android `bucketWeightedMean` (which reads the same total/count off the raw buckets).
- */
-export function bucketWeightedMean(points: (BucketPoint | MeasurementDaily)[]): number | null {
-  let total = 0;
-  let count = 0;
-  for (const p of points) {
-    const n = "count" in p ? p.count : p.bucketCount;
-    const sum = "count" in p ? p.total : p.bucketTotal;
-    if (n == null || n === 0) continue;
-    if (sum == null || !Number.isFinite(sum)) return null;
-    total += sum;
-    count += n;
-  }
-  return count > 0 ? total / count : null;
 }
 
 /**

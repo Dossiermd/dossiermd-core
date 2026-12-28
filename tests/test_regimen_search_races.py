@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
 import pytest
-from httpx import ASGITransport, AsyncClient, Response
+from httpx import AsyncClient, Response
 from sqlalchemy import delete, update
 
 import app.api.search as search_api
@@ -15,6 +15,7 @@ from app.db import get_session
 from app.main import app
 from app.models.family import FamilyMember, Membership
 from app.models.supplement import Supplement
+from tests.device_transport import DeviceTransport
 from tests.regimen_search_cases import add_search_reminder_controls, make_private_search_case
 
 
@@ -162,7 +163,8 @@ async def make_paused_search_case(
             patch.setattr(search_api, "_own_private_regimen_hits", paused)
         app.dependency_overrides[get_session] = request_session
         try:
-            transport = ASGITransport(app=app, raise_app_exceptions=False)
+            transport = DeviceTransport(app=app, raise_app_exceptions=False)
+            transport.logins = pg_client._transport.logins
             async with AsyncClient(transport=transport, base_url="http://test") as asgi:
 
                 async def request():

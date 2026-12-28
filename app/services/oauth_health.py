@@ -3310,37 +3310,25 @@ DEDUP_KEY = "_dedup_hmac_key"
 async def seal_bundle(
     session: AsyncSession, integration: Integration, bundle: dict[str, Any], principal: Principal
 ) -> bytes:
-    """Seal the OAuth token bundle under operational KMS (TNO v3) or family DEK (legacy)."""
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3
+    """Seal the OAuth token bundle under the operational KMS key."""
     from app.security.kms import get_kms
     from app.security.opaque import b64u_encode
 
-    custody = await session.scalar(
-        select(FamilyKey.custody_mode).where(FamilyKey.family_id == integration.family_id)
-    )
-    if custody == CUSTODY_TNO_V3:
-        if bundle and DEDUP_KEY not in bundle:
-            import os
-
-            bundle = {**bundle, DEDUP_KEY: b64u_encode(os.urandom(32))}
-        await session.flush()
+    if bundle and DEDUP_KEY not in bundle:
         import os
 
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        bundle = {**bundle, DEDUP_KEY: b64u_encode(os.urandom(32))}
+    await session.flush()
+    import os
 
-        aad = kms_credential_aad(integration.id)
-        key = os.urandom(32)
-        wrapped = await get_kms().wrap_async(key, aad=aad)
-        nonce = os.urandom(12)
-        sealed = nonce + AESGCM(key).encrypt(nonce, json.dumps(bundle).encode("utf-8"), aad)
-        return join_kms_credential(wrapped, sealed)
-    async with open_family_cipher(
-        session, integration.family_id, principal, reason="store integration credentials"
-    ) as cipher:
-        return cipher.encrypt_str(
-            json.dumps(bundle), context=integration.aad_context("credentials_ciphertext")
-        )
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    aad = kms_credential_aad(integration.id)
+    key = os.urandom(32)
+    wrapped = await get_kms().wrap_async(key, aad=aad)
+    nonce = os.urandom(12)
+    sealed = nonce + AESGCM(key).encrypt(nonce, json.dumps(bundle).encode("utf-8"), aad)
+    return join_kms_credential(wrapped, sealed)
 
 
 async def store_bundle(

@@ -37,7 +37,9 @@ def locked(monkeypatch):
         return decrypt(self, blob, **kwargs)
 
     monkeypatch.setattr(FamilyCipher, "decrypt", guarded)
-    monkeypatch.setattr(FamilyCipher, "has_private_key", property(lambda self: False))
+    monkeypatch.setattr(
+        FamilyCipher, "_dk_private", property(lambda self: None, lambda self, key: None)
+    )
     return blobs
 
 

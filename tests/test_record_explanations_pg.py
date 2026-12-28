@@ -417,8 +417,8 @@ async def test_pg_rotation_during_inference_has_closed_cipher_and_no_transaction
     from contextlib import asynccontextmanager
 
     from app.security.principal import Principal
-    from app.security.rotation import rotate_family_dek
     from app.services.record_explanations import generation, lifecycle, record_source
+    from tests.key_change_helpers import change_family_keys
 
     client, ctx, uid, ref = pg_case
     out = await create_auto(client, ctx, ref)
@@ -446,7 +446,7 @@ async def test_pg_rotation_during_inference_has_closed_cipher_and_no_transaction
 
         async def rotate():
             async with db.SessionLocal() as session:
-                await rotate_family_dek(
+                await change_family_keys(
                     session, UUID(ctx[1]), Principal.worker("synthetic rotation")
                 )
                 await session.commit()

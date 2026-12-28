@@ -166,7 +166,7 @@ You need:
    file. `compose.selfhost.yml` builds every address the API needs from the two names: the
    sign-in issuers and audiences, the browser origins, the passkey domain and the links in
    emails. It also fixes the production values, such as
-   `DM_ENVIRONMENT=production`, `DM_TNO_MODE=enforce` and the
+   `DM_ENVIRONMENT=production` and the
    proxy's client-address rules, so a development value left in `.env` cannot reach the API.
 
    Passkeys are bound to the web app's name, `DM_APP_HOST`. Choose it before anyone adds a

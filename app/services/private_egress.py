@@ -909,23 +909,20 @@ async def retire_source_egress(
     from app.models.report import ProfileShareLink
     from app.models.share import SharedRecord, ShareStatus
     from app.security.tno_metadata import (
-        is_tno_v3_family,
         open_private_latch_cipher,
         private_latch_needs_key,
     )
 
     now = datetime.datetime.now(datetime.UTC)
     affected = {family_id}
-    tno = await is_tno_v3_family(session, family_id)
     must_reencrypt = False
 
     def _before_latch() -> None:
-        # A tno_v3 row flagged private must also move to the private slot, or it stays
+        # A row flagged private must also move to the private slot, or it stays
         # readable with the standard key: refuse (428) BEFORE the first flag is written when
         # this request can be asked for the private key and did not bring it.
         nonlocal must_reencrypt
-        if tno:
-            must_reencrypt = private_latch_needs_key(family_id)
+        must_reencrypt = private_latch_needs_key(family_id)
 
     documents: set[uuid.UUID] = set()
     collections: set[uuid.UUID] = set()
@@ -1060,7 +1057,7 @@ async def retire_source_egress(
                     )
                 )
     latched_docs = documents if latch_private else set()
-    if (latched_hub_ids or latched_docs or latched_event_record_id is not None) and tno:
+    if latched_hub_ids or latched_docs or latched_event_record_id is not None:
         tc = await open_private_latch_cipher(session, family_id, required=must_reencrypt)
         if tc is not None:
             try:

@@ -133,7 +133,6 @@
   {
     "reason": "JSON or status metadata only; no file bytes",
     "routes": [
-      "POST /auth/invitations/verify",
       "POST /auth/opaque/invitations/finish"
     ],
     "edges": [
@@ -153,16 +152,6 @@
     ],
     "edges": [
       "app.api.opaque_auth.opaque_reauth_finish -> response-shape:Response:f9e882917b1f8f8e"
-    ]
-  },
-  {
-    "reason": "JSON or status metadata only; no file bytes",
-    "routes": [
-      "POST /auth/register"
-    ],
-    "edges": [
-      "app.api.auth.register -> response-shape:JSONResponse:42e5167affd0ff7a",
-      "app.api.auth.register -> response-shape:JSONResponse:80a896d59214a57c"
     ]
   },
   {
@@ -267,16 +256,6 @@
     ],
     "edges": [
       "app.api.capabilities.report_sealed -> response-shape:Response:a415f7e1e597d9f3"
-    ]
-  },
-  {
-    "reason": "explicit bodyless status response; no file bytes",
-    "routes": [
-      "POST /capabilities/reset/confirm"
-    ],
-    "edges": [
-      "app.api.auth.held_reset_response -> response-shape:JSONResponse:a4041e133831e109",
-      "app.api.capabilities.reset_confirm -> response-shape:Response:50c644dbb575064c"
     ]
   },
   {
@@ -517,7 +496,6 @@
       "POST /families/{family_id}/leave",
       "POST /families/{family_id}/members",
       "POST /families/{family_id}/members/{member_id}/move-out",
-      "POST /families/{family_id}/members/{member_id}/report-links",
       "POST /families/{family_id}/members/{member_id}/report-links/prepare",
       "POST /families/{family_id}/records",
       "POST /families/{family_id}/report-schedules/{schedule_id}/runs/prepare",

@@ -7,9 +7,9 @@ import { LeaveFamilyResultProvider, MOVE_OUT_UNCONFIRMED } from "@/providers/Lea
 import type { Member } from "@/lib/types";
 import { toast } from "sonner";
 import { MoveOutDialog } from "./MoveOutDialog";
-import { passwordHashAccount } from "@/test/accountMode";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEach(() => { passwordHashAccount(); });
+
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
 
 // The server lets people move only themselves.
 const setActiveUnitId = vi.fn();

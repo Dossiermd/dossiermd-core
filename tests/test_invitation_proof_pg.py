@@ -184,7 +184,7 @@ async def test_http_current_offer_and_target_rechecked(
         )
         assert response.status_code == 202, response.text
     response = await case["client"].post(
-        "/auth/invitations/verify",
+        "/auth/opaque/invitations/finish",
         json=case["proof"].model_dump(mode="json", exclude_unset=True),
         headers=case["proof"].headers(),
     )
@@ -233,7 +233,7 @@ async def test_direct_current_target_claim_invalidates_delivered_proof(
         )
         await participant.session.commit()
     response = await case["client"].post(
-        "/auth/invitations/verify",
+        "/auth/opaque/invitations/finish",
         json=case["proof"].model_dump(mode="json", exclude_unset=True),
         headers=case["proof"].headers(),
     )
@@ -268,20 +268,16 @@ async def test_existing_account_fifth_miss_versus_correct_code(
 
 
 @pytest.mark.parametrize("first", ["proof", "other"])
-@pytest.mark.parametrize("resource", ["slot", "kdf"])
 async def test_http_admission_contention_then_spent_proof(
     pg_race: PgRaceHarness,
     pg_invitation_case: dict[str, Any],
     first: Literal["proof", "other"],
-    resource: Literal["slot", "kdf"],
 ) -> None:
-    result = await run_invite_admission_race(
-        pg_race, pg_invitation_case, first=first, resource=resource
-    )
+    result = await run_invite_admission_race(pg_race, pg_invitation_case, first=first)
     assert result["pids"]["proof"] != result["pids"]["other"]
     assert result["statuses"][first] == 201
     assert result["statuses"]["other" if first == "proof" else "proof"] == 503
     assert result["retry_status"] == 400
     assert result["new_users"] == result["new_memberships"] == 1
-    assert result["new_families"] == (resource == "slot")
+    assert result["new_families"] == 1
     assert result["partial_rows"] == 0

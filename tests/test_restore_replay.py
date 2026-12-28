@@ -26,7 +26,6 @@ from app.models.erasure import ErasureRequest
 from app.models.family import Family, FamilyMember, Membership, Role
 from app.models.record import MedicalRecord
 from app.models.restore_replay import RestoreReplay
-from app.security.kms import LocalKMS
 from app.security.principal import Principal
 from app.services.erasure import restore
 from app.services.erasure.restore import (
@@ -132,9 +131,6 @@ async def _restored_case(client, monkeypatch, email):
     case = await _seed(client, email)
     backup = await _backup(client, case)
     await _sweep(case)
-    # Recovery on a different master key: the recovery-wrapped DEK is the only way back.
-    destination = LocalKMS(b"\x07" * 32)
-    monkeypatch.setattr("app.security.boundary.get_kms", lambda: destination)
     async with recovery_scope():
         assert await _restore(backup, case) == case.family_id
     await _rejoin(case)

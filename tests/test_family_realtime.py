@@ -785,6 +785,7 @@ async def test_worker_propagation_publishes_shares_and_nudge_after_commit(client
     import app.worker.main as worker
     from app.deps import get_dispatcher
     from app.main import app
+    from app.tasks import ArqDispatcher
 
     a_token, a_unit, amy = await _ctx(client, "rt-amy@example.com")
     b_token, b_unit, bob_self = await _ctx(client, "rt-bob@example.com")
@@ -797,20 +798,18 @@ async def test_worker_propagation_publishes_shares_and_nudge_after_commit(client
     )
     amy_user_id = (await client.get("/me", headers=_auth(a_token))).json()["id"]
 
-    # Enqueue-style dispatcher: the record POST leaves the fan-out to the worker job below.
-    class _NoopDispatcher:
-        async def propagate(self, *_a, **_k):
-            return None
-
+    # The record POST leaves the fan-out, and the ticket that opens the family, to the job below.
+    bus = RecordingBus()
     previous = app.dependency_overrides.get(get_dispatcher)
-    app.dependency_overrides[get_dispatcher] = lambda: _NoopDispatcher()
+    app.dependency_overrides[get_dispatcher] = lambda: ArqDispatcher(bus)
     try:
         record_id = await _log_hereditary(client, a_token, a_unit, amy)
     finally:
         app.dependency_overrides[get_dispatcher] = previous
     assert await incoming_shares(b_unit) == []
 
-    bus = RecordingBus()
+    bus.events.clear()
+    bus.log.clear()
     monkeypatch.setattr(worker, "SessionLocal", appdb.SessionLocal)
     _track_commits(monkeypatch, bus)
     created = await worker.propagate_record_job(

@@ -9,12 +9,13 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it } from "vitest";
 import { toast } from "sonner";
+import { AuthContext } from "@/providers/AuthProvider";
 import { api, ApiError, clearTokens } from "@/lib/api";
 import { PasskeysCard, TwoFactorCard } from "./SecurityCards";
-import { passwordHashAccount } from "@/test/accountMode";
-import { beforeEach as beforeEachAccountMode } from "vitest";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEachAccountMode(() => { passwordHashAccount(); });
+import { proofOf } from "@/test/passwordProof";
+
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); clearTokens(); });
 
@@ -31,12 +32,12 @@ it("2FA enable asks for and sends the current password and preserves the server 
   // Setup itself needs the password now: it is entered first and carried into Confirm & enable.
   await user.type(await screen.findByLabelText("Current password"), "current password");
   await user.click(await screen.findByRole("button", { name: "Set up two-factor authentication" }));
-  expect(api.twofaSetup).toHaveBeenCalledWith({ current_password: "current password" });
+  expect(api.twofaSetup).toHaveBeenCalledWith({ current_password: "", ...proofOf("current password") });
   const button = await screen.findByRole("button", { name: "Confirm & enable" });
   expect((button as HTMLButtonElement).disabled).toBe(true);
   await user.type(screen.getByLabelText("Code from app"), "123456");
   await user.click(button);
-  await waitFor(() => expect(enable).toHaveBeenCalledWith({ code: "123456", current_password: "current password" }));
+  await waitFor(() => expect(enable).toHaveBeenCalledWith({ code: "123456", current_password: "", ...proofOf("current password") }));
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith("current password is incorrect"));
 });
 
@@ -56,7 +57,7 @@ it.each([false, true])("passkey enrollment asks for password and enabled TOTP (%
     await user.type(screen.getByLabelText("Two-factor or recovery code"), "123456");
   } else expect(screen.queryByLabelText("Two-factor or recovery code")).toBeNull();
   await user.click(confirm);
-  await waitFor(() => expect(begin).toHaveBeenCalledWith({ current_password: "current password", ...(enabled ? { totp_code: "123456" } : {}) }));
+  await waitFor(() => expect(begin).toHaveBeenCalledWith({ current_password: "", ...proofOf("current password"), ...(enabled ? { totp_code: "123456" } : {}) }));
   await waitFor(() => expect(screen.queryByLabelText("Current password")).toBeNull());
 });
 
@@ -98,7 +99,7 @@ it.each([false, true])("passkey removal confirms the password and any enabled se
   const init = fetchMock.mock.calls[0][1] as RequestInit;
   expect(init.method).toBe("DELETE");
   expect(JSON.parse(init.body as string)).toEqual({
-    current_password: " current password ", ...(enabled ? { totp_code: "RECOVERY-CODE" } : {}),
+    current_password: "", ...proofOf(" current password "), ...(enabled ? { totp_code: "RECOVERY-CODE" } : {}),
   });
 });
 
@@ -198,7 +199,7 @@ it.each(["begin", "prompt", "complete"])("a failed passkey %s clears the code an
   if (stage === "prompt") expect(toast.error).toHaveBeenCalledWith("The passkey prompt was cancelled or timed out. Try again.");
   await user.type(screen.getByLabelText("Two-factor or recovery code"), "fresh-code");
   await user.click(screen.getByRole("button", { name: "Confirm & add passkey" }));
-  await waitFor(() => expect(begin).toHaveBeenLastCalledWith({ current_password: "current password", totp_code: "fresh-code" }));
+  await waitFor(() => expect(begin).toHaveBeenLastCalledWith({ current_password: "", ...proofOf("current password"), totp_code: "fresh-code" }));
   await waitFor(() => expect(screen.queryByLabelText("Current password")).toBeNull());
 });
 
@@ -210,8 +211,8 @@ it.each(["enable", "disable", "passkey", "password"])("%s waits after a 429 and 
   const enable = vi.spyOn(api, "twofaEnable");
   const disable = vi.spyOn(api, "twofaDisable");
   const begin = vi.spyOn(api, "passkeyRegisterBegin");
-  const change = vi.spyOn(api, "changePassword");
-  mount(action === "passkey" ? <PasskeysCard /> : action === "password" ? <PasswordCard /> : <TwoFactorCard />);
+  const change = vi.spyOn(api, "opaqueChangePasswordFinish");
+  mount(action === "passkey" ? <PasskeysCard /> : action === "password" ? <AuthContext.Provider value={{ user: { id: "u1", email: "ada@example.com" } } as never}><PasswordCard /></AuthContext.Provider> : <TwoFactorCard />);
   const user = userEvent.setup();
   if (action === "enable") {
     // The password comes first (setup needs it) and stays for Confirm & enable.
@@ -288,5 +289,5 @@ it.each(["invalid two-factor code", "two-factor code is required"])("passkey rem
   await user.type(screen.getByLabelText("Two-factor or recovery code"), "RECOVERY-CODE");
   await user.click(screen.getByRole("button", { name: "Remove passkey" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(del).toHaveBeenLastCalledWith("key-1", { current_password: "current password", totp_code: "RECOVERY-CODE" });
+  expect(del).toHaveBeenLastCalledWith("key-1", { current_password: "", ...proofOf("current password"), totp_code: "RECOVERY-CODE" });
 });

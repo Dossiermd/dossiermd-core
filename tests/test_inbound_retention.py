@@ -20,6 +20,7 @@ from app.services.erasure.engine import run_due_erasures
 from app.services.erasure.outbox import run_due_side_effects
 from app.services.inbound_mail import process as inbound_process
 from app.services.inbound_mail.retention import prune_inbound_messages
+from tests.device_transport import DeviceTransport
 from tests.inbound_mail_fixtures import forward_with_text_attachment, plain_trusted_forward
 from tests.inbound_mail_helpers import (
     PASSWORD,
@@ -159,15 +160,16 @@ async def test_closing_the_account_disables_the_address_and_purges_open_mail(
 async def test_rotating_the_family_key_keeps_inbox_items_readable(
     client, monkeypatch, tmp_path, offloaded
 ):
-    """`rotate-dek` re-encrypts an Inbox item's raw email (DB column OR blob store) and
+    """Changing the family's keys re-encrypts an Inbox item's raw email (DB column OR blob store) and
     its summary under the new key, so the item still opens and files afterwards."""
     import uuid as _uuid
 
     from app.security.principal import Principal
-    from app.security.rotation import purge_rotation_blobs, rotate_family_dek
+    from app.security.rotation import purge_rotation_blobs
     from app.services.blobstore import FsBlobStore
     from app.services.inbound_mail.process import load_summary
     from app.services.inbound_mail.storage import decrypt_raw
+    from tests.key_change_helpers import change_family_keys
 
     if offloaded:
         store = FsBlobStore(str(tmp_path))
@@ -185,7 +187,7 @@ async def test_rotating_the_family_key_keeps_inbox_items_readable(
     assert (ref_before is not None) is offloaded
 
     async with _db.SessionLocal() as session:
-        await rotate_family_dek(session, _uuid.UUID(ctx.unit_id), Principal.worker("test"))
+        await change_family_keys(session, _uuid.UUID(ctx.unit_id), Principal.worker("test"))
         await session.commit()
         await purge_rotation_blobs(session)
 
@@ -570,12 +572,18 @@ async def test_failed_commit_never_deletes_offloaded_mail(
         row = await session.get(InboundMessage, msg.id)
         raw = await decrypt_raw(session, row, reason="test read")
 
+    commit = AsyncSession.commit
     failed_commit_reached = False
     failed_cut_reached = False
 
     async def failed_commit(session):
         nonlocal failed_commit_reached, failed_cut_reached
         await session.flush()
+        if operation == "erase" and not any(
+            isinstance(row, ErasureRequest) for row in session.identity_map.values()
+        ):
+            await commit(session)  # the password proof that comes before the erase
+            return
         failed_commit_reached = True
         failed_cut_reached = any(
             isinstance(row, ErasureRequest) and row.target_family_id == uuid.UUID(ctx.unit_id)
@@ -586,12 +594,13 @@ async def test_failed_commit_never_deletes_offloaded_mail(
     with monkeypatch.context() as patch:
         patch.setattr(AsyncSession, "commit", failed_commit)
         if operation == "erase":
-            from httpx import ASGITransport, AsyncClient
+            from httpx import AsyncClient
 
             from app.main import app
 
             # Inspect the failed HTTP request as a client sees it, after rollback.
-            transport = ASGITransport(app=app, raise_app_exceptions=False)
+            transport = DeviceTransport(app=app, raise_app_exceptions=False)
+            transport.logins = client._transport.logins
             async with AsyncClient(transport=transport, base_url=client.base_url) as failing_client:
                 response = await failing_client.post(
                     f"/families/{ctx.unit_id}/erase",

@@ -20,7 +20,7 @@ def test_no_empty_sha_artifacts_remain():
 
 
 def test_readme_signs_up_in_the_browser_and_calls_the_public_api():
-    # Under the shipped DM_TNO_MODE=enforce a curl sign-up is refused (opaque_required), so the
+    # The server takes no password, so curl cannot sign up. The
     # README signs up in the browser and shows a public API call instead.
     readme = (ROOT / "README.md").read_text()
     assert '/auth/register"' not in readme and "localhost:7400/auth/register" not in readme

@@ -9,7 +9,7 @@ import Foundation
 /// (p5/p25/p50/p75/p95) per metric × sex × broad age band, percentile estimated by
 /// piecewise-linear interpolation. Population context, NOT a diagnosis.
 ///
-/// TWIN: web `src/lib/percentiles.ts` — keep the anchor tables + `percentileFor` + `medianOf`
+/// TWIN: web `src/lib/percentiles.ts` — keep the anchor tables + `percentileFor`
 /// byte-for-byte in sync. Pure client math over the decrypted series; nothing stored.
 
 struct PctAnchors {
@@ -122,14 +122,6 @@ func percentileFor(_ def: PctMetricDef, _ sex: String?, _ ageYears: Int?, _ valu
         }
     }
     return 50
-}
-
-/// Median of a numeric list (the person's "typical" value), or nil if empty.
-func medianOf(_ values: [Double]) -> Double? {
-    if values.isEmpty { return nil }
-    let sorted = values.sorted()
-    let mid = sorted.count / 2
-    return sorted.count % 2 == 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2.0
 }
 
 /// The day an age is measured on: `today`, or the date of death. Nil for a deceased person whose

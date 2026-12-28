@@ -86,7 +86,6 @@ import com.dossiermd.ui.DayMark
 import com.dossiermd.ui.EPISODE_KINDS
 import com.dossiermd.ui.ESTIMATED_SHARE_FLOOR
 import com.dossiermd.ui.GESTATION_DAYS
-import com.dossiermd.ui.GLUCOSE_DISPLAY_UNIT
 import com.dossiermd.ui.GROWTH_CHARTS
 import com.dossiermd.ui.POLL_FAILURE_BACKOFF_MS
 import com.dossiermd.ui.canPrepareExport
@@ -94,11 +93,6 @@ import com.dossiermd.ui.prepareExportFailure
 import com.dossiermd.ui.settledPollDelayMs
 import com.dossiermd.ui.Grain
 import com.dossiermd.ui.healthSyncFigure
-import com.dossiermd.ui.glucoseConsensusBands
-import com.dossiermd.ui.glucoseBandIndex
-import com.dossiermd.ui.glucoseBandCounts
-import com.dossiermd.ui.timeWeightedTir
-import com.dossiermd.ui.normaliseGlucoseRows
 import com.dossiermd.ui.DECIMAL_HINT
 import com.dossiermd.ui.parseAmount
 import com.dossiermd.ui.parseNumber
@@ -132,12 +126,8 @@ import com.dossiermd.ui.measurementBucketBounds
 import com.dossiermd.ui.TimeRangeSel
 import com.dossiermd.ui.WEEKS
 import com.dossiermd.ui.acwr
-import com.dossiermd.ui.AnalyticsTier
 import com.dossiermd.ui.RAW_PROMOTE_MAX_READINGS
 import com.dossiermd.ui.SPARSE_READINGS
-import com.dossiermd.ui.analyticsTier
-import com.dossiermd.ui.analyticsTierCount
-import com.dossiermd.ui.analyzeSeries
 import com.dossiermd.ui.autoFitPreset
 import com.dossiermd.ui.bucketReadingCount
 import com.dossiermd.ui.shouldPromoteToRaw
@@ -182,8 +172,6 @@ import com.dossiermd.ui.convertLabValue
 import com.dossiermd.ui.humanizeAnalyte
 import com.dossiermd.ui.unitNote
 import com.dossiermd.ui.addDaysIso
-import com.dossiermd.ui.agpProfile
-import com.dossiermd.ui.agpQuantile
 import com.dossiermd.ui.agpRunPoints
 import com.dossiermd.ui.agpRuns
 import com.dossiermd.ui.analyzeCycles
@@ -196,7 +184,6 @@ import com.dossiermd.ui.chartGapThreshold
 import com.dossiermd.ui.bedtimeSdMinutes
 import com.dossiermd.ui.bucketToBand
 import com.dossiermd.ui.bucketToPoint
-import com.dossiermd.ui.bucketWeightedMean
 import com.dossiermd.ui.byKey
 import com.dossiermd.ui.canReadJournal
 import com.dossiermd.ui.canRenderBuckets
@@ -258,19 +245,9 @@ import com.dossiermd.ui.suggestionBandText
 import com.dossiermd.ui.rangeUpsert
 import com.dossiermd.ui.softSaveLabel
 import com.dossiermd.ui.sparkStatus
-import com.dossiermd.ui.analyticsCountLine
 import com.dossiermd.widget.statusOf
 import com.dossiermd.widget.vitalStatus
-import com.dossiermd.ui.RangeDist
-import com.dossiermd.ui.bpBelowStage1Pct
-import com.dossiermd.ui.bpFigures
-import com.dossiermd.ui.bpKeyFigureTiles
 import com.dossiermd.ui.bpRangeCaption
-import com.dossiermd.ui.bpMeanSufficient
-import com.dossiermd.ui.bpRangeDistribution
-import com.dossiermd.ui.dayOfWeekAverages
-import com.dossiermd.ui.diastolicSeries
-import com.dossiermd.ui.metricInsightTiles
 import com.dossiermd.ui.ADULT_BMI_MIN_AGE
 import com.dossiermd.ui.BMI_CHILD_NOTE
 import com.dossiermd.ui.SHAPE_CHILD_NOTE
@@ -278,11 +255,8 @@ import com.dossiermd.ui.briCategory
 import com.dossiermd.ui.whrCategory
 import com.dossiermd.ui.whtrCategory
 import com.dossiermd.ui.bmiCategory
-import com.dossiermd.ui.partOfDayAverages
-import com.dossiermd.ui.rangeDistribution
 import com.dossiermd.ui.EXTREME_IQR_K
 import com.dossiermd.ui.EXTREME_SPREAD_FLOOR
-import com.dossiermd.ui.extremeAverageNote
 import com.dossiermd.ui.extremeReadings
 import com.dossiermd.ui.fencesFromQuartiles
 import com.dossiermd.ui.offAxisCaption
@@ -324,7 +298,6 @@ import com.dossiermd.ui.kickStats
 import com.dossiermd.ui.lmpDate
 import com.dossiermd.ui.looksIntegral
 import com.dossiermd.ui.lowNutrients
-import com.dossiermd.ui.medianOf
 import com.dossiermd.ui.metricDefaultUnit
 import com.dossiermd.ui.metricGoodDirection
 import com.dossiermd.ui.metricLabel
@@ -567,7 +540,7 @@ import org.junit.Test
  * ranges, and the analytics primitives. See web twins:
  *   convertMetricValue  ↔ web/src/lib/units.ts
  *   computeBmi/Whtr/Whr/Bri, metricNormalRange ↔ web/src/lib/schedule.ts
- *   medianOf ↔ web/src/lib/percentiles.ts ;  pearson ↔ web/src/lib/analytics.ts
+ *   pearson ↔ web/src/lib/analytics.ts
  */
 class TwinLogicTest {
 
@@ -1092,7 +1065,7 @@ class TwinLogicTest {
 
 
     // TWIN: web schedule/glucoseSummary tests, iOS TwinLogicTests, Python measurement_policy.py.
-    @Test fun summary_policy_reference_and_consensus_vectors() {
+    @Test fun summary_policy_reference_vectors() {
         val fixture = com.google.gson.JsonParser.parseString(
             File(repoRoot(), "tests/fixtures/measurement_summary_policy_v1.json").readText()
         ).asJsonObject
@@ -1109,25 +1082,6 @@ class TwinLogicTest {
             val v = entry.asJsonObject
             assertEquals(v["expected"].asBoolean, isCumulativeMetric("other", v["name"].takeUnless { it.isJsonNull }?.asString))
         }
-        for (entry in fixture.getAsJsonArray("consensus")) {
-            val v = entry.asJsonObject
-            val bands = glucoseConsensusBands(v["unit"].asString)!!
-            assertEquals(v["edges"].asJsonArray.map { it.asDouble }, bands.dropLast(1).map { it.hi })
-            assertEquals(v["keys"].asJsonArray.map { it.asString }, bands.map { it.key })
-            assertEquals(v["lo_inclusive"].asJsonArray.map { it.asBoolean }, bands.map { it.lo_inclusive })
-            assertEquals(v["hi_inclusive"].asJsonArray.map { it.asBoolean }, bands.map { it.hi_inclusive })
-            assertTrue(bands.all { it.unit == v["unit"].asString })
-            for ((i, value) in v["values"].asJsonArray.withIndex()) {
-                val n = value.asDouble
-                val index = bands.indexOfFirst { b ->
-                    (b.lo == null || n > b.lo || (b.lo_inclusive && n == b.lo)) &&
-                        (b.hi == null || n < b.hi || (b.hi_inclusive && n == b.hi))
-                }
-                assertEquals(v["indices"].asJsonArray[i].asInt, index)
-            }
-        }
-        assertEquals(glucoseConsensusBands("mg/dL"), glucoseConsensusBands("mg / dl"))
-        assertNull(glucoseConsensusBands("cups"))
     }
 
     @Test fun effective_range_projects_the_delivered_range_and_never_resolves_locally() {
@@ -1290,19 +1244,6 @@ class TwinLogicTest {
         assertEquals("Underweight", bmiCategory(16.0))
         assertNull(bmiCategory(31.0, true))
         assertEquals("Obese", bmiCategory(31.0, false))
-        // The analytics panel's tiles: a known child keeps "Latest BMI" but gets no "Category".
-        val bmi = listOf(15.8, 16.0).mapIndexed { i, x ->
-            MeasurementOut(
-                id = "bmi$i", member_id = "m1", metric_type = "bmi",
-                measured_at = LocalDate.parse("2026-01-05").plusDays(i.toLong())
-                    .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toString(),
-                value = x,
-            )
-        }
-        fun tiles(minor: Boolean) =
-            metricInsightTiles("bmi", bmi, analyzeSeries(bmi, false)!!, null, null, null, false, minor).toMap()
-        assertEquals(mapOf("Latest BMI" to "16"), tiles(true))
-        assertEquals("Underweight", tiles(false)["Category"])
     }
 
     // The body-shape cut-points are adults' too. Same vectors as web analytics.test.ts /
@@ -1369,15 +1310,6 @@ class TwinLogicTest {
         // A deceased child stays a child on the People card: height, not blood pressure.
         val child = MemberDto(id = "c", display_name = "Sam", birth_date = "1995-06-01", is_deceased = true, deceased_on = "2000-05-01")
         assertEquals("height", com.dossiermd.ui.peoplePreferredMetric(child, false, today))
-    }
-
-    // --- medianOf (web twin: percentiles.ts) ---------------------------------------------
-
-    @Test
-    fun median_handles_odd_even_and_empty() {
-        assertEquals(2.0, medianOf(listOf(3.0, 1.0, 2.0))!!, eps) // unsorted, odd
-        assertEquals(2.5, medianOf(listOf(1.0, 2.0, 3.0, 4.0))!!, eps) // even → mean of middle two
-        assertNull(medianOf(emptyList()))
     }
 
     // --- pearson (web twin: analytics.ts) ------------------------------------------------
@@ -3389,35 +3321,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         )
     }
 
-    @Test
-    fun bucket_weighted_mean_averages_readings_not_bucket_means() {
-        // Four CGM days (288 readings averaging 5.0) and one day of three fingerpricks averaging
-        // 15.0. Averaging the five daily MEANS gives 7.0 — it lets 3 readings outweigh 1,152.
-        fun bucket(day: String, count: Int, mean: Double) = MeasurementDailyOut(
-            member_id = "m1", metric_type = "blood_glucose", day = day, grain = "day", hour = -1,
-            count = count, mean = mean, min = mean, max = mean, first = mean, last = mean,
-            total = count * mean, unit = "mmol/L",
-        )
-        val days = listOf(
-            bucket("2026-08-06", 288, 5.0),
-            bucket("2026-08-07", 288, 5.0),
-            bucket("2026-08-08", 288, 5.0),
-            bucket("2026-08-09", 288, 5.0),
-            bucket("2026-08-10", 3, 15.0),
-        )
-        assertEquals(5805.0 / 1155.0, bucketWeightedMean(days)!!, 1e-9)
-        assertEquals(7.0, days.mapNotNull { it.mean }.average(), 1e-9) // what it must NOT report
-        // Equal counts collapse to the plain mean, and there's nothing to weight an empty (or
-        // reading-less) window by.
-        assertEquals(
-            6.0,
-            bucketWeightedMean(listOf(bucket("2026-08-09", 96, 5.0), bucket("2026-08-10", 96, 7.0)))!!,
-            1e-9,
-        )
-        assertNull(bucketWeightedMean(emptyList()))
-        assertNull(bucketWeightedMean(listOf(bucket("2026-08-10", 0, 0.0))))
-    }
-
     // --- sparse series -------
     // Rollup.kt ↔ web rollup.test.ts, TimeRange.kt ↔ web timeRange.test.ts, Analytics.kt ↔ web
     // analytics.test.ts, and iOS TwinLogicTests.swift: the SAME literals on every platform, so a
@@ -3509,59 +3412,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     }
 
     @Test
-    fun analytics_tiers_hide_below_two_trim_below_five_and_show_all_from_five() {
-        assertEquals(AnalyticsTier.HIDDEN, analyticsTier(0))
-        assertEquals(AnalyticsTier.HIDDEN, analyticsTier(1))
-        assertEquals(AnalyticsTier.SPARSE, analyticsTier(2))
-        assertEquals(AnalyticsTier.SPARSE, analyticsTier(4))
-        assertEquals(AnalyticsTier.FULL, analyticsTier(5))
-    }
-
-    @Test
-    fun analytics_tier_counts_readings_or_days_for_a_cumulative_metric() {
-        val t0 = LocalDate.parse("2026-01-01").atStartOfDay(java.time.ZoneId.systemDefault())
-        fun inr(day: Long, v: Double) = MeasurementOut(
-            id = "m$day", member_id = "p1", metric_type = "inr",
-            measured_at = t0.plusDays(day).toInstant().toString(), value = v,
-        )
-        val three = analyzeSeries(listOf(inr(0, 2.5), inr(1, 2.6), inr(2, 2.7)), false)
-        assertEquals(3, analyticsTierCount(three))
-        // The server's count wins over a possibly-decimated payload.
-        assertEquals(40, analyticsTierCount(three, 40))
-        assertEquals(0, analyticsTierCount(null))
-        // Five water readings on one day are ONE day of data.
-        val sameDay = (0L..4L).map { h ->
-            MeasurementOut(
-                id = "w$h", member_id = "p1", metric_type = "other", custom_metric = "water",
-                measured_at = t0.plusHours(h).toInstant().toString(), value = 250.0,
-            )
-        }
-        val stats = analyzeSeries(sameDay, true)
-        assertEquals(1, analyticsTierCount(stats, 5))
-        assertEquals(AnalyticsTier.HIDDEN, analyticsTier(analyticsTierCount(stats, 5)))
-    }
-
-    @Test
-    fun the_panel_header_states_the_true_reading_count() {
-        // Under a chart reading "n = 4032 (showing 1000)", the panel said "1000 readings".
-        // The screen's true count (the summary's n) wins; buckets and day totals keep their nouns.
-        val t0 = LocalDate.parse("2026-01-01").atStartOfDay(java.time.ZoneId.systemDefault())
-        val six = (0L..5L).map { d ->
-            MeasurementOut(
-                id = "g$d", member_id = "p1", metric_type = "heart_rate",
-                measured_at = t0.plusDays(d).toInstant().toString(), value = 60.0 + d,
-            )
-        }
-        val raw = analyzeSeries(six, false)!!
-        assertEquals("4032 readings", analyticsCountLine(raw, Grain.RAW, false, 4032))
-        assertEquals("6 readings", analyticsCountLine(raw, Grain.RAW, false, null))
-        assertEquals("6 days", analyticsCountLine(raw, Grain.DAY, false, 4032))
-        assertEquals("6 hours", analyticsCountLine(raw, Grain.HOUR, false, null))
-        val water = analyzeSeries(six.map { it.copy(metric_type = "other", custom_metric = "water") }, true)!!
-        assertEquals("6 days", analyticsCountLine(water, Grain.RAW, true, 40))
-    }
-
-    @Test
     fun the_sparse_panel_says_what_unlocks_the_rest() {
         assertEquals(
             "Median, spread and patterns appear once there are 5 readings in this window.",
@@ -3596,12 +3446,11 @@ WORKOUT_SECONDS_VECTORS_V1_END */
 
     @Test
     fun extreme_readings_match_the_web_vectors() {
-        // A: a typo far above the rest, averaged without it.
+        // A: a typo far above the rest.
         val a = extremeReadings(listOf(82.0, 82.4, 82.6, 83.0, 260.0))!!
         assertEquals(70.01, a.low, 1e-9)
         assertEquals(95.39, a.high, 1e-9)
         assertEquals(listOf(0, 1), listOf(a.below, a.above))
-        assertEquals(82.5, a.fencedMean, 1e-9)
         assertEquals(listOf(82.0, 83.0), listOf(a.typicalMin, a.typicalMax))
         // Order-independent.
         assertEquals(a, extremeReadings(listOf(260.0, 83.0, 82.0, 82.6, 82.4)))
@@ -3617,27 +3466,23 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals(69.7, e.low, 1e-9)
         assertEquals(94.3, e.high, 1e-9)
         assertEquals(1, e.above)
-        assertEquals(82.0, e.fencedMean, 1e-9)
         assertEquals(listOf(82.0, 82.0), listOf(e.typicalMin, e.typicalMax))
         // F: a reading far BELOW the rest (stones typed as kg).
         val f = extremeReadings(listOf(82.1, 82.3, 82.5, 82.8, 83.0, 13.0))!!
         assertEquals(69.79, f.low, 1e-9)
         assertEquals(95.085, f.high, 1e-9)
         assertEquals(listOf(1, 0), listOf(f.below, f.above))
-        assertEquals(82.54, f.fencedMean, 1e-9)
         assertEquals(listOf(82.1, 83.0), listOf(f.typicalMin, f.typicalMax))
         // G: several extremes.
         val g = extremeReadings(listOf(60.0, 62.0, 64.0, 66.0, 68.0, 70.0, 72.0, 200.0, 210.0))!!
         assertEquals(listOf(40.0, 96.0), listOf(g.low, g.high))
         assertEquals(2, g.above)
-        assertEquals(66.0, g.fencedMean, 1e-9)
         assertEquals(listOf(60.0, 72.0), listOf(g.typicalMin, g.typicalMax))
         // H: a reading exactly on a fence is an inlier.
         assertNull(extremeReadings(listOf(10.0, 10.0, 10.0, 10.0, 11.5)))
         val h = extremeReadings(listOf(10.0, 10.0, 10.0, 10.0, 11.6))!!
         assertEquals(11.5, h.high, 1e-9)
         assertEquals(1, h.above)
-        assertEquals(10.0, h.fencedMean, 1e-9)
     }
 
     @Test
@@ -3646,25 +3491,12 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals(101.7, sys.low, 1e-9)
         assertEquals(143.3, sys.high, 1e-9)
         assertEquals(1, sys.above)
-        assertEquals(121.25, sys.fencedMean, 1e-9)
         // Pooled with the diastolic values, the systolic typo hides.
         assertNull(extremeReadings(listOf(118.0, 120.0, 122.0, 125.0, 240.0, 78.0, 80.0, 79.0, 81.0, 82.0)))
     }
 
     @Test
-    fun extreme_average_note_and_off_axis_caption_copy_is_identical() {
-        assertEquals(
-            "1 extreme reading pulls this average up. Without it: 82.5 kg.",
-            extremeAverageNote(0, 1, true, "82.5 kg"),
-        )
-        assertEquals(
-            "2 extreme readings pull this average up. Without them: 66 bpm.",
-            extremeAverageNote(0, 2, true, "66 bpm"),
-        )
-        assertEquals(
-            "1 extreme reading pulls this average down. Without it: 82.5 kg.",
-            extremeAverageNote(1, 0, false, "82.5 kg"),
-        )
+    fun off_axis_caption_copy_is_identical() {
         assertEquals("Focused on usual readings: 1 reading above the axis", offAxisCaption(1, 0))
         assertEquals("Focused on usual readings: 2 readings above and 1 below the axis", offAxisCaption(2, 1))
         assertEquals("Focused on usual readings: 1 reading below the axis", offAxisCaption(0, 1))
@@ -5223,169 +5055,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
 
     // ---- BP paired analytics (twin: web lib/analytics.ts, iOS UI/Analytics.swift) -----------
 
-    /** One BP reading per day at 08:00 LOCAL, oldest first — the helpers bucket in the device zone. */
-    private fun bpSeries(vararg pairs: Pair<Double, Double?>): List<MeasurementOut> =
-        pairs.mapIndexed { i, (sys, dia) ->
-            MeasurementOut(
-                id = "bp$i", member_id = "m1", metric_type = "blood_pressure", unit = "mmHg",
-                measured_at = LocalDate.parse("2026-01-05").plusDays(i.toLong()).atTime(8, 0)
-                    .atZone(java.time.ZoneId.systemDefault()).toInstant().toString(),
-                value = sys, value2 = dia,
-            )
-        }
-
-    private val bpV1 = bpSeries(118.0 to 72.0, 132.0 to 88.0, 121.0 to 79.0, 128.0 to 84.0, 120.0 to 80.0)
-    private val bpV3 = bpSeries(118.0 to 76.0, 125.0 to null, 131.0 to 84.0)
-    private val bpV4 = bpSeries(118.0 to 76.0, 131.0 to 84.0, 125.0 to null)
-    private val bpV5 = bpSeries(118.0 to null, 125.0 to null)
-    private val bpSplit = bpSeries(118.0 to 95.0, 85.0 to 70.0, 130.0 to 55.0, 110.0 to 55.0, 110.0 to 70.0)
-
-    @Test
-    fun diastolicSeries_is_the_second_value_as_its_own_series() {
-        val dia = diastolicSeries(bpV3)
-        assertEquals(listOf(76.0, 84.0), dia.map { it.value })
-        assertTrue(dia.all { it.value2 == null })
-        // The same readings, times and ids — a reading without a diastolic is dropped.
-        assertEquals(listOf("bp0", "bp2"), dia.map { it.id })
-        assertEquals(listOf(bpV3[0].measured_at, bpV3[2].measured_at), dia.map { it.measured_at })
-        assertTrue(diastolicSeries(bpV5).isEmpty())
-    }
-
-    @Test
-    fun bpFigures_pair_the_newest_reading_and_round_whole_mmHg() {
-        val f = bpFigures(bpV1)!!
-        assertEquals(120.0, f.latestSys, 0.0)
-        assertEquals(80.0, f.latestDia!!, 0.0)
-        assertEquals(124, f.meanSys) // 123.8
-        assertEquals(81, f.meanDia) // 80.6
-        assertEquals(118.0, f.minSys, 0.0)
-        assertEquals(132.0, f.maxSys, 0.0)
-        assertEquals(72.0, f.minDia, 0.0)
-        assertEquals(88.0, f.maxDia, 0.0)
-
-        val v3 = bpFigures(bpV3)!!
-        assertEquals(125, v3.meanSys)
-        assertEquals(80, v3.meanDia)
-        assertEquals(131.0, v3.latestSys, 0.0)
-        assertEquals(84.0, v3.latestDia!!, 0.0)
-        assertEquals(76.0, v3.minDia, 0.0)
-        assertEquals(84.0, v3.maxDia, 0.0)
-
-        // Both halves of "Latest" come from the SAME reading — never the newest diastolic on hand.
-        val v4 = bpFigures(bpV4)!!
-        assertEquals(125.0, v4.latestSys, 0.0)
-        assertNull(v4.latestDia)
-
-        assertNull(bpFigures(bpV5))
-        assertNull(bpFigures(emptyList()))
-        // Half-up, never truncated.
-        assertEquals(120, bpFigures(bpSeries(119.0 to 79.0, 120.0 to 79.0))!!.meanSys)
-        // The newest reading is found by time, not by position…
-        val shuffled = bpFigures(listOf(bpV1[4], bpV1[0], bpV1[2], bpV1[1], bpV1[3]))!!
-        assertEquals(listOf(120.0, 80.0), listOf(shuffled.latestSys, shuffled.latestDia))
-        // …and readings taken at the same moment keep their input order.
-        val same = listOf(bpV1[0].copy(value = 120.0, value2 = 80.0), bpV1[0].copy(id = "later", value = 125.0, value2 = 85.0))
-        assertEquals(125.0, bpFigures(same)!!.latestSys, 0.0)
-    }
-
-    @Test
-    fun bpKeyFigureTiles_read_like_the_web_key_figures() {
-        assertEquals(
-            listOf("Latest" to "120/80 mmHg", "Range" to "118/72–132/88 mmHg"),
-            bpKeyFigureTiles(bpV1, "mmHg"),
-        )
-        assertEquals("Latest" to "125/— mmHg", bpKeyFigureTiles(bpV4, "mmHg").first())
-        assertEquals("Latest" to "120/80", bpKeyFigureTiles(bpV1, null).first())
-        assertTrue(bpKeyFigureTiles(bpV5, "mmHg").isEmpty())
-    }
-
-    @Test
-    fun bpBelowStage1Pct_counts_only_readings_with_both_values() {
-        // 118/76 and 124/79 are below; 131/84 and 126/82 are not; 120/— has no pair and doesn't
-        // count at all (the old filter read it as 120/0, "below").
-        assertEquals(
-            50,
-            bpBelowStage1Pct(bpSeries(118.0 to 76.0, 124.0 to 79.0, 131.0 to 84.0, 120.0 to null, 126.0 to 82.0)),
-        )
-        assertEquals(40, bpBelowStage1Pct(bpV1))
-        // (125, —) is in neither numerator nor denominator: 1 of 2.
-        assertEquals(50, bpBelowStage1Pct(bpV3))
-        // Half-up: 2 of 3 is 67, not 66.
-        assertEquals(67, bpBelowStage1Pct(bpSeries(118.0 to 76.0, 124.0 to 79.0, 131.0 to 84.0)))
-        // Strict cut-offs: 129/79 is below, 130/79 and 129/80 are not.
-        assertEquals(100, bpBelowStage1Pct(bpSeries(129.0 to 79.0)))
-        assertEquals(0, bpBelowStage1Pct(bpSeries(130.0 to 79.0)))
-        assertEquals(0, bpBelowStage1Pct(bpSeries(129.0 to 80.0)))
-        assertNull(bpBelowStage1Pct(bpV5))
-        assertNull(bpBelowStage1Pct(emptyList()))
-    }
-
-    @Test
-    fun below_130_80_is_exactly_the_normal_and_elevated_categories() {
-        // The tile and the Category tile must never contradict each other on one reading value.
-        // Five of each component: a mean category needs them (bpMeanSufficient).
-        for (sys in listOf(100.0, 119.0, 120.0, 129.0, 130.0, 139.0, 140.0, 179.0, 180.0)) {
-            for (dia in listOf(60.0, 79.0, 80.0, 89.0, 90.0, 119.0, 120.0)) {
-                val five = bpSeries(*Array(5) { sys to dia })
-                val category = metricInsightTiles(
-                    "blood_pressure", five, analyzeSeries(five, false)!!, "mmHg", 90.0, 120.0, false,
-                ).toMap()["Category"]
-                val below = category == "Normal" || category == "Elevated"
-                assertEquals("$sys/$dia", if (below) 100 else 0, bpBelowStage1Pct(five))
-            }
-        }
-    }
-
-    @Test
-    fun rangeDistribution_rounds_half_up_like_the_web_twin() {
-        assertEquals(RangeDist(20, 60, 20), rangeDistribution(listOf(1.0, 2.0, 3.0, 4.0, 5.0), 2.0, 4.0))
-        // A share "within" needs BOTH edges; one personal edge gives no share at all (the
-        // server's `range_shares/no_reference`), where it used to treat the blank side as open.
-        assertNull(rangeDistribution(listOf(1.0, 2.0, 3.0), 2.0, null))
-        assertNull(rangeDistribution(listOf(1.0, 2.0, 3.0), null, 2.0))
-        assertNull(rangeDistribution(listOf(1.0, 2.0), null, null))
-        assertNull(rangeDistribution(emptyList(), 1.0, 2.0))
-    }
-
-    @Test
-    fun bp_mean_verdict_requires_five_of_each_component() {
-        // ↔ web analytics.test.ts / Python summary policy / iOS TwinLogicTests.
-        for (count in listOf(0, 1, 4)) {
-            assertFalse(bpMeanSufficient(5, count))
-            assertFalse(bpMeanSufficient(count, 5))
-        }
-        assertTrue(bpMeanSufficient(5, 5))
-    }
-
-    @Test
-    fun bpRangeDistribution_counts_a_reading_out_if_either_value_is() {
-        val band = DrawableBand(90.0, 120.0, null, 60.0, 80.0)
-        // 118/95 above (diastolic) · 110/70 within · 125/75 above · 85/70 below · 100/65 within
-        assertEquals(
-            RangeDist(20, 40, 40),
-            bpRangeDistribution(bpSeries(118.0 to 95.0, 110.0 to 70.0, 125.0 to 75.0, 85.0 to 70.0, 100.0 to 65.0), band),
-        )
-        assertEquals(RangeDist(0, 40, 60), bpRangeDistribution(bpV1, band))
-        // High wins a split.
-        assertEquals(RangeDist(0, 0, 100), bpRangeDistribution(bpSeries(85.0 to 95.0), band))
-        assertEquals(RangeDist(40, 20, 40), bpRangeDistribution(bpSplit, band))
-        // A missing partner cannot establish a normal paired share.
-        assertNull(bpRangeDistribution(bpSeries(110.0 to null), band))
-        assertNull(bpRangeDistribution(bpSeries(125.0 to null), band))
-        // ↔ web analytics.test.ts / Python summary policy / iOS TwinLogicTests.
-        val paired = bpSeries(*Array(100) { 110.0 to 70.0 })
-        assertEquals(RangeDist(0, 100, 0), bpRangeDistribution(paired + bpSeries(110.0 to null), band))
-        assertEquals(RangeDist(0, 100, 0), bpRangeDistribution(paired + bpSeries(125.0 to null), band))
-        // Shares need BOTH pairs complete (Python `component_band_complete` on value and value2),
-        // so a band missing any edge - the diastolic pair, or one edge of either pair - gives none.
-        assertNull(bpRangeDistribution(bpSeries(110.0 to 95.0), DrawableBand(90.0, 120.0)))
-        assertNull(bpRangeDistribution(bpSeries(110.0 to 70.0), DrawableBand(90.0, null, null, 60.0, 80.0)))
-        assertNull(bpRangeDistribution(bpSeries(110.0 to 70.0), DrawableBand(90.0, 120.0, null, 60.0, null)))
-        // Null without a systolic band or without readings.
-        assertNull(bpRangeDistribution(bpV1, DrawableBand(value2Low = 60.0, value2High = 80.0)))
-        assertNull(bpRangeDistribution(emptyList(), band))
-    }
-
     @Test
     fun bpRangeCaption_names_both_bands() {
         assertEquals(
@@ -5423,45 +5092,9 @@ WORKOUT_SECONDS_VECTORS_V1_END */
                 "Systolic 92.5–120 · diastolic 60–80 mmHg. A reading counts as above or below if either value is.",
                 bpRangeCaption(92.5, 120.0, 60.0, 80.0, "mmHg"),
             )
-            assertEquals("Latest" to "118.5/72 mmHg", bpKeyFigureTiles(bpSeries(118.5 to 72.0), "mmHg").first())
         } finally {
             java.util.Locale.setDefault(prev)
         }
-    }
-
-    @Test
-    fun the_diastolic_series_runs_through_the_existing_pattern_helpers() {
-        fun at(date: String, h: Int, m: Int = 0) = LocalDate.parse(date).atTime(h, m)
-            .atZone(java.time.ZoneId.systemDefault()).toInstant().toString()
-        fun bp(i: Int, sys: Double, dia: Double?, iso: String) = MeasurementOut(
-            id = "p$i", member_id = "m1", metric_type = "blood_pressure", unit = "mmHg",
-            measured_at = iso, value = sys, value2 = dia,
-        )
-        val parts = listOf(
-            bp(0, 130.0, 80.0, at("2026-01-05", 2)),
-            bp(1, 140.0, 90.0, at("2026-01-05", 8)),
-            bp(2, 120.0, null, at("2026-01-05", 8, 30)),
-        )
-        val dia = partOfDayAverages(diastolicSeries(parts))
-        assertEquals(80.0, dia[0].mean, 1e-9)
-        assertEquals(1, dia[0].count)
-        assertEquals(90.0, dia[1].mean, 1e-9)
-        assertEquals(1, dia[1].count)
-        // The systolic series is unchanged: Morning averages both 08:xx readings.
-        val sys = partOfDayAverages(parts)
-        assertEquals(130.0, sys[1].mean, 1e-9)
-        assertEquals(2, sys[1].count)
-
-        val days = listOf(
-            bp(0, 130.0, 80.0, at("2026-01-05", 8)),
-            bp(1, 140.0, 90.0, at("2026-01-05", 20)),
-            bp(2, 120.0, null, at("2026-01-06", 8)),
-        )
-        val week = dayOfWeekAverages(diastolicSeries(days), false)
-        assertEquals("Mon", week[0].label)
-        assertEquals(85.0, week[0].mean, 1e-9)
-        assertEquals(1, week[0].count)
-        assertEquals(0, week[1].count) // Tuesday's reading had no diastolic
     }
 
     // The same people as tests/test_report_builder.py and viewer report.test.ts.
@@ -5481,54 +5114,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         // The people list hasn't loaded or failed to load.
         assertTrue(com.dossiermd.ui.mayBeMinor(null))
         assertNull(com.dossiermd.ui.minorIfRead(null))
-    }
-
-    @Test
-    fun bp_insight_tiles_round_the_average_and_label_the_stage_1_share() {
-        val five = bpSeries(119.0 to 79.0, 120.0 to 79.0, 119.0 to 79.0, 120.0 to 79.0, 119.5 to 79.0)
-        val tiles = metricInsightTiles("blood_pressure", five, analyzeSeries(five, false)!!, "mmHg", 90.0, 120.0, false)
-        // A mean of 119.5 is 120 — "Elevated" — not a truncated 119 "Normal".
-        assertEquals(
-            listOf("Average BP" to "120/79 mmHg", "Category" to "Elevated", "Below 130/80" to "100%"),
-            tiles,
-        )
-        // Fewer than five of each component: no mean category (bpMeanSufficient).
-        val two = bpSeries(119.0 to 79.0, 120.0 to 79.0)
-        // The stages are adults' cut-points: a known child gets the average alone.
-        assertEquals(
-            listOf("Average BP" to "120/79 mmHg"),
-            metricInsightTiles("blood_pressure", five, analyzeSeries(five, false)!!, "mmHg", 90.0, 120.0, false, true),
-        )
-        assertEquals(
-            listOf("Average BP" to "120/79 mmHg", "Below 130/80" to "100%"),
-            metricInsightTiles("blood_pressure", two, analyzeSeries(two, false)!!, "mmHg", 90.0, 120.0, false),
-        )
-        val sysOnly = metricInsightTiles("blood_pressure", bpV5, analyzeSeries(bpV5, false)!!, "mmHg", 90.0, 120.0, false)
-        // No diastolic at all: an average, no invented "/0", no share of nothing and no category.
-        assertEquals(listOf("Average BP" to "122/— mmHg"), sysOnly)
-    }
-
-    @Test
-    fun every_mobile_insight_percentage_rounds_half_up() {
-        fun series(metric: String, vararg v: Double) = v.mapIndexed { i, x ->
-            MeasurementOut(
-                id = "$metric$i", member_id = "m1", metric_type = metric,
-                measured_at = LocalDate.parse("2026-01-05").plusDays(i.toLong())
-                    .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toString(),
-                value = x,
-            )
-        }
-        fun tiles(metric: String, s: List<MeasurementOut>, low: Double? = null, high: Double? = null) =
-            metricInsightTiles(metric, s, analyzeSeries(s, false)!!, null, low, high, false).toMap()
-        // Two of three is 67% on web (Math.round); the mobile floor division said 66%.
-        // (The fixed-band tiles "In 60–100 bpm" / "In 12–20 /min" were removed: user-owned ranges.)
-        assertEquals("67%", tiles("respiratory_rate", series("respiratory_rate", 14.0, 16.0, 22.0), 12.0, 20.0)["Within range"])
-        assertEquals(null, tiles("heart_rate", series("heart_rate", 58.0, 72.0, 90.0))["In 60–100 bpm"])
-        assertEquals("67%", tiles("other", series("other", 3.0, 4.0, 6.0), 1.0, 5.0)["Within range"])
-        // A one-sided personal band can say above/below, never "within": no share at all.
-        assertEquals(null, tiles("other", series("other", 3.0, 4.0, 6.0), null, 5.0)["Within range"])
-        assertEquals(null, tiles("other", series("other", 3.0, 4.0, 6.0), 1.0, null)["Within range"])
-        assertEquals(null, tiles("other", series("other", 3.0, 4.0, 6.0))["Within range"])
     }
 
     // ---- swap / big-jump / alt-unit (twin: web lib/measurementBounds.ts) --------------
@@ -5670,76 +5255,14 @@ WORKOUT_SECONDS_VECTORS_V1_END */
 
     // ---- AGP day overlay (twin: web AgpChart.tsx + server _agp_profile) ----------------
 
-    private fun glucoseAt(iso: String, v: Double) = MeasurementOut(
-        id = iso,
-        member_id = "m1",
-        metric_type = "blood_glucose",
-        unit = "mmol/L",
-        measured_at = iso,
-        value = v,
-    )
-
-    @Test
-    fun agpQuantile_interpolates_like_the_server() {
-        // The server's `_quantile` is linear-interpolation over a pre-sorted list; a client
-        // that rounded to a nearest rank would draw a visibly different envelope.
-        val vals = listOf(1.0, 2.0, 3.0, 4.0)
-        assertEquals(2.5, agpQuantile(vals, 0.5)!!, 1e-9)
-        assertEquals(1.45, agpQuantile(vals, 0.15)!!, 1e-9)
-        assertEquals(1.0, agpQuantile(listOf(1.0), 0.95)!!, 1e-9)
-        assertEquals(null, agpQuantile(emptyList(), 0.5))
-    }
-
-    @Test
-    fun agpProfile_overlays_every_day_onto_one_clock() {
-        // Three days, one reading an hour, rising through the day — the overlay must collapse
-        // them onto ONE 24-hour axis with every reading landing in exactly one slot.
-        val rows = mutableListOf<MeasurementOut>()
-        for (d in 1..3) {
-            for (h in 0..23) {
-                rows.add(glucoseAt("2026-03-0${d}T%02d:00:00Z".format(h), 4.0 + h * 0.1))
-            }
-        }
-        val prof = agpProfile(rows, slots = 24, zone = java.time.ZoneOffset.UTC)
-        assertEquals(24, prof.size)
-        assertEquals(72, prof.sumOf { it.n })
-        prof.forEach {
-            assertTrue(it.p5 <= it.p25 && it.p25 <= it.p50 && it.p50 <= it.p75 && it.p75 <= it.p95)
-            assertTrue(it.fromMinute < it.toMinute)
-        }
-        // Each slot saw the same value on all three days, so its envelope collapses to it.
-        assertEquals(4.0, prof.first { it.slot == 0 }.p50, 1e-9)
-        assertEquals(6.3, prof.first { it.slot == 23 }.p50, 1e-9)
-    }
-
-    @Test
-    fun agpProfile_cuts_slots_in_the_requested_timezone() {
-        // "Time of day" only means anything on the person's own clock.
-        val rows = listOf(glucoseAt("2026-03-01T22:30:00Z", 5.5))
-        assertEquals(listOf(22), agpProfile(rows, 24, java.time.ZoneOffset.UTC).map { it.slot })
-        assertEquals(
-            listOf(11),
-            agpProfile(rows, 24, java.time.ZoneId.of("Pacific/Auckland")).map { it.slot },
-        )
-    }
-
-    @Test
-    fun agpProfile_omits_empty_slots_rather_than_interpolating() {
-        // A gap in the profile is information — the sensor was off. It must never be filled
-        // in from a neighbouring slot.
-        val rows = listOf(7, 8, 9).map { glucoseAt("2026-03-01T0$it:00:00Z", 5.0 + it * 0.1) }
-        val prof = agpProfile(rows, 24, java.time.ZoneOffset.UTC)
-        assertEquals(listOf(7, 8, 9), prof.map { it.slot })
-    }
+    private fun hourSlot(h: Int) = com.dossiermd.ui.AgpSlot(slot = h, fromMinute = h * 60, toMinute = (h + 1) * 60, n = 1,
+        daysObserved = 1, p5 = 5.0, p25 = 5.0, p50 = 5.0, p75 = 5.0, p95 = 5.0)
 
     @Test
     fun agpRuns_breaks_the_envelope_across_gaps() {
         // Two clusters of readings must draw as TWO bands, not one ribbon spanning the hours
         // in between that hold no data at all.
-        val rows = listOf(1, 2, 3, 14, 15).map {
-            glucoseAt("2026-03-01T%02d:00:00Z".format(it), 5.0)
-        }
-        val runs = agpRuns(agpProfile(rows, 24, java.time.ZoneOffset.UTC))
+        val runs = agpRuns(listOf(1, 2, 3, 14, 15).map(::hourSlot))
         assertEquals(2, runs.size)
         assertEquals(listOf(1, 2, 3), runs[0].map { it.slot })
         assertEquals(listOf(14, 15), runs[1].map { it.slot })
@@ -5748,8 +5271,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     @Test
     fun agpRunPoints_draws_a_slot_with_no_neighbours_across_its_own_width() {
         // Finger-sticks at fixed times fill slots that never touch: one point per run paints nothing.
-        val rows = listOf(6, 20, 21).map { glucoseAt("2026-03-01T%02d:00:00Z".format(it), 5.0) }
-        val runs = agpRuns(agpProfile(rows, 24, java.time.ZoneOffset.UTC))
+        val runs = agpRuns(listOf(6, 20, 21).map(::hourSlot))
         assertEquals(listOf(360f, 420f), agpRunPoints(runs[0]).map { it.second })
         assertEquals(listOf(1230f, 1290f), agpRunPoints(runs[1]).map { it.second })
     }
@@ -8114,90 +7636,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertTrue("a digit filter would give 25.0", parseNumber("2,5")!! < 3.0)
     }
 
-    // --- Glucose analytics: rows are normalised into mmol/L before classification -----------
-
-    private fun glucose(value: Double, unit: String?, i: Int = 0) = canonicalReadingFixture(MeasurementOut(
-        id = "g$i", member_id = "p1", metric_type = "blood_glucose", custom_metric = null,
-        value = value, unit = unit, measured_at = "2026-09-01T0${i}:00:00Z", source = "manual",
-    ))
-
-    @Test
-    fun glucose_rows_are_converted_into_mmol_per_litre_before_any_threshold_is_applied() {
-        // The defect: the card read `value` raw against mmol/L cut-points, so a perfectly
-        // in-range mg/dL series (70-180) classified as 100% "Very high" with a ~57% GMI.
-        val rows = listOf(
-            glucose(126.1274, "mg/dL", 1), // 7.0 mmol/L — in target
-            glucose(70.0, "mg/dl", 2), // spelling variant; 3.89 mmol/L
-            glucose(180.182, "mg/dL", 3), // 10.0 mmol/L
-        )
-        val out = normaliseGlucoseRows(rows)
-        assertEquals(7.0, out[0].value, 1e-9)
-        assertEquals(3.885, out[1].value, 1e-3)
-        assertEquals(10.0, out[2].value, 1e-9)
-        out.forEach { assertEquals(GLUCOSE_DISPLAY_UNIT, it.unit) }
-    }
-
-    @Test
-    fun glucose_normalisation_keeps_canonical_and_excludes_unknown_rows() {
-        // A null unit is the backend canonical (mmol/L) and must not be touched; an already
-        // canonical row must not be double-converted; an unrecognised unit is excluded.
-        assertEquals(6.2, normaliseGlucoseRows(listOf(glucose(6.2, null))).single().value, 1e-9)
-        assertEquals(6.2, normaliseGlucoseRows(listOf(glucose(6.2, "mmol/L"))).single().value, 1e-9)
-        assertTrue(normaliseGlucoseRows(listOf(glucose(6.2,"furlongs"))).isEmpty())
-    }
-
-    @Test
-    fun a_mixed_unit_glucose_window_lands_in_one_band_rather_than_two() {
-        // 126 mg/dL and 7.0 mmol/L are the SAME reading. Per-row conversion is exact, so a
-        // window mixing manual mg/dL entries with mmol/L from LibreLinkUp/Health Connect is
-        // summarised correctly instead of being split across bands or refused.
-        val out = normaliseGlucoseRows(listOf(glucose(126.1274, "mg/dL", 1), glucose(7.0, "mmol/L", 2)))
-        assertEquals(out[0].value, out[1].value, 1e-9)
-    }
-
-    // TWIN: iOS TwinLogicTests; the server's existing mmol/L consensus vectors.
-    @Test fun glucose_consensus_edges_match_counts_and_flat_time_segments() {
-        val fixture = com.google.gson.JsonParser.parseString(
-            File(repoRoot(), "tests/fixtures/measurement_summary_policy_v1.json").readText()
-        ).asJsonObject.getAsJsonArray("consensus").first { it.asJsonObject["unit"].asString == "mmol/L" }.asJsonObject
-        val values = fixture.getAsJsonArray("values").map { it.asDouble }
-        val indices = fixture.getAsJsonArray("indices").map { it.asInt }
-        values.zip(indices).forEach { (value, expected) ->
-            assertEquals(expected, glucoseBandIndex(value))
-            val rows = listOf(glucoseAt("2026-10-16T08:00:00Z", value), glucoseAt("2026-10-16T08:15:00Z", value))
-            val weights = timeWeightedTir(rows)!!
-            weights.forEachIndexed { i, fraction -> assertEquals(if (i == expected) 1.0 else 0.0, fraction, 1e-12) }
-        }
-        assertEquals(listOf(1, 2, 2, 2, 1), glucoseBandCounts(values).toList())
-        // Inclusivity changes point/flat ownership, not the duration of non-flat crossings.
-        for ((a, b) in listOf(3.9 to 13.9, 13.9 to 3.9)) {
-            val weights = timeWeightedTir(listOf(glucoseAt("2026-10-16T08:00:00Z", a), glucoseAt("2026-10-16T09:00:00Z", b)))!!
-            assertEquals(0.61, weights[2], 1e-12)
-            assertEquals(0.39, weights[3], 1e-12)
-        }
-    }
-
-    // TWIN: iOS TwinLogicTests; the server's mg/dL consensus vectors.
-    @Test fun glucose_consensus_edges_in_mg_per_dl() {
-        val fixture = com.google.gson.JsonParser.parseString(
-            File(repoRoot(), "tests/fixtures/measurement_summary_policy_v1.json").readText()
-        ).asJsonObject.getAsJsonArray("consensus").first { it.asJsonObject["unit"].asString == "mg/dL" }.asJsonObject
-        val values = fixture.getAsJsonArray("values").map { it.asDouble }
-        val indices = fixture.getAsJsonArray("indices").map { it.asInt }
-        assertEquals(indices, values.map { glucoseBandIndex(it, "mg/dL") })
-        assertEquals(listOf(1, 2, 2, 2, 1), glucoseBandCounts(values, "mg/dL").toList())
-        val flat = timeWeightedTir(
-            listOf(glucoseAt("2026-10-16T08:00:00Z", 180.0), glucoseAt("2026-10-16T08:15:00Z", 180.0)), "mg/dL")!!
-        assertEquals(1.0, flat[2], 1e-12)
-    }
-
-    @Test fun a_reading_entered_on_a_mg_per_dl_cut_point_keeps_its_band() {
-        // 70 mg/dL is stored in mmol/L and comes back as 69.99999999999999, which is "Low".
-        val out = normaliseGlucoseRows(listOf(54.0, 70.0, 180.0, 250.0).mapIndexed { i, v -> glucose(v, "mg/dL", i) }, "mg/dL")
-        assertEquals(listOf(54.0, 70.0, 180.0, 250.0), out.map { it.value })
-        assertEquals(listOf(1, 2, 2, 3), out.map { glucoseBandIndex(it.value, "mg/dL") })
-    }
-
     // TWIN: web units.test.ts ↔ iOS TwinLogicTests.
     @Test fun interval_scales_are_the_temperatures() {
         for ((metric, unit, expected) in listOf(
@@ -9360,9 +8798,7 @@ class FileScanTwinTest {
         val missing = MeasurementDailyOut(member_id="m", metric_type="blood_glucose", day="2026-10-25", mean=null, min=null, max=null, total=null, count=0, n_total=1, excluded_unconvertible=1, unavailable_reason="no_convertible_values")
         assertNull(bucketToPoint(missing))
         assertNull(bucketToBand(missing))
-        assertNull(bucketWeightedMean(listOf(missing)))
         val incomplete = missing.copy(count=1, unavailable_reason=null, mean=5.0, min=4.0, max=6.0)
-        assertNull(bucketWeightedMean(listOf(incomplete)))
         assertNull(bucketToPoint(incomplete))
     }
     @Test fun overnight_samples_and_resp_average_are_canonical() {

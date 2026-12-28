@@ -17,22 +17,22 @@ A complete set of backups has five parts. Each protects against something differ
 
 | Part | What it holds | What you need to use it |
 | --- | --- | --- |
-| Database dump | Every family, login and setting on the installation | The master key that was set when you took the dump. For a zero-standing-key family, also a member who can still sign in, or the family's recovery phrase |
-| `DM_MASTER_KEY` and the rest of `.env` | The master key and your settings. The sign-in keys of every account derive from the master key, and it wraps each legacy family's data key | Nothing; keep it apart from the dumps |
+| Database dump | Every family, login and setting on the installation | The master key that was set when you took the dump, and for each family a member who can still sign in, or its recovery phrase |
+| `DM_MASTER_KEY` and the rest of `.env` | The master key and your settings. The sign-in keys of every account derive from the master key, and it wraps authenticator secrets, Email-in tokens and connector credentials | Nothing; keep it apart from the dumps |
 | Encrypted family backup | One family's data, medical content as ciphertext and operational fields in plain text, with its data keys wrapped by the family's recovery phrase | That family's recovery phrase |
 | Portable archive | One family's data in readable form, with an offline viewer | Nothing; anyone with the file can read it |
 | Blob directory | File contents, only if `DM_BLOB_BACKEND=fs` | The same as the database |
 
 :::danger[Losing the master key and a family's recovery phrase loses that family's data]
 A restored dump works only with the master key that was set when it was taken: without it
-nobody can sign in, and a legacy family's data cannot be decrypted. A family's
+nobody can sign in. A family's
 encrypted backup can only be opened with that family's recovery phrase. If both are gone, nobody
 can read that family's records, including you. Keep the master key somewhere separate from the
 server and the dumps, such as a password manager or a printed copy in a safe place.
 
 The master key does not open a
 [zero-standing-key family](../../explanation/security/encryption-model.md#zero-standing-key-families),
-the kind every installation with `DM_TNO_MODE=enforce` creates. Its keys are with its members'
+the only kind the server creates. Its keys are with its members'
 devices and its recovery phrase, so each family must keep its own phrase. You cannot do that for
 them.
 :::
@@ -228,8 +228,7 @@ required.
 
 ### Save a family nobody can own
 
-An archive needs no owner, only the family's recovery phrase when the family is a
-zero-standing-key one. With the installation running:
+An archive needs no owner, only the family's recovery phrase, which the command asks for. With the installation running:
 
 ```bash
 docker compose exec worker python -m app.cli archive --family <family-id> --out /tmp/family.zip --recovery-code -
@@ -237,16 +236,14 @@ docker compose exec -T worker cat /tmp/family.zip > family.zip
 docker compose exec worker rm /tmp/family.zip
 ```
 
-Leave out `--recovery-code -` for any other family. Open `family.zip` and check it before you
+Open `family.zip` and check it before you
 erase anything. It is readable health data, so store it with care.
 
 ## Restore a family from an encrypted backup
 
 The `restore` command recreates one family from its encrypted backup and the family's recovery
-phrase. It works onto a server with a different master key. For a legacy family it unwraps the
-family's data key with the phrase, then wraps it again under the current master key. A
-zero-standing-key family is restored as one: the server writes only the copy wrapped by the
-phrase and the family's public keys. Record ids stay the same, because
+phrase. It works onto a server with a different master key: the server writes only the
+copy of the keys wrapped by the phrase, and the family's public keys. Record ids stay the same, because
 each encrypted field is bound to its record's id.
 
 Run it with the `restore` job of the Compose file. The job checks the backup in a separate,
@@ -302,10 +299,8 @@ settings](../../reference/configuration.md#backup-and-restore).
 
 What the command does, and refuses:
 
-- It checks the file in the restore runner first. For a legacy family's backup it then checks the
-  phrase's built-in checksum, before any key work: a mistyped word exits with code 2 and a
-  message about the phrase. A zero-standing-key family's phrase has no checksum, so a mistyped
-  word there ends with `error: backup restore failed.`, like any other wrong phrase.
+- It checks the file in the restore runner first, before any key work. A mistyped or wrong phrase
+  ends with `error: backup restore failed.`
 - It refuses a family that was erased on this installation. There is no override.
 - It never merges into an existing family. A family with the same id must not exist.
 - The restored family gets this installation's default limits, and is refused if it does not fit
@@ -332,29 +327,13 @@ A portable archive moves a family between installations, including across versio
 the archive's data to an existing family and encrypts it under that family's key. It creates new
 record ids, and it is not the same as restoring an encrypted backup.
 
-The steps below work for a legacy family. `import-archive` has no way to take a key, so it cannot
-write into a zero-standing-key family. For such a family, set `DM_ARCHIVE_IMPORT_ENABLED=true` and
-import the archive from **Your data** in the web app, signed in as a member.
-
 1. Make the archive, as in [Export data in readable formats](export-your-data.md#make-a-portable-archive).
 
-2. On the destination, create an account, find its family id, and copy the archive in:
+2. On the destination, set `DM_ARCHIVE_IMPORT_ENABLED=true` and restart the API and the worker.
 
-   ```bash
-   docker compose exec -T worker sh -c 'cat > /tmp/archive.zip' < archive.zip
-   ```
-
-3. Import it:
-
-   ```bash
-   docker compose exec worker python -m app.cli import-archive \
-     --family <family-id> --in /tmp/archive.zip --actor-email owner@example.com
-   ```
-
-   `--actor-email` names an active login on the destination. People the archive creates count
-   against that login's daily allowance.
-
-4. Delete `/tmp/archive.zip` from the container.
+3. Sign in to the destination as a member of the family that should receive the data, open **Your
+   data** in the web app and import the archive there. People the archive creates count against
+   that login's daily allowance.
 
 The import prints counts of what it brought in. When malware scanning is on, the documents and
 photos it brings in stay unavailable until the worker has scanned them.

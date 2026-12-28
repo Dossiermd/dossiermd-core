@@ -26,9 +26,8 @@ logger = logging.getLogger(__name__)
 @dataclass
 class Cursor:
     boot_id: str | None = None
-    canary: dict[str, int] = field(default_factory=dict)
+    family_key: dict[str, int] = field(default_factory=dict)
     spread: dict[str, int] = field(default_factory=dict)
-    spread_limit: dict[str, int] = field(default_factory=dict)
 
 
 def _gained(seen: Mapping[str, int], reported: Mapping[str, int]) -> dict[str, int]:
@@ -44,13 +43,11 @@ async def check(cursor: Cursor) -> None:
         return
     if report.boot_id != cursor.boot_id:
         cursor.boot_id = report.boot_id
-        cursor.canary, cursor.spread, cursor.spread_limit = {}, {}, {}
+        cursor.family_key, cursor.spread = {}, {}
     spread = report.spread or {}
-    limit = report.spread_limit or {}
     gained = {
-        "canary": _gained(cursor.canary, report.canary),
+        "family_key": _gained(cursor.family_key, report.family_key),
         "spread": _gained(cursor.spread, spread),
-        "spread_limit": _gained(cursor.spread_limit, limit),
     }
     if not any(gained.values()):
         return
@@ -61,7 +58,7 @@ async def check(cursor: Cursor) -> None:
         **gained,
     }
     if await notify.post_webhook(payload):
-        cursor.canary, cursor.spread, cursor.spread_limit = dict(report.canary), spread, limit
+        cursor.family_key, cursor.spread = dict(report.family_key), spread
 
 
 async def run_loop() -> None:

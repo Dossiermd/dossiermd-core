@@ -128,7 +128,7 @@ final class BreakGlassNewLinkTests: XCTestCase {
         func session(_ family: String) -> Session {
             Session(me: me, activeFamilyId: family, selfMemberId: nil, featureFlags: ["break_glass": true], role: role, flagResolution: .resolved)
         }
-        let host = DecimalFormHost(BreakGlassPanelHarness(repo: DossierMDRepository(api: api, tokens: tokens), session: session("family"), next: nextFamily.map(session)), inScene: true)
+        let host = DecimalFormHost(BreakGlassPanelHarness(repo: DossierMDRepository(api: api.provingPasswords(), tokens: tokens), session: session("family"), next: nextFamily.map(session)), inScene: true)
         defer { host.close() }
         try await check(host)
     }

@@ -281,16 +281,6 @@ class EmailNonIssuingOut(BaseModel):
     email: str = Field(description="Confirmed email address.")
 
 
-class BrowserSignupLinkOut(BrowserRegisterResponse):
-    purpose: Literal["signup"] = Field(default="signup", description="Signup link completed.")
-    email: str = Field(description="Confirmed email address.")
-
-
-class NativeSignupLinkOut(NativeRegisterResponse):
-    purpose: Literal["signup"] = Field(default="signup", description="Signup link completed.")
-    email: str = Field(description="Confirmed email address.")
-
-
 class LegacySessionErrorOut(BaseModel):
     """Prepare's fixed string refusals remain a valid compatibility branch."""
 
@@ -351,8 +341,6 @@ def register_session_schemas(schema: dict[str, Any]) -> None:
                 BrowserRegisterResponse,
                 NativeRegisterResponse,
                 SessionInvitationVerifiedOut,
-                BrowserSignupLinkOut,
-                NativeSignupLinkOut,
                 EmailNonIssuingOut,
             )
         ],

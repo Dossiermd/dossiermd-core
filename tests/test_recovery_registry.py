@@ -163,10 +163,7 @@ async def test_invalidation_kills_restored_authority_and_keeps_health_data(clien
             "password": user.password_hash,
             "records": await session.scalar(select(func.count()).select_from(MedicalRecord)),
             "people": await session.scalar(select(func.count()).select_from(FamilyMember)),
-            "wraps": [
-                (k.wrapped_dek, k.recovery_wrapped_dek)
-                for k in await session.scalars(select(FamilyKey))
-            ],
+            "wraps": [k.recovery_wrapped_dek for k in await session.scalars(select(FamilyKey))],
         }
     async with _observer() as session:
         counts = await invalidate_restored_authority(session)
@@ -183,10 +180,9 @@ async def test_invalidation_kills_restored_authority_and_keeps_health_data(clien
         assert (
             await session.scalar(select(func.count()).select_from(FamilyMember)) == before["people"]
         )
-        assert [
-            (k.wrapped_dek, k.recovery_wrapped_dek)
-            for k in await session.scalars(select(FamilyKey))
-        ] == before["wraps"]
+        assert [k.recovery_wrapped_dek for k in await session.scalars(select(FamilyKey))] == before[
+            "wraps"
+        ]
         assert all(p.revoked_at for p in await session.scalars(select(PersonalAccessToken)))
         assert all(c.revoked_at for c in await session.scalars(select(ConnectionCode)))
         jobs = {

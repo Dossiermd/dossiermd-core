@@ -86,6 +86,7 @@ final class ReportScheduleSessionTests: XCTestCase {
     }
 
     @MainActor func testFamilyRoundtripRetiresReportAndApiKeySecretsAndLateCallbacks() async throws {
+        fixture.repository.api.provingPasswords()
         for held in [true, false] {
             guard case .LoggedIn(let session) = vm.auth else { return XCTFail("session missing") }
             let keyState = vm.apiKeyCreateState(session)
