@@ -1825,6 +1825,7 @@ private fun MainShellContent(
                     // The palette's create rows act on the add sheet's person — the header's active
                     // local person, else self — never always the signed-in user.
                     personId = targetPerson?.id ?: selfId,
+                    peopleKnown = shellMemberIds != null,
                     gotoTargets = searchJumpTargets(state.session),
                     onCancel = { if (!nav.popBackStack()) nav.navigate(Dest.Home.route) },
                     onOpenPerson = { nav.navigate("person/$it") },

@@ -192,6 +192,14 @@ class AssistantSearchCaregiverRedesignTest {
         compose.onNodeWithText("Cancel", substring = false).performClick()
         assertEquals("cancel", opened)
     }
+    @Test fun searchOffersNoEntryWhenNobodyCanBeAddedFor() {
+        compose.renderScreen {
+            SearchScreen(api.repository(), testSession(selfMemberId = null), null, emptyList(), {}, {}, {}, { _, _ -> }, peopleKnown = true)
+        }
+        compose.awaitText("Ask the assistant")
+        compose.onNodeWithText("Log a reading", substring = false).assertDoesNotExist()
+        compose.onNodeWithText("Log a dose", substring = false).assertDoesNotExist()
+    }
     @Test fun searchDark() = search("screen-search-redesign-dark", ThemeMode.DARK)
     @Test fun searchEnlarged() = search("screen-search-redesign-large-text", scale = 2f)
     @Test fun searchFailureDoesNotPretendNoMatches() {

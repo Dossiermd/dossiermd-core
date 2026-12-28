@@ -24,20 +24,24 @@ struct VitalsScreen: View {
             }
             .buttonStyle(.bordered)
 
-            SectionCard("Recent readings") {
-                ListState(state: readings, empty: "No readings yet — sync from Apple Health. Synced nights are on the Sleep page.", onRetry: { retry += 1 }) { list in
-                    ForEach(Array(list.sorted { $0.measured_at > $1.measured_at }.prefix(30))) { m in
-                        RowItem(
-                            title: prettyMetric(m.metric_type, m.custom_metric),
-                            subtitle: "\(m.display()) · \(fmtDate(m.measured_at)) · \(sourceLabel(m.source, m.source_label, m.source_app))" + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : "")
-                        )
+            // Without the login's own person there is nobody whose readings these would be.
+            if session.selfMemberId != nil {
+                SectionCard("Recent readings") {
+                    ListState(state: readings, empty: "No readings yet — sync from Apple Health. Synced nights are on the Sleep page.", onRetry: { retry += 1 }) { list in
+                        ForEach(Array(list.sorted { $0.measured_at > $1.measured_at }.prefix(30))) { m in
+                            RowItem(
+                                title: prettyMetric(m.metric_type, m.custom_metric),
+                                subtitle: "\(m.display()) · \(fmtDate(m.measured_at)) · \(sourceLabel(m.source, m.source_label, m.source_app))" + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : "")
+                            )
+                        }
                     }
                 }
             }
         }
         // Reload readings whenever a sync finishes (syncMessage changes).
         .loadTask(id: ("\(vm.syncMessage ?? "")|\(session.selfMemberId ?? "")|\(retry)") + "|\(displayZone().identifier)", into: $readings) {
-            try await vm.repo.measurements(session.activeFamilyId, session.selfMemberId)
+            guard let own = session.selfMemberId else { return [] }
+            return try await vm.repo.measurements(session.activeFamilyId, own)
         }
     }
 }
