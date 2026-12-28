@@ -69,6 +69,17 @@ it.each([[[privateHub, "other"], [privateHub, "other", saved]], [[privateHub, sa
     await waitFor(() => expect(write).toHaveBeenCalledWith({ favorite_hubs: next }));
   });
 
+it.each([virtual, record])("does not star a hub that a private star of its condition may stand for (%s)", async (star) => {
+  vi.spyOn(api, "getHub").mockImplementation(async (_family, id) => {
+    if (id === star) throw refused("vault_private_key_required");
+    return { id, record_id: record } as Awaited<ReturnType<typeof api.getHub>>;
+  });
+  const write = vi.spyOn(api, "updateProfile").mockResolvedValue(demoMe);
+  mount(saved, [star]);
+  fireEvent.click(await screen.findByRole("button", { name: "Try again to load shortcuts" }));
+  expect(write).not.toHaveBeenCalled();
+});
+
 it("does not replace favorites after any other key refusal", async () => {
   vi.spyOn(api, "getHub").mockRejectedValue(refused("vault_locked"));
   const write = vi.spyOn(api, "updateProfile").mockResolvedValue(demoMe);

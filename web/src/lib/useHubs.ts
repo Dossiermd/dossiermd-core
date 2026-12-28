@@ -50,20 +50,20 @@ export function useHub(familyId: string, hubId: string) {
   });
 }
 
-/** A star whose hub can't be told: it was removed, or it needs the private key and this device has
- * none (a device that holds the key has already sent it). The star stays saved as it is. */
-function staysUnresolved(error: unknown): boolean {
-  if (!(error instanceof ApiError)) return false;
-  const code = (error.detail as { code?: unknown } | null | undefined)?.code;
-  return error.status === 404 || (error.status === 428 && code === "vault_private_key_required");
+/** The hub is private and this device has no private key (one that holds it has already sent it). */
+function needsPrivateKey(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 428 &&
+    (error.detail as { code?: unknown } | null | undefined)?.code === "vault_private_key_required";
 }
 
 /** the server resolves legacy records and shadowed virtual IDs to the current hub UUID.
  * Resolve every saved alias before a whole-list write; a refused read must not lose pins.
+ * A star that needs the private key stays saved as it is and stops only a hub of its own condition,
+ * which may be the one it stands for.
  * Twin: Android/iOS HubShortcuts resolveHubFavorites. Family-scoped query keys discard redirects
  * when the active unit changes, and realtime invalidation refreshes them after Revert. */
-export function useHubFavoriteAliases(familyId: string, ids: readonly string[]) {
-  const distinct = [...new Set(ids)];
+export function useHubFavoriteAliases(familyId: string, favs: readonly string[], hubId: string) {
+  const distinct = [...new Set([...favs, hubId])];
   const reads = useQueries({
     queries: distinct.map((id) => ({
       queryKey: hubKeys.hub(familyId, id),
@@ -75,10 +75,15 @@ export function useHubFavoriteAliases(familyId: string, ids: readonly string[]) 
   });
   const aliases = new Map<string, string>();
   reads.forEach((read, i) => { if (read.data) aliases.set(distinct[i], read.data.id); });
+  const recordId = reads[distinct.indexOf(hubId)].data?.record_id;
+  const blocks = (error: unknown, id: string) => {
+    if (needsPrivateKey(error)) return !!recordId && (id === recordId || id.startsWith(`r:${recordId}:`));
+    return !(error instanceof ApiError && error.status === 404);
+  };
   return {
     aliases,
     loading: !familyId || reads.some((read) => read.isPending),
-    failed: reads.some((read) => read.isError && !staysUnresolved(read.error)),
+    failed: reads.some((read, i) => read.isError && blocks(read.error, distinct[i])),
     retry: () => reads.forEach((read) => { if (read.isError) void read.refetch(); }),
   };
 }
