@@ -284,7 +284,7 @@ enum VaultSync {
                 ((rows(dataset) as? [String: Any])?["member_id"] as? String).map { !roster.contains($0) } ?? false
             }
             let keptLists = Set(roster.map(VaultDatasets.hubList)), keptAccess = Set(roster.map(VaultDatasets.hubAccess))
-            let lists = files("hub_list_").filter { !keptLists.contains($0) }
+            let lists = files("hub_list_").filter { !keptLists.contains($0) && rows($0) != nil }
             let listed = lists.flatMap { (rows($0) as? [[String: Any]] ?? []).compactMap { $0["id"] as? String } }
             let hubs: [String] = listed.map(VaultDatasets.hubLayout) + files("hub_layout_").filter(ofOthers)
             let data = hubs.map { "hub_data_" + $0.dropFirst("hub_layout_".count) + "_" }

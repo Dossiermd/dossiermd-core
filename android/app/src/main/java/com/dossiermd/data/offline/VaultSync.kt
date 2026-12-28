@@ -450,7 +450,7 @@ object VaultSync {
         fun rows(dataset: String) = runCatching { JsonParser.parseString(vault.read(uid, fid, dataset)!!.first) }.getOrNull()
         fun files(prefix: String) = vault.datasetFiles(uid, fid, prefix)
         fun ofOthers(dataset: String) = (rows(dataset) as? JsonObject)?.get("member_id")?.asString?.let { it !in roster } ?: false
-        val lists = files("hub_list_") - roster.map(VaultDatasets::hubList).toSet()
+        val lists = (files("hub_list_") - roster.map(VaultDatasets::hubList).toSet()).filter { rows(it) != null }
         val listed = lists.flatMap { (rows(it) as? JsonArray)?.map { hub -> VaultDatasets.hubLayout(hub.asJsonObject["id"].asString) }.orEmpty() }
         val hubs = listed + files("hub_layout_").filter(::ofOthers)
         val data = hubs.map { it.replaceFirst("hub_layout_", "hub_data_") + "_" }
