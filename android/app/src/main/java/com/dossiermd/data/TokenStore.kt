@@ -677,6 +677,7 @@ class TokenStore(
     // and hiding backfilled history. Bumping the key resets that stale cursor once.
     private val lastSync = stringPreferencesKey("last_sync_v2")
     private val healthFirstSyncStarted = booleanPreferencesKey("health_first_sync_started")
+    private val healthReimportStarted = booleanPreferencesKey("health_reimport_started")
     private val healthGranted = stringPreferencesKey("health_access_granted")
     private val theme = stringPreferencesKey("theme_mode")
     private val accent = stringPreferencesKey("accent")
@@ -1753,6 +1754,21 @@ class TokenStore(
         context.dataStore.data.first()[healthFirstSyncStarted] == true
     suspend fun setHealthFirstSyncStarted(value: Boolean) =
         editPrefs { it[healthFirstSyncStarted] = value }.let { }
+
+    /** Whether a "Re-import" was asked for and has not reached its cursor advance: only then does a year go
+     *  up with the family's keys to replace the stored readings. A sign-in that finds its old source must not
+     *  undo the person's corrections. */
+    suspend fun healthReimportStarted(): Boolean =
+        context.dataStore.data.first()[healthReimportStarted] == true
+    suspend fun startHealthReimport() = editPrefs {
+        it[healthFirstSyncStarted] = true
+        it[healthReimportStarted] = true
+        it.remove(lastSync)
+    }.let { }
+    suspend fun endHealthFirstSync() = editPrefs {
+        it[healthFirstSyncStarted] = false
+        it[healthReimportStarted] = false
+    }.let { }
     suspend fun clearLastSync() = editPrefs { it.remove(lastSync) }.let { }
 
     /** Whether Health Connect access was confirmed granted on a prior check — armed while we

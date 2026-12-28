@@ -443,6 +443,10 @@ final class DossierMDRepository: @unchecked Sendable {
     // Set while a FIRST health-store sync (no cursor yet) has begun sending and not yet advanced the
     // cursor — see syncHealth. The Android key string.
     private static let HEALTH_FIRST_SYNC_STARTED = "health_first_sync_started"
+    // Set while a "Re-import" was asked for and has not reached its cursor advance: only then does a
+    // year go up with the family's keys to replace the stored readings. A sign-in that finds its old
+    // source must not undo the person's corrections. The Android key string.
+    private static let HEALTH_REIMPORT_STARTED = "health_reimport_started"
 
     private static let isoInstant: ISO8601DateFormatter = {
         let fmt = ISO8601DateFormatter()
@@ -3080,6 +3084,7 @@ final class DossierMDRepository: @unchecked Sendable {
             // Marked before the cursor goes, or an interruption here would leave a clean first sync,
             // which adds the year beside the readings already stored.
             UserDefaults.standard.set(true, forKey: Self.HEALTH_FIRST_SYNC_STARTED)
+            UserDefaults.standard.set(true, forKey: Self.HEALTH_REIMPORT_STARTED)
             tokens.clearLastSync()
         }
         return try await syncHealth(session, login: login)
@@ -3107,6 +3112,7 @@ final class DossierMDRepository: @unchecked Sendable {
         // True when a previous FIRST sync began sending and never reached the cursor advance — i.e.
         // an unknown prefix of the window is already on the server. See the `overwrite` note below.
         let firstSyncResumed = !incremental && UserDefaults.standard.bool(forKey: Self.HEALTH_FIRST_SYNC_STARTED)
+        let reimporting = !incremental && UserDefaults.standard.bool(forKey: Self.HEALTH_REIMPORT_STARTED)
         // Overlap the incremental window by a few days. Health-store source apps (watches,
         // Fitbit, Oura, OMRON, …) commonly write readings LATER but stamped with an EARLIER
         // time — a pure time-cursor at `since` never sees those back-dated inserts, so
@@ -3143,12 +3149,17 @@ final class DossierMDRepository: @unchecked Sendable {
         // family's keys when this device holds them; in a background run no write does
         // (ApiService.backgroundWrite). A 428 means there are none right now: those rows stay on the
         // phone and hold the cursor. TWIN: Android syncHealth sendKeyless / sendKeyed.
-        // A resumed or repeated year goes up with the keys too: without them the server finds only
-        // readings this login sent, and adds the rest beside those from an archive.
-        let keyedRow = { (row: MeasurementCreate) in firstSyncResumed || needsVaultKeysToReplace(row) }
+        // A re-import goes up with the keys: without them the server keeps a stored reading as it is,
+        // and does not find one that came from an archive.
+        let keyedRow = { (row: MeasurementCreate) in reimporting || needsVaultKeysToReplace(row) }
         let uploads = measurements.filter { !keyedRow($0) }.chunked(2000).map { ($0, false) }
             + measurements.filter(keyedRow).chunked(2000).map { ($0, true) }
         for (chunk, keyed) in uploads {
+            // Once refused, the rest would be too: a re-import has a year of them.
+            if keyed, heldForKeys > 0 {
+                heldForKeys += chunk.count
+                continue
+            }
             try tokens.withLogin(login)
             do {
                 let receipt = try await api.batchDevice(
@@ -3274,6 +3285,7 @@ final class DossierMDRepository: @unchecked Sendable {
                 // The cursor now covers this window, so a later run is incremental by definition and
                 // the resume flag has done its job.
                 UserDefaults.standard.removeObject(forKey: Self.HEALTH_FIRST_SYNC_STARTED)
+                UserDefaults.standard.removeObject(forKey: Self.HEALTH_REIMPORT_STARTED)
             }
         }
         return HealthSyncResult(

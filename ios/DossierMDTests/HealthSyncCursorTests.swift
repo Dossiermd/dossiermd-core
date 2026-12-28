@@ -43,6 +43,7 @@ final class HealthSyncCursorTests: XCTestCase {
         // A registered Apple Health source, so the sync goes straight to the upload.
         tokens.setHealthSourceId("source-1")
         UserDefaults.standard.removeObject(forKey: "health_first_sync_started")
+        UserDefaults.standard.removeObject(forKey: "health_reimport_started")
         health = FakeHealthStore()
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session())
         repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, health: health)
@@ -51,6 +52,7 @@ final class HealthSyncCursorTests: XCTestCase {
     override func tearDown() {
         tokens?.clear()
         UserDefaults.standard.removeObject(forKey: "health_first_sync_started")
+        UserDefaults.standard.removeObject(forKey: "health_reimport_started")
         RepoStubURLProtocol.reset()
     }
 
@@ -733,6 +735,8 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertEqual(registrations(), 0, "a second source was registered beside the existing one")
         XCTAssertEqual(tokens.healthSourceId(), "source-9")
         XCTAssertEqual(overwriteFlags(), [true], "a first sync into an existing source inserted without dedup")
+        // Nobody asked for a re-import: with the keys this upload would undo the person's corrections.
+        XCTAssertEqual(sentBatches().map(\.marked), [true])
     }
 
     /// The source list could not be read: that is not "no source yet". Nothing is registered and

@@ -784,8 +784,9 @@ item says what does not work or is simplified and, where there is one, the worka
 - "Re-import" sends again what the phone still holds and lets the app read, for at most the last 365
   days, or about 30 days on Android without access to past data. Each reading replaces the stored
   one of the same app and time, so your corrections and notes on those readings are lost, and phone
-  readings that you had deleted come back. Nothing else is deleted: a duplicate that the phone no
-  longer reports stays until you delete it by hand.
+  readings that you had deleted come back. A reading whose time you had changed stays, and the
+  phone's own is added beside it. Nothing else is deleted: a duplicate that the phone no longer
+  reports stays until you delete it by hand.
 - A night or workout from a cloud connection stays deleted once you delete it, including after you
   reconnect. DossierMD keeps the night's date or the provider's workout ID, and nothing else from
   the entry, so it can skip that item. The encrypted backup carries this list; the portable archive

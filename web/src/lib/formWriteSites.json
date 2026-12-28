@@ -707,10 +707,8 @@
     "A health-store sync or import: no form. Every entry carries its own key, made before it is sent.": {
       "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:importCycleFromHealthConnect:importCycleFromHealthConnectNow:1": "importCycleFromHealthConnectNow",
       "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:importCycleFromHealthConnectNow:logCycle:1": null,
-      "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratch:resyncHealthFromScratchNow:3": "resyncHealthFromScratchNow",
-      "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratch:resyncHealthFromScratchNow:4": "resyncHealthFromScratchNow",
-      "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratchNow:syncHealthNow:3": "syncHealthNow",
-      "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratchNow:syncHealthNow:4": "syncHealthNow",
+      "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratch:syncHealthNow:3": "syncHealthNow",
+      "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratch:syncHealthNow:4": "syncHealthNow",
       "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealth:syncHealthNow:3": "syncHealthNow",
       "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealth:syncHealthNow:4": "syncHealthNow",
       "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealthNow:createSleep:1": null,

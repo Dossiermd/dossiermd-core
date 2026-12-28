@@ -3243,10 +3243,7 @@ class DossierMDRepository(
     suspend fun resyncHealthFromScratch(session: Session): HealthSyncResult =
         tokens.duringLogin {
             healthSyncLock.withLock {
-                // Marked before the cursor goes, or an interruption here would leave a clean first sync,
-                // which adds the year beside the readings already stored.
-                tokens.setHealthFirstSyncStarted(true)
-                tokens.clearLastSync()
+                tokens.startHealthReimport()
                 syncHealthNow(session)
             }
         }
@@ -3271,6 +3268,7 @@ class DossierMDRepository(
         // True when a previous FIRST sync began sending and never reached the cursor advance —
         // i.e. an unknown prefix of the window is already on the server. See the `overwrite` note.
         val firstSyncResumed = !incremental && tokens.healthFirstSyncStarted()
+        val reimporting = !incremental && tokens.healthReimportStarted()
         // Overlap the incremental window by a few days. Health Connect source apps (watches,
         // Fitbit, Oura, OMRON, Google Fit…) commonly write readings LATER but stamped with an
         // EARLIER time — a pure time-cursor at `since` never sees those back-dated inserts, so
@@ -3329,6 +3327,11 @@ class DossierMDRepository(
         // now: the rows stay on the phone and hold the cursor, so the next sync that has the
         // keys sends them. Any other failure fails the sync, as above.
         suspend fun sendKeyed(atLeast: Int) {
+            // Once refused, the rest would be too: a re-import has a year of them.
+            if (heldForKeys > 0) {
+                heldForKeys += keyedRows.size
+                keyedRows.clear()
+            }
             // A replacement goes after the reading it replaces, which may still wait above.
             if (keyedRows.size >= atLeast) sendKeyless(1)
             while (keyedRows.size >= atLeast) {
@@ -3390,9 +3393,9 @@ class DossierMDRepository(
             samples.forEach { newest.merge(series(it), it.measuredAt, ::maxOf) }
             if (!incremental && found == 0) tokens.setHealthFirstSyncStarted(true)
             found += rows.size
-            // A resumed or repeated year goes up with the keys too: without them the server finds only
-            // readings this login sent, and adds the rest beside those from an archive.
-            rows.forEach { (if (firstSyncResumed || needsVaultKeysToReplace(it)) keyedRows else keylessRows) += it }
+            // A re-import goes up with the keys: without them the server keeps a stored reading as it is,
+            // and does not find one that came from an archive.
+            rows.forEach { (if (reimporting || needsVaultKeysToReplace(it)) keyedRows else keylessRows) += it }
             sendKeyless(HEALTH_BATCH)
             sendKeyed(HEALTH_BATCH)
         }
@@ -3579,7 +3582,7 @@ class DossierMDRepository(
             tokens.setLastSync(DateTimeFormatter.ISO_INSTANT.format(until))
             // The cursor now covers this window, so a later run is incremental by definition and
             // the resume flag has done its job.
-            tokens.setHealthFirstSyncStarted(false)
+            tokens.endHealthFirstSync()
         }
         return HealthSyncResult(
             count = accepted,

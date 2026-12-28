@@ -1368,6 +1368,9 @@ class HealthSyncCursorTest {
         assertTrue("the sync sent no readings", rows.isNotEmpty())
         assertTrue("a row went up without dedup: $rows", rows.all { it.overwrite })
         assertEquals("src-old", batches.first().source_id)
+        // Nobody asked for a re-import: with the keys this upload would undo the person's corrections.
+        val keyless = batches.zip(batchMarkers).filter { it.second.isNotEmpty() }.flatMap { it.first.measurements }
+        assertEquals(rows.filterNot(::needsVaultKeysToReplace), keyless)
     }
 
     @Test fun aFirstSyncIntoANewSourceKeepsTheFastInsertPath() = runBlocking {
