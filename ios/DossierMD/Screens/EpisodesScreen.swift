@@ -392,6 +392,7 @@ struct EpisodesScreen: View {
                 return (key, shown.filter { episodeDay($0).hasPrefix(key) }.count)
             }
             let maxCount = max(1, monthly.map { $0.1 }.max() ?? 1)
+            MutedText("Episodes per month").accessibilityHidden(true)
             HStack(alignment: .bottom, spacing: 8) {
                 ForEach(monthly, id: \.0) { m in
                     VStack(spacing: 2) {

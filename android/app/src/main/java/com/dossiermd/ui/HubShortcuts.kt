@@ -9,7 +9,6 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconToggleButton
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +36,7 @@ import com.dossiermd.data.ProfileUpdate
 import com.dossiermd.data.RecordOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.TextButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout

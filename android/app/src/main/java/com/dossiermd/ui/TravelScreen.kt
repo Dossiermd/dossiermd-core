@@ -6,9 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -22,6 +20,8 @@ import com.dossiermd.data.ImmunizationCreate
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementCreate
 import com.dossiermd.ui.design.DropdownMenu
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 
 private fun requirementLabel(req: String): String = when (req) {
     "required" -> "Required"

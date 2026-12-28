@@ -60,7 +60,7 @@ class JournalOfflineCaptureTest {
             v.write("user-1", FAMILY_ID, VaultDatasets.JOURNAL_ENTRIES,
                 """[{"id":"j1","member_id":"mem-1","entry_date":"2026-09-05","text":"A quiet walk after breakfast helped.","mood":4,"tags":[],"record_ids":[]}]""")
             v.write("user-1", FAMILY_ID, VaultDatasets.SLEEP_ENTRIES, "[]")
-            v.write("user-1", FAMILY_ID, VaultDatasets.RECORDS, "[]")
+            v.write("user-1", FAMILY_ID, VaultDatasets.RECORDS, """{"rows":[],"complete":true}""")
         }
     }
 
@@ -76,7 +76,7 @@ class JournalOfflineCaptureTest {
             v.write("user-1", FAMILY_ID, VaultDatasets.MEMBERS,
                 """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true,"user_id":"user-1","journal_visibility":"private"}]""")
             v.write("user-1", FAMILY_ID, VaultDatasets.SLEEP_ENTRIES, "[]")
-            v.write("user-1", FAMILY_ID, VaultDatasets.RECORDS, "[]")
+            v.write("user-1", FAMILY_ID, VaultDatasets.RECORDS, """{"rows":[],"complete":true}""")
         }
     }
 

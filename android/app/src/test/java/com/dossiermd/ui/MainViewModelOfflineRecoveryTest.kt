@@ -86,7 +86,7 @@ class MainViewModelOfflineRecoveryTest {
             vault.write("user-1", FAMILY_ID, VaultDatasets.ME, Gson().toJson(testSession().me))
             vault.write("user-1", FAMILY_ID, VaultDatasets.MEMBERS, "[]")
             vault.write("user-1", FAMILY_ID, VaultDatasets.FEATURE_FLAGS, "{\"genetics\":true}")
-            vault.write("user-1", FAMILY_ID, VaultDatasets.RECORDS, "[]")
+            vault.write("user-1", FAMILY_ID, VaultDatasets.RECORDS, """{"rows":[],"complete":true}""")
             vault.queue("user-1").enqueueNow(OfflineQueue.PendingWrite("flag-refusal", "measurement", FAMILY_ID, "measurements", "{}", 1L))
         }
         val before = tmp.root.walkTopDown().filter { it.isFile }.associate {

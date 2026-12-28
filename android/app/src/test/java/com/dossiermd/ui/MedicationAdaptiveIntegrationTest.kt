@@ -245,8 +245,8 @@ class MedicationAdaptiveIntegrationTest {
     private fun exposeDueStatus(viewportBottom: Float) {
         compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 300f) }
         compose.waitForIdle()
-        compose.onNodeWithText("Due", substring=false).assertIsDisplayed()
-        val status = compose.onNodeWithText("Due", substring=false).getUnclippedBoundsInRoot()
+        compose.onNodeWithText("1 of 2 doses due", substring=false).assertIsDisplayed()
+        val status = compose.onNodeWithText("1 of 2 doses due", substring=false).getUnclippedBoundsInRoot()
         Assert.assertTrue("Entire due status is above the bottom viewport edge", status.bottom.value <= viewportBottom)
     }
     private fun render(width:Int=412,height:Int=892,scale:Float=1f,readyText:String="2 of 3 taken · everyone") {

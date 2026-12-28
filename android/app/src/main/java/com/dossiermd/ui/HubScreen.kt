@@ -14,15 +14,12 @@ import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.MoreVert
 import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.design.FormDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -40,6 +37,9 @@ import com.dossiermd.data.HubSaveResult
 import com.dossiermd.data.HubTile
 import com.dossiermd.data.Session
 import com.dossiermd.data.TileResult
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -84,7 +84,7 @@ fun HubScreen(
 
     val recordsState by featureLoad(session, emptyList(), listOf(fid, hub?.member_id, hub?.record_id, "hub-record")) {
         val h = hub
-        if (h == null || h.record_id == null) emptyList() else readPersonRecordsOrSaved(repo.api, fid, h.member_id)
+        if (h == null || h.record_id == null) emptyList() else readRecordsOrSaved(repo.api, fid, h.member_id).rows
     }
     val memberState by key(fid, hub?.member_id) { load(fid to hub?.member_id) {
         hub?.member_id?.let { repo.api.member(fid, it) }

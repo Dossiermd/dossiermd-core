@@ -1,7 +1,6 @@
 package com.dossiermd.ui
 
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -10,6 +9,7 @@ import androidx.compose.runtime.setValue
 import com.dossiermd.data.DocumentOut
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.LabPanelOut
+import com.dossiermd.ui.design.TextButton
 
 /** Manual results reuse the panel form and retain the source report, on every plan. */
 @Composable

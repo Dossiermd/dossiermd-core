@@ -53,7 +53,8 @@ class OfflineDomainRoutesTest {
         vault.setActiveScope("user-1", FAMILY_ID)
         vault.write("user-1", FAMILY_ID, VaultDatasets.MEMBERS, """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true}]""")
         vault.write("user-1", FAMILY_ID, VaultDatasets.NOTIFICATIONS, "[]")
-        listOf(VaultDatasets.RECORDS, VaultDatasets.MEASUREMENTS, VaultDatasets.SUPPLEMENTS, VaultDatasets.SUPPLEMENT_INTAKES,
+        vault.write("user-1", FAMILY_ID, VaultDatasets.RECORDS, """{"rows":[],"complete":true}""")
+        listOf(VaultDatasets.MEASUREMENTS, VaultDatasets.SUPPLEMENTS, VaultDatasets.SUPPLEMENT_INTAKES,
             VaultDatasets.DOSES, VaultDatasets.SLEEP_ENTRIES, VaultDatasets.EVENTS).forEach { vault.write("user-1", FAMILY_ID, it, "[]") }
     }
 
@@ -124,7 +125,7 @@ class OfflineDomainRoutesTest {
     @Test fun conditionHubOpensFromTheVaultedLayoutAndLastData() {
         val vm = offlineViewModel {
             vault.write("user-1", FAMILY_ID, VaultDatasets.RECORDS,
-                """[{"id":"rec-1","member_id":"mem-1","record_type":"condition","title":"Migraine","occurred_on":"2024-01-10"}]""")
+                """{"complete":true,"rows":[{"id":"rec-1","member_id":"mem-1","record_type":"condition","title":"Migraine","occurred_on":"2024-01-10"}]}""")
             vault.write("user-1", FAMILY_ID, VaultDatasets.EPISODES, "[]")
             vault.write("user-1", FAMILY_ID, VaultDatasets.hubList("mem-1"),
                 """[{"id":"migraine-hub","member_id":"mem-1","record_id":"rec-1","title":"Migraine tracking","tile_count":1}]""")
