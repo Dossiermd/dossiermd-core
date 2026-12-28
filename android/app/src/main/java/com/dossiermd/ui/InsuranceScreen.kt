@@ -876,7 +876,7 @@ private fun ClaimsTab(
                     onSave = { body ->
                         editWrite.run("Could not save this claim. Your details are still here.",
                             write = { repo.api.updateInsuranceClaim(fid, target.id, pageEditBody(claimUpdateBody(body), body.member_id,
-                                setOfNotNull("policy_id".takeIf { offered(target.policy_id.orEmpty(), known.map { p -> p.id }).isEmpty() })) },
+                                setOfNotNull("policy_id".takeIf { offered(target.policy_id.orEmpty(), known.map { p -> p.id }).isEmpty() }))) },
                             onSuccess = { editing = null; onChanged() })
                     },
                 )
@@ -1030,7 +1030,7 @@ private fun ExpensesTab(
                                 setOfNotNull(
                                     "policy_id".takeIf { offered(target.policy_id.orEmpty(), offeredPolicies.map { p -> p.id }).isEmpty() },
                                     "claim_id".takeIf { offered(target.claim_id.orEmpty(), offeredClaims.map { c -> c.id }).isEmpty() },
-                                )) },
+                                ))) },
                             onSuccess = { editing = null; onChanged() })
                     },
                 )
