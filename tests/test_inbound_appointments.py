@@ -527,6 +527,25 @@ async def test_a_cancellation_matches_only_its_own_visit_of_a_series(client):
     )
     assert (named.match_event_id, unnamed.match_event_id) == (None, look_alike)
 
+    # The same email again once its visit is cancelled and the next one is months away.
+    async with _db.SessionLocal() as session:
+        visit = await session.get(CalendarEvent, eid)
+        visit.scheduled_for = dt.date(2027, 1, 14)
+        await session.commit()
+    [again] = await _match(fid, self_id, [_p("cancel", "2026-10-14", uid_hash=uid_hash, **words)])
+    assert again.match_event_id is None
+
+    # Two open visits share the UID: the one on the email's date is meant, not the newest.
+    newer = await _event(client, token, fid, self_id, "2027-01-07", "Physio session", "Clinic")
+    async with _db.SessionLocal() as session:
+        first = await session.get(CalendarEvent, eid)
+        newest = await session.get(CalendarEvent, newer)
+        newest.external_uid_hash = uid_hash
+        newest.recurrence_interval, newest.recurrence_unit = 1, first.recurrence_unit
+        await session.commit()
+    [exact] = await _match(fid, self_id, [_p("cancel", "2027-01-14", uid_hash=uid_hash, **words)])
+    assert exact.match_event_id == eid
+
 
 @pytest.mark.asyncio
 async def test_shared_words_match_a_moved_appointment(client):
