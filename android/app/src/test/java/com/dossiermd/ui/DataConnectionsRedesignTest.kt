@@ -4,6 +4,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.health.HealthConnectAccess
 import com.dossiermd.ui.theme.ThemeMode
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -119,6 +120,26 @@ class DataConnectionsRedesignTest {
         compose.onNodeWithText("Remove").assertDoesNotExist()
         compose.onNodeWithText("Sync now").assertDoesNotExist()
         compose.onNodeWithText("Import a file instead").assertDoesNotExist()
+    }
+    @Test fun integrationsCountGlucoseReadingsThatWereLost() {
+        val repo = api.repository()
+        val at = java.time.Instant.now().minusSeconds(60 * 60)
+        runBlocking {
+            com.dossiermd.notify.armBroadcast(repo.tokens)
+            repeat(com.dossiermd.data.BUFFER_MAX + 12) {
+                val reading = com.dossiermd.data.GlucoseReading(at.plusSeconds(it * 60L), 120.0)
+                repo.tokens.appendCgmBroadcastReading(reading, at.toEpochMilli())
+            }
+            repo.tokens.setCgmGlanceAt(at.toEpochMilli())
+        }
+        try {
+            val vm = testViewModel(repo)
+            compose.renderScreen { IntegrationsScreen(vm, testSession(featureFlags = integrationFlags)) }
+            compose.awaitText("Connect apps and devices")
+            compose.onNodeWithText("Connect apps and devices").performScrollTo().performClick()
+            compose.awaitText("12 readings could not be saved and were dropped, the latest on ")
+            compose.awaitText("Last reading received ")
+        } finally { runBlocking { repo.tokens.clearCgm() } }
     }
     // No back chevron on any of the three More · Data/System/Sharing leaves.
     @Test fun integrationsBackChevronCallsOnBack() {

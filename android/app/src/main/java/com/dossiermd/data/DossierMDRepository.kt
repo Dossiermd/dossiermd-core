@@ -3685,29 +3685,28 @@ class DossierMDRepository(
     // Keystore ([CgmCredentialStore]) and never reaches this server. Readings flow through the same
     // /measurements/batch seam as Health Connect. This is the only LibreView live path.
 
-    private data class IngestOutcome(val created: Int, val maxMillis: Long?)
+    /** [refused] readings are ones the server will not store; [maxMillis] is the newest one it did. */
+    private data class IngestOutcome(val created: Int, val maxMillis: Long?, val refused: Int = 0)
 
     private suspend fun ingestGlucose(
         familyId: String,
         memberId: String,
         readings: List<GlucoseReading>,
         watermark: Long?,
-        // Which app the readings came from, for provenance. Null for the LibreView pull (they came
-        // from us); set for pushed broadcasts. Already length-capped by `broadcastSourceApp`.
-        sourceApp: String? = null,
     ): IngestOutcome {
         val drafts = buildGlucoseDrafts(readings, memberId, watermark)
-            .let { if (sourceApp == null) it else it.map { d -> d.copy(source_app = sourceApp) } }
         if (drafts.isEmpty()) return IngestOutcome(0, null)
         val sourceId = ensureCgmSource(familyId, memberId)
+        var created = 0
+        val stored = mutableListOf<MeasurementCreate>()
         drafts.chunked(2000).forEach { chunk ->
-            try {
+            val receipt = try {
                 // `rawApi`: the broadcast receiver and the CGM worker run with no screen, in a process
                 // that may have been left marked offline, where `repo.api` fails every call without
                 // trying — and a 1-minute feed then rolls unsent readings out of its buffer. They
                 // retry on their own schedule, so they always make the attempt; `connectCgm`, the
                 // one foreground caller, pays it too.
-                rawApi.batch(
+                rawApi.batchDevice(
                     familyId,
                     MeasurementBatch(source = "device", source_id = sourceId, measurements = chunk),
                     backgroundWrite = Network.BACKGROUND_WRITE_VALUE, // write-only: no keys ride it
@@ -3717,9 +3716,16 @@ class DossierMDRepository(
                 if (e.code() == 404) tokens.clearCgmSourceId()
                 throw e
             }
+            // The server answers 200 even when it leaves every row out, for a person who is not in
+            // this family for one. Only what it has counts as sent.
+            check(receipt.measurements.size + receipt.skipped_stored > 0) { "no reading was stored" }
+            created += receipt.measurements.size
+            val refused = receipt.rejected.mapTo(HashSet()) { it.index }
+            stored += chunk.filterIndexed { i, _ -> i !in refused }
         }
-        val maxMillis = drafts.maxOf { Instant.parse(it.measured_at).toEpochMilli() }
-        return IngestOutcome(drafts.size, maxMillis)
+        return IngestOutcome(
+            created, stored.maxOfOrNull { Instant.parse(it.measured_at).toEpochMilli() }, drafts.size - stored.size,
+        )
     }
 
     /** Connect this device to LibreView: validate the credentials with a live pull, and ONLY on
@@ -3818,43 +3824,42 @@ class DossierMDRepository(
     }
 
     /**
-     * Ingest readings that were PUSHED to us by another app on the phone (the `glucodata.Minute`
-     * broadcast — see [com.dossiermd.notify.GlucoseBroadcastReceiver]).
+     * Send the readings another app PUSHED to us (the `glucodata.Minute` broadcast — see
+     * [com.dossiermd.notify.GlucoseBroadcastReceiver]), oldest first, in [flushSlices]. False when
+     * some still wait: the caller tries again.
      *
-     * Deliberately goes through the same [ingestGlucose] as the LibreView pull, so minute-dedup,
-     * the watermark filter, mg/dL→mmol/L and `overwrite=true` all apply unchanged — one glucose
-     * stream, one dedup cursor. `source_app` is stamped by copying the finished drafts rather than
-     * by adding a parameter to `buildGlucoseDrafts`, which is a 1:1 twin of iOS
-     * `Data/LibreLinkUpClient.swift` and should stay one.
-     *
-     * Swallows its own errors like [syncCgm]: the caller is a BroadcastReceiver with nowhere to
-     * report to, and a failed flush must leave the buffer intact rather than throw.
+     * Goes through the same [ingestGlucose] as the LibreView pull, but has no watermark: a slice
+     * leaves the buffer once the server has it. Each path only knows what it sent itself, so a pull
+     * fills the gaps of the feed ([storedSourceApp] keeps a minute that both send to one reading).
      */
-    suspend fun ingestBroadcastGlucose(
-        familyId: String,
-        memberId: String,
-        readings: List<GlucoseReading>,
-        sourceApp: String?,
-    ): CgmSyncResult =
-        tokens.duringLogin { ingestBroadcastGlucoseNow(familyId, memberId, readings, sourceApp) }
+    suspend fun sendBroadcastGlucose(sliceDeadlineMs: Long = FLUSH_SLICE_DEADLINE_MS): Boolean =
+        tokens.duringLogin { sendBroadcastGlucoseNow(sliceDeadlineMs) }
 
-    private suspend fun ingestBroadcastGlucoseNow(
-        familyId: String,
-        memberId: String,
-        readings: List<GlucoseReading>,
-        sourceApp: String?,
-    ): CgmSyncResult {
-        if (readings.isEmpty()) return CgmSyncResult(0, null)
-        return try {
-            val outcome = ingestGlucose(familyId, memberId, readings, tokens.cgmWatermark(), sourceApp)
-            outcome.maxMillis?.let { tokens.setCgmWatermark(it) }
+    private suspend fun sendBroadcastGlucoseNow(sliceDeadlineMs: Long): Boolean {
+        while (true) {
+            val (target, waiting) = tokens.cgmBroadcastOutbox(hasSession()) ?: return true
+            val slice = flushSlices(waiting).firstOrNull() ?: return true
+            val libreMember = tokens.cgmMemberId()
+            val outcome = try {
+                kotlinx.coroutines.withTimeoutOrNull(sliceDeadlineMs) {
+                    ingestGlucose(
+                        target.familyId, target.memberId,
+                        slice.map { it.copy(sourceApp = storedSourceApp(it.sourceApp, target.memberId, libreMember)) },
+                        watermark = null,
+                    )
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (outcome == null) {
+                tokens.restartCgmBroadcastDebounce(System.currentTimeMillis())
+                return false
+            }
+            tokens.clearCgmBroadcastReadings(slice, outcome.refused)
             tokens.addCgmReadingCount(outcome.created)
-            // Only when something was sent: a slice already delivered by an earlier cut-off flush
-            // filters to nothing without a request, and must not report a sync that didn't happen.
-            if (outcome.created > 0) tokens.setCgmLastSync(DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
-            CgmSyncResult(outcome.created, null)
-        } catch (e: Exception) {
-            CgmSyncResult(0, "Could not save readings", e)
+            tokens.setCgmLastSync(DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
         }
     }
 

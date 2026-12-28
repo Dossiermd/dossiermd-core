@@ -5,14 +5,23 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.NetworkType
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.BUFFER_MAX
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.FLUSH_COUNT
 import com.dossiermd.data.FLUSH_DEBOUNCE_MS
 import com.dossiermd.data.GLUCODATA_ACTION
 import com.dossiermd.data.GlucoseReading
+import com.dossiermd.data.LoginEndedException
 import com.dossiermd.data.MeasurementBatch
-import com.dossiermd.data.MeasurementOut
+import com.dossiermd.data.MeasurementBatchOut
+import com.dossiermd.data.MeasurementBatchRejectionOut
+import com.dossiermd.data.MeasurementCreate
+import com.dossiermd.data.MeasurementRejectionDetail
 import com.dossiermd.data.TokenPair
 import com.dossiermd.data.TokenStore
 import com.dossiermd.data.offline.OfflinePolicy
@@ -23,19 +32,20 @@ import com.dossiermd.ui.realApp
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -46,78 +56,75 @@ import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 /**
- * The pushed-glucose receiver on a network that never answers, or barely does.
- *
- * `GlucoseBroadcastReceiver` holds a `goAsync()` PendingResult across its flush POST. A broadcast
- * the process never finishes is a background broadcast ANR — Android kills the process and
- * records it in Play vitals — and the sender (GlucoDataHandler / Juggluco) keeps broadcasting
- * every minute, so on a network that associates but never routes each one queued behind the last.
- * The policy half of this path is pure and lives in `GlucoseBroadcastTest`; this is the device
- * half, run under Robolectric.
+ * The pushed-glucose path on a device: the receiver, which only stores the reading and asks for a
+ * send, and [DossierMDRepository.sendBroadcastGlucose], which [GlucoseFlushWorker] runs. The system
+ * ends a broadcast after seconds, so nothing the receiver does may wait for the network. The policy
+ * half is pure and lives in `GlucoseBroadcastTest`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class GlucoseBroadcastReceiverTest {
     private lateinit var api: FakeApi
-    private val batchCalls = AtomicInteger()
+    private lateinit var tokens: TokenStore
+    private val sent = mutableListOf<List<MeasurementCreate>>()
+    private val ctx: Context get() = ApplicationProvider.getApplicationContext()
+
+    @Before fun setUp() {
+        api = FakeApi()
+        tokens = TokenStore(ctx)
+        WorkManager.initialize(ctx, Configuration.Builder().build())
+        runBlocking { armBroadcast(tokens) }
+    }
 
     @After fun close() {
-        if (!this::api.isInitialized) return
         api.stop()
         // The DataStore is per PROCESS, so a session or a pending buffer left here leaks into
-        // every class that runs after this one in the same fork.
+        // every class that runs after this one in the same fork. So is the WorkManager.
         runBlocking {
-            val tokens = TokenStore(ApplicationProvider.getApplicationContext<android.app.Application>())
             tokens.clearCgm()
             tokens.clear()
         }
+        WorkManager.getInstance(ctx).cancelAllWork().result.get()
+        for (name in listOf("sDelegatedInstance", "sDefaultInstance")) {
+            ReflectionHelpers.setStaticField(Class.forName("androidx.work.impl.WorkManagerImpl"), name, null)
+        }
     }
 
-    /** A repository whose measurement batch never answers — not an error, not a timeout, just
-     *  nothing, the way a DNS black hole or a trickling proxy behaves. Every other route is the
-     *  fake API's. */
-    private fun stalledRepository(): DossierMDRepository {
-        val ctx: Context = ApplicationProvider.getApplicationContext()
+    /** A repository whose glucose uploads get [answer]; every other route is the fake API's. */
+    private fun repository(answer: suspend (List<MeasurementCreate>) -> MeasurementBatchOut): DossierMDRepository {
         val live = api.service()
-        val stalled = object : ApiService by live {
-            override suspend fun batch(familyId: String, body: MeasurementBatch, backgroundWrite: String?): List<MeasurementOut> {
-                batchCalls.incrementAndGet()
-                awaitCancellation()
-            }
-        }
-        return DossierMDRepository(stalled, TokenStore(ctx), HealthConnectManager(ctx))
+        return DossierMDRepository(
+            object : ApiService by live {
+                override suspend fun batchDevice(familyId: String, body: MeasurementBatch, backgroundWrite: String?): MeasurementBatchOut {
+                    sent += body.measurements
+                    return answer(body.measurements)
+                }
+            },
+            tokens, HealthConnectManager(ctx),
+        )
     }
 
-    /**
-     * A repository on a link that is slow but still delivering: the batch POST takes [msPerReading]
-     * for every reading it carries, as a request and its echoed rows do on one bar of signal. Only
-     * a POST that runs to the end reaches [posted] — one cut off by the deadline never arrived.
-     */
-    private fun slowLinkRepository(msPerReading: Long, posted: MutableSet<String>): DossierMDRepository {
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        val live = api.service()
-        val slow = object : ApiService by live {
-            override suspend fun batch(familyId: String, body: MeasurementBatch, backgroundWrite: String?): List<MeasurementOut> {
-                batchCalls.incrementAndGet()
-                delay(body.measurements.size * msPerReading)
-                posted += body.measurements.mapNotNull { it.measured_at }
-                return emptyList()
-            }
+    private val stores: suspend (List<MeasurementCreate>) -> MeasurementBatchOut =
+        { MeasurementBatchOut(emptyList(), skipped_stored = it.size) }
+
+    private fun buffer(count: Int, first: Long = System.currentTimeMillis() - count * 60_000L, app: String? = null) = runBlocking {
+        repeat(count) { i ->
+            val at = first + i * 60_000L
+            tokens.appendCgmBroadcastReading(GlucoseReading(Instant.ofEpochMilli(at), 100.0 + i, app), at)
         }
-        return DossierMDRepository(slow, TokenStore(ctx), HealthConnectManager(ctx))
     }
+
+    private fun waiting() = runBlocking { tokens.cgmBroadcastOutbox(true)!!.second }
+
+    private fun flushJobs() = WorkManager.getInstance(ctx).getWorkInfosForUniqueWork(Reminders.GLUCOSE_FLUSH).get()
 
     // TWIN: GlucoseObserverTests.testUnreadableOrLockedStartupKeepsPopulatedGlucoseBufferAndAnchor.
-    @Test fun unreadableOrLockedStartupKeepsPopulatedGlucoseBufferAndWatermark() = runBlocking {
-        api = FakeApi()
-        val repo = stalledRepository()
-        val tokens = repo.tokens
+    @Test fun unreadableOrLockedStartupKeepsPopulatedGlucoseBuffer() = runBlocking {
+        val repo = repository(stores)
         for (unavailable in listOf(true, false)) {
             armBroadcast(tokens)
-            val at = System.currentTimeMillis() - 60_000L
-            val reading = GlucoseReading(Instant.ofEpochMilli(at), 110.0)
-            val before = tokens.appendCgmBroadcastReading(reading, at)
-            tokens.setCgmWatermark(at - 60_000L)
+            buffer(1)
+            val before = waiting()
             if (unavailable) {
                 tokens.beforeCredentialRead = { throw java.io.IOException("fixture") }
                 assertTrue(tokens.loadFlags() is com.dossiermd.data.CredentialLoadState.Unavailable)
@@ -128,216 +135,148 @@ class GlucoseBroadcastReceiverTest {
                 assertTrue(tokens.loadFlags() is com.dossiermd.data.CredentialLoadState.Locked)
             }
             try {
-                deliverGlucodata(contextWithApp(repo), mgdl = 142, atMillis = at + 60_000L, what = "an unreadable or locked startup")
-                assertEquals(0, batchCalls.get())
+                deliverGlucodata(contextWithApp(repo), mgdl = 142, atMillis = System.currentTimeMillis(), what = "an unreadable or locked startup")
+                assertTrue(repo.sendBroadcastGlucose())
+                assertTrue(sent.isEmpty())
             } finally { tokens.beforeCredentialRead = {} }
-            assertEquals(at - 60_000L, tokens.cgmWatermark())
-            // A probe appends one tail; every previously buffered reading must still precede it.
-            val after = tokens.appendCgmBroadcastReading(reading, at + 1)
-            assertEquals(before.pending, after.pending.dropLast(1))
-            assertEquals(before.since, after.since)
+            assertEquals(before, waiting())
         }
     }
 
     @Test
-    fun aStalledFlushReleasesTheBroadcastAndKeepsTheBuffer() {
-        api = FakeApi()
-        val repo = stalledRepository()
-        val tokens = repo.tokens
-        runBlocking {
-            armBroadcast(tokens)
-            // Nine readings already waiting in a batch opened six minutes ago: the next broadcast
-            // is due on count AND on age, so this case holds under any batching rule.
-            val opened = System.currentTimeMillis() - 6 * 60_000L
-            repeat(9) { i ->
-                val at = opened + i * 30_000L
-                tokens.appendCgmBroadcastReading(GlucoseReading(Instant.ofEpochMilli(at), 110.0 + i), at)
-            }
-        }
+    fun aDueBroadcastAsksForASendAndSendsNothingItself() {
+        val context = contextWithApp(repository(stores))
+        buffer(3, first = System.currentTimeMillis() - 2 * 60_000L - 1_000L)
+        deliverGlucodata(context, mgdl = 142, atMillis = System.currentTimeMillis(), what = "a broadcast")
+        assertTrue("a batch opened two minutes ago is not due", flushJobs().isEmpty())
 
-        val sentAt = System.currentTimeMillis()
-        // The broadcast must be released inside the quick-log write budget (plus slack for a
-        // loaded CI box), not held for as long as the network cares to stall.
-        deliverGlucodata(contextWithApp(repo), mgdl = 142, atMillis = sentAt, what = "a stalled flush")
-        assertEquals("the flush must actually have been attempted", 1, batchCalls.get())
+        runBlocking { tokens.restartCgmBroadcastDebounce(System.currentTimeMillis() - FLUSH_DEBOUNCE_MS - 1_000L) }
+        repeat(2) { deliverGlucodata(context, mgdl = 143, atMillis = System.currentTimeMillis(), what = "a due broadcast") }
 
-        // A stalled flush is a FAILED flush: the readings stay, and the debounce clock restarts
-        // so the next broadcast does not immediately try again.
-        val after = runBlocking {
-            tokens.appendCgmBroadcastReading(
-                GlucoseReading(Instant.ofEpochMilli(sentAt + 1), 143.0),
-                System.currentTimeMillis(),
-            )
-        }
-        assertEquals("the ten unsent readings must be kept, plus this one", 11, after.pending.size)
-        assertTrue("the failed flush must restart the debounce clock", after.since >= sentAt)
+        val job = flushJobs().single()
+        assertEquals(NetworkType.CONNECTED, job.constraints.requiredNetworkType)
+        assertTrue("the receiver must not touch the network", sent.isEmpty())
+
+        Reminders.cancelCgmSync(ctx)
+        assertTrue("signing out cancels the send", flushJobs().all { it.state == WorkInfo.State.CANCELLED })
     }
 
     @Test
-    fun aSlowLinkStillDrainsAFullBufferOverSuccessiveFlushes() {
-        // The link after an outage: one bar, every exchange slow, but everything sent arrives.
-        // At 130 ms a reading a full buffer needs ~7.8 s in ONE POST — past the write deadline
-        // every time, so a flush that sends the whole buffer is cut off on every attempt and never
-        // drains it, while the feed keeps pushing the oldest readings out of the 60-reading cap:
-        // the deadline turned "slow" into "never". Ten readings take 1.3 s.
-        api = FakeApi()
-        val posted: MutableSet<String> = ConcurrentHashMap.newKeySet()
-        val repo = slowLinkRepository(msPerReading = 130L, posted = posted)
-        val tokens = repo.tokens
-        val context = contextWithApp(repo)
-        // One reading a minute, oldest first; the buffer holds all but the one the next broadcast
-        // brings, so nothing has rolled out of it yet.
-        val first = System.currentTimeMillis() - 70 * 60_000L
-        fun minute(i: Int) = first + i * 60_000L
-        val expected = mutableSetOf<String>()
-        runBlocking {
-            armBroadcast(tokens)
-            for (i in 0 until BUFFER_MAX - 1) {
-                tokens.appendCgmBroadcastReading(GlucoseReading(Instant.ofEpochMilli(minute(i)), 100.0 + i), minute(i))
-                expected += iso(minute(i))
-            }
-        }
+    fun aSlowLinkDrainsAFullBufferInOneRun() = runBlocking {
+        // Longer in all than the few seconds a broadcast lives.
+        buffer(BUFFER_MAX)
+        val expected = waiting().map { iso(it.measuredAt) }
+        assertTrue(repository { delay(1_100L); stores(it) }.sendBroadcastGlucose())
+        assertEquals(expected, sent.flatten().map { it.measured_at })
+        assertTrue(waiting().isEmpty())
+        assertNull(tokens.cgmBroadcastDropped())
+    }
 
-        var flushes = 0
-        while (flushes < 4 && !posted.containsAll(expected)) {
-            if (flushes > 0) runBlocking {
-                // The debounce the cut-off flush restarted has run out — five minutes, compressed.
-                tokens.restartCgmBroadcastDebounce(System.currentTimeMillis() - FLUSH_DEBOUNCE_MS - 1_000L)
-            }
-            val at = minute(BUFFER_MAX - 1 + flushes)
-            expected += iso(at)
-            deliverGlucodata(context, mgdl = 150 + flushes, atMillis = at, what = "a slow flush")
-            flushes++
-        }
+    @Test
+    fun aStalledSendKeepsWhatDidNotArriveAndAsksForAnotherTry() = runBlocking {
+        buffer(25)
+        val all = waiting()
+        val before = System.currentTimeMillis()
+        assertFalse(repository { if (sent.size > 1) awaitCancellation(); stores(it) }.sendBroadcastGlucose(1_000L))
+        assertEquals("only the slice that arrived leaves the buffer", all.drop(FLUSH_COUNT), waiting())
+        val next = tokens.appendCgmBroadcastReading(GlucoseReading(Instant.now(), 143.0), System.currentTimeMillis())
+        assertTrue("the failed send must restart the debounce clock", next.since >= before)
+    }
 
+    @Test
+    fun whatWaitsIsSentAlsoBehindAPullThatGotFurther() = runBlocking {
+        // A LibreView pull that got further must not make the phone throw away what waits here.
+        tokens.setCgmWatermark(System.currentTimeMillis())
+        buffer(3)
+        assertTrue(repository(stores).sendBroadcastGlucose())
+        assertEquals(3, sent.single().size)
+    }
+
+    @Test
+    fun aSendLeavesThePullsWatermarkAlone() = runBlocking {
+        // It would end the pull's own backfill of the hours before the feed began.
+        buffer(3)
+        assertTrue(repository(stores).sendBroadcastGlucose())
+        assertNull(tokens.cgmWatermark())
+    }
+
+    @Test
+    fun anAnswerThatStoredNothingKeepsTheBuffer() = runBlocking {
+        // The server answers 200 and leaves every row out when the person is not in this family.
+        buffer(2)
+        assertFalse(repository { rows -> MeasurementBatchOut(emptyList(), skipped_invalid = rows.size) }.sendBroadcastGlucose())
+        assertEquals(2, waiting().size)
+        assertNull("nothing was synced, so last sync must not move", tokens.cgmLastSync())
+    }
+
+    @Test
+    fun lostReadingsAreCountedUntilTheNextOutage() = runBlocking {
+        val first = System.currentTimeMillis() - 5 * 60 * 60_000L
+        buffer(BUFFER_MAX + 2, first)
+        assertEquals(2, tokens.cgmBroadcastDropped()!!.count)
+        // One reading the server will not take is lost too.
         assertTrue(
-            "after $flushes flushes only ${expected.count { it in posted }} of ${expected.size} " +
-                "buffered readings reached the server — the buffer never drains on a slow link",
-            posted.containsAll(expected),
+            repository { rows ->
+                val bad = if (sent.size == 1) listOf(MeasurementBatchRejectionOut(0, MeasurementRejectionDetail("range"))) else emptyList()
+                MeasurementBatchOut(emptyList(), skipped_stored = rows.size - bad.size, skipped_invalid = bad.size, rejected = bad)
+            }.sendBroadcastGlucose(),
         )
-        val probe = runBlocking {
-            tokens.appendCgmBroadcastReading(GlucoseReading(Instant.now(), 120.0), System.currentTimeMillis())
-        }
-        assertEquals("a drained buffer is cleared", 1, probe.pending.size)
+        assertEquals("the count stays after readings go through again", 3, tokens.cgmBroadcastDropped()!!.count)
+        buffer(BUFFER_MAX + 1, first + 2 * 60 * 60_000L)
+        assertEquals("a new outage starts a new count", 1, tokens.cgmBroadcastDropped()!!.count)
+        tokens.setCgmBroadcastTarget(FAMILY_ID, "mem-2")
+        assertNull(tokens.cgmBroadcastDropped())
+        assertTrue("another person's readings must not be filed to this one", waiting().isEmpty())
     }
 
     @Test
-    fun aReadingAppendedDuringAFlushSurvivesItsClear() {
-        // Two senders (GlucoDataHandler AND Juggluco): the second one's reading is buffered while
-        // the first one's flush is on the wire. The flush succeeding must clear only what it sent.
-        api = FakeApi()
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        val tokens = TokenStore(ctx)
-        val overlapping = GlucoseReading(Instant.ofEpochMilli(System.currentTimeMillis() + 1), 180.0)
-        val live = api.service()
-        val appendsMidFlush = object : ApiService by live {
-            override suspend fun batch(familyId: String, body: MeasurementBatch, backgroundWrite: String?): List<MeasurementOut> {
-                if (batchCalls.getAndIncrement() == 0) {
-                    tokens.appendCgmBroadcastReading(overlapping, System.currentTimeMillis())
+    fun theSenderIsNamedUnlessLibreViewFilesToTheSamePerson() = runBlocking {
+        val repo = repository(stores)
+        buffer(1, app = "Juggluco")
+        repo.sendBroadcastGlucose()
+        tokens.saveCgmConnection("sealed", null, "mem-1", "patient")
+        tokens.setCgmSourceId("src-1")
+        buffer(1, app = "Juggluco")
+        repo.sendBroadcastGlucose()
+        assertEquals(listOf("Juggluco", null), sent.flatten().map { it.source_app })
+    }
+
+    @Test
+    fun aReadingAppendedDuringASendSurvivesItsClear() = runBlocking {
+        // Two senders: the second one's reading is buffered while the first ones are on the wire.
+        val late = GlucoseReading(Instant.ofEpochMilli(System.currentTimeMillis() + 60_000L), 180.0)
+        buffer(2)
+        val repo = repository {
+            if (sent.size > 1) throw java.io.IOException("offline")
+            tokens.appendCgmBroadcastReading(late, System.currentTimeMillis())
+            stores(it)
+        }
+        assertFalse(repo.sendBroadcastGlucose())
+        assertEquals(listOf(late.valueMgdl), waiting().map { it.valueMgdl })
+    }
+
+    @Test
+    fun aSignOutDuringASendLeavesTheNextPersonsBufferAlone() {
+        val repo = repository { rows ->
+            kotlin.concurrent.thread {
+                runBlocking {
+                    tokens.clear()
+                    // The next person is set up too, and their own first reading is the same one: a
+                    // late clear of what this send took would drop it.
+                    armBroadcast(tokens)
+                    rows.forEach { tokens.appendCgmBroadcastReading(GlucoseReading(Instant.parse(it.measured_at), 100.0), 0L) }
                 }
-                return emptyList()
-            }
+            }.join()
+            stores(rows)
         }
-        val repo = DossierMDRepository(appendsMidFlush, tokens, HealthConnectManager(ctx))
-        runBlocking {
-            armBroadcast(tokens)
-            val opened = System.currentTimeMillis() - 6 * 60_000L
-            repeat(9) { i ->
-                val at = opened + i * 30_000L
-                tokens.appendCgmBroadcastReading(GlucoseReading(Instant.ofEpochMilli(at), 110.0 + i), at)
-            }
-        }
-
-        deliverGlucodata(contextWithApp(repo), mgdl = 142, atMillis = System.currentTimeMillis(), what = "a flush")
-        assertEquals("the flush must actually have been sent", 1, batchCalls.get())
-
-        val probe = runBlocking {
-            tokens.appendCgmBroadcastReading(GlucoseReading(Instant.now().plusSeconds(1), 120.0), System.currentTimeMillis())
-        }
-        assertEquals(
-            "the reading appended during the flush must survive its clear",
-            listOf(overlapping.measuredAt.toEpochMilli() to overlapping.valueMgdl),
-            probe.pending.dropLast(1).map { it.measuredAt.toEpochMilli() to it.valueMgdl },
-        )
+        buffer(2)
+        assertThrows(LoginEndedException::class.java) { runBlocking { repo.sendBroadcastGlucose() } }
+        assertEquals(1, sent.size)
+        assertEquals("the next person's readings were dropped", 2, waiting().size)
+        assertNull(runBlocking { tokens.cgmLastSync() })
     }
 
-    @Test
-    fun aSignOutDuringAFlushLeavesTheNextPersonsBufferAlone() {
-        api = FakeApi()
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        val tokens = TokenStore(ctx)
-        val at = System.currentTimeMillis()
-        val live = api.service()
-        val signsOut = object : ApiService by live {
-            override suspend fun batch(familyId: String, body: MeasurementBatch, backgroundWrite: String?): List<MeasurementOut> {
-                if (batchCalls.getAndIncrement() == 0) kotlin.concurrent.thread {
-                    runBlocking {
-                        tokens.clear()
-                        // The next person is set up too, and their own first reading is the same
-                        // one: a late clear of what this flush sent would drop it.
-                        armBroadcast(tokens)
-                        body.measurements.forEach {
-                            val taken = Instant.parse(it.measured_at)
-                            tokens.appendCgmBroadcastReading(GlucoseReading(taken, 142.0), at)
-                        }
-                    }
-                }.join()
-                return emptyList()
-            }
-        }
-        val repo = DossierMDRepository(signsOut, tokens, HealthConnectManager(ctx))
-        runBlocking {
-            armBroadcast(tokens)
-            val opened = at - 6 * 60_000L
-            tokens.appendCgmBroadcastReading(GlucoseReading(Instant.ofEpochMilli(opened), 110.0), opened)
-        }
-
-        deliverGlucodata(contextWithApp(repo), mgdl = 142, atMillis = at, what = "a flush")
-
-        assertEquals("the flush must actually have been sent", 1, batchCalls.get())
-        runBlocking {
-            assertNull("the next person got a watermark", tokens.cgmWatermark())
-            assertNull(tokens.cgmLastSync())
-            val probe = tokens.appendCgmBroadcastReading(GlucoseReading(Instant.now(), 120.0), at)
-            assertEquals("the next person's readings were dropped", 3, probe.pending.size)
-        }
-    }
-
-    @Test
-    fun anAlreadyDeliveredSliceDoesNotMoveLastSync() {
-        // A flush cut off after its first slice landed: the retry's first slice filters to nothing
-        // under the watermark (no request), then the next slice fails. Nothing was synced, so the
-        // "last sync" the Integrations card shows must not move.
-        api = FakeApi()
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        val live = api.service()
-        val failing = object : ApiService by live {
-            override suspend fun batch(familyId: String, body: MeasurementBatch, backgroundWrite: String?): List<MeasurementOut> {
-                batchCalls.incrementAndGet()
-                throw java.io.IOException("offline")
-            }
-        }
-        val repo = DossierMDRepository(failing, TokenStore(ctx), HealthConnectManager(ctx))
-        val tokens = repo.tokens
-        val first = System.currentTimeMillis() - 20 * 60_000L
-        fun minute(i: Int) = first + i * 60_000L
-        runBlocking {
-            armBroadcast(tokens)
-            for (i in 0..10) {
-                tokens.appendCgmBroadcastReading(GlucoseReading(Instant.ofEpochMilli(minute(i)), 100.0 + i), minute(i))
-            }
-            // The first ten readings — the whole first slice — already reached the server.
-            tokens.setCgmWatermark(minute(9))
-        }
-
-        deliverGlucodata(contextWithApp(repo), mgdl = 150, atMillis = System.currentTimeMillis(), what = "a retry")
-
-        assertEquals("only the undelivered slice makes a request", 1, batchCalls.get())
-        assertNull("nothing was synced, so last sync must not move", runBlocking { tokens.cgmLastSync() })
-    }
-
-    private fun iso(millis: Long): String =
-        DateTimeFormatter.ISO_INSTANT.format(Instant.ofEpochMilli(millis).truncatedTo(ChronoUnit.MINUTES))
+    private fun iso(at: Instant): String = DateTimeFormatter.ISO_INSTANT.format(at.truncatedTo(ChronoUnit.MINUTES))
 }
 
 /** Signed in, opted in, filing against a known person and a known source — so a flush goes

@@ -3472,6 +3472,8 @@ final class DossierMDRepository: @unchecked Sendable {
     // Keychain ([CgmCredentialStore]) and never reaches this server. Readings flow through the same
     // /measurements/batch seam as HealthKit. This is the only LibreView live path.
 
+    private struct NoReadingStoredError: Error {}
+
     private struct IngestOutcome {
         let created: Int
         let maxMillis: Int64?
@@ -3487,21 +3489,30 @@ final class DossierMDRepository: @unchecked Sendable {
         let drafts = buildGlucoseDrafts(readings: readings, memberId: memberId, watermark: watermark)
         if drafts.isEmpty { return IngestOutcome(created: 0, maxMillis: nil) }
         let sourceId = try await ensureCgmSource(familyId, memberId, login)
+        var created = 0
+        var stored: [MeasurementCreate] = []
         for chunk in drafts.chunked(2000) {
             try tokens.withLogin(login)
+            let receipt: MeasurementBatchOut
             do {
-                _ = try await api.batch(familyId, MeasurementBatch(source: "device", source_id: sourceId, measurements: chunk))
+                receipt = try await api.batchDevice(familyId, MeasurementBatch(source: "device", source_id: sourceId, measurements: chunk))
             } catch {
                 // Defence in depth — see syncHealth's batch call for the full rationale.
                 if (error as? ApiError)?.status == 404 { try? tokens.withLogin(login) { tokens.clearCgmSourceId() } }
                 throw error
             }
+            // The server answers 200 even when it leaves every row out, for a person who is not in
+            // this family for one. Only what it has counts as sent. TWIN: Android ingestGlucose.
+            guard receipt.measurements.count + receipt.skipped_stored > 0 else { throw NoReadingStoredError() }
+            created += receipt.measurements.count
+            let refused = Set(receipt.rejected.map(\.index))
+            stored += chunk.enumerated().filter { !refused.contains($0.offset) }.map(\.element)
         }
-        let maxMillis = drafts
+        let maxMillis = stored
             .compactMap { $0.measured_at.flatMap { Self.parseInstant($0) } }
             .map { Int64($0.timeIntervalSince1970 * 1000) }
             .max()
-        return IngestOutcome(created: drafts.count, maxMillis: maxMillis)
+        return IngestOutcome(created: created, maxMillis: maxMillis)
     }
 
     /// Connect this device to LibreView: validate the credentials with a live pull, and ONLY on

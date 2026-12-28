@@ -13,6 +13,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -20,6 +21,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.ListenableWorker
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -113,6 +115,7 @@ object Reminders {
     private const val NEXT_DUE = "reminder-next-due"
     private const val HEALTH_PERIODIC = "mm-health-sync"
     private const val CGM_PERIODIC = "mm-cgm-sync"
+    internal const val GLUCOSE_FLUSH = "mm-glucose-flush"
     private const val SCREENTIME_PERIODIC = "mm-screentime-sync"
     private fun net() = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
@@ -206,9 +209,25 @@ object Reminders {
         )
     }
 
-    /** Stop the periodic CGM pull (on disconnect / logout). */
+    /** Stop the periodic CGM pull and the sending of pushed readings (on disconnect / logout). */
     fun cancelCgmSync(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(CGM_PERIODIC)
+        WorkManager.getInstance(context).cancelUniqueWork(GLUCOSE_FLUSH)
+    }
+
+    /** Send the pushed glucose readings that wait, as soon as there is a network. KEEP: a run that is
+     *  sending or waiting to try again takes the new readings with it. The retry wait grows by half a
+     *  minute each time, because the buffer holds only an hour. Expedited work needs a notification
+     *  before Android 12, so there it is an ordinary job. */
+    fun sendGlucoseNow(context: Context) {
+        val work = OneTimeWorkRequestBuilder<GlucoseFlushWorker>()
+            .setConstraints(net())
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            }
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(GLUCOSE_FLUSH, ExistingWorkPolicy.KEEP, work)
     }
 
     /** Periodic on-device screen-time sync (Android UsageStats). Screen time is a daily metric,
@@ -385,6 +404,18 @@ class CgmSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             }
         }
         return Result.success()
+    }
+}
+
+/** Sends the glucose readings that [GlucoseBroadcastReceiver] buffered. */
+class GlucoseFlushWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as? DossierMDApp ?: return Result.success()
+        return try {
+            if (app.repository.sendBroadcastGlucose()) Result.success() else Result.retry()
+        } catch (_: LoginEndedException) {
+            Result.success()
+        }
     }
 }
 
