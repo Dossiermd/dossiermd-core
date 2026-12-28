@@ -1,24 +1,16 @@
 import { useFeatureQuery } from "@/lib/useFeatureQuery";
 import { useFormatPreferences } from "@/lib/formatPreferences";
-import { LeftOutNote } from "@/components/hubs/HubShareBlock";
-import { tileHeading } from "@/lib/hubChart";
-import { shareWindowDays } from "@/lib/hubEditor";
-import { HubCopy } from "@/lib/hubs";
-import type { HubTile as HubTileConfig, HubWindow } from "@/lib/hubTypes";
-import { useHubSharePreview } from "@/lib/useHubs";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Link2, Lock, Printer, Send, Stethoscope, Trash2 } from "lucide-react";
+import { KeyRound, Link2, Lock, Printer, Stethoscope, Trash2 } from "lucide-react";
 import { type ReactNode, type RefObject, useContext, useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { RecipientEmailField } from "@/components/RecipientEmailField";
 import {
   ReportRefusal,
   reportRefusalOf,
   type ReportRefusalState,
   useRetryReady,
 } from "@/components/ReportRefusal";
-import { rememberShareRecipient } from "@/lib/shareRecipients";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,7 +35,6 @@ import { ReportReview, reviewRefusalOfError, useReportReview } from "@/component
 import { REPORT_REVIEW_COPY, type ReportReviewState, type ReviewScope } from "@/lib/reportReview";
 import { DOCTOR_SHARING_COPY } from "@/lib/doctorSharing";
 import { reportPrintUrl } from "@/lib/reportPrint";
-import { recipientValidationError, reportRecipientError } from "@/lib/reportRecipients";
 import { Input } from "@/components/ui/input";
 import { AuthContext } from "@/providers/AuthProvider";
 import { sectionReadError } from "@/lib/readState";
@@ -55,13 +46,11 @@ import {
   SENSITIVE_REPORT_SECTIONS,
   sendableReportSections,
 } from "@/lib/report";
-import type { Member, ReportPreview, ReportSection, ReportShareLink } from "@/lib/types";
+import type { Member, ReportPreview, ReportSection } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
-import { SHARE_PASSWORD_EMAIL_NOTE } from "@/lib/sharePasswords";
 import { outcomeUnknown } from "@/lib/writeOutcome";
 import { sealReportLink, type SealedLinkResult, outwardFailureMessage } from "@/lib/outwardFlows";
 import { PREPARING } from "@/lib/outwardSharing";
-import { useSealsOutward } from "@/lib/useOutwardRefresh";
 import { ShareSheetButton } from "@/components/ShareSheetButton";
 
 const EXPIRY_OPTIONS = [
@@ -72,11 +61,10 @@ const EXPIRY_OPTIONS = [
   { value: 90, label: "90 days" },
 ];
 
-export type DoctorDelivery = "link" | "print" | "email";
+export type DoctorDelivery = "link" | "print";
 const DELIVERY_OPTIONS: { value: DoctorDelivery; label: string }[] = [
   { value: "link", label: DOCTOR_SHARING_COPY.DELIVERY_LINK },
   { value: "print", label: DOCTOR_SHARING_COPY.DELIVERY_PRINT },
-  { value: "email", label: DOCTOR_SHARING_COPY.DELIVERY_EMAIL },
 ];
 const STEPS = [
   DOCTOR_SHARING_COPY.STEP_PERSON,
@@ -88,10 +76,10 @@ const STEPS = [
 /**
  * The ONE "Share with a doctor" flow on web: Person → Sections → Review → Share.
  * Reports, Sharing and the person page open it (Sharing with no person chosen), and the
- * documents card and a hub open it pre-scoped (`presetSections`/`presetConditionIds`, `hub`).
+ * documents card opens it pre-scoped (`presetSections`/`presetConditionIds`).
  * No caller supplies a receipt or decides a review is complete: the report review state
- * (`useReportReview`) owns the in-memory receipt, and every final action — a protected link, an
- * emailed link or the print route — comes only after a current, complete review of exactly this
+ * (`useReportReview`) owns the in-memory receipt, and every final action — a protected link
+ * or the print route — comes only after a current, complete review of exactly this
  * scope. A family/person/session change clears the review, acknowledgments and shown-once link
  * and password. Twin: Android ui/DoctorSharingFlow.kt ↔ iOS UI/DoctorSharingFlow.swift (copy in
  * lib/doctorSharing.ts, pinned by tests/fixtures/doctor_sharing_v1.json).
@@ -105,11 +93,10 @@ export function ReportShareDialog({
   presetSections,
   presetConditionIds,
   presetWindowDays,
-  hub,
   onReviewStateChange,
 }: {
   familyId: string;
-  /** The person to start with (Reports, the person page, documents, a hub). Absent: Sharing's
+  /** The person to start with (Reports, the person page, documents). Absent: Sharing's
    *  entry, which begins with an explicit, initially empty person choice. */
   member?: Member;
   trigger?: ReactNode;
@@ -121,10 +108,6 @@ export function ReportShareDialog({
   presetConditionIds?: string[];
   /** The Reports builder's data window (null = default windows). */
   presetWindowDays?: number | null;
-  // Share ONE hub: the link carries `hub_ref` + a window instead of report
-  // sections (`window` = what the owner is looking at, `savedWindow` = the hub's default), and
-  // the dialog shows the OWNER what egress mode will leave out.
-  hub?: { id: string; title: string; tiles: HubTileConfig[]; window: HubWindow; savedWindow: HubWindow };
   /** Test seam: observe the in-memory review state (never persisted anywhere). */
   onReviewStateChange?: (state: ReportReviewState<ReportPreview>) => void;
 }) {
@@ -143,13 +126,6 @@ export function ReportShareDialog({
   const [personId, setPersonId] = useState(member?.id ?? "");
   const [personError, setPersonError] = useState(false);
   const [delivery, setDelivery] = useState<DoctorDelivery>("link");
-  // ADR-0061: a device-custody family's link is sealed on this device. Its key rides only in
-  // the URL the person copies, so there is no emailed link: Copy and the share sheet.
-  const sealed = useSealsOutward(familyId) && !hub;
-  useEffect(() => {
-    if (sealed && delivery === "email") setDelivery("link");
-  }, [sealed, delivery]);
-  const deliveryOptions = sealed ? DELIVERY_OPTIONS.filter((o) => o.value !== "email") : DELIVERY_OPTIONS;
   const [days, setDays] = useState(14);
   // Initial section/condition selection — re-applied on every open so the dialog reflects the
   // latest filter the caller passed. The safe defaults, or the preset's safe keys; an
@@ -161,31 +137,22 @@ export function ReportShareDialog({
     new Set<ReportSection>(initialReportSections(available, presetSections));
   const initialConditions = () => new Set<string>(presetConditionIds ?? []);
   const [selected, setSelected] = useState<Set<ReportSection>>(initialSections);
-  const [email, setEmail] = useState("");
-  const [emailError, setEmailError] = useState<string | null>(null);
-  const emailField = useRef<HTMLInputElement>(null);
-  const [focusEmail, setFocusEmail] = useState(0);
-  useEffect(() => {
-    if (focusEmail) emailField.current?.focus();
-  }, [focusEmail]);
   const [passwordProtect, setPasswordProtect] = useState(true);
   const [label, setLabel] = useState("");
   const [cycleAck, setCycleAck] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
-  const [privateRefused, setPrivateRefused] = useState(false);
-  const [created, setCreated] = useState<(ReportShareLink & { delivery: DoctorDelivery }) | null>(null);
+  const [created, setCreated] = useState<SealedLinkResult | null>(null);
   // A mint whose answer was lost (network, deadline, 5xx) may have created a live
-  // link — and, for email, sent it. The mint route has no Idempotency-Key replay (a replay could
-  // not return the shown-once URL and password anyway: tokens are hashed at rest), so the final
+  // link. There is no replay (it could not return the shown-once URL and password), so the final
   // action stays OFF until the person deliberately refreshes the link list or restarts the
-  // review; a second tap must never create a second link or a second email.
+  // review; a second tap must never create a second link.
   const [mintUnconfirmed, setMintUnconfirmed] = useState(false);
   const [refreshingLinks, setRefreshingLinks] = useState(false);
   // A report refusal (withdrawn 404/410, recovery 503, busy 503) retires the shown link and
   // password at once; the generation stops an older in-flight success from showing them again.
-  const [refusal, setRefusal] = useState<(ReportRefusalState & { source: "mint" | "list" | "preview" }) | null>(null);
+  const [refusal, setRefusal] = useState<(ReportRefusalState & { source: "mint" | "list" }) | null>(null);
   const generation = useRef(0);
-  const publishRefusal = (next: ReportRefusalState, source: "mint" | "list" | "preview") => {
+  const publishRefusal = (next: ReportRefusalState, source: "mint" | "list") => {
     generation.current += 1;
     setCreated(null);
     setShareError(null);
@@ -217,10 +184,10 @@ export function ReportShareDialog({
         owner: `${sessionIdentity()}:${user?.id ?? ""}`,
         familyId,
         memberId: person.id,
-        sections: hub ? [] : sendableReportSections(selected, available),
-        windowDays: hub ? shareWindowDays(hub.window, hub.savedWindow) : (presetWindowDays ?? null),
-        conditionIds: hub ? [] : [...conditionIds],
-        hubRef: hub?.id ?? null,
+        sections: sendableReportSections(selected, available),
+        windowDays: presetWindowDays ?? null,
+        conditionIds: [...conditionIds],
+        hubRef: null,
         expiresInDays: days,
         format,
       }
@@ -273,15 +240,12 @@ export function ReportShareDialog({
     setPersonError(false);
     setDelivery("link");
     setDays(14);
-    setEmail("");
-    setEmailError(null);
     setPasswordProtect(true);
     setLabel("");
     setCycleAck(false);
     review.reset();
     setCreated(null);
     setShareError(null);
-    setPrivateRefused(false);
     setRefusal(null);
     setSelected(initialSections());
     setConditionIds(initialConditions());
@@ -334,10 +298,8 @@ export function ReportShareDialog({
     ...personRecordsQuery(familyId, person?.id ?? ""), select: recordRows,
     // Read as soon as the person is known (not only on the Sections step): the condition chips are
     // ready when that step opens, and the record read keeps its core authority on open.
-    enabled: open && !hub && !!person,
+    enabled: open && !!person,
   });
-  const preview = useHubSharePreview(familyId, hub?.id ?? "", open && !!hub);
-  const hubBlocked = !!hub && (privateRefused || (preview.data?.blocked ?? true));
 
   const conditions = (records.data ?? []).filter((r) => r.record_type === "condition");
   const toggleCondition = (id: string) =>
@@ -359,57 +321,33 @@ export function ReportShareDialog({
   // family/person; only an explicit tap after it retries. The restore gate keeps its own path.
   const admission = useAuthRetry(`report-link|${familyId}|${person?.id ?? ""}`);
 
-  type Mint = { generation: number; delivery: DoctorDelivery; recipient: string | null };
+  type Mint = { generation: number };
   const create = useMutation({
     // `generation` is the refusal generation this mint started in (never sent).
-    mutationFn: ({ recipient }: Mint) => {
+    mutationFn: (_started: Mint) => {
       // Only a current, finished review may mint; nothing is sent without its receipt.
       const token = review.canFinish ? review.token : null;
       const reviewed = review.state.scope;
       if (!token || !reviewed) return Promise.reject(new Error("review_required"));
-      if (sealed) {
-        // prepare → seal → upload → activate. An unknown answer at any step latches the final
-        // action off below, exactly like a mint: the activate may have made the link live.
-        return withSharingAuth(familyId, (stepUp) => sealReportLink({
-          familyId,
-          memberId: reviewed.memberId,
-          subjectName: personName || null,
-          password: passwordProtect,
-          stepUp,
-          body: {
-            sections: [...reviewed.sections] as ReportSection[],
-            expires_in_days: reviewed.expiresInDays,
-            condition_ids: [...reviewed.conditionIds],
-            ...(reviewed.windowDays != null ? { window_days: reviewed.windowDays } : {}),
-            review_token: token,
-            label: label.trim() || null,
-          },
-        })).then((r) => sealedAsLink(r, reviewed.memberId, [...reviewed.sections] as ReportSection[]));
-      }
-      if (hub) {
-        return withSharingAuth(familyId, (stepUp) => api.createReportLink(familyId, reviewed.memberId, {
-          // a hub link is hub-only — the server ignores sections/conditions when hub_ref is set.
-          sections: [],
+      // prepare → seal → upload → activate (ADR-0061). The link's key rides only in the URL the
+      // person copies. An unknown answer at any step latches the final action off below: the
+      // activate may have made the link live.
+      return withSharingAuth(familyId, (stepUp) => sealReportLink({
+        familyId,
+        memberId: reviewed.memberId,
+        subjectName: personName || null,
+        password: passwordProtect,
+        stepUp,
+        body: {
+          // ALWAYS explicit, including all-selected: the ticks are the scope.
+          sections: [...reviewed.sections] as ReportSection[],
           expires_in_days: reviewed.expiresInDays,
-          password_protect: passwordProtect,
-          recipient_email: recipient,
-          hub_ref: hub.id,
-          window_days: reviewed.windowDays,
+          condition_ids: [...reviewed.conditionIds],
+          ...(reviewed.windowDays != null ? { window_days: reviewed.windowDays } : {}),
           review_token: token,
           label: label.trim() || null,
-        }, { stepUp }));
-      }
-      // ALWAYS explicit, including all-selected: the ticks are the scope.
-      return withSharingAuth(familyId, (stepUp) => api.createReportLink(familyId, reviewed.memberId, {
-        sections: [...reviewed.sections] as ReportSection[],
-        expires_in_days: reviewed.expiresInDays,
-        password_protect: passwordProtect,
-        recipient_email: recipient,
-        condition_ids: [...reviewed.conditionIds],
-        ...(reviewed.windowDays != null ? { window_days: reviewed.windowDays } : {}),
-        review_token: token,
-        label: label.trim() || null,
-      }, { stepUp }));
+        },
+      }));
     },
     onSuccess: (link, started) => {
       // A refusal (or a person/family/session change) arrived while this mint was in flight:
@@ -418,10 +356,9 @@ export function ReportShareDialog({
       admission.clear("create");
       review.reset();
       qc.invalidateQueries({ queryKey: ["report-links", familyId] });
-      if (started.recipient) rememberShareRecipient(started.recipient); // prefill this address next time
-      setCreated({ ...link, delivery: started.delivery });
-      if (link.url) void copyQuiet(link.url);
-      toast.success(link.emailed ? "Report link created & emailed" : "Report link created");
+      setCreated(link);
+      void copyQuiet(link.url);
+      toast.success("Report link created");
     },
     onError: (err, started) => {
       if (started.generation !== generation.current) return;
@@ -431,7 +368,6 @@ export function ReportShareDialog({
       void qc.invalidateQueries({ queryKey: ["report-links", familyId] });
       const refused = reportRefusalOf(err);
       if (refused) {
-        setPrivateRefused(false);
         publishRefusal(refused, "mint");
         return;
       }
@@ -447,45 +383,17 @@ export function ReportShareDialog({
         setShareError(null);
         return;
       }
-      const recipientRefused = started.recipient ? recipientValidationError(err) : null;
-      if (recipientRefused) {
-        setShareError(null);
-        setEmailError(recipientRefused);
-        setFocusEmail((n) => n + 1);
-        return;
-      }
       if (outcomeUnknown(err)) {
-        // The link may exist (and may have been emailed): latch the final action off.
+        // The link may exist: latch the final action off.
         setShareError(null);
         setMintUnconfirmed(true);
         return;
       }
-      const code = err instanceof ApiError && typeof err.detail === "object" && err.detail !== null && "code" in err.detail ? err.detail.code : null;
-      const blocked = !!hub && err instanceof ApiError && err.status === 409 && (code === "private_source" || code === "hub_private_condition");
-      setPrivateRefused(blocked);
-      if (blocked) editSections();
-      setShareError(
-        blocked
-          ? HubCopy.blockedShare
-          : outwardFailureMessage(err) ?? (err instanceof ApiError
-            ? err.message
-            : "Could not create link."),
-      );
+      setShareError(outwardFailureMessage(err) ?? (err instanceof ApiError ? err.message : "Could not create link."));
     },
   });
-  const mint = (via: DoctorDelivery) => {
-    if (mintUnconfirmed) return;
-    if (via === "email") {
-      // The same preflight as a schedule's recipient: refused locally, nothing sent.
-      const invalid = reportRecipientError(email, true);
-      if (invalid) {
-        setEmailError(invalid);
-        setFocusEmail((n) => n + 1);
-        return;
-      }
-    }
-    setEmailError(null);
-    create.mutate({ generation: generation.current, delivery: via, recipient: via === "email" ? email.trim() : null });
+  const mint = () => {
+    if (!mintUnconfirmed) create.mutate({ generation: generation.current });
   };
 
   const revoke = useMutation({
@@ -498,7 +406,7 @@ export function ReportShareDialog({
   });
 
   const fmt = (iso: string) => formatDate(iso);
-  const active = (links.data ?? []).filter((l) => !l.revoked_at && (hub ? l.hub_ref === hub.id : !l.hub_ref));
+  const active = (links.data ?? []).filter((l) => !l.revoked_at);
   const sectionLabel = (key: ReportSection) =>
     REPORT_SECTIONS.find((s) => s.key === key)?.label ?? key;
 
@@ -507,20 +415,17 @@ export function ReportShareDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controlledOpen]);
 
-  // The link list or hub preview refusing while a result is mounted withdraws that result too.
+  // The link list refusing while a result is mounted withdraws that result too.
   useEffect(() => {
     const listed = reportRefusalOf(links.error);
-    const previewed = hub ? reportRefusalOf(preview.error) : null;
     if (listed) publishRefusal(listed, "list");
-    else if (previewed) publishRefusal(previewed, "preview");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [links.error, preview.error]);
+  }, [links.error]);
   const retryRefused = () => {
     const source = refusal?.source;
     setRefusal(null);
     if (source === "list") void links.refetch();
-    else if (source === "preview") void preview.refetch();
-    else if (create.variables) create.mutate({ ...create.variables, generation: generation.current });
+    else if (create.variables) create.mutate({ generation: generation.current });
   };
 
   // The deliberate refresh that releases the unconfirmed-mint latch: only a list that actually
@@ -556,20 +461,13 @@ export function ReportShareDialog({
     mintUnconfirmed ||
     !retryReady ||
     !admission.canRetry("create") ||
-    !review.canFinish ||
-    (hub ? hubBlocked : false);
-  const createdNote = (link: ReportShareLink & { delivery: DoctorDelivery }) =>
-    link.delivery === "email"
-      ? link.emailed
-        ? "Link created and emailed."
-        : DOCTOR_SHARING_COPY.EMAIL_UNCONFIRMED
-      : "Link created.";
+    !review.canFinish;
 
   const deliveryStep = (
     <div className="space-y-4 border-t pt-4">
       <fieldset className="space-y-2">
         <legend className="mb-1 text-sm font-medium">{DOCTOR_SHARING_COPY.DELIVERY_HEADING}</legend>
-        {deliveryOptions.map((o) => (
+        {DELIVERY_OPTIONS.map((o) => (
           <label key={o.value} className="flex min-w-0 items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm">
             <input
               type="radio"
@@ -578,7 +476,6 @@ export function ReportShareDialog({
               checked={delivery === o.value}
               onChange={() => {
                 setDelivery(o.value);
-                setEmailError(null);
                 setShareError(null);
               }}
             />
@@ -600,32 +497,6 @@ export function ReportShareDialog({
           <Field label={REPORT_REVIEW_COPY.LABEL_FIELD} htmlFor="rl-label" hint={REPORT_REVIEW_COPY.LABEL_HINT}>
             <Input id="rl-label" value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} />
           </Field>
-          {delivery === "email" && (
-            <>
-              <Field
-                label="Email to recipient"
-                htmlFor="rl-email"
-                hint="Pick a care-team contact or type an address. You can edit it before sending."
-              >
-                <RecipientEmailField
-                  familyId={familyId}
-                  value={email}
-                  onChange={(value) => {
-                    setEmail(value);
-                    setEmailError(null);
-                  }}
-                  id="rl-email"
-                  error={emailError}
-                  inputRef={emailField}
-                />
-              </Field>
-              <p className="-mt-2 text-xs text-muted-foreground">
-                This emails a link to health information to that address. Make sure it's the right
-                recipient and that they should receive it.
-              </p>
-              <p className="text-sm">{DOCTOR_SHARING_COPY.EMAIL_LINK_ONLY}</p>
-            </>
-          )}
           <label className="flex items-start gap-3 rounded-md border p-3">
             <Switch checked={passwordProtect} onCheckedChange={setPasswordProtect} className="mt-0.5" aria-label="Password protect (recommended)" />
             <span className="min-w-0 flex-1">
@@ -644,12 +515,6 @@ export function ReportShareDialog({
       <section aria-labelledby={`${ids}-summary`} className="space-y-2 rounded-md border bg-muted/40 p-3">
         <h4 id={`${ids}-summary`} className="text-sm font-medium">{DOCTOR_SHARING_COPY.SUMMARY_HEADING}</h4>
         <dl className="grid min-w-0 grid-cols-[auto,minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
-          {delivery === "email" && (
-            <>
-              <dt className="text-muted-foreground">{DOCTOR_SHARING_COPY.SUMMARY_SEND_TO}</dt>
-              <dd className="break-words">{email.trim() || "—"}</dd>
-            </>
-          )}
           <dt className="text-muted-foreground">{DOCTOR_SHARING_COPY.SUMMARY_PERSON}</dt>
           <dd className="break-words">{personName}</dd>
           {delivery !== "print" && (
@@ -690,9 +555,9 @@ export function ReportShareDialog({
           />
         )
       ) : (
-        <Button className="w-full" onClick={() => mint(delivery)} disabled={finalDisabled}>
-          {create.isPending ? <Spinner className="size-4 text-primary-foreground" /> : delivery === "email" ? <Send /> : <Link2 />}
-          {admission.label("create", delivery === "email" ? DOCTOR_SHARING_COPY.SEND_LINK : DOCTOR_SHARING_COPY.CREATE_LINK)}
+        <Button className="w-full" onClick={mint} disabled={finalDisabled}>
+          {create.isPending ? <Spinner className="size-4 text-primary-foreground" /> : <Link2 />}
+          {admission.label("create", DOCTOR_SHARING_COPY.CREATE_LINK)}
         </Button>
       )}
     </div>
@@ -735,9 +600,9 @@ export function ReportShareDialog({
         }}
       >
         <DialogHeader>
-          <DialogTitle>{hub ? `Share “${hub.title}”` : DOCTOR_SHARING_COPY.ENTRY}</DialogTitle>
+          <DialogTitle>{DOCTOR_SHARING_COPY.ENTRY}</DialogTitle>
           <DialogDescription>
-            {hub ? "Create a temporary link a clinician can open — no account needed. It shows this hub, live, until the link expires. Revoke it anytime." : "Choose the person and what to include, review exactly what your doctor will see, then share it as a protected link, a printed copy or an emailed link."}
+            Choose the person and what to include, review exactly what your doctor will see, then share it as a protected link or a printed copy.
           </DialogDescription>
         </DialogHeader>
 
@@ -758,15 +623,13 @@ export function ReportShareDialog({
           )}
           {created ? (
             <div data-testid="doctor-created" className="min-w-0 space-y-3 rounded-md border bg-card p-3">
-              <p className="text-sm font-medium" role="status">{createdNote(created)}</p>
-              {created.url && <CopyRow label="Link" value={created.url} wrap />}
-              {sealed && created.url && <ShareSheetButton url={created.url} />}
+              <p className="text-sm font-medium" role="status">Link created.</p>
+              <CopyRow label="Link" value={created.url} wrap />
+              <ShareSheetButton url={created.url} />
               {created.password && <CopyRow label="Password" value={created.password} mono />}
               <p className="text-xs text-muted-foreground">
                 {created.password
-                  ? created.emailed
-                    ? SHARE_PASSWORD_EMAIL_NOTE
-                    : "Copy the link and password now — the password is shown only once. Share them with the recipient."
+                  ? "Copy the link and password now — the password is shown only once. Share them with the recipient."
                   : "Copy the link now — it isn't shown again."}
               </p>
               {/* Wraps instead of overflowing at 320–390 px with 200% text (the measured offender:
@@ -778,7 +641,7 @@ export function ReportShareDialog({
           ) : (
             <>
               {shareError && <p role="alert">{shareError}</p>}
-              {sealed && create.isPending && <p role="status" className="text-sm text-muted-foreground">{PREPARING}</p>}
+              {create.isPending && <p role="status" className="text-sm text-muted-foreground">{PREPARING}</p>}
               {admission.message("create") && <p role="status">{admission.message("create")}</p>}
               {refusal && <ReportRefusal refusal={refusal} onRetry={retryRefused} />}
               {review.active ? (
@@ -787,7 +650,7 @@ export function ReportShareDialog({
                     review={review}
                     memberName={personName}
                     testIdPrefix="doctor"
-                    available={hub ? [] : available}
+                    available={available}
                     onEdit={editSections}
                     continueLabel={DOCTOR_SHARING_COPY.CONTINUE_TO_DELIVERY}
                   >
@@ -798,7 +661,6 @@ export function ReportShareDialog({
                 <PersonStep
                   fieldRef={personField}
                   continueRef={continueButton}
-                  hub={!!hub}
                   member={member}
                   person={person}
                   personId={personId}
@@ -810,7 +672,6 @@ export function ReportShareDialog({
                 />
               ) : (
               <>
-              {hub ? <HubShareScope hub={hub} preview={preview} /> : (<>
               <div>
                 <h3 ref={sectionsHeading} tabIndex={-1} className="mb-2 text-sm font-medium outline-none">
                   {REPORT_REVIEW_COPY.SECTIONS_HEADING}
@@ -889,8 +750,6 @@ export function ReportShareDialog({
                 </div>
               )}
 
-              </>)}
-
               <Field label="Link expires after" htmlFor="rl-days">
                 <Select id="rl-days" value={String(days)} onChange={(e) => setDays(Number(e.target.value))}>
                   {EXPIRY_OPTIONS.map((o) => (
@@ -915,20 +774,17 @@ export function ReportShareDialog({
                   ref={reviewButton}
                   className="w-full sm:flex-1"
                   onClick={() => void review.start()}
-                  disabled={
-                    !person ||
-                    (hub ? hubBlocked || preview.isLoading || preview.isError : noneSendable || (cycleIncluded && !cycleAck))
-                  }
+                  disabled={!person || noneSendable || (cycleIncluded && !cycleAck)}
                 >
                   {REPORT_REVIEW_COPY.REVIEW_ACTION}
                 </Button>
               </div>
-              {!hub && noneSendable && (
+              {noneSendable && (
                 <p className="-mt-2 text-xs text-ochre">
                   Pick at least one section to include.
                 </p>
               )}
-              {!hub && !noneSendable && cycleIncluded && !cycleAck && (
+              {!noneSendable && cycleIncluded && !cycleAck && (
                 <p className="mt-2 text-xs text-muted-foreground">
                   Confirm the menstrual-cycle acknowledgment above to share that section.
                 </p>
@@ -967,7 +823,7 @@ export function ReportShareDialog({
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0 flex-1 basis-40 space-y-0.5 [overflow-wrap:anywhere]">
                         <p className="text-xs text-muted-foreground">
-                          {hub ? hub.title : (l.sections.length === 0
+                          {(l.sections.length === 0
                             ? REPORT_SECTIONS.map((s) => s.label)
                             : l.sections.map((s) => sectionLabel(s))
                           ).join(", ")}
@@ -1013,12 +869,10 @@ export function ReportShareDialog({
   );
 }
 
-/** Step 1: one authorized person, chosen explicitly (never MemberChip's first-person fallback).
- *  A hub's person is the hub's own and is shown, not offered. */
+/** Step 1: one authorized person, chosen explicitly (never MemberChip's first-person fallback). */
 function PersonStep({
   fieldRef,
   continueRef,
-  hub,
   member,
   person,
   personId,
@@ -1030,7 +884,6 @@ function PersonStep({
 }: {
   fieldRef: RefObject<HTMLDivElement | null>;
   continueRef: RefObject<HTMLButtonElement | null>;
-  hub: boolean;
   member?: Member;
   person?: Member;
   personId: string;
@@ -1040,17 +893,6 @@ function PersonStep({
   onChoose: (id: string) => void;
   onContinue: () => void;
 }) {
-  if (hub && member) {
-    return (
-      <div className="space-y-4">
-        <p className="break-words text-sm">
-          <span className="text-muted-foreground">{DOCTOR_SHARING_COPY.PERSON_LABEL}: </span>
-          <span className="font-medium">{member.display_name}</span>
-        </p>
-        <Button ref={continueRef} className="w-full" onClick={onContinue}>{DOCTOR_SHARING_COPY.CONTINUE}</Button>
-      </div>
-    );
-  }
   // Without a caller's person the roster read decides what can be offered: a failed read is a
   // named read failure, never "nobody to share".
   if (!member && roster.isError) {
@@ -1115,59 +957,4 @@ function SectionCheckbox({ label, checked, onChange }: { label: string; checked:
       {label}
     </label>
   );
-}
-
-function HubShareScope({
-  hub,
-  preview,
-}: {
-  hub: { id: string; tiles: HubTileConfig[]; window: HubWindow; savedWindow: HubWindow };
-  preview: ReturnType<typeof useHubSharePreview>;
-}) {
-  const days = shareWindowDays(hub.window, hub.savedWindow);
-  const labelFor = (id: string) => {
-    const tile = hub.tiles.find((t) => t.id === id);
-    return tile ? tileHeading(tile) : null;
-  };
-  return (
-    <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">
-        {days == null ? "The link shows this hub over its saved window." : `The link shows the last ${days} days.`}
-        {hub.window.preset == null && days != null ? " A custom period is shared as its length." : ""}
-        {hub.window.preset === "all" && hub.savedWindow.preset !== "all" ? " All-time views are shared over the hub's saved window." : ""} The
-        numbers stay live until the link expires.
-      </p>
-      {preview.isLoading ? (
-        <Spinner className="size-4" />
-      ) : preview.isError ? (
-        <LoadError variant="inline" title="Couldn't check what this link would show" onRetry={() => void preview.refetch()} />
-      ) : preview.data?.blocked ? (
-        <p role="alert" className="rounded-md border border-ochre/40 bg-ochre-tint p-3 text-sm text-foreground">
-          {HubCopy.blockedShare}
-        </p>
-      ) : (
-        <LeftOutNote dropped={preview.data?.dropped ?? []} labelFor={labelFor} />
-      )}
-    </div>
-  );
-}
-
-/** A sealed link as the created panel shows it: the URL (with its key) and the shown-once
- *  password live only in this component's memory. */
-function sealedAsLink(r: SealedLinkResult, memberId: string, sections: ReportSection[]): ReportShareLink {
-  return {
-    id: r.linkId,
-    token: null,
-    url: r.url,
-    password: r.password,
-    password_protected: r.password !== null,
-    emailed: false,
-    sections,
-    member_id: memberId,
-    expires_at: r.expiresAt,
-    created_at: r.asOf,
-    revoked_at: null,
-    last_accessed_at: null,
-    access_count: 0,
-  };
 }

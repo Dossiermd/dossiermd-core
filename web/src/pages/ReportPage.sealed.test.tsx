@@ -81,7 +81,7 @@ afterEach(() => {
 describe("a device-sealed report link", () => {
   it("opens with the fragment's key and never sends it", async () => {
     const env = await envelope();
-    const seen = await mount(`/report#token=tok_1&k=${K_B64}`, { requires_password: false, expires_at: REPORT.expires_at, sealed: true, needs_link_key: true, kdf: null }, () => bytes(env));
+    const seen = await mount(`/report#token=tok_1&k=${K_B64}`, { requires_password: false, expires_at: REPORT.expires_at, needs_link_key: true, kdf: null }, () => bytes(env));
     expect(await screen.findByText("REPORT BODY Jane Doe")).toBeTruthy();
     expect(seen.sealed).toHaveLength(1);
     expect(seen.sealed[0].auth).toBeNull();
@@ -89,14 +89,14 @@ describe("a device-sealed report link", () => {
   });
 
   it("says the key is missing and fetches nothing when the fragment has none", async () => {
-    const seen = await mount("/report#token=tok_1", { requires_password: false, expires_at: REPORT.expires_at, sealed: true, needs_link_key: true, kdf: null }, () => bytes(new Uint8Array()));
+    const seen = await mount("/report#token=tok_1", { requires_password: false, expires_at: REPORT.expires_at, needs_link_key: true, kdf: null }, () => bytes(new Uint8Array()));
     expect(await screen.findByText(LINK_KEY_MISSING)).toBeTruthy();
     expect(seen.sealed).toHaveLength(0);
   });
 
   it("refuses an envelope whose purpose is not a report's", async () => {
     const env = await envelope({ purpose: "document" });
-    await mount(`/report#token=tok_1&k=${K_B64}`, { requires_password: false, expires_at: REPORT.expires_at, sealed: true, needs_link_key: true, kdf: null }, () => bytes(env));
+    await mount(`/report#token=tok_1&k=${K_B64}`, { requires_password: false, expires_at: REPORT.expires_at, needs_link_key: true, kdf: null }, () => bytes(env));
     expect(await screen.findByText("Couldn't load this report")).toBeTruthy();
     expect(screen.queryByText(/REPORT BODY/)).toBeNull();
   });
@@ -104,28 +104,10 @@ describe("a device-sealed report link", () => {
   it("refuses an envelope whose flags differ from the meta (a password layer the meta never named)", async () => {
     const { pwRoot } = await passwordKeys(PASSWORD, SALT);
     const env = await envelope({ pwRoot });
-    await mount(`/report#token=tok_1&k=${K_B64}`, { requires_password: false, expires_at: REPORT.expires_at, sealed: true, needs_link_key: true, kdf: null }, () => bytes(env));
+    await mount(`/report#token=tok_1&k=${K_B64}`, { requires_password: false, expires_at: REPORT.expires_at, needs_link_key: true, kdf: null }, () => bytes(env));
     expect(await screen.findByText("Couldn't load this report")).toBeTruthy();
     expect(screen.queryByText(/REPORT BODY/)).toBeNull();
   }, 60_000);
-
-  it.each([true, false])(
-    "refuses a keyed link whose meta says it is not sealed (password %s): no gate, no report read",
-    async (requiresPassword) => {
-      const seen = await mount(
-        `/report#token=tok_1&k=${K_B64}`,
-        { requires_password: requiresPassword, expires_at: REPORT.expires_at, sealed: false },
-        () => bytes(new Uint8Array()),
-      );
-      expect(await screen.findByText("Report unavailable")).toBeTruthy();
-      expect(screen.queryByLabelText(/password/i)).toBeNull();
-      // Only the meta probe went out: never the legacy report read (which could carry a password).
-      await new Promise((r) => setTimeout(r, 20));
-      const reads = seen.wire.filter((w) => w.startsWith("http") && !w.endsWith("/capabilities/report/meta") && w.includes("/capabilities/report"));
-      expect(reads).toEqual([]);
-      expect(seen.wire.join("\n")).not.toContain(K_B64);
-    },
-  );
 
   it("sends only the derived proof for a password, never the password itself", async () => {
     const keys = await passwordKeys(PASSWORD, SALT);
@@ -133,7 +115,7 @@ describe("a device-sealed report link", () => {
     const proof = b64uEncode(keys.auth);
     const seen = await mount(
       `/report#token=tok_1&k=${K_B64}`,
-      { requires_password: true, expires_at: REPORT.expires_at, sealed: true, needs_link_key: true, kdf: { salt: b64uEncode(SALT), params: KDF_PARAMS } },
+      { requires_password: true, expires_at: REPORT.expires_at, needs_link_key: true, kdf: { salt: b64uEncode(SALT), params: KDF_PARAMS } },
       (auth) => (auth === proof ? bytes(env) : new Response(JSON.stringify({ detail: "wrong" }), { status: 401, headers: { "content-type": "application/json" } })),
     );
     fireEvent.change(await screen.findByLabelText(/password/i), { target: { value: PASSWORD } });

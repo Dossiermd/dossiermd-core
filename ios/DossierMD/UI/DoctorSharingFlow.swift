@@ -1,12 +1,12 @@
 import SwiftUI
 
 // The ONE native "Share with a doctor" consumer: Person → Sections → Review → Share.
-// Reports, Sharing & access, the person page, its Documents "Share these with a physician" and a
-// hub's Share all mount this flow with a DoctorSharingPreset. Until rollout row 3 supplies a
-// complete native renderer, NATIVE_RENDERER_COMPLETE holds every final action (link, email,
-// reviewed template, print): the review is reachable, nothing is minted.
+// Reports, Sharing & access, the person page and its Documents "Share these with a physician" all
+// mount this flow with a DoctorSharingPreset. Until rollout row 3 supplies a complete native
+// renderer, NATIVE_RENDERER_COMPLETE holds every final action (link, reviewed template, print):
+// the review is reachable, nothing is minted.
 // TWIN: android ui/DoctorSharingFlow.kt; web components/ReportShareDialog.tsx.
-// FROZEN CONTRACT: the preset type, both adapters and the
+// FROZEN CONTRACT: the preset type, its document adapter and the
 // DoctorSharingFlow signature.
 
 /// Byte-identical with tests/fixtures/doctor_sharing_v1.json. TWIN: web lib/doctorSharing.ts
@@ -27,16 +27,11 @@ enum DoctorSharingCopy {
     static let DELIVERY_HEADING = "How do you want to share it?"
     static let DELIVERY_LINK = "Protected link"
     static let DELIVERY_PRINT = "Print / PDF"
-    static let DELIVERY_EMAIL = "Email a care-team contact"
     static let CREATE_LINK = "Create protected link"
-    static let SEND_LINK = "Send protected link"
     static let PRINT_ACTION = "Print / Save PDF"
-    static let EMAIL_LINK_ONLY = "We email the link only. Send the password separately."
-    static let EMAIL_UNCONFIRMED = "Link created. Email delivery is unconfirmed; copy the link to share it."
     static let MINT_UNCONFIRMED = "We couldn't confirm whether the link was created. Refresh the active links to check before you try again."
     static let REFRESH_LINKS = "Refresh links"
     static let SUMMARY_HEADING = "Before you share"
-    static let SUMMARY_SEND_TO = "Send to"
     static let SUMMARY_PERSON = "Person"
     static let SUMMARY_EXPIRES = "Expires"
     static let SUMMARY_PROTECTION = "Protection"
@@ -61,26 +56,18 @@ let ACCESS_KINDS: [AccessKind] = [
 ]
 
 /// A caller's starting scope. No credential, receipt, report or secret ever rides here.
-/// `sections` nil = the fresh safe defaults; an explicit empty array is a hub-only scope.
+/// `sections` nil = the fresh safe defaults.
 struct DoctorSharingPreset: Equatable {
     var memberId: String?
     var sections: [String]?
     var conditionIds: [String] = []
     var windowDays: Int?
-    var hubRef: String?
 }
 
 /// Documents "Share these with a physician": documents only, the filtered conditions sorted.
 func documentDoctorSharingPreset(memberId: String, conditionIds: Set<String>) -> DoctorSharingPreset {
     DoctorSharingPreset(memberId: memberId, sections: ["documents"], conditionIds: conditionIds.sorted(),
-                        windowDays: nil, hubRef: nil)
-}
-
-/// A hub's Share: hub-only scope (no ordinary sections), the hub's person, and the window the hub
-/// shows — nil when it is the hub's own default (the server resolves it, All included).
-func hubDoctorSharingPreset(hub: HubOut, window: TimeRangeSel) -> DoctorSharingPreset {
-    DoctorSharingPreset(memberId: hub.member_id, sections: [], conditionIds: [],
-                        windowDays: shareWindowDays(window, hub.default_window), hubRef: hub.id)
+                        windowDays: nil)
 }
 
 struct DoctorSharingFlow: View {
@@ -104,7 +91,7 @@ struct DoctorSharingFlow: View {
 /// The identity a doctor flow's state belongs to. TWIN: Android DoctorSharingFlow's `key(...)`.
 func doctorFlowOwner(_ session: Session, _ preset: DoctorSharingPreset?) -> String {
     let scope = preset.map {
-        "\($0.memberId ?? "")|\($0.sections?.joined(separator: ",") ?? "<defaults>")|\($0.conditionIds.joined(separator: ","))|\($0.windowDays.map(String.init) ?? "")|\($0.hubRef ?? "")"
+        "\($0.memberId ?? "")|\($0.sections?.joined(separator: ",") ?? "<defaults>")|\($0.conditionIds.joined(separator: ","))|\($0.windowDays.map(String.init) ?? "")"
     } ?? "<none>"
     return "\(session.me.id)|\(session.activeFamilyId)|\(session.role)|\(session.sessionEpoch)|\(scope)"
 }
@@ -128,19 +115,17 @@ enum DoctorStep: Int, CaseIterable {
 
 /// In-memory delivery choice (never saved). TWIN: Android `DoctorDelivery`.
 enum DoctorDelivery: String, CaseIterable {
-    case link, print, email
+    case link, print
 
     var label: String {
         switch self {
         case .link: return DoctorSharingCopy.DELIVERY_LINK
         case .print: return DoctorSharingCopy.DELIVERY_PRINT
-        case .email: return DoctorSharingCopy.DELIVERY_EMAIL
         }
     }
 }
 
-/// Review: whether a failed mint may still have created a live link — and, for email,
-/// sent it. The report-link mint has no Idempotency-Key replay (and a replay could not return the
+/// Review: whether a failed mint may still have created a live link. The report-link mint has no Idempotency-Key replay (and a replay could not return the
 /// shown-once URL and password: tokens are hashed at rest), so after such an answer the final
 /// action stays OFF until the person refreshes the active links or restarts the review. A lost
 /// answer, the deadline, a 5xx or an appliance's non-JSON reply is unknown; DossierMD's own 4xx
@@ -153,22 +138,12 @@ func mintOutcomeUnconfirmed(_ error: Error) -> Bool {
     !(error is LocalWriteRefusal) && !(error is OutwardShares.NotActivated) && outcomeUnknown(error)
 }
 
-/// The Share step's one final-action gate (link and email; print is held natively). Unreachable
+/// The Share step's one final-action gate (print is held natively). Unreachable
 /// while NATIVE_RENDERER_COMPLETE is false, and correct for when row 3 lifts the hold: an
 /// unconfirmed mint keeps it off. TWIN: Android doctorFinalEnabled; web `finalDisabled`.
 func doctorFinalEnabled(finishable: Bool, delivery: DoctorDelivery, busy: Bool, retryReady: Bool,
                         created: Bool, canRetry: Bool, mintUnconfirmed: Bool) -> Bool {
     finishable && delivery != .print && !busy && retryReady && !created && canRetry && !mintUnconfirmed
-}
-
-/// The address an emailed doctor link is sent to: trimmed by the recipient twin's fixture set
-/// (`trimRecipient`), never `trimmingCharacters(in: .whitespaces)` (which keeps U+FEFF), so the
-/// address sent is the one `reportRecipientError` validated. Nil for link/print delivery.
-/// TWIN: Android doctorRecipient.
-func doctorRecipient(_ delivery: DoctorDelivery, _ raw: String) -> String? {
-    guard delivery == .email else { return nil }
-    let trimmed = trimRecipient(raw)
-    return trimmed.isEmpty ? nil : trimmed
 }
 
 private struct DoctorSharingFlowBody: View {
@@ -185,7 +160,6 @@ private struct DoctorSharingFlowBody: View {
     @StateObject private var mintRetries = AuthRetryState()
     @ObservedObject private var sharingRefresh = SharingRefresh.shared
     @ObservedObject private var connection = OfflineState.shared
-    @ObservedObject private var hubsRefresh = HubsRefresh.shared
 
     // Person
     @State private var members: LoadState<[MemberDto]> = .loading
@@ -199,22 +173,15 @@ private struct DoctorSharingFlowBody: View {
     @State private var conditionIds: Set<String>
     @State private var expiryDays = "14"
     @State private var records: LoadState<RecordsRead> = .loading
-    // Hub disclosure (additional, never receipt authority)
-    @State private var hubState: LoadState<HubOut?> = .loading
-    @State private var sharePreview: LoadState<HubSharePreviewOut?> = .loading
-    @State private var previewRefresh = 0
     @State private var recordsRetry = 0
-    @State private var blocked = false
     // Share (held natively until row 3)
     @State private var delivery: DoctorDelivery = .link
-    @State private var recipientEmail = ""
-    @State private var recipientError: String? = nil
     @State private var passwordProtect = true
     @State private var busy = false
     @State private var shareError: String? = nil
-    // The just-created link is the ONLY one whose raw url/password we ever hold (the list omits
-    // them; tokens are hashed at rest), and only in memory for this owner and person.
-    @State private var created: ReportLinkOut? = nil
+    // The just-created link is the ONLY one whose URL and password we ever hold: this device built
+    // them (ADR-0061), and they stay in memory for this owner and person.
+    @State private var created: OutwardShares.SealedLink? = nil
     // Set by an answer that may have minted (`mintOutcomeUnconfirmed`); released only by a
     // deliberate links refresh that lands, or by leaving delivery (a restarted review).
     @State private var mintUnconfirmed = false
@@ -237,23 +204,17 @@ private struct DoctorSharingFlowBody: View {
         self.onDismiss = onDismiss
         self.onReadFailure = onReadFailure
         self._picked = State(initialValue: preset?.memberId)
-        // The safe defaults, or the preset's safe keys; an explicit [] is hub-only.
+        // The safe defaults, or the preset's safe keys.
         let available = availableReportSections(session.operatorFlag)
-        self._selected = State(initialValue: preset?.hubRef != nil ? [] : Set(initialReportSections(available, preset?.sections)))
+        self._selected = State(initialValue: Set(initialReportSections(available, preset?.sections)))
         self._conditionIds = State(initialValue: Set(preset?.conditionIds ?? []))
     }
 
     private var fid: String { session.activeFamilyId }
     private var available: [String] { availableReportSections(session.operatorFlag) }
-    private var hubRef: String? { preset?.hubRef }
-    private var hubOnly: Bool { hubRef != nil }
-    private var hub: HubOut? { hubState.value ?? nil }
     private var roster: [MemberDto] { (members.value ?? []).filter { $0.linked_unit_name == nil } }
-    /// A hub belongs to one person; otherwise the pick, valid only while in the current roster.
-    private var memberId: String? {
-        let id = hub?.member_id ?? picked
-        return roster.contains { $0.id == id } ? id : nil
-    }
+    /// The pick, valid only while in the current roster.
+    private var memberId: String? { roster.contains { $0.id == picked } ? picked : nil }
     private var member: MemberDto? { roster.first { $0.id == memberId } }
     private var conditions: [RecordOut] { (records.value?.rows ?? []).filter { $0.record_type == "condition" } }
     /// A preset condition that is not this person's condition is never sent.
@@ -261,25 +222,20 @@ private struct DoctorSharingFlowBody: View {
         keptConditionSelection(conditionIds, records: records, conditions.map { ConditionOption(id: $0.id, label: $0.title) })
     }
     private var expiry: Int { min(max(Int(expiryDays) ?? 14, 1), 365) }
-    private var sendable: [String] { hubOnly ? [] : sendableReportSections(selected, available) }
+    private var sendable: [String] { sendableReportSections(selected, available) }
     private var cycleIncluded: Bool { selected.contains("cycle") }
-    private var hubBlocked: Bool {
-        guard let hub else { return false }
-        return hub.inherited_private || blocked || (sharePreview.value ?? nil)?.blocked == true
-    }
-    private var action: String { hubOnly ? HUB_SHARE_ACTION : REPORT_LINK_ACTION }
+    private var action: String { REPORT_LINK_ACTION }
 
     /// Everything the review receipt is bound to; any change drops the review.
     private var reviewScope: ReviewScope? {
         guard let memberId else { return nil }
         return ReviewScope(owner: reviewOwner(repo), familyId: fid, memberId: memberId, sections: sendable,
-            windowDays: preset?.windowDays, conditionIds: hubOnly ? [] : effectiveConditions,
-            hubRef: hub?.id ?? hubRef, expiresInDays: expiry, format: reviewFormat())
+            windowDays: preset?.windowDays, conditionIds: effectiveConditions,
+            expiresInDays: expiry, format: reviewFormat())
     }
 
     private var canStartReview: Bool {
         guard memberId != nil, !busy, retryReady, canEdit(session), !connection.offline else { return false }
-        if hubOnly { return hub != nil && (sharePreview.value ?? nil) != nil && !hubBlocked }
         return !sendable.isEmpty && (!cycleIncluded || cycleAck)
     }
 
@@ -305,7 +261,6 @@ private struct DoctorSharingFlowBody: View {
                                 if refusalFromRead {
                                     refusal = nil
                                     linksRefresh += 1
-                                    previewRefresh += 1
                                 } else {
                                     create()
                                 }
@@ -313,9 +268,6 @@ private struct DoctorSharingFlowBody: View {
                         }
                         // The link's full URL + generated password are shown ONCE, right after creation.
                         if let link = created {
-                            if delivery == .email && !link.emailed && link.url != nil {
-                                Text(DoctorSharingCopy.EMAIL_UNCONFIRMED).font(.footnote)
-                            }
                             CreatedReportLink(link: link, onCopied: { toast = $0 })
                         }
                         footer
@@ -341,37 +293,19 @@ private struct DoctorSharingFlowBody: View {
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             linkGeneration += 1
             created = nil
-            recipientEmail = ""
         }
         .onChange(of: memberId) { _, next in
             // A preset's conditions belong to its person; another person starts unscoped.
             conditionIds = next != nil && next == preset?.memberId ? Set(preset?.conditionIds ?? []) : []
             created = nil
             mintUnconfirmed = false
-            recipientEmail = ""
-            recipientError = nil
         }
         .onChange(of: review.state.phase) { _, phase in if phase != .delivery { mintUnconfirmed = false } }
-        // A new hub version is a different report: the review of the old one is void.
-        .onChange(of: hub?.version) { old, _ in if old != nil { review.edit() } }
         .loadTask(id: "\(fid)|\(membersRetry)", into: $members) {
             try await owned { try await repo.api.members(fid) }
         }
-        .loadTask(id: "\(fid)|\(hubRef ?? "")|\(hubsRefresh.layout)", into: $hubState) {
-            guard let hubRef else { return nil }
-            return try await owned { try await repo.api.hub(fid, hubRef) }
-        }
-        .loadTask(id: "\(fid)|\(hub?.id ?? "")|\(hub?.version ?? -1)|hub-share-preview|\(previewRefresh)", into: $sharePreview) {
-            guard let id = hub?.id else { return nil }
-            do {
-                return try await owned { try await repo.api.hubSharePreview(fid, id) }
-            } catch {
-                if let refused = reportRefusal(error) { await MainActor.run { publishRefusal(refused, fromRead: true) } }
-                throw error
-            }
-        }
-        .loadTask(id: "\(fid)|\(memberId ?? "")|\(hubOnly)|\(recordsRetry)", into: $records) {
-            guard let memberId, !hubOnly else { return RecordsRead(rows: [], complete: true, observation: ReadObservation()) }
+        .loadTask(id: "\(fid)|\(memberId ?? "")|\(recordsRetry)", into: $records) {
+            guard let memberId else { return RecordsRead(rows: [], complete: true, observation: ReadObservation()) }
             return try await owned {
                 let read = try await withReadObservation("records", memberId) { try await repo.api.allRecords(fid, memberId: memberId) }
                 return RecordsRead(rows: read.value, complete: true, observation: read.observation)
@@ -405,7 +339,7 @@ private struct DoctorSharingFlowBody: View {
         case .sections: sectionsStep
         case .review, .share:
             VStack(alignment: .leading, spacing: 8) {
-                ReportReview(review: review, repo: repo, scope: reviewScope, available: hubOnly ? [] : available,
+                ReportReview(review: review, repo: repo, scope: reviewScope, available: available,
                     canStart: canStartReview,
                     continueLabel: DoctorSharingCopy.CONTINUE_TO_DELIVERY,
                     // Delivery opens only where it could finish: never natively until row 3.
@@ -434,10 +368,9 @@ private struct DoctorSharingFlowBody: View {
                 label: DoctorSharingCopy.PERSON_LABEL,
                 value: memberId ?? "",
                 options: roster.map { ($0.id, $0.display_name) },
-                onPick: { if !hubOnly { picked = $0; personError = nil } },
+                onPick: { picked = $0; personError = nil },
                 placeholder: DoctorSharingCopy.PERSON_PLACEHOLDER
             )
-            .disabled(hubOnly)
             .accessibilityIdentifier("doctor.person")
             if let personError {
                 Text(personError).font(.footnote).foregroundStyle(Color.brandDestructive)
@@ -448,71 +381,47 @@ private struct DoctorSharingFlowBody: View {
 
     @ViewBuilder private var sectionsStep: some View {
         RowItem(title: member?.display_name ?? "", subtitle: DoctorSharingCopy.SUMMARY_PERSON)
-        if hubOnly {
-            if let hub {
-                RowItem(title: hub.title, subtitle: "Hub")
-                MutedText(
-                    "A clinician opens this hub in a browser. It shows the data logged " +
-                        "\(shareWindowPhrase(preset?.windowDays, hub.default_window)), up to date whenever they open it, " +
-                        "until the link expires. Only this hub is shared — nothing else from the record."
-                )
+        MutedText("Choose what the link shows. The report opens in a browser and expires automatically.")
+        SectionLabel(ReportReviewCopy.SECTIONS_HEADING)
+        ForEach(REPORT_SECTIONS.filter { available.contains($0.0) && SAFE_REPORT_SECTIONS.contains($0.0) }, id: \.0) { key, label in
+            ToggleRow(label: label, checked: selected.contains(key)) { on in
+                if on { selected.insert(key) } else { selected.remove(key) }
             }
-            if hubState.isLoading || (hub != nil && sharePreview.isLoading) {
-                ProgressView().controlSize(.small)
-            } else if hubState.error != nil || sharePreview.error != nil {
-                MutedText("Couldn't check what the link would include — try again when you're connected.")
-            } else if hubBlocked {
-                Text(HubCopy.SHARE_BLOCKED).font(.subheadline).foregroundStyle(Color.brandDestructive)
-            } else if let hub, let p = sharePreview.value ?? nil {
-                let drops = shareDrops(p, hub.tiles)
-                if !drops.isEmpty {
-                    SectionLabel(HubCopy.LEFT_OUT)
-                    ForEach(Array(drops.enumerated()), id: \.offset) { _, d in RowItem(title: d.0, subtitle: d.1) }
-                }
-            }
-        } else {
-            MutedText("Choose what the link shows. The report opens in a browser and expires automatically.")
-            SectionLabel(ReportReviewCopy.SECTIONS_HEADING)
-            ForEach(REPORT_SECTIONS.filter { available.contains($0.0) && SAFE_REPORT_SECTIONS.contains($0.0) }, id: \.0) { key, label in
+        }
+        let optIn = REPORT_SECTIONS.filter { available.contains($0.0) && DEFAULT_OFF_REPORT_SECTIONS.contains($0.0) }
+        if !optIn.isEmpty {
+            MutedText(ReportReviewCopy.SENSITIVE_GROUP)
+            ForEach(optIn, id: \.0) { key, label in
                 ToggleRow(label: label, checked: selected.contains(key)) { on in
                     if on { selected.insert(key) } else { selected.remove(key) }
                 }
             }
-            let optIn = REPORT_SECTIONS.filter { available.contains($0.0) && DEFAULT_OFF_REPORT_SECTIONS.contains($0.0) }
-            if !optIn.isEmpty {
-                MutedText(ReportReviewCopy.SENSITIVE_GROUP)
-                ForEach(optIn, id: \.0) { key, label in
-                    ToggleRow(label: label, checked: selected.contains(key)) { on in
-                        if on { selected.insert(key) } else { selected.remove(key) }
-                    }
-                }
-            }
-            if cycleIncluded { cycleAcknowledgment }
-            // Without the list there is no way to share less, so its absence is said.
-            if records.error != nil {
-                SectionReadError("this person's conditions") { retryRead { recordsRetry += 1 } }
-            }
-            if !conditions.isEmpty {
-                MutedText("Limit to conditions (optional)")
-                MutedText(
-                    "Pick conditions to share only those + their linked documents — a " +
-                        "more private report. None = whole profile."
-                )
-                MultiChipRow(options: conditions.map { ($0.id, $0.title) }, selected: effectiveConditions) { id in
-                    var next = effectiveConditions
-                    if next.contains(id) { next.remove(id) } else { next.insert(id) }
-                    conditionIds = next
-                }
-            }
-            MutedText(ReportReviewCopy.UNSUPPORTED_DOMAINS)
         }
+        if cycleIncluded { cycleAcknowledgment }
+        // Without the list there is no way to share less, so its absence is said.
+        if records.error != nil {
+            SectionReadError("this person's conditions") { retryRead { recordsRetry += 1 } }
+        }
+        if !conditions.isEmpty {
+            MutedText("Limit to conditions (optional)")
+            MutedText(
+                "Pick conditions to share only those + their linked documents — a " +
+                    "more private report. None = whole profile."
+            )
+            MultiChipRow(options: conditions.map { ($0.id, $0.title) }, selected: effectiveConditions) { id in
+                var next = effectiveConditions
+                if next.contains(id) { next.remove(id) } else { next.insert(id) }
+                conditionIds = next
+            }
+        }
+        MutedText(ReportReviewCopy.UNSUPPORTED_DOMAINS)
         Field("Expires in (days)", text: Binding(
             get: { expiryDays },
             set: { expiryDays = String($0.filter(\.isNumber).prefix(3)) }
         ), keyboard: .numberPad)
         if connection.offline { MutedText(HubCopy.OFFLINE) }
         // The canonical Review action (selection phase of the shared ReportReview).
-        ReportReview(review: review, repo: repo, scope: reviewScope, available: hubOnly ? [] : available,
+        ReportReview(review: review, repo: repo, scope: reviewScope, available: available,
                      canStart: canStartReview, idPrefix: "doctor")
     }
 
@@ -537,23 +446,13 @@ private struct DoctorSharingFlowBody: View {
     /// The Share step's controls. None of them changes the reviewed scope.
     @ViewBuilder private var deliveryChoices: some View {
         Text(DoctorSharingCopy.DELIVERY_HEADING).font(.headline).accessibilityAddTraits(.isHeader)
-        ChipRow(options: DoctorDelivery.allCases.filter { $0 != .email || !OutwardShares.sealsOnDevice(fid) }
-                    .map { ($0.rawValue, $0.label) }, selected: delivery.rawValue) {
+        ChipRow(options: DoctorDelivery.allCases.map { ($0.rawValue, $0.label) }, selected: delivery.rawValue) {
             delivery = DoctorDelivery(rawValue: $0) ?? .link
-            recipientError = nil
         }
-        switch delivery {
-        case .print:
+        if delivery == .print {
             // Native print waits for the complete renderer (row 3); the selection is kept.
             MutedText(DoctorSharingCopy.PRINT_SCOPE_UNSUPPORTED)
-        case .email:
-            RecipientEmailField(repo: repo, familyId: fid, value: recipientEmail, error: recipientError,
-                                onSubmit: { create() }) { recipientEmail = $0; recipientError = nil }
-            MutedText(DoctorSharingCopy.EMAIL_LINK_ONLY)
-        case .link:
-            EmptyView()
-        }
-        if delivery != .print {
+        } else {
             ToggleRow(label: "Password protect (recommended)", checked: passwordProtect) { passwordProtect = $0 }
         }
     }
@@ -561,9 +460,6 @@ private struct DoctorSharingFlowBody: View {
     /// "Before you share": exactly what the final action will do, immediately above it.
     @ViewBuilder private var summary: some View {
         Text(DoctorSharingCopy.SUMMARY_HEADING).font(.headline).accessibilityAddTraits(.isHeader)
-        if delivery == .email {
-            RowItem(title: trimRecipient(recipientEmail), subtitle: DoctorSharingCopy.SUMMARY_SEND_TO)
-        }
         RowItem(title: member?.display_name ?? "", subtitle: DoctorSharingCopy.SUMMARY_PERSON)
         if delivery != .print {
             RowItem(title: expiry == 1 ? "In 1 day" : "In \(expiry) days", subtitle: DoctorSharingCopy.SUMMARY_EXPIRES)
@@ -605,7 +501,6 @@ private struct DoctorSharingFlowBody: View {
     private var finalLabel: String {
         switch delivery {
         case .link: return DoctorSharingCopy.CREATE_LINK
-        case .email: return DoctorSharingCopy.SEND_LINK
         case .print: return DoctorSharingCopy.PRINT_ACTION
         }
     }
@@ -644,7 +539,7 @@ private struct DoctorSharingFlowBody: View {
                         shareError = nil
                         do {
                             try await revokeLinkRequest { try await repo.api.deleteReportLink(fid, link.id) }
-                            if created?.id == link.id { created = nil }
+                            if created?.linkId == link.id { created = nil }
                         } catch let refused as LinkRevokeRefused {
                             // A refused revoke (not this login's link) says the server's own
                             // sentence; the refresh below then shows the row as not revocable.
@@ -669,17 +564,12 @@ private struct DoctorSharingFlowBody: View {
         refusalFromRead = fromRead
     }
 
-    /// The ONE native mint (person, documents and hub alike), reachable only from a finished
+    /// The ONE native mint (person and documents alike), reachable only from a finished
     /// review of exactly this scope — and, while NATIVE_RENDERER_COMPLETE is false, never.
     private func create() {
         guard !busy, !mintUnconfirmed, delivery != .print, mintRetries.canRetry(action) else { return }
         guard canFinishReview(review.state, NATIVE_RENDERER_COMPLETE), let token = review.token,
               let reviewed = review.state.scope else { return }
-        if delivery == .email {
-            recipientError = reportRecipientError(recipientEmail, required: true)
-            if recipientError != nil { return }
-        }
-        let recipient = doctorRecipient(delivery, recipientEmail)
         busy = true
         shareError = nil
         refusal = nil
@@ -688,53 +578,29 @@ private struct DoctorSharingFlowBody: View {
         let protect = passwordProtect
         let family = fid
         let action = self.action
-        // Sealed links carry their key only in the fragment: Copy and the share sheet, never email.
-        let sealed = OutwardShares.sealsOnDevice(family)
         let subjectLabel = member?.display_name
-        if sealed && delivery == .email { busy = false; return }
         Task {
-            let failure = await runFormWrite(key: reviewed.hubRef ?? reviewed.memberId, failure: "Couldn't create the link.",
+            let failure = await runFormWrite(key: reviewed.memberId, failure: "Couldn't create the link.",
                                              deadline: SHARING_WRITE_DEADLINE,
                                              onFailure: { error in if mintOutcomeUnconfirmed(error) { mintUnconfirmed = true } }) { _ in
-                let result: HubShareResult
+                let link: OutwardShares.SealedLink
                 do {
-                    // A sealed send (prepare, seal, upload, activate) runs past the form deadline.
-                    let sendDeadline = reviewed.hubRef == nil && sealed ? OfflinePolicy.longRequestDeadline : OfflinePolicy.formWriteDeadline
-                    result = try await sharing.runSharing(repo, deadline: sendDeadline) { [repo] stepUp in
-                        if let hubRef = reviewed.hubRef {
-                            return try await repo.shareHub(
-                                family, reviewed.memberId, hubRef, windowDays: reviewed.windowDays,
-                                expiresInDays: reviewed.expiresInDays, passwordProtect: protect,
-                                recipientEmail: recipient, reviewToken: token, stepUpToken: stepUp
-                            )
-                        }
-                        if sealed {
-                            // A device-held family (ADR-0061): prepare → seal here → upload → activate.
-                            // The link key and password never go in a request; the URL is built here.
-                            var prep = ReportLinkPrepare()
-                            prep.sections = reviewed.sections
-                            prep.condition_ids = reviewed.conditionIds.sorted()
-                            prep.expires_in_days = reviewed.expiresInDays
-                            prep.window_days = reviewed.windowDays
-                            prep.password = protect
-                            prep.review_token = token
-                            let link = try await OutwardShares.shareReport(
-                                repo.api, familyId: family, memberId: reviewed.memberId, body: prep,
-                                subjectLabel: subjectLabel, stepUp: stepUp
-                            )
-                            return .Created(link.asReportLink(memberId: reviewed.memberId, sections: reviewed.sections ?? []))
-                        }
-                        var body = ReportLinkCreate(
-                            // ALWAYS explicit: the reviewed ticks are the scope (the server refuses []).
-                            sections: reviewed.sections,
-                            condition_ids: reviewed.conditionIds.sorted(),
-                            expires_in_days: reviewed.expiresInDays,
-                            password_protect: protect,
-                            recipient_email: recipient
+                    // Prepare, seal, upload and activate together run past the form deadline.
+                    link = try await sharing.runSharing(repo, deadline: OfflinePolicy.longRequestDeadline) { [repo] stepUp in
+                        // Prepare → seal here → upload → activate (ADR-0061). The link key and password
+                        // never go in a request; the URL is built here.
+                        var prep = ReportLinkPrepare()
+                        // ALWAYS explicit: the reviewed ticks are the scope (the server refuses []).
+                        prep.sections = reviewed.sections
+                        prep.condition_ids = reviewed.conditionIds.sorted()
+                        prep.expires_in_days = reviewed.expiresInDays
+                        prep.window_days = reviewed.windowDays
+                        prep.password = protect
+                        prep.review_token = token
+                        return try await OutwardShares.shareReport(
+                            repo.api, familyId: family, memberId: reviewed.memberId, body: prep,
+                            subjectLabel: subjectLabel, stepUp: stepUp
                         )
-                        body.window_days = reviewed.windowDays
-                        body.review_token = token
-                        return .Created(try await repo.api.createReportLink(family, reviewed.memberId, body, stepUpToken: stepUp))
                     }
                 } catch {
                     if let kind = reviewRefusalOfError(error) {
@@ -748,21 +614,12 @@ private struct DoctorSharingFlowBody: View {
                     }
                     let waits = await MainActor.run { mintRetries.record(action, error) }
                     if waits { return }
-                    await MainActor.run { recipientError = recipientValidationError(error) ?? recipientError }
                     throw error
                 }
                 await MainActor.run {
                     guard started == linkGeneration else { return }
                     mintRetries.clear(action)
-                    switch result {
-                    case .Created(let link): created = link
-                    case .Blocked: blocked = true; review.edit()
-                    // An unreachable answer AFTER the request went out: it may have minted.
-                    case .Offline: mintUnconfirmed = true
-                    // Review refusals drop the receipt and offer "Review again" — never SHARE_BLOCKED.
-                    case .ReviewRequired: review.refuse(.reviewRequired)
-                    case .ReportChanged: review.refuse(.reportChanged)
-                    }
+                    created = link
                 }
             }
             if let failure, !mintUnconfirmed { shareError = failure }

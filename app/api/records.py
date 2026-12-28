@@ -358,6 +358,8 @@ async def update_record(
         await publish_change(redis, affected, "records")
         await publish_change(redis, affected, "shares")
         await publish_change(redis, affected, "hubs")
+    if written.privacy_flipped:
+        await publish_change(redis, family_id, "events")
     # Inline share refresh: tell the recipients after the refresh committed.
     for refreshed in sorted(take_refreshed_share_families(session) - written.affected_families):
         await publish_change(redis, refreshed, "shares")

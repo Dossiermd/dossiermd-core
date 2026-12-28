@@ -35,15 +35,11 @@ export async function passPersonStep(root: HTMLElement = document.body) {
 
 export const FINAL_ACTION = {
   link: new RegExp(DOCTOR_SHARING_COPY.CREATE_LINK),
-  email: new RegExp(DOCTOR_SHARING_COPY.SEND_LINK),
 } as const;
 
 /** Person → Sections → Review → Continue to delivery: the delivery step (link options and its
- *  final action) is now shown. `delivery` picks the Share choice (default Protected link). */
-export async function reachReportDelivery(
-  root: HTMLElement = document.body,
-  { delivery = "link" }: { delivery?: "link" | "email" } = {},
-) {
+ *  final action) is now shown. */
+export async function reachReportDelivery(root: HTMLElement = document.body) {
   const scope = within(root);
   if (!scope.queryByRole("button", { name: REPORT_REVIEW_COPY.REVIEW_ACTION })) await passPersonStep(root);
   const review = await scope.findByRole("button", { name: REPORT_REVIEW_COPY.REVIEW_ACTION });
@@ -52,7 +48,6 @@ export async function reachReportDelivery(
   const proceed = await scope.findByRole("button", { name: DOCTOR_SHARING_COPY.CONTINUE_TO_DELIVERY });
   await waitFor(() => expect((proceed as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(proceed);
-  if (delivery === "email") fireEvent.click(await scope.findByRole("radio", { name: DOCTOR_SHARING_COPY.DELIVERY_EMAIL }));
-  await scope.findByRole("button", { name: FINAL_ACTION[delivery] });
+  await scope.findByRole("button", { name: FINAL_ACTION.link });
   return screen;
 }

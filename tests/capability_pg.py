@@ -2,22 +2,19 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import secrets
 import uuid
 from urllib.parse import parse_qs, urlsplit
 
 from tests.capability_helpers import (
-    PASSWORD,
     CapabilityCase,
     auth,
     link_token,
     open_handle,
-    plain_document_link,
-    plain_report_link,
     register,
 )
-from tests.device_transport import open_families_on_the_server
 from tests.edition import hosted_cases
 from tests.report_review_cases import (
     mint_report_link,
@@ -38,18 +35,6 @@ async def _report_token(client, monkeypatch, *, password: bool):  # type: ignore
     assert created.status_code == 201, created.text
     raw = link_token(created.json()["url"])
     return raw, created.json().get("password"), uuid.UUID(created.json()["id"])
-
-
-async def _upload(client) -> dict[str, str]:  # type: ignore[no-untyped-def]
-    token, unit, me = await register(client, f"pd-{uuid.uuid4().hex[:8]}@example.com")
-    uploaded = await client.post(
-        f"/families/{unit}/documents",
-        data={"member_id": me, "document_type": "lab_report"},
-        files={"file": ("labs.pdf", b"%PDF-1.4 strict lane", "application/pdf")},
-        headers=auth(token),
-    )
-    assert uploaded.status_code == 201, uploaded.text
-    return {"unit": unit, "doc": uploaded.json()[0]["id"]}
 
 
 async def _intake_token(client):  # type: ignore[no-untyped-def]
@@ -146,24 +131,10 @@ async def seed_operation(client, mail, monkeypatch, operation: str) -> Capabilit
             action_path="/capabilities/open",
             action_body={"purpose": "report", "token": raw},
         )
-    if operation in ("report_content", "document_meta", "document_content"):
-        # The unsealed links these serve can't be made any more; see plain_document_link.
-        open_families_on_the_server(monkeypatch.setattr)
-        purpose, _, action = operation.partition("_")
-        if purpose == "report":
-            _, unit, me = await register(client, f"pr-{uuid.uuid4().hex[:8]}@example.com")
-            link_id, raw = await plain_report_link(unit, me, password=PASSWORD)
-        else:
-            link_id = uuid.uuid4()
-            raw = await plain_document_link(await _upload(client), password=PASSWORD)
-        handle = await open_handle(client, purpose, raw)
-        return CapabilityCase(
-            purpose,
-            raw,
-            link_id,
-            None,
-            headers=_handle(handle, **{"X-Share-Password": PASSWORD}),
-            action_path=f"/capabilities/{purpose}/{action}",
+    if operation == "document_meta":
+        sealed = await _sealed_case(client, monkeypatch, "document_sealed")
+        return dataclasses.replace(
+            sealed, action_path="/capabilities/document/meta", action_body={}
         )
     if operation == "report_meta":
         raw, password, link_id = await _report_token(client, monkeypatch, password=True)
@@ -178,31 +149,6 @@ async def seed_operation(client, mail, monkeypatch, operation: str) -> Capabilit
         )
     if operation in ("report_sealed", "document_sealed"):
         return await _sealed_case(client, monkeypatch, operation)
-    if operation == "document_content_collection":
-        # A collection link: the same /capabilities/document/content route builds a ZIP, whose
-        # declared plaintext size is checked against the public bound first (decoded-limit).
-        token, unit, me = await register(client, f"pc-{uuid.uuid4().hex[:8]}@example.com")
-        created = await client.post(
-            f"/families/{unit}/collections",
-            data={"member_id": me, "name": "Study", "document_type": "imaging"},
-            files=[
-                ("files", (f"slice{i}.dcm", b"DICM" + bytes([i]) * 64, "application/dicom"))
-                for i in range(2)
-            ],
-            headers=auth(token),
-        )
-        assert created.status_code == 201, created.text
-        open_families_on_the_server(monkeypatch.setattr)
-        raw = await plain_document_link({"unit": unit}, collection=created.json()["id"])
-        handle = await open_handle(client, "document", raw)
-        return CapabilityCase(
-            "document",
-            raw,
-            uuid.uuid4(),
-            None,
-            headers=_handle(handle),
-            action_path="/capabilities/document/content",
-        )
     if operation.startswith("intake_"):
         raw, password, link_id = await _intake_token(client)
         handle = await open_handle(client, "intake", raw)

@@ -30,7 +30,7 @@ final class ReportReviewContractTests: XCTestCase {
     }
 
     func testMintAndTemplateBodiesCarryTheReceiptOnlyWhenSet() throws {
-        var mint = ReportLinkCreate()
+        var mint = ReportLinkPrepare()
         mint.sections = ["records"]
         mint.review_token = "r"
         mint.label = "GP"

@@ -93,6 +93,13 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
   it first sees and asks for confirmation when one changes (trust on first use). A first
   connection to a server that already presents an attacker's keys is not detected. Expired
   epochs are rejected.
+- **A linked person's name crosses families once, sealed (ADR-0090):** offering or confirming a
+  person link seals that one name to the other family's public vault key, with associated data
+  that names the link and the column (`app/services/link_names.py`). The server can't open it
+  afterwards without the reading family's keys. The other family's owners and admins see who is
+  offered; its other members see the name once the link is confirmed. Offers are limited per
+  family, and no route lists another family's people to choose from. The combined tree sends
+  other families' sealed names as null.
 - **Minimal-scope `X-Vault-Grant`:** Default interactive requests carry `DK_Standard` (`0x01`)
   only, bound to `kid || ts || SHA256(Bearer) || method || path` and checked against
   `FamilyKey.key_epoch`. `DK_Private` (`0x02`) and one-way ingest seeds are sent only on demand
@@ -326,10 +333,10 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
 A recipient of a doctor report link, a document link, a scheduled report or a released
 emergency copy has no account and carries no member's `X-Vault-Grant`, so the server cannot build that content when the recipient opens it. Instead a member's device
 seals a copy while the member is present, and the server stores and serves ciphertext only
-(ADR-0061). The older one-shot mint routes answer 409 `sealed_mint_required`.
+(ADR-0061). There is no other kind of link.
 
 - **How a copy is made.** The device calls a `prepare` route (`app/api/outward.py`) carrying its
-  grant. The server runs the same checks as the old mint (role, feature policy, the report review,
+  grant. The server runs the same checks as every share (role, feature policy, the report review,
   Tier-2 rules, the document's scan state, the recent-auth `sharing` proof), assembles the report
   with the one builder (`assemble_report`, `include_tier2 = False` except for a private emergency
   grant), records every source it used in a Tier-0 manifest (`outward_sources`), reserves a blob
@@ -349,7 +356,7 @@ seals a copy while the member is present, and the server stores and serves ciphe
   flags, blob id) and never opens an envelope.
 - **What the server never holds.** The link key and the password. The link key is 32 random
   bytes carried in the URL fragment (`#token=…&k=…`), which browsers do not send; the activate
-  route takes no email fields for a sealed link, so DossierMD never mails a sealed link
+  route takes no email fields, so DossierMD never mails such a link
   and its key never passes through our mail service. The recipient's browser runs Argon2id
   (`m = 19,456 KiB, t = 2, p = 1`) on the password, derives `pw_root` (part of the content key)
   and `auth`, and sends only `auth` in `x-share-auth`; the server compares `SHA-256(auth)` with
@@ -369,9 +376,8 @@ seals a copy while the member is present, and the server stores and serves ciphe
   records `not_prepared`, emails the schedule's creator and the family's owners and admins (no
   person, report or recipient named), retries each tick for 72 hours, then skips the occurrence
   (`skipped_not_prepared`). The recipient's email names neither the person nor the report.
-  Schedules created before sealing were made inactive with
-  `reseal_required` and send nothing until the owner sets a new password from
-  a device. Strict mode no longer blocks a sealed schedule.
+  Changing the family's keys makes its schedules inactive with `reseal_required`: they send
+  nothing until someone sets a new password from a device.
 - **Emergency access.** The grant no longer carries family keys. The owner's device generates
   two 32-byte shares per key epoch; `K_emergency` is HKDF over both and seals only the emergency
   snapshot. Share A is wrapped to the contact family's vault key, Share B (inside the bound
@@ -420,7 +426,7 @@ seals a copy while the member is present, and the server stores and serves ciphe
   every scheduled send re-runs `sources_eligible` over the manifest (batched by kind, failing
   closed), and for a document re-reads the source file's scan status.
 - **Public responses.** The envelope is served as `application/octet-stream`, `attachment`,
-  `no-store`, after every live link check. The meta response says only `sealed`, `as_of`, the KDF
+  `no-store`, after every live link check. The meta response says only `as_of`, the KDF
   salt and parameters, and whether a link key is needed; a sealed document's meta never carries
   its file name.
 
@@ -459,8 +465,9 @@ Accepted limitations:
 - **A copy is a snapshot.** It shows the data as of its build time, which the page states; later
   edits that leave every source eligible do not refresh or retire it. A released emergency copy,
   and anything a recipient saved, cannot be taken back.
-- **Old open tabs.** A recipient page from an older build calls the live content route, which
-  answers the uniform 404 for a sealed link; a reload fixes it.
+- **Old open tabs.** A recipient page left open from a build before every link was sealed still
+  sends a typed share password to a route that no longer exists. The route answers 404 and stores
+  nothing, but reload the page before you enter a password.
 
 ## Data tiers
 
@@ -1123,9 +1130,9 @@ hit deletes the bytes and clears the extracted text and search chunks, keeps a t
 the event and notifies the family. Backups still carry pending ciphertext (they never decrypt).
 
 **Photos lose their metadata when they leave to a third party.** A document is
-stored exactly as uploaded, so a phone photo keeps its EXIF (GPS, time, device). A document share
-link (single file and collection ZIP), the copy a device seals for one (the file download with
-`for_sharing=true`) and the public API download (`GET /api/v1/documents/{id}/content`,
+stored exactly as uploaded, so a phone photo keeps its EXIF (GPS, time, device). The copy a
+device seals for a document or collection link (the file download with `for_sharing=true`) and the
+public API download (`GET /api/v1/documents/{id}/content`,
 personal API keys) pass the decrypted bytes through `app/services/image_sanitize.py`
 `clean_image_for_egress`: the family-bound parser runner applies the EXIF orientation, then
 re-encodes the image in the same format at the same pixel size with no EXIF/GPS, XMP, IPTC,
@@ -1137,9 +1144,8 @@ other pictures and a motion photo's video stay behind, and the API accepts only 
 rewrites to the same bytes. It runs after the reading transaction commits, never under a crypto
 or egress lock. **It fails closed:** an image it cannot clean (AVIF, a HEIC with transparency or a
 crop that keeps the hidden pixels, animated, over 20 MiB or 52 MP, undecodable, a timed-out or
-misbehaving runner) is never served; a share link answers its uniform 404 (or the work lease's
-503 when the runner is busy), a collection ZIP is refused whole, and the public API answers 409
-`image_metadata_unremovable` (or the parser's 503 when the runner is busy or unavailable).
+misbehaving runner) is never served; both answer 409 `image_metadata_unremovable` (or the parser's
+503 when the runner is busy or unavailable).
 Non-images pass byte for byte. The person's own downloads, the portable archive and backups keep
 the original. A new third-party egress of document bytes must call `clean_image_for_egress`.
 
@@ -1603,8 +1609,8 @@ device id gets an "Unknown device" row in both session modes, so dropping the he
 hold. A token with no `did` at all is a legacy token and isn't held.
 
 **Sharing step-up.** `require_sharing_auth` (`app/services/recent_auth.py`) asks for a live receipt
-of purpose `sharing` before anything that hands authority outward: document, collection, member
-report and hub links, intake links, report schedules, record shares, invitations (create, graduation,
+of purpose `sharing` before anything that hands authority outward: document, collection and
+member report links, intake links, report schedules, record shares, invitations (create, graduation,
 resend), connection codes, connection requests and connection accept, claim grants, break-glass grants
 and link reissue, a schedule PATCH that changes `recipient_email`, a sharing-policy change that widens
 it (each change audited `sharing_policy_update`, every owner gets a bell), and an edit that widens what

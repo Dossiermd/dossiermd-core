@@ -5,9 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,7 +21,9 @@ import com.dossiermd.data.JournalWordsItem
 import com.dossiermd.data.JournalWordsUpdate
 import com.dossiermd.data.MemberDto
 import com.dossiermd.security.VaultCustody
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ConfirmDialog
+import com.dossiermd.ui.design.OutlinedButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch

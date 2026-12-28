@@ -132,38 +132,6 @@ class HubScreenTest {
         compose.awaitText("My plan")
     }
 
-    // The hub's Share is the canonical DoctorSharingFlow, scoped to this hub and the
-    // window the screen shows — a selected 30D window travels as window_days = 30. Held: no mint.
-    @Test fun shareFromASelected30DayWindowReviewsThatWindowThroughTheCanonicalFlow() {
-        api.on("$base/members", "[{\"id\":\"mem-1\",\"display_name\":\"Robert Ellison\",\"is_self\":true}]")
-            .on("$base/hubs/h1/share-preview", """{"blocked":false,"included":["n1"],"dropped":[],"tiles":[]}""")
-            .on("$base/members/mem-1/report-links", "[]")
-            .onMethod("$base/members/mem-1/report-preview", "POST",
-                """{"report":{"member_name":"Robert Ellison","generated_at":"2026-09-28T09:00:00Z","expires_at":"2026-10-12T09:00:00Z","sections":[],"window_days":30},"review_token":"r","review_expires_at":"2026-09-28T09:10:00Z"}""")
-        val repo = api.repository()
-        compose.renderScreen { HubScreen(repo, session, hub.id) }
-        compose.awaitText("My plan")
-        compose.onNodeWithText("30D").performClick()
-        compose.onNodeWithText(HubCopy.SHARE, substring = false).performClick()
-        compose.onAllNodesWithTag("doctor.flow").assertCountEquals(1)
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText(DoctorSharingCopy.CONTINUE, substring = false) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(DoctorSharingCopy.CONTINUE, substring = false).performClick()
-        compose.waitUntil(5_000) {
-            compose.onAllNodes(hasText(ReportReviewCopy.REVIEW_ACTION) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText(ReportReviewCopy.REVIEW_ACTION, substring = false).performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("doctor.renderer-hold").fetchSemanticsNodes().isNotEmpty() }
-        val body = com.google.gson.JsonParser.parseString(api.requestBodies.single { (m, p, _) ->
-            m == "POST" && p == "$base/members/mem-1/report-preview" }.third).asJsonObject
-        Assert.assertEquals(0, body["sections"].asJsonArray.size())
-        Assert.assertEquals(0, body["condition_ids"].asJsonArray.size())
-        Assert.assertEquals("h1", body["hub_ref"].asString)
-        Assert.assertEquals(30, body["window_days"].asInt)
-        compose.onNodeWithText(DoctorSharingCopy.CONTINUE_TO_DELIVERY, substring = false).assertIsNotEnabled()
-        Assert.assertTrue(api.requests.none { it == "POST $base/members/mem-1/report-links" })
-        api.assertNoUnmatchedRequests()
-    }
-
     @Test fun labStatTileKeepsVisibleValueAndTalkBackName() {
         val tile = HubTile("s", "stat", title = "Latest PSA", ref = SeriesRef("lab", "psa"), stat = "latest")
         val result = TileResult(tile_id = "s", kind = "stat", status = "ok", window = savedWindow,
@@ -646,7 +614,6 @@ class HubScreenTest {
     @Test fun viewerOpensTheSameServerHubWithItsWriteControlsHidden() {
         openHubThroughShell("viewer")
         compose.onNodeWithText(HubCopy.CUSTOMIZE).assertDoesNotExist()
-        compose.onNodeWithText(HubCopy.SHARE).assertDoesNotExist()
     }
 
 }

@@ -724,7 +724,8 @@ struct TreeRepresentation: Codable, Hashable {
 
 struct ConnectedTreeNode: Codable, Hashable, Identifiable {
     var logical_id: String
-    var display_name: String
+    // Nil for another family's person whose name only that family can read.
+    var display_name: String?
     var sex: String?
     var birth_year: Int?
     @DefaultFalse var is_deceased: Bool = false

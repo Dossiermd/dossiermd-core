@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import datetime
+import json
+from pathlib import Path
 
 import pytest
 
@@ -2313,7 +2315,11 @@ async def test_an_appointment_moved_since_it_was_read_is_not_resolved(client):
     await _move(client, token, unit_id, event_id, _date(3))
     url = f"/families/{unit_id}/events/{event_id}/resolve"
     refused = await client.post(url, json=body, headers=_auth(token))
-    assert refused.status_code == 409, refused.text
+    # The answer every client recognises (web, Android and iOS read the same file).
+    fixture = json.loads(
+        (Path(__file__).parent / "fixtures" / "event_moved_v1.json").read_text("utf-8")
+    )
+    assert (refused.status_code, refused.json()["detail"]) == (fixture["status"], fixture["detail"])
     listed = await client.get(
         f"/families/{unit_id}/events", params={"start": "2000-01-01"}, headers=_auth(token)
     )

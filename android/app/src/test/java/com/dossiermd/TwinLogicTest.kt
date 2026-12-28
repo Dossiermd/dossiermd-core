@@ -980,7 +980,6 @@ class TwinLogicTest {
     @org.junit.Test
     fun share_passwords_leave_email() {
         org.junit.Assert.assertEquals("The email does not include the password. Copy it now — it is shown only once. Give it to the recipient another way, such as a text or a call.", com.dossiermd.ui.SHARE_PASSWORD_EMAIL_NOTE)
-        org.junit.Assert.assertEquals("Copy this password now — it is shown only once. Each future link from this schedule uses it. Emails do not include it; give it to the recipient another way, such as a text or a call. Already-sent links keep their previous password until they expire or you revoke them.", com.dossiermd.ui.SCHEDULE_PASSWORD_NOTE)
     }
 
     @Test fun `regimen class errors retain every existing 422 detail shape`() {
@@ -8272,7 +8271,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals("Move up", HubCopy.MOVE_UP)
         assertEquals("Move down", HubCopy.MOVE_DOWN)
         assertEquals("Size", HubCopy.SIZE)
-        assertEquals("Share", HubCopy.SHARE)
         assertEquals("Print", HubCopy.PRINT)
         assertEquals("New hub", HubCopy.NEW_HUB)
         assertEquals("Start from a template", HubCopy.START_FROM_TEMPLATE)
@@ -8283,13 +8281,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals("Someone else changed this hub", HubCopy.CONFLICT_TITLE)
         assertEquals("Load theirs", HubCopy.LOAD_THEIRS)
         assertEquals("Keep mine", HubCopy.KEEP_MINE)
-        assertEquals("Left out of the shared view", HubCopy.LEFT_OUT)
-        assertEquals("Journals are never shared", HubCopy.DROP_JOURNAL)
-        assertEquals("Marked private", HubCopy.DROP_PRIVATE)
-        assertEquals(
-            "This hub contains information from a private condition and cannot be shared.",
-            HubCopy.SHARE_BLOCKED,
-        )
         assertEquals("Editing needs a connection.", HubCopy.OFFLINE)
         assertEquals("Own window", HubCopy.OWN_WINDOW)
         assertEquals("Edit tile", HubCopy.EDIT_TILE)

@@ -73,15 +73,4 @@ describe("hub api", () => {
     await api.getHubData("fam", "mem", { hub_id: VIRTUAL, window: { preset: "all", start: null, end: null }, tz: null, egress: true });
     expect(JSON.parse(String(call()[1].body))).toMatchObject({ hub_id: VIRTUAL, egress: true });
   });
-
-  it("mints a hub-only report link (sections [] — the server ignores them for a hub)", async () => {
-    fetchMock.mockResolvedValueOnce(resp(200, { id: "l1" }));
-    await api.createReportLink("fam", "mem", {
-      sections: [],
-      expires_in_days: 14,
-      hub_ref: VIRTUAL,
-      window_days: null,
-    });
-    expect(JSON.parse(String(call()[1].body))).toMatchObject({ hub_ref: VIRTUAL, window_days: null, sections: [] });
-  });
 });

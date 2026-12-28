@@ -513,7 +513,7 @@ fun PersonScreen(
             DoctorSharingFlow(
                 repo = repo,
                 session = session,
-                preset = DoctorSharingPreset(memberId, null, emptyList(), null, null),
+                preset = DoctorSharingPreset(memberId, null, emptyList(), null),
                 onDismiss = { shareReportOpen = false },
                 onReadFailure = onDocumentReadFailure,
             )
@@ -3646,10 +3646,10 @@ private fun GiveLoginAccessDialog(
 // The share picker, review and delivery live in the ONE DoctorSharingFlow (DoctorSharingFlow.kt).
 
 /** The show-once URL + password of a just-minted report link — copy or OS-share. Rendered by the
- *  canonical DoctorSharingFlow for person, document and hub shares (one concept, one component). The token is
+ *  canonical DoctorSharingFlow for person and document shares (one concept, one component). The token is
  *  hashed at rest and the password exists once, so this is the only time either is shown. */
 @Composable
-internal fun CreatedReportLink(link: ReportLinkOut, chooserTitle: String) {
+internal fun CreatedReportLink(link: com.dossiermd.data.OutwardShares.SealedLink, chooserTitle: String) {
     val context = LocalContext.current
     fun copy(label: String, value: String, toast: String, sensitive: Boolean = false) {
         copyShareText(context, label, value, sensitive = sensitive)
@@ -3662,21 +3662,17 @@ internal fun CreatedReportLink(link: ReportLinkOut, chooserTitle: String) {
         }
         runCatching { context.startActivity(android.content.Intent.createChooser(send, chooserTitle)) }
     }
-    link.url?.let { url ->
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        MutedText(
-            "New link — copy or share it now. For security it's shown only once; " +
-                "if lost, revoke it and create a new one." +
-                if (link.emailed) " A copy was emailed to the recipient." else "",
-        )
-        RowItem(
-            title = url,
-            subtitle = "Tap to copy link",
-            onClick = { copy("report link", url, "Link copied", sensitive = true) },
-        )
-        TextButton(onClick = { shareUrl(url) }) { Text("Share") }
-    }
-    if (link.emailed && link.password_protected) MutedText(SHARE_PASSWORD_EMAIL_NOTE)
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    MutedText(
+        "New link — copy or share it now. For security it's shown only once; " +
+            "if lost, revoke it and create a new one.",
+    )
+    RowItem(
+        title = link.url,
+        subtitle = "Tap to copy link",
+        onClick = { copy("report link", link.url, "Link copied", sensitive = true) },
+    )
+    TextButton(onClick = { shareUrl(link.url) }) { Text("Share") }
     link.password?.let { pw ->
         RowItem(
             title = pw,

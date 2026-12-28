@@ -24,6 +24,7 @@ from app.models.schedule import Notification
 from app.security.locks import acquire_family_crypto_lock
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.integration_authority import family_actor_allowed
+from app.services.link_names import forget_link_names, seal_link_name
 
 # The `family_id` query parameter of the routes that act over a connection.
 ACTING_FAMILY = (
@@ -171,6 +172,7 @@ async def request_bridge(
     proposer_user_id: uuid.UUID,
     proposer_member_id: uuid.UUID,
     suggested_member_id: uuid.UUID,
+    proposer_member_name: str,
 ) -> tuple[UnitConnection, MemberLink]:
     """The caller owns family locks, commit and publication; neither absent side is signed."""
     await lock_user_inbound_families(
@@ -193,6 +195,7 @@ async def request_bridge(
     session.add(conn)
     await session.flush()
     link = MemberLink(
+        id=uuid.uuid4(),
         connection_id=conn.id,
         a_family_id=requester_family_id,
         a_member_id=proposer_member_id,
@@ -200,6 +203,11 @@ async def request_bridge(
         suggested_b_member_id=suggested_member_id,
         status=LinkStatus.pending,
     )
+    proposed = await session.get(FamilyMember, proposer_member_id)
+    if proposed is not None:
+        # Without a name (the other family has too much unread) the link can only be dismissed
+        # and offered again; that never stops a move.
+        await seal_link_name(session, link, proposed, proposer_member_name)
     session.add(link)
     await session.flush()
     for action, resource in (
@@ -238,6 +246,7 @@ async def sever_connection_links(session: AsyncSession, conn: UnitConnection) ->
     )
     for link in links:
         link.status = LinkStatus.removed
+        forget_link_names(link)
     if links:
         await session.execute(
             delete(Notification).where(

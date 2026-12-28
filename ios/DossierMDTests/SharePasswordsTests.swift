@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 @testable import DossierMD
 
 final class SharePasswordsTests: XCTestCase {
+    override func tearDown() { clearTestFamilyKeys() }
+
 #if canImport(UIKit)
     @MainActor
     func testSecretClipboardUsesLocalPlainTextWithoutExpiry() {
@@ -66,21 +68,18 @@ final class SharePasswordsTests: XCTestCase {
         XCTAssertTrue(source.contains("@MainActor\n    private func copyAddress(_ value: String)"))
     }
 
-    func testSharedCreatedReportLinkUsesClipboardPolicyForPersonAndHubShares() throws {
+    func testSharedCreatedReportLinkUsesClipboardPolicyForPersonAndDocumentShares() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("DossierMD")
         let person = try String(contentsOf: root.appendingPathComponent("Screens/PersonScreen.swift"), encoding: .utf8)
         let shared = String(person[person.range(of: "struct CreatedReportLink: View")!.lowerBound...])
         XCTAssertTrue(shared.contains("copyShareText(value, sensitive: true)"))
         XCTAssertFalse(shared.contains("UIPasteboard"))
-        // Person, document and hub shares are ONE DoctorSharingFlow; its show-once result is
+        // Person and document shares are ONE DoctorSharingFlow; its show-once result is
         // the shared CreatedReportLink, and neither former owner keeps a second copy.
         let flow = try String(contentsOf: root.appendingPathComponent("UI/DoctorSharingFlow.swift"), encoding: .utf8)
         XCTAssertTrue(flow.contains("CreatedReportLink(link: link, onCopied:"))
         XCTAssertFalse(flow.contains("UIPasteboard"))
-        let hub = try String(contentsOf: root.appendingPathComponent("UI/HubShare.swift"), encoding: .utf8)
-        XCTAssertFalse(hub.contains("CreatedReportLink("))
-        XCTAssertFalse(hub.contains("UIPasteboard"))
         XCTAssertFalse(person.contains("struct ReportLinkDialog"))
     }
 
@@ -89,11 +88,11 @@ final class SharePasswordsTests: XCTestCase {
             .appendingPathComponent("DossierMD")
         let helper = try String(contentsOf: root.appendingPathComponent("UI/SharePasswords.swift"), encoding: .utf8)
         XCTAssertTrue(helper.contains("func copyShareLink(_ url: String) { copyShareText(url, sensitive: true) }"))
-        for file in ["DocumentRows", "PersonScreen", "IntakeWizard"] {
+        for (file, url) in [("DocumentRows", "link.url"), ("PersonScreen", "link.url"), ("IntakeWizard", "url")] {
             let source = try String(contentsOf: root.appendingPathComponent("Screens/\(file).swift"), encoding: .utf8)
-            XCTAssertTrue(source.contains("onClick: { copyShareLink(url); "), file)
-            XCTAssertTrue(source.contains("ShareSecretButton(value: url)"), file)
-            XCTAssertFalse(source.contains("ShareLink(item: url)"), file)
+            XCTAssertTrue(source.contains("onClick: { copyShareLink(\(url)); "), file)
+            XCTAssertTrue(source.contains("ShareSecretButton(value: \(url))"), file)
+            XCTAssertFalse(source.contains("ShareLink(item: \(url))"), file)
         }
         let invites = try String(contentsOf: root.appendingPathComponent("UI/Invites.swift"), encoding: .utf8)
         XCTAssertTrue(invites.contains("ShareSecretButton(value: link)"))
@@ -239,30 +238,20 @@ final class SharePasswordsTests: XCTestCase {
         XCTAssertEqual(comparableRecipient("@bücher.example"), "@bücher.example")
     }
 
-    func testCreatedScheduleReusesFlatScheduleDecoderAndAllowsNullPassword() throws {
-        let json = #"{"id":"s1","template_id":"t1","member_id":"m1","template_name":"Report","recipient_email":"recipient@example.test","cadence":"weekly","active":true,"password_set":true,"next_run_at":"2026-10-11T00:30:00Z","created_at":"2026-10-01","last_status":"Set a password to resume sending this schedule.","password":null}"#
-        let data = Data(json.utf8)
-        let created = try JSONDecoder().decode(ReportScheduleCreated.self, from: data)
-        XCTAssertNil(created.password)
-        XCTAssertEqual(created.schedule.password_set, true)
+    /// No password goes either way: it is made on this device and only its keys are sent.
+    func testScheduleBodiesCarryNoPasswordAndReadPasswordState() throws {
+        let json = #"{"id":"s1","template_id":"t1","member_id":"m1","template_name":"Report","recipient_email":"recipient@example.test","cadence":"weekly","active":true,"password_set":true,"next_run_at":"2026-10-11T00:30:00Z","created_at":"2026-10-01","last_status":"Set a password to resume sending this schedule."}"#
+        XCTAssertEqual(try JSONDecoder().decode(ReportScheduleOut.self, from: Data(json.utf8)).password_set, true)
         let paused = json.replacingOccurrences(of: #""password_set":true"#, with: #""password_set":false"#)
-        XCTAssertEqual(try JSONDecoder().decode(ReportScheduleCreated.self, from: Data(paused.utf8)).schedule.password_set, false)
+        XCTAssertEqual(try JSONDecoder().decode(ReportScheduleOut.self, from: Data(paused.utf8)).password_set, false)
         let missing = json.replacingOccurrences(of: #""password_set":true,"#, with: "")
         let null = json.replacingOccurrences(of: #""password_set":true"#, with: #""password_set":null"#)
-        for legacy in [missing, null] {
-            XCTAssertNil(try JSONDecoder().decode(ReportScheduleOut.self, from: Data(legacy.utf8)).password_set)
-            XCTAssertNil(try JSONDecoder().decode(ReportScheduleCreated.self, from: Data(legacy.utf8)).schedule.password_set)
+        for unknown in [missing, null] {
+            XCTAssertNil(try JSONDecoder().decode(ReportScheduleOut.self, from: Data(unknown.utf8)).password_set)
         }
-        XCTAssertEqual(created.schedule, try JSONDecoder().decode(ReportScheduleOut.self, from: data))
-        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(created)) as! [String: Any]
-        XCTAssertNil(encoded["schedule"])
-        XCTAssertEqual(encoded["id"] as? String, "s1")
-        XCTAssertTrue(encoded["password"] is NSNull)
-        let active = json.replacingOccurrences(of: #""password":null"#, with: #""password":"secret""#)
-        XCTAssertEqual(try JSONDecoder().decode(ReportScheduleCreated.self, from: Data(active.utf8)).password, "secret")
-        let request = ReportScheduleCreate(template_id: "t1", recipient_email: "recipient@example.test", cadence: "weekly", shows_password: true)
+        let request = ReportScheduleCreate(template_id: "t1", recipient_email: "recipient@example.test", cadence: "weekly")
         let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as! [String: Any]
-        XCTAssertEqual(body["shows_password"] as? Bool, true)
+        XCTAssertEqual(Set(body.keys), ["template_id", "recipient_email", "cadence"])
     }
 
     func testPasswordFailuresUseUnknownOutcomeExceptForExplicitRefusal() async {
@@ -305,7 +294,7 @@ final class SharePasswordsTests: XCTestCase {
         XCTAssertFalse(state.passwordBusy)
     }
 
-    private let scheduleJSON = #"{"id":"s1","template_id":"t1","member_id":"m1","template_name":"Report","recipient_email":"recipient@example.test","cadence":"weekly","active":true,"password_set":true,"next_run_at":"2026-10-11T00:30:00Z","created_at":"2026-10-01","password":"returned-password"}"#
+    private let scheduleJSON = #"{"id":"s1","template_id":"t1","member_id":"m1","template_name":"Report","recipient_email":"recipient@example.test","cadence":"weekly","active":true,"password_set":true,"next_run_at":"2026-10-11T00:30:00Z","created_at":"2026-10-01"}"#
 
     private func testRepo() -> DossierMDRepository {
         let tokens = TokenStore()
@@ -317,7 +306,7 @@ final class SharePasswordsTests: XCTestCase {
     @MainActor
     private func settle(_ state: ReportScheduleWrites) async throws {
         let deadline = Date().addingTimeInterval(30)
-        while state.submit.saving {
+        while state.createBusy {
             guard Date() < deadline else { XCTFail("Password write did not settle"); return }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -333,6 +322,7 @@ final class SharePasswordsTests: XCTestCase {
     func testUnknownCreateRetryKeepsKeyAndNamesRecoveredRecipient() async throws {
         RepoStubURLProtocol.reset()
         defer { RepoStubURLProtocol.reset() }
+        try storeTestFamilyKeys("f1")
         let repo = testRepo(), state = ReportScheduleWrites()
         openCreate(state, email: "changed@example.test")
         RepoStubURLProtocol.respond { _ in .init(status: 503, contentType: "application/json", body: "{}") }
@@ -374,13 +364,13 @@ final class SharePasswordsTests: XCTestCase {
         XCTAssertEqual(requests[0].request.value(forHTTPHeaderField: "Idempotency-Key"), requests[1].request.value(forHTTPHeaderField: "Idempotency-Key"))
         XCTAssertEqual(requests[0].request.value(forHTTPHeaderField: "Idempotency-Key"), requests[2].request.value(forHTTPHeaderField: "Idempotency-Key"))
         let body = try JSONSerialization.jsonObject(with: XCTUnwrap(requests[2].body)) as! [String: Any]
-        XCTAssertEqual(body["shows_password"] as? Bool, true)
+        XCTAssertEqual(Set(body.keys), ["template_id", "recipient_email", "cadence"])
         let firstBody = try JSONDecoder().decode(ReportScheduleCreate.self, from: XCTUnwrap(requests[0].body))
         for sent in requests.dropFirst() {
             XCTAssertEqual(try JSONDecoder().decode(ReportScheduleCreate.self, from: XCTUnwrap(sent.body)), firstBody,
                 "every unknown retry must replay the complete first submitted body")
         }
-        XCTAssertEqual(state.password?.password, "returned-password")
+        XCTAssertNotNil(state.password?.password)
         XCTAssertEqual(state.password?.recipient, "recipient@example.test")
         XCTAssertEqual(state.password?.recoveredRecipient, true)
     }
@@ -389,6 +379,7 @@ final class SharePasswordsTests: XCTestCase {
     func testRefusedUnknownCreateReplayUnlocksDraftAndKeepsKey() async throws {
         RepoStubURLProtocol.reset()
         defer { RepoStubURLProtocol.reset() }
+        try storeTestFamilyKeys("f1")
         for status in [422, 400] {
             RepoStubURLProtocol.reset()
             let repo = testRepo(), state = ReportScheduleWrites()
@@ -429,7 +420,7 @@ final class SharePasswordsTests: XCTestCase {
             XCTAssertTrue(requests.allSatisfy { $0.request.value(forHTTPHeaderField: "Idempotency-Key") == key })
             let bodies = try requests.map { try JSONDecoder().decode(ReportScheduleCreate.self, from: XCTUnwrap($0.body)) }
             XCTAssertEqual(bodies[0], bodies[1])
-            XCTAssertEqual(bodies[2], ReportScheduleCreate(template_id: "t1", recipient_email: "corrected@example.test", cadence: "weekly", shows_password: true))
+            XCTAssertEqual(bodies[2], ReportScheduleCreate(template_id: "t1", recipient_email: "corrected@example.test", cadence: "weekly"))
             XCTAssertEqual(state.password?.recipient, "corrected@example.test")
         }
     }
@@ -478,13 +469,14 @@ final class SharePasswordsTests: XCTestCase {
     func testQueuedReplacementCannotDispatchAfterClearInTheSameActorTurn() async throws {
         RepoStubURLProtocol.reset()
         defer { RepoStubURLProtocol.reset() }
+        try storeTestFamilyKeys("f1")
         let repo = testRepo(), state = ReportScheduleWrites()
-        let schedule = try JSONDecoder().decode(ReportScheduleCreated.self, from: Data(scheduleJSON.utf8)).schedule
+        let schedule = try JSONDecoder().decode(ReportScheduleOut.self, from: Data(scheduleJSON.utf8))
         state.replace(repo, "f1", schedule)
         let queued = try XCTUnwrap(state.writeTask)
         state.clear()
         await queued.value
-        XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/password").isEmpty)
+        XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/report-schedules/s1").isEmpty)
         XCTAssertNil(state.password)
     }
 
@@ -668,9 +660,10 @@ final class SharePasswordsTests: XCTestCase {
     }
 
     @MainActor
-    func testFirstCreateHasNoRecoveryWarningAndNullCreateHasNoDialog() async throws {
+    func testFirstCreateHasNoRecoveryWarningAndRefusedKeysShowNoPassword() async throws {
         RepoStubURLProtocol.reset()
         defer { RepoStubURLProtocol.reset() }
+        try storeTestFamilyKeys("f1")
         let repo = testRepo(), state = ReportScheduleWrites()
         openCreate(state, email: "different@example.test")
         let answer = scheduleJSON
@@ -680,31 +673,66 @@ final class SharePasswordsTests: XCTestCase {
         XCTAssertEqual(state.password?.recoveredRecipient, false)
         state.done()
         openCreate(state)
-        let paused = answer.replacingOccurrences(of: #""password":"returned-password""#, with: #""password":null"#)
-        RepoStubURLProtocol.respond { _ in .init(status: 201, contentType: "application/json", body: paused) }
+        // The schedule exists, but the server refused its keys: no password works, so none is shown.
+        RepoStubURLProtocol.respond { request in
+            request.httpMethod == "PATCH"
+                ? .init(status: 422, contentType: "application/json", body: "{}")
+                : .init(status: 201, contentType: "application/json", body: answer)
+        }
         state.create(repo, "f1")
         try await settle(state)
+        XCTAssertEqual(state.needsNewPassword, ["s1"])
         XCTAssertNil(state.password)
         XCTAssertNil(state.template)
         XCTAssertEqual(state.refresh, 2)
+    }
+
+    /// The schedule exists before its password does: the form stays locked until its keys are
+    /// bound, so a second tap never creates a second schedule.
+    @MainActor
+    func testTheCreateFormStaysLockedWhileTheKeysAreBound() async throws {
+        RepoStubURLProtocol.reset()
+        defer { RepoStubURLProtocol.reset() }
+        try storeTestFamilyKeys("f1")
+        let repo = testRepo(), state = ReportScheduleWrites()
+        openCreate(state)
+        let answer = scheduleJSON
+        RepoStubURLProtocol.respond { request in
+            .init(status: 200, contentType: "application/json", body: answer, delay: request.httpMethod == "PATCH" ? 0.5 : 0)
+        }
+        state.create(repo, "f1")
+        let deadline = Date().addingTimeInterval(30)
+        while !state.sealingKeys, Date() < deadline { try await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertTrue(state.sealingKeys)
+        XCTAssertTrue(state.passwordBusy)
+        XCTAssertTrue(state.createFieldsReadOnly)
+        state.create(repo, "f1")
+        state.dismissCreate()
+        XCTAssertNotNil(state.template, "the sheet can't close before the password is shown")
+        try await settle(state)
+        XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/report-schedules", method: "POST").count, 1)
+        XCTAssertNotNil(state.password?.password)
+        XCTAssertNil(state.template)
     }
 
     @MainActor
     func testReplacementBlocksConcurrentWritesAndRetainsPasswordUntilDone() async throws {
         RepoStubURLProtocol.reset()
         defer { RepoStubURLProtocol.reset() }
+        try storeTestFamilyKeys("f1")
         let repo = testRepo(), state = ReportScheduleWrites()
         let schedule = try JSONDecoder().decode(ReportScheduleOut.self, from: Data(scheduleJSON.utf8))
-        RepoStubURLProtocol.respond { _ in .init(status: 200, contentType: "application/json", body: #"{"password":"new-password"}"#, delay: 0.1) }
+        let answer = scheduleJSON
+        RepoStubURLProtocol.respond { _ in .init(status: 200, contentType: "application/json", body: answer, delay: 0.1) }
         state.replace(repo, "f1", schedule)
         XCTAssertTrue(state.passwordBusy)
         state.replace(repo, "f1", schedule)
         try await settle(state)
-        XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/s1/password").count, 1)
-        XCTAssertEqual(state.password?.password, "new-password")
+        XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/report-schedules/s1", method: "PATCH").count, 1)
+        XCTAssertNotNil(state.password?.password)
         XCTAssertEqual(state.password?.recipient, schedule.recipient_email)
         state.replace(repo, "f1", schedule)
-        XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/s1/password").count, 1)
+        XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/report-schedules/s1", method: "PATCH").count, 1)
         state.done()
         XCTAssertFalse(state.passwordBusy)
     }
@@ -713,9 +741,11 @@ final class SharePasswordsTests: XCTestCase {
     func testSessionClearDiscardsLatePassword() async throws {
         RepoStubURLProtocol.reset()
         defer { RepoStubURLProtocol.reset() }
+        try storeTestFamilyKeys("f1")
         let repo = testRepo(), state = ReportScheduleWrites()
         let schedule = try JSONDecoder().decode(ReportScheduleOut.self, from: Data(scheduleJSON.utf8))
-        RepoStubURLProtocol.respond { _ in .init(status: 200, contentType: "application/json", body: #"{"password":"late-password"}"#, delay: 0.1) }
+        let answer = scheduleJSON
+        RepoStubURLProtocol.respond { _ in .init(status: 200, contentType: "application/json", body: answer, delay: 0.1) }
         state.replace(repo, "f1", schedule)
         let pending = try XCTUnwrap(state.writeTask)
         state.clear()

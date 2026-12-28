@@ -343,8 +343,6 @@ def _is_report_work(request) -> bool:
         and path.endswith(
             (
                 "/report-preview",
-                "/report-links",
-                # ADR-0061: the sealed prepares assemble the same report.
                 "/report-links/prepare",
                 "/runs/prepare",
                 "/snapshot/prepare",

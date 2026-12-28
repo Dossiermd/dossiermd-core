@@ -103,7 +103,6 @@ REVIEWED_UNBOUNDED: dict[str, str] = {
     "RegisterComplete.credential.<key>": _AUTH,
     "ReportLinkPrepare.sections[]": _TOK,
     "ReportPreviewRequest.sections[]": _TOK,
-    "ReportShareCreate.sections[]": _TOK,
     "ReportTemplateCreate.sections[]": _TOK,
     "ReportTemplateUpdate.sections[]": _TOK,
     "ResetHoldCancelRequest.passkey_assertion.<key>": _AUTH,

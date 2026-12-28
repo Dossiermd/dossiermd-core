@@ -33,7 +33,6 @@ struct HubScreen: View {
     @State private var draft: HubDraft? = nil
     @State private var sheet: HubTileSheetState? = nil
     @State private var templatesOpen = false
-    @State private var shareOpen = false
     @State private var conflict: HubOut? = nil
     @State private var retry = 0
     @State private var dataRetry = 0
@@ -163,11 +162,6 @@ struct HubScreen: View {
                 templatesOpen = false
             }
         }
-        .sheet(isPresented: $shareOpen) {
-            if let h = hubState.value {
-                HubShareDialog(repo: repo, session: session, hub: h, window: effectiveSel(h), onDismiss: { shareOpen = false })
-            }
-        }
         .alert(
             HubCopy.CONFLICT_TITLE,
             isPresented: Binding(get: { conflict != nil }, set: { if !$0 { conflict = nil } }),
@@ -266,9 +260,6 @@ struct HubScreen: View {
                     .disabled(offline || saving)
                 }
                 if editable {
-                    Button(HubCopy.SHARE) { shareOpen = true }
-                        .buttonStyle(.bordered)
-                        .disabled(offline || saving)
                     HubOverflow(
                         hub: h,
                         enabled: !offline && !saving,
