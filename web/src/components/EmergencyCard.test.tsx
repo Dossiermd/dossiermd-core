@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "@/lib/api";
 import { historyPageOf } from "@/lib/historyPage";
+import { clearPrivateOmitted, notePrivateOmitted, PRIVATE_OMITTED_MESSAGE } from "@/lib/privateOmitted";
 import type { MedicalRecord, Member, Supplement } from "@/lib/types";
 import { EmergencyCardPage } from "@/pages/EmergencyCardPage";
 import { EmergencyCard } from "./EmergencyCard";
@@ -190,6 +191,20 @@ describe("EmergencyCard (the inline card on the person page)", () => {
       { member_id: member.id, limit: 2_000, offset: 0 },
       { member_id: member.id, limit: 2_000, offset: 1_999 },
     ]);
+  });
+
+  it("claims no absence, and keeps saying so, until rows read without the private key are read again", async () => {
+    vi.mocked(api.listSupplements).mockResolvedValue([]);
+    vi.mocked(api.listRecords).mockImplementation(async (family, params) => {
+      notePrivateOmitted(`/families/${family}/records?member_id=${member.id}&offset=${params?.offset}`, !params?.offset);
+      return [];
+    });
+    renderCard();
+    expect(await screen.findByText(PRIVATE_OMITTED_MESSAGE)).toBeTruthy();
+    expect(screen.getAllByText("None shown. Private entries are left out.")).toHaveLength(3);
+    expect(screen.queryByText(/None recorded/)).toBeNull();
+    act(() => clearPrivateOmitted("family-1"));
+    expect(screen.getByText(PRIVATE_OMITTED_MESSAGE)).toBeTruthy();
   });
 
   it("does not show part of the list when a later page fails", async () => {

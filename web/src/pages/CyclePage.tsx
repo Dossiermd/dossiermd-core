@@ -69,11 +69,13 @@ import {
   symptomPhasePatterns,
   todayIso,
   CYCLE_DAY_CONFLICT,
+  CYCLE_DAY_PRIVATE,
   CYCLE_DAY_DELETE_CONFLICT,
   CYCLE_DAY_UNREAD,
   LOAD_CYCLE_DAY_AGAIN,
   cycleDayNeedsRead,
   isCycleDayConflict,
+  isCycleDayPrivate,
 } from "@/lib/cycle";
 import type { CycleLog, Measurement } from "@/lib/types";
 import { metricValueOrNull, tidyNumber } from "@/lib/units";
@@ -348,8 +350,8 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         throw err;
       }
     },
-    failureMessage: (err) => (isCycleDayConflict(err) ? CYCLE_DAY_CONFLICT : null),
-    correctable: isCycleDayConflict,
+    failureMessage: (err) => (isCycleDayConflict(err) ? CYCLE_DAY_CONFLICT : isCycleDayPrivate(err) ? CYCLE_DAY_PRIVATE : null),
+    correctable: (err) => isCycleDayConflict(err) || isCycleDayPrivate(err),
     onAcknowledged: (ack) => {
       // Show the saved day (and its new revision) at once, so an edit made before the refetch
       // lands is checked against this save, not the day as it was before it.

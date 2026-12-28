@@ -105,6 +105,11 @@ class FailedReadEmptyStateTest {
         api.on("$base/records", "[]")
         compose.onAllNodesWithText("Try again").onFirst().performScrollTo().performClick()
         compose.awaitText("None recorded.")
+        // Nor does a list that lacks private entries prove there is none.
+        PrivateOmitted.note("/$base/records?member_id=mem-1", omitted = true)
+        compose.awaitText(PRIVATE_NONE_SHOWN)
+        absent("None recorded.")
+        PrivateOmitted.clear()
     }
 
     /** "No medications yet." on a failed read invites someone to conclude there are none. */

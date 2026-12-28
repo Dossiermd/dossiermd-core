@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, expect, it, vi } from "vitest";
 import { api, NetworkError } from "@/lib/api";
 import { createQueryClient } from "@/lib/queryClient";
+import { clearPrivateOmitted, notePrivateOmitted, PRIVATE_OMITTED_MESSAGE } from "@/lib/privateOmitted";
 import type { CalendarEvent, QuestionnaireCatalog } from "@/lib/types";
 import { AssessmentReminderDialog } from "./AssessmentReminderDialog";
 
@@ -27,7 +28,19 @@ function mount() {
   return qc;
 }
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); clearPrivateOmitted(); });
+
+it("says when a private reminder was left out, before a second one is set", async () => {
+  vi.spyOn(api, "getQuestionnaireCatalog").mockResolvedValue(catalog);
+  vi.spyOn(api, "listEvents").mockImplementation(async () => {
+    notePrivateOmitted("/families/fam_fixture/events?member_id=mem_fixture", true);
+    return [];
+  });
+  const qc = mount();
+  const dialog = await screen.findByRole("dialog", { name: "Assessment reminders" });
+  expect(await within(dialog).findByText(PRIVATE_OMITTED_MESSAGE)).toBeTruthy();
+  qc.clear();
+});
 
 it.each(["Escape", "X", "outside"])("blocks %s during a held reminder create and retains the retry key", async (route) => {
   vi.spyOn(api, "getQuestionnaireCatalog").mockResolvedValue(catalog);

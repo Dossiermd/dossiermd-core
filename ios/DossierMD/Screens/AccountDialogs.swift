@@ -1121,8 +1121,12 @@ struct IntimacyDialog: View {
         let superseded = refusalToSupersede(intimacyRefusals(captures.current(repo).writes, familyId, memberId), receipt?.key, date)
         Task { @MainActor in
             let result = await runFormWrite(snapshot: frozen) { snapshot in
-                try await replaceReviewed(repo, superseded) {
-                    try await repo.logIntimacy(snapshot.owner.familyId, try snapshot.decoded(IntimacyLogCreate.self), idempotencyKey: snapshot.key)
+                do {
+                    return try await replaceReviewed(repo, superseded) {
+                        try await repo.logIntimacy(snapshot.owner.familyId, try snapshot.decoded(IntimacyLogCreate.self), idempotencyKey: snapshot.key)
+                    }
+                } catch where isCycleDayPrivate(error) {
+                    throw LocalWriteRefusal(message: CYCLE_DAY_PRIVATE)
                 }
             }
             guard submit.snapshot == frozen, formWriteCurrent(frozen, repo: repo) else { return }

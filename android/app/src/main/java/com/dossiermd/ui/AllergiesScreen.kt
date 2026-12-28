@@ -82,6 +82,10 @@ fun allergyPatternLabel(p: String?): String? =
  * allergy/intolerance records with life-threatening ones surfaced in an emergency banner;
  * add/edit reuses the canonical [AddRecordDialog].
  */
+/** What a person's empty allergy list says. TWIN: iOS `noAllergiesText`. */
+internal fun noAllergiesText(memberId: String): String =
+    if (PrivateOmitted.has(listOf("records"), memberId)) PRIVATE_NONE_SHOWN else "None recorded."
+
 @Composable
 fun AllergiesScreen(repo: DossierMDRepository, session: Session, preselectMemberId: String? = null) {
     val editable = canEdit(session)
@@ -357,9 +361,11 @@ private fun AllergiesPersonContent(
                         ) { refresh++ }
                     }
                     if (shown.isEmpty()) {
+                        val privateLeftOut = PrivateOmitted.has(listOf("records"), null)
                         BlurredPreview(
-                            title = "No known allergies or intolerances",
-                            description = "Record an allergy or intolerance so it's on hand for you and your clinicians.",
+                            title = if (privateLeftOut) "No allergies or intolerances shown" else "No known allergies or intolerances",
+                            description = if (privateLeftOut) "Private entries are left out, so there may be one that isn't on this page."
+                            else "Record an allergy or intolerance so it's on hand for you and your clinicians.",
                             sample = SampleKind.LIST,
                         )
                     } else {

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { PollReadError } from "@/components/PollReadError";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { allRecordsQuery } from "@/lib/allRecords";
+import { personRecordsQuery } from "@/lib/allRecords";
 import { api } from "@/lib/api";
 import {
   EMERGENCY_CAVEAT,
@@ -20,7 +20,8 @@ import { useFeatureFlagState } from "@/lib/featureFlags";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { historyWindow } from "@/lib/historyPage";
 import { escapeMarkupText } from "@/lib/outputEncoding";
-import { readPresentation, sectionReadError, type ReadState } from "@/lib/readState";
+import { notePrivateLeftOut } from "@/lib/privateOmitted";
+import { mapReadState, readPresentation, sectionReadError, type ReadState } from "@/lib/readState";
 import type { Member } from "@/lib/types";
 import { useFeatureQuery } from "@/lib/useFeatureQuery";
 import { formatClock, formatDate, formatDateTime, today } from "@/lib/utils";
@@ -40,10 +41,11 @@ export function useEmergencyCard(familyId: string, member: Member) {
     queryFn: () => api.listMembers(familyId),
     enabled: !!familyId,
   });
-  const records = useFeatureQuery([], { ...allRecordsQuery(familyId, member.id), enabled });
+  const records = useFeatureQuery([], { ...personRecordsQuery(familyId, member.id), enabled });
   const meds = useQuery({
-    queryKey: ["supplements", familyId, member.id, "medication"],
-    queryFn: () => api.listSupplements(familyId, { member_id: member.id, kind: "medication" }),
+    queryKey: ["supplements", familyId, member.id, "medication", "noted"],
+    queryFn: () => notePrivateLeftOut("supplements", member.id,
+      () => api.listSupplements(familyId, { member_id: member.id, kind: "medication" })),
     enabled,
   });
   const contacts = useFeatureQuery(["care_team"], {
@@ -62,8 +64,9 @@ export function useEmergencyCard(familyId: string, member: Member) {
   const savedAt = saved.some((at) => at === undefined) ? null : Math.min(...(saved as number[]));
 
   const card = buildEmergencyCard(member, {
-    records: readPresentation(records).fact,
-    medications: readPresentation(meds).fact,
+    privateLeftOut: !!records.data?.privateLeftOut || !!meds.data?.privateLeftOut,
+    records: mapReadState(readPresentation(records).fact, (read) => read.rows),
+    medications: mapReadState(readPresentation(meds).fact, (read) => read.rows),
     contacts: unchecked ?? (flags.flag("care_team") ? readPresentation(contacts).fact : null),
     savedCopy: saved.length
       ? { at: savedAt === null ? null : formatDateTime(new Date(savedAt).toISOString()) } : null,

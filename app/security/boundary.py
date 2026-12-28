@@ -59,6 +59,7 @@ from app.security.envelope import (
     SLOT_PRIVATE,
     SLOT_STANDARD,
     FamilyCipher,
+    LockedPrivateEpochError,
     PrivateSlotUnavailableError,
     PublicFamilyCipher,
     _CipherLease,
@@ -70,6 +71,7 @@ from app.security.field_aad import field_aad
 from app.security.grant_context import (
     ensure_vault_bundle_checked,
     is_grant_header_request,
+    note_private_omitted,
     resolve_vault_bundle_for_family,
     vault_key_epoch_mismatch_exception,
     vault_keys_not_recorded_exception,
@@ -837,6 +839,7 @@ class _TnoFamilyCipher(FamilyCipher):
         priv_vault_private_seed: bytearray | None = None,
         pending_batches: dict[bytes, tuple[uuid.UUID, int, bytes, bytes]] | None = None,
         can_retry_private: bool = False,
+        no_private_key: bool = False,
     ) -> None:
         super().__init__(
             family_id=family_id,
@@ -854,7 +857,11 @@ class _TnoFamilyCipher(FamilyCipher):
         )
         self._std_kp: XWingKeyPair | None = None
         self._priv_kp: XWingKeyPair | None = None
+        # Whether a private row this cipher cannot open is worth asking the device about. A
+        # device that says it holds no private key gets the plain error instead, which every
+        # list answers by leaving the row out.
         self._can_retry_private = can_retry_private
+        self._no_private_key = no_private_key
         self.batch_unwrap_errors = 0
 
     def close(self) -> None:
@@ -881,6 +888,11 @@ class _TnoFamilyCipher(FamilyCipher):
                 raise vault_private_key_required_exception(
                     family_id=uuid.UUID(self.family_id)
                 ) from None
+            if self._no_private_key:
+                note_private_omitted()
+            raise
+        except LockedPrivateEpochError:
+            note_private_omitted()
             raise
 
     def _ensure_batch_loaded(self, batch_id_bytes: bytes, slot: int) -> None:
@@ -890,6 +902,8 @@ class _TnoFamilyCipher(FamilyCipher):
         if slot == SLOT_PRIVATE and self._dk_private is None:
             if self._can_retry_private:
                 raise vault_private_key_required_exception(family_id=uuid.UUID(self.family_id))
+            if self._no_private_key:
+                note_private_omitted()
             raise PrivateSlotUnavailableError("DK_Private is not granted in this context")
         if slot == SLOT_STANDARD and self._priv_vault_seed is None:
             raise vault_pending_batches_exception(
@@ -1009,7 +1023,8 @@ async def build_tno_family_cipher(
             else None
         ),
         pending_batches=pending,
-        can_retry_private=is_grant_header_request(),
+        can_retry_private=is_grant_header_request() and not bundle.no_private_key,
+        no_private_key=bundle.no_private_key,
     )
 
 
@@ -1083,7 +1098,8 @@ async def _acquire_family_cipher(
     """Lock, resolve the key, bind the lease and write the ``key_unwrap`` audit row.
 
     The one implementation behind :func:`open_family_cipher` and
-    :func:`open_family_cipher_unscoped`. Returns ``(cipher, can_retry_private)``; the caller
+    :func:`open_family_cipher_unscoped`. Returns ``(cipher, from_device)``, the second telling
+    whether a device sent the keys (so an error may ask it for one more); the caller
     owns ``cipher.close()``. ``take_lock=False`` is the unscoped opener's only (see there).
     """
     if audit_session is not None and (
@@ -1132,7 +1148,7 @@ async def _acquire_family_cipher(
         for_write,
     )
 
-    can_retry_private = False
+    from_device = False
     should_inline_fold = False
     if row.custody_mode == CUSTODY_TNO_V3:
         from fastapi import HTTPException
@@ -1163,12 +1179,12 @@ async def _acquire_family_cipher(
             cipher = tno_cipher
             if for_write:
                 _record_write_epoch(session, family_id, row.key_epoch)
-            can_retry_private = tno_cipher._can_retry_private
+            from_device = is_grant_header_request()
             # Folding rewrites rows, so it needs the exclusive lock, not just a write lease.
             should_inline_fold = (
                 for_write
                 and family_id in session.info.get(_HELD, {})
-                and can_retry_private
+                and from_device
                 and tno_cipher._priv_vault_seed is not None
                 and _has_foldable_batch(tno_cipher)
             )
@@ -1220,13 +1236,13 @@ async def _acquire_family_cipher(
                 await _fold_vault_batches_with_cipher(session, family_id, cipher)
     except PrivateSlotUnavailableError:
         _release_family_cipher(session, cipher)
-        if can_retry_private:
+        if from_device:
             raise vault_private_key_required_exception(family_id=family_id) from None
         raise
     except BaseException:
         _release_family_cipher(session, cipher)
         raise
-    return cipher, can_retry_private
+    return cipher, from_device
 
 
 async def _fold_for_read(session: AsyncSession, family_id: uuid.UUID, cipher: FamilyCipher) -> None:
@@ -1394,7 +1410,7 @@ async def open_family_cipher(
     require_private: bool = False,
 ) -> AsyncIterator[FamilyCipher]:
     """Unwrap or resolve a family cipher for the duration of the block, with an audit trail."""
-    cipher, can_retry_private = await _acquire_family_cipher(
+    cipher, from_device = await _acquire_family_cipher(
         session,
         family_id,
         principal,
@@ -1406,7 +1422,7 @@ async def open_family_cipher(
     try:
         yield cipher
     except PrivateSlotUnavailableError:
-        if can_retry_private:
+        if from_device:
             raise vault_private_key_required_exception(family_id=family_id) from None
         raise
     finally:

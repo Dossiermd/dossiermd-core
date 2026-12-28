@@ -411,15 +411,15 @@ async def test_viewer_cannot_use_connection_endpoints(client, *, mail):
         client, o1_token, unit1, "conn-member@example.com", "member", mail=mail
     )
 
-    # Copy-routine creates a routine in the caller's family: viewer 403, member OK.
+    # Copy-routine creates a routine in the caller's family: viewer 404, member OK.
     blocked = await client.post(
-        f"/connections/{conn}/copy-routine",
+        f"/connections/{conn}/copy-routine?family_id={unit1}",
         json={"routine_id": routine_id},
         headers=_auth(viewer),
     )
-    assert blocked.status_code == 403, blocked.text
+    assert blocked.status_code == 404, blocked.text
     copied = await client.post(
-        f"/connections/{conn}/copy-routine",
+        f"/connections/{conn}/copy-routine?family_id={unit1}",
         json={"routine_id": routine_id},
         headers=_auth(member),
     )

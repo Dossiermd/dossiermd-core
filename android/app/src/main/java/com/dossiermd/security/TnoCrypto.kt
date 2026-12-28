@@ -817,6 +817,8 @@ object TnoCrypto {
         val dkPrivate: ByteArray? = null,
         val privVaultSeed: ByteArray? = null,
         val privVaultPrivateSeed: ByteArray? = null,
+        /** The device holds no private key at all, as opposed to not sending it yet. */
+        val noPrivateKey: Boolean = false,
     )
 
     fun verifyGrantEpoch(
@@ -876,6 +878,7 @@ object TnoCrypto {
         if (bundle.dkPrivate != null) { flags = flags or 0x01; parts.add(bundle.dkPrivate) }
         if (bundle.privVaultSeed != null) { flags = flags or 0x02; parts.add(bundle.privVaultSeed) }
         if (bundle.privVaultPrivateSeed != null) { flags = flags or 0x04; parts.add(bundle.privVaultPrivateSeed) }
+        if (bundle.noPrivateKey) flags = flags or 0x08
         val header = concat(byteArrayOf(1), uuidToBytes(bundle.familyId), u16be(bundle.keyEpoch), byteArrayOf(flags.toByte()))
         val nonce = detNonce ?: ByteArray(12).also { rng.nextBytes(it) }
         val ct = aesGcmEncrypt(aeadKey, nonce, concat(header, *parts.toTypedArray()), aad)

@@ -332,12 +332,18 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
 - **Emergency (break-glass) access** (`app/api/breakglass.py` +
   `app/services/breakglass.py`): the owner family keeps standing grants under
   `/families/{fid}/break-glass-*`; the grantee works under `/connections/{cid}/break-glass`.
+  Every grantee call names the family it acts for (`?family_id=`, required): one person can belong to
+  both sides, so the server never guesses. `connection_authority.require_connection_side` checks the
+  role in that family, then that it is a side; every refusal is the same 404. Clients key what they
+  hold (released links included) by family as well as connection.
   Only an owner/admin of the grantee side can request, and only THEIR `GET …/break-glass`
   poll resolves a due request — releasing it mints the one-time, password-less report link;
   anyone else's poll is a pure read (`url` null; the request stays vetoable). A lost link is
   replaced by `POST /connections/{cid}/break-glass/{request_id}/reissue` (owner/admin,
   rate-limited, audited): same scope and the SAME `expires_at`, no new veto window, the
-  previous link revoked; 409 once the connection, grant or link is gone or expired. Disconnect
+  previous link revoked; the one 404 once the connection, grant or link is gone or expired. That
+  404 does not mean the old link is dead (a sealed copy still opens after its owner made new
+  keys), so clients keep a held link on a refusal and offer a new request beside it. Disconnect
   severs every grant between the pair; a grant whose connection is no longer accepted is FROZEN —
   `PATCH …/break-glass-grants/{id}` accepts only `active=false` (anything else → 409 "this
   connection has ended — emergency access can only be switched off"), so the ex-family's request

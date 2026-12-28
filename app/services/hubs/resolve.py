@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.schemas.hubs import RICH_KINDS, HubDataOut, HubWindow, TileResult
 from app.security.boundary import open_family_cipher
+from app.security.envelope import PRIVATE_UNREADABLE
 from app.security.principal import Principal
 from app.services.hubs import adapters, analysis, glance, labs
 from app.services.hubs.context import DecryptBudget, Mode, ResolveContext, TileError, envelope
@@ -64,6 +65,8 @@ async def resolve_tile(
         return result
     except TileError as e:
         return envelope(tile, win, e.status, e.reason, e.detail)
+    except PRIVATE_UNREADABLE:
+        return envelope(tile, win, "forbidden", "private_item")
     except MeasurementDataUnreadable:
         # The decoder already logged only the chunk id. Discard this tile's whole result.
         return envelope(tile, win, "unavailable", "internal_error")

@@ -97,6 +97,7 @@ private struct MeScreenContent: View {
     // ["supplements"].
     @ObservedObject private var suppRefresh = SupplementsRefresh.shared
     @ObservedObject private var doseLog = DoseLogState.shared
+    @ObservedObject private var privateOmitted = PrivateOmitted.shared
     @StateObject private var captures = PendingCaptures()
     @State private var doseProjection = PendingProjection<SupplementIntakeOut>()
     @State private var todayIntakes: LoadState<[SupplementIntakeOut]> = .loading
@@ -448,7 +449,7 @@ private struct MeScreenContent: View {
                     ) {
                         // "None recorded." about an allergy is said only from a read that landed.
                         ReadFactSection(allergiesRead, subject: "your allergies", onRetry: { readRefresh += 1 }) { allergies in
-                            if allergies.isEmpty { MutedText("None recorded.") }
+                            if allergies.isEmpty { MutedText(noAllergiesText(meId)) }
                             ForEach(allergies.sorted {
                                 allergySeverityRank($0.details?["severity"]) > allergySeverityRank($1.details?["severity"])
                             }) { r in

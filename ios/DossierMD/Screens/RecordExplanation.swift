@@ -637,7 +637,11 @@ struct RecordExplanation: View {
             rows += supplements.map { ExplanationCandidate(source:SourceRef(id:$0.id,kind:.supplement),title:$0.name,member:$0.member_id,date:$0.started_on,type:$0.kind) }
             guard admits(activeSource), expected == epoch, stamp == repo.explanationScopeStamp(), primary.source == preview?.source?.source, primary.member_id == preview?.source?.member_id else { return }
             rows = rows.map { var item = $0; item.linked = linked.contains(item.source); return item }
-            candidates = (more ? candidates : []) + rows; candidateOffset = offset + 100; moreCandidates = docs.count == 100 || records.count == 100; candidatesFailed = false
+            candidates = (more ? candidates : []) + rows; candidateOffset = offset + 100; candidatesFailed = false
+            // A page that left private entries out can be short, or empty, without being the last.
+            moreCandidates = docs.count == 100 || records.count == 100
+                || PrivateOmitted.shared.pageLeftOut(family, "records", offset: offset)
+                || PrivateOmitted.shared.pageLeftOut(family, "documents", offset: offset)
         } catch { if expected == epoch { candidatesFailed = true; candidatesFailedMore = more } }
     }
     @MainActor private func choose(_ ref: SourceRef, _ compare: Bool) async {

@@ -218,14 +218,16 @@ object VaultSync {
             runCatching { if (publication == null) synchronized(vault) { retire() } else publication.publish { synchronized(vault) { retire() } } }
         }
         // A fetch past [fetchDeadlineMs] leaves the previous file, like any other failure.
+        val answers = com.dossiermd.ui.PrivateOmitted.answers(resourceOf(dataset))
         val fetched = withTimeoutOrNull(fetchDeadlineMs) {
             fetchFamilyDataset(api, fid, dataset) ?: fetchRosterDataset(api, fid, dataset)
         } ?: return false
+        val omitted = com.dossiermd.ui.PrivateOmitted.answers(resourceOf(dataset)) != answers
         val json = gson.toJson(fetched)
         currentCoroutineContext().ensureActive()
         // Under [publication], so a wipe waits for a write already sealing rather than being undone
         // by it (see [refresh]).
-        val write = { if (vault.activeScope() == (uid to fid)) vault.write(uid, fid, dataset, json) }
+        val write = { if (vault.activeScope() == (uid to fid)) writeCopy(vault, uid, fid, dataset, json, omitted) }
         if (publication == null) write() else publication.publish(write)
         reconcileCaptures(vault, uid, fid, dataset, json)
         return true
@@ -259,6 +261,7 @@ object VaultSync {
         }
         currentCoroutineContext().ensureActive()
         runCatching { publish { vault.setActiveScope(uid, fid) } }
+        showPrivateOmitted(vault, uid, fid)
 
         suspend fun put(dataset: String, fetch: suspend () -> Any) {
             currentCoroutineContext().ensureActive()
@@ -267,15 +270,17 @@ object VaultSync {
             try {
                 // withTimeoutOrNull + a throw, never withTimeout: its TimeoutCancellationException
                 // would be taken for the sweep's own cancellation below and end the whole sweep.
+                val answers = com.dossiermd.ui.PrivateOmitted.answers(resourceOf(dataset))
                 val fetched = withTimeoutOrNull(fetchDeadlineMs) { fetch() }
                     ?: throw java.io.InterruptedIOException("$dataset fetch timed out after $fetchDeadlineMs ms")
+                val omitted = com.dossiermd.ui.PrivateOmitted.answers(resourceOf(dataset)) != answers
                 val json = gson.toJson(fetched)
                 currentCoroutineContext().ensureActive()
                 // A wipe that finished while this fetch was on the wire leaves no scope. Writing now
                 // would re-create a dataset file — and mint a fresh Keystore key to seal it — for an
                 // account that has signed out.
                 publish {
-                    val write = { if (vault.activeScope() == (uid to fid)) { vault.write(uid, fid, dataset, json); written++ }; Unit }
+                    val write = { if (vault.activeScope() == (uid to fid)) { writeCopy(vault, uid, fid, dataset, json, omitted); written++ }; Unit }
                     // TWIN: iOS VaultSync.put. A profile save supersedes only this sweep's ME.
                     if (dataset == VaultDatasets.ME && mePublication != null) mePublication.publish(write) else write()
                 }
@@ -415,6 +420,42 @@ object VaultSync {
         }
         currentCoroutineContext().ensureActive()
         return written
+    }
+
+    /** Shows the family, and tells which of its offline copies lack private entries. */
+    fun showPrivateOmitted(vault: OfflineVault, uid: String, fid: String) =
+        com.dossiermd.ui.PrivateOmitted.show(fid, copiesWithoutPrivate(vault, uid, fid))
+
+    /** Whether the offline copy of [dataset] lacks private entries. */
+    fun copyLacksPrivate(vault: OfflineVault, uid: String, fid: String, dataset: String): Boolean =
+        dataset in copiesWithoutPrivate(vault, uid, fid)
+
+    private fun copiesWithoutPrivate(vault: OfflineVault, uid: String, fid: String): Map<String, String> = runCatching {
+        vault.read(uid, fid, VaultDatasets.PRIVATE_OMITTED)?.first?.let { json ->
+            com.google.gson.JsonParser.parseString(json).asJsonObject.entrySet().associate { it.key to it.value.asString }
+        }
+    }.getOrNull().orEmpty()
+
+    /** What the server calls the list behind [dataset]. */
+    private fun resourceOf(dataset: String) =
+        if (dataset.startsWith("hub_l")) "hubs" else dataset.replace('_', '-')
+
+    /** Writes one copy, and notes beside it whether private entries are missing from it. The note
+     *  goes first when they are, so a copy never stands without it. */
+    internal fun writeCopy(
+        vault: OfflineVault, uid: String, fid: String, dataset: String, json: String,
+        omitted: Boolean, resource: String = resourceOf(dataset),
+    ) = synchronized(vault) {
+        val before = copiesWithoutPrivate(vault, uid, fid)
+        val after = if (omitted) before + (dataset to resource) else before - dataset
+        fun note() {
+            if (after == before) return
+            vault.write(uid, fid, VaultDatasets.PRIVATE_OMITTED, gson.toJson(after))
+            if (vault.activeScope() == (uid to fid)) com.dossiermd.ui.PrivateOmitted.show(fid, after)
+        }
+        if (omitted) note()
+        vault.write(uid, fid, dataset, json)
+        if (!omitted) note()
     }
 
     /** A receipt leaves the queue only once the vault holds its confirmed row. */

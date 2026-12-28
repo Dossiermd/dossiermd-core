@@ -25,6 +25,7 @@ from app.models.schedule import Notification
 from tests.account_acceptance import valid_acceptance
 from tests.capability_client import report_content
 from tests.capability_helpers import link_token
+from tests.connection_side import home_family
 from tests.record_share_helpers import read_share, share_with
 from tests.recording_bus import RecordingBus
 from tests.test_breakglass import _setup
@@ -187,8 +188,9 @@ async def _grant(client, owner_tok, owner_fid, member_id, conn_id, delay_hours: 
 
 
 async def _request(client, grantee_tok, conn_id, member_id) -> str:
+    family_id = await home_family(client, grantee_tok)
     r = await client.post(
-        f"/connections/{conn_id}/break-glass",
+        f"/connections/{conn_id}/break-glass?family_id={family_id}",
         json={"member_id": member_id},
         headers=_auth(grantee_tok),
     )
@@ -198,10 +200,13 @@ async def _request(client, grantee_tok, conn_id, member_id) -> str:
 
 async def _released_url(client, owner_tok, owner_fid, member_id, conn_id, grantee_tok) -> str:
     """A delay-0 grant, requested and resolved by the grantee admin: the released report URL."""
+    family_id = await home_family(client, grantee_tok)
     await _grant(client, owner_tok, owner_fid, member_id, conn_id, delay_hours=0)
     await _request(client, grantee_tok, conn_id, member_id)
     polled = (
-        await client.get(f"/connections/{conn_id}/break-glass", headers=_auth(grantee_tok))
+        await client.get(
+            f"/connections/{conn_id}/break-glass?family_id={family_id}", headers=_auth(grantee_tok)
+        )
     ).json()
     url = polled[0]["url"]
     assert polled[0]["status"] == "released" and url, polled

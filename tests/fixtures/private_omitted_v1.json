@@ -1,0 +1,351 @@
+{
+  "header": "X-Vault-Private-Omitted",
+  "message": "Private entries are left out, because this device doesn't have the key for them.",
+  "reads": [
+    {
+      "path": "/families/11111111-2222-3333-4444-555555555555/records",
+      "resource": "records",
+      "member_id": null
+    },
+    {
+      "path": "/families/11111111-2222-3333-4444-555555555555/lab-panels?limit=50&member_id=AAAAAAAA-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "resource": "lab-panels",
+      "member_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    },
+    {
+      "path": "/families/11111111-2222-3333-4444-555555555555/members/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/hubs",
+      "resource": "hubs",
+      "member_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    },
+    {
+      "path": "/families/11111111-2222-3333-4444-555555555555/records/99999999-2222-3333-4444-555555555555/documents",
+      "resource": "documents",
+      "member_id": null
+    },
+    {
+      "path": "/families/11111111-2222-3333-4444-555555555555/collections/99999999-2222-3333-4444-555555555555",
+      "resource": "collections",
+      "member_id": null
+    },
+    {
+      "path": "/families/11111111-2222-3333-4444-555555555555/records/99999999-AAAA-3333-4444-555555555555/document-links",
+      "resource": "document-links/99999999-aaaa-3333-4444-555555555555",
+      "member_id": null
+    }
+  ],
+  "phone_pages": {
+    "home": {
+      "resources": [
+        "records",
+        "supplements",
+        "supplement-intakes",
+        "events",
+        "treatment-cycles",
+        "cycle-logs",
+        "pregnancies"
+      ],
+      "family": true
+    },
+    "me": {
+      "resources": [
+        "records",
+        "supplements",
+        "supplement-intakes",
+        "events"
+      ]
+    },
+    "trends": {
+      "resources": [
+        "supplements",
+        "supplement-intakes",
+        "treatment-cycles",
+        "cycle-logs",
+        "pregnancies"
+      ]
+    },
+    "records": {
+      "resources": [
+        "records",
+        "supplements",
+        "lab-panels",
+        "documents"
+      ]
+    },
+    "all-entries": {
+      "resources": [
+        "supplements",
+        "supplement-intakes"
+      ]
+    },
+    "people": {
+      "resources": [
+        "records",
+        "documents",
+        "collections",
+        "lab-panels",
+        "lab-results",
+        "supplements",
+        "supplement-intakes",
+        "events",
+        "cycle-logs",
+        "pregnancies",
+        "treatment-cycles",
+        "genetic-variants",
+        "hubs",
+        "hereditary-risk"
+      ],
+      "family": true
+    },
+    "person": {
+      "resources": [
+        "records",
+        "documents",
+        "collections",
+        "lab-panels",
+        "lab-results",
+        "supplements",
+        "supplement-intakes",
+        "events",
+        "cycle-logs",
+        "pregnancies",
+        "treatment-cycles",
+        "genetic-variants",
+        "hubs",
+        "hereditary-risk"
+      ]
+    },
+    "family-tree": {
+      "resources": [
+        "records"
+      ],
+      "family": true
+    },
+    "history": {
+      "resources": [
+        "family-history",
+        "hereditary-risk",
+        "records"
+      ],
+      "family": true
+    },
+    "caregiver": {
+      "resources": [
+        "overview"
+      ],
+      "family": true
+    },
+    "calendar": {
+      "resources": [
+        "events"
+      ],
+      "family": true
+    },
+    "reminders": {
+      "resources": [
+        "events",
+        "supplements",
+        "treatment-cycles"
+      ],
+      "family": true
+    },
+    "log": {
+      "resources": [
+        "events"
+      ],
+      "family": true
+    },
+    "measurements": {
+      "resources": [
+        "supplements",
+        "supplement-intakes"
+      ]
+    },
+    "sleep": {
+      "resources": [
+        "events"
+      ]
+    },
+    "journal": {
+      "resources": [
+        "records"
+      ]
+    },
+    "screening": {
+      "resources": [
+        "events",
+        "hereditary-risk"
+      ]
+    },
+    "exercise": {
+      "resources": [
+        "events"
+      ]
+    },
+    "assessments": {
+      "resources": [
+        "events"
+      ]
+    },
+    "nutrition": {
+      "resources": [
+        "supplements"
+      ]
+    },
+    "hubs": {
+      "resources": [
+        "hubs"
+      ]
+    },
+    "condition": {
+      "resources": [
+        "records",
+        "hubs"
+      ],
+      "family": true
+    },
+    "treatments": {
+      "resources": [
+        "treatment-cycles"
+      ]
+    },
+    "genetics": {
+      "resources": [
+        "genetic-variants"
+      ]
+    },
+    "careteam": {
+      "resources": [
+        "records"
+      ],
+      "family": true
+    },
+    "allergies": {
+      "resources": [
+        "records"
+      ],
+      "family": true
+    },
+    "yearreview": {
+      "resources": [
+        "events",
+        "supplements"
+      ]
+    },
+    "cycle": {
+      "resources": [
+        "cycle-logs",
+        "events",
+        "pregnancies"
+      ]
+    },
+    "intimacy": {
+      "resources": [
+        "cycle-logs"
+      ]
+    },
+    "pregnancy": {
+      "resources": [
+        "pregnancies"
+      ]
+    },
+    "medical-history": {
+      "resources": [
+        "records",
+        "events",
+        "lab-panels",
+        "hubs"
+      ]
+    },
+    "labs": {
+      "resources": [
+        "lab-panels",
+        "lab-results"
+      ]
+    },
+    "supplements": {
+      "resources": [
+        "supplements",
+        "supplement-intakes"
+      ]
+    },
+    "medications": {
+      "resources": [
+        "supplements",
+        "supplement-intakes"
+      ]
+    },
+    "documents": {
+      "resources": [
+        "documents",
+        "collections",
+        "records"
+      ],
+      "family": true
+    },
+    "document": {
+      "resources": [
+        "records"
+      ],
+      "family": true
+    },
+    "collection": {
+      "resources": [
+        "collections",
+        "records"
+      ],
+      "family": true
+    },
+    "extract": {
+      "resources": [
+        "documents"
+      ],
+      "family": true
+    },
+    "notifications": {
+      "resources": [
+        "notifications"
+      ],
+      "family": true
+    },
+    "search": {
+      "resources": [
+        "search"
+      ],
+      "family": true
+    }
+  },
+  "phone_pages_without": [
+    "ai-assistants",
+    "api-keys",
+    "assistant",
+    "audit",
+    "connections",
+    "dataquality",
+    "devices",
+    "document-share",
+    "episodes",
+    "growth",
+    "health",
+    "help",
+    "immunizations",
+    "import-data",
+    "inbox",
+    "insurance",
+    "integrations",
+    "measurement-data",
+    "more",
+    "newborn",
+    "plan",
+    "plan-usage",
+    "record",
+    "reports",
+    "security",
+    "settings",
+    "sharing",
+    "sign-in-protection",
+    "support",
+    "travel",
+    "users",
+    "your-data"
+  ]
+}

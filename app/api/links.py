@@ -11,7 +11,7 @@ from __future__ import annotations
 import datetime
 import uuid
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,14 +23,12 @@ from app.deps import (
     get_current_user,
     get_redis,
     require_family_access,
-    user_can_write,
     user_is_admin,
-    user_is_member,
 )
 from app.models.audit import ActorType, AuditAction
 from app.models.connection import ConnectionStatus, UnitConnection
 from app.models.exercise import WorkoutRoutine
-from app.models.family import FamilyMember
+from app.models.family import FamilyMember, Role
 from app.models.member_link import ACTIVE_LINK_STATUSES, LinkStatus, MemberLink
 from app.models.schedule import Notification
 from app.realtime import publish_change
@@ -44,7 +42,11 @@ from app.schemas import (
 from app.security.envelope import FamilyCipher
 from app.security.locks import acquire_family_crypto_read_lock
 from app.security.tno_metadata import open_tno_grant_cipher
-from app.services.connection_authority import lock_connection_sides
+from app.services.connection_authority import (
+    ACTING_FAMILY,
+    lock_connection_sides,
+    require_connection_side,
+)
 from app.services.exercise import create_routine
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.idempotency import Replayed, form_endpoint, reserve
@@ -92,23 +94,6 @@ async def _accepted_connection(session: AsyncSession, connection_id: uuid.UUID) 
     if conn.status != ConnectionStatus.accepted:
         raise HTTPException(status.HTTP_409_CONFLICT, "connection is not accepted")
     return conn
-
-
-async def _require_side(
-    session: AsyncSession, connection_id: uuid.UUID, family_id: uuid.UUID
-) -> None:
-    """404 unless ``family_id`` is a side of the connection. Takes no lock."""
-    side = await session.scalar(
-        select(UnitConnection.id).where(
-            UnitConnection.id == connection_id,
-            or_(
-                UnitConnection.requester_family_id == family_id,
-                UnitConnection.addressee_family_id == family_id,
-            ),
-        )
-    )
-    if side is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "connection not found")
 
 
 async def _lock_link(
@@ -249,11 +234,14 @@ async def propose_link(
 ) -> MemberLinkOut:
     """Offer one of this family's people to the connected family, which says who that is among
     its own. The person's name is sealed for the other family, whose apps show it."""
-    await _require_admin(session, current.user.id, family_id)
-    await _require_side(session, connection_id, family_id)
+    await require_connection_side(
+        session, current.user_id, family_id, connection_id, role=Role.admin
+    )
     await connection_admit(redis, purpose="link_offer", family_id=family_id)
     conn = await lock_connection_sides(session, connection_id)
-    await _require_admin(session, current.user.id, family_id)
+    await require_connection_side(
+        session, current.user_id, family_id, connection_id, role=Role.admin
+    )
     await _accepted_connection(session, connection_id)
     b_family = conn.other_family(family_id)
     member = await get_member(session, family_id, req.member_id)
@@ -458,7 +446,9 @@ async def list_links(
 ) -> list[MemberLinkOut]:
     """The people linked over this connection, as this family may see them."""
     await connection_admit(redis, purpose="links_read", user_id=current.user_id)
-    await _require_side(session, connection_id, family_id)
+    await require_connection_side(
+        session, current.user_id, family_id, connection_id, role=Role.viewer
+    )
     await _accepted_connection(session, connection_id)
     # Held before the links are read: a device that folds one-way writes meanwhile would seal a
     # name again and leave the copy read here without its key.
@@ -474,29 +464,19 @@ async def list_links(
     )
 
 
-async def _connection_sides(
-    session: AsyncSession, connection_id: uuid.UUID, user_id: uuid.UUID
-) -> tuple[UnitConnection, uuid.UUID, uuid.UUID]:
-    """Resolve an accepted connection + (my_family, other_family) for the caller, or 403/409."""
-    conn = await _accepted_connection(session, connection_id)
-    in_requester = await user_is_member(session, user_id, conn.requester_family_id)
-    in_addressee = await user_is_member(session, user_id, conn.addressee_family_id)
-    if not (in_requester or in_addressee):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "not a member of either unit")
-    my_family = conn.requester_family_id if in_requester else conn.addressee_family_id
-    other_family = conn.addressee_family_id if in_requester else conn.requester_family_id
-    return conn, my_family, other_family
-
-
 @router.get("/connections/{connection_id}/shared-routines", response_model=list[RoutineOut])
 async def list_shared_routines(
     connection_id: uuid.UUID,
+    family_id: uuid.UUID = Query(description=ACTING_FAMILY),
     current: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> list[RoutineOut]:
     """The *other* connected unit's routines that they've opted to share (Tier-0), so the
-    caller can copy one into their own family."""
-    _, _my, other_family = await _connection_sides(session, connection_id, current.user.id)
+    caller can copy one into ``family_id``."""
+    await require_connection_side(
+        session, current.user_id, family_id, connection_id, role=Role.viewer
+    )
+    other_family = (await _accepted_connection(session, connection_id)).other_family(family_id)
     rows = await session.execute(
         select(WorkoutRoutine)
         .where(WorkoutRoutine.family_id == other_family, WorkoutRoutine.shared.is_(True))
@@ -515,6 +495,7 @@ async def copy_shared_routine(
     connection_id: uuid.UUID,
     req: RoutineCopy,
     request: Request,
+    family_id: uuid.UUID = Query(description=ACTING_FAMILY),
     current: CurrentUser = Depends(get_current_user),
     idempotency_key: str | None = Header(
         default=None,
@@ -527,17 +508,18 @@ async def copy_shared_routine(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> RoutineOut:
-    """Copy a connected unit's shared routine into the caller's family (a fresh, owned copy)."""
+    """Copy a connected unit's shared routine into ``family_id`` (a fresh, owned copy)."""
+    # This creates a routine in that family, so a read-only viewer can't do it.
+    await require_connection_side(
+        session, current.user_id, family_id, connection_id, role=Role.member
+    )
     await lock_connection_sides(session, connection_id)
-    _, my_family, other_family = await _connection_sides(session, connection_id, current.user.id)
-    # This creates a routine in the caller's family, so a read-only viewer can't do it
-    # (same rule require_family_member enforces on the /families/{id} routes).
-    if not await user_can_write(session, current.user.id, my_family):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, "read-only access — needs member role or higher"
-        )
+    await require_connection_side(
+        session, current.user_id, family_id, connection_id, role=Role.member
+    )
+    other_family = (await _accepted_connection(session, connection_id)).other_family(family_id)
     await require_target_policy(
-        session, PolicyActor(current.user_id), my_family, "exercise", PolicyAction("write")
+        session, PolicyActor(current.user_id), family_id, "exercise", PolicyAction("write")
     )
     src = await session.get(WorkoutRoutine, req.routine_id)
     if src is None or src.family_id != other_family or not src.shared:
@@ -546,17 +528,17 @@ async def copy_shared_routine(
         session,
         request,
         current.user_id,
-        form_endpoint("routine_copy", my_family),
+        form_endpoint("routine_copy", family_id),
         resource=WorkoutRoutine,
     )
     if isinstance(reservation, Replayed):
         routine = await session.get(WorkoutRoutine, reservation.resource_id, populate_existing=True)
-        if routine is None or routine.family_id != my_family:
+        if routine is None or routine.family_id != family_id:
             raise HTTPException(404, "routine not found")
         return RoutineOut.model_validate(routine, from_attributes=True)
     routine = await create_routine(
         session,
-        my_family,
+        family_id,
         {
             "name": src.name,
             "activity_type": src.activity_type,
@@ -569,5 +551,5 @@ async def copy_shared_routine(
     if reservation is not None:
         reservation.resource_id = routine.id
     await session.commit()
-    await publish_change(redis, my_family, "routines")
+    await publish_change(redis, family_id, "routines")
     return RoutineOut.model_validate(routine, from_attributes=True)

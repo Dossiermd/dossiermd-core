@@ -89,7 +89,7 @@ describe("realtime fan-out (the other family's open views must refresh)", () => 
       ["break-glass-requests", "f1"],
       ["break-glass-available", "f1", "c1"],
       ["shares-overview", "f1"],
-      ["break-glass-outgoing", "c1"],
+      ["break-glass-outgoing", "f1", "c1"],
     );
     await refreshRealtimeResources(qc, "f1", ["break-glass"]);
     expect(invalidated(qc, ["break-glass-grants", "f1"])).toBe(true);
@@ -97,7 +97,7 @@ describe("realtime fan-out (the other family's open views must refresh)", () => 
     expect(invalidated(qc, ["break-glass-available", "f1", "c1"])).toBe(true);
     expect(invalidated(qc, ["shares-overview", "f1"])).toBe(true);
     // Its GET releases a one-time (possibly Tier-2) capability URL — never auto-refetched.
-    expect(invalidated(qc, ["break-glass-outgoing", "c1"])).toBe(false);
+    expect(invalidated(qc, ["break-glass-outgoing", "f1", "c1"])).toBe(false);
     expect(realtimeQueryKeys("break-glass", "f1").map((k) => k[0])).not.toContain("break-glass-outgoing");
   });
 
@@ -140,10 +140,10 @@ describe("realtime fan-out (the other family's open views must refresh)", () => 
 
 describe("resyncAll (reconnect: events published while the stream was down are lost)", () => {
   it("invalidates everything except keys whose GET has side effects", async () => {
-    const qc = seeded(["records", "f1"], ["break-glass-outgoing", "c1"], ["extract", "f1", "d1"]);
+    const qc = seeded(["records", "f1"], ["break-glass-outgoing", "f1", "c1"], ["extract", "f1", "d1"]);
     await resyncAll(qc);
     expect(invalidated(qc, ["records", "f1"])).toBe(true);
-    expect(invalidated(qc, ["break-glass-outgoing", "c1"])).toBe(false);
+    expect(invalidated(qc, ["break-glass-outgoing", "f1", "c1"])).toBe(false);
     expect(invalidated(qc, ["extract", "f1", "d1"])).toBe(false);
   });
 });

@@ -16,6 +16,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { PollReadError } from "@/components/PollReadError";
+import { PrivateOmittedLine } from "@/components/PrivateOmittedLine";
 import { currentRead, sectionReadError } from "@/lib/readState";
 import { LoadingScreen } from "@/components/ui/feedback";
 import {
@@ -162,6 +163,7 @@ export function AssessmentReminderDialog({
               : `Get a recurring reminder to take a questionnaire for ${memberName}, so you can track changes over time.`}
           </DialogDescription>
         </DialogHeader>
+        <PrivateOmittedLine resources={["events"]} memberId={memberId} familyId={familyId} />
 
         {catalogRead.state === "unavailable" ? (
           <PollReadError

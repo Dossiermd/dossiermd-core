@@ -1382,19 +1382,23 @@ interface ApiService {
     ): BreakGlassRequestOut
 
     // Grantee side (/connections/{cid}/…): see what you may request, invoke it, poll the released link.
+    // `family_id` is the family whose screen this is: one person can belong to both sides.
     @GET("connections/{connectionId}/break-glass-grants")
     suspend fun availableBreakGlass(
         @Path("connectionId") connectionId: String,
+        @Query("family_id") familyId: String,
     ): List<BreakGlassGrantOut>
 
     @GET("connections/{connectionId}/break-glass")
     suspend fun breakGlassOutgoing(
         @Path("connectionId") connectionId: String,
+        @Query("family_id") familyId: String,
     ): List<BreakGlassRequestOut>
 
     @POST("connections/{connectionId}/break-glass")
     suspend fun requestBreakGlass(
         @Path("connectionId") connectionId: String,
+        @Query("family_id") familyId: String,
         @Body body: BreakGlassRequestCreate,
     ): BreakGlassRequestOut
 
@@ -1403,6 +1407,7 @@ interface ApiService {
     suspend fun reissueBreakGlass(
         @Path("connectionId") connectionId: String,
         @Path("requestId") requestId: String,
+        @Query("family_id") familyId: String,
         @Header("X-Step-Up-Token") stepUpToken: String? = null,
     ): BreakGlassRequestOut
 
@@ -2691,11 +2696,15 @@ interface ApiService {
     )
 
     @GET("connections/{connectionId}/shared-routines")
-    suspend fun sharedRoutines(@Path("connectionId") connectionId: String): List<RoutineOut>
+    suspend fun sharedRoutines(
+        @Path("connectionId") connectionId: String,
+        @Query("family_id") familyId: String,
+    ): List<RoutineOut>
 
     @POST("connections/{connectionId}/copy-routine")
     suspend fun copyRoutine(
         @Path("connectionId") connectionId: String,
+        @Query("family_id") familyId: String,
         @Body body: RoutineCopy,
         @Header("Idempotency-Key") idempotencyKey: String? = null,
     ): RoutineOut
@@ -2704,6 +2713,7 @@ interface ApiService {
     @POST("connections/{connectionId}/copy-routine")
     suspend fun copyRoutine(
         @Path("connectionId") connectionId: String,
+        @Query("family_id") familyId: String,
         @Body body: RequestBody,
         @Header("Idempotency-Key") idempotencyKey: String? = null,
     ): RoutineOut
