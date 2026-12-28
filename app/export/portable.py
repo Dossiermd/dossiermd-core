@@ -278,8 +278,8 @@ def _plausible_vendor_totals(w: dict[str, Any]) -> dict[str, Any]:
 
 _MAX_INT32 = 2_147_483_647
 # The workout values stored in the encrypted payload. Wider than what a person may type
-# (WorkoutSessionCreate), because a track file's title and a connector's multi-day duration
-# have no such limit, and an archive the server wrote must import whole.
+# (WorkoutSessionCreate), because a connector's multi-day duration has no such limit, and an
+# archive the server wrote must import whole.
 _WORKOUT_TEXT_KEYS = ("title", "notes", "class_name", "studio", "instructor")
 _MAX_WORKOUT_TEXT = 2000
 _WORKOUT_NUMBER_BOUNDS = {"duration_min": (0, _MAX_INT32), "calories": (0, 100_000)}
