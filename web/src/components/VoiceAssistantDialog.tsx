@@ -295,7 +295,7 @@ export function VoiceAssistantDialog({
         try {
           roster = await qc.fetchQuery({ queryKey: ["members", fid], queryFn: () => api.listMembers(fid), staleTime: 0, networkMode: "always" });
         } catch {
-          throw new LocalWriteRefusal("Couldn't load the people in your family, so nothing was saved. Try again.");
+          throw new LocalWriteRefusal("Couldn't load your people. Check your connection and try again.");
         }
       }
       try {

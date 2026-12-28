@@ -454,7 +454,7 @@ describe("VoiceAssistantDialog", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(api.applyVoiceBatch).toHaveBeenCalledTimes(1);
     answer({ ok: false, status: 503, statusText: "busy", headers: new Headers(), json: async () => ({ detail: "busy" }) } as unknown as Response);
-    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load the people in your family, so nothing was saved.");
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load your people. Check your connection and try again.");
     expect(api.applyVoiceBatch).toHaveBeenCalledTimes(1);
 
     fireEvent.click(confirmButton());
