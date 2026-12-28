@@ -2933,10 +2933,10 @@
             "callable": "app.api.measurement._require_profile_write",
             "kind": "dependency",
             "phase": "handler",
-            "regression_node": "tests/test_local_refusals_preserve_records.py::test_delete_refuses_unauthorized_dependent_mirror"
+            "regression_node": "tests/test_local_refusals_preserve_records.py::test_delete_leaves_an_unauthorized_dependent_mirror"
           }
         ],
-        "reason": "Freeze the complete sorted source/sibling/existing-mirror/actor family set before affected-key reads or deletes; refresh source write authority and authorize dependent mirrors for exactly the member/source/source_id selection under those locks. Local 404/409 refusals preserve the session.",
+        "reason": "Freeze the complete sorted source/sibling/existing-mirror/actor family set before affected-key reads or deletes; refresh source write authority and delete the mirrors of exactly the member/source/source_id selection under those locks, except those in a unit the caller may not edit, which stay there (leave_copies). Local 404/409 refusals preserve the session.",
         "role": "member",
         "scope": null,
         "subject_rule": "Current active access-token login must hold member/admin/owner role in the path family. Member/person proof and validated source scope the SQL delete, but affected_rollup_keys enumerates all matching day keys and recompute_rollups -> _refresh_rollups can materialize/decrypt history across their min..max span without a cap. Packed source chunks are also deleted; source_id is not a cost bound."
@@ -3010,10 +3010,10 @@
             "callable": "app.api.measurement._require_profile_write",
             "kind": "dependency",
             "phase": "handler",
-            "regression_node": "tests/test_local_refusals_preserve_records.py::test_delete_refuses_unauthorized_dependent_mirror"
+            "regression_node": "tests/test_local_refusals_preserve_records.py::test_delete_leaves_an_unauthorized_dependent_mirror"
           }
         ],
-        "reason": "Freeze the complete sorted source/sibling/existing-mirror/actor family set before row lookup or cipher access; refresh source write authority and authorize every dependent mirror deletion under those locks. Local 404/409 refusals preserve the session.",
+        "reason": "Freeze the complete sorted source/sibling/existing-mirror/actor family set before row lookup or cipher access; refresh source write authority and delete the dependent mirrors under those locks, except those in a unit the caller may not edit, which stay there (leave_copies). Local 404/409 refusals preserve the session.",
         "role": "member",
         "scope": null,
         "subject_rule": "Current active access-token login must hold member/admin/owner role in the path family. Family-checks a raw id or located chunk reading. Raw deletion recomputes its day; packed deletion decrypts/rewrites the chunk and recomputes. recompute_rollups -> _refresh_rollups materializes/decrypts all matching affected-day rows/chunks without a row budget, so this DELETE does have decrypt cost."
