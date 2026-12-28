@@ -208,7 +208,8 @@ PAT events and search filter linked private reminders before decryption, and cac
 events must still exist in the caller's family and be permissible. Reminders are
 rebuilt only when the schedule changes, the item is reactivated, or a course's end moves. A
 supplement reminder's per-day doneness is **computed from intakes**: `list_notifications`
-suppresses it once the day's expected doses are logged (`satisfied_supplement_days`, target
+suppresses it once logged doses cover it (`covered_dose_reminders`: each dose uses up the day's
+earliest reminder, after any slots without a time, or the one it answered; all are covered at the target
 `max(1, expected_doses(schedule, day))`) or once its day is past, and `advance_due_reminders` rolls
 the single row forward to the next occurrence (in place, no spawned rows — `roll_reminder_forward`)
 from the `tick_reminders` cron, so daily nudges keep coming without a dose-log having to roll them.

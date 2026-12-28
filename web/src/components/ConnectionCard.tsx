@@ -70,8 +70,8 @@ export function ConnectionCard({
   // Connection decisions are family-level actions (admin/owner only, server-enforced).
   const { canManage } = useUnitRole();
   const [disconnecting, setDisconnecting] = useState(false);
-  // Accepting lets the other family's owners/admins see this family's list of people, so it
-  // is never one click: the scope is disclosed first and only "Accept & connect" sends it.
+  // Accepting lets the other family offer its people and be offered ours, so it is never one
+  // click: the scope is disclosed first and only "Accept & connect" sends it.
   // Declining exposes nothing, so it stays inline.
   const [confirmingAccept, setConfirmingAccept] = useState(false);
   // Cancel an outgoing request (nothing to preserve on a pending link).

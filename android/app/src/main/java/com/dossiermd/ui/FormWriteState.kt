@@ -31,6 +31,11 @@ internal const val TRANSFER_TIMEOUT_MESSAGE = "Couldn't reach DossierMD to finis
 internal const val KEYED_WRITE_UNKNOWN = "We couldn't confirm whether this was saved. Your details are still here."
 internal const val KEYED_WRITE_EXPIRED = "This attempt is too old to retry safely. Check your saved history before starting a new entry."
 internal const val KEYED_WRITE_SPENT = "This attempt can't be retried. Check your saved history before starting a new entry."
+/** The server's 409 `event_moved`: the event now has another date, so its answer was not taken.
+ *  TWIN: web lib/useFormWrite.ts / iOS UI/WriteSubmit.swift `EVENT_MOVED`
+ *  (tests/fixtures/event_moved_v1.json). */
+internal const val EVENT_MOVED = "This event has moved to another date, so nothing was saved. Refresh to see it."
+internal fun isEventMoved(failure: Throwable?): Boolean = conflictCode(failure) == "event_moved"
 internal data class WriteOwner(val epoch: Long?, val userId: String, val familyId: String, val subjectId: String, val endpoint: String)
 internal data class WriteUploadPart(val fieldName: String, val filename: String, val contentType: String, val bytes: okio.ByteString)
 internal class WriteUpload(parts: List<WriteUploadPart>) {
@@ -351,7 +356,10 @@ internal class FormWriteState(
                 // so reaching the review proves that no attempt under the key stored anything, a
                 // lost one included. TWIN: web useFormWrite ↔ iOS CreateSubmit.end.
                 val duplicate = isDuplicateRefusal(failure)
-                if (duplicate) uncertain = false
+                // The server reads its receipt before it checks the date, so a moved event also
+                // proves that nothing was stored under this key.
+                val moved = isEventMoved(failure)
+                if (duplicate || moved) uncertain = false
                 val spent = !quota && !duplicate && OfflinePolicy.isApiRejection(failure, setOf(404, 409))
                 val gatewayAnswer = http != null && http.code() in listOf(404, 409) && !spent && !quota && !duplicate
                 val unknown = !local && !knownOffline && !refused && !partial &&
@@ -364,6 +372,7 @@ internal class FormWriteState(
                     else -> WritePhase.FAILED
                 }
                 error = when {
+                    moved -> EVENT_MOVED
                     phase == WritePhase.PARKED -> if (savedRegimenEntry(failure) != null) REGIMEN_INTENT_CHANGED else KEYED_WRITE_SPENT
                     uncertain -> KEYED_WRITE_UNKNOWN
                     local -> failure.message

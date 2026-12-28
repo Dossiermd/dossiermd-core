@@ -223,9 +223,10 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   BLOOD ancestor and descendant is a 409 (`tree.EdgeGuard`; checked per unit only — a
   cross-unit check would reveal another family's edges) under a per-family row lock
   (`quota.lock_family`). Create and PATCH refuse impossible life dates (a future birth or
-  death, death before birth) with a 422 list detail (`services/life_dates.py
-  life_date_errors`); PATCH validates the MERGED values, and only when a life-date field is
-  sent, so legacy rows stay editable. Web assist twin (never the guard):
+  death, death before birth) and a living person born more than 120 years ago with a 422 list
+  detail (`services/life_dates.py life_date_errors`); PATCH validates the MERGED values, and only
+  when a life-date field changes, so legacy rows stay editable. Both drop a date of passing on a
+  living person. Importers and disconnect-keep keep a too-old birth: only the death is missing. Web assist twin (never the guard):
   `web/src/lib/lifeDates.ts`. **Every path that writes people or edges goes through these
   two**: intake leaves an impossible birth out, both importers and disconnect-keep leave out
   what they refuse (counted as `life_dates_skipped` / `relationships_skipped`, clients:
@@ -266,7 +267,8 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   `representations` list direct households only — a farther family id
   never leaves the server, so a farther-only person has
   `representations: []` — edges run only between shown people, and `truncated` is set
-  (clients show a partial note, never a count). Never put a hereditary or medical fact on
+  (clients show a partial note, never a count). Another family's name that only its own devices
+  can open is null (clients say "Relative from {family}"). Never put a hereditary or medical fact on
   a tree node. Propagation and family history walk the same tree and so share its
   50-household budget; disconnect-keep copies only `visible_logical_ids`, loads the disconnected
   household first and skips anyone the caller's tree still shows without that connection.
@@ -277,8 +279,8 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
 - **Frontend member-linking (built):** the Connections page shows a "Linked
   people" panel per accepted connection (`ConnectionLinks`): you propose one of
   your members, the other side confirms with one of theirs (`app/api/links.py`;
-  `MemberLinkOut` now carries resolved `a_member_name`/`b_member_name` — Tier-0,
-  so both sides display without cross-tenant member access). The combined tree is
+  `MemberLinkOut` carries `a_member_name`/`b_member_name`, so both sides display without
+  cross-tenant member access). The combined tree is
   surfaced as a degree-grouped `ConnectedFamilyCard` (from `/tree/connected`),
   shown once ≥2 units are linked. This is the keystone that lets a connected
   family actually *appear* — and, being a confirmed link, also unblocks
@@ -297,20 +299,20 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   If you need to link a relative who isn't in your tree yet, `ConnectionLinks`
   offers inline person-creation via `AddMemberDialog` (custom `trigger` +
   `onCreated`) on both the propose and confirm sides.
-  **Proposer-side suggestion:** `GET /connections/{id}/candidate-members`
-  (`app/api/links.py`, `LinkCandidateOut`) exposes the *other* unit's roster
-  (Tier-0 only — no login/photo leak) once a connection is accepted, to an
-  **owner/admin** of either side only (403 `requires owner/admin on your unit`
-  otherwise — proposing and confirming need that role, so nobody else needs the
-  roster), so the proposer picks *both* their person and the likely match on the
-  other side. The web discloses this roster, and what linking shows, with the
-  canonical `ConnectionScopeNotice` before a request is sent or accepted and before a
-  link is proposed or confirmed. The UI auto-suggests by name (`bestMatchId` in `ConnectionLinks`); the choice is
-  stored as `MemberLink.suggested_b_member_id` (validated to be
-  in the other unit, `ON DELETE SET NULL`) and surfaced as
-  `MemberLinkOut.suggested_member_id`/`_name`. It only **pre-fills** the
-  confirmer's dropdown — `b_member_id` stays null until the other unit confirms,
-  so two-sided consent is preserved.
+  **Who a link is about:** a family that holds its own keys has names only its devices can
+  open, so `app/services/link_names.py` seals the person's name once for the other family, on
+  the link (`a_name_ciphertext`, read by family b; `b_name_ciphertext`, read by family a), when
+  the person is offered or confirmed (ADR-0090). It is a snapshot: a rename never changes it, and
+  it goes when the link is removed, the families disconnect or the person is erased. Nobody
+  sees the other family's people to choose from: the proposer offers its own person, and the
+  other family's owner or admin says who that is. `MemberLinkOut` sends null for a name that can't be
+  read, and the clients show a stand-in (`relativeName`), never a blank; a confirm without a
+  readable name is a 409, and the clients offer only Dismiss. Until an offer is answered, only
+  owners and admins of the other family see whose it is. The link routes name the acting family
+  in their path, because the apps send a family's keys only on its own paths. An offer
+  is refused (409) when the other family's allowance of one-way writes is used up.
+  `MemberLink.suggested_b_member_id` is set only by a move-out; it **pre-fills** the
+  confirmer's choice and `b_member_id` stays null until they confirm.
 - `app/models/share.py` `SharedRecord` + `app/services/sharing.py` — per-share
   **CEK**: payload encrypted under a fresh CEK; the CEK is wrapped under each
   unit's DEK via the boundary, so the recipient reads with *its own* key, never

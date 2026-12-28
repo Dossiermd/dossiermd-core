@@ -1,7 +1,7 @@
 """Scheduled physician reports: re-send a saved report template by email on a cadence.
 
 Each due run mints a fresh, password-protected, time-boxed ``ProfileShareLink`` from
-the schedule's ``ReportTemplate`` under its stored password hash and EMAILS THE LINK to the
+the copy a family device prepared, under the schedule's password, and EMAILS THE LINK to the
 recipient — the report itself never rides the email, so a mailbox compromise exposes a
 revocable, expiring capability rather than PHI. Minted links appear in the normal
 report-link lists and are revocable there; send outcomes are audited
@@ -49,7 +49,7 @@ from app.services.feature_flags import (
 )
 from app.services.integration_authority import subject_live
 from app.services.measurement_compaction import demo_family_ids
-from app.services.outward import SEALING_V1, retire_schedule_runs
+from app.services.outward import retire_schedule_runs
 from app.services.private_egress import lock_source_egress_families
 from app.services.report_sections import (
     REVIEW_REQUIRED_STATUS,
@@ -427,32 +427,21 @@ async def send_due_report_schedules(
             nxt = next_run_after(_aware(sched.next_run_at), sched.cadence)
             while nxt <= now:
                 nxt = next_run_after(nxt, sched.cadence)
-            sealed_run: tuple[ReportScheduleRun, OutwardBlob] | None = None
-            if sched.sealing is not None:
-                if sched.auth_verifier is None:
-                    sched.next_run_at = nxt
-                    if sched.last_status not in (
-                        RECIPIENT_CHANGED_STATUS,
-                        RESEAL_REQUIRED_STATUS,
-                    ):
-                        sched.last_status = PASSWORD_REQUIRED_STATUS
-                    await session.commit()
-                    continue
-                sealed_run = await prepared_run(session, sched, _aware(sched.next_run_at))
-                if sealed_run is None:
-                    notice_key = f"schedule-unprepared:{sched.id}:{_aware(sched.next_run_at)}"
-                    notice_family = sched.family_id
-                    notices = await _record_not_prepared(session, sched, template, now=now, nxt=nxt)
-                    await session.commit()
-                    await _send_notices(notices, family_id=notice_family, key=notice_key)
-                    continue
-            else:
-                # Its password was never on a device, so it can never be sealed. It waits for a
-                # device-made password.
-                sched.active = False
-                sched.last_status = RESEAL_REQUIRED_STATUS
+            if sched.auth_verifier is None:
+                sched.next_run_at = nxt
+                if sched.last_status not in (RECIPIENT_CHANGED_STATUS, RESEAL_REQUIRED_STATUS):
+                    sched.last_status = PASSWORD_REQUIRED_STATUS
                 await session.commit()
                 continue
+            prepared = await prepared_run(session, sched, _aware(sched.next_run_at))
+            if prepared is None:
+                notice_key = f"schedule-unprepared:{sched.id}:{_aware(sched.next_run_at)}"
+                notice_family = sched.family_id
+                notices = await _record_not_prepared(session, sched, template, now=now, nxt=nxt)
+                await session.commit()
+                await _send_notices(notices, family_id=notice_family, key=notice_key)
+                continue
+            run, blob = prepared
 
             run_at = _aware(sched.next_run_at)
             try:
@@ -491,25 +480,21 @@ async def send_due_report_schedules(
                 expires_in_days=LINK_LIFETIME_DAYS.get(sched.cadence, 14),
                 created_by_user_id=sched.created_by_user_id,
                 principal=SCHEDULE_PRINCIPAL,
-                password_hash=sched.password_hash if sealed_run is None else None,
                 window_days=template.window_days,
                 selection_policy_version=template.selection_policy_version,
             )
             await session.flush()
-            if sealed_run is not None:
-                # The prepared copy becomes this occurrence's link: the recipient proves the
-                # schedule's password (verifier) and opens the envelope in the browser.
-                run, blob = sealed_run
-                link.sealing = SEALING_V1
-                link.blob_id = blob.id
-                link.auth_salt = sched.kdf_salt
-                link.auth_verifier = sched.auth_verifier
-                link.activated_at = now
-                blob.expires_at = link.expires_at
-                run.state = "sent"
-                run.link_id = link.id
-                run.sent_at = now
-                sched.not_prepared_since = None
+            # The prepared copy becomes this occurrence's link: the recipient proves the
+            # schedule's password (verifier) and opens the envelope in the browser.
+            link.blob_id = blob.id
+            link.auth_salt = sched.kdf_salt
+            link.auth_verifier = sched.auth_verifier
+            link.activated_at = now
+            blob.expires_at = link.expires_at
+            run.state = "sent"
+            run.link_id = link.id
+            run.sent_at = now
+            sched.not_prepared_since = None
             url = capability_link("report", raw_token)
             # Capture mail inputs before committing, and release the schedule lock before
             # SMTP. Both replacement paths take that same row lock before any audit writes.
@@ -522,9 +507,9 @@ async def send_due_report_schedules(
                 else None
             )
             subject = OUTWARD_SHARE_SUBJECT
-            intro = outward_share_intro(sender, link.expires_at, password=True)
-            password_hash = sched.password_hash or sched.auth_verifier
-            sealed_run_id = sealed_run[0].id if sealed_run is not None else None
+            intro = outward_share_intro(sender, link.expires_at)
+            auth_verifier = sched.auth_verifier
+            run_id = run.id
             creator_id = sched.created_by_user_id
             family_id, member_id = sched.family_id, template.member_id
             sched.last_run_at = now
@@ -652,7 +637,7 @@ async def send_due_report_schedules(
             if (
                 sched is not None
                 and sched.active
-                and (sched.password_hash or sched.auth_verifier) == password_hash
+                and sched.auth_verifier == auth_verifier
                 and sched.last_run_at is not None
                 and _aware(sched.last_run_at) == _aware(now)
                 and sched.last_status == "Link created; email delivery unconfirmed."
@@ -670,19 +655,18 @@ async def send_due_report_schedules(
                     unsent_link = await session.get(ProfileShareLink, link_id)
                     if unsent_link is not None:
                         unsent_link.revoked_at = now
-                        if sealed_run_id is not None:
-                            # The sealed copy was never delivered: it stays this
-                            # occurrence's prepared run for the retry, under a new link.
-                            unsent_link.blob_id = None
-                            unsent_run = await session.get(ReportScheduleRun, sealed_run_id)
-                            if unsent_run is not None and unsent_run.state == "sent":
-                                unsent_run.state = "prepared"
-                                unsent_run.link_id = None
-                                unsent_run.sent_at = None
-                            if not retrying:
-                                # A copy made for a skipped date never goes out on a later
-                                # one: a device prepares a new run.
-                                await retire_schedule_runs(session, sched, reason="run skipped")
+                        # The sealed copy was never delivered: it stays this
+                        # occurrence's prepared run for the retry, under a new link.
+                        unsent_link.blob_id = None
+                        unsent_run = await session.get(ReportScheduleRun, run_id)
+                        if unsent_run is not None and unsent_run.state == "sent":
+                            unsent_run.state = "prepared"
+                            unsent_run.link_id = None
+                            unsent_run.sent_at = None
+                        if not retrying:
+                            # A copy made for a skipped date never goes out on a later
+                            # one: a device prepares a new run.
+                            await retire_schedule_runs(session, sched, reason="run skipped")
             await record_audit(
                 session,
                 actor_type=SCHEDULE_PRINCIPAL.actor_type,

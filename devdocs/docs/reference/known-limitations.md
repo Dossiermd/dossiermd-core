@@ -381,15 +381,14 @@ item says what does not work or is simplified and, where there is one, the worka
 ## Condition hubs
 
 - Hubs have one layout per person, shared by every login in the family, tiles that are ordered and
-  sized rather than placed freely, no scheduled hub reports and no frozen snapshot links. A hub
-  link always shows current data and follows later edits to the hub. Composite scores such as
+  sized rather than placed freely, and no scheduled hub reports. Composite scores such as
   readiness are not available as chart series.
-- Phones cannot print a hub; they share the hub link instead. Hub layouts cannot be edited offline.
+- A hub cannot be shared by link: a link opens a copy sealed on a family device, and hubs have no
+  sealed copy yet. Print it from the web app instead.
+- Phones cannot print a hub. Hub layouts cannot be edited offline.
 - Tiles for documents, medications and screening show current state and do not follow the hub's
   time window.
-- A custom hub window is at most 3660 days. A shared hub link's window is between 7 and 365 days,
-  counted back from today: a custom range is shared as its length, ending today. The share dialog
-  says so.
+- A custom hub window is at most 3660 days.
 - One hub request decrypts at most 200,000 rows (`DM_HUB_DECRYPT_BUDGET`). The count is
   conservative, so a tile can say "Too much data for this window" even when the readings shown
   would fit. Choose a shorter window.
@@ -646,7 +645,7 @@ item says what does not work or is simplified and, where there is one, the worka
   report is built when it is opened.
 - The doctor report carries the person's birth year, not the full birth date, so it shows an
   approximate age.
-- Document and report links offer expiry, a password and an optional recipient email. There is no
+- Document and report links offer expiry and a password. There is no
   per-link download permission, no watermark and no choice of individual values.
 - The phone apps create and share report links but have no report viewer and cannot print; the
   report opens in a browser.
@@ -666,8 +665,7 @@ item says what does not work or is simplified and, where there is one, the worka
 - A sharing confirmation is tied to the current access token, so a token refresh within its five
   minutes asks once more.
 - A collection download that is cut off part-way may not send its "link used" notification.
-- A hub link from a person with no account time zone, and an archive made by the CLI or the worker,
-  show dates in UTC.
+- An archive made by the CLI or the worker shows dates in UTC.
 - An intake link can be used up to 100 times (10 by default). A used-up link stops working and a
   new one is needed. A family can hold at most 100 unreviewed questionnaires. Intake links are not
   in backups or archives.
@@ -703,10 +701,9 @@ item says what does not work or is simplified and, where there is one, the worka
   A long history takes several visits, and its long charts show single readings over a shorter
   period until then.
 - A custom series name typed while the app has no keys keeps its own
-  spelling. "ketones" then stays a separate series from "Ketones". A reminder for a custom series there is
-  met only by readings with the reminder's exact spelling. When a device sends the name in other
-  letters, the reminder stays due until the next reading typed in an unlocked app, which gives the
-  reminder the device's spelling. A private reminder keeps its own spelling.
+  spelling. "ketones" then stays a separate series from "Ketones". A reminder for a custom series there
+  takes the spelling of the newest reading as soon as the app has the keys, and until then it can stay
+  due. A private reminder keeps its own spelling, and only readings with that exact spelling meet it.
 - Switching an integration off in the operator console hides it and stops new connections. It
   does not stop existing ones, and phone sync and file import stay open.
 - Integration targeting by family or country uses the signed-in person's family and their
@@ -836,7 +833,13 @@ item says what does not work or is simplified and, where there is one, the worka
 - When a phone syncs in the background, or a cloud connection pulls without a member's device,
   new readings are added but a corrected value for a reading already stored is not applied. The
   correction lands at the next sync made while the app is open. A cloud correction that arrives
-  only in background pulls, for a day the connection has already passed, can be missed.
+  only in background pulls, for a day the connection has already passed, can be missed. This
+  includes a night's figures, such as heart rate variability, that the provider reported while you
+  were still asleep.
+- A cloud connection's figure for today, when it arrives before 10:00 UTC, has the time of that sync
+  until the next sync after 10:00 UTC. Until then, charts that group by UTC day can show it on the
+  day before in places far ahead of UTC, such as New Zealand. If you have connected the same
+  wearable in two families, today's figure can also be listed twice until then.
 
 ## Mobile apps and offline use
 

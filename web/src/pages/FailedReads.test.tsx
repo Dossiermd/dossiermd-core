@@ -54,7 +54,6 @@ beforeEach(() => {
   vi.spyOn(api, "listMembers").mockResolvedValue([maya]);
   vi.spyOn(api, "listConnections").mockResolvedValue([connection]);
   vi.spyOn(api, "listLinks").mockResolvedValue([]);
-  vi.spyOn(api, "listCandidateMembers").mockResolvedValue([]);
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 

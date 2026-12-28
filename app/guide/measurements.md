@@ -493,7 +493,8 @@ fold lives in `promoted_metric_for`, `app/models/measurement.py`), and the demo 
 blood markers plus chronological age, computed from the person's own `LabPanel` history through
 one boundary open (`lab.phenoage_for_member`) and served by
 `GET .../members/{id}/biological-age`. **404 rather than a partial number** when any marker is
-missing/stale or the person has no birth date — the model never imputes. The unit trap is CRP:
+missing/stale or the person has no birth date — the model never imputes. "Today" is the reader's
+account day (`account_day`), so a lab dated today counts everywhere. The unit trap is CRP:
 the catalog stores mg/L, the formula wants mg/dL, and it sits inside a `ln()`. Web
 `BiologicalAgeCard` sits beside Labs on the person page and always offers "How?" — the nine
 inputs with their individual effects, the Levine citation, and an explicit "not a diagnosis".
@@ -605,6 +606,13 @@ with every sync, today's included, and names its local day in `total_day` (batch
 writer's row on the instant OR the day (`_same_time_or_total`): the day keeps one row. Readers place
 the row by `measured_at` as ever. Editing the time clears
 the day, and packing after 30 days drops it.
+**A cloud connection's figure for a day** (HRV, resting heart rate, oxygen, skin temperature; a
+`DayFigure`) belongs at `day_stamp`, 10:00 UTC. The dedup ledger and `_key` always use that instant.
+A sync before it stores the figure at the sync's own time with `total_day` set, so today's figure
+shows at once, on the right local day, and never later than now. The first sync after 10:00 UTC, with
+keys or without, moves it to the stamp and clears `total_day` (`_settle_day_figures`). Until then
+charts by UTC day can show a New Zealand morning's figure on the day before. Steps and calories
+still wait until the day is over.
 **Custom metrics**: with
 `metric_type=other`, a Tier-0 `custom_metric` name gives the reading a canonical
 identity; reusing the same name groups it into one series (the UI keys series by

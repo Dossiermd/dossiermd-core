@@ -2,7 +2,7 @@
 
 A document uploaded as a phone photo is stored byte for byte, EXIF (GPS, time, device)
 included. Every byte a THIRD PARTY receives is cleaned at full resolution in the same format:
-a document share link (single file and collection ZIP) and the public API download. The
+the copy a device seals for a share link and the public API download. The
 stored original, and the person's own download, stay exactly as uploaded. An image that
 cannot be cleaned is never served with its metadata. Anything that is not an image passes
 through byte for byte.
@@ -12,22 +12,20 @@ from __future__ import annotations
 
 import io
 import uuid
-import zipfile
 from pathlib import Path
 
 import httpx
 import pytest
 from PIL import Image, ImageOps, PngImagePlugin
 
+from tests.capability_client import read_page
 from tests.capability_helpers import (
     HandleStore,
     auth,
     link_token,
     open_handle,
-    plain_document_link,
     register,
 )
-from tests.device_transport import open_families_on_the_server
 
 XMP = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF><rdf:Description/></rdf:RDF></x:xmpmeta>'
 PDF = b"%PDF-1.4 a scanned referral letter, never an image"
@@ -116,10 +114,6 @@ def assert_strip_admitted(evidence, request, method: str, path: str) -> None:
     assert not evidence.violations
 
 
-def _h(handle: str) -> dict[str, str]:
-    return {"X-Capability-Handle": handle}
-
-
 async def _upload(client, token: str, unit: str, me: str, name: str, data: bytes, mime: str):
     uploaded = await client.post(
         f"/families/{unit}/documents",
@@ -155,9 +149,7 @@ async def _shared(client, name: str, data: bytes, mime: str) -> dict:
 
 async def _share_content(client, case: dict) -> object:
     handle = await open_handle(client, "document", case["link"])
-    return await client.post(
-        "/capabilities/document/content", json={"download": False}, headers=_h(handle)
-    )
+    return await read_page(client, "document", handle)
 
 
 async def _pat(client, token: str) -> str:
@@ -172,31 +164,18 @@ async def _pat(client, token: str) -> str:
     return minted.json()["token"]
 
 
-# --- share link: single document -------------------------------------------------------------
+# --- share link ------------------------------------------------------------------------------
 
 
-@pytest.mark.security_foundation
-async def test_share_link_photo_is_served_without_gps_exif(
-    client, store, local_admission_evidence, request, monkeypatch
-):
-    open_families_on_the_server(monkeypatch.setattr)
+async def test_share_link_photo_is_served_without_gps_exif(client, store):
     original = gps_jpeg(orientation=6)
-    case = await _uploaded(client, "photo.jpg", original, "image/jpeg")
-    case["link"] = await plain_document_link(case)
-
+    case = await _shared(client, "photo.jpg", original, "image/jpeg")
     response = await _share_content(client, case)
     assert response.status_code == 200, response.text
-    assert_strip_admitted(
-        local_admission_evidence, request, "POST", "/capabilities/document/content"
-    )
     assert_metadata_free(response.content, original, "jpeg")
     # The rotated tag is applied, not dropped: a 64x32 sensor image tagged 6 shows 32x64.
     assert Image.open(io.BytesIO(response.content)).size == (32, 64)
-    # Per-route rules are unchanged: inline safelist type, sandbox CSP, no-store.
     assert response.headers["content-type"].startswith("image/jpeg")
-    assert response.headers["content-disposition"].startswith("inline")
-    assert response.headers["cache-control"] == "no-store"
-    assert "sandbox" in response.headers["content-security-policy"]
 
     # The stored original is untouched: the person's own download is the uploaded file.
     own = await client.get(
@@ -236,7 +215,6 @@ async def test_heic_photo_leaves_without_gps_on_every_third_party_path(client, s
     case = await _shared(client, "photo.heic", PHONE_HEIC, "image/heic")
     shared = await _share_content(client, case)
     assert shared.status_code == 200, shared.text
-    assert shared.headers["cache-control"] == "no-store"
     assert_heic_metadata_free(shared.content)
     assert_named_heic(shared, case["doc"])
 
@@ -278,68 +256,6 @@ async def test_share_link_pdf_is_byte_identical(client, store):
     response = await _share_content(client, case)
     assert response.status_code == 200, response.text
     assert response.content == PDF
-
-
-# --- share link: collection ZIP --------------------------------------------------------------
-
-
-@pytest.mark.security_foundation
-async def test_share_link_collection_zip_photos_have_no_gps_exif(
-    client, store, local_admission_evidence, request, monkeypatch
-):
-    open_families_on_the_server(monkeypatch.setattr)
-    token, unit, me = await register(client, f"exifz-{uuid.uuid4().hex[:8]}@example.com")
-    photo, png = gps_jpeg(), xmp_png()
-    created = await client.post(
-        f"/families/{unit}/collections",
-        data={"member_id": me, "name": "Visit", "document_type": "other"},
-        files=[
-            ("files", ("a-photo.jpg", photo, "image/jpeg")),
-            ("files", ("b-letter.pdf", PDF, "application/pdf")),
-            ("files", ("c-screen.png", png, "image/png")),
-        ],
-        headers=auth(token),
-    )
-    assert created.status_code == 201, created.text
-    link = await plain_document_link({"unit": unit}, collection=created.json()["id"])
-    handle = await open_handle(client, "document", link)
-    response = await client.post("/capabilities/document/content", json={}, headers=_h(handle))
-    assert response.status_code == 200, response.text
-    assert response.headers["cache-control"] == "no-store"
-    assert_strip_admitted(
-        local_admission_evidence, request, "POST", "/capabilities/document/content"
-    )
-
-    archive = zipfile.ZipFile(io.BytesIO(response.content))
-    members = {name.rsplit(".", 1)[1]: archive.read(name) for name in archive.namelist()}
-    assert sorted(members) == ["jpg", "pdf", "png"]
-    assert_metadata_free(members["jpg"], photo, "jpeg")
-    assert_metadata_free(members["png"], png, "png")
-    assert members["pdf"] == PDF
-
-
-async def test_collection_without_images_is_not_rebuilt(client, store, monkeypatch):
-    from app.services import image_sanitize
-
-    async def never(*args, **kwargs):
-        raise AssertionError("a ZIP with no image must not reach the image sandbox")
-
-    monkeypatch.setattr(image_sanitize, "clean_image_for_egress", never)
-    open_families_on_the_server(monkeypatch.setattr)
-    token, unit, me = await register(client, f"exifn-{uuid.uuid4().hex[:8]}@example.com")
-    created = await client.post(
-        f"/families/{unit}/collections",
-        data={"member_id": me, "name": "Letters", "document_type": "other"},
-        files=[("files", ("a.pdf", PDF, "application/pdf"))],
-        headers=auth(token),
-    )
-    assert created.status_code == 201, created.text
-    link = await plain_document_link({"unit": unit}, collection=created.json()["id"])
-    handle = await open_handle(client, "document", link)
-    response = await client.post("/capabilities/document/content", json={}, headers=_h(handle))
-    assert response.status_code == 200, response.text
-    archive = zipfile.ZipFile(io.BytesIO(response.content))
-    assert [archive.read(name) for name in archive.namelist()] == [PDF]
 
 
 # --- public API download ---------------------------------------------------------------------

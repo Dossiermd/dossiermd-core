@@ -39,6 +39,7 @@ from app.security.tno_metadata import (
     hydrate_member_names_with_cipher,
     open_tno_grant_cipher,
 )
+from app.services.connection_authority import connection_of
 from app.services.link_revoke import link_revoke_rights, may_revoke_link
 from app.services.report_sections import REVIEW_REQUIRED_STATUS, link_review_required
 from app.services.sharing import (
@@ -129,6 +130,7 @@ async def shares_overview(
             await session.execute(
                 select(DocumentShareLink).where(
                     DocumentShareLink.family_id == family_id,
+                    DocumentShareLink.activated_at.is_not(None),  # never finished: no link yet
                 )
             )
         ).scalars()
@@ -154,6 +156,7 @@ async def shares_overview(
             await session.execute(
                 select(ProfileShareLink).where(
                     ProfileShareLink.family_id == family_id,
+                    ProfileShareLink.activated_at.is_not(None),
                 )
             )
         ).scalars()
@@ -251,7 +254,7 @@ async def shares_overview(
                 expires_at=lnk.expires_at,
                 access_count=lnk.access_count,
                 last_accessed_at=lnk.last_accessed_at,
-                password_protected=lnk.password_hash is not None or lnk.auth_verifier is not None,
+                password_protected=lnk.auth_verifier is not None,
                 can_revoke=_can_revoke(lnk.created_by_user_id),
             )
         )
@@ -269,7 +272,7 @@ async def shares_overview(
                 expires_at=lnk.expires_at,
                 access_count=lnk.access_count,
                 last_accessed_at=lnk.last_accessed_at,
-                password_protected=lnk.password_hash is not None or lnk.auth_verifier is not None,
+                password_protected=lnk.auth_verifier is not None,
                 # rl_rows holds ProfileShareLink; `lnk` was first bound by the document loop.
                 review_required=link_review_required(cast(ProfileShareLink, lnk)),
                 can_revoke=_can_revoke(lnk.created_by_user_id),
@@ -286,8 +289,7 @@ async def shares_overview(
                 member_id=person_id,
                 cadence=sched.cadence,
                 recipient_email=sched.recipient_email,
-                password_protected=sched.password_hash is not None
-                or sched.auth_verifier is not None,
+                password_protected=sched.auth_verifier is not None,
                 template_id=sched.template_id,
                 active=sched.active,
                 last_status=sched.last_status or "",
@@ -301,8 +303,7 @@ async def shares_overview(
         (
             await session.execute(
                 select(UnitConnection).where(
-                    (UnitConnection.requester_family_id == family_id)
-                    | (UnitConnection.addressee_family_id == family_id),
+                    connection_of(family_id),
                     UnitConnection.status.in_(
                         [ConnectionStatus.accepted, ConnectionStatus.pending]
                     ),

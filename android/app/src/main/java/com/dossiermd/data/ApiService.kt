@@ -236,14 +236,6 @@ interface ApiService {
         @Path("memberId") memberId: String,
     ): List<ReportLinkOut>
 
-    @POST("families/{familyId}/members/{memberId}/report-links")
-    suspend fun createReportLink(
-        @Path("familyId") familyId: String,
-        @Path("memberId") memberId: String,
-        @Body body: ReportLinkCreate,
-        @Header("X-Step-Up-Token") stepUpToken: String? = null,
-    ): ReportLinkOut
-
     // A bounded, online-only review; creates nothing. Never queued or vaulted.
     @POST("families/{familyId}/members/{memberId}/report-preview")
     suspend fun previewReport(
@@ -333,12 +325,6 @@ interface ApiService {
         @Path("memberId") memberId: String,
         @Body body: HubDataRequest,
     ): HubDataOut
-
-    @GET("families/{familyId}/hubs/{hubId}/share-preview")
-    suspend fun hubSharePreview(
-        @Path("familyId") familyId: String,
-        @Path("hubId") hubId: String,
-    ): HubSharePreviewOut
 
     @GET("families/{familyId}/journal-entries")
     suspend fun journalEntries(
@@ -480,7 +466,7 @@ interface ApiService {
         @Body body: ReportScheduleCreate,
         @Header("Idempotency-Key") idempotencyKey: String? = null,
         @Header("X-Step-Up-Token") stepUpToken: String? = null,
-    ): ReportScheduleCreated
+    ): ReportScheduleOut
 
     // TWIN: iOS createReportSchedule(bodyJson:); dispatch the frozen attempt.
     @POST("families/{familyId}/report-schedules")
@@ -489,13 +475,7 @@ interface ApiService {
         @Body body: RequestBody,
         @Header("Idempotency-Key") idempotencyKey: String? = null,
         @Header("X-Step-Up-Token") stepUpToken: String? = null,
-    ): ReportScheduleCreated
-
-    @POST("families/{familyId}/report-schedules/{scheduleId}/password")
-    suspend fun replaceReportSchedulePassword(
-        @Path("familyId") familyId: String,
-        @Path("scheduleId") scheduleId: String,
-    ): ReportSchedulePasswordOut
+    ): ReportScheduleOut
 
     @PATCH("families/{familyId}/report-schedules/{scheduleId}")
     suspend fun updateReportSchedule(
@@ -1320,23 +1300,25 @@ interface ApiService {
     ): ConnectionRevokeOut
 
     // Member-linking across an accepted connection.
-    @GET("connections/{connectionId}/links")
-    suspend fun connectionLinks(@Path("connectionId") connectionId: String): List<MemberLinkOut>
+    @GET("families/{familyId}/connections/{connectionId}/links")
+    suspend fun connectionLinks(@Path("familyId") familyId: String, @Path("connectionId") connectionId: String): List<MemberLinkOut>
 
-    @GET("connections/{connectionId}/candidate-members")
-    suspend fun candidateMembers(@Path("connectionId") connectionId: String): List<LinkCandidateOut>
-
-    @POST("connections/{connectionId}/links")
+    @POST("families/{familyId}/connections/{connectionId}/links")
     suspend fun proposeLink(
+        @Path("familyId") familyId: String,
         @Path("connectionId") connectionId: String,
         @Body body: MemberLinkPropose,
     ): MemberLinkOut
 
-    @POST("links/{linkId}/confirm")
-    suspend fun confirmLink(@Path("linkId") linkId: String, @Body body: MemberLinkConfirm): MemberLinkOut
+    @POST("families/{familyId}/links/{linkId}/confirm")
+    suspend fun confirmLink(
+        @Path("familyId") familyId: String,
+        @Path("linkId") linkId: String,
+        @Body body: MemberLinkConfirm,
+    ): MemberLinkOut
 
-    @POST("links/{linkId}/remove")
-    suspend fun removeLink(@Path("linkId") linkId: String): MemberLinkOut
+    @POST("families/{familyId}/links/{linkId}/remove")
+    suspend fun removeLink(@Path("familyId") familyId: String, @Path("linkId") linkId: String): MemberLinkOut
 
     // --- break-glass emergency access ---
     // Owner side (/families/{fid}/…): manage standing grants + veto incoming requests.
@@ -3045,14 +3027,6 @@ interface ApiService {
         @Path("documentId") documentId: String,
     ): List<ShareLinkOut>
 
-    @POST("families/{familyId}/documents/{documentId}/share-links")
-    suspend fun createShareLink(
-        @Path("familyId") familyId: String,
-        @Path("documentId") documentId: String,
-        @Body body: ShareLinkCreate,
-        @Header("X-Step-Up-Token") stepUpToken: String? = null,
-    ): ShareLinkOut
-
     @DELETE("families/{familyId}/document-share-links/{linkId}")
     suspend fun revokeShareLink(
         @Path("familyId") familyId: String,
@@ -3092,14 +3066,6 @@ interface ApiService {
         @Path("familyId") familyId: String,
         @Path("collectionId") collectionId: String,
     ): List<ShareLinkOut>
-
-    @POST("families/{familyId}/collections/{collectionId}/share-links")
-    suspend fun createCollectionShareLink(
-        @Path("familyId") familyId: String,
-        @Path("collectionId") collectionId: String,
-        @Body body: ShareLinkCreate,
-        @Header("X-Step-Up-Token") stepUpToken: String? = null,
-    ): ShareLinkOut
 
     // Site administration lives in the SEPARATE operator console app — this patient
     // app carries no admin endpoints.

@@ -515,18 +515,6 @@ class DossierMDRepository(
         (api as? OfflineFallbackApi)?.hubDataRead(family, member, body)
             ?: (api.hubData(family, member, body) to null)
 
-    suspend fun shareHub(
-        familyId: String,
-        memberId: String,
-        hubId: String,
-        windowDays: Int?,
-        expiresInDays: Int,
-        passwordProtect: Boolean,
-        recipientEmail: String?,
-        reviewToken: String?,
-        stepUpToken: String? = null,
-    ): HubShareResult = mintHubShare(api, familyId, memberId, hubId, windowDays, expiresInDays, passwordProtect, recipientEmail, reviewToken, stepUpToken)
-
     suspend fun openRecordExplanation(family: String, source: SourceRef) = RecordExplanationAccess(rawApi, vault).open(family, source)
     suspend fun readRecordExplanation(family: String, id: String) = RecordExplanationAccess(rawApi, vault).read(family, id)
     suspend fun deleteRecordExplanation(family: String, id: String) = RecordExplanationAccess(rawApi, vault).delete(family, id)
@@ -1824,19 +1812,22 @@ class DossierMDRepository(
         val owner = tokens.refreshOwner() ?: return@withContext false
         val reservation = tokens.reserveReauthentication(owner) ?: return@withContext false
         try {
-            val stamp = vault?.scopeStamp()
             val publication = synchronized(vaultSweepLock) { vaultPublication }
-            var retained = vault == null
-            var retainedStamp = stamp
-            if (vault != null && stamp != null) {
+            fun retain(): Boolean {
+                if (vault == null) return true
+                var retained = false
+                val stamp = vault.scopeStamp()
                 vault.withReservedScope(stamp, { reservation.active }) {
                     retained = vault.retainForReauthentication(stamp, leaveUnkept)
-                    if (retained) retainedStamp = vault.scopeStamp()
                 }
+                return retained
             }
-            if (!retained || !reservation.active) return@withContext false
+            if (!retain() || !reservation.active) return@withContext false
             // The marker is durable. Retire only this owner's publications, then remove auth.
-            if (!endReservedVaultSession(reservation, retainedStamp, publication) {}) return@withContext false
+            if (!endReservedVaultSession(reservation, null, publication) {}) return@withContext false
+            // A background write that was already on its way can have made the scope active again. Its
+            // guard is retired now, so holding once more is final. TWIN: iOS beginReauthentication.
+            if (vault?.activeScope() != null && !retain()) return@withContext false
             tokens.finishEnding(reservation)
         } finally { tokens.releaseEnding(reservation) }
     }
@@ -1979,6 +1970,7 @@ class DossierMDRepository(
     private val vaultSweepLock = Any()
     private var lastVaultRefreshMs = 0L
     private var vaultSweep: kotlinx.coroutines.Job? = null
+    private val vaultTopUps = HashMap<String, kotlinx.coroutines.Job>()
     private var vaultPublication = VaultRefreshGuard()
     private var mePublication = VaultRefreshGuard()
     // The user whose held data [reconcileHeldVault] claimed, until the app opens ([endClaim]) or the
@@ -2022,7 +2014,8 @@ class DossierMDRepository(
      * fire-and-forget, and deliberately NOT subject to the 5-minute whole-vault throttle
      * (the offline vault design lists "after any successful mutation of a vaulted dataset" as its
      * own trigger). A reading typed a minute before losing signal has to be in the snapshot the
-     * user then opens, and one dataset is one request, not eleven.
+     * user then opens, and one dataset is one request, not eleven. A later change of the same dataset
+     * replaces a read still under way: that one may lack it, and records can be many pages.
      */
     fun refreshVaultDataset(dataset: String) {
         val v = vault ?: return
@@ -2031,7 +2024,7 @@ class DossierMDRepository(
         // so the one dataset cannot come back — nor a fresh Keystore key be minted for it — after a
         // sign-out that landed while it was on the wire.
         val publication = synchronized(vaultSweepLock) { vaultPublication }
-        vaultScope.launch {
+        val topUp = vaultScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             // A top-up that fails leaves the version before the save as the offline copy, so it is
             // tried again a few times. A newer sign-in, or a wipe, ends it.
             for (wait in listOf(0L) + VAULT_TOP_UP_RETRY_MS) {
@@ -2046,6 +2039,8 @@ class DossierMDRepository(
                 if (done) return@launch
             }
         }
+        synchronized(vaultSweepLock) { vaultTopUps.put(dataset, topUp) }?.cancel()
+        topUp.start()
     }
 
     /**

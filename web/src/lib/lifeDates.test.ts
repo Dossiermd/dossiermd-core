@@ -18,6 +18,8 @@ const blank = {
 
 const FUTURE_BIRTH_YEAR = "Birth year can't be in the future.";
 const FUTURE_BIRTH_DATE = "Date of birth can't be in the future.";
+const TOO_OLD =
+  "This person would be over 120 years old. Mark them as deceased or correct when they were born.";
 const FUTURE_DEATH = "Date of passing can't be in the future.";
 const BEFORE_BIRTH = "Date of passing can't be before the date of birth.";
 
@@ -25,6 +27,13 @@ describe("lifeDatesProblem", () => {
   it.each([
     ["a future birth year", { birthYear: "2028" }, "birth_year", FUTURE_BIRTH_YEAR],
     ["a future birth date", { birthDate: "2026-10-25" }, "birth_date", FUTURE_BIRTH_DATE],
+    ["a living person born too long ago", { birthYear: "1850" }, "birth_year", TOO_OLD],
+    [
+      "a living person with an exact birth too long ago",
+      { birthDate: "1905-12-31", birthYear: "1905" },
+      "birth_date",
+      TOO_OLD,
+    ],
     [
       "a future date of passing",
       { deceased: true, deceasedOn: "2026-10-25" },
@@ -67,6 +76,10 @@ describe("lifeDatesProblem", () => {
       "born and died on the same day",
       { birthDate: "1990-04-12", deceased: true, deceasedOn: "1990-04-12" },
     ],
+    ["a living person born 120 years ago", { birthYear: "1906" }],
+    ["a year still being typed", { birthYear: "19" }],
+    ["a date still being typed", { birthDate: "0019-05-01", birthYear: "0019" }],
+    ["a deceased person born long ago", { birthYear: "1850", deceased: true }],
     ["born today", { birthDate: TODAY, birthYear: "2026" }],
     ["died today", { birthYear: "1940", deceased: true, deceasedOn: TODAY }],
     [
@@ -114,11 +127,11 @@ describe("deceasedMinFor", () => {
 });
 
 describe("birthYearProblem", () => {
-  it.each(["", "1850", "1990", "2026"])("accepts %j", (year) => {
+  it.each(["", "1906", "1990", "2026"])("accepts %j", (year) => {
     expect(birthYearProblem(year, TODAY)).toBeNull();
   });
-  it.each(["199", "1849", "19900", "1e3", "-1990"])("asks for a whole year instead of %j", (year) => {
-    expect(birthYearProblem(year, TODAY)).toBe("Enter a year from 1850 on, like 1990.");
+  it.each(["199", "1905", "19900", "1e3", "-1990"])("asks for a whole year instead of %j", (year) => {
+    expect(birthYearProblem(year, TODAY)).toBe("Enter a year from 1906 on, like 1990.");
   });
   it("refuses a future year", () => {
     expect(birthYearProblem("2027", TODAY)).toBe(FUTURE_BIRTH_YEAR);

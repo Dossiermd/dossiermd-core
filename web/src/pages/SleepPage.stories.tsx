@@ -134,19 +134,19 @@ export const Interactive: Story = {
 
 // All five metric tabs must be reachable. The strip used to share a flex row with the card
 // title, where its default min-width:auto stopped it shrinking — so `overflow-x-auto` never
-// engaged and "Latency" rendered outside the card, invisible and unclickable, with no tab
+// engaged and the last one rendered outside the card, invisible and unclickable, with no tab
 // showing selected while it was the active metric.
 export const EveryMetricTabIsReachable: Story = {
   decorators: [seeded(STEADY_NIGHTS)],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByRole("heading", { level: 2, name: /consistent sleeper/i });
-    for (const label of ["Asleep time", "Time in bed", "Quality", "Awakenings", "Nocturia", "Latency"]) {
+    for (const label of ["Asleep time", "Time in bed", "Quality", "Awakenings", "Times up to pee", "Time to fall asleep"]) {
       await expect(canvas.getByRole("tab", { name: label })).toBeVisible();
     }
     // The one that used to be unreachable: selecting it re-titles the card.
-    await userEvent.click(canvas.getByRole("tab", { name: "Latency" }));
-    await expect(await canvas.findByText(/latency per night/i)).toBeVisible();
+    await userEvent.click(canvas.getByRole("tab", { name: "Time to fall asleep" }));
+    await expect(await canvas.findByText(/time to fall asleep per night/i)).toBeVisible();
   },
 };
 

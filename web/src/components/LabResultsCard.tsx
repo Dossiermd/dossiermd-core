@@ -552,12 +552,22 @@ export function PanelBlock({
           <WriteGate>
             <span className="flex shrink-0 items-center">
               {onEdit && (
-                <Button variant="ghost" size="icon" aria-label="Edit panel" onClick={onEdit}>
-                  <Pencil />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Edit ${panel.panel_name} (${formatDate(panel.collected_on)})`}
+                  onClick={onEdit}
+                >
+                  <Pencil aria-hidden="true" />
                 </Button>
               )}
-              <Button variant="ghost" size="icon" aria-label="Remove panel" onClick={onDelete}>
-                <Trash2 />
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Remove ${panel.panel_name} (${formatDate(panel.collected_on)})`}
+                onClick={onDelete}
+              >
+                <Trash2 aria-hidden="true" />
               </Button>
             </span>
           </WriteGate>
@@ -572,10 +582,10 @@ export function PanelBlock({
         </caption>
         <THead>
           <tr>
-            <TH>Analyte</TH>
-            <TH>Result</TH>
-            <TH>Reference</TH>
-            <TH align="right">Flag</TH>
+            <TH scope="col">Analyte</TH>
+            <TH scope="col">Result</TH>
+            <TH scope="col">Reference</TH>
+            <TH scope="col" align="right">Flag</TH>
           </tr>
         </THead>
         <TBody>

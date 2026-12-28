@@ -60,10 +60,11 @@ import UIKit
     var presentedController: UIViewController? { controller.presentedViewController }
     var hasWindowScene: Bool { window.windowScene != nil }
 
-    /// Discover lazily published SwiftUI controls and bring their full frame into view.
+    /// Discover lazily published SwiftUI controls and bring their full frame into view. Waits as long
+    /// as `waitFor`, because the control may depend on a read that has not been answered yet.
     func reveal(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
         var initialized = Set<ObjectIdentifier>()
-        for _ in 0..<100 {
+        for _ in 0..<1500 {
             window.layoutIfNeeded()
             let scrolls = accessibleObjects.compactMap { $0 as? UIScrollView }
             for scroll in scrolls where initialized.insert(ObjectIdentifier(scroll)).inserted {
@@ -82,7 +83,8 @@ import UIKit
             }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
-        XCTFail("Control did not render: \(label)\(where_(file, line))", file: file, line: line)
+        let shown = accessibleObjects.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }.prefix(40)
+        XCTFail("Control did not render: \(label)\(where_(file, line)). On screen: \(Array(shown))", file: file, line: line)
         throw NSError(domain: "DecimalFormHost.reveal", code: 1)
     }
 

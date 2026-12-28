@@ -19,7 +19,6 @@ import {
   savedHubRedirect,
   selToHubWindow,
   seriesAllowed,
-  shareWindowDays,
   tileToDraft,
   toggleHubFavorite,
   virtualRecordId,
@@ -185,19 +184,6 @@ describe("windows", () => {
     expect(parseHubWindowKey("weight")).toBeNull();
   });
 
-  it("sends window_days only when the view differs from the hub's saved window (null = saved)", () => {
-    const saved90 = { preset: "90d", start: null, end: null } as const;
-    const savedAll = { preset: "all", start: null, end: null } as const;
-    // The saved window itself — including All or a custom range — is null: the server uses it exactly.
-    expect(shareWindowDays(saved90, saved90)).toBeNull();
-    expect(shareWindowDays(savedAll, savedAll)).toBeNull();
-    expect(shareWindowDays({ preset: "30d", start: null, end: null }, saved90)).toBe(30);
-    // "All" on a hub saved at 90D can't be expressed in days: it falls back to the saved window.
-    expect(shareWindowDays(savedAll, saved90)).toBeNull();
-    // A custom range is sent as its length, clamped to the report link's 7–365.
-    expect(shareWindowDays({ preset: null, start: "2026-01-01", end: "2026-01-03" }, saved90)).toBe(7);
-    expect(shareWindowDays({ preset: null, start: "2024-01-01", end: "2026-01-01" }, saved90)).toBe(365);
-  });
 });
 
 describe("hub ids, links and favourites", () => {

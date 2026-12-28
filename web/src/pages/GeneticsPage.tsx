@@ -345,7 +345,7 @@ function VariantDialog({
         <span className="text-sm">
           <span className="font-medium text-ink-1">Allow processing</span>
           <span className="block text-xs text-muted-foreground">
-            Off by default (recommended). When off, this variant is Tier-2 — never read by
+            Off by default (recommended). When off, this variant stays private — never read by
             the assistant or included in any shared report.
           </span>
         </span>

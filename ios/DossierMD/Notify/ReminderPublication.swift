@@ -260,11 +260,25 @@ final class ReminderPublication: @unchecked Sendable {
         return tokens?.scheduledDoses()
     }
 
-    /// Take down dose notices that a dose waiting in the offline queue covers. Their record stays, so the
-    /// feed does not post them again; [forget] ends that once a log turns out undone or refused.
+    /// Take down dose notices that a dose logged on this phone and not sent yet covers. Their record
+    /// stays, so the feed does not post them again; [forget] ends that once a log turns out undone or refused.
     func takeDown(_ ids: [String], lease: ReminderLease) {
         sessionLock.lock(); defer { sessionLock.unlock() }
         guard !ids.isEmpty, isCurrent(lease), let tokens else { return }
+        markTakenDown(ids, tokens)
+    }
+
+    /// [takeDown] for a widget tap that finds no session bound: the tap launched the app, or the app is
+    /// locked. The recorded doses still belong to the tap's login, because every session end clears them.
+    func takeDownUnbound(where covered: (String, ScheduledDose) -> Bool) {
+        sessionLock.lock(); defer { sessionLock.unlock() }
+        guard scope == nil, let tokens else { return }
+        let ids = tokens.scheduledDoses().filter { covered($0.key, $0.value) }.map { $0.key }
+        if !ids.isEmpty { markTakenDown(ids, tokens) }
+    }
+
+    /// Under sessionLock.
+    private func markTakenDown(_ ids: [String], _ tokens: TokenStore) {
         delivery.remove(ids)
         var scheduled = tokens.scheduledDoses()
         for id in ids { scheduled[id]?.takenDown = true }

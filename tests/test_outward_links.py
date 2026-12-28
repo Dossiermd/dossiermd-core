@@ -15,6 +15,7 @@ import pytest
 from sqlalchemy import select
 
 from app import db
+from app.models.document import DocumentShareLink
 from app.models.outward import BLOB_DELETED, OutwardBlob, OutwardSource
 from app.models.report import ProfileShareLink
 from app.models.schedule import Notification
@@ -88,7 +89,7 @@ async def test_doctor_link_round_trip_through_the_sealed_route(client):
     meta = await client.post("/capabilities/report/meta", json={}, headers=handle)
     assert meta.status_code == 200, meta.text
     m = meta.json()
-    assert m["sealed"] is True and m["requires_password"] is True and m["needs_link_key"] is True
+    assert m["requires_password"] is True and m["needs_link_key"] is True
     assert m["kdf"]["params"] == seal.KDF_PARAMS and m["as_of"]
     unproven = await client.post("/capabilities/report/sealed", json={}, headers=handle)
     assert unproven.status_code == 401
@@ -103,9 +104,6 @@ async def test_doctor_link_round_trip_through_the_sealed_route(client):
     assert got.headers["content-disposition"].startswith("attachment")
     _meta, body = seal.unframe(seal.open_envelope(got.content, k_link=k_link, pw_root=keys.pw_root))
     assert json.loads(body)["sections"] is not None
-    # The live content route never serves a sealed link.
-    live = await client.post("/capabilities/report/content", json={}, headers=handle)
-    assert live.status_code == 404 and live.json() == UNAVAILABLE
 
 
 async def test_only_a_wrong_auth_is_charged_and_the_budget_fails_closed(client, monkeypatch):
@@ -181,16 +179,6 @@ async def test_prepare_without_a_grant_is_vault_locked(client):
     assert refused.status_code == 428
 
 
-async def test_legacy_mint_in_a_device_held_family_needs_a_sealed_copy(client):
-    dev, mid = await device_member(client, "seal-legacy")
-    minted = await dev.post(
-        f"/families/{dev.fid}/members/{mid}/report-links",
-        {**SCOPE, "password_protect": False, "review_token": await _review_token(dev, mid, SCOPE)},
-    )
-    assert minted.status_code == 409
-    assert minted.json()["detail"]["code"] == "sealed_mint_required"
-
-
 async def test_upload_header_mismatch_and_lease(client):
     dev, mid = await device_member(client, "seal-hdr")
     p = (await _prepare(dev, mid)).json()
@@ -237,13 +225,15 @@ async def test_unactivated_link_is_no_link_and_activation_needs_matching_auth(cl
         act, {"auth_salt": seal.b64u(salt), "auth_verifier": seal.b64u(keys.verifier)}
     )
     assert ok.status_code == 200
+    done_token = ok.json()["token"]
     again = await dev.post(
         act, {"auth_salt": seal.b64u(salt), "auth_verifier": seal.b64u(keys.verifier)}
     )
     assert again.status_code == 409
     listed = await dev.get(f"/families/{dev.fid}/members/{mid}/report-links")
     [row] = listed.json()
-    assert row["password_protected"] is True and row["token"] is None
+    assert row["password_protected"] is True
+    assert done_token not in listed.text
 
 
 async def test_revoke_deletes_the_blob(client):
@@ -418,12 +408,6 @@ async def test_document_link_round_trip_and_scan_block_at_view(client):
 
     dev, mid = await device_member(client, "seal-file")
     doc_id = await _upload_doc(dev, mid)
-    legacy = await dev.post(
-        f"/families/{dev.fid}/documents/{doc_id}/share-links",
-        {"expires_in_days": 7, "password_protect": False},
-    )
-    assert legacy.status_code == 409
-    assert legacy.json()["detail"]["code"] == "sealed_mint_required"
     prepared = await dev.post(
         f"/families/{dev.fid}/documents/{doc_id}/share-links/prepare",
         {"expires_in_days": 7, "password": False},
@@ -442,7 +426,7 @@ async def test_document_link_round_trip_and_scan_block_at_view(client):
     handle = await open_handle(client, "document", done.json()["token"])
     meta = await client.post("/capabilities/document/meta", json={}, headers=handle)
     assert meta.status_code == 200, meta.text
-    assert meta.json()["sealed"] is True and meta.json()["filename"] is None
+    assert "labs" not in meta.text  # a file name rides only inside the sealed copy
     assert await _opened_notices(p) == 0
     got = await client.post("/capabilities/document/sealed", json={"index": 0}, headers=handle)
     assert got.status_code == 200, got.text
@@ -453,8 +437,21 @@ async def test_document_link_round_trip_and_scan_block_at_view(client):
         "/capabilities/document/sealed", json={"index": 1}, headers=handle
     )
     assert out_of_range.status_code == 404
-    live = await client.post("/capabilities/document/content", json={}, headers=handle)
-    assert live.status_code == 404
+    # A link from before sealing was never activated: it stays unavailable, not open to anyone.
+    async with db.SessionLocal() as session:
+        link = await session.get(DocumentShareLink, uuid.UUID(p["link_id"]))
+        assert link is not None
+        activated_at, link.activated_at = link.activated_at, None
+        await session.commit()
+    overview = await dev.get(f"/families/{dev.fid}/shares/overview")
+    assert overview.json()["items"] == []
+    unsealed = await client.post("/capabilities/document/sealed", json={"index": 0}, headers=handle)
+    assert (unsealed.status_code, unsealed.json()) == (404, UNAVAILABLE)
+    async with db.SessionLocal() as session:
+        link = await session.get(DocumentShareLink, uuid.UUID(p["link_id"]))
+        assert link is not None
+        link.activated_at = activated_at
+        await session.commit()
     async with db.SessionLocal() as session:
         doc = await session.get(Document, uuid.UUID(doc_id))
         assert doc is not None

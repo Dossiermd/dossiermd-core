@@ -21,13 +21,11 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.DossierMDRepository
 
 /**
- * The ONE recipient-email input for share/report links — a free-text email field that also
+ * The recipient-email input for scheduled reports — a free-text email field that also
  * suggests the family's saved care-team contacts (providers with an email on file). Type an
- * address to use it directly, or tap a suggestion (searchable by the doctor's name too). One
- * concept, one component — reused by the document ShareLinkDialog, the member ReportLinkDialog and
- * the report ScheduleDialog. Optional [error] (shown under the field and announced as its
+ * address to use it directly, or tap a suggestion (searchable by the doctor's name too). Optional [error] (shown under the field and announced as its
  * error), [onSubmit] (the keyboard's action — callers pass the SAME function their button runs),
- * [focusRequester] and [enabled]; the defaults keep every older caller unchanged.
+ * [focusRequester] and [enabled].
  * TWIN: web components/RecipientEmailField.tsx ↔ iOS UI/RecipientEmailField.swift.
  */
 @Composable

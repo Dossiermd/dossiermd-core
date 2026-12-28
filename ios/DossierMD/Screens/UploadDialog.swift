@@ -457,8 +457,8 @@ struct UploadCollectionDialog: View {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 8) {
                         MutedText(
-                            "Pick the files of a scan (e.g. DICOM slices) or a .zip — they're stored " +
-                            "together as one study and encrypted before upload."
+                            "Pick the files of a scan (e.g. DICOM slices) or a .zip — they're kept " +
+                            "together as one study and encrypted before they're stored."
                         )
                         Button {
                             pickerOpen = true
@@ -469,7 +469,7 @@ struct UploadCollectionDialog: View {
                         .buttonStyle(.bordered)
                         .disabled(locked)
                         if !urls.isEmpty {
-                            MutedText("\(urls.count) file(s) selected")
+                            MutedText("\(urls.count) file\(urls.count == 1 ? "" : "s") selected")
                         }
                         Field("Study name (e.g. Brain MRI 2024)", text: $name)
                             .disabled(locked)
@@ -513,7 +513,7 @@ struct UploadCollectionDialog: View {
                     Button(
                         busy
                             ? "Uploading…"
-                            : "Upload \(urls.isEmpty ? "study" : "\(urls.count) file(s)")"
+                            : "Upload \(urls.isEmpty ? "study" : "\(urls.count) file\(urls.count == 1 ? "" : "s")")"
                     ) {
                         doUpload()
                     }
