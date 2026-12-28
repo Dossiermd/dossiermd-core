@@ -531,6 +531,11 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
     ...personRecordsQuery(familyId!, memberId!), select: recordRows,
     enabled: !!familyId && !!memberId,
   });
+  // The same read: whether its rows are all there.
+  const recordsWhole = useFeatureQuery([], {
+    ...personRecordsQuery(familyId!, memberId!), select: (read) => !read.privateLeftOut,
+    enabled: !!familyId && !!memberId,
+  });
   // Allergy/intolerance records have a canonical card on this page. Legacy MedicalRecord
   // medication/lab_result rows remain in the history feed because they are distinct from
   // dedicated regimen/panel entities and must stay reachable without inferred merging.
@@ -1170,6 +1175,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
                   documents={documents.data ?? []}
                   collections={collections.data ?? []}
                   records={records.data ?? []}
+                  recordsWhole={recordsWhole.data === true}
                 />
               )}
             </CollapsedSection>
