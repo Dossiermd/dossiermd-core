@@ -88,7 +88,7 @@ data class BuildOptions(
 fun dayCell(iso: String): Long = Instant.parse(civilNoonIso(iso.take(10))).toEpochMilli()
 
 /** The day an instant falls on in the display zone. */
-fun isoDay(ms: Long): String = accountDay(ms)
+fun isoDay(ms: Long): String = accountDay(ms).toString()
 
 fun laneDetailFor(spanDays: Double): LaneDetail =
     if (spanDays <= DOT_MAX_DAYS) LaneDetail.DOTS else LaneDetail.DENSITY

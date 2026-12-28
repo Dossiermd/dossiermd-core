@@ -644,7 +644,16 @@ def decimate(readings: list[Reading], threshold: int) -> list[Reading]:
     return [r for r, _ in cast(list[tuple[Reading, Reading]], kept)]
 
 
-def series_payload(ms: MeasurementSeries, ref: SeriesRef, axis: str = "left") -> SeriesPayload:
+def series_payload(
+    ctx: ResolveContext, ms: MeasurementSeries, ref: SeriesRef, axis: str = "left"
+) -> SeriesPayload:
+    def bucket_at(b: Bucket) -> datetime.datetime:
+        # A day is drawn at the account's noon, like the day series and the regimen markers. A
+        # partial day at either end of the window stays inside it.
+        if ms.grain != "day" or ms.window is None:
+            return b.at
+        return min(max(ctx.local_noon(b.at.date()), ms.window.start), ms.window.end)
+
     second = ref.field == "value2"
     points: list[SeriesPoint] = []
     if ms.grain == "raw":
@@ -658,13 +667,15 @@ def series_payload(ms: MeasurementSeries, ref: SeriesRef, axis: str = "left") ->
         for b in ms.buckets:
             if second:
                 if b.mean2 is not None:
-                    points.append(SeriesPoint(t=b.at, v=b.mean2, lo=b.lo2, hi=b.hi2, n=b.count2))
+                    points.append(
+                        SeriesPoint(t=bucket_at(b), v=b.mean2, lo=b.lo2, hi=b.hi2, n=b.count2)
+                    )
             elif ms.cumulative:
                 if b.total is not None:
-                    points.append(SeriesPoint(t=b.at, v=b.total, n=b.count))
+                    points.append(SeriesPoint(t=bucket_at(b), v=b.total, n=b.count))
             else:
                 points.append(
-                    SeriesPoint(t=b.at, v=b.mean, v2=b.mean2, lo=b.lo, hi=b.hi, n=b.count)
+                    SeriesPoint(t=bucket_at(b), v=b.mean, v2=b.mean2, lo=b.lo, hi=b.hi, n=b.count)
                 )
     return SeriesPayload(
         ref=ref,

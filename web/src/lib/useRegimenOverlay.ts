@@ -21,7 +21,7 @@ import {
   DEFAULT_LANE_CAP,
   type RegimenLane,
 } from "@/lib/regimenOverlay";
-import { dayStartMs, rangeFetchBounds, type TimeRangeSel } from "@/lib/timeRange";
+import { dayStartMs, rangeFetchBounds, type TimeRangeSel, validMeasurementRange } from "@/lib/timeRange";
 import { addDaysIso } from "@/lib/utils";
 
 /** Hard ceiling on ad-hoc dose rows. Passing `limit` disables the endpoint's own 366-day
@@ -49,6 +49,7 @@ export function useRegimenOverlay({
 }): { lanes: RegimenLane[]; isLoading: boolean } {
   const formatContext = useFormatPreferences();
   const win = rangeFetchBounds(range);
+  const validRange = validMeasurementRange(range); // false while a custom date is being typed
   const floor = new Date(Date.now() - MAX_LOOKBACK_DAYS * 86_400_000).toISOString().slice(0, 10);
   const start = win.start > floor ? win.start : floor;
   const end = win.end;
@@ -102,6 +103,7 @@ export function useRegimenOverlay({
   const episodeData = episodes.data;
 
   const lanes = useMemo(() => {
+    if (!validRange) return [];
     if (!suppData && !doseData && !episodeData) return [];
     return buildRegimenLanes(
       {
@@ -116,7 +118,7 @@ export function useRegimenOverlay({
       },
       { includePrivate, cap: DEFAULT_LANE_CAP },
     );
-  }, [suppData, intakeData, doseData, episodeData, start, end, includePrivate, formatContext]);
+  }, [suppData, intakeData, doseData, episodeData, validRange, start, end, includePrivate, formatContext]);
 
   return { lanes, isLoading };
 }

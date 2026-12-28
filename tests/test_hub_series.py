@@ -5,6 +5,8 @@ from __future__ import annotations
 import datetime
 import json
 import uuid
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -15,15 +17,18 @@ from app.models.family import Role
 from app.schemas.hubs import HubWindow, SeriesRef
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
-from app.services.hubs.context import TileError
+from app.services.hubs.context import ResolveContext, TileError
 from app.services.hubs.series import (
     DAY_LOADERS,
+    Bucket,
+    MeasurementSeries,
     Reading,
     decimate,
     load_points,
+    series_payload,
     timed_efficiency,
 )
-from app.services.hubs.windows import resolve_window
+from app.services.hubs.windows import Win, resolve_window
 from tests.hub_helpers import (
     add_login,
     add_reading,
@@ -516,3 +521,48 @@ def test_a_long_blood_pressure_series_keeps_its_diastolic_extremes():
     assert len(kept) <= 1000
     assert readings[1100] in kept
     assert readings[1900] in kept
+
+
+@pytest.mark.parametrize("tz", ["Pacific/Auckland", "America/Los_Angeles", "UTC"])
+def test_a_day_bucket_is_drawn_inside_its_own_account_day(tz):
+    from app.models.measurement import MetricType
+
+    zone = ZoneInfo(tz)
+    # The account's 10 to 13 March, cut off at 17:00 on the last day.
+    win = Win(
+        datetime.datetime(2026, 3, 10, tzinfo=zone).astimezone(datetime.UTC),
+        datetime.datetime(2026, 3, 13, 17, tzinfo=zone).astimezone(datetime.UTC),
+    )
+    days = [
+        win.start.date() + datetime.timedelta(days=n)
+        for n in range((win.end.date() - win.start.date()).days + 1)
+    ]
+    ms = MeasurementSeries(
+        metric=MetricType.heart_rate,
+        custom=None,
+        label="Heart rate",
+        cumulative=False,
+        unit="bpm",
+        grain="day",
+        window=win,
+        buckets=[
+            Bucket(
+                datetime.datetime.combine(d, datetime.time(12), tzinfo=datetime.UTC),
+                *(1, 60.0, 60.0, 60.0, 60.0, 0, None, None, None, None, "bpm"),
+            )
+            for d in days
+        ],
+    )
+    # local_noon reads only the context's zone.
+    context = SimpleNamespace(tz=zone)
+    context.local_noon = lambda day: ResolveContext.local_noon(context, day)
+    drawn = [
+        p.t
+        for p in series_payload(
+            context, ms, SeriesRef(domain="measurement", key="heart_rate")
+        ).points
+    ]
+    assert all(win.start <= t <= win.end for t in drawn)
+    assert drawn == sorted(set(drawn))
+    for day, at in zip(days[1:-1], drawn[1:-1], strict=True):
+        assert at.astimezone(zone) == datetime.datetime.combine(day, datetime.time(12), tzinfo=zone)
