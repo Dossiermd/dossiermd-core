@@ -257,7 +257,7 @@ struct PersonHealthSections: View {
                 // CGM-style analytics for blood-glucose readings (time-in-range, GMI, CV).
                 glucoseBlock
                 DosesSection(repo: repo, fid: fid, memberId: memberId, editable: editable)
-                AssessmentsPersonSection(repo: repo, fid: fid, memberId: memberId, editable: editable)
+                if !session.knownOff("assessments") { AssessmentsPersonSection(repo: repo, fid: fid, memberId: memberId, editable: editable) }
                 SocialHistorySection(repo: repo, familyId: fid, memberId: memberId, editable: editable)
                 // Weight goals are adults-only (children get growth percentiles; the server
                 // enforces it too).
@@ -1121,11 +1121,11 @@ private struct CaregiverSection: View {
         }
     }
 
-    // Latest function screen per instrument the catalog offers (sorted so the newest
-    // taken_on wins). TWIN: web caregiverScreens.
+    // Latest function screen per instrument the catalog offers (the list is newest-first,
+    // two takes of one day included). TWIN: web caregiverScreens.
     private func screenRows(_ screens: [(key: String, label: String)], _ taken: [AssessmentOut]) -> some View {
         var latest: [String: AssessmentOut] = [:]
-        for a in taken.sorted(by: { $0.taken_on < $1.taken_on }) { latest[a.questionnaire_key] = a }
+        for a in taken where latest[a.questionnaire_key] == nil { latest[a.questionnaire_key] = a }
         return ForEach(screens.filter { latest[$0.key] != nil }, id: \.key) { screen in
             if let a = latest[screen.key] {
                 CaregiverFactRow(label: screen.label, value: "\(a.interpretation ?? "Taken") · \(fmtDate(a.taken_on))")

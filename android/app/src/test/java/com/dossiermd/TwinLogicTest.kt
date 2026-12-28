@@ -106,6 +106,7 @@ import com.dossiermd.ui.filterQuestionnaires
 import com.dossiermd.ui.firedFlags
 import com.dossiermd.ui.groupByCategory
 import com.dossiermd.ui.needsCrisisResources
+import com.dossiermd.ui.severeAdvice
 import com.dossiermd.ui.severityWithFlags
 import com.dossiermd.ui.HIDEABLE_FEATURES
 import com.dossiermd.ui.HOUR_MAX_DAYS
@@ -3913,6 +3914,17 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertTrue("genetics" in selfHidden.me.hidden_features)
     }
 
+    @Test
+    fun aFeatureIsKnownOffOnlyWhenHiddenOrReadAsOff() {
+        assertTrue(sessionWith(flags = mapOf("assessments" to false)).knownOff("assessments"))
+        assertTrue(sessionWith().knownOff("assessments"))
+        assertFalse(sessionWith(flags = mapOf("assessments" to true)).knownOff("assessments"))
+        for (state in listOf(com.dossiermd.data.FlagResolution.PENDING, com.dossiermd.data.FlagResolution.ERROR)) {
+            assertFalse(sessionWith().copy(flagResolution = state).knownOff("assessments"))
+            assertTrue(sessionWith(hidden = listOf("assessments")).copy(flagResolution = state).knownOff("assessments"))
+        }
+    }
+
     // --- journal visibility -------------------------------
     // TWIN of web `lib/journal.test.ts` "journal visibility" — same cases, same expectations.
     // These mirror the server's require_journal_access; drift here means the UI either hides a
@@ -5358,10 +5370,26 @@ WORKOUT_SECONDS_VECTORS_V1_END */
 
     @Test
     fun crisisResourcesTriggerRule() {
-        assertTrue(needsCrisisResources(anyCrisisFlag = true, bandSeverity = "none"))
-        assertTrue(needsCrisisResources(anyCrisisFlag = false, bandSeverity = "severe"))
-        assertFalse(needsCrisisResources(anyCrisisFlag = false, bandSeverity = "high"))
-        assertFalse(needsCrisisResources(anyCrisisFlag = false, bandSeverity = null))
+        assertTrue(needsCrisisResources(true, "none", "respiratory"))
+        assertTrue(needsCrisisResources(false, "severe", "mental_health"))
+        assertTrue(needsCrisisResources(false, "severe", "substance_use"))
+        assertFalse(needsCrisisResources(false, "severe", "respiratory"))
+        assertTrue(needsCrisisResources(false, "severe", null))
+        assertFalse(needsCrisisResources(false, "high", "mental_health"))
+        assertFalse(needsCrisisResources(false, null, "mental_health"))
+    }
+
+    @Test
+    fun severeAdviceComesFromASevereBandOnly() {
+        val def = phq9Def().copy(
+            bands = listOf(
+                QuestionnaireBandOut(1, 4, "Grade 4", "high", "Not this"),
+                QuestionnaireBandOut(5, 5, "Grade 5", "severe", "See your doctor promptly."),
+            ),
+        )
+        assertEquals("See your doctor promptly.", severeAdvice(def, 5))
+        assertNull(severeAdvice(def, 4))
+        assertNull(severeAdvice(null, 5))
     }
 
     // --- assessments: picker grouping + filtering --------------------------------

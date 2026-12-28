@@ -100,6 +100,21 @@ class AllEntriesTest {
         Assert.assertFalse(retainFailedFeed(previous, next).entries.any { it.id == "measurement:r1" })
         Assert.assertTrue(retainFailedFeed(previous, next).entries.any { it.id == "sleep:s1" })
     }
+    /** A source the server refuses keeps no rows, so it can't hold the left-out line up. */
+    @Test fun theLeftOutLineGoesWhenOneSourceStaysRefused() {
+        api.on("families/$FAMILY_ID/measurements", "{}", statusCode = 403)
+        val vm = testViewModel(api.repository())
+        try {
+            compose.renderScreen { AllEntriesScreen(vm, testSession(), {}, LocalDate.parse("2026-09-07")) }
+            compose.awaitText("Some entries could not be loaded")
+            PrivateOmitted.note("/families/$FAMILY_ID/supplements", omitted = true)
+            PrivateOmitted.keyArrived(FAMILY_ID)
+            Assert.assertTrue(PrivateOmitted.has(listOf("supplements"), null))
+            compose.waitUntilShowing(10_000) { !PrivateOmitted.has(listOf("supplements"), null) }
+        } finally {
+            PrivateOmitted.clear()
+        }
+    }
     @Test fun unknownSyncedRegimenRequiresBothDoseDomainsEnabled() = runBlocking {
         // The regimen can be created after the first GET and its intake before the second GET.
         api.on("families/$FAMILY_ID/supplements", "[]")

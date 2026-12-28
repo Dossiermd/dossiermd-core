@@ -344,6 +344,7 @@ class ApiService: @unchecked Sendable {
     /// TWIN: Android AuthInterceptor + TokenAuthenticator in Network.kt.
     private func execute(_ req: URLRequest, keysOf familyId: String? = nil) async throws -> (Data, HTTPURLResponse) {
         try refuseWhileViewingOffline(req.url)
+        let keysAtSend = PrivateOmitted.shared.arrivals
         var request = req
         let needsKeys = request.value(forHTTPHeaderField: Self.backgroundWriteHeader) == "0"
         if needsKeys { request.setValue(nil, forHTTPHeaderField: Self.backgroundWriteHeader) }
@@ -448,19 +449,19 @@ class ApiService: @unchecked Sendable {
         guard (200 ..< 300).contains(response.statusCode) else {
             throw authHTTPError(response, data, nowEpochSeconds: tokens.authRetryNow())
         }
-        notePrivateOmitted(request, rawPath, response)
+        notePrivateOmitted(request, rawPath, response, keysAtSend)
         return (data, response)
     }
 
     /// Whether this read left private entries out, for the line its page shows.
-    private func notePrivateOmitted(_ request: URLRequest, _ rawPath: String, _ response: HTTPURLResponse) {
+    private func notePrivateOmitted(_ request: URLRequest, _ rawPath: String, _ response: HTTPURLResponse, _ keysAtSend: Int) {
         let hubId = rawPath.hasSuffix("/hub-data")
             ? request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["hub_id"] as? String
             : nil
         guard request.httpMethod == "GET" || hubId != nil else { return }
         PrivateOmitted.shared.note(
             rawPath + (request.url?.query.map { "?\($0)" } ?? ""),
-            omitted: response.value(forHTTPHeaderField: PRIVATE_OMITTED_HEADER) == "1", hubId: hubId
+            omitted: response.value(forHTTPHeaderField: PRIVATE_OMITTED_HEADER) == "1", hubId: hubId, sentAt: keysAtSend
         )
     }
 
@@ -1470,6 +1471,16 @@ class ApiService: @unchecked Sendable {
         try await request("PATCH",
                           "families/\(p(familyId))/members/\(p(memberId))/journal-visibility",
                           body: JournalVisibilityUpdate(journal_visibility: visibility))
+    }
+
+    /// All of a person's entries, newest first, a page at a time: only UI/JournalShare.swift needs them.
+    func journalPage(_ familyId: String, memberId: String, end: String, before: String?, limit: Int) async throws -> [JournalEntryOut] {
+        try await request("GET", "families/\(p(familyId))/journal-entries",
+                          query: [("member_id", memberId), ("end", end), ("before", before), ("limit", "\(limit)")])
+    }
+
+    func saveJournalWords(_ familyId: String, memberId: String, _ body: JournalWordsUpdate) async throws -> JournalWordsOut {
+        try await request("POST", "families/\(p(familyId))/members/\(p(memberId))/journal-words", body: body)
     }
 
     // --- lifestyle: social history + weight goal (one lazily-created row per person) ---

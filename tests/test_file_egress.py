@@ -47,7 +47,7 @@ def assert_headers(response, suffix):
     assert fallback.endswith(f'.{suffix}"') and extended.endswith(f".{suffix}")
 
 
-@pytest.mark.parametrize("via", ["session", "pat"])
+@pytest.mark.parametrize("via", ["session", "pat", "public"])
 async def test_active_bytes_leave_only_as_inert_download(file_world, via):
     world = file_world
     doc = await world.store("session", "scan.svg", "image/svg+xml", SVG_WITH_SCRIPT)
@@ -72,10 +72,27 @@ async def test_active_bytes_leave_only_as_inert_download(file_world, via):
         assert minted.status_code == 201, minted.text
         headers = {"Authorization": f"Bearer {minted.json()['token']}"}
         url = f"/api/v1/documents/{doc.id}/content"
+    elif via == "public":
+        minted = await world.client.post(
+            f"/families/{world.family}/documents/{doc.id}/share-links",
+            json={"password_protect": False},
+            headers=headers,
+        )
+        assert minted.status_code == 201, minted.text
+        # The server's own answer, before the recipient's page opens it.
+        headers = await handle_headers(world.client, "document", minted.json()["token"])
+        url = SHARED
     response = await _read(world.client, url, headers)
     assert response.status_code == 200, response.text
-    assert response.content == SVG_WITH_SCRIPT
     assert response.headers["content-type"] == "application/octet-stream"
+    if via == "public":
+        # Sealed on the device: the server hands out no readable byte of the file.
+        assert response.content and SVG_WITH_SCRIPT not in response.content
+        assert response.headers["content-disposition"].startswith("attachment")
+        assert response.headers["cache-control"] == "no-store"
+        assert response.headers["x-content-type-options"] == "nosniff"
+        return
+    assert response.content == SVG_WITH_SCRIPT
     assert response.headers["content-disposition"] == (
         f"attachment; filename=\"{doc.id}.bin\"; filename*=UTF-8''{doc.id}.bin"
     )

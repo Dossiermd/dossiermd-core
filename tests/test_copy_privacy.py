@@ -263,6 +263,12 @@ async def _assert_copy(
                 "country": "GB",
             },
         )
+        if private and source == "record":
+            # The event was created with its private source, so it is under the private key,
+            # which the link never carries: like any private item, it refuses the move.
+            assert response.status_code == 409, response.text
+            assert response.json()["detail"]["code"] == "graduation_private_items"
+            return
         assert response.status_code == 201, response.text
         moving_token = response.json()["access_token"]
         destination = (await client.get("/me", headers=_auth(moving_token))).json()["units"][0][

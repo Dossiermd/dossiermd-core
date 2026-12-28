@@ -102,6 +102,27 @@ class AssessmentCardActionsTest {
         compose.onNodeWithText("1 sitting", substring = true).assertExists()
     }
 
+    /** TWIN: web AssessmentsCard.test.tsx / iOS AssessmentPersonWarningTests. */
+    @Test fun aSevereBreathlessnessScoreShowsItsOwnAdviceAndNoCrisisLines() {
+        val def = QuestionnaireDefOut(
+            "mrc", "Breathlessness", "MRC", "respiratory", "Fixture", "Fixture",
+            disclaimer = "Fixture", citation = "Fixture", max_score = 5, questions = emptyList(),
+            bands = listOf(QuestionnaireBandOut(5, 5, "Grade 5", "severe", "Fixture doctor advice")),
+        )
+        api.on("$base/questionnaire-catalog", gson.toJson(QuestionnaireCatalogOut(listOf(def), CrisisResourcesOut(
+            "GB", listOf(CrisisLineOut("Synthetic support line", "000 0000", "Fixture hours")),
+            "https://example.test/help", "Synthetic emergency guidance.",
+        ))))
+        api.on("$base/assessments", gson.toJson(listOf(AssessmentOut(
+            "a", "mem-1", "mrc", day.toString(), 5, 5, "Grade 5", "severe", "severe",
+            emptyList(), mapOf("q1" to 5), created_at = "2026-09-06T08:00:00Z",
+        ))))
+        val repo = api.repository()
+        compose.renderScreen { AssessmentsPersonSection(repo, FAMILY_ID, "mem-1", editable = false) }
+        compose.awaitText("Fixture doctor advice")
+        compose.onNodeWithText("Where to get help").assertDoesNotExist()
+    }
+
     @Test fun remindersRowHasNoClickActionWithAnEmptyCatalog() {
         // Nothing to schedule a reminder for: the foot row must not merely look inert — it must
         // carry no click action at all (the old header button was `enabled = false` here).

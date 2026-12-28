@@ -60,6 +60,11 @@ final class ReportScheduleWrites: ObservableObject {
     /// Sealed schedules created here whose key never got bound to their id: they cannot send
     /// until a new password is set (RESEAL_REQUIRED on the row).
     @Published private(set) var needsNewPassword: Set<String> = []
+    /// True while this device makes a new schedule's password and binds its keys. The schedule
+    /// already exists, so the form stays locked: a second tap would create another one.
+    /// TWIN: Android ReportScheduleWrites.sealingKeys.
+    @Published private(set) var sealingKeys = false
+    var createBusy: Bool { submit.saving || sealingKeys }
     @Published private(set) var passwordOutcomeUnknown = false
     /// (TWIN: Android ReportScheduleWrites.passwordAdmission / web passwordAdmission): a
     /// busy security-check lane is a per-schedule wait and a definite refusal; only an explicit
@@ -94,8 +99,8 @@ final class ReportScheduleWrites: ObservableObject {
     private var epoch = 0
     private var retired = false
     private(set) var writeTask: Task<Void, Never>?
-    var passwordBusy: Bool { submit.saving || password != nil }
-    var createFieldsReadOnly: Bool { submit.saving || submit.editsLocked || createOutcomeUnknown }
+    var passwordBusy: Bool { createBusy || password != nil }
+    var createFieldsReadOnly: Bool { createBusy || submit.editsLocked || createOutcomeUnknown }
 
     func open(_ template: ReportTemplateOut) {
         guard !retired, !passwordBusy else { return }
@@ -124,7 +129,7 @@ final class ReportScheduleWrites: ObservableObject {
             cadence: frozen?.cadence ?? cadence, unknown: createOutcomeUnknown, request: firstRequest)
     }
     func dismissCreate() {
-        guard !submit.saving else { return }
+        guard !createBusy else { return }
         retainCreate()
         if createOutcomeUnknown { refresh += 1 }
         template = nil
@@ -146,6 +151,7 @@ final class ReportScheduleWrites: ObservableObject {
         drafts.removeAll()
         firstRequest = nil
         needsNewPassword = []
+        sealingKeys = false
         createAttemptDropped = false
         submit = CreateSubmit()
         createKey = submit.key
@@ -224,10 +230,12 @@ final class ReportScheduleWrites: ObservableObject {
                 // update leaves it password-required: the row says so and offers "New password"
                 // (new password, new salt, new keys).
                 let scheduleId = created.id
+                sealingKeys = true
                 let password = try? await boundedFormWrite { [repo] in
                     try await OutwardShares.resealSchedule(repo.api, familyId: fid, scheduleId: scheduleId)
                 }
                 guard epoch == generation else { return }
+                sealingKeys = false
                 if let password {
                     self.password = SchedulePassword(password: password, recipient: created.recipient_email,
                         recoveredRecipient: recovering &&
@@ -548,7 +556,7 @@ struct ReportsScreen: View {
                         .sharingAuthHost(scheduleSharing, repo: repo, familyId: fid)
                 }
             }
-            .interactiveDismissDisabled(scheduleWrites.submit.saving || scheduleWrites.password != nil)
+            .interactiveDismissDisabled(scheduleWrites.createBusy || scheduleWrites.password != nil)
         }
     }
 
@@ -772,7 +780,7 @@ private struct ScheduleDialog: View {
     /// The ONE submit — the toolbar button and the keyboard's return both run it; the
     /// recipient check lives in ReportScheduleWrites.create so a direct call gets it too.
     let onCreate: () -> Void
-    private var busy: Bool { writes.submit.saving }
+    private var busy: Bool { writes.createBusy }
 
     var body: some View {
         NavigationStack {
@@ -781,6 +789,7 @@ private struct ScheduleDialog: View {
                     VStack(alignment: .leading, spacing: 10) {
                         MutedText(SCHEDULE_CREATE_NOTE)
                         writes.createRecovery(onRetry: onCreate)
+                        if writes.sealingKeys { MutedText(OutwardSharingCopy.PREPARING) }
                         if writes.createOutcomeUnknown { MutedText(SCHEDULE_CREATE_RETRY_NOTE) }
                         RecipientEmailField(repo: repo, familyId: fid, value: writes.email,
                             label: "Recipient email", error: writes.recipientError,

@@ -203,6 +203,18 @@ async def admit_supply_stock(redis: RedisScriptClient | None, family_id: UUID) -
     )
 
 
+async def admit_journal_words(redis: RedisScriptClient | None, family_id: UUID) -> None:
+    """One batch of an author's journal words saved in their other form, charged before the
+    access check or any decrypt. The apps send a long journal as many batches in a row."""
+    await _admit_closed(
+        redis,
+        key=f"rl:journal-words:family:{family_id}",
+        limiter_id="journal.words.family",
+        limit=120,
+        unavailable="Journal changes are temporarily unavailable. Try again.",
+    )
+
+
 # One report review preview or reviewed reassembly decrypts a whole selected report.
 REPORT_WORK_FAMILY_LIMIT = 30
 

@@ -429,6 +429,7 @@ Twin: iOS `Security/VaultCustody.swift` / `App/MainViewModel.swift`, Android
 - **Journal prose.** `mustSealOwnJournal` is the one rule: always for a session the OPAQUE flow
   opened (`markOpaqueSession`). A dictated note leaves as the day's whole sealed prose
   (`sealVoiceJournalAction`); with no key the save is refused, never sent as plain text.
+  Words from another journal keep their seal until they change (`sealedAsWritten`) and are never shared.
 - **Account flows (second pass).** `lib/opaqueAccount.ts` holds every flow after sign-in for a
   login (the password is never sent); the endpoints are thin `api.*` methods. Two rules bind
   all of them: (1) **no request carries the password** (or new password, or recovery phrase) in

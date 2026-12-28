@@ -78,6 +78,24 @@ import UIKit
         }
     }
 
+    /// Twin: Android QuestionnaireAttributionTest.perQuestionTrendEndsOnTheLastRecordedOfOneDay.
+    func testPerQuestionTrendEndsOnTheLastRecordedOfOneDay() throws {
+        let def = try definition("mem8", mem8)
+        // Newest first, as the server lists them.
+        let rows = try [7, 5].map { answer in
+            let json: [String: Any] = [
+                "id": "a\(answer)", "member_id": "mem-1", "questionnaire_key": "mem8",
+                "taken_on": "2026-10-10", "score": 0, "max_score": 1, "interpretation": "Low risk",
+                "severity": "none", "answers": ["q1": answer], "created_at": "2026-10-10T0\(answer):00:00Z",
+            ]
+            return try JSONDecoder().decode(AssessmentOut.self,
+                from: JSONSerialization.data(withJSONObject: json))
+        }
+        let labels = renderedLabels(in: PerQuestionTrend(def: def, rows: rows, expanded: true), awaiting: "mem8 question")
+        XCTAssertTrue(labels.contains("7"))
+        XCTAssertFalse(labels.contains("5"))
+    }
+
     func testExpandedPerQuestionTrendRendersRequiredMem8Notice() throws {
         var def = try definition("mem8", mem8)
         def.available_for_new = false

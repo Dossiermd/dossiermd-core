@@ -35,6 +35,12 @@ struct Session {
     func flag(_ key: String) -> Bool {
         operatorFlag(key) && !me.hidden_features.contains(key)
     }
+    /// Off for certain, not merely unread. For a section that may hold a warning: a failed flag
+    /// read must not hide it. Twins: Android `knownOff`, web `useOperatorFlagOff`.
+    func knownOff(_ key: String) -> Bool {
+        me.hidden_features.contains(key)
+            || (flagResolution == .resolved && !operatorFlagValue(featureFlags, key))
+    }
 
     var canCreateApiKey: Bool { featureFlagsLive && flag("public_api") }
 
@@ -1786,6 +1792,7 @@ final class DossierMDRepository: @unchecked Sendable {
     private let vaultRefreshLock = NSLock()
     private var lastVaultRefreshMs: Int64 = 0
     private var vaultSweep: Task<Void, Never>?
+    private var vaultTopUps: [String: Task<Void, Never>] = [:]
     private var vaultSweepSerial = 0
     private var vaultPublication = VaultRefreshGuard()
     private var mePublication = VaultRefreshGuard()
@@ -1887,17 +1894,23 @@ final class DossierMDRepository: @unchecked Sendable {
     }
 
     /// Reads one dataset again after a write that is not a capture changed it (a capture's own
-    /// confirmation already asks for a sweep): the food diary and the care team. A top-up that
+    /// confirmation already asks for a sweep): the food diary, the care team, records and medications. A
+    /// later change of the same dataset replaces a read still under way: that one may lack it, and
+    /// records can be many pages. A top-up that
     /// fails leaves the version before the write as the offline copy, so it is tried again a few times;
     /// a wipe or a newer sign-in ends it. TWIN: Android `refreshVaultDataset`.
     func refreshVaultDataset(_ dataset: String) {
-        guard [VaultDatasets.FOOD_ENTRIES, VaultDatasets.CARE_PROVIDERS].contains(dataset), let v = vault, let scope = v.activeScope() else { return }
+        guard [VaultDatasets.FOOD_ENTRIES, VaultDatasets.CARE_PROVIDERS, VaultDatasets.RECORDS, VaultDatasets.SUPPLEMENTS].contains(dataset), let v = vault, let scope = v.activeScope() else { return }
         let epoch = withSweepState { vaultPublication }
-        Task.detached { [rawApi] in
-            for wait in [0] + Self.VAULT_TOP_UP_RETRY_SECONDS {
-                try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
-                guard epoch.active else { return }
-                if await VaultSync.refreshDataset(api: rawApi, vault: v, uid: scope.user, fid: scope.family, dataset: dataset, epoch: epoch) { return }
+        // Started and kept under one lock, so that the read kept is the one that started last.
+        withSweepState {
+            vaultTopUps[dataset]?.cancel()
+            vaultTopUps[dataset] = Task.detached { [rawApi] in
+                for wait in [0] + Self.VAULT_TOP_UP_RETRY_SECONDS {
+                    try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
+                    guard epoch.active, !Task.isCancelled else { return }
+                    if await VaultSync.refreshDataset(api: rawApi, vault: v, uid: scope.user, fid: scope.family, dataset: dataset, epoch: epoch) { return }
+                }
             }
         }
     }
@@ -2545,13 +2558,13 @@ final class DossierMDRepository: @unchecked Sendable {
     /// when the key is unavailable: plain prose is never sent in its place.
     /// TWIN: Android DossierMDRepository.kt saveJournalEntry.
     static func sealedJournalBody(
-        _ body: JournalEntryUpsert, authorUserId: String?
+        _ body: JournalEntryUpsert, familyId: String, authorUserId: String?
     ) throws -> JournalEntryUpsert {
         guard let uid = authorUserId, !uid.isEmpty, !body.text.isEmpty, (body.encrypted_text ?? "").isEmpty else {
             return body
         }
         guard let sealed = VaultCustody.encryptJournalText(
-            authorUserId: uid, entryDateIso: body.entry_date, plaintext: body.text
+            authorUserId: uid, entryDateIso: body.entry_date, plaintext: body.text, familyId: familyId, memberId: body.member_id
         ) else {
             throw TnoCryptoError.invalidInput("Private diary encryption key is locked")
         }
@@ -2578,7 +2591,7 @@ final class DossierMDRepository: @unchecked Sendable {
         idempotencyKey: String? = nil,
         sealAuthorUserId: String? = nil
     ) async throws -> QuickLogOutcome {
-        let wireBody = try Self.sealedJournalBody(body, authorUserId: sealAuthorUserId)
+        let wireBody = try Self.sealedJournalBody(body, familyId: familyId, authorUserId: sealAuthorUserId)
         return try await quickLog(familyId, "journal_entry", "journal-entries", wireBody, method: "PUT", idempotencyKey: idempotencyKey) { [api] captured in
             return try await api.upsertJournalEntry(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
         }

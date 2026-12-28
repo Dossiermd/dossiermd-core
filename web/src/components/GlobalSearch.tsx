@@ -35,6 +35,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { useActiveMember } from "@/providers/ActiveMemberProvider";
 import { BROWSER_BOUNDARY_EVENT } from "@/lib/browserSession";
 import { regimenItemPath } from "@/lib/linkedItem";
+import { onPrivateKeyArrived } from "@/lib/privateOmitted";
 import { useUnit } from "@/providers/UnitProvider";
 
 type IconType = typeof User;
@@ -161,6 +162,8 @@ function SearchPalette() {
   const [results, setResults] = useState<SearchResults | null>(null);
   const [phase, setPhase] = useState<"idle" | "pending" | "failed" | "known">("idle");
   const [retry, setRetry] = useState(0);
+  // Hits found without the private key are short too, and live outside the query cache.
+  useEffect(() => onPrivateKeyArrived(() => setRetry((n) => n + 1)), []);
   const [selectionError, setSelectionError] = useState<string | null>(null);
   const [retryHit, setRetryHit] = useState<SearchHit | null>(null);
   const [selecting, setSelecting] = useState(false);

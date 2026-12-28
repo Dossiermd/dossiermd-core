@@ -121,7 +121,8 @@ async def list_assessments(
         stmt = stmt.where(Assessment.taken_on >= start)
     if end is not None:
         stmt = stmt.where(Assessment.taken_on <= end)
-    stmt = stmt.order_by(Assessment.taken_on.desc())
+    # Clients read the first row of a questionnaire as its latest result, warnings included.
+    stmt = stmt.order_by(Assessment.taken_on.desc(), Assessment.created_at.desc())
     stmt = stmt.limit(limit if limit is not None else DEFAULT_LIST_LIMIT)
     rows = list((await session.execute(stmt)).scalars())
     if not rows:

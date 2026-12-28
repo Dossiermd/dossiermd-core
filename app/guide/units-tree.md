@@ -359,6 +359,9 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   carries the live link's scope so each client's grant dialog asks first (twin `web/src/lib/breakGlass.ts`).
   `BreakGlassRequest.member_name`/`sections`/`include_private` snapshot the request
   (sections/private overwritten with what was minted at release); the grantee's history reads them.
+  The owner family's activity log names the people: who asked (`break_glass_request`), who declined
+  (`break_glass_veto`) and the admin whose poll or reissue received the link (`break_glass_release`,
+  not written when a grant without keys hands nothing over).
   The services never publish — the API publishes after commit, to owner AND grantee (the other
   family only while the connection is accepted). Create/edit stay owner/admin, but the covered person's own login (member role
   or higher; viewers only list) can list, veto and delete grants and requests about themselves.

@@ -24395,7 +24395,7 @@
           {
             "arguments": [],
             "call_chain": [],
-            "callable": "app.deps.require_family_member",
+            "callable": "app.deps.require_locked_family_member",
             "kind": "dependency",
             "phase": "handler",
             "regression_node": ""
@@ -24446,6 +24446,76 @@
         "reason": "bounded-db; missing closed-admission"
       },
       "limiter_ids": [],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "patient-session",
+      "session_adapter": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "capability",
+          "Bearer patient access-token session only; no public capability token/hash resolver or PAT is accepted on this reviewed operation."
+        ],
+        [
+          "feature",
+          "No require_flag dependency or inline registered feature check on this operation; catalog/classification enums, data filters and input validation do not count as feature gates."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_user",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": ""
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.require_family_member",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": ""
+          },
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.journal.save_journal_words",
+              "app.services.journal.require_journal_access"
+            ],
+            "callable": "app.services.journal.require_journal_access",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_tno_shared_journal.py::test_nobody_but_the_author_saves_the_words"
+          }
+        ],
+        "reason": "",
+        "role": "member",
+        "scope": null,
+        "subject_rule": "Current active access-token login must hold member/admin/owner role in the path family. admit_journal_words charges the closed per-family journal.words.family budget (120/minute) before any lookup, lock or decrypt. Then the family crypto lock and journal.require_journal_access as a write, and the caller must be the person's own linked login: an unclaimed person's caregiver is refused. Plain words are taken only while journal_visibility=family and sealed words only while it is private (409 journal_visibility_changed). Entries are selected by path family, path person and id; at most 25 per request, each with the revision it was read at. A changed, unknown, unreadable or already converted entry is skipped and named. Only the words change, never the mood, tags, links or revision."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db",
+        "decrypt"
+      ],
+      "endpoint": "app.api.journal.save_journal_words",
+      "exposure": "public",
+      "family_source": "path",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/families/{family_id}/members/{member_id}/journal-words"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "journal.words.family"
+      ],
       "overlap_reasons": [],
       "payload_bounds": [],
       "realm": "patient-session",

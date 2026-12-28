@@ -4961,6 +4961,34 @@ class JournalVisibilityOut(BaseModel):
     journal_visibility: JournalVisibility
 
 
+class JournalWordsItem(BaseModel):
+    """One entry's words in their other form: exactly one of the two fields."""
+
+    id: uuid.UUID
+    expected_updated_at: datetime.datetime
+    # A sealed entry can hold up to 16 KiB, which the server could not see when it was saved.
+    text: ClinicalText | None = Field(default=None, min_length=1)
+    encrypted_text: str | None = Field(default=None, min_length=1, max_length=24_000)
+
+    @model_validator(mode="after")
+    def _one_form(self) -> JournalWordsItem:
+        if (self.text is None) == (self.encrypted_text is None):
+            raise ValueError("send either text or encrypted_text")
+        return self
+
+
+class JournalWordsUpdate(BaseModel):
+    """The author's device saves the words of its own entries again: plain while the journal is
+    shared with the family, sealed while it is private."""
+
+    entries: list[JournalWordsItem] = Field(min_length=1, max_length=25)
+
+
+class JournalWordsOut(BaseModel):
+    # Entries left as they were: changed since they were read, or already in that form.
+    skipped_ids: list[uuid.UUID]
+
+
 class SleepDataUnreadableOut(BaseModel):
     code: Literal["sleep_data_unreadable"]
 
