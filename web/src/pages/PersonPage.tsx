@@ -683,7 +683,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
     items.push({ id: "supplements", label: "Supplements" });
     items.push({ id: "doses", label: "Doses" });
     if (flag("treatments")) items.push({ id: "treatments", label: "Treatment cycles" });
-    items.push({ id: "assessments", label: "Assessments" });
+    if (flag("assessments")) items.push({ id: "assessments", label: "Assessments" });
     items.push({ id: "sleep", label: "Sleep" });
     items.push({ id: "cycle", label: "Cycle" });
     items.push({ id: "nutrition", label: "Nutrition" });
@@ -1243,9 +1243,11 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
             )}
 
             {/* Open, so a questionnaire's warning is never behind a closed section. */}
-            <CollapsedSection id="assessments" title="Assessments" defaultOpen anchored={isAnchored("assessments")} className="lg:col-span-2">
-              <AssessmentsCard familyId={activeUnit.id} member={m} />
-            </CollapsedSection>
+            {flag("assessments") && (
+              <CollapsedSection id="assessments" title="Assessments" defaultOpen anchored={isAnchored("assessments")} className="lg:col-span-2">
+                <AssessmentsCard familyId={activeUnit.id} member={m} />
+              </CollapsedSection>
+            )}
 
             <CollapsedSection
               id="sleep"

@@ -519,7 +519,8 @@ private struct InstrumentChart: View {
     let rows: [AssessmentOut]
 
     var body: some View {
-        let sorted = rows.sorted { $0.taken_on < $1.taken_on }
+        // Reversed first (rows are newest-first), so two takes of one day stay in order too.
+        let sorted = rows.reversed().sorted { $0.taken_on < $1.taken_on }
         if sorted.count >= 2 {
             let pts = sorted.map { a in
                 MeasurementOut(
@@ -861,7 +862,7 @@ struct PerQuestionTrend: View {
 
     var body: some View {
         if rows.count >= 2 {
-            let oldestFirst = rows.sorted { $0.taken_on < $1.taken_on }
+            let oldestFirst = rows.reversed().sorted { $0.taken_on < $1.taken_on }
             Button(expanded ? "Hide per-question trend" : "Per-question trend") {
                 expanded.toggle()
             }

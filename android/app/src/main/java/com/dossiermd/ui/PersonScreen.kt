@@ -1320,7 +1320,7 @@ private fun PersonHealthSections(
     if (meds) DosesSection(repo, fid, memberId, editable, memberName = memberName)
 
     if (profile) {
-    AssessmentsPersonSection(repo = repo, fid = fid, memberId = memberId, editable = editable)
+    if (session.flag("assessments")) AssessmentsPersonSection(repo = repo, fid = fid, memberId = memberId, editable = editable)
 
     SocialHistorySection(repo, fid, memberId, editable)
 
@@ -1727,14 +1727,14 @@ private fun CaregiverSection(
             )
         }
 
-        // Latest function screen per instrument the catalog offers (sorted so the newest
-        // taken_on wins). TWIN: web caregiverScreens.
+        // Latest function screen per instrument the catalog offers (the list is newest-first,
+        // two takes of one day included). TWIN: web caregiverScreens.
         val screens = zipKnown(catalog.readFact(), assessments.readFact()) { offered, taken ->
             val instruments = caregiverScreens(offered.questionnaires)
             val screenKeys = instruments.map { it.first }
             val latest = taken
                 .filter { it.questionnaire_key in screenKeys }
-                .sortedBy { it.taken_on }
+                .distinctBy { it.questionnaire_key }
                 .associateBy { it.questionnaire_key }
             instruments.mapNotNull { (key, label) -> latest[key]?.let { label to it } }
         }

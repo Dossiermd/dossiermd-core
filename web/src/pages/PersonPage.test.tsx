@@ -88,7 +88,7 @@ vi.mock("@/lib/api", async (original) => {
     ...actual,
     api: {
       ...actual.api,
-      featureFlags: vi.fn().mockResolvedValue({genetics: true, documents: true, family_history: true, labs: true, reports: true}),
+      featureFlags: vi.fn().mockResolvedValue({genetics: true, documents: true, family_history: true, labs: true, reports: true, assessments: true}),
       getMember: vi.fn(),
       listMembers: vi.fn(),
       listMemberships: vi.fn(),

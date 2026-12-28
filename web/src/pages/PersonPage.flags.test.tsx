@@ -77,11 +77,13 @@ it("viewer Person reads genetics without an edit action and drops a held variant
 });
 
 it.each(["off", "hidden"])("%s optional sections and nav chips are absent, not permanent loaders", async state => {
-  vi.spyOn(api, "featureFlags").mockResolvedValue({documents: state !== "off", labs: state !== "off", family_history: state !== "off"});
+  vi.spyOn(api, "featureFlags").mockResolvedValue({documents: state !== "off", labs: state !== "off", family_history: state !== "off", assessments: state !== "off"});
   renderFlagHarness(<PersonPage />, {domains: true, path: "/people/member-a", route: "/people/:memberId",
-    hidden: state === "hidden" ? ["documents", "labs", "family_history"] : []});
+    hidden: state === "hidden" ? ["documents", "labs", "family_history", "assessments"] : []});
   await waitFor(() => expect(api.listRecords).toHaveBeenCalled());
   expect(screen.queryByText("Hereditary risk")).toBeNull();
   expect(document.getElementById("documents")).toBeNull();
   expect(document.getElementById("labs")).toBeNull();
+  expect(document.getElementById("assessments")).toBeNull();
+  expect(screen.queryByRole("link", { name: "Assessments" })).toBeNull();
 });

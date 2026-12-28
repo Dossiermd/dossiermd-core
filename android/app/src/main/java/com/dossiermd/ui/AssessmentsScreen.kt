@@ -452,7 +452,8 @@ private fun ScopedAssessmentsScreen(
 
 @Composable
 private fun InstrumentChart(def: QuestionnaireDefOut, rows: List<AssessmentOut>) {
-    val sorted = rows.sortedBy { it.taken_on }
+    // Reversed first (rows are newest-first), so two takes of one day stay in order too.
+    val sorted = rows.asReversed().sortedBy { it.taken_on }
     if (sorted.size < 2) return
     val pts = sorted.map { a ->
         MeasurementOut(
@@ -680,7 +681,7 @@ private fun ScheduleRetakeDialog(
 internal fun PerQuestionTrend(def: QuestionnaireDefOut, rows: List<AssessmentOut>) {
     if (rows.size < 2) return
     var expanded by remember { mutableStateOf(false) }
-    val oldestFirst = remember(rows) { rows.sortedBy { it.taken_on } }
+    val oldestFirst = remember(rows) { rows.asReversed().sortedBy { it.taken_on } }
     TextButton(onClick = { expanded = !expanded }) {
         Text(if (expanded) "Hide per-question trend" else "Per-question trend")
     }

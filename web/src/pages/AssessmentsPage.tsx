@@ -117,7 +117,9 @@ function InstrumentSection({
   // Map scores into the shared chart (score over time). Oldest → newest for the line.
   const chart: Measurement[] = useMemo(
     () =>
+      // Rows are newest-first; reversed first, so two takes of one day stay in order too.
       [...rows]
+        .reverse()
         .map((a) => ({
           id: a.id,
           member_id: a.member_id,
