@@ -1068,7 +1068,7 @@ struct IntimacyDialog: View {
     /// Neither Cancel nor a swipe abandons a write in flight, and an unresolved one asks first.
     private func leave() {
         guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { close() }
+        if submit.unconfirmed { leaving = true } else { close() }
     }
 
     // A quick log through ONE retained keyed attempt: the day and choice
@@ -1166,7 +1166,7 @@ struct IntimacyDialog: View {
             }
         }
         .leaveFormPrompt($leaving, onLeave: close)
-        .interactiveDismissDisabled(submit.saving || submit.snapshot != nil)
+        .interactiveDismissDisabled(submit.saving || submit.unconfirmed)
         .observeCaptures(repo, captures, "\(familyId)|\(memberId)")
         .onChange(of: captures.writes.map(\.idempotencyKey)) { _, _ in
             let current = captures.current(repo)

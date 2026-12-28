@@ -1096,7 +1096,7 @@ function ChartNotes({
             size="sm"
             onClick={() => {
               if (write.busy) return;
-              if (open && write.snapshot) { setConfirmLeave(true); return; }
+              if (open && write.unconfirmed) { setConfirmLeave(true); return; }
               if (!write.snapshot) setAtDate(today());
               if (!write.snapshot) setAtTime(zonedHhmm(new Date().toISOString()));
               setOpen((o) => !o);

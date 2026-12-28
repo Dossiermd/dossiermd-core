@@ -358,6 +358,51 @@ async def test_chat_rejects_explicit_pending_person_without_persisting(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("endpoint", ["chat", "chat/stream"])
+@pytest.mark.parametrize("fails_in", ["_prepare_exchange", "_persist_exchange"])
+async def test_a_failed_answer_keeps_the_log_of_every_key_use(
+    client, monkeypatch, endpoint, fails_in
+):
+    from fastapi import HTTPException
+    from sqlalchemy import select
+
+    from app import db
+    from app.api import assistant
+    from app.models.audit import AuditAction, AuditLog
+
+    token, unit, _ = await _ctx(client, "chat-key-log@example.com")
+    real = getattr(assistant, fails_in)
+    opened = []
+
+    async def then_fail(session, *args, **kwargs):
+        await real(session, *args, **kwargs)
+        opened.extend(entry[1] for entry in session.info["mm_key_unwrap_agg"].values())
+        raise HTTPException(409, "refused")
+
+    async def key_uses() -> dict[uuid.UUID, int]:
+        async with db.SessionLocal() as session:
+            rows = await session.execute(
+                select(AuditLog.id, AuditLog.reason).where(
+                    AuditLog.family_id == uuid.UUID(unit),
+                    AuditLog.action == AuditAction.key_unwrap,
+                )
+            )
+            return {row.id: int(row.reason.split()[0]) for row in rows}
+
+    before = await key_uses()
+    monkeypatch.setattr(assistant, fails_in, then_fail)
+    response = await client.post(
+        f"/families/{unit}/assistant/{endpoint}",
+        json={"question": "How am I doing?"},
+        headers=_auth(token),
+    )
+    assert response.status_code == (200 if endpoint == "chat/stream" else 409), response.text
+    assert opened and opened[0] >= 1
+    kept = [count for row, count in (await key_uses()).items() if row not in before]
+    assert opened[0] in kept
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("endpoint", ["chat", "chat/stream"])
 @pytest.mark.parametrize("existing_thread", [False, True])
 async def test_chat_with_active_person_persists_exchange(client, endpoint, existing_thread):
     token, unit, me = await _ctx(client, "active-chat@example.com")

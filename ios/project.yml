@@ -218,6 +218,8 @@ targets:
         buildPhase: resources
       - path: ../tests/fixtures/family_key_change_v1.json
         buildPhase: resources
+      - path: ../tests/fixtures/family_key_gate_v1.json
+        buildPhase: resources
       - path: ../tests/fixtures/private_omitted_v1.json
         buildPhase: resources
     # The widget chart maths + snapshot schema (DossierMDWidgetsShared) are pure, so they are

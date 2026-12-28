@@ -51,6 +51,14 @@ final class ReadFailureTests: XCTestCase {
         XCTAssertEqual(readFailure(DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "PRIVATE"))), ReadFailure(kind: .unavailable))
     }
 
+    /// Only the server's own key-epoch refusal says the keys changed.
+    func testChangedKeysHaveTheirOwnSentence() {
+        let changed = readFailure(VaultKeysChangedError())
+        XCTAssertEqual(changed.kind, .keysChanged)
+        XCTAssertEqual(readFailureMessage(changed), VAULT_KEYS_CHANGED)
+        XCTAssertEqual(readFailure(ApiError.http(status: 428, body: "{}", contentType: "application/json", requestId: id, retryAfterSeconds: nil)).kind, .unavailable)
+    }
+
     /// A saved copy that does not open is said to be unreadable, never "nothing saved" and never an
     /// empty list, after a failed attempt and while known offline alike. TWIN: Android ReadFailureTest.
     func testASavedCopyThatCannotBeOpenedIsReportedAsUnreadable() async throws {

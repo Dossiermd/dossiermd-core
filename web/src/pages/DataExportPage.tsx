@@ -164,7 +164,7 @@ function DataExportContent() {
     mutationFn: async ({ file, force }: { file: File; force?: boolean }) => {
       if (!activeUnit || !user) throw new Error("no unit");
       const session = sessionIdentity();
-      const archive = await archiveForImport(file, user.id, importPassphrase);
+      const archive = await archiveForImport(file, importPassphrase);
       // Opening a large archive takes a while: it must not go out under the next person's sign-in.
       if (sessionIdentity() !== session) throw new RecentAuthCancelled();
       return api.importArchive(activeUnit.id, archive, file.name, force);

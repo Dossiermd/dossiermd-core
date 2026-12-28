@@ -6,6 +6,7 @@ import XCTest
 final class FamilyKeyChangeTests: XCTestCase {
     private let family = "00000000-0000-4000-8000-0000000000a1"
     private let left = "00000000-0000-4000-8000-0000000000a9"
+    private let second = "00000000-0000-4000-8000-0000000000a2"
     private let relative = "00000000-0000-4000-8000-0000000000b2"
     private let xwingSeed = Data((1...32).map { UInt8($0) })
     private let edSeed = Data((33...64).map { UInt8($0) })
@@ -58,6 +59,22 @@ final class FamilyKeyChangeTests: XCTestCase {
             wrapped_vk: TnoCrypto.b64uEncode(wrapped), signer_user_id: keys.user_id,
             signature: TnoCrypto.b64uEncode(try TnoCrypto.ed25519Sign(
                 edSeed, Data("dm-fmk-sig-v3|".utf8) + aad + Data("|".utf8) + wrapped)))]
+        return keys
+    }
+
+    /// `vaultKeys(epoch)` plus a second family's copy, whose signature does not match.
+    private func withUnreadableFamily(_ epoch: Int) throws -> VaultKeysOut {
+        var keys = try vaultKeys(epoch)
+        var bad = try XCTUnwrap(keys.family_keys?.first)
+        bad.family_id = second
+        keys.family_keys?.insert(bad, at: 0)
+        return keys
+    }
+
+    private func waiting(_ families: String...) throws -> VaultKeysOut {
+        var keys = try vaultKeys(1)
+        keys.family_keys = []
+        keys.pending_family_keys = families.map { PendingFamilyKeyOut(family_id: $0, key_epoch: 1, code: "awaiting_family_key") }
         return keys
     }
 
@@ -171,6 +188,18 @@ final class FamilyKeyChangeTests: XCTestCase {
             XCTAssertEqual(notificationActionRoute(note), destination)
             XCTAssertTrue(isAllowedPendingRoute(destination))
         }
+    }
+
+    func testGateCopyMatchesTheSharedFixture() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "family_key_gate_v1", withExtension: "json"))
+        let all = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        XCTAssertEqual(Set(all.keys), ["copy"])
+        XCTAssertEqual(all["copy"] as? [String: String], [
+            "waiting_title": FamilyKeyGateCopy.WAITING_TITLE, "waiting_body": FamilyKeyGateCopy.WAITING_BODY,
+            "waiting_still": FamilyKeyGateCopy.WAITING_STILL, "check_failed": FamilyKeyGateCopy.CHECK_FAILED,
+            "check_again": FamilyKeyGateCopy.CHECK_AGAIN, "unreadable_title": FamilyKeyGateCopy.UNREADABLE_TITLE,
+            "unreadable_body": FamilyKeyGateCopy.UNREADABLE_BODY, "try_again": FamilyKeyGateCopy.TRY_AGAIN,
+        ])
     }
 
     // MARK: - The owner's phone
@@ -322,6 +351,18 @@ final class FamilyKeyChangeTests: XCTestCase {
             XCTAssertTrue(error is FamilyKeyChange.OldKeysError)
         }
         XCTAssertEqual(VaultUnlockPrompt.shared.familyId, family)
+
+        // The owner asked, so it can be asked for even for a copy that didn't open before.
+        VaultUnlockPrompt.shared.unreadable(family, epoch: 2)
+        VaultUnlockPrompt.shared.later()
+        do { try await change(); XCTFail("sent with old keys") } catch {
+            XCTAssertTrue(error is FamilyKeyChange.OldKeysError)
+        }
+        // One sheet at a time: the change sheet opens it once it has closed.
+        XCTAssertFalse(VaultUnlockPrompt.shared.open)
+        VaultUnlockPrompt.shared.show()
+        XCTAssertTrue(VaultUnlockPrompt.shared.open)
+        XCTAssertEqual(VaultUnlockPrompt.shared.familyId, family)
         XCTAssertNil(FamilyKeyChange.shared.pending)
         XCTAssertEqual(RecoveryURLProtocol.count("/auth/opaque/reauth/start"), 0)
     }
@@ -404,6 +445,256 @@ final class FamilyKeyChangeTests: XCTestCase {
         XCTAssertEqual(fixture.tokens.loginGeneration(), before, "the session ended")
         XCTAssertEqual(fixture.tokens.refreshToken(), "refresh-1")
         XCTAssertEqual(RecoveryURLProtocol.count("/auth/opaque/reauth/finish"), 1)
+    }
+
+    /// One family whose copy doesn't open never locks the login out of the others.
+    @MainActor func testOneUnreadableCopyLeavesTheOtherFamiliesOpen() throws {
+        try signIn()
+        OfflineState.shared.markOnline()
+        let prompt = VaultUnlockPrompt.shared
+        XCTAssertEqual(try VaultCustody.unlockFromVaultKeys(try withUnreadableFamily(2), muk: try unlockKey(), baseURL: Network.baseURL), 1)
+        XCTAssertEqual(VaultCustody.heldKeyEpoch(family), 2)
+        XCTAssertNil(VaultCustody.heldKeyEpoch(second))
+        XCTAssertNil(prompt.blockOf(family))
+        XCTAssertEqual(prompt.blockOf(second), .unreadable)
+        XCTAssertTrue(familyKeyGated(Dest.Home.route, second))
+        XCTAssertTrue(familyKeyGated("person/member-1", second))
+        XCTAssertFalse(familyKeyGated(Dest.Home.route, family))
+        XCTAssertFalse(familyKeyGated(Dest.Security.route, second))
+        XCTAssertFalse(familyKeyGated("support/ticket-1", second))
+        XCTAssertFalse(familyKeyGated("settings?panel=features", second))
+
+        // A refused read doesn't ask for a password that opens nothing, until its keys change again.
+        prompt.raise(second, neededEpoch: 2)
+        XCTAssertNil(prompt.familyId)
+        prompt.raise(second, neededEpoch: 3)
+        XCTAssertEqual(prompt.familyId, second)
+        XCTAssertNil(prompt.blockOf(second))
+        prompt.later()
+
+        _ = try VaultCustody.unlockFromVaultKeys(try withUnreadableFamily(2), muk: try unlockKey(), baseURL: Network.baseURL)
+        XCTAssertEqual(prompt.blockOf(second), .unreadable)
+        prompt.keepOnly([family])
+        XCTAssertNil(prompt.blockOf(second))
+    }
+
+    /// The right password closes the sheet, though another family's copy doesn't open.
+    func testTheSheetDoesNotMoveOnToACopyThatDoesNotOpen() throws {
+        try signIn()
+        let prompt = VaultUnlockPrompt.shared
+        prompt.raise(second, neededEpoch: 2)
+        prompt.raise(family, neededEpoch: 2)
+        _ = try VaultCustody.unlockFromVaultKeys(try withUnreadableFamily(2), muk: try unlockKey(), baseURL: Network.baseURL)
+        XCTAssertFalse(prompt.open)
+        XCTAssertNil(prompt.familyId)
+        XCTAssertEqual(prompt.blockOf(second), .unreadable)
+    }
+
+    /// After a restart nothing says that a copy doesn't open, so the page's own check shows the banner only.
+    func testAPagesOwnCheckOpensNoSheet() async throws {
+        try signIn()
+        let prompt = VaultUnlockPrompt.shared
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(body: try json(try withUnreadableFamily(1))))
+        try await fixture.repository.checkFamilyKeys(second)
+        XCTAssertEqual(prompt.familyId, second)
+        XCTAssertFalse(prompt.open)
+        prompt.show()
+        XCTAssertTrue(prompt.open)
+    }
+
+    /// The one check that can ask for the password doesn't give up on a server that didn't answer.
+    @MainActor func testACheckWithoutAnAnswerIsAskedAgain() async throws {
+        try signIn()
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(status: 503, body: "{}"))
+        let repo = fixture.repository
+        let check = Task { await checkMissingFamilyKeys(repo, second) }
+        defer { check.cancel() }
+        try await wait("the first check") { RecoveryURLProtocol.count("/auth/vault-keys") > 0 }
+        XCTAssertNil(VaultUnlockPrompt.shared.familyId)
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(body: try json(try withUnreadableFamily(1))))
+        try await wait("the prompt") { VaultUnlockPrompt.shared.familyId == second }
+        await check.value
+    }
+
+    /// A refused read whose own key read got no answer asks for the password, though no password may
+    /// help: the check then finds out that an owner still has to share the key.
+    @MainActor func testAPromptRaisedWithoutAnAnswerIsCheckedAgain() async throws {
+        try signIn()
+        let prompt = VaultUnlockPrompt.shared, repo = fixture.repository
+        prompt.raise(second, neededEpoch: 1)
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(body: try json(try waiting(second))))
+        await checkMissingFamilyKeys(repo, second)
+        XCTAssertEqual(prompt.blockOf(second), .waiting)
+        XCTAssertNil(prompt.familyId)
+        XCTAssertFalse(prompt.open)
+        // The page says so now: nothing more to ask.
+        let asked = RecoveryURLProtocol.count("/auth/vault-keys")
+        await checkMissingFamilyKeys(repo, second)
+        XCTAssertEqual(RecoveryURLProtocol.count("/auth/vault-keys"), asked)
+    }
+
+    /// Held keys of the same age stay in use, whatever the server sends beside them.
+    func testABadCopyOfKeysAlreadyHeldChangesNothing() throws {
+        var keys = try signIn()
+        keys.family_keys?[0].signature = nil
+        XCTAssertEqual(try VaultCustody.unlockFromVaultKeys(keys, muk: try unlockKey(), baseURL: Network.baseURL), 0)
+        XCTAssertEqual(VaultCustody.heldKeyEpoch(family), 1)
+        XCTAssertNil(VaultUnlockPrompt.shared.blockOf(family))
+    }
+
+    @MainActor func testAWaitingFamilyIsToldSoAndOpensOnceItIsShared() async throws {
+        try signIn()
+        OfflineState.shared.markOnline()
+        let prompt = VaultUnlockPrompt.shared, repo = fixture.repository
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(body: try json(try waiting(second))))
+        try await repo.checkFamilyKeys(second)
+        XCTAssertEqual(prompt.blockOf(second), .waiting)
+        XCTAssertNil(prompt.familyId, "no password opens a key nobody shared")
+
+        var settings = 0
+        let host = DecimalFormHost(FamilyKeyGate(repo: repo, familyId: second) { settings += 1 })
+        defer { host.close() }
+        try await host.reveal(FamilyKeyGateCopy.WAITING_BODY)
+        try await host.activate(FamilyKeyGateCopy.CHECK_AGAIN)
+        try await host.reveal(FamilyKeyGateCopy.WAITING_STILL)
+        try await host.activate(Dest.Settings.label)
+        XCTAssertEqual(settings, 1)
+
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(status: 503, body: "{}"))
+        try await host.activate(FamilyKeyGateCopy.CHECK_AGAIN)
+        try await host.reveal(FamilyKeyGateCopy.CHECK_FAILED)
+
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(body: try json(try withUnreadableFamily(1))))
+        try await host.activate(FamilyKeyGateCopy.CHECK_AGAIN)
+        try await wait("the password sheet") { prompt.open }
+        XCTAssertEqual(prompt.familyId, second)
+        XCTAssertNil(prompt.blockOf(second))
+    }
+
+    /// Trying an unreadable copy again asks for the password and leaves no banner behind.
+    func testTryingAnUnreadableCopyAgainLeavesNoBanner() async throws {
+        try signIn()
+        let prompt = VaultUnlockPrompt.shared, keys = try withUnreadableFamily(1)
+        _ = try VaultCustody.unlockFromVaultKeys(keys, muk: try unlockKey(), baseURL: Network.baseURL)
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(body: try json(keys)))
+        try await fixture.repository.checkFamilyKeys(second)
+        XCTAssertFalse(prompt.open, "the page's own check asked for a password that opens nothing")
+        try await fixture.repository.checkFamilyKeys(second, asked: true)
+        XCTAssertTrue(prompt.open)
+        let opened = try await fixture.repository.unlockVaultInPlace(
+            familyId: second, email: OpaqueLoginStub.email, password: OpaqueLoginStub.password, secretKey: OpaqueLoginStub.secretKey)
+        XCTAssertFalse(opened)
+        XCTAssertTrue(prompt.open, "the sheet closed before it could say so")
+        XCTAssertEqual(prompt.blockOf(second), .unreadable)
+        prompt.later()
+        XCTAssertNil(prompt.familyId)
+        XCTAssertEqual(prompt.blockOf(second), .unreadable)
+        XCTAssertEqual(VaultCustody.heldKeyEpoch(family), 1)
+    }
+
+    private func refusal(_ code: String) -> String {
+        #"{"detail":{"code":"\#(code)","message":"m","family_id":"\#(family)","expected_key_epoch":2,"actual_key_epoch":1}}"#
+    }
+
+    /// A sign-in or cold start still opens the app when the family's people can't be read without its key.
+    @MainActor func testAFamilyWithoutItsKeyStillOpensTheApp() async throws {
+        try signIn()
+        RecoveryURLProtocol.route("/me", .init(body: RecoveryURLProtocol.me("Robert").replacingOccurrences(of: "family-1", with: second)))
+        RecoveryURLProtocol.route("/families/\(second)/members", .init(status: 428, body: refusal("vault_locked")))
+        let session = try await fixture.repository.loadSession(refreshVault: false, applyPreferences: false)
+        XCTAssertTrue(session.selfUnknown)
+        XCTAssertNil(session.selfMemberId)
+        XCTAssertEqual(session.role, "owner")
+        // No page opens before the own person is known, also while the password is still needed.
+        XCTAssertTrue(selfPending(Dest.Reports.route, session))
+        XCTAssertFalse(selfPending(Dest.Settings.route, session))
+        // The saved copy still says which person this login is.
+        fixture.seedVault()
+        RecoveryURLProtocol.route("/me", .init(body: RecoveryURLProtocol.me("Robert")))
+        RecoveryURLProtocol.route("/families/family-1/members", .init(status: 428, body: refusal("vault_locked")))
+        let saved = try await fixture.repository.loadSession(refreshVault: false, applyPreferences: false)
+        XCTAssertTrue(saved.selfLocked)
+        XCTAssertFalse(saved.selfUnknown)
+        XCTAssertEqual(saved.selfMemberId, "member-1")
+        // One that names nobody may be from before this login got its person: nobody stands in.
+        fixture.vault.write("user-1", "family-1", VaultDatasets.MEMBERS, #"[{"id":"member-0","display_name":"Ana","journal_visibility":"private"}]"#)
+        let older = try await fixture.repository.loadSession(refreshVault: false, applyPreferences: false)
+        XCTAssertTrue(older.selfUnknown)
+        // Offline there is nothing newer to wait for, unless the copy has no people at all.
+        let offline = await fixture.repository.loadSessionOffline()
+        XCTAssertEqual(offline?.selfUnknown, false)
+        fixture.vault.write("user-1", "family-1", VaultDatasets.MEMBERS, "null")
+        let without = await fixture.repository.loadSessionOffline()
+        XCTAssertEqual(without?.selfUnknown, true)
+        OfflineState.shared.markOnline()
+        RecoveryURLProtocol.route("/me", .init(body: RecoveryURLProtocol.me("Robert").replacingOccurrences(of: "family-1", with: second)))
+        // A background check has no page to say why: it stops, as before.
+        let background = try? await fixture.repository.loadSession(refreshVault: false, applyPreferences: false, background: true)
+        XCTAssertNil(background)
+        // Any other refusal is still a failed read: new keys would not end it.
+        for reply in [RecoveryURLProtocol.Reply(status: 428, body: refusal("vault_grant_stale")), .init(status: 500, body: "{}")] {
+            RecoveryURLProtocol.route("/families/\(second)/members", reply)
+            let failed = try? await fixture.repository.loadSession(refreshVault: false, applyPreferences: false)
+            XCTAssertNil(failed)
+        }
+    }
+
+    /// The keys changed while the app was closed: it opens, and a read with the new keys names the person.
+    @MainActor func testThePersonIsReadOnceTheNewKeysAreHere() async throws {
+        try signIn()
+        OfflineState.shared.markOnline()
+        RecoveryURLProtocol.route("/me", .init(body: RecoveryURLProtocol.me("Robert").replacingOccurrences(of: "family-1", with: family)))
+        RecoveryURLProtocol.route("/families/\(family)/members", .init(status: 428, body: refusal("vault_key_epoch_mismatch")))
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(body: try json(try vaultKeys(2))))
+        let vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        defer { vm.onAppBackgrounded() }
+        func live() -> Session? {
+            if case .LoggedIn(let session) = vm.auth { return session }
+            return nil
+        }
+        try await wait("the app to open") { live() != nil }
+        XCTAssertEqual(live()?.selfLocked, true)
+        XCTAssertEqual(VaultUnlockPrompt.shared.familyId, family)
+        // A changed setting doesn't make the person known.
+        let accepted = try await vm.refreshProfile(confirmFeatureFlags: true)
+        XCTAssertTrue(accepted)
+        XCTAssertEqual(live()?.selfLocked, true)
+        XCTAssertEqual(live()?.selfUnknown, true)
+
+        RecoveryURLProtocol.route("/families/\(family)/members", .init(body: #"[{"id":"mem-1","display_name":"Robert","is_self":true,"journal_visibility":"private"}]"#))
+        XCTAssertEqual(try VaultCustody.unlockFromVaultKeys(try vaultKeys(2), muk: try unlockKey(), baseURL: Network.baseURL), 1)
+        vm.onAppForegrounded(); vm.reloadSession()
+        try await wait("the person") { live()?.selfLocked == false }
+        XCTAssertEqual(live()?.selfMemberId, "mem-1")
+
+        // Changed again while the app is open: the person it already knows stays.
+        RecoveryURLProtocol.route("/families/\(family)/members", .init(status: 428, body: refusal("vault_locked")))
+        vm.reloadSession()
+        try await wait("the locked read") { live()?.selfLocked == true }
+        XCTAssertEqual(live()?.selfMemberId, "mem-1")
+
+        // A login without a person of its own stays known too, so no open page is replaced.
+        RecoveryURLProtocol.route("/families/\(family)/members", .init(body: "[]"))
+        vm.reloadSession()
+        try await wait("the read without a person") { live()?.selfLocked == false && live()?.selfMemberId == nil }
+        RecoveryURLProtocol.route("/families/\(family)/members", .init(status: 428, body: refusal("vault_locked")))
+        vm.reloadSession()
+        try await wait("the second locked read") { live()?.selfLocked == true }
+        XCTAssertEqual(live()?.selfUnknown, false)
+    }
+
+    /// Once the prompt is up, another refused read doesn't ask the server for the keys again.
+    func testARefusedReadAsksForTheKeysOnce() async throws {
+        try signIn()
+        RecoveryURLProtocol.route("/families/\(family)/members", .init(status: 428, body:
+            #"{"detail":{"code":"vault_key_epoch_mismatch","message":"m","family_id":"\#(family)","expected_key_epoch":2,"actual_key_epoch":1}}"#))
+        for _ in 0..<3 {
+            do { _ = try await fixture.repository.rawApi.members(family); XCTFail("expected a refusal") } catch {
+                XCTAssertTrue(error is VaultKeysChangedError)
+            }
+        }
+        XCTAssertEqual(RecoveryURLProtocol.count("/auth/vault-keys"), 1)
+        XCTAssertEqual(VaultUnlockPrompt.shared.familyId, family)
     }
 
     /// Keys that arrive another way settle the prompt too, and a family the person left drops out.
