@@ -149,7 +149,9 @@ struct EpisodesScreen: View {
     @State private var episodesMore = HistoryContinuationState()
     @State private var episodeReadScope: String?
     @State private var sleep: LoadState<[SleepEntryOut]> = .loading
-    @State private var factorReadings: LoadState<[MeasurementOut]> = .loading
+    /// Each metric's days, worked out once when the readings arrive: there can be thousands, and the
+    /// screen draws again on every tap.
+    @State private var factorDays: LoadState<[(String, [String: Double])]> = .loading
 
     var body: some View {
         let fid = session.activeFamilyId
@@ -316,8 +318,8 @@ struct EpisodesScreen: View {
         .loadTask(id: "sleep|\(memberId)", into: $sleep) {
             try await repo.api.sleepEntries(fid, memberId: memberId)
         }
-        .loadTask(id: ("factors|\(memberId)") + "|\(displayZone().identifier)", into: $factorReadings) {
-            try await repo.api.measurements(fid, memberId: memberId, maxPoints: 1000)
+        .loadTask(id: ("factors|\(memberId)") + "|\(displayZone().identifier)", into: $factorDays) {
+            measurementDailyFactors(try await repo.api.measurements(fid, memberId: memberId, maxPoints: 1000))
         }
         // Captured, so the sheet is built from the entry just chosen for review: read only inside the
         // closure, it would open on the value from before the tap, a blank form.
@@ -480,7 +482,7 @@ struct EpisodesScreen: View {
         if !sleepByDay.isEmpty {
             factors.append(("Short/long sleep the night before", sleepByDay))
         }
-        for (label,days) in measurementDailyFactors(factorReadings.value ?? []) {
+        for (label,days) in factorDays.value ?? [] {
             factors.append(("\(label) the day before",days))
         }
         return factors

@@ -488,6 +488,9 @@ fun EpisodesScreen(
                     MutedText("Patterns unavailable — complete recent history could not be loaded.")
                 }
             // "What tends to come before these?" — local, zero egress, honestly framed.
+            // Worked out once per read: there can be thousands, and the screen draws again on every tap.
+            // Read-safe: patterns are drawn only when both reads landed.
+            val readingDays = remember(factorReadings) { measurementDailyFactors(factorReadings?.getOrNull().orEmpty()) }
             val factors = buildList {
                 // Read-safe: patterns are drawn only when both reads landed.
                 val sleepByDay = sleep?.getOrNull().orEmpty()
@@ -496,8 +499,7 @@ fun EpisodesScreen(
                 if (sleepByDay.isNotEmpty()) {
                     add("Short/long sleep the night before" to sleepByDay)
                 }
-                // Read-safe: patterns are drawn only when both reads landed.
-                measurementDailyFactors(factorReadings?.getOrNull().orEmpty()).forEach { (label,days) ->
+                readingDays.forEach { (label,days) ->
                     add("$label the day before" to days)
                 }
             }

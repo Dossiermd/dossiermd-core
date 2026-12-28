@@ -662,7 +662,9 @@ async def test_a_metric_with_too_many_readings_is_named_and_left_out(client, mon
     )
     assert answer.status_code == 200, answer.text
     async with resolve_ctx(fid, member_id, mode="egress") as ctx:
-        tile = await adapters.triggers(ctx, SimpleNamespace(id="t", kind="triggers", pack="migraine"), None)
+        tile = await adapters.triggers(
+            ctx, SimpleNamespace(id="t", kind="triggers", pack="migraine"), None
+        )
         assert ctx.budget.used == 12 + 180  # the episodes and check-ins: no reading is charged
     async with db.SessionLocal() as s:
         report = await assemble_report(
