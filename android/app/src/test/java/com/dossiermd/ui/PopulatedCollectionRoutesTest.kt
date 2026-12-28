@@ -59,7 +59,7 @@ class PopulatedCollectionRoutesTest {
         docs.forEach { doc ->
             compose.onNodeWithText(doc.filename).assert(
                 hasText(fmtDate(doc.document_date!!)) and
-                    hasText(formatBytes(doc.size_bytes)) and hasText("DICOM"),
+                    hasText(formatBytes(doc.size_bytes)) and hasText("Scan"),
             )
         }
     }

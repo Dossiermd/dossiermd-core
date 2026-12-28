@@ -53,7 +53,8 @@ class MeasurementSourceRenderTest {
     @Test fun profile_row_without_source_has_no_label() {
         val vm = testViewModel(api.repository())
         compose.renderScreen { PersonScreen(vm, testSession(), "mem-1", {}) }
-        assertUnknownRow(profile = true)
+        openRecentReadings()
+        assertUnknownRow()
     }
 
     @Test fun data_table_without_source_has_no_label_or_delete_swipe() {
@@ -100,6 +101,7 @@ class MeasurementSourceRenderTest {
         val vm = testViewModel(api.repository())
         val opened = mutableListOf<String>()
         compose.renderScreen { PersonScreen(vm, testSession(), "mem-1", {}, onOpenDocument = { opened += it }) }
+        openRecentReadings()
         compose.awaitText("From Clinic letter")
         compose.onNodeWithText("From Clinic letter").performClick()
         assertEquals(listOf("doc-1"), opened)
@@ -135,13 +137,17 @@ class MeasurementSourceRenderTest {
         assertTrue(api.requests.none { it.endsWith("/documents/doc-1") })
     }
 
-    private fun assertUnknownRow(profile: Boolean = false) {
+    private fun openRecentReadings() {
+        compose.awaitText("▸  Charts and recent readings")
+        compose.onNodeWithText("▸  Charts and recent readings", substring = false).performScrollTo().performClick()
+    }
+
+    private fun assertUnknownRow() {
         compose.awaitText("128/82 mmHg")
         val date = fmtInstant(measuredMillis("2026-09-08T08:00:00Z"))
-        val subtitle = date + if (profile) " · tap to delete" else ""
-        // Clickable recent/profile rows merge their text; the data table has separate
-        // title/subtitle siblings. Keep the date constraint to exclude the profile snapshot.
-        val dated = hasText(subtitle, substring = false)
+        // Title and subtitle are separate siblings. Keep the date constraint to exclude the
+        // profile snapshot.
+        val dated = hasText(date, substring = false)
         compose.onNode(hasText("128/82 mmHg", substring = false) and (dated or hasAnySibling(dated)))
             .performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Manual", substring = true).assertDoesNotExist()

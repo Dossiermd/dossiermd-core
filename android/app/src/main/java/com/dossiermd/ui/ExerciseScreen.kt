@@ -49,13 +49,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
@@ -125,6 +122,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.dossiermd.data.AssessmentCreate
 import com.dossiermd.data.QuestionnaireDefOut
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -1682,7 +1682,6 @@ private fun LoadGauge(ratio: Double?, building: Boolean) {
     val sage = ExerciseHeroInk.sage
     val ochre = ExerciseHeroInk.ochre
     val clay = ExerciseHeroInk.clay
-    val tealBright = ExerciseHeroInk.tealBright
     val ink = ExerciseHeroInk.ink
     val tint = when {
         r == null || (r >= 0.8 && r <= 1.3) -> sage
@@ -1729,7 +1728,7 @@ private fun LoadGauge(ratio: Double?, building: Boolean) {
                     .background(ink)
                     .padding(Space.titleToSubtitle)
                     .clip(RoundedCornerShape(50))
-                    .background(tealBright),
+                    .background(tint),
             )
         }
         BoxWithConstraints(Modifier.fillMaxWidth().height((16 * androidx.compose.ui.platform.LocalDensity.current.fontScale).dp)) {

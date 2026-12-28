@@ -208,7 +208,7 @@ export function MedicalHistoryPage() {
         actions={
           <>
             <Link className={buttonVariants({variant: "outline"})} to={`/allergies?member=${activeMember}`}>Allergies</Link>
-            {member && <WriteGate><AddRecordDialog familyId={activeUnit.id} member={member} /></WriteGate>}
+            {member && <WriteGate><AddRecordDialog familyId={activeUnit.id} member={member} primary /></WriteGate>}
           </>
         }
       />

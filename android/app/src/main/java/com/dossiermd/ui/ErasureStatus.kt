@@ -2,7 +2,6 @@ package com.dossiermd.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.unit.dp
 import com.dossiermd.ui.design.FormDialog
 import androidx.compose.material3.Text
@@ -18,6 +17,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.dossiermd.data.ErasureRequestOut
+import com.dossiermd.ui.design.TextButton
 import kotlinx.coroutines.delay
 
 // TWIN: web/src/lib/erasure.ts — keep the copy, poll interval and completion rule identical.

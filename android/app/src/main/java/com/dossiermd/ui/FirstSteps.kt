@@ -13,13 +13,13 @@ import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.dossiermd.data.Session
 import com.dossiermd.ui.design.AddTarget
+import com.dossiermd.ui.design.TextButton
 
 // TWIN: web components/home/FirstStepsCard.tsx ↔ iOS Screens/FirstStepsCard.swift.
 

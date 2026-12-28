@@ -1121,6 +1121,25 @@ extension ListState where Empty == EmptyView {
     }
 }
 
+/// The delete control at the end of a `RowItem` with no page of its own. The row itself takes no
+/// tap, so a stray touch deletes nothing; `description` names the entry for VoiceOver.
+/// TWIN: Android Screens.kt `RowDeleteButton`.
+struct RowDeleteButton: View {
+    let description: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "trash")
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.brandMutedFg)
+        .accessibilityLabel(description)
+    }
+}
+
 /// The canonical list row: title + muted subtitle, optional leading/trailing views, tap +
 /// long-press actions, a chevron only when the row actually opens something, and a hairline
 /// divider below (Android Screens.kt `RowItem` twin).

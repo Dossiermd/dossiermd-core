@@ -2,7 +2,6 @@ package com.dossiermd.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.unit.dp
@@ -11,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
 
 /** Twin: iOS UI/FormActionMessage.swift. Local proposal editing remains available offline. */

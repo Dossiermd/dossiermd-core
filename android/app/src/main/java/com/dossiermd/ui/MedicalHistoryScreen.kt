@@ -31,7 +31,6 @@ import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +61,7 @@ import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RowTrail
 import com.dossiermd.ui.design.SectionReadError
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.isTwoPane
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneColor
@@ -510,7 +510,7 @@ private fun MedicalHistoryContent(
             // ONE add control, pinned, so a diagnosis can be added without scrolling past a
             // lifetime of history first (it was a text link emitted after every summary card).
             footer = if (editable && memberId != null && !histFirstRun) ({
-                androidx.compose.material3.Button(
+                com.dossiermd.ui.design.Button(
                     onClick = ::openAddRecord,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -642,7 +642,7 @@ private fun MedicalHistoryContent(
                         // Edit sits beside the record it edits; delete
                         // lives inside that sheet behind its confirmation.
                         footer = if (editable) ({
-                            androidx.compose.material3.Button(
+                            com.dossiermd.ui.design.Button(
                                 onClick = { editRecord = selectedRecord },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp),

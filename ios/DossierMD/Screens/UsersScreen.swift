@@ -53,7 +53,7 @@ struct UsersScreen: View {
             // Inviting is an admin/owner action.
             if canManage(session) {
                 SectionCard("Invite someone") {
-                    MutedText("Invite a relative to log in and share this family's records.")
+                    MutedText("Invite a relative to sign in and share this family's records.")
                     Button {
                         inviting = true
                     } label: {

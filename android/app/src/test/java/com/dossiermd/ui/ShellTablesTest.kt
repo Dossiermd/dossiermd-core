@@ -34,9 +34,9 @@ class ShellTablesTest {
 
     @Test fun moreIsHouseholdScheduleSharingDataSystem() {
         assertEquals(listOf("Household", "Schedule", "Sharing", "Data", "System"), moreGroups.map { it.title })
-        assertEquals(listOf(Dest.People, Dest.FamilyTree, Dest.Caregiver), moreGroups.first().dests)
+        assertEquals(listOf(Dest.Me, Dest.People, Dest.FamilyTree, Dest.Caregiver), moreGroups.first().dests)
         assertTrue(Dest.Calendar in moreGroups[1].dests)
-        assertTrue(listOf(Dest.Me, Dest.Assistant, Dest.Search).all { it in moreGroups.last().dests })
+        assertTrue(listOf(Dest.Assistant, Dest.Search).all { it in moreGroups.last().dests })
     }
 
     @Test fun noDestinationSitsInTwoTabs() {
