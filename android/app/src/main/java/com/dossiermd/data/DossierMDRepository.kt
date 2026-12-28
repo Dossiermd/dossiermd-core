@@ -12,7 +12,7 @@ import com.dossiermd.data.offline.SavedCopyUnreadableException
 import com.dossiermd.data.offline.VaultDatasets
 import com.dossiermd.data.offline.VaultKey
 import com.dossiermd.data.offline.VaultSync
-import com.dossiermd.data.offline.awaitsVaultKeys
+import com.dossiermd.data.offline.lacksFamilyKey
 import com.dossiermd.health.HealthConnectManager
 import com.dossiermd.health.ScreenTimeManager
 import java.io.IOException
@@ -1532,11 +1532,11 @@ class DossierMDRepository(
         val unit = me.units.firstOrNull { it.id == preferredFamilyId }
             ?: me.units.firstOrNull { it.is_personal } ?: me.units.first()
         // A family whose key this phone doesn't hold opens too: its pages say why ([VaultUnlockPrompt]),
-        // and other families, Settings and Help stay in reach. TWIN: iOS `loadSession`.
+        // and Settings, Help and Support stay in reach. TWIN: iOS `loadSession`.
         val members = try {
             bounded("members") { rawApi.members(unit.id) }
         } catch (refused: retrofit2.HttpException) {
-            if (background || !awaitsVaultKeys(refused)) throw refused
+            if (background || !lacksFamilyKey(refused)) throw refused
             null
         }
         val self = members?.firstOrNull { it.is_self }

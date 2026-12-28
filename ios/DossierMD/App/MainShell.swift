@@ -319,10 +319,8 @@ struct MainShell: View {
             }
         }
         .task(id: "\(session.me.id)|\(session.activeFamilyId)") { await vm.repo.showPrivateOmitted(session) }
-        .task(id: "\(session.me.id)|\(session.activeFamilyId)|\(offlineState.offline)") {
-            guard !offlineState.offline, VaultCustody.heldKeyEpoch(session.activeFamilyId) == nil else { return }
-            // Without an answer each page keeps its own load error.
-            try? await vm.repo.checkFamilyKeys(session.activeFamilyId)
+        .task(id: "\(session.me.id)|\(session.activeFamilyId)|\(offlineState.offline)|\(vm.locked)") {
+            if !offlineState.offline, !vm.locked { await checkMissingFamilyKeys(vm.repo, session.activeFamilyId) }
         }
         .task(id: "\(session.selfLocked)|\(session.activeFamilyId)|\(keyPrompt.knows(session.activeFamilyId, epoch: 1))") {
             if session.selfLocked, !keyPrompt.knows(session.activeFamilyId, epoch: 1),

@@ -6,7 +6,7 @@
     "check_failed": "We couldn't check right now. Try again.",
     "check_again": "Check again",
     "unreadable_title": "This family's records can't be opened on this device",
-    "unreadable_body": "The key that was saved for you didn't open. Any other family you belong to still works. Try again with your password. If that doesn't help, ask an owner of this family to change its keys. If you're the only owner, reset your password with your recovery phrase.",
+    "unreadable_body": "The key that was saved for you didn't open. Your other families aren't affected. Try again with your password. If that doesn't help, ask an owner of this family to change its keys. If you're the only owner, reset your password with your recovery phrase.",
     "try_again": "Try again"
   }
 }

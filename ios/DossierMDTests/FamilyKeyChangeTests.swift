@@ -490,6 +490,24 @@ final class FamilyKeyChangeTests: XCTestCase {
         XCTAssertTrue(prompt.open)
     }
 
+    /// The one check that can ask for the password doesn't give up on a server that didn't answer.
+    @MainActor func testACheckWithoutAnAnswerIsAskedAgain() async throws {
+        try signIn()
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(status: 503, body: "{}"))
+        let repo = fixture.repository
+        let check = Task { await checkMissingFamilyKeys(repo, second) }
+        defer { check.cancel() }
+        try await wait("the first check") { RecoveryURLProtocol.count("/auth/vault-keys") > 0 }
+        XCTAssertNil(VaultUnlockPrompt.shared.familyId)
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(body: try json(try withUnreadableFamily(1))))
+        try await wait("the prompt") { VaultUnlockPrompt.shared.familyId == second }
+        await check.value
+        let asked = RecoveryURLProtocol.count("/auth/vault-keys")
+        // The need is on screen now: nothing more to ask.
+        await checkMissingFamilyKeys(repo, second)
+        XCTAssertEqual(RecoveryURLProtocol.count("/auth/vault-keys"), asked)
+    }
+
     /// Held keys of the same age stay in use, whatever the server sends beside them.
     func testABadCopyOfKeysAlreadyHeldChangesNothing() throws {
         var keys = try signIn()
@@ -565,8 +583,8 @@ final class FamilyKeyChangeTests: XCTestCase {
         // A background check has no page to say why: it stops, as before.
         let background = try? await fixture.repository.loadSession(refreshVault: false, applyPreferences: false, background: true)
         XCTAssertNil(background)
-        // Any other refusal is still a failed read.
-        for reply in [RecoveryURLProtocol.Reply(status: 428, body: refusal("another_code")), .init(status: 500, body: "{}")] {
+        // Any other refusal is still a failed read: new keys would not end it.
+        for reply in [RecoveryURLProtocol.Reply(status: 428, body: refusal("vault_grant_stale")), .init(status: 500, body: "{}")] {
             RecoveryURLProtocol.route("/families/\(second)/members", reply)
             let failed = try? await fixture.repository.loadSession(refreshVault: false, applyPreferences: false)
             XCTAssertNil(failed)

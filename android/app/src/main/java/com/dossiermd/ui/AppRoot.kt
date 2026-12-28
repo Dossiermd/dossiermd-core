@@ -1654,11 +1654,8 @@ private fun MainShellContent(
         val offlineQueue = remember(vm.repo, state.session.activeFamilyId, state.session.me.id) { vm.repo.offlineQueue() }
         ShellOfflineBanner(offlineQueue, retrying = vm.recovering, onRetry = vm::reloadSession)
         FamilyKeyBanners(vm.repo, state.session, onSecurity = route == Dest.Security.route) { nav.navigate(Dest.Security.route) }
-        LaunchedEffect(state.session.me.id, state.session.activeFamilyId, OfflineState.offline) {
-            val family = state.session.activeFamilyId
-            if (OfflineState.offline || com.dossiermd.security.VaultCustody.heldKeyEpoch(family) != null) return@LaunchedEffect
-            // Read-safe: without an answer each page keeps its own load error.
-            boundedRead { vm.repo.checkFamilyKeys(family) }
+        LaunchedEffect(state.session.me.id, state.session.activeFamilyId, OfflineState.offline, vm.locked) {
+            if (!OfflineState.offline && !vm.locked) checkMissingFamilyKeys(vm.repo, state.session.activeFamilyId)
         }
         val needsKeys = com.dossiermd.data.VaultUnlockPrompt.knows(state.session.activeFamilyId, 1)
         LaunchedEffect(state.session.selfLocked, state.session.activeFamilyId, needsKeys) {

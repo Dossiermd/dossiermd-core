@@ -32,7 +32,12 @@ import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
@@ -550,6 +555,26 @@ class FamilyKeyChangeTest {
         assertTrue(VaultUnlockPrompt.open)
     }
 
+    /** The one check that can ask for the password doesn't give up on a server that didn't answer. */
+    @Test fun aCheckWithoutAnAnswerIsAskedAgain() {
+        signedIn()
+        fake.on("auth/vault-keys", "{}", statusCode = 503)
+        kotlinx.coroutines.test.runTest {
+            val check = backgroundScope.launch(Dispatchers.IO) { checkMissingFamilyKeys(repo, second) }
+            withContext(Dispatchers.IO) {
+                withTimeout(15_000) { while (fake.requests.none { it == "GET auth/vault-keys" }) delay(20) }
+                assertNull(VaultUnlockPrompt.familyId)
+                fake.on("auth/vault-keys", gson.toJson(withUnreadableFamily(1)))
+                withTimeout(15_000) { check.join() }
+            }
+        }
+        assertEquals(second, VaultUnlockPrompt.familyId)
+        val asked = fake.requests.count { it == "GET auth/vault-keys" }
+        // The need is on screen now: nothing more to ask.
+        runBlocking { checkMissingFamilyKeys(repo, second) }
+        assertEquals(asked, fake.requests.count { it == "GET auth/vault-keys" })
+    }
+
     /** Held keys of the same age stay in use, whatever the server sends beside them. */
     @Test fun aBadCopyOfKeysAlreadyHeldChangesNothing() {
         signedIn()
@@ -647,8 +672,8 @@ class FamilyKeyChangeTest {
         assertEquals("owner", session.role)
         // A background check has no page to say why: it stops, as before.
         assertTrue(runBlocking { runCatching { repo.loadSession(refreshVault = false, background = true) } }.isFailure)
-        // Any other refusal is still a failed read.
-        fake.on("families/$second/members", refusal("another_code"), statusCode = 428)
+        // Any other refusal is still a failed read: new keys would not end it.
+        fake.on("families/$second/members", refusal("vault_grant_stale"), statusCode = 428)
         assertTrue(runBlocking { runCatching { repo.loadSession(refreshVault = false) } }.isFailure)
         fake.on("families/$second/members", "{}", statusCode = 500)
         assertTrue(runBlocking { runCatching { repo.loadSession(refreshVault = false) } }.isFailure)

@@ -19,7 +19,7 @@ export const FAMILY_KEY_WAITING_UNREAD = "We couldn't check right now. Try again
 export const FAMILY_KEY_CHECK_AGAIN = "Check again";
 export const FAMILY_KEY_UNREADABLE_TITLE = "This family's records can't be opened on this device";
 export const FAMILY_KEY_UNREADABLE_BODY =
-  "The key that was saved for you didn't open. Any other family you belong to still works. Try again with your password. If that doesn't help, ask an owner of this family to change its keys. If you're the only owner, reset your password with your recovery phrase.";
+  "The key that was saved for you didn't open. Your other families aren't affected. Try again with your password. If that doesn't help, ask an owner of this family to change its keys. If you're the only owner, reset your password with your recovery phrase.";
 export const FAMILY_KEY_TRY_AGAIN = "Try again";
 
 // Account, help and support pages work without the family's records.

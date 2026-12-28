@@ -1142,12 +1142,12 @@ final class DossierMDRepository: @unchecked Sendable {
             throw RepositoryError("account has no family")
         }
         // A family whose key this phone doesn't hold opens too: its pages say why (`VaultUnlockPrompt`),
-        // and other families, Settings and Help stay in reach. TWIN: Android `loadSession`.
+        // and Settings, Help and Support stay in reach. TWIN: Android `loadSession`.
         let members: [MemberDto]?
         do {
             members = try await bounded { [rawApi] in try await rawApi.members(unit.id) }
         } catch {
-            guard !background, awaitsVaultKeys(error) else { throw error }
+            guard !background, lacksFamilyKey(error) else { throw error }
             members = nil
         }
         let selfMember = members?.first(where: { $0.is_self })

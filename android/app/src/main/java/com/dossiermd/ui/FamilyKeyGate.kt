@@ -19,9 +19,12 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.FamilyKeyBlock
 import com.dossiermd.data.VaultUnlockPrompt
+import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.security.VaultCustody
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Copy twins: web `components/FamilyKeyGate.tsx` ↔ iOS `UI/FamilyKeyGate.swift`, pinned by
@@ -33,7 +36,7 @@ internal object FamilyKeyGateCopy {
     const val CHECK_FAILED = "We couldn't check right now. Try again."
     const val CHECK_AGAIN = "Check again"
     const val UNREADABLE_TITLE = "This family's records can't be opened on this device"
-    const val UNREADABLE_BODY = "The key that was saved for you didn't open. Any other family you belong to still works. Try again with your password. If that doesn't help, ask an owner of this family to change its keys. If you're the only owner, reset your password with your recovery phrase."
+    const val UNREADABLE_BODY = "The key that was saved for you didn't open. Your other families aren't affected. Try again with your password. If that doesn't help, ask an owner of this family to change its keys. If you're the only owner, reset your password with your recovery phrase."
     const val TRY_AGAIN = "Try again"
 }
 
@@ -50,6 +53,20 @@ internal fun familyKeyBlock(familyId: String): FamilyKeyBlock? =
 
 internal fun familyKeyGated(route: String, familyId: String): Boolean =
     route !in OPEN_ROUTES && familyKeyBlock(familyId) != null
+
+/**
+ * Ask the server why this phone holds no key for [familyId], until it answers: a page's own refusal
+ * doesn't say, so without this nothing would ask for the password. TWIN: iOS `checkMissingFamilyKeys`.
+ */
+internal suspend fun checkMissingFamilyKeys(repo: DossierMDRepository, familyId: String) {
+    var wait = OfflinePolicy.RECOVERY_RETRY_INITIAL_MS
+    while (VaultCustody.heldKeyEpoch(familyId) == null && !VaultUnlockPrompt.knows(familyId, 1)) {
+        // Read-safe: until there is an answer each page keeps its own load error.
+        if (boundedRead { repo.checkFamilyKeys(familyId) }.isSuccess) return
+        delay(wait)
+        wait = (wait * 2).coerceAtMost(OfflinePolicy.RECOVERY_RETRY_MAX_MS)
+    }
+}
 
 /**
  * In place of a page of a family whose key this login doesn't hold: an owner still has to share it

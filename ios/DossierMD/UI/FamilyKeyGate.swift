@@ -9,7 +9,7 @@ enum FamilyKeyGateCopy {
     static let CHECK_FAILED = "We couldn't check right now. Try again."
     static let CHECK_AGAIN = "Check again"
     static let UNREADABLE_TITLE = "This family's records can't be opened on this device"
-    static let UNREADABLE_BODY = "The key that was saved for you didn't open. Any other family you belong to still works. Try again with your password. If that doesn't help, ask an owner of this family to change its keys. If you're the only owner, reset your password with your recovery phrase."
+    static let UNREADABLE_BODY = "The key that was saved for you didn't open. Your other families aren't affected. Try again with your password. If that doesn't help, ask an owner of this family to change its keys. If you're the only owner, reset your password with your recovery phrase."
     static let TRY_AGAIN = "Try again"
 }
 
@@ -28,6 +28,20 @@ func familyKeyBlock(_ familyId: String) -> FamilyKeyBlock? {
 @MainActor
 func familyKeyGated(_ route: String, _ familyId: String) -> Bool {
     !familyKeyOpenRoutes.contains(parseRoute(route).0) && familyKeyBlock(familyId) != nil
+}
+
+/// Ask the server why this phone holds no key for `familyId`, until it answers: a page's own refusal
+/// doesn't say, so without this nothing would ask for the password. TWIN: Android `checkMissingFamilyKeys`.
+@MainActor
+func checkMissingFamilyKeys(_ repo: DossierMDRepository, _ familyId: String) async {
+    var wait = OfflinePolicy.recoveryRetryInitial
+    while !Task.isCancelled, VaultCustody.heldKeyEpoch(familyId) == nil,
+          !VaultUnlockPrompt.shared.knows(familyId, epoch: 1) {
+        // Until there is an answer each page keeps its own load error.
+        if case .loaded = await boundedRead({ try await repo.checkFamilyKeys(familyId) }) { return }
+        try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+        wait = min(wait * 2, OfflinePolicy.recoveryRetryMax)
+    }
 }
 
 /// In place of a page of a family whose key this login doesn't hold: an owner still has to share it
