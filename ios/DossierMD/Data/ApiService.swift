@@ -2023,15 +2023,6 @@ class ApiService: @unchecked Sendable {
         ])
     }
 
-    /// Delete all of a member's readings from one source (e.g. "health_app") — for a clean
-    /// re-import after the de-duplicated sync fix. `sourceId` scopes the wipe to ONE
-    /// registered source so a re-import never also deletes FILE imports.
-    func deleteMeasurementsBySource(_ familyId: String, memberId: String, source: String, sourceId: String? = nil) async throws {
-        try await requestVoid("DELETE", "families/\(p(familyId))/measurements", query: [
-            ("member_id", memberId), ("source", source), ("source_id", sourceId),
-        ])
-    }
-
     func healthSources(_ familyId: String, memberId: String? = nil) async throws -> [HealthSourceOut] {
         try await request("GET", "families/\(p(familyId))/health-sources", query: [("member_id", memberId)])
     }

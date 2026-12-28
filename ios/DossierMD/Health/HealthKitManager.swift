@@ -98,6 +98,20 @@ func dayTotalStamp(_ day: Date, until: Date, calendar: Calendar = .current) -> D
     min(calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day) ?? until, until)
 }
 
+/// What a HealthKit query found. A type the person did not share, or that this phone does not have,
+/// reads as empty. Any other error (the phone locked, for one) is a failure: taken for "no readings",
+/// it let the sync move past readings it never sent.
+func healthReadResult<T>(_ rows: [T]?, _ error: Error?) -> Result<[T], Error> {
+    guard let error else { return .success(rows ?? []) }
+    switch (error as? HKError)?.code {
+    case .errorNoData, .errorAuthorizationDenied, .errorAuthorizationNotDetermined,
+         .errorHealthDataUnavailable, .errorHealthDataRestricted:
+        return .success([])
+    default:
+        return .failure(error)
+    }
+}
+
 /// On-device HealthKit access — the [HealthSyncing] implementation the repository drives. Reads the
 /// same metric set as the Android HealthConnectManager and normalises each to an [HcSample]; the
 /// repository turns those into encrypted measurements via the batch endpoint. Nothing leaves the
@@ -156,19 +170,21 @@ final class HealthKitManager: HealthSyncing {
     // MARK: - readSamples (vitals + daily totals + exercise custom)
 
     /// Read every supported metric in [since, until] and normalise. Each type is isolated (a
-    /// missing type / no data can't sink the whole sync), like the Kotlin `read` wrapper.
-    func readSamples(since: Date, until: Date) async throws -> [HcSample] {
-        guard HKHealthStore.isHealthDataAvailable() else { return [] }
+    /// missing type / no data can't sink the whole sync), like the Kotlin `read` wrapper. `complete` is
+    /// false when a type could not be read: the caller must read this window again.
+    func readSamples(since: Date, until: Date) async throws -> (samples: [HcSample], complete: Bool) {
+        guard HKHealthStore.isHealthDataAvailable() else { return ([], true) }
+        var failed = false
         scanSources = []
         var out: [HcSample] = []
 
         // --- cumulative/interval metrics → DAILY TOTALS (deduplicated per day). ---
-        out += await dailyTotalSamples(since, until)
+        out += await dailyTotalSamples(since, until, &failed)
 
         // --- per-sample vitals (first-class + custom `other` series). ---
         for m in Self.quantityMaps {
             guard let type = HKQuantityType.quantityType(forIdentifier: m.type) else { continue }
-            for s in await fetchQuantitySamples(type, since, until) {
+            for s in await read(&failed, { try await fetchQuantitySamples(type, since, until) }) {
                 let v = s.quantity.doubleValue(for: m.unit) * m.scale
                 let app = s.sourceRevision.source.bundleIdentifier
                 let cgm = m.type == .bloodGlucose && isCgmGlucoseOrigin(app)
@@ -182,11 +198,11 @@ final class HealthKitManager: HealthSyncing {
         }
 
         // --- blood pressure (systolic + diastolic correlation). ---
-        out += await bloodPressureSamples(since, until)
+        out += await bloodPressureSamples(since, until, &failed)
 
         // --- exercise, sent as a custom (`other`) series. ---
         // Sleep is not a reading: a night goes up once, as a sleep entry (`readSleepSessions`).
-        for w in await fetchWorkouts(since, until) {
+        for w in await read(&failed, { try await fetchWorkouts(since, until) }) {
             let minutes = w.duration / 60.0
             let app = w.sourceRevision.source.bundleIdentifier
             scanSources.insert(app)
@@ -197,23 +213,34 @@ final class HealthKitManager: HealthSyncing {
         }
 
         lastSources = scanSources
-        return out
+        return (out, !failed)
+    }
+
+    /// One type's rows, or none and [failed] set.
+    private func read<T>(_ failed: inout Bool, _ rows: () async throws -> [T]) async -> [T] {
+        do {
+            return try await rows()
+        } catch {
+            failed = true
+            return []
+        }
     }
 
     /// De-duplicated daily totals for cumulative/interval metrics (steps, distance, calories,
     /// floors, hydration). One [HcSample] per day at `dayTotalStamp`. No single origin app (merged
     /// across sources). Mirrors Android `aggregateDailyTotals`.
-    private func dailyTotalSamples(_ since: Date, _ until: Date) async -> [HcSample] {
+    private func dailyTotalSamples(_ since: Date, _ until: Date, _ failed: inout Bool) async -> [HcSample] {
         var out: [HcSample] = []
         if let steps = HKQuantityType.quantityType(forIdentifier: .stepCount) {
-            emitDaily(await dailyTotals(steps, .count(), since, until), name: "steps", custom: nil, unit: "steps", until: until, into: &out)
+            emitDaily(await read(&failed, { try await dailyTotals(steps, .count(), since, until) }), name: "steps", custom: nil, unit: "steps", until: until, into: &out)
         }
         if let dist = HKQuantityType.quantityType(forIdentifier: .distanceWalkingRunning) {
-            emitDaily(await dailyTotals(dist, .meterUnit(with: .kilo), since, until), name: "other", custom: "distance", unit: "km", until: until, into: &out)
+            emitDaily(await read(&failed, { try await dailyTotals(dist, .meterUnit(with: .kilo), since, until) }), name: "other", custom: "distance", unit: "km", until: until, into: &out)
         }
+        var energyFailed = false
         var activeByDay: [Date: Double] = [:]
         if let active = HKQuantityType.quantityType(forIdentifier: .activeEnergyBurned) {
-            let pairs = await dailyTotals(active, .kilocalorie(), since, until)
+            let pairs = await read(&energyFailed, { try await dailyTotals(active, .kilocalorie(), since, until) })
             for (d, v) in pairs { activeByDay[Calendar.current.startOfDay(for: d)] = v }
             emitDaily(pairs, name: "other", custom: "active_calories", unit: "kcal", until: until, into: &out)
         }
@@ -221,18 +248,23 @@ final class HealthKitManager: HealthSyncing {
         // resting/BMR — named clearly so it doesn't read like a bug on rest days).
         var basalByDay: [Date: Double] = [:]
         if let basal = HKQuantityType.quantityType(forIdentifier: .basalEnergyBurned) {
-            for (d, v) in await dailyTotals(basal, .kilocalorie(), since, until) {
+            for (d, v) in await read(&energyFailed, { try await dailyTotals(basal, .kilocalorie(), since, until) }) {
                 basalByDay[Calendar.current.startOfDay(for: d)] = v
             }
         }
         let totalPairs = Set(activeByDay.keys).union(basalByDay.keys)
             .map { ($0, (activeByDay[$0] ?? 0) + (basalByDay[$0] ?? 0)) }
-        emitDaily(totalPairs, name: "other", custom: "calories_burned", unit: "kcal", until: until, into: &out)
+        // Half of the sum would replace a day's full total.
+        if energyFailed {
+            failed = true
+        } else {
+            emitDaily(totalPairs, name: "other", custom: "calories_burned", unit: "kcal", until: until, into: &out)
+        }
         if let floors = HKQuantityType.quantityType(forIdentifier: .flightsClimbed) {
-            emitDaily(await dailyTotals(floors, .count(), since, until), name: "other", custom: "floors", unit: "floors", until: until, into: &out)
+            emitDaily(await read(&failed, { try await dailyTotals(floors, .count(), since, until) }), name: "other", custom: "floors", unit: "floors", until: until, into: &out)
         }
         if let water = HKQuantityType.quantityType(forIdentifier: .dietaryWater) {
-            emitDaily(await dailyTotals(water, .liter(), since, until), name: "other", custom: "hydration", unit: "L", until: until, into: &out)
+            emitDaily(await read(&failed, { try await dailyTotals(water, .liter(), since, until) }), name: "other", custom: "hydration", unit: "L", until: until, into: &out)
         }
         return out
     }
@@ -244,13 +276,13 @@ final class HealthKitManager: HealthSyncing {
         }
     }
 
-    private func bloodPressureSamples(_ since: Date, _ until: Date) async -> [HcSample] {
+    private func bloodPressureSamples(_ since: Date, _ until: Date, _ failed: inout Bool) async -> [HcSample] {
         guard let bpType = HKCorrelationType.correlationType(forIdentifier: .bloodPressure),
               let sysType = HKQuantityType.quantityType(forIdentifier: .bloodPressureSystolic),
               let diaType = HKQuantityType.quantityType(forIdentifier: .bloodPressureDiastolic) else { return [] }
         let mmHg = HKUnit.millimeterOfMercury()
         var out: [HcSample] = []
-        for c in await fetchCorrelations(bpType, since, until) {
+        for c in await read(&failed, { try await fetchCorrelations(bpType, since, until) }) {
             guard let sys = c.objects(for: sysType).first as? HKQuantitySample,
                   let dia = c.objects(for: diaType).first as? HKQuantitySample else { continue }
             let app = c.sourceRevision.source.bundleIdentifier
@@ -270,11 +302,12 @@ final class HealthKitManager: HealthSyncing {
 
     /// Sleep sessions with per-stage segments in [since, until], for the hypnogram. HealthKit has no
     /// session object, so consecutive `sleepAnalysis` category samples are grouped into sessions
-    /// (gap > 60 min starts a new one); only groups containing an asleep stage are returned.
+    /// (gap > 60 min starts a new one); only groups containing an asleep stage are returned. Throws when
+    /// the read failed, like Android.
     func readSleepSessions(since: Date, until: Date) async throws -> [HcSleepSession] {
         guard HKHealthStore.isHealthDataAvailable() else { return [] }
         guard let t = HKCategoryType.categoryType(forIdentifier: .sleepAnalysis) else { return [] }
-        let samples = await fetchCategorySamples(t, since, until)
+        let samples = try await fetchCategorySamples(t, since, until)
         return healthSleepSessions(samples.map {
             // One session per writer identity label (cloud precedence).
             HealthSleepSample(writer: String(healthConnectOriginLabel($0.sourceRevision.source.bundleIdentifier).prefix(SOURCE_APP_MAX)),
@@ -310,35 +343,35 @@ final class HealthKitManager: HealthSyncing {
         var activity: [String: String] = [:]
 
         if let t = HKCategoryType.categoryType(forIdentifier: .menstrualFlow) {
-            for s in await fetchCategorySamples(t, since, until) {
+            for s in (try? await fetchCategorySamples(t, since, until)) ?? [] {
                 if let f = Self.flowLabel(s.value) { flow[Self.localDay(s.startDate)] = f }
             }
         }
         // Intermenstrual bleeding (spotting): HC has no "spotting", so mark the day as light flow
         // WITHOUT overwriting an explicit per-day menstrual flow (putIfAbsent parity).
         if let t = HKCategoryType.categoryType(forIdentifier: .intermenstrualBleeding) {
-            for s in await fetchCategorySamples(t, since, until) {
+            for s in (try? await fetchCategorySamples(t, since, until)) ?? [] {
                 let k = Self.localDay(s.startDate)
                 if flow[k] == nil { flow[k] = "light" }
             }
         }
         if let t = HKQuantityType.quantityType(forIdentifier: .basalBodyTemperature) {
-            for s in await fetchQuantitySamples(t, since, until) {
+            for s in (try? await fetchQuantitySamples(t, since, until)) ?? [] {
                 bbt[Self.localDay(s.startDate)] = s.quantity.doubleValue(for: .degreeCelsius())
             }
         }
         if let t = HKCategoryType.categoryType(forIdentifier: .ovulationTestResult) {
-            for s in await fetchCategorySamples(t, since, until) {
+            for s in (try? await fetchCategorySamples(t, since, until)) ?? [] {
                 if let r = Self.lhLabel(s.value) { lh[Self.localDay(s.startDate)] = r }
             }
         }
         if let t = HKCategoryType.categoryType(forIdentifier: .cervicalMucusQuality) {
-            for s in await fetchCategorySamples(t, since, until) {
+            for s in (try? await fetchCategorySamples(t, since, until)) ?? [] {
                 if let m = Self.mucusLabel(s.value) { mucus[Self.localDay(s.startDate)] = m }
             }
         }
         if let t = HKCategoryType.categoryType(forIdentifier: .sexualActivity) {
-            for s in await fetchCategorySamples(t, since, until) {
+            for s in (try? await fetchCategorySamples(t, since, until)) ?? [] {
                 if let a = Self.activityLabel(s) { activity[Self.localDay(s.startDate)] = a }
             }
         }
@@ -385,41 +418,41 @@ final class HealthKitManager: HealthSyncing {
 
     // MARK: - HKHealthStore query wrappers (continuation-bridged)
 
-    private func fetchQuantitySamples(_ type: HKQuantityType, _ since: Date, _ until: Date) async -> [HKQuantitySample] {
-        await withCheckedContinuation { cont in
+    private func fetchQuantitySamples(_ type: HKQuantityType, _ since: Date, _ until: Date) async throws -> [HKQuantitySample] {
+        try await withCheckedThrowingContinuation { cont in
             let pred = HKQuery.predicateForSamples(withStart: since, end: until, options: .strictStartDate)
-            let q = HKSampleQuery(sampleType: type, predicate: pred, limit: HKObjectQueryNoLimit, sortDescriptors: nil) { _, samples, _ in
-                cont.resume(returning: (samples as? [HKQuantitySample]) ?? [])
+            let q = HKSampleQuery(sampleType: type, predicate: pred, limit: HKObjectQueryNoLimit, sortDescriptors: nil) { _, samples, error in
+                cont.resume(with: healthReadResult(samples as? [HKQuantitySample], error))
             }
             store.execute(q)
         }
     }
 
-    private func fetchCategorySamples(_ type: HKCategoryType, _ since: Date, _ until: Date) async -> [HKCategorySample] {
-        await withCheckedContinuation { cont in
+    private func fetchCategorySamples(_ type: HKCategoryType, _ since: Date, _ until: Date) async throws -> [HKCategorySample] {
+        try await withCheckedThrowingContinuation { cont in
             let pred = HKQuery.predicateForSamples(withStart: since, end: until, options: .strictStartDate)
-            let q = HKSampleQuery(sampleType: type, predicate: pred, limit: HKObjectQueryNoLimit, sortDescriptors: nil) { _, samples, _ in
-                cont.resume(returning: (samples as? [HKCategorySample]) ?? [])
+            let q = HKSampleQuery(sampleType: type, predicate: pred, limit: HKObjectQueryNoLimit, sortDescriptors: nil) { _, samples, error in
+                cont.resume(with: healthReadResult(samples as? [HKCategorySample], error))
             }
             store.execute(q)
         }
     }
 
-    private func fetchCorrelations(_ type: HKCorrelationType, _ since: Date, _ until: Date) async -> [HKCorrelation] {
-        await withCheckedContinuation { cont in
+    private func fetchCorrelations(_ type: HKCorrelationType, _ since: Date, _ until: Date) async throws -> [HKCorrelation] {
+        try await withCheckedThrowingContinuation { cont in
             let pred = HKQuery.predicateForSamples(withStart: since, end: until, options: .strictStartDate)
-            let q = HKCorrelationQuery(type: type, predicate: pred, samplePredicates: nil) { _, correlations, _ in
-                cont.resume(returning: correlations ?? [])
+            let q = HKCorrelationQuery(type: type, predicate: pred, samplePredicates: nil) { _, correlations, error in
+                cont.resume(with: healthReadResult(correlations, error))
             }
             store.execute(q)
         }
     }
 
-    private func fetchWorkouts(_ since: Date, _ until: Date) async -> [HKWorkout] {
-        await withCheckedContinuation { cont in
+    private func fetchWorkouts(_ since: Date, _ until: Date) async throws -> [HKWorkout] {
+        try await withCheckedThrowingContinuation { cont in
             let pred = HKQuery.predicateForSamples(withStart: since, end: until, options: .strictStartDate)
-            let q = HKSampleQuery(sampleType: .workoutType(), predicate: pred, limit: HKObjectQueryNoLimit, sortDescriptors: nil) { _, samples, _ in
-                cont.resume(returning: (samples as? [HKWorkout]) ?? [])
+            let q = HKSampleQuery(sampleType: .workoutType(), predicate: pred, limit: HKObjectQueryNoLimit, sortDescriptors: nil) { _, samples, error in
+                cont.resume(with: healthReadResult(samples as? [HKWorkout], error))
             }
             store.execute(q)
         }
@@ -428,22 +461,22 @@ final class HealthKitManager: HealthSyncing {
     /// Per-day cumulative sum for a quantity type, anchored at local midnight (one bucket/day).
     /// Always WHOLE days: a sync's window opens in the middle of a day, so the read starts at that
     /// day's midnight, and takes in a sample that runs across it.
-    private func dailyTotals(_ type: HKQuantityType, _ unit: HKUnit, _ since: Date, _ until: Date) async -> [(Date, Double)] {
-        await withCheckedContinuation { cont in
+    private func dailyTotals(_ type: HKQuantityType, _ unit: HKUnit, _ since: Date, _ until: Date) async throws -> [(Date, Double)] {
+        try await withCheckedThrowingContinuation { cont in
             let start = Calendar.current.startOfDay(for: since)
             let pred = HKQuery.predicateForSamples(withStart: start, end: until, options: [])
             let query = HKStatisticsCollectionQuery(
                 quantityType: type, quantitySamplePredicate: pred,
                 options: .cumulativeSum, anchorDate: start, intervalComponents: DateComponents(day: 1)
             )
-            query.initialResultsHandler = { _, results, _ in
+            query.initialResultsHandler = { _, results, error in
                 var out: [(Date, Double)] = []
                 results?.enumerateStatistics(from: start, to: until) { stat, _ in
                     if let sum = stat.sumQuantity() {
                         out.append((stat.startDate, sum.doubleValue(for: unit)))
                     }
                 }
-                cont.resume(returning: out)
+                cont.resume(with: healthReadResult(out, error))
             }
             store.execute(query)
         }

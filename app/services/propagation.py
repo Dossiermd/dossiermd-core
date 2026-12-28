@@ -153,6 +153,19 @@ async def notify_first_degree_relatives(
     return len(notified)
 
 
+async def family_history_alerted(session: AsyncSession, record_id: uuid.UUID) -> set[uuid.UUID]:
+    """Families holding a first-degree nudge for this record. Read before the commit, so the
+    targets of the live update come from stored rows."""
+    return set(
+        await session.scalars(
+            select(Notification.family_id).where(
+                Notification.source_record_id == record_id,
+                Notification.kind == "family_history",
+            )
+        )
+    )
+
+
 async def propagate_record(
     session: AsyncSession,
     record: MedicalRecord,

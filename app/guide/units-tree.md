@@ -223,9 +223,10 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   BLOOD ancestor and descendant is a 409 (`tree.EdgeGuard`; checked per unit only — a
   cross-unit check would reveal another family's edges) under a per-family row lock
   (`quota.lock_family`). Create and PATCH refuse impossible life dates (a future birth or
-  death, death before birth) with a 422 list detail (`services/life_dates.py
-  life_date_errors`); PATCH validates the MERGED values, and only when a life-date field is
-  sent, so legacy rows stay editable. Web assist twin (never the guard):
+  death, death before birth) and a living person born more than 120 years ago with a 422 list
+  detail (`services/life_dates.py life_date_errors`); PATCH validates the MERGED values, and only
+  when a life-date field changes, so legacy rows stay editable. Both drop a date of passing on a
+  living person. Importers and disconnect-keep keep a too-old birth: only the death is missing. Web assist twin (never the guard):
   `web/src/lib/lifeDates.ts`. **Every path that writes people or edges goes through these
   two**: intake leaves an impossible birth out, both importers and disconnect-keep leave out
   what they refuse (counted as `life_dates_skipped` / `relationships_skipped`, clients:

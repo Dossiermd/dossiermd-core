@@ -125,7 +125,6 @@ class WorkerBackoffTest {
             tokens.setScreenTimeEnabled(false)
             tokens.clearWidgetSnapshot()
             tokens.clearLastSync()
-            tokens.setHealthFirstSyncStarted(false)
             tokens.clearHealthSourceId()
             tokens.setHealthGranted(false)
             tokens.clear()
@@ -557,7 +556,6 @@ class WorkerBackoffTest {
         fun assertWaitsForThePeriod(site: String, repo: DossierMDRepository) {
             runBlocking {
                 repo.tokens.clearLastSync()
-                repo.tokens.setHealthFirstSyncStarted(false)
                 repo.tokens.clearHealthSourceId()
             }
             assertTrue(

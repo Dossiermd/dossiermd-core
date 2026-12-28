@@ -1777,6 +1777,8 @@ data class ImportRunListOut(
 data class MeasurementBatch(
     val source: String = "health_app",
     val source_id: String? = null,
+    /** Leave out what is already stored, whoever sent it, instead of adding it again. Needs the family's keys. */
+    val keep_stored: Boolean = false,
     val measurements: List<MeasurementCreate>,
 )
 
