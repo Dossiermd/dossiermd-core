@@ -102,9 +102,6 @@ from app.services.documents import (
 from app.services.documents import (
     delete_document as delete_source_document,
 )
-from app.services.email import (
-    capability_link,
-)
 from app.services.extract import CandidateResult
 from app.services.feature_flags import PolicyAction
 from app.services.idempotency import Replayed, form_endpoint, reserve
@@ -1567,21 +1564,9 @@ async def reparse_document(
     return _to_out(document, linked)
 
 
-def _share_link_url(token: str) -> str:
-    # Point at the SPA viewer page (which prompts for the password, then POSTs for the file
-    # with its handle) — not the raw API endpoint. The token rides the fragment.
-    return capability_link("document", token)
-
-
-def _link_out(
-    link: DocumentShareLink, raw_token: str | None = None, *, can_revoke: bool = True
-) -> ShareLinkOut:
-    # The raw token only exists at creation time (we store its hash). For listed
-    # links the URL/token can't be reconstructed — copy it when you create it.
+def _link_out(link: DocumentShareLink, *, can_revoke: bool = True) -> ShareLinkOut:
     return ShareLinkOut(
         id=link.id,
-        token=raw_token,
-        url=_share_link_url(raw_token) if raw_token else None,
         password_protected=link.auth_verifier is not None,
         expires_at=link.expires_at,
         created_at=link.created_at,

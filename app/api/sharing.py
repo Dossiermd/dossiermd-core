@@ -129,6 +129,7 @@ async def shares_overview(
             await session.execute(
                 select(DocumentShareLink).where(
                     DocumentShareLink.family_id == family_id,
+                    DocumentShareLink.activated_at.is_not(None),  # never finished: no link yet
                 )
             )
         ).scalars()
@@ -154,6 +155,7 @@ async def shares_overview(
             await session.execute(
                 select(ProfileShareLink).where(
                     ProfileShareLink.family_id == family_id,
+                    ProfileShareLink.activated_at.is_not(None),
                 )
             )
         ).scalars()

@@ -147,7 +147,7 @@ async def run_hub_privacy_race(pg_race, pg_client, monkeypatch, *, first, operat
                 )
             if operation in ("public_meta", "public_read"):
                 return await pg_client.post(
-                    "/capabilities/report/" + ("meta" if operation == "public_meta" else "content"),
+                    "/capabilities/report/" + ("meta" if operation == "public_meta" else "sealed"),
                     json={},
                     headers={"X-Capability-Handle": handle},
                 )

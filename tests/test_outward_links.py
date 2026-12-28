@@ -443,6 +443,8 @@ async def test_document_link_round_trip_and_scan_block_at_view(client):
         assert link is not None
         activated_at, link.activated_at = link.activated_at, None
         await session.commit()
+    overview = await dev.get(f"/families/{dev.fid}/shares/overview")
+    assert overview.json()["items"] == []
     unsealed = await client.post("/capabilities/document/sealed", json={"index": 0}, headers=handle)
     assert (unsealed.status_code, unsealed.json()) == (404, UNAVAILABLE)
     async with db.SessionLocal() as session:

@@ -19,7 +19,6 @@ enum OutwardShares {
     static let familyKeysLocked = "This device can't unlock this family's keys right now."
 
     /// Whether shares from `familyId` are sealed on this device: it holds the family's vault keys.
-    /// A mint that is not sealed answers 409 `sealed_mint_required`.
     static func sealsOnDevice(_ familyId: String) -> Bool { VaultCustody.hasBundle(familyId) }
 
     /// The web origin a capability opens on (the `invitationLink` rule).
