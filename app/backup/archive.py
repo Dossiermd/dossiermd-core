@@ -167,7 +167,8 @@ BACKUP_TABLES: list[tuple[type[Any], frozenset[str], tuple[str, ...]]] = [
     # forever and 409-ing every re-link. Restore remains the recovery-phrase holder's path;
     # every journal ROW still rides the backup.
     (FamilyMember, frozenset({"user_id", "journal_author_user_id"}), ("photo_ciphertext",)),
-    (VaultBatch, frozenset(), ()),
+    # The copy sealed to a pending graduation link: invitations never ride a backup.
+    (VaultBatch, frozenset({"graduation_wrap"}), ()),
     (MemberRelationship, frozenset(), ()),
     (MedicalRecord, frozenset(), ()),
     (DocumentCollection, frozenset(), ()),

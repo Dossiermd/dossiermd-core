@@ -220,6 +220,21 @@ async def admit_report_work(redis: RedisScriptClient | None, family_id: UUID) ->
     )
 
 
+# Making a graduation link first unseals every entry the family stored without its keys.
+GRADUATION_INVITE_FAMILY_LIMIT = 10
+
+
+async def admit_graduation_invite(redis: RedisScriptClient | None, family_id: UUID) -> None:
+    """One closed per-family budget, charged before the sharing proof is spent."""
+    await _admit_closed(
+        redis,
+        key=f"rl:graduation-invite:family:{family_id}",
+        limiter_id="graduation.invite.family",
+        limit=GRADUATION_INVITE_FAMILY_LIMIT,
+        unavailable="Invitations are temporarily unavailable. Try again.",
+    )
+
+
 # ADR-0061 device-sealed outward sharing: closed per-login budgets, charged after the
 # caller's authority check and before any lookup, assembly, lock or body read. A store
 # outage refuses (503); the pending/contact-key reads are cheap per-minute budgets.
