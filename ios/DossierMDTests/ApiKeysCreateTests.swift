@@ -300,9 +300,7 @@ final class ApiKeysCreateTests: XCTestCase {
         tokens.clear()
         defer { tokens.clear() }
         try! tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer"))
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [RepoStubURLProtocol.self]
-        let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "http://localhost/")! })
+        let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "http://localhost/")! })
         let repo = DossierMDRepository(api: api.provingPasswords(), tokens: tokens)
         for (status, body, unknown, factor, success) in [
             (503, "{}", true, false, false),
