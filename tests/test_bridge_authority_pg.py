@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextvars import ContextVar
+from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
@@ -13,6 +14,7 @@ from app import db
 from app.api import connections, links
 from app.deps import CurrentUser
 from app.models.connection import ConnectionStatus, UnitConnection
+from app.models.family_key import VaultBatch
 from app.models.member_link import LinkStatus, MemberLink
 from app.models.share import SharedRecord, ShareStatus
 from app.models.user import User
@@ -20,6 +22,8 @@ from app.schemas import MemberLinkConfirm
 from app.security.principal import Principal
 from app.services import connection_authority as authority
 from tests.bridge_helpers import linked_pair
+from tests.report_review_cases import enforced_mode  # noqa: F401
+from tests.test_tno_outward_reports import _member
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race, pytest.mark.asyncio]
 operation = ContextVar("bridge_race_operation", default=None)
@@ -157,3 +161,44 @@ async def test_revoke_serializes_with_independent_consent(
         json={"member_id": str(member)},
     )
     assert refused.status_code == 409
+
+
+async def test_a_save_does_not_wait_for_the_other_familys_key_change(
+    pg_client,
+    enforced_mode,  # noqa: F811
+):
+    """A key change holds the names on its links until it commits. The family on the other side
+    keeps saving meanwhile, and its own waiting name is not lost."""
+    amy, amy_self = await _member(pg_client, "busy-amy")
+    bob, bob_self = await _member(pg_client, "busy-bob")
+    asked = await amy.post(f"/units/{amy.fid}/connections", {"target_family_id": str(bob.fid)})
+    cid = asked.json()["id"]
+    accepted = await bob.post(f"/connections/{cid}/accept", {})
+    assert accepted.status_code == 200, accepted.text
+    offer = await amy.post(f"/families/{amy.fid}/connections/{cid}/links", {"member_id": amy_self})
+    assert offer.status_code == 201, offer.text
+    waiting = sa.select(sa.func.count(VaultBatch.id)).where(
+        VaultBatch.family_id == UUID(str(bob.fid))
+    )
+    path = f"/families/{bob.fid}/members/{bob_self}"
+
+    async def save(name: str):
+        answer = await bob.client.patch(
+            path, json={"display_name": name}, headers=bob.headers("PATCH", path)
+        )
+        assert answer.status_code == 200, answer.text
+
+    async with db.SessionLocal() as key_change:
+        await key_change.execute(
+            sa.select(MemberLink.id)
+            .where(MemberLink.id == UUID(offer.json()["id"]))
+            .with_for_update()
+        )
+        await asyncio.wait_for(save("Robert"), 5)
+        async with db.SessionLocal() as session:
+            assert await session.scalar(waiting) == 1
+    await save("Bob")
+    async with db.SessionLocal() as session:
+        assert await session.scalar(waiting) == 0
+    listed = await bob.get(f"/families/{bob.fid}/connections/{cid}/links")
+    assert listed.json()[0]["a_member_name"] == offer.json()["a_member_name"]

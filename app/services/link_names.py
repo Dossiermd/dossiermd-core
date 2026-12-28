@@ -33,6 +33,9 @@ logger = logging.getLogger(__name__)
 
 # Marks that reorder text on screen, so a name could read as another one.
 _REORDERING = frozenset({"LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI"})
+# Letters and symbols that draw nothing: the Hangul fillers, the empty Braille cell and the
+# musical null notehead.
+_BLANK = frozenset("\u115f\u1160\u3164\uffa0\u2800\U0001d159")
 
 
 def shown_name(name: str) -> str:
@@ -42,8 +45,9 @@ def shown_name(name: str) -> str:
         for c in name
         if unicodedata.category(c) != "Cc" and unicodedata.bidirectional(c) not in _REORDERING
     ).strip()
-    # Joiners stay inside a real name, but a name of only such marks would look blank.
-    return kept if any(unicodedata.category(c)[0] not in "CZ" for c in kept) else ""
+    # Joiners and accents stay inside a real name, but a name of only such marks would look blank.
+    shows = any(unicodedata.category(c)[0] not in "CZM" and c not in _BLANK for c in kept)
+    return kept if shows else ""
 
 
 async def seal_link_name(

@@ -324,6 +324,8 @@ async def test_names_are_stripped_of_marks_that_disguise_them():
     assert shown_name("Ann\u202egnihton\u202c\n B\x00ob ") == "Anngnihton Bob"
     assert shown_name("\u2067\n") == ""
     assert shown_name("\u200b\u2060\u00ad \u200e") == ""
+    assert shown_name("\u3164\u115f\u1160 \uffa0") == shown_name("\u2800") == ""
+    assert shown_name("\u034f\ufe0f") == shown_name("\U0001d159") == ""
     # Joiners belong to names in several scripts.
     assert shown_name("نیک\u200cنام") == "نیک\u200cنام"
 
