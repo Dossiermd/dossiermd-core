@@ -20,7 +20,8 @@ from app.models.family_key_change import FamilyKeyChange
 from app.models.journal import JournalEntry
 from app.schemas.hubs import HubWindow, MoodTileConfig, SeriesRef
 from app.security import rotation
-from app.services.cycle import bleeding_days
+from app.security.rotation import _is_private_slot
+from app.services.cycle import bleeding_days, period_starts
 from app.services.hubs.glance import resolve_mood
 from app.services.hubs.series import DAY_LOADERS
 from app.services.hubs.windows import resolve_window
@@ -133,6 +134,11 @@ async def test_a_damaged_cycle_day_can_be_deleted(client):
     saved = await _cycle(client, unit, h, me, _day(0), flow="heavy")
     await _damage(CycleLog, saved["id"])
     (day,) = (await _cycle_days(client, unit, h, me)).values()
+    # It may be an intimacy day, so that list, which works with Cycle switched off, has it too.
+    intimacy = await client.get(
+        f"/families/{unit}/cycle-logs?member_id={me}&intimacy_only=true", headers=h
+    )
+    assert [d["unreadable"] for d in intimacy.json()] == ["damaged"]
     gone = await client.delete(
         f"/families/{unit}/cycle-logs/{saved['id']}",
         params={"expected_updated_at": day["updated_at"]},
@@ -147,6 +153,9 @@ def test_a_damaged_day_between_two_bleeding_days_does_not_split_a_period():
     assert bleeding_days({d[0]: "heavy", d[2]: "light"}, {d[1]}) == {d[0], d[1], d[2]}
     # At an edge nobody knows, so it is not counted.
     assert bleeding_days({d[1]: "heavy"}, {d[0], d[2]}) == {d[1]}
+    # A period that opens with spotting is found by its next day that opens.
+    assert period_starts({d[0]: "spotting", d[2]: "heavy", d[3]: "medium"}, {d[1]}) == [d[0]]
+    assert period_starts({d[0]: "spotting", d[2]: "spotting"}, {d[1]}) == []
 
 
 def test_a_report_does_not_read_a_damaged_day_as_a_day_without_bleeding():
@@ -312,7 +321,7 @@ async def test_a_key_change_keeps_a_damaged_day_as_damaged(client):
         _day(0): ("light", None),
     }
 
-    # The old bytes are still there, but only under the new private key.
+    # The old bytes are still there, but only under the new keys.
     from tests.test_tno_key_change import _cipher
 
     async with db.SessionLocal() as session:
@@ -327,6 +336,9 @@ async def test_a_key_change_keeps_a_damaged_day_as_damaged(client):
                 row.payload_ciphertext, context=row.aad_context("payload_ciphertext")
             )
             assert opened == rotation.DAMAGED_PREFIX + old
+            # The journal is always private; this cycle day is not, so whoever holds only the
+            # family key still finds it listed.
+            assert _is_private_slot(row.payload_ciphertext) == (model is JournalEntry)
 
 
 async def test_too_many_damaged_days_stop_a_key_change(client, monkeypatch):

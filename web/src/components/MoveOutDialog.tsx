@@ -35,6 +35,7 @@ function moveOutError(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 403) return "You don’t have permission to move this person out.";
     if (err.status === 409 && ((err.detail as { code?: string } | undefined)?.code === "person_has_login" || err.message.startsWith("person_has_login"))) return personDepartureMessage("person_has_login", err.message);
+    if (err.status === 409 && (err.detail as { code?: string } | undefined)?.code === "unreadable_day") return err.message;
     if (err.status === 409) return "This person can’t be moved out right now — they may already have their own family.";
     if (err.status === 422) return "Only a person with their own login can move out to a new family.";
     return err.message;

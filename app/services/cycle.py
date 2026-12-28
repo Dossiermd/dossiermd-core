@@ -232,6 +232,30 @@ def bleeding_days(
     return bleeding
 
 
+def period_starts(
+    flow_by_day: dict[datetime.date, str | None], unreadable: set[datetime.date]
+) -> list[datetime.date]:
+    """Spotting alone is not a period. Ovulation spotting, implantation spotting and breakthrough
+    bleeding each forge a false cycle start, which shortens the average and can flip regularity to
+    "irregular". A start must reach ``light``, or its next day that opens must.
+    Twin of ``detectPeriodStarts`` in web/src/lib/cycle.ts, Android and iOS."""
+    bleeding = bleeding_days(flow_by_day, unreadable)
+    strong = {day for day, flow in flow_by_day.items() if flow and flow != "spotting"}
+    one = datetime.timedelta(days=1)
+
+    def next_open(day: datetime.date) -> datetime.date:
+        day += one
+        while day in unreadable:
+            day += one
+        return day
+
+    return sorted(
+        day
+        for day in bleeding
+        if day - one not in bleeding and (day in strong or next_open(day) in strong)
+    )
+
+
 async def merge_cycle_day(
     session: AsyncSession,
     *,

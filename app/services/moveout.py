@@ -252,14 +252,17 @@ async def prepare_move_out(
                             allow_pending_person=allow_pending_person,
                         ),
                     )
-                except UnreadableDayError:
+                except UnreadableDayError as exc:
                     # Not which day or person: whoever runs the move may not read their journal.
                     raise MoveOutError(
                         409,
                         {
                             "code": "unreadable_day",
                             "message": "A journal or cycle entry of this person is damaged and "
-                            "can't be moved. Replace or delete that entry, then try again.",
+                            "can't be moved. Replace or delete that entry, then try again."
+                            if exc.reason == "damaged"
+                            else "A journal or cycle entry of this person can't be opened, because "
+                            "its key is missing. This person can't be moved while it is here.",
                         },
                     ) from None
                 await staging.commit()

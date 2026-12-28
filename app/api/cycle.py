@@ -349,9 +349,10 @@ async def get_cycle(
     )
     if intimacy_only:
         return [
-            _out(e, {"sexual_activity": p["sexual_activity"]})
+            _out(e, {k: p.get(k) for k in ("sexual_activity", "unreadable")})
             for e, p in rows
-            if p.get("sexual_activity") in {"protected", "unprotected"}
+            # A day that can't be opened may be one of them, so it is listed.
+            if p.get("sexual_activity") in {"protected", "unprotected"} or p.get("unreadable")
         ]
     return [_out(e, p) for e, p in rows]
 

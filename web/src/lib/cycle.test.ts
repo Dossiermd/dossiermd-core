@@ -350,6 +350,12 @@ describe("damaged days", () => {
     expect(s.avgCycleLength).toBe(28);
   });
 
+  it("finds the start of a period that opens with spotting before a damaged day", () => {
+    const days = (third: string) => [day("2026-05-01", "spotting"), day("2026-05-02", null, "damaged"), day("2026-05-03", third)];
+    expect(detectPeriodStarts(days("heavy"))).toEqual(["2026-05-01"]);
+    expect(detectPeriodStarts(days("spotting"))).toEqual([]);
+  });
+
   it("marks a damaged day as logged, never as a day without an entry", () => {
     const log = day("2026-05-02", null, "damaged");
     const s = analyzeCycles([log], "2026-05-30");

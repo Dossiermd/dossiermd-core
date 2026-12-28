@@ -1462,6 +1462,10 @@ class TwinLogicTest {
         val holed = period.filter { it.logged_on !in setOf("2026-01-03", "2026-01-04") } + damaged("2026-01-03") + damaged("2026-01-04")
         assertEquals(listOf("2026-01-01"), detectPeriodStarts(holed))
         assertEquals(5, analyzeCycles(holed, "2026-01-12").avgPeriodLength)
+        // A period that opens with spotting is found by its next day that opens.
+        fun opening(flow: String) = listOf(cycleLogX("2026-05-01", flow = "spotting"), damaged("2026-05-02"), cycleLogX("2026-05-03", flow = flow))
+        assertEquals(listOf("2026-05-01"), detectPeriodStarts(opening("heavy")))
+        assertEquals(emptyList<String>(), detectPeriodStarts(opening("spotting")))
         // At the edge of a period, or alone, nobody can say there was a flow.
         assertEquals(period.map { it.logged_on }.toSet(), bleedingDays(period + damaged("2026-01-06") + damaged("2026-01-20")))
         val alone = damaged("2026-01-20")

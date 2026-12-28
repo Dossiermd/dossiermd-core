@@ -47,8 +47,9 @@ The old bytes are encrypted again as they are, and the day stays listed as damag
 
 A journal or cycle day that no longer opens doesn't stop a key change.
 
-- The worker encrypts the stored bytes with the new private key, behind a marker byte that no saved
-  day starts with. Every reader still finds the day damaged, and the person can replace or delete it.
+- The worker encrypts the stored bytes with the new key, behind a marker byte that no saved day
+  starts with. A private day goes under the private key. The row says whether the day is private,
+  because the entry's own header may be the damaged part. Every reader still finds the day damaged, and the person can replace or delete it.
 - The finished change says how many days there were, and the apps show that to the owner. The count
   names no person and no date, because the owner may not be allowed to see them.
 - More than 50 such days stop the change. That many look like a fault in DossierMD, not like
@@ -57,6 +58,8 @@ A journal or cycle day that no longer opens doesn't stop a key change.
 
 ## Consequences
 
+- A day listed as locked, because its key is missing, becomes damaged too. The key change replaces
+  the last keys that could still have opened it.
 - One damaged day can't keep a family on keys that someone who left still has.
 - Before the change, somebody with the old keys might have recovered part of a damaged day. After
   it, nobody can without an older copy of the database, and the apps say so.

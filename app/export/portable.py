@@ -366,6 +366,10 @@ class _PreparedArchiveFiles:
 class UnreadableDayError(Exception):
     """A journal or cycle day doesn't open, and this archive moves the person: it can't be left out."""
 
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
 
 async def _collect(
     session: AsyncSession,
@@ -1943,7 +1947,7 @@ async def _collect(
             dataset: str, member_id: uuid.UUID, day: datetime.date, reason: str, *, private: bool
         ) -> None:
             if export_actor is not None and export_actor.export_mode == "transport":
-                raise UnreadableDayError
+                raise UnreadableDayError(reason)
             unreadable_days.append(
                 {
                     "dataset": dataset,

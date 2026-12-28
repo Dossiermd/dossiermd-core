@@ -527,7 +527,8 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                   </p>
                 )}
               </button>
-              {!intimacyOnly && l.unreadable !== "locked" && <WriteGate>
+              {/* The Intimacy list deletes only a damaged day: any other holds more than it shows. */}
+              {(intimacyOnly ? l.unreadable === "damaged" : l.unreadable !== "locked") && <WriteGate>
                 <Button
                   variant="ghost"
                   size="icon"
@@ -543,6 +544,30 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         </DividedList>
       )}
     </SectionCard>
+  );
+
+  const deleteDialog = (
+    <ConfirmDialog
+      open={pendingDelete !== null}
+      onOpenChange={(o) => { if (!o) { setPendingDelete(null); del.reset(); } }}
+      error={deleteError}
+      title="Delete this day?"
+      description={
+        pendingDelete?.unreadable
+          ? CYCLE_DAMAGED_DELETE
+          : pendingDelete
+          ? `Everything logged on ${formatDate(pendingDelete.logged_on, {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })} — flow, symptoms, mood, temperature and fertility notes — is removed. This can't be undone.`
+          : undefined
+      }
+      confirmLabel="Delete day"
+      destructive
+      loading={del.isPending}
+      onConfirm={() => pendingDelete && del.mutate(pendingDelete)}
+    />
   );
 
   if (!activeUnit) return <LoadingScreen />;
@@ -570,6 +595,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         {intimacyMember && (
           <LogIntimacyDialog familyId={activeUnit.id} member={intimacyMember} open={intimacyOpen} onOpenChange={setIntimacyOpen} />
         )}
+        {deleteDialog}
       </div>
     );
   }
@@ -987,27 +1013,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         </div>
       )}
 
-      <ConfirmDialog
-        open={pendingDelete !== null}
-        onOpenChange={(o) => { if (!o) { setPendingDelete(null); del.reset(); } }}
-        error={deleteError}
-        title="Delete this day?"
-        description={
-          pendingDelete?.unreadable
-            ? CYCLE_DAMAGED_DELETE
-            : pendingDelete
-            ? `Everything logged on ${formatDate(pendingDelete.logged_on, {
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-              })} — flow, symptoms, mood, temperature and fertility notes — is removed. This can't be undone.`
-            : undefined
-        }
-        confirmLabel="Delete day"
-        destructive
-        loading={del.isPending}
-        onConfirm={() => pendingDelete && del.mutate(pendingDelete)}
-      />
+      {deleteDialog}
 
       <ConfirmDialog
         open={askReplace && form.damaged}

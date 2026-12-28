@@ -185,10 +185,15 @@ func detectPeriodStarts(_ logs: [CycleLogOut]) -> [String] {
         logs.filter { (FLOW_RANK[$0.flow ?? ""] ?? 0) >= (FLOW_RANK["light"] ?? 2) }
             .map { $0.logged_on }
     )
+    let unreadable = Set(logs.filter { $0.unreadable != nil }.map { $0.logged_on })
+    func nextOpen(_ day: String) -> String {
+        var next = addDaysIso(day, 1)
+        while unreadable.contains(next) { next = addDaysIso(next, 1) }
+        return next
+    }
     let days = bleeding.sorted()
     return days.filter {
-        !bleeding.contains(addDaysIso($0, -1))
-            && (strong.contains($0) || strong.contains(addDaysIso($0, 1)))
+        !bleeding.contains(addDaysIso($0, -1)) && (strong.contains($0) || strong.contains(nextOpen($0)))
     }
 }
 
@@ -960,15 +965,7 @@ struct CycleScreen: View {
                     onSelectDay: { date = $0; closeUnsent() },
                     // Deleting an entry is a write — viewers get the read-only list.
                     onDelete: !editable ? nil : { day in
-                        actions.run("day|\(day.id)", "Couldn't delete this day.", deleting: true, canRetry: { !($0 is LocalWriteRefusal) }) {
-                            do {
-                                try await repo.deleteCycle(fid, day.id, expectedUpdatedAt: day.updated_at ?? "")
-                            } catch where isCycleDayConflict(error) {
-                                // Nothing was deleted: the list shows the day as it is saved now.
-                                await MainActor.run { refresh += 1 }
-                                throw LocalWriteRefusal(message: CYCLE_DAY_DELETE_CONFLICT)
-                            }
-                        } onDone: { refresh += 1 }
+                        deleteDay(day, repo: repo, familyId: fid, actions: actions) { refresh += 1 }
                     }
                 ) }
 
@@ -2471,7 +2468,8 @@ private struct SymptomPatternsCard: View {
 
 // TWIN: Android CycleScreen.kt intimacyHistory. Keep period fields out of the focused view.
 func intimacyHistory(_ logs: [CycleLogOut]) -> [CycleLogOut] {
-    logs.filter { ["protected", "unprotected"].contains($0.sexual_activity ?? "") }.map { log in
+    // A day that can't be opened may be one of them, so it is listed.
+    logs.filter { ["protected", "unprotected"].contains($0.sexual_activity ?? "") || $0.unreadable != nil }.map { log in
         var day = log
         day.flow = nil
         day.symptoms = []
@@ -2491,6 +2489,19 @@ func intimacyCaptureStatus(_ write: OfflineQueue.PendingWrite) -> String {
     return "Waiting to send"
 }
 
+@MainActor
+private func deleteDay(_ day: CycleLogOut, repo: DossierMDRepository, familyId: String, actions: ActionWrites, onChanged: @escaping @MainActor () -> Void) {
+    actions.run("day|\(day.id)", "Couldn't delete this day.", deleting: true, canRetry: { !($0 is LocalWriteRefusal) }) {
+        do {
+            try await repo.deleteCycle(familyId, day.id, expectedUpdatedAt: day.updated_at ?? "")
+        } catch where isCycleDayConflict(error) {
+            // Nothing was deleted: the list shows the day as it is saved now.
+            await MainActor.run { onChanged() }
+            throw LocalWriteRefusal(message: CYCLE_DAY_DELETE_CONFLICT)
+        }
+    } onDone: { onChanged() }
+}
+
 private struct IntimacyHistory: View {
     let vm: MainViewModel
     let session: Session
@@ -2498,6 +2509,7 @@ private struct IntimacyHistory: View {
     @State private var logsState: LoadState<[CycleLogOut]> = .loading
     @State private var refresh = 0
     @StateObject private var captures = PendingCaptures()
+    @StateObject private var actions = ActionWrites()
     @State private var logOpen = false
 
     private var pendingIntimacy: [OfflineQueue.PendingWrite] {
@@ -2531,9 +2543,13 @@ private struct IntimacyHistory: View {
                 SectionReadError(message: LIST_READ_ERROR) { refresh += 1 }
             } else {
                 RecentEntriesCard(logs: intimacyHistory(logsState.value ?? []),
-                    onSelectDay: { _ in }, onDelete: nil, intimacyOnly: true)
+                    onSelectDay: { _ in },
+                    onDelete: !canEdit(session) ? nil : { day in
+                        deleteDay(day, repo: vm.repo, familyId: session.activeFamilyId, actions: actions) { refresh += 1 }
+                    }, intimacyOnly: true)
             }
         }
+        .actionWriteErrors(actions)
         .observeCaptures(vm.repo, captures, "\(session.me.id)|\(session.activeFamilyId)")
         .onChange(of: captures.confirmations) { _, _ in refresh += 1 }
         .loadTask(id: "\(session.activeFamilyId)|\(memberId ?? "")|\(refresh)", into: $logsState) {
@@ -2563,9 +2579,16 @@ private struct RecentEntriesCard: View {
     @State private var pendingDelete: CycleLogOut? = nil
     @State private var confirmDelete = false
 
+    /// The Intimacy list deletes only a damaged day: any other holds more than it shows.
+    private func deletable(_ l: CycleLogOut) -> Bool {
+        onDelete != nil && (l.isDamaged || !intimacyOnly && l.unreadable == nil)
+    }
+
     var body: some View {
         SectionCard(intimacyOnly ? "Intimacy days" : "Recent entries") {
-            if onDelete != nil && offlineState.offline { MutedText("Connect to delete cycle entries.") }
+            if onDelete != nil && offlineState.offline && (!intimacyOnly || logs.contains(where: deletable)) {
+                MutedText(intimacyOnly ? "Connect to delete damaged entries." : "Connect to delete cycle entries.")
+            }
             if logs.isEmpty {
                 MutedText(
                     intimacyOnly
@@ -2624,7 +2647,7 @@ private struct RecentEntriesCard: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(intimacyOnly)
-                        if onDelete != nil && (l.unreadable == nil || l.isDamaged) {
+                        if deletable(l) {
                             Button {
                                 pendingDelete = l
                                 confirmDelete = true

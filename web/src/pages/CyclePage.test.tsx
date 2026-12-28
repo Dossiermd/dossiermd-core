@@ -81,6 +81,19 @@ it("shows intimacy days for a man with no period data while Cycle is disabled an
   expect(api.getCyclePreference).not.toHaveBeenCalled();
 });
 
+it("lists a damaged day on the Intimacy page, the only day it can delete", async () => {
+  const damaged = { id: "c2", member_id: "m1", logged_on: "2026-10-02", symptoms: [], updated_at: "2026-10-02T08:00:00Z", unreadable: "damaged" };
+  vi.mocked(api.listCycle).mockResolvedValue([damaged, { ...damaged, id: "c3", logged_on: "2026-10-01", unreadable: null, sexual_activity: "protected" }] as never);
+  const del = vi.spyOn(api, "deleteCycle").mockResolvedValue(undefined as never);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><FeatureFlagProvider><MemoryRouter initialEntries={["/intimacy/m1"]}>
+    {intimacyRoutes}
+  </MemoryRouter></FeatureFlagProvider></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Delete entry" }));
+  fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete day" }));
+  await waitFor(() => expect(del).toHaveBeenCalledWith("f1", { id: "c2", updated_at: damaged.updated_at }));
+});
+
 it("sends the old Cycle intimacy bookmark to the Intimacy page, keeping the person", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><FeatureFlagProvider><MemoryRouter initialEntries={["/cycle/m1?view=intimacy"]}>

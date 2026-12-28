@@ -288,18 +288,21 @@ export function bleedingDays(logs: Pick<CycleLog, "logged_on" | "flow" | "unread
  *  alone doesn't open a period. Ovulation spotting, implantation spotting and breakthrough
  *  bleeding on contraception each forge a false cycle start, which shortens the measured
  *  average, widens the range, and can flip the regularity verdict to "irregular". A start must
- *  reach `light` (FLOW_RANK ≥ 2), or be the first day of a run that does.
- *  TWIN: app/services/report_share.py `_cycle_summary` + app/rag/structured.py `_cycle_text`. */
+ *  reach `light` (FLOW_RANK ≥ 2), or its next day that opens must.
+ *  TWIN: app/services/cycle.py `period_starts`, Android and iOS `detectPeriodStarts`. */
 export function detectPeriodStarts(logs: CycleLog[]): string[] {
   const bleeding = bleedingDays(logs);
   const strong = new Set(
     logs.filter((l) => l.flow && FLOW_RANK[l.flow] >= FLOW_RANK.light).map((l) => l.logged_on),
   );
+  const unreadable = new Set(logs.filter((l) => l.unreadable).map((l) => l.logged_on));
+  const nextOpen = (day: string) => {
+    let next = addDaysIso(day, 1);
+    while (unreadable.has(next)) next = addDaysIso(next, 1);
+    return next;
+  };
   const days = [...bleeding].sort();
-  return days.filter(
-    (d) =>
-      !bleeding.has(addDaysIso(d, -1)) && (strong.has(d) || strong.has(addDaysIso(d, 1))),
-  );
+  return days.filter((d) => !bleeding.has(addDaysIso(d, -1)) && (strong.has(d) || strong.has(nextOpen(d))));
 }
 
 /** The day a sustained BBT rise confirms ovulation already happened, or null.

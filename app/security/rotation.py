@@ -37,7 +37,7 @@ from typing import Any, NamedTuple
 
 from cryptography.exceptions import InvalidSignature, InvalidTag
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from sqlalchemy import delete, func, null, or_, select, update
+from sqlalchemy import delete, func, null, or_, select, true, update
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -664,6 +664,8 @@ async def _reencrypt_model(
         plan.append((f, attr_idx, backend_idx, ref_idx))
     names = [(name, idx + at) for at, name in enumerate(spec.names)] if tokens else []
     select_cols.extend(getattr(spec.model, name.attr) for name, _ in names)
+    if spec.keeps_damaged:  # last: whether the day is private, as every journal day is
+        select_cols.append(getattr(spec.model, "exclude_from_processing", true()))
 
     changed = damaged = 0
     async with _streamed(
@@ -737,8 +739,9 @@ async def _reencrypt_model(
                             raise
                         # The old bytes are sealed again rather than left alone: much of a damaged
                         # entry can still be read with the old key. Its header may be the damaged
-                        # part, so it goes under the private key whatever that says.
-                        plaintext, private = DAMAGED_PREFIX + blob, True
+                        # part, so the row says which key it goes under. A day of another epoch is
+                        # final too: only the bundle that is replaced here could still open one.
+                        plaintext, private = DAMAGED_PREFIX + blob, bool(row[-1])
                         damaged += 1
                     values[f.attr] = new.encrypt(plaintext, context=aad, private=private)
                     changed += 1

@@ -3621,6 +3621,12 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         let holed = period.filter { !["2026-01-03", "2026-01-04"].contains($0.logged_on) } + [damaged("2026-01-03"), damaged("2026-01-04")]
         XCTAssertEqual(["2026-01-01"], detectPeriodStarts(holed))
         XCTAssertEqual(5, analyzeCycles(holed, "2026-01-12").avgPeriodLength)
+        // A period that opens with spotting is found by its next day that opens.
+        func opening(_ flow: String) -> [CycleLogOut] {
+            [cycleFlow("2026-05-01", "spotting"), damaged("2026-05-02"), cycleFlow("2026-05-03", flow)]
+        }
+        XCTAssertEqual(["2026-05-01"], detectPeriodStarts(opening("heavy")))
+        XCTAssertEqual([], detectPeriodStarts(opening("spotting")))
         // At the edge of a period, or alone, nobody can say there was a flow.
         XCTAssertEqual(Set(period.map(\.logged_on)), bleedingDays(period + [damaged("2026-01-06"), damaged("2026-01-20")]))
         let alone = damaged("2026-01-20")

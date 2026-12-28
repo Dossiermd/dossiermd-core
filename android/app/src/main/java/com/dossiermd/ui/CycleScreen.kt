@@ -306,10 +306,15 @@ fun detectPeriodStarts(logs: List<CycleLogOut>): List<String> {
     val bleeding = bleedingDays(logs)
     val strong = logs.filter { (FLOW_RANK[it.flow.orEmpty()] ?: 0) >= FLOW_RANK.getValue("light") }
         .map { it.logged_on }.toSet()
+    val unreadable = logs.filter { it.unreadable != null }.map { it.logged_on }.toSet()
+    fun nextOpen(day: String): String {
+        var next = addDaysIso(day, 1)
+        while (next in unreadable) next = addDaysIso(next, 1)
+        return next
+    }
     val days = bleeding.sorted()
     return days.filter {
-        !bleeding.contains(addDaysIso(it, -1)) &&
-            (strong.contains(it) || strong.contains(addDaysIso(it, 1)))
+        !bleeding.contains(addDaysIso(it, -1)) && (strong.contains(it) || strong.contains(nextOpen(it)))
     }
 }
 
@@ -647,7 +652,8 @@ fun CycleScreen(
 
 // TWIN: iOS CycleScreen.swift intimacyHistory. Vault rows may contain the whole cycle day.
 internal fun intimacyHistory(logs: List<CycleLogOut>): List<CycleLogOut> = logs
-    .filter { it.sexual_activity in setOf("protected", "unprotected") }
+    // A day that can't be opened may be one of them, so it is listed.
+    .filter { it.sexual_activity in setOf("protected", "unprotected") || it.unreadable != null }
     .map { it.copy(flow = null, symptoms = emptyList(), mood = null, notes = null,
         bbt = null, lh_test = null, cervical_mucus = null) }
     .sortedByDescending { it.logged_on }
@@ -692,7 +698,8 @@ private fun IntimacyHistory(vm: MainViewModel, session: Session, preselectMember
         }
         ListState(state, empty = "No intimacy days yet. Entries are saved here, and never included in reports or shares.", onRetry = { refresh++ }) { logs ->
             RecentEntriesCard(logs = intimacyHistory(logs), selectionEnabled = false,
-                onSelectDay = {}, onDelete = null, intimacyOnly = true)
+                onSelectDay = {}, onDelete = if (!editable) null else { day -> deleteDay(vm.repo, fid, day) { refresh++ } },
+                intimacyOnly = true)
         }
     }
 }
@@ -1119,17 +1126,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
             onDelete = if (!editable) {
                 null
             } else {
-                { day ->
-                    try {
-                        repo.deleteCycle(fid, day.id, day.updated_at.orEmpty())
-                    } catch (e: retrofit2.HttpException) {
-                        if (!isCycleDayConflict(e)) throw e
-                        // Nothing was deleted: the list shows the day as it is saved now.
-                        refresh++
-                        throw LocalWriteRefusal(CYCLE_DAY_DELETE_CONFLICT)
-                    }
-                    refresh++
-                }
+                { day -> deleteDay(repo, fid, day) { refresh++ } }
             },
         )
 
@@ -2306,6 +2303,18 @@ private fun SymptomPatternsCard(logs: List<CycleLogOut>, stats: CycleStats) {
     }
 }
 
+private suspend fun deleteDay(repo: DossierMDRepository, familyId: String, day: CycleLogOut, onChanged: () -> Unit) {
+    try {
+        repo.deleteCycle(familyId, day.id, day.updated_at.orEmpty())
+    } catch (e: retrofit2.HttpException) {
+        if (!isCycleDayConflict(e)) throw e
+        // Nothing was deleted: the list shows the day as it is saved now.
+        onChanged()
+        throw LocalWriteRefusal(CYCLE_DAY_DELETE_CONFLICT)
+    }
+    onChanged()
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RecentEntriesCard(
@@ -2319,11 +2328,15 @@ private fun RecentEntriesCard(
     val write = rememberFormWrite("cycle-history")
     var confirmDelete by remember { mutableStateOf<CycleLogOut?>(null) }
     SectionCard(title = if (intimacyOnly) "Intimacy days" else "Recent entries") {
-        if (onDelete != null && OfflineState.offline) MutedText("Connect to delete cycle entries.")
+        // The Intimacy list deletes only a damaged day: any other holds more than it shows.
+        val deletable = { l: CycleLogOut -> onDelete != null && (l.isDamaged || !intimacyOnly && l.unreadable == null) }
+        if (onDelete != null && OfflineState.offline && (!intimacyOnly || logs.any(deletable))) {
+            MutedText(if (intimacyOnly) "Connect to delete damaged entries." else "Connect to delete cycle entries.")
+        }
         if (confirmDelete == null) write.error?.let { WriteError(it) }
         if (logs.isEmpty()) {
             MutedText(
-                if (onDelete != null) "No entries yet — log a day above to get started."
+                if (onDelete != null && !intimacyOnly) "No entries yet — log a day above to get started."
                 else "No entries yet.",
             )
             return@SectionCard
@@ -2355,7 +2368,7 @@ private fun RecentEntriesCard(
                     unreadableNote(l)?.let { MutedText(it) }
                     if (l.symptoms.isNotEmpty()) MutedText(l.symptoms.joinToString(", "))
                 }
-                if (onDelete != null && (l.unreadable == null || l.isDamaged)) {
+                if (deletable(l)) {
                     IconButton(enabled = !write.busy && !OfflineState.offline, onClick = { write.clear(); confirmDelete = l }) {
                         Icon(
                             Icons.Outlined.Delete,
