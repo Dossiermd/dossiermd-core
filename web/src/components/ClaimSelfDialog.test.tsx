@@ -156,3 +156,12 @@ it("says the login is linked when the claim worked but its answer was lost", asy
   await client.invalidateQueries({ queryKey: ["member", "fam_1"] });
   expect(await screen.findByText("Your login is already linked to this person.")).toBeTruthy();
 });
+
+it("doesn't take a code when the check on opening failed, even with the person already loaded", async () => {
+  vi.mocked(api.getMember).mockRejectedValue(new ApiError(502, "bad gateway"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["member", "fam_1", "mem_target"], unclaimed, { updatedAt: Date.now() - 1000 });
+  render(<QueryClientProvider client={client}><ClaimSelfDialog familyId="fam_1" memberId="mem_target" open onOpenChange={vi.fn()} /></QueryClientProvider>);
+  expect(await screen.findByText(/Couldn't check this person/)).toBeTruthy();
+  expect(screen.queryByLabelText("Claim code")).toBeNull();
+});

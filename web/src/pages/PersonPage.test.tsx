@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { api, ApiError, NetworkError } from "@/lib/api";
@@ -380,6 +380,34 @@ describe("person actions", () => {
     expect(screen.getByRole("dialog", { name: "Share with a doctor" })).toBeTruthy();
     await user.keyboard("{Escape}");
     expect(await screen.findByText("Shared from Smith")).toBeTruthy();
+  });
+
+  it("keeps a record being added when the person becomes linked meanwhile", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    page(client);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add record" }));
+    const dialog = await screen.findByRole("dialog");
+    vi.mocked(api.getMember).mockResolvedValue({ ...robin, linked_unit_name: "Smith" });
+    await act(async () => client.invalidateQueries({ queryKey: ["member", "f1"] }));
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    await user.keyboard("{Escape}");
+    expect(await screen.findByText("Shared from Smith")).toBeTruthy();
+  });
+
+  it("loads another person when Back is pressed over an open dialog", async () => {
+    vi.mocked(api.getMember).mockImplementation(async (_f, id) => id === "m1" ? robin : { ...robin, id, display_name: "Sam" });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let go: ReturnType<typeof useNavigate> = () => {};
+    const Nav = () => { go = useNavigate(); return null; };
+    render(<QueryClientProvider client={client}><UnitProvider><FeatureFlagProvider><MemoryRouter initialEntries={["/people/m1"]}><RouteFocusProvider><Nav />
+      <LeaveFamilyResultProvider><Routes><Route path="/people/:memberId" element={<PersonPage />} /></Routes></LeaveFamilyResultProvider>
+    </RouteFocusProvider></MemoryRouter></FeatureFlagProvider></UnitProvider></QueryClientProvider>);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Share with a doctor" }));
+    await screen.findByRole("dialog");
+    act(() => go("/people/m2"));
+    expect(await screen.findByRole("heading", { name: "Sam", hidden: true })).toBeTruthy();
   });
 
   it("doesn't call a person missing while their own removal is still answering", async () => {

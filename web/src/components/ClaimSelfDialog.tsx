@@ -35,7 +35,9 @@ function ClaimSelfForm({ familyId, memberId, open, onOpenChange }: Props) {
   // Only the first check hides the form: a later live refresh must not take away a typed code.
   const checking = member.isFetching && !member.isFetchedAfterMount;
   // Neither may a later check that failed, unless it says the person is gone.
-  const unchecked = !member.data || (member.error instanceof ApiError && member.error.status === 404);
+  const [openedAt] = useState(() => Date.now());
+  const unchecked = !member.data || (member.isError
+    && (member.dataUpdatedAt < openedAt || (member.error instanceof ApiError && member.error.status === 404)));
   // While our own claim is running, a refresh may already show our login on this person.
   const stale = !busy && member.data?.user_id != null;
   async function claim() {
