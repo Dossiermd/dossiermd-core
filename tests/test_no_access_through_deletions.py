@@ -15,10 +15,11 @@ import pytest
 from sqlalchemy import select
 
 import app.db as db
-from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
+from app.models.breakglass import BreakGlassGrant
 from app.models.erasure import ErasureRequest
 from app.models.family import Family, FamilyMember
 from app.models.report import ProfileShareLink
+from app.models.schedule import Notification
 from app.services.erasure.engine import run_due_erasures
 from app.tasks import InlineDispatcher
 from tests.record_share_helpers import incoming_shares
@@ -137,7 +138,7 @@ async def test_a_family_being_deleted_gets_no_emergency_access(client):
 
 @pytest.mark.usefixtures("patient_hsm")
 async def test_deleting_a_family_ends_the_emergency_access_it_was_given(client, monkeypatch):
-    """The sweep takes the grant and its request, so the released report must be ended before:
+    """The sweep takes the grant and its request, so it must end the released report first:
     without them it would open like an ordinary report link."""
     monkeypatch.setattr(InlineDispatcher, "wake_erasure", AsyncMock())
     owner, family, person, grantee, other, connection = await _setup(client, "ended")
@@ -155,23 +156,19 @@ async def test_deleting_a_family_ends_the_emergency_access_it_was_given(client, 
         headers=_auth(grantee),
     )
     assert erased.status_code == 202, erased.text
-    async with db.SessionLocal() as session:
-        assert (await session.scalars(select(BreakGlassGrant.active))).all() == [False, False]
-        assert (
-            await session.scalar(
-                select(BreakGlassRequest.status).where(BreakGlassRequest.id == uuid.UUID(pending))
-            )
-            == "cancelled"
-        )
-        assert None not in (await session.scalars(select(ProfileShareLink.revoked_at))).all()
     assert await _grants(client, owner, family) == []
     assert (await client.get(history, headers=_auth(owner))).json() == []
     assert await _report_status(client, url) == 404
 
-    assert await run_due_erasures(redis=RecordingBus()) == 1
+    bus = RecordingBus()
+    assert await run_due_erasures(redis=bus) == 1
     async with db.SessionLocal() as session:
         assert (await session.scalars(select(BreakGlassGrant.id))).all() == []
+        assert None not in (await session.scalars(select(ProfileShareLink.revoked_at))).all()
+        bells = select(Notification.id).where(Notification.kind == "break_glass")
+        assert (await session.scalars(bells)).all() == []
     assert await _report_status(client, url) == 404
+    assert {(family, "break-glass"), (family, "notifications")} <= set(bus.events)
 
 
 @pytest.mark.usefixtures("patient_hsm")

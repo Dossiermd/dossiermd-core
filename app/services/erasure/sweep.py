@@ -21,7 +21,8 @@ from app.models.connection import UnitConnection
 from app.models.family import Family, FamilyMember
 from app.models.member_link import MemberLink
 from app.models.share import SharedRecord
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_locks
+from app.security.principal import Principal
 from app.services.blobstore import BACKEND_DB
 from app.services.erasure.outbox import enqueue_side_effect
 from app.services.event_privacy import preserve_linked_event_privacy
@@ -376,6 +377,36 @@ async def erase_bridge_rows(session: AsyncSession, family_id: uuid.UUID) -> dict
     return counts
 
 
+async def _end_emergency_access(session: AsyncSession, family_id: uuid.UUID) -> None:
+    """End the emergency access between this family and every other, as a disconnect does. The
+    grants and requests go with the connection, and a released report link that outlived its
+    request would open like an ordinary one. Takes every family's lock, in the usual order."""
+    from app.services.breakglass import sever_emergency_access
+
+    others = {
+        fid
+        for sides in await session.execute(
+            select(UnitConnection.requester_family_id, UnitConnection.addressee_family_id).where(
+                or_(
+                    UnitConnection.requester_family_id == family_id,
+                    UnitConnection.addressee_family_id == family_id,
+                )
+            )
+        )
+        for fid in sides
+    } - {family_id}
+    # No connection is added to a family that is being deleted, so the list can't grow.
+    await acquire_family_crypto_locks(session, {family_id, *others})
+    for other in sorted(others, key=str):
+        await sever_emergency_access(
+            session,
+            family_a=family_id,
+            family_b=other,
+            principal=Principal.worker("erasure"),
+            veto=False,
+        )
+
+
 async def sweep_family(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -390,7 +421,7 @@ async def sweep_family(
     checkpoint to persist cumulative counts and commit after each table batch.
     Direct row-only sweeps (e.g. disaster-recovery tests) need no erasure request.
     """
-    await acquire_family_crypto_lock(session, family_id, blocking=True)
+    await _end_emergency_access(session, family_id)
     counts = dict(initial_counts or {})
     for name, n in (await erase_bridge_rows(session, family_id)).items():
         counts[name] = counts.get(name, 0) + n

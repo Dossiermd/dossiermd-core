@@ -17,7 +17,6 @@ from app.audit.log import record_audit
 from app.extensions import erasure_participants
 from app.models.audit import ActorType, AuditAction
 from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
-from app.models.connection import UnitConnection
 from app.models.device import UserDevice
 from app.models.document import Document, DocumentCollection, DocumentShareLink
 from app.models.erasure import ErasureRequest
@@ -28,7 +27,6 @@ from app.models.user import User
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.api_key import revoke_all_for_user
-from app.services.breakglass import sever_emergency_access
 from app.services.email_verification import trusted_email
 from app.services.erasure import sweep
 from app.services.erasure.guard import cancel_subject_report_egress, pending_login_erasure
@@ -377,26 +375,6 @@ async def cut_family(
                 sealed_approval=None,
             )
         )
-        # The other direction, as a disconnect does: the sweep takes the requests of what other
-        # families granted this one, and a released report link would open again without them.
-        for sides in (
-            await session.execute(
-                select(
-                    UnitConnection.requester_family_id, UnitConnection.addressee_family_id
-                ).where(
-                    or_(
-                        UnitConnection.requester_family_id == family_id,
-                        UnitConnection.addressee_family_id == family_id,
-                    )
-                )
-            )
-        ).all():
-            await sever_emergency_access(
-                session,
-                family_a=sides[0],
-                family_b=sides[1],
-                principal=Principal.worker("erasure"),
-            )
         for table in (
             cast(Table, FamilyMemberKey.__table__),
             cast(Table, Membership.__table__),
