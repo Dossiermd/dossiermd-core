@@ -260,8 +260,7 @@ struct GrowthScreen: View {
                           onRetry: { membersRetry += 1 }) { _ in CenteredLoader() }
             } else {
                 let dob = member?.birth_date
-                let adultOnly = pastGrowthCurves(
-                    dob, memberAgeYears(dob, nil, member?.is_deceased ?? false, member?.deceased_on), measState.value)
+                let adultOnly = pastGrowthCurves(dob, member?.is_deceased == true ? member?.deceased_on : nil, measState.value)
                 if !adultOnly {
                     MutedText("Reference")
                     ChipRow(
@@ -315,9 +314,14 @@ struct GrowthScreen: View {
         // an explicit far-past start — the server otherwise defaults to just the last 90 days.
         .loadTask(id: ("\(fid)|\(memberId ?? "")|growth|\(measRetry)") + "|\(displayZone().identifier)", into: $measState) {
             guard let memberId else { return [] }
-            return try await repo.api.measurements(
-                fid, memberId: memberId, start: measurementFetchBounds(TimeRangeSel(preset: "all")).start, maxPoints: 1000
-            )
+            // Every reading: thinning can drop the weight that a height of the same day needs for BMI.
+            // One read per metric, because a sensor's history can pass the size a single read may have.
+            let start = measurementFetchBounds(TimeRangeSel(preset: "all")).start
+            async let weight = repo.api.measurements(fid, memberId: memberId, metricType: "weight", start: start)
+            async let height = repo.api.measurements(fid, memberId: memberId, metricType: "height", start: start)
+            async let head = repo.api.measurements(fid, memberId: memberId, metricType: "head_circumference", start: start)
+            async let bmi = repo.api.measurements(fid, memberId: memberId, metricType: "bmi", start: start)
+            return try await weight + height + head + bmi
         }
         .onChange(of: memberId) { _, _ in sexOverride = nil }
     }
@@ -331,16 +335,26 @@ func growthLatestUsable(_ metric: String, _ source: String, _ measurements: [Mea
     return sources.allSatisfy { type in latestMeasurementForComputation(measurements.filter { $0.metric_type == type }) != nil }
 }
 
-/// Every curve ends at 20, so an adult with no growth reading from before then would get empty
-/// charts. A reading whose unit needs review counts: its chart says so. False until the readings
-/// (`measurements`) have loaded.
+/// The readings `chart` can plot: those from the ages its curves cover.
+private func growthPoints(_ chart: GrowthChartDef, _ birthDate: String, _ measurements: [MeasurementOut]) -> [GrowthPt] {
+    let raw = chart.metric == "bmi"
+        ? bmiPoints(measurements, birthDate)
+        : toPoints(measurements, chart.source, birthDate, chart.unit == "kg" ? "kg" : "cm")
+    return raw.filter { $0.months >= chart.minMonths && $0.months <= chart.maxMonths }
+}
+
+/// Every curve ends at 20, so an adult with nothing from before then to plot would get empty
+/// charts. A reading from before then whose unit needs review keeps them: its chart says so.
+/// Someone who died on an unknown day counts as an adult 20 years after their birth. False until
+/// the readings (`measurements`) have loaded.
 /// TWIN: Android / web GrowthPage `pastGrowthCurves`.
-func pastGrowthCurves(_ birthDate: String?, _ ageYears: Int?, _ measurements: [MeasurementOut]?) -> Bool {
-    guard let birthDate, let ageYears, let measurements, ageYears >= 20 else { return false }
-    return !measurements.contains {
-        ["weight", "height", "head_circumference", "bmi"].contains($0.metric_type) &&
-            monthsBetween(birthDate, String($0.measured_at.prefix(10))) <= 240
-    }
+func pastGrowthCurves(_ birthDate: String?, _ deceasedOn: String?, _ measurements: [MeasurementOut]?) -> Bool {
+    guard let birthDate, let measurements,
+          monthsBetween(birthDate, String((deceasedOn ?? LocalDate.now().description).prefix(10))) >= 240 else { return false }
+    return GROWTH_CHARTS.allSatisfy { growthPoints($0, birthDate, measurements).isEmpty } &&
+        !measurements.contains {
+            measurementForComputation($0) == nil && monthsBetween(birthDate, String($0.measured_at.prefix(10))) <= 240
+        }
 }
 
 private struct GrowthChartCard: View {
@@ -350,12 +364,7 @@ private struct GrowthChartCard: View {
     let measurements: [MeasurementOut]
 
     var body: some View {
-        let points: [GrowthPt] = {
-            let raw = chart.metric == "bmi"
-                ? bmiPoints(measurements, birthDate)
-                : toPoints(measurements, chart.source, birthDate, chart.unit == "kg" ? "kg" : "cm")
-            return raw.filter { $0.months >= chart.minMonths && $0.months <= chart.maxMonths }
-        }()
+        let points = growthPoints(chart, birthDate, measurements)
         let relevant=measurements.filter { chart.metric == "bmi" ? ["bmi","weight","height"].contains($0.metric_type) : $0.metric_type == chart.source }
         let latestUsable=growthLatestUsable(chart.metric,chart.source,measurements)
         let latest = latestUsable ? points.last : nil

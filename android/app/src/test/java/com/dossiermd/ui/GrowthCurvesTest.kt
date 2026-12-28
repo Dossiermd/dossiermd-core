@@ -14,25 +14,27 @@ class GrowthCurvesTest {
 
     @Test
     fun anAdultWithOnlyAdultReadingsIsPastTheCurves() {
-        assertTrue(pastGrowthCurves("1980-01-01", 46, emptyList()))
-        assertTrue(pastGrowthCurves("1980-01-01", 46, listOf(weight("2026-05-01"))))
+        assertTrue(pastGrowthCurves("1980-01-01", null, emptyList()))
+        assertTrue(pastGrowthCurves("1980-01-01", null, listOf(weight("2026-05-01"))))
+        // The weight curves stop at 5 and there is no height for a BMI, so no chart can plot this one.
+        assertTrue(pastGrowthCurves("1980-01-01", null, listOf(weight("1998-01-01"))))
     }
 
     @Test
     fun childhoodReadingsAndPeopleUnderTwentyKeepTheCharts() {
-        assertFalse(pastGrowthCurves("1980-01-01", 46, listOf(weight("1982-01-01"))))
-        assertFalse(pastGrowthCurves("2010-01-01", 16, emptyList()))
+        assertFalse(pastGrowthCurves("1980-01-01", null, listOf(weight("1982-01-01"))))
+        assertFalse(pastGrowthCurves(java.time.LocalDate.now().minusYears(16).toString(), null, emptyList()))
+        assertFalse("died as a child", pastGrowthCurves("1980-01-01", "1990-01-01", emptyList()))
     }
 
     @Test
     fun aChildhoodReadingWhoseUnitNeedsReviewKeepsTheChartsThatSaySo() {
         val unreadable = weight("1982-01-01").copy(unit = "stone?", canonical_value = null, canonical_unit = null, canonical_status = "review")
-        assertFalse(pastGrowthCurves("1980-01-01", 46, listOf(unreadable)))
+        assertFalse(pastGrowthCurves("1980-01-01", null, listOf(unreadable)))
     }
 
     @Test
-    fun anUnknownAgeKeepsTheCharts() {
-        assertFalse(pastGrowthCurves("1980-01-01", null, emptyList()))
-        assertFalse(pastGrowthCurves(null, 46, emptyList()))
+    fun anUnknownBirthDateKeepsTheCharts() {
+        assertFalse(pastGrowthCurves(null, null, emptyList()))
     }
 }

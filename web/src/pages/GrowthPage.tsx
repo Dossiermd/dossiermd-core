@@ -24,15 +24,17 @@ import { useUnit } from "@/providers/UnitProvider";
 
 const GROWTH_METRICS = ["weight", "height", "head_circumference", "bmi"];
 
-/** Every curve ends at 20, so an adult with no growth reading from before then would get empty
- *  charts. A reading whose unit needs review counts: the page says so.
+/** Every curve ends at 20, so an adult with nothing from before then to plot would get empty
+ *  charts. A reading from before then whose unit needs review keeps them: the page says so.
+ *  Someone who died on an unknown day counts as an adult 20 years after their birth.
  *  TWIN: Android / iOS `pastGrowthCurves`. */
 function pastGrowthCurves(person: LifeDates, readings: Measurement[]): boolean {
   const birth = person.birth_date;
-  const day = ageReferenceDay(person, today());
   return (
-    !!birth && !!day && monthsBetween(birth, day) >= 240 &&
-    !readings.some((m) => GROWTH_METRICS.includes(m.metric_type) && !!m.measured_at && monthsBetween(birth, m.measured_at.slice(0, 10)) <= 240)
+    !!birth &&
+    monthsBetween(birth, ageReferenceDay(person, today()) ?? today()) >= 240 &&
+    GROWTH_CHARTS.every((chart) => growthPoints(chart, readings, birth).length === 0) &&
+    !readings.some((m) => !!m.measured_at && !measurementForComputation(m) && monthsBetween(birth, m.measured_at.slice(0, 10)) <= 240)
   );
 }
 
@@ -94,15 +96,18 @@ export function GrowthPage() {
 
   const measurements = useQuery({
     queryKey: ["measurements", familyId, activeMember, "growth"],
-    // The curves need the whole history; without a start the server answers the last 90 days.
-    queryFn: () => api.listMeasurements(familyId!, { member_id: activeMember, start: "1900-01-01", max_points: 1000 }),
+    // The curves need the whole history (without a start the server answers the last 90 days), and
+    // every reading of it: thinning can drop the weight that a height of the same day needs for BMI.
+    // One read per metric, because a sensor's history can pass the size a single read may have.
+    queryFn: async () =>
+      (await Promise.all(GROWTH_METRICS.map((metric_type) =>
+        api.listMeasurements(familyId!, { member_id: activeMember, metric_type, start: "1900-01-01" }),
+      ))).flat(),
     enabled: !!familyId && !!activeMember,
   });
 
-  const excluded = (measurements.data ?? []).filter((m) => ["weight", "height", "head_circumference", "bmi"].includes(m.metric_type) && !measurementForComputation(m)).length;
-  // Every curve ends at 20, so an adult with no reading from before then would get empty charts.
-  const adultOnly =
-    measurements.isSuccess && !!member && pastGrowthCurves(member, measurements.data);
+  const excluded = (measurements.data ?? []).filter((m) => !measurementForComputation(m)).length;
+  const adultOnly = measurements.isSuccess && !!member && pastGrowthCurves(member, measurements.data);
   if (!activeUnit) return <LoadingScreen />;
 
   return (
@@ -204,6 +209,15 @@ function toPoints(
     .sort((a, b) => a.months - b.months);
 }
 
+/** The readings `chart` can plot: those from the ages its curves cover. */
+function growthPoints(chart: GrowthChartDef, measurements: Measurement[], birthDate: string): Pt[] {
+  const raw =
+    chart.metric === "bmi"
+      ? bmiPoints(measurements, birthDate)
+      : toPoints(measurements, chart.source, birthDate);
+  return raw.filter((p) => p.months >= chart.minMonths && p.months <= chart.maxMonths);
+}
+
 function GrowthChartCard({
   chart,
   sex,
@@ -215,13 +229,7 @@ function GrowthChartCard({
   birthDate: string;
   measurements: Measurement[];
 }) {
-  const points = useMemo(() => {
-    const raw =
-      chart.metric === "bmi"
-        ? bmiPoints(measurements, birthDate)
-        : toPoints(measurements, chart.source, birthDate);
-    return raw.filter((p) => p.months >= chart.minMonths && p.months <= chart.maxMonths);
-  }, [chart, measurements, birthDate]);
+  const points = useMemo(() => growthPoints(chart, measurements, birthDate), [chart, measurements, birthDate]);
 
   const sources = chart.metric === "bmi"
     ? measurements.some((m) => m.metric_type === "bmi") ? ["bmi"] : ["weight", "height"]

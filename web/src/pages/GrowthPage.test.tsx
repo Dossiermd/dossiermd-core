@@ -9,9 +9,10 @@ import { GrowthPage } from "./GrowthPage";
 const adult = { ...demoMembers[0], id: "mem_self", birth_date: "1980-01-01", is_deceased: false };
 
 /** What the server delivers for `readings`, on an adult's Growth page. */
-function mount(readings: Partial<Measurement>[]) {
-  const list = vi.spyOn(api, "listMeasurements").mockResolvedValue(readings as Measurement[]);
-  const App = withApp((qc) => qc.setQueryData(["members", "fam_demo"], [adult]), {
+function mount(readings: Partial<Measurement>[], person = adult) {
+  const list = vi.spyOn(api, "listMeasurements").mockImplementation(async (_family, params) =>
+    readings.filter((r) => r.metric_type === params?.metric_type) as Measurement[]);
+  const App = withApp((qc) => qc.setQueryData(["members", "fam_demo"], [person]), {
     route: "/growth/mem_self",
     routePath: "/growth/:memberId",
   });
@@ -24,19 +25,36 @@ function mount(readings: Partial<Measurement>[]) {
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-it("reads the whole history, because the server otherwise answers the last 90 days", async () => {
-  const list = mount([]);
-  await waitFor(() => expect(list).toHaveBeenCalled());
-  expect(list.mock.calls[0][1]).toMatchObject({ start: "1900-01-01" });
+const weight = (over: Partial<Measurement>): Partial<Measurement> => ({
+  id: "a", metric_type: "weight", value: 80, unit: "kg",
+  canonical_value: 80, canonical_unit: "kg", canonical_status: "ready", canonical_version: 1, ...over,
 });
 
-it("explains the page to an adult with no readings from before 20", async () => {
-  mount([{ id: "a", metric_type: "weight", value: 80, unit: "kg", measured_at: "2026-05-01T09:00:00Z" }]);
+it("reads every growth reading of the whole history, one metric at a time", async () => {
+  const list = mount([]);
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(4));
+  expect(list.mock.calls.map(([, params]) => params?.metric_type)).toEqual(["weight", "height", "head_circumference", "bmi"]);
+  for (const [, params] of list.mock.calls) {
+    expect(params?.start).toBe("1900-01-01"); // the server otherwise answers the last 90 days
+    expect(params?.max_points).toBeUndefined();
+  }
+});
+
+it.each([
+  ["has readings only from later years", weight({ measured_at: "2026-05-01T09:00:00Z" })],
+  ["has only a reading that no chart covers", weight({ measured_at: "1998-01-01T09:00:00Z" })],
+])("explains the page to an adult who %s", async (_what, reading) => {
+  mount([reading]);
+  expect(await screen.findByText(/Growth curves stop at age 20/)).toBeTruthy();
+});
+
+it("explains the page for someone who died on an unknown day", async () => {
+  mount([], { ...adult, is_deceased: true });
   expect(await screen.findByText(/Growth curves stop at age 20/)).toBeTruthy();
 });
 
 it("keeps the charts when a childhood reading needs its unit reviewed", async () => {
-  mount([{ id: "a", metric_type: "weight", value: 10, unit: "stone?", measured_at: "1982-01-01T09:00:00Z", canonical_status: "needs_review" as never }]);
+  mount([weight({ measured_at: "1982-01-01T09:00:00Z", canonical_status: "needs_review" as never })]);
   expect(await screen.findByText(/1 excluded from calculations/)).toBeTruthy();
   expect(screen.queryByText(/Growth curves stop at age 20/)).toBeNull();
 });

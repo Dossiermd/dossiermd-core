@@ -240,9 +240,9 @@ class RealTrackScreenScreenshotTest {
     @Test
     fun `growth screen plots a child against the percentile bands`() {
         api.on("families/$FAMILY_ID/members", members)
-        api.on(
-            "families/$FAMILY_ID/measurements",
-            canonicalReadingsJson("""
+        api.onReadings(
+            FAMILY_ID,
+            """
             [
               {"id":"g-1","member_id":"mem-3","metric_type":"weight","unit":"kg",
                "measured_at":"2022-04-12T09:00:00+00:00","value":4.1,"source":"manual"},
@@ -275,7 +275,7 @@ class RealTrackScreenScreenshotTest {
               {"id":"g-15","member_id":"mem-3","metric_type":"head_circumference","unit":"cm",
                "measured_at":"2023-09-19T09:00:00+00:00","value":46.8,"source":"manual"}
             ]
-            """.trimIndent()),
+            """.trimIndent(),
         )
         val repo = api.repository()
 

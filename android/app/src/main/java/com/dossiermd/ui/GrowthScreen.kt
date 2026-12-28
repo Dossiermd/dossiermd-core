@@ -36,6 +36,9 @@ import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.ControlShape
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 // ===========================================================================
 // Pediatric growth-chart reference data + percentile math.
@@ -246,7 +249,14 @@ fun GrowthScreen(
         if (memberId == null) {
             emptyList()
         } else {
-            measurementRequestBounds(start = measurementFetchBounds(TimeRangeSel("all")).start, end = null, tz = null).let { measurementBounds -> repo.api.measurements(fid, memberId = memberId, start = measurementBounds.start, maxPoints = 1000, tz = measurementBounds.tz) }
+            // Every reading: thinning can drop the weight that a height of the same day needs for BMI.
+            // One read per metric, because a sensor's history can pass the size a single read may have.
+            val bounds = measurementRequestBounds(start = measurementFetchBounds(TimeRangeSel("all")).start, end = null, tz = null)
+            coroutineScope {
+                GROWTH_METRICS.map { metric ->
+                    async { repo.api.measurements(fid, memberId = memberId, metricType = metric, start = bounds.start, tz = bounds.tz) }
+                }.awaitAll().flatten()
+            }
         }
     }
     // Read-safe: the chart is drawn only from a landed read.
@@ -255,7 +265,7 @@ fun GrowthScreen(
     ScreenColumn("Growth charts", eyebrow = "Track · Life stages") {
         var selectedMetric by remember(memberId) { mutableStateOf("weight") }
         val adultOnly = measState?.isSuccess == true && member != null &&
-            pastGrowthCurves(member.birth_date, memberAgeYears(member.birth_date, null, member.is_deceased, member.deceased_on), measurements)
+            pastGrowthCurves(member.birth_date, member.deceased_on.takeIf { member.is_deceased }, measurements)
         if (!adultOnly) ChipRow(GROWTH_CHARTS.map { it.metric to when (it.metric) {
             "weight" -> "Weight"; "height" -> "Height"; "head" -> "Head"; else -> "BMI"
         } }, selectedMetric) { selectedMetric = it }
@@ -318,14 +328,26 @@ fun GrowthScreen(
     }
 }
 
-/** Every curve ends at 20, so an adult with no growth reading from before then would get empty charts.
- *  A reading whose unit needs review counts: its chart says so.
- *  TWIN: iOS / web GrowthPage `pastGrowthCurves`. */
-internal fun pastGrowthCurves(birthDate: String?, ageYears: Int?, measurements: List<MeasurementOut>): Boolean =
-    birthDate != null && ageYears != null && ageYears >= 20 && measurements.none {
-        it.metric_type in setOf("weight", "height", "head_circumference", "bmi") &&
-            monthsBetween(birthDate, it.measured_at.take(10)) <= 240
+private val GROWTH_METRICS = listOf("weight", "height", "head_circumference", "bmi")
+
+/** The readings `chart` can plot: those from the ages its curves cover. */
+private fun growthPoints(chart: GrowthChartDef, birthDate: String, measurements: List<MeasurementOut>): List<GrowthPt> {
+    val raw = if (chart.metric == "bmi") {
+        bmiPoints(measurements, birthDate)
+    } else {
+        toPoints(measurements, chart.source, birthDate, if (chart.unit == "kg") "kg" else "cm")
     }
+    return raw.filter { it.months >= chart.minMonths && it.months <= chart.maxMonths }
+}
+
+/** Every curve ends at 20, so an adult with nothing from before then to plot would get empty charts.
+ *  A reading from before then whose unit needs review keeps them: its chart says so.
+ *  Someone who died on an unknown day counts as an adult 20 years after their birth.
+ *  TWIN: iOS / web GrowthPage `pastGrowthCurves`. */
+internal fun pastGrowthCurves(birthDate: String?, deceasedOn: String?, measurements: List<MeasurementOut>): Boolean =
+    birthDate != null && monthsBetween(birthDate, (deceasedOn ?: todayDate().toString()).take(10)) >= 240 &&
+        GROWTH_CHARTS.all { growthPoints(it, birthDate, measurements).isEmpty() } &&
+        measurements.none { measurementForComputation(it) == null && monthsBetween(birthDate, it.measured_at.take(10)) <= 240 }
 
 /** TWIN: iOS GrowthScreen.swift / web GrowthPage source-specific newest-original gate. */
 internal fun growthLatestUsable(metric: String, source: String, measurements: List<MeasurementOut>): Boolean {
@@ -337,14 +359,7 @@ internal fun growthLatestUsable(metric: String, source: String, measurements: Li
 
 @Composable
 private fun GrowthChartCard(chart: GrowthChartDef, sex: String, birthDate: String, measurements: List<MeasurementOut>) {
-    val points = remember(chart.metric, sex, birthDate, measurements) {
-        val raw = if (chart.metric == "bmi") {
-            bmiPoints(measurements, birthDate)
-        } else {
-            toPoints(measurements, chart.source, birthDate, if (chart.unit == "kg") "kg" else "cm")
-        }
-        raw.filter { it.months >= chart.minMonths && it.months <= chart.maxMonths }
-    }
+    val points = remember(chart.metric, sex, birthDate, measurements) { growthPoints(chart, birthDate, measurements) }
     val relevant=measurements.filter { if(chart.metric == "bmi") it.metric_type in setOf("bmi","weight","height") else it.metric_type == chart.source }
     val latestUsable=growthLatestUsable(chart.metric,chart.source,measurements)
     val latest = points.lastOrNull()?.takeIf { latestUsable }
