@@ -559,7 +559,7 @@ async def test_tno_v3_custom_metric_survives_get_and_chunk_compaction(client):
     MeasurementChunk: the raw name rides inside the chunk ciphertext (never Tier-0), and the
     exploded frozen RowReading is not mutated in place (FrozenInstanceError)."""
     from app.models.measurement import Measurement, MeasurementChunk, MetricType
-    from app.services.measurement_compaction import compact_family
+    from tests.compaction_helpers import compact_family
 
     reg = await _opaque_register_helper(
         client, email="tno-cm-compact@example.com", password="Custom-Metric-Compact-1!"
@@ -612,7 +612,6 @@ async def test_tno_v3_custom_metric_survives_get_and_chunk_compaction(client):
             stats = await compact_family(
                 s,
                 fid,
-                mode="on",
                 now=datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(hours=25),
             )
     assert stats.chunks_written == 1

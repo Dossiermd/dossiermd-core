@@ -152,7 +152,7 @@ async def test_scan_job_busy_retries_the_same_job_after_the_servers_wait(monkeyp
 
 
 @pytest.mark.asyncio
-async def test_reindex_job_busy_retries_then_the_nightly_sweep_is_the_backstop(monkeypatch):
+async def test_reindex_job_busy_retries_within_its_tries(monkeypatch):
     from app.worker import main as worker
 
     async def busy(*_args, **_kwargs):
@@ -164,23 +164,6 @@ async def test_reindex_job_busy_retries_then_the_nightly_sweep_is_the_backstop(m
     assert retry.value.defer_score == 45_000
     with pytest.raises(KMSBusy):
         await worker.reindex_family_job({"job_try": worker._REINDEX_MAX_TRIES}, str(uuid.uuid4()))
-
-    seen: list[uuid.UUID] = []
-    families = [uuid.uuid4(), uuid.uuid4()]
-
-    async def with_work(_session):
-        return families
-
-    async def one_busy(_session, fid):
-        seen.append(fid)
-        if fid == families[0]:
-            raise KMSBusy(45)
-        return 3
-
-    monkeypatch.setattr(worker, "families_with_index_work", with_work)
-    monkeypatch.setattr(worker, "reindex_family", one_busy)
-    assert await worker.nightly_reindex({}) == 3  # family B still indexed
-    assert seen == families
 
 
 @pytest.mark.asyncio

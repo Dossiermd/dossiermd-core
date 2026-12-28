@@ -21,8 +21,14 @@ from app.models.schedule import Notification
 from app.security import recovery
 from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
-from app.services import documents, file_scan
-from app.services.ai_queue import AiJobClaim, claim_next_ai_job
+from app.services import ai_queue, documents, file_scan
+from app.services.ai_queue import (
+    KIND_PARSE_DOCUMENT,
+    AiJobClaim,
+    claim_next_ai_job,
+    enqueue_ai_job,
+    process_next_ai_job,
+)
 from app.services.blob_codec import compress_blob, decompress_blob
 from app.services.extract import Candidate
 from app.services.malware import MalwareFound, ScanInterrupted, ScannerUnavailable
@@ -97,8 +103,7 @@ class FilePreparationResult:
 
 
 @dataclass(frozen=True)
-class LegacyParseJobResult:
-    status: str
+class QueuedParseJobResult:
     parser_calls: int
     lock_available_during_prepare: bool
     target_row_available_during_prepare: bool
@@ -108,16 +113,23 @@ class LegacyParseJobResult:
     reindex_jobs: int
 
 
-async def run_legacy_parse_job(harness, monkeypatch, *, rotate):
+async def run_queued_parse_job(harness, monkeypatch):
     from app.services import extract_llm
-    from app.worker import main as worker
     from tests.device_transport import open_families_on_the_server
+    from tests.test_auth_step_up import MemoryRedis
 
     open_families_on_the_server(monkeypatch.setattr)
     async with harness.observer() as setup:
         seed = await seed_file(setup, "document", parsing=True)
-        seen_unwraps = await _unwrap_ids(setup, seed, worker.DOCUMENT_PARSER_PRINCIPAL)
-    prepared = await _prepare_rotation(harness, seed) if rotate else None
+        job = await enqueue_ai_job(
+            setup,
+            family_id=seed.family_id,
+            kind=KIND_PARSE_DOCUMENT,
+            payload={"document_id": str(seed.resource_id)},
+        )
+        job_id = job.id
+        await setup.commit()
+        seen_unwraps = await _unwrap_ids(setup, seed, ai_queue.DOCUMENT_PARSER_PRINCIPAL)
     sessions, probes = [], []
     calls = 0
 
@@ -127,22 +139,20 @@ async def run_legacy_parse_job(harness, monkeypatch, *, rotate):
             sessions.append(self)
 
     factory = async_sessionmaker(harness.engine, class_=WorkerSession, expire_on_commit=False)
-    monkeypatch.setattr(worker, "SessionLocal", factory)
 
     async def parser(content_type, filename, data, **kwargs):
         nonlocal calls
         calls += 1
-        assert len(sessions) == 1
-        session = sessions[0]
+        # The first session claimed the job and committed; the second one runs it.
+        assert len(sessions) == 2
+        session = sessions[1]
         assert not session.in_transaction()
         assert not session.info.get("family_crypto_locks")
         assert not session.info.get("family_crypto_leases")
         assert data == seed.raw
         probes.append(
-            await _probe(harness, seed, session, worker.DOCUMENT_PARSER_PRINCIPAL, seen_unwraps)
+            await _probe(harness, seed, session, ai_queue.DOCUMENT_PARSER_PRINCIPAL, seen_unwraps)
         )
-        if rotate and calls == 1:
-            await _mutate(harness, seed, "rotation", prepared)
         return ParsedDocument(
             "Weight: 70 kg",
             (),
@@ -150,23 +160,24 @@ async def run_legacy_parse_job(harness, monkeypatch, *, rotate):
         )
 
     async def ocr(*args, **kwargs):
-        assert not sessions[0].in_transaction()
-        assert not sessions[0].info.get("family_crypto_leases")
+        assert not sessions[1].in_transaction()
+        assert not sessions[1].info.get("family_crypto_leases")
         return ""
 
-    class Redis:
+    class Redis(MemoryRedis):  # holds the single use of the job's worker ticket
         def __init__(self):
+            super().__init__()
             self.jobs = []
             self.events = []
 
         async def publish(self, channel, payload):
-            assert not sessions[0].in_transaction()
-            assert not sessions[0].info.get("family_crypto_locks")
+            assert not sessions[1].in_transaction()
+            assert not sessions[1].info.get("family_crypto_locks")
             self.events.append((channel, payload))
 
         async def enqueue_job(self, name, family_id, **kwargs):
-            assert not sessions[0].in_transaction()
-            assert not sessions[0].info.get("family_crypto_leases")
+            assert not sessions[1].in_transaction()
+            assert not sessions[1].info.get("family_crypto_leases")
             async with harness.observer() as observer:
                 assert (
                     await observer.scalar(
@@ -181,53 +192,47 @@ async def run_legacy_parse_job(harness, monkeypatch, *, rotate):
     monkeypatch.setattr(documents, "vision_ocr_available", lambda: False)
     monkeypatch.setattr(extract_llm, "llm_second_read_enabled", lambda: False)
     redis = Redis()
-    try:
-        status = await worker.parse_document_job({"redis": redis}, str(seed.resource_id))
-        assert status == "parsed"
-        assert len(redis.events) == 1
-        assert len(redis.jobs) == 1
-        assert redis.jobs[0][0:2] == ("reindex_family_job", str(seed.family_id))
-        assert redis.jobs[0][2]["_job_id"] == f"reindex:{seed.family_id}"
-        async with harness.observer() as observer:
-            await acquire_family_crypto_lock(observer, seed.family_id, blocking=True)
-            readable = await _readable(observer, seed, generation=2 if rotate else 1)
-            row = await observer.get(Document, seed.resource_id)
-            blob = await observer.scalar(
-                select(Document.text_ciphertext).where(Document.id == seed.resource_id)
-            )
-            assert row.parse_status is ParseStatus.parsed
-            assert row.extracted_count == 1
-            async with open_family_cipher(
-                observer, seed.family_id, PRINCIPAL, reason="verify legacy job", for_write=False
-            ) as cipher:
-                assert (
-                    cipher.decrypt_str(blob, context=row.aad_context("text_ciphertext"))
-                    == "Weight: 70 kg"
-                )
-            audits = list(
-                await observer.scalars(
-                    select(AuditLog).where(
-                        AuditLog.family_id == seed.family_id,
-                        AuditLog.action == AuditAction.document_parse,
-                        AuditLog.resource == str(seed.resource_id),
-                    )
-                )
-            )
-            assert len(audits) == 1
-            assert audits[0].actor_id == "document-parser"
-        return LegacyParseJobResult(
-            status,
-            calls,
-            all(probe[0] for probe in probes),
-            all(probe[1] for probe in probes),
-            all(probe[2] for probe in probes),
-            readable,
-            len(audits),
-            len(redis.jobs),
+    assert await process_next_ai_job(factory, redis=redis, job_id=job_id, immediate=True)
+    assert len(redis.events) == 1
+    assert len(redis.jobs) == 1
+    assert redis.jobs[0][0:2] == ("reindex_family_job", str(seed.family_id))
+    assert redis.jobs[0][2]["_job_id"] == f"reindex:{seed.family_id}"
+    async with harness.observer() as observer:
+        await acquire_family_crypto_lock(observer, seed.family_id, blocking=True)
+        readable = await _readable(observer, seed, generation=1)
+        row = await observer.get(Document, seed.resource_id)
+        blob = await observer.scalar(
+            select(Document.text_ciphertext).where(Document.id == seed.resource_id)
         )
-    finally:
-        if prepared is not None:
-            prepared.close()
+        assert row.parse_status is ParseStatus.parsed
+        assert row.extracted_count == 1
+        async with open_family_cipher(
+            observer, seed.family_id, PRINCIPAL, reason="verify queued job", for_write=False
+        ) as cipher:
+            assert (
+                cipher.decrypt_str(blob, context=row.aad_context("text_ciphertext"))
+                == "Weight: 70 kg"
+            )
+        audits = list(
+            await observer.scalars(
+                select(AuditLog).where(
+                    AuditLog.family_id == seed.family_id,
+                    AuditLog.action == AuditAction.document_parse,
+                    AuditLog.resource == str(seed.resource_id),
+                )
+            )
+        )
+        assert len(audits) == 1
+        assert audits[0].actor_id == "document-parser"
+    return QueuedParseJobResult(
+        calls,
+        all(probe[0] for probe in probes),
+        all(probe[1] for probe in probes),
+        all(probe[2] for probe in probes),
+        readable,
+        len(audits),
+        len(redis.jobs),
+    )
 
 
 async def seed_file(session, kind, *, parsing=False, with_claim=False):

@@ -5775,8 +5775,8 @@ async def apply_portable_import(
     )
     # Imported measurements bypassed the normal write path, so their rollup buckets do not
     # exist. Declare the cache untrustworthy rather than leaving a chart unable to tell
-    # "no rollup" from "no data" — `dossiermd backfill-rollups` (or the nightly sweep)
-    # rebuilds it, and until then the clients honestly stay on raw readings.
+    # "no rollup" from "no data" — the family's next chart reads rebuild it,
+    # and until then the clients honestly stay on raw readings.
     if counts.get("measurements"):
         await mark_rollups_stale(session, target_family_id)
     # The archive records who its exporter's own "self" was; the import still creates everyone
@@ -5898,7 +5898,8 @@ def _render_readme(manifest: dict[str, Any]) -> str:
         f"- {c['documents']} documents, {c['photos']} photos\n\n"
         f"## Re-importing\n\n"
         f"This archive opens offline. An instance operator can merge it with "
-        f"`dossiermd import-archive --family <id> --in this.zip`.\n\n"
+        f"`dossiermd import-archive --family <id> --in this.zip`. The command needs the target "
+        f"family's recovery phrase.\n\n"
         f"Archive merge is additive and is not encrypted-backup restore. "
         f"It re-encrypts the data under the target unit's key, so it works across versions.\n\n"
         f"An optional archive passphrase protects the downloaded archive; it is separate "
