@@ -88,6 +88,8 @@ background job every few hours ([`OldFilesWorker.kt`](gh:android/app/src/main/ja
 While the app is still running in the background, that job leaves the files only its own screens use,
 such as a photo waiting to be uploaded. For a downloaded archive or backup the hour starts again each
 time you save or share it.
+A photo or scan that you take for an upload is deleted as soon as the form has no more use for it
+([`CapturedFiles.kt`](gh:android/app/src/main/java/com/dossiermd/ui/CapturedFiles.kt)).
 
 ### The snapshot
 
