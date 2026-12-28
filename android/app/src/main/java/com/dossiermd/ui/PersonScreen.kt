@@ -938,12 +938,13 @@ private fun PersonHealthSections(
     } else {
         null
     }
-    val recordsIncomplete = allRecords?.exceptionOrNull() is com.dossiermd.data.offline.IncompleteSavedCopyException
-    val records = if (docs || recordsIncomplete) {
-        featureLoad(session, emptyList(), memberId to recRefresh) { readRecordsOrSaved(repo.api, fid, memberId).rows }.value
+    val recordsRead = if (docs || allRecords?.exceptionOrNull() is com.dossiermd.data.offline.IncompleteSavedCopyException) {
+        featureLoad(session, emptyList(), memberId to recRefresh) { readRecordsOrSaved(repo.api, fid, memberId) }.value
     } else {
-        allRecords?.map { it.value }
+        allRecords?.map { RecordsRead(it.value, complete = true) }
     }
+    val records = recordsRead?.map { it.rows }
+    val recordsIncomplete = recordsRead?.getOrNull()?.complete == false
     val contacts = if (profile) {
         featureLoad(session, listOf("care_team"), memberId to contactRefresh) {
             withReadObservation { repo.api.careProviderHistory(fid, memberId) }
@@ -1157,7 +1158,8 @@ private fun PersonHealthSections(
             repo = repo,
             fid = fid,
             memberId = memberId,
-            records = records,
+            // A copy that may lack an incident is an unread one here, never "None".
+            records = if (recordsIncomplete) Result.failure(com.dossiermd.data.offline.IncompleteSavedCopyException()) else records,
             medications = medications,
             onRetryRecords = { recRefresh++ },
             onRetryMedications = { medsRefresh++ },
@@ -1545,9 +1547,9 @@ private fun PersonHealthSections(
     val recordList = records?.getOrNull().orEmpty()
     // Twin: web PersonDocumentsCard — the library's own labels, this person only.
     val conditions = documentConditionOptions(recordList, mapOf(memberId to memberName), memberId)
-    // Only a landed read may drop a pick: this also limits what is shared with a doctor.
+    // Only a landed, whole read may drop a pick: this also limits what is shared with a doctor.
     val effectiveConditions =
-        if (records?.isSuccess == true) validConditionSelection(docConditionIds, conditions) else docConditionIds
+        if (records?.isSuccess == true && !recordsIncomplete) validConditionSelection(docConditionIds, conditions) else docConditionIds
     if (docs) {
     SectionCard("Documents") {
         // Read-safe: the card says which half failed and claims none only from both.

@@ -116,6 +116,15 @@ class AllRecordsScreensTest {
         compose.onAllNodesWithText(EMERGENCY_INCOMPLETE).assertCountEquals(3)
     }
 
+    @Test fun anOlderPersonsFallsAreNeverNoneFromACopyThatMayBeIncomplete() {
+        api.on("$base/members/mem-1", Gson().toJson(MemberDto("mem-1", "Maya Ellison", is_self = true, birth_year = 1940)))
+        show(cappedCopy(listOf(record("v", "visit", "Visit")))) { PersonScreen(testViewModel(it), testSession(), "mem-1", {}) }
+        compose.awaitText("Profile")
+        compose.onNodeWithText("Profile").performClick()
+        compose.awaitText(sectionReadError("this person's falls and incidents"))
+        absent("Falls / incidents (6 mo)")
+    }
+
     @Test fun linkingADocumentNeverSaysThereAreNoRecordsFromACopyThatMayBeIncomplete() {
         val document = Gson().fromJson("""{"id":"doc","member_id":"mem-1","filename":"scan.pdf","linked_record_ids":[]}""", com.dossiermd.data.DocumentOut::class.java)
         show(api.repository()) { LinkRecordDialog(it, FAMILY_ID, document, emptyList(), {}, recordsComplete = false) }
