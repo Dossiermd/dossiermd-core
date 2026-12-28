@@ -1177,6 +1177,28 @@ async def test_a_refused_request_keeps_its_key_use_log(db_session, monkeypatch, 
 
 
 @pytest.mark.asyncio
+async def test_a_stuck_cleanup_never_holds_the_request(db_session, monkeypatch, caplog):
+    import asyncio
+
+    from fastapi import HTTPException
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    import app.audit.log as audit_log
+    import app.db as appdb
+
+    async def stuck(session):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(appdb, "SessionLocal", async_sessionmaker(db_session.bind))
+    monkeypatch.setattr(appdb, "_CLEANUP_SECONDS", 0.05)
+    monkeypatch.setattr(audit_log, "save_lost_key_unwraps", stuck)
+    with pytest.raises(HTTPException, match="refused"):
+        async with asyncio.timeout(30), appdb.request_session():
+            raise HTTPException(409, "refused")
+    assert "ran out of time" in caplog.text
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("cancelled_by", ["task", "middleware"])
 async def test_a_cancelled_request_keeps_its_key_use_log(db_session, monkeypatch, cancelled_by):
     import asyncio
