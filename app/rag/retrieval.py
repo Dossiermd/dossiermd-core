@@ -148,10 +148,14 @@ async def retrieve_prepared(
         RecordChunk.family_id == family_id,
         _embedder_filter(RecordChunk),
         RecordChunk.record_id.in_(
-            select(MedicalRecord.id).where(
+            select(MedicalRecord.id)
+            .where(
                 MedicalRecord.family_id == family_id,
                 source_predicate("medical_records", family_id=family_id),
+                # A chunk older than its record is never quoted: the record was edited since.
+                MedicalRecord.content_version == RecordChunk.content_version,
             )
+            .correlate(RecordChunk)
         ),
     )
     doc_q = select(DocumentChunk).where(

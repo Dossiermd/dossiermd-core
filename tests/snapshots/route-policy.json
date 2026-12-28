@@ -252,6 +252,7 @@
     {
       "cost_evidence": [
         "decrypt: app.api.assistant.chat > app.api.assistant._finish_exchange > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.assistant.chat > app.api.assistant._index_changed_records > app.rag.indexer.refresh_records > app.rag.indexer.reindex_family > app.security.boundary.open_family_cipher",
         "decrypt: app.api.assistant.chat > app.api.assistant._prepare_exchange > app.rag.retrieval.retrieve_prepared > app.security.boundary.open_family_cipher",
         "decrypt: app.api.assistant.chat > app.api.assistant._prepare_exchange > app.rag.structured.gather_structured_context > app.security.boundary.open_family_cipher",
         "decrypt: app.api.assistant.chat > app.api.assistant._prepare_exchange > app.rag.structured.gather_structured_context > app.services.measurement.latest_per_series > app.security.boundary.family_cipher_scope",
@@ -274,6 +275,7 @@
         "app.api.assistant._dedupe_citations",
         "app.api.assistant._discard_reservation",
         "app.api.assistant._finish_exchange",
+        "app.api.assistant._index_changed_records",
         "app.api.assistant._prepare_exchange",
         "app.api.assistant._release_check",
         "app.api.assistant._resolve_chat_thread",
@@ -290,6 +292,7 @@
     {
       "cost_evidence": [
         "decrypt: app.api.assistant.chat_stream > app.api.assistant._finish_exchange > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.assistant.chat_stream > app.api.assistant._index_changed_records > app.rag.indexer.refresh_records > app.rag.indexer.reindex_family > app.security.boundary.open_family_cipher",
         "decrypt: app.api.assistant.chat_stream > app.api.assistant._prepare_exchange > app.rag.retrieval.retrieve_prepared > app.security.boundary.open_family_cipher",
         "decrypt: app.api.assistant.chat_stream > app.api.assistant._prepare_exchange > app.rag.structured.gather_structured_context > app.security.boundary.open_family_cipher",
         "decrypt: app.api.assistant.chat_stream > app.api.assistant._prepare_exchange > app.rag.structured.gather_structured_context > app.services.measurement.latest_per_series > app.security.boundary.family_cipher_scope",
@@ -311,6 +314,7 @@
         "app.api.assistant._discard_reservation",
         "app.api.assistant._extractive",
         "app.api.assistant._finish_exchange",
+        "app.api.assistant._index_changed_records",
         "app.api.assistant._prepare_exchange",
         "app.api.assistant._release_check",
         "app.api.assistant._resolve_chat_thread",
