@@ -522,11 +522,19 @@ describe("where a warning shows", () => {
     expect(follows(warning, dialog.getByRole("radio", { name: "Yes" }))).toBe(true);
   });
 
-  const severe = { bands: [{ min: 0, max: 0, label: "Low", severity: "none" }, { min: 1, max: 9, label: "High", severity: "severe" }] };
+  const severe = { category: "mental_health", bands: [{ min: 0, max: 0, label: "Low", severity: "none" }, { min: 1, max: 9, label: "High", severity: "severe" }] };
   it("shows where to get help once for a severe total, beside the crisis answer when there is one", async () => {
     const dialog = await open({ ...severe, item_flags: [flag] });
     fireEvent.click(dialog.getByRole("radio", { name: "Yes" }));
     expect(dialog.getAllByRole("region", help)).toHaveLength(1);
+  });
+
+  it("shows no crisis lines for a severe total on a questionnaire they don't fit", async () => {
+    const bands = [severe.bands[0], { ...severe.bands[1], advice: "Synthetic doctor advice" }];
+    const dialog = await open({ ...severe, category: "respiratory", bands });
+    fireEvent.click(dialog.getByRole("radio", { name: "Yes" }));
+    expect(dialog.getByText("Synthetic doctor advice")).toBeTruthy();
+    expect(dialog.queryByRole("region", help)).toBeNull();
   });
 
   it("still shows where to get help for a severe total with no crisis answer", async () => {

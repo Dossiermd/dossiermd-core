@@ -96,9 +96,10 @@ import XCTest
 
     func testRiskAnnouncementSpeaksTheWarningOrWhereToGetHelp() {
         let flag = QuestionnaireItemFlagOut(question_id: "a", min_value: 1, severity: "severe", label: "Fixture warning", advice: "Fixture advice.")
-        XCTAssertEqual(riskAnnouncement(fired: [flag], bandSeverity: "severe"), "Fixture warning. Fixture advice.")
-        XCTAssertEqual(riskAnnouncement(fired: [], bandSeverity: "severe"), "Where to get help")
-        XCTAssertEqual(riskAnnouncement(fired: [], bandSeverity: "mild"), "")
-        XCTAssertEqual(riskAnnouncement(fired: [], bandSeverity: nil), "")
+        XCTAssertEqual(riskAnnouncement(fired: [flag], bandSeverity: "severe", category: "mental_health"), "Fixture warning. Fixture advice.")
+        XCTAssertEqual(riskAnnouncement(fired: [], bandSeverity: "severe", category: "mental_health"), "Where to get help")
+        XCTAssertEqual(riskAnnouncement(fired: [], bandSeverity: "severe", category: "respiratory"), "")
+        XCTAssertEqual(riskAnnouncement(fired: [], bandSeverity: "mild", category: "mental_health"), "")
+        XCTAssertEqual(riskAnnouncement(fired: [], bandSeverity: nil, category: "mental_health"), "")
     }
 }

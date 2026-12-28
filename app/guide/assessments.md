@@ -37,7 +37,9 @@ concept, never N siloed modules.
   because safe". A flag with `crisis=True` also attaches `CRISIS_RESOURCES` — the Tier-0,
   country-keyed table served with the catalog, because "contact a crisis line" used to be
   printed in two band descriptions while the product named no line anywhere. **Never ship
-  that instruction without the means.** Twins: `web/src/lib/questionnaires.ts`
+  that instruction without the means.** A severe total shows its band's own `advice` with the
+  result, and those lines too only when the questionnaire's `category` is `mental_health` or
+  `substance_use`: any other severe band must carry `advice`. Twins: `web/src/lib/questionnaires.ts`
   `firedFlags`/`severityWithFlags`/`needsCrisisResources` ↔ Android `ui/Questionnaires.kt` ↔
   iOS `UI/Questionnaires.swift`, pinned by the twin tests.
 - **`app/models/assessment.py`** (`Assessment`) — a *completed*

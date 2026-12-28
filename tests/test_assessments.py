@@ -475,6 +475,18 @@ def test_lowercase_country_code_resolves():
     assert qcatalog.crisis_resources_for("gb")["country"] == "GB"
 
 
+def test_every_severe_band_carries_its_own_advice():
+    """The apps show it with the result; most severe totals get no crisis lines."""
+    severe = {
+        key: band.advice
+        for key, q in qcatalog.CATALOG.items()
+        for band in q.bands
+        if band.severity == "severe"
+    }
+    assert "mrc" in severe
+    assert all(severe.values()), severe
+
+
 def test_crisis_prose_removed_from_band_advice():
     """No band may tell the user to "contact a crisis line" any more — the resources
     component carries the means, so the instruction never ships without it."""

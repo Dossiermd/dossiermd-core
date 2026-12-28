@@ -18,13 +18,13 @@ import XCTest
         RepoStubURLProtocol.reset()
     }
 
-    private func result(_ id: String, band: String, flags: String = "") -> String {
-        #"{"id":"\#(id)","member_id":"m","questionnaire_key":"fixture","taken_on":"2026-10-20","score":3,"max_score":10,"band_severity":"\#(band)","flags":[\#(flags)],"answers":{"q1":3},"created_at":"2026-10-20T12:00:00Z"}"#
+    private func result(_ id: String, band: String, flags: String = "", key: String = "fixture") -> String {
+        #"{"id":"\#(id)","member_id":"m","questionnaire_key":"\#(key)","taken_on":"2026-10-20","score":3,"max_score":10,"band_severity":"\#(band)","flags":[\#(flags)],"answers":{"q1":3},"created_at":"2026-10-20T12:00:00Z"}"#
     }
     private func card(_ results: String...) -> DecimalFormHost<ScreenColumn<AssessmentsPersonSection>> {
         let rows = "[\(results.joined(separator: ","))]"
         RepoStubURLProtocol.respond { request in
-            let catalog = #"{"questionnaires":[],"crisis_resources":{"lines":[],"fallback_url":"https://example.test/help","emergency_hint":"Fixture help"}}"#
+            let catalog = #"{"questionnaires":[{"key":"breath","name":"Breath","short_name":"Breath","category":"respiratory","description":"Fixture","instructions":"Fixture","disclaimer":"Fixture","citation":"Fixture","max_score":10,"questions":[],"bands":[{"min":3,"max":3,"label":"Grade 5","severity":"severe","advice":"Fixture doctor advice"}]}],"crisis_resources":{"lines":[],"fallback_url":"https://example.test/help","emergency_hint":"Fixture help"}}"#
             let body = request.url?.path.hasSuffix("/questionnaire-catalog") == true ? catalog : rows
             return .init(status: 200, contentType: "application/json", body: body)
         }
@@ -53,6 +53,13 @@ import XCTest
         defer { host.close() }
         try await host.waitFor { self.says(host, "Where to get help") }
         XCTAssertFalse(says(host, "Fixture warning"))
+    }
+
+    func testASevereBreathlessnessScoreShowsItsOwnAdviceAndNoCrisisLines() async throws {
+        let host = card(result("a", band: "severe", key: "breath"))
+        defer { host.close() }
+        try await host.waitFor { self.says(host, "Fixture doctor advice") }
+        XCTAssertFalse(says(host, "Where to get help"))
     }
 
     func testOnlyTheLatestResultWarns() async throws {

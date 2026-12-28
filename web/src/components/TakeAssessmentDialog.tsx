@@ -586,6 +586,7 @@ function TakeAssessmentBody({
               <AssessmentFlagCallout
                 className="mt-3"
                 flags={flags.filter((f) => f.question_id === q.id)}
+                category={def.category}
                 resources={crisis}
               />
             </div>
@@ -593,7 +594,7 @@ function TakeAssessmentBody({
           </div>
         ))}
 
-        {/* A severe total still brings up where to get help, unless a crisis answer already
+        {/* A severe total still brings up where to get help, where that fits, unless a crisis answer already
             shows it above. */}
         <div aria-live="polite" className="!mt-0">
           {!flags.some((f) => f.crisis) && (
@@ -601,6 +602,7 @@ function TakeAssessmentBody({
               className="mt-5"
               flags={[]}
               bandSeverity={band?.severity}
+              category={def.category}
               resources={crisis}
             />
           )}

@@ -22,10 +22,10 @@ const row: Assessment = {
   flags: [], answers: { q1: 1 }, notes: null, created_at: "2026-10-10T09:00:00Z",
 };
 
-function mount(rows: Assessment[] = [], cached = false, historyCached = true) {
+function mount(rows: Assessment[] = [], cached = false, historyCached = true, questionnaires: object[] = []) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } } });
   if (historyCached) qc.setQueryData(["assessments", "fam_fixture", member.id], rows);
-  if (cached) qc.setQueryData(["questionnaire-catalog", "fam_fixture"], catalog);
+  if (cached) qc.setQueryData(["questionnaire-catalog", "fam_fixture"], { ...catalog, questionnaires });
   render(<QueryClientProvider client={qc}><MemoryRouter>
     <AssessmentsCard familyId="fam_fixture" member={member} />
   </MemoryRouter></QueryClientProvider>);
@@ -109,6 +109,14 @@ describe("AssessmentsCard warnings", () => {
     mount([{ ...row, severity: "severe", band_severity: "severe" }], true);
     expect(await screen.findByRole("region", { name: "Where to get help" })).toBeTruthy();
     expect(screen.queryByRole("list", { name: "What stood out in your answers" })).toBeNull();
+  });
+
+  it("shows a severe breathlessness score with its own advice, not crisis lines", async () => {
+    const mrc = { key: "mrc", short_name: "MRC", category: "respiratory",
+      bands: [{ min: 5, max: 5, label: "Grade 5", severity: "severe", advice: "Fixture doctor advice" }] };
+    mount([{ ...row, questionnaire_key: "mrc", score: 5, max_score: 5, severity: "severe", band_severity: "severe" }], true, true, [mrc]);
+    expect(await screen.findByText("Fixture doctor advice")).toBeTruthy();
+    expect(screen.queryByText("Where to get help")).toBeNull();
   });
 
   it("warns only about the latest result of a questionnaire", async () => {

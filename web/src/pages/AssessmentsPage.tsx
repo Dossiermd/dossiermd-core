@@ -34,7 +34,7 @@ import { DividedList, SectionCard } from "@/components/ui/section";
 import { ApiError, api } from "@/lib/api";
 import { useMemberRoute } from "@/lib/memberRoute";
 import { hydrationMeasuredAt } from "@/lib/nutrition";
-import { assessmentFlags, audienceHint, canStartQuestionnaire, severityBadgeClass } from "@/lib/questionnaires";
+import { assessmentFlags, audienceHint, canStartQuestionnaire, severeAdvice, severityBadgeClass } from "@/lib/questionnaires";
 import { readState, sectionReadError } from "@/lib/readState";
 import { useUnitRole } from "@/lib/roles";
 import { awaitOwnRefresh, ownWrite } from "@/lib/realtime";
@@ -222,6 +222,8 @@ function InstrumentSection({
       <AssessmentFlagCallout
         flags={latestFlags}
         bandSeverity={latest.band_severity}
+        category={def.category}
+        advice={severeAdvice(def, latest.score)}
         resources={crisis}
         className="mt-3"
       />

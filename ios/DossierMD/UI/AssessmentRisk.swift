@@ -16,10 +16,11 @@ import SwiftUI
 /// (`AssessmentFlagCallout`). The trigger rule (`needsCrisisResources`) is shared.
 
 /// What VoiceOver hears when an answer brings up a warning. Empty when none is on screen. A
-/// severe total on its own only shows where to get help, so that is all it says.
-func riskAnnouncement(fired: [QuestionnaireItemFlagOut], bandSeverity: String?) -> String {
+/// severe total on its own only shows where to get help, where that fits, so that is all it says.
+func riskAnnouncement(fired: [QuestionnaireItemFlagOut], bandSeverity: String?, category: String?) -> String {
     if !fired.isEmpty { return fired.map { "\($0.label). \($0.advice)" }.joined(separator: " ") }
-    return needsCrisisResources(anyCrisisFlag: false, bandSeverity: bandSeverity) ? "Where to get help" : ""
+    return needsCrisisResources(anyCrisisFlag: false, bandSeverity: bandSeverity, category: category)
+        ? "Where to get help" : ""
 }
 
 struct CrisisResources: View {
@@ -60,17 +61,22 @@ struct AssessmentFlagCallout: View {
     let flags: [(String, String, String)]
     let anyCrisis: Bool
     let bandSeverity: String?
+    let category: String?
+    /// The severe band's own advice (`severeAdvice`). A form shows it separately.
+    var advice: String? = nil
     let crisis: CrisisResourcesOut?
 
     var body: some View {
-        let showCrisis = needsCrisisResources(anyCrisisFlag: anyCrisis, bandSeverity: bandSeverity)
-        if !flags.isEmpty || showCrisis {
+        let showCrisis = needsCrisisResources(
+            anyCrisisFlag: anyCrisis, bandSeverity: bandSeverity, category: category)
+        if !flags.isEmpty || advice != nil || showCrisis {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(flags, id: \.0) { _, label, advice in
                     Text(label).fontWeight(.semibold)
                     // Body size, full contrast. This is the most important text on screen.
                     Text(advice)
                 }
+                if let advice { Text(advice) }
                 if showCrisis { CrisisResources(crisis: crisis) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
