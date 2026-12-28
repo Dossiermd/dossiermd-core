@@ -229,14 +229,19 @@ async def request_session() -> AsyncIterator[AsyncSession]:
             assert_followups_owned(session)
             await session.commit()
         except BaseException:
-            # Shielded: the middleware's cancelled task group would interrupt every await here.
-            with anyio.move_on_after(_CLEANUP_SECONDS, shield=True) as cleanup:
-                await session.rollback()
-                await _save_key_use_log(session)
-            if cleanup.cancelled_caught:
-                logger.error("a request's rollback and key_unwrap log ran out of time")
+            await _finish_request(session, rollback=True)
             raise
+        await _finish_request(session, rollback=False)
+
+
+async def _finish_request(session: AsyncSession, *, rollback: bool) -> None:
+    # Shielded: the middleware's cancelled task group would interrupt every await here.
+    with anyio.move_on_after(_CLEANUP_SECONDS, shield=True) as cleanup:
+        if rollback:
+            await session.rollback()
         await _save_key_use_log(session)
+    if cleanup.cancelled_caught:
+        logger.error("a request's clean-up ran out of time")
 
 
 async def _save_key_use_log(session: AsyncSession) -> None:

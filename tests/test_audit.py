@@ -1241,6 +1241,73 @@ async def test_a_cancelled_request_keeps_its_key_use_log(db_session, monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_a_request_cancelled_after_its_commit_keeps_its_key_use_log(db_session, monkeypatch):
+    import anyio
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    import app.db as appdb
+    from app.audit.log import record_audit
+    from app.models.audit import ActorType, AuditAction, AuditLog
+
+    monkeypatch.setattr(appdb, "SessionLocal", async_sessionmaker(db_session.bind))
+
+    async def request(scope):
+        async with appdb.request_session() as session:
+            savepoint = await session.begin_nested()
+            await record_audit(
+                session,
+                actor_type=ActorType.user,
+                actor_id="someone",
+                action=AuditAction.key_unwrap,
+            )
+            await session.flush()
+            await savepoint.rollback()
+            commit = session.commit
+
+            async def commit_then_cancel():
+                await commit()
+                scope.cancel()
+
+            monkeypatch.setattr(session, "commit", commit_then_cancel)
+
+    async with anyio.create_task_group() as group:
+        group.start_soon(request, group.cancel_scope)
+    assert (await db_session.execute(select(AuditLog))).scalar_one().reason == "1 key unwrap"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_write_in_a_savepoint_keeps_the_count_of_an_earlier_entry(db_session):
+    from sqlalchemy import select
+    from sqlalchemy.exc import IntegrityError
+
+    from app.audit.log import activate_key_unwrap_aggregation, record_audit
+    from app.models.audit import ActorType, AuditAction, AuditLog
+
+    activate_key_unwrap_aggregation(db_session)
+
+    async def unwrap():
+        await record_audit(
+            db_session,
+            actor_type=ActorType.user,
+            actor_id="someone",
+            action=AuditAction.key_unwrap,
+        )
+        await db_session.flush()
+
+    await unwrap()
+    with pytest.raises(IntegrityError):
+        async with db_session.begin_nested():
+            await unwrap()
+            db_session.add(AuditLog(actor_type=ActorType.user, actor_id=None))
+            await db_session.flush()
+    await db_session.commit()
+    row = (await db_session.execute(select(AuditLog))).scalar_one()
+    await db_session.refresh(row)
+    assert row.reason == "2 key unwraps"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("outcome", ["commit", "rollback"])
 async def test_a_savepoint_rollback_keeps_the_count_of_an_earlier_entry(db_session, outcome):
     from sqlalchemy import select

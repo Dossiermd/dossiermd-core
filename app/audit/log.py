@@ -570,7 +570,8 @@ def _rolled_back(row: AuditLog) -> bool:
     return bool(inspect(row).transient)
 
 
-@event.listens_for(Session, "after_soft_rollback")
+# Not ``after_soft_rollback``: a savepoint that a failed flush undid ends without that event.
+@event.listens_for(Session, "after_transaction_end")
 def _recount_after_savepoint(session: Session, ended: SessionTransaction) -> None:
     """A savepoint rollback sets a surviving row back to its older count: write the full one."""
     if not ended.nested:
