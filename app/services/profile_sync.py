@@ -210,23 +210,27 @@ async def require_profile_source_write(
         raise HTTPException(404, "family not found")
 
 
-async def unreplaceable_primaries(
+async def unwritable_copies(
     session: AsyncSession,
     *,
     primaries: list[Measurement],
     acting_user_id: uuid.UUID | None,
     feature: str = "measurements",
-) -> set[uuid.UUID]:
-    """The primaries with a mirror in a destination this person may not write to."""
+) -> dict[uuid.UUID, uuid.UUID]:
+    """The primaries' mirrors in a destination this person may not write to, each with its
+    primary's id."""
     primary_by_id = {row.id: row for row in primaries}
-    refused: set[uuid.UUID] = set()
+    refused: dict[uuid.UUID, uuid.UUID] = {}
     if not primary_by_id:
         return refused
     mirrors = (
         await session.execute(
-            select(Measurement.family_id, Measurement.member_id, Measurement.origin_id).where(
-                Measurement.origin_id.in_(primary_by_id)
-            )
+            select(
+                Measurement.id,
+                Measurement.family_id,
+                Measurement.member_id,
+                Measurement.origin_id,
+            ).where(Measurement.origin_id.in_(primary_by_id))
         )
     ).all()
     for mirror in mirrors:
@@ -240,8 +244,22 @@ async def unreplaceable_primaries(
             acting_user_id=acting_user_id,
             feature=feature,
         ):
-            refused.add(source.id)
+            refused[mirror.id] = source.id
     return refused
+
+
+async def unreplaceable_primaries(
+    session: AsyncSession,
+    *,
+    primaries: list[Measurement],
+    acting_user_id: uuid.UUID | None,
+    feature: str = "measurements",
+) -> set[uuid.UUID]:
+    """The primaries with a mirror in a destination this person may not write to."""
+    copies = await unwritable_copies(
+        session, primaries=primaries, acting_user_id=acting_user_id, feature=feature
+    )
+    return set(copies.values())
 
 
 async def require_replaceable_mirrors(

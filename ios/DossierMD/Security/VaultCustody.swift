@@ -953,9 +953,7 @@ enum VaultCustody {
     static func encryptJournalText(
         authorUserId: String,
         entryDateIso: String,
-        plaintext: String,
-        familyId: String? = nil,
-        entryId: String? = nil
+        plaintext: String
     ) -> String? {
         guard !authorUserId.isEmpty, !plaintext.isEmpty else { return nil }
         guard let vk = lock.withLock({ journalKeys[authorUserId.lowercased()] }) else { return nil }
@@ -963,9 +961,7 @@ enum VaultCustody {
             vkJournal: vk,
             text: plaintext,
             authorUserId: authorUserId,
-            entryDateIso: entryDateIso,
-            familyId: familyId,
-            entryId: entryId
+            entryDateIso: entryDateIso
         )
     }
 
