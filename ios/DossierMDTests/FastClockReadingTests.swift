@@ -164,6 +164,42 @@ final class FastClockReadingTests: XCTestCase {
         XCTAssertEqual(row.failureStatus, 422)
     }
 
+    func testAClockMovedAheadWhileTheReadingWaitedDoesNotMoveIt() async throws {
+        try await repo.offlineQueue()!.enqueue(waiting())
+        pass(10 * 60_000)
+        clock.wall += 3_600_000
+
+        await ReplayWorker.drain(repo)
+
+        XCTAssertEqual(try sentTimes().last, real)
+    }
+
+    func testAReadingThatWaitedThroughAnAppRestartKeepsTheTimeItWasTaken() async throws {
+        try await repo.offlineQueue()!.enqueue(waiting())
+        pass(20 * 60_000)
+        repo = repository()
+
+        await ReplayWorker.drain(repo)
+
+        XCTAssertEqual(try sentTimes().last, real)
+        let row = try await stored()
+        XCTAssertEqual(row.confirmedId, "row-1")
+    }
+
+    func testAClockPartlySetBackWhileTheAppWasClosedIsNotGuessed() async throws {
+        try await repo.offlineQueue()!.enqueue(waiting())
+        // Later than the capture, so the wall clock alone looks right, but 30 minutes are missing.
+        pass(40 * 60_000)
+        clock.wall -= 30 * 60_000; clock.mono = 5
+        repo = repository()
+
+        await ReplayWorker.drain(repo)
+
+        XCTAssertEqual(sent.count, 1)
+        let row = try await stored()
+        XCTAssertEqual(row.failureStatus, 422)
+    }
+
     func testAClockSetBackBeforeTheReadingWasCapturedIsNotGuessed() async throws {
         try await repo.offlineQueue()!.enqueue(waiting(formOpenMs: -1_800_000))
 

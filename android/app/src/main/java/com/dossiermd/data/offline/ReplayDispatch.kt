@@ -33,7 +33,10 @@ internal suspend fun sendReplay(api: ApiService, entry: OfflineQueue.PendingWrit
 internal suspend fun sendReplayPuttingTimeRight(api: ApiService, queue: OfflineQueue, entry: OfflineQueue.PendingWrite,
     current: suspend () -> Boolean): Response<ResponseBody> {
     val answer = sendReplay(api, entry)
-    val corrected = futureReadingServerMs(answer)?.takeIf { current() }?.let { queue.putTimeRight(entry.idempotencyKey, it) } ?: return answer
+    val serverMs = futureReadingServerMs(answer)?.takeIf { current() } ?: return answer
+    // A time that can't be stored now (a locked key, a full disk) is tried again by a later drain.
+    val corrected = try { queue.putTimeRight(entry.idempotencyKey, serverMs) } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
+    } catch (failure: Exception) { throw java.io.IOException("The corrected time could not be stored", failure) } ?: return answer
     answer.errorBody()?.close()
     return sendReplay(api, corrected)
 }
