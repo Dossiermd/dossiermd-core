@@ -2027,6 +2027,44 @@ async def test_reminders_turned_on_again_keep_which_one_a_dose_answered(client, 
 
 
 @pytest.mark.asyncio
+async def test_a_dose_keeps_its_reminder_when_the_time_changes_while_reminders_are_off(
+    client, monkeypatch
+):
+    base, sid, h, _, _ = await _dose_day(
+        client, monkeypatch, "dose-retime@example.com", [{"time": "08:00"}, {"time": "20:00"}]
+    )
+    unit = base.rsplit("/", 1)[1]
+    r = await client.post(
+        f"{base}/supplements/{sid}/log", json={"reminder_time": "20:00"}, headers=h
+    )
+    assert r.status_code == 201, r.text
+    schedule = (await client.get(f"{base}/supplements", headers=h)).json()[0]["schedule"]
+    await _patch(client, unit, h, sid, {"schedule": {**schedule, "remind": False}})
+    later = [{"time": "08:00"}, {"time": "21:00"}]
+    back = await _patch(client, unit, h, sid, {"schedule": {**schedule, "slots": later}})
+    assert back["reminder_times"] == ["08:00", "21:00"]
+    assert back["answered_times"] == ["21:00"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [None, 2])
+async def test_the_days_before_a_moved_reminder_have_none(client, monkeypatch, count):
+    base, _, h, events, _ = await _dose_day(
+        client, monkeypatch, f"dose-moved{count}@example.com", [{"time": "08:00"}]
+    )
+    today = datetime.date.today()
+    days = [(today + datetime.timedelta(days=n)).isoformat() for n in range(7)]
+    change = {"scheduled_for": days[4]}
+    if count is not None:
+        change["recurrence_count"] = count
+    r = await client.patch(f"{base}/events/{events['08:00']}", json=change, headers=h)
+    assert r.status_code == 200, r.text
+    by_day = (await client.get(f"{base}/supplements", headers=h)).json()[0]["reminder_times_by_day"]
+    without = days[1:4] if count is None else [*days[1:4], days[6]]
+    assert [d for d in days[1:] if by_day.get(d) == []] == without
+
+
+@pytest.mark.asyncio
 async def test_a_schedule_edit_keeps_which_reminder_a_dose_answered(client, monkeypatch):
     slots = [{"time": "08:00"}, {"time": "14:00"}, {"time": "20:00"}]
     base, sid, h, _, _ = await _dose_day(client, monkeypatch, "dose-edit@example.com", slots)

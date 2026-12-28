@@ -173,8 +173,8 @@ def next_occurrence_date(event: CalendarEvent | Row[Any]) -> datetime.date | Non
 
 
 def recurs_from(event: CalendarEvent | Row[Any], day: datetime.date) -> bool:
-    """Whether ``day`` is another date of the recurrence the event's ``scheduled_for`` is on.
-    Any count or end date is ignored: for an earlier day, the row has already got there."""
+    """Whether ``day`` is an earlier date of the recurrence that has reached the event's
+    ``scheduled_for``. Any count or end date is ignored: the row has already got there."""
     interval, unit = event.recurrence_interval, event.recurrence_unit
     if not interval or unit is None:
         return False
@@ -187,13 +187,12 @@ def recurs_from(event: CalendarEvent | Row[Any], day: datetime.date) -> bool:
         step = interval * (7 if unit == RecurrenceUnit.week else 1)
         return (event.scheduled_for - day).days % step == 0
     # Months and years clamp to the shorter month at each step, so walk them.
-    start, end = sorted((day, event.scheduled_for))
-    cur: datetime.date | None = start
+    cur: datetime.date | None = day
     for _ in range(MAX_RECURRENCE_COUNT):
-        if cur is None or cur >= end:
+        if cur is None or cur >= event.scheduled_for:
             break
         cur = add_interval(cur, interval, unit)
-    return cur == end
+    return cur == event.scheduled_for
 
 
 def roll_reminder_forward(event: CalendarEvent, min_next: datetime.date) -> bool:

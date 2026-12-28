@@ -19,6 +19,7 @@ import math
 import unicodedata
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
+from types import SimpleNamespace
 from typing import Any, Literal
 
 from cryptography.exceptions import InvalidTag
@@ -65,6 +66,7 @@ from app.services.catalogue_budget import (
 )
 from app.services.dose_schedule import (
     AVAILABILITY_HORIZON_DAYS,
+    _minutes,
     adherence_availability,
     derived_frequency,
     effective_schedule,
@@ -80,7 +82,12 @@ from app.services.dose_schedule import (
 from app.services.dose_schedule import (
     ScheduleLabelTimeConflict as ScheduleLabelTimeConflict,
 )
-from app.services.schedule import EventContent, create_event, recurs_from
+from app.services.schedule import (
+    EventContent,
+    create_event,
+    next_occurrence_date,
+    recurs_from,
+)
 from app.services.supplement_classify import classify_supplement as classify_supplement
 from app.services.supply import (
     apply_supply_settings,
@@ -1203,7 +1210,11 @@ async def set_reminders(
                 SupplementIntake,
                 func.coalesce(CalendarEvent.scheduled_time, SupplementIntake.reminder_time),
             )
-            .outerjoin(CalendarEvent, SupplementIntake.reminder_event_id == CalendarEvent.id)
+            .outerjoin(
+                CalendarEvent,
+                (SupplementIntake.reminder_event_id == CalendarEvent.id)
+                & (CalendarEvent.supplement_id == supp.id),
+            )
             .where(
                 SupplementIntake.supplement_id == supp.id,
                 SupplementIntake.reminder_event_id.is_not(None),
@@ -1255,6 +1266,12 @@ async def set_reminders(
     was = [t for t in old_times if t not in new_times]
     now = [t for t in new_times if t not in old_times]
     retimed = dict(zip(was, now, strict=True)) if len(was) == len(now) else {}
+    if new_times and not old_times:
+        # Reminders were off, so only the answered times are known: each is the nearest new one.
+        retimed = {
+            t: min(new_times, key=lambda n: abs(_minutes(n) - _minutes(t)))
+            for t in {clock for _, clock in answers if _is_clock_time(clock)}
+        }
     moved: set[tuple[uuid.UUID, datetime.date | None]] = set()
     for intake, old_clock in answers:
         clock = old_clock if old_clock in new_times else retimed.get(old_clock)
@@ -1814,6 +1831,7 @@ async def regimen_schedules(
                 CalendarEvent.recurrence_unit,
                 CalendarEvent.recurrence_weekdays,
                 CalendarEvent.recurrence_until,
+                CalendarEvent.recurrence_count,
             )
             .where(
                 CalendarEvent.supplement_id.in_([s.id for s in supps]),
@@ -1840,8 +1858,23 @@ async def regimen_schedules(
         )
         for s in supps
     }
-    timed: list[Row[Any]] = [row for row in reminder_rows if _is_clock_time(row.scheduled_time)]
+    timed: list[Any] = [row for row in reminder_rows if _is_clock_time(row.scheduled_time)]
     return schedule_of, reminder_of, reminder_times_of, timed
+
+
+def _occurrences_until(reminder: Row[Any], last: datetime.date) -> set[datetime.date]:
+    """The dates a reminder still falls on, from its current one to ``last``."""
+    at: Any = SimpleNamespace(**reminder._mapping)
+    days: set[datetime.date] = set()
+    while at.scheduled_for <= last:
+        days.add(at.scheduled_for)
+        following = next_occurrence_date(at)
+        if following is None:
+            break
+        at.scheduled_for = following
+        if at.recurrence_count is not None:
+            at.recurrence_count -= 1
+    return days
 
 
 def reminder_times_by_day(
@@ -1853,13 +1886,14 @@ def reminder_times_by_day(
     out: dict[datetime.date, list[str]] = {}
     if not reminders:  # paused: ``times`` are the ones its schedule turns on again
         return out
+    ahead = [(r, _occurrences_until(r, today + datetime.timedelta(days=6))) for r in reminders]
     for offset in range(-1, 7):
         day = today + datetime.timedelta(days=offset)
+        # A reminder already answered has moved on, so today and yesterday also look back.
         found = {
             r.scheduled_time
-            for r in reminders
-            if (r.scheduled_for == day or recurs_from(r, day))
-            and not (r.recurrence_until and day > r.recurrence_until)
+            for r, days in ahead
+            if day in days or (offset <= 0 and day < r.scheduled_for and recurs_from(r, day))
         }
         if found != set(times):
             out[day] = sorted(found)
