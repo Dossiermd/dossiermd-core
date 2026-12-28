@@ -217,8 +217,11 @@ export const articles: HelpArticle[] = [
         <p>
           A managed person — someone who has never signed in, like a child turning 18 — can't do
           this themselves. Instead, an owner or admin opens their page and uses{" "}
-          <strong>"Hand their record over"</strong>. We'll email them an invite to set up their own
-          account. The invite screen tells you whether the email was sent; you can also copy the link to share.
+          <strong>"Hand their record over"</strong>. That makes a link for you to copy and send them.
+          The link holds the key to their record, so no email from us contains it. If they say it's incomplete
+          or has expired, use Resend on the Users page to make a new one. A link can't move a journal or
+          anything else kept private, so none is made while there is any. Give them a login instead, and they
+          can leave with everything.
           Nothing changes until they accept: on the invite page they set a password and give the same
           three confirmations as any new account (that they're 18 or older, the terms, and consent to
           their health data being processed). Their login is created and their record moves into a new

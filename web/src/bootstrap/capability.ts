@@ -15,7 +15,7 @@
  */
 import { authResponseRetry, parseAuthRetry, type AuthRetry } from "@dossiermd/shared/authRetry";
 import { signalFetch } from "@/lib/clientUpgrade";
-import { captureAndClear, captureRescue, isRetiredCapability, RESCUE_LANDING, type CapabilityPurpose, type Capture, type InviteProofHints } from "@/lib/capabilityTransport";
+import { captureAndClear, captureCapability, captureRescue, isRetiredCapability, RESCUE_LANDING, type CapabilityPurpose, type Capture, type InviteProofHints } from "@/lib/capabilityTransport";
 
 export const CAPTURE_RETENTION_MS = 600_000;
 const OPEN_TIMEOUT_MS = 30_000;
@@ -295,6 +295,14 @@ export function bootstrapCapability(
   owner = createCapabilityMemory(captured, post);
   void owner.open();
   return owner;
+}
+
+/** A link pasted into a tab that already shows the app changes only the fragment, so nothing loads
+ *  and its secret would stay in the address bar. Load it as a newly opened link. */
+export function openPastedLinks(win: Pick<Window, "location" | "addEventListener"> = window): void {
+  win.addEventListener("hashchange", () => {
+    if (captureRescue(win.location) || captureCapability(win.location)) win.location.reload();
+  });
 }
 
 /** The live owner for a landing of this purpose, if the page was opened from its link. */

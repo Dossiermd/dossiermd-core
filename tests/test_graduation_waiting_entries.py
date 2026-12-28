@@ -475,10 +475,12 @@ async def test_every_kind_that_can_be_kept_private_has_a_name_for_the_inviter():
     ("tables", "advised"),
     [
         ({"medical_records"}, True),
-        ({"medical_records", "calendar_events", "events_of_no_name"}, True),
+        # A part of a named kind, such as a dose, follows it.
+        ({"medical_records", "supplements", "a_part_of_one"}, True),
         # Nothing makes a document public again, so the next try would be refused too.
         ({"documents"}, False),
         ({"medical_records", "documents"}, False),
+        ({"medical_records", "calendar_events"}, False),
         ({"medical_records", "journal_entries"}, False),
     ],
 )

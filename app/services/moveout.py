@@ -156,8 +156,8 @@ _PRIVATE_KIND_LABELS = {
     "genetic_variants": "genetic variants",
     "hubs": "hubs",
 }
-# The kinds whose own form has a Keep private switch that can be turned off again. An appointment
-# follows the item it belongs to. A document stays private once it is.
+# The kinds whose own form has a Keep private switch that can be turned off again. A document
+# stays private once it is, and an appointment can outlive the private item it belonged to.
 _SWITCHABLE_KINDS = {
     "medical_records",
     "lab_panels",
@@ -207,10 +207,7 @@ def graduation_private_refusal(tables: set[str]) -> dict[str, str]:
         reasons.append(f"Some of this person's record is kept private{named}.")
     # Advice that would still end in a refusal is worse than none.
     can_switch_off = tables & _SWITCHABLE_KINDS and not (
-        tables
-        & (_PRIVATE_KIND_LABELS.keys() | {"journal_entries"})
-        - _SWITCHABLE_KINDS
-        - {"calendar_events"}
+        tables & (_PRIVATE_KIND_LABELS.keys() | {"journal_entries"}) - _SWITCHABLE_KINDS
     )
     fix = (
         "Turn off Keep private on those items and try again, or give" if can_switch_off else "Give"
