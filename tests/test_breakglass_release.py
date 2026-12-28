@@ -223,7 +223,7 @@ async def test_emergency_mint_freezes_all_connected_families_before_row_locks(cl
             )
         else:
             released = {}
-            req, _ = await breakglass.resolve_request(
+            req = await breakglass.resolve_request(
                 session, req=req, current=await current_for(session, actor_id), released=released
             )
             out = released[req.id]
@@ -283,10 +283,10 @@ async def test_unknown_only_emergency_scope_is_unavailable_not_a_500(client, ope
             )
             await session.rollback()
         else:
-            req, raw = await breakglass.resolve_request(
+            req = await breakglass.resolve_request(
                 session, req=req, current=await current_for(session, req.requested_by_user_id)
             )
-            assert (req.status, raw) == ("cancelled", None)
+            assert (req.status, req.released_link_id) == ("cancelled", None)
             await session.commit()
     assert await _link_count() == before
     if old:
@@ -311,7 +311,7 @@ async def test_non_admin_poll_cannot_release_or_consume_link(client, role, *, ma
 
     # A non-admin poll is a pure read: nothing releases, no URL is minted or consumed.
     polled = await _poll(client, co_tok, conn_id)
-    assert [(p["status"], p["url"]) for p in polled] == [("pending", None)]
+    assert [(p["status"], p["emergency"]) for p in polled] == [("pending", None)]
     assert [r["status"] for r in await _incoming(client, owner_tok, owner_fid)] == ["pending"]
 
     # The grantee admin's poll still releases and receives the one-time URL.
@@ -337,7 +337,7 @@ async def test_owner_can_still_veto_after_non_admin_poll(client, *, mail):
     )
     assert r.status_code == 200 and r.json()["status"] == "vetoed", r.text
     polled = await _poll(client, grantee_tok, conn_id)
-    assert [(p["status"], p["url"]) for p in polled] == [("vetoed", None)]
+    assert [(p["status"], p["emergency"]) for p in polled] == [("vetoed", None)]
 
 
 async def _activity(client, token: str, family_id: str) -> list[tuple[str, str]]:
@@ -371,7 +371,7 @@ async def test_the_owner_sees_who_asked_and_who_received_the_report(client, *, m
     polled = await _poll(client, co_tok, conn_id)
     assert polled[0]["url"]
     # Reading the list again hands nothing over, so it adds no entry.
-    assert (await _poll(client, grantee_tok, conn_id))[0]["url"] is None
+    assert (await _poll(client, grantee_tok, conn_id))[0].get("url") is None
     family = "Connected family: Grantee-Receiver"
     asked = ("break_glass_request", f"{family} · grantee-receiver")
     received = ("break_glass_release", f"{family} · receiver-co")
@@ -556,12 +556,16 @@ async def test_an_admin_who_may_not_receive_leaves_the_request_for_another(
 
     monkeypatch.setattr(breakglass, "break_glass_enabled", off_for_co)
     async with db.SessionLocal() as session:
-        req, raw = await breakglass.resolve_request(
+        req = await breakglass.resolve_request(
             session,
             req=await session.get(BreakGlassRequest, uuid.UUID(req_id)),
             current=await current_for(session, co_id),
         )
-        assert (req.status, raw, req.received_by_user_id) == ("pending", None, None)
+        assert (req.status, req.released_link_id, req.received_by_user_id) == (
+            "pending",
+            None,
+            None,
+        )
     [polled] = await _poll(client, asker_tok, conn_id)
     assert polled["status"] == "released" and polled["url"]
 
@@ -786,7 +790,7 @@ async def test_break_glass_request_veto_and_release_publish_after_commit_to_both
     await _request(client, grantee_tok, conn_id, owner_self)
     _reset(bus)
     polled = await _poll(client, grantee_tok, conn_id)
-    assert any(p["status"] == "released" and p["url"] for p in polled), polled
+    assert any(p["status"] == "released" and p.get("url") for p in polled), polled
     assert {
         (owner_fid, "break-glass"),
         (grantee_fid, "break-glass"),
@@ -874,7 +878,6 @@ async def test_reissue_returns_a_fresh_link_and_revokes_the_previous(client, bus
     assert new.include_tier2 == old.include_tier2 is True
     assert new.condition_ids == old.condition_ids
     assert new.window_days == old.window_days
-    assert new.password_hash is None
     assert {(s["owner_fid"], "break-glass"), (s["grantee_fid"], "break-glass")} <= set(bus.events)
     assert _commit_before_first_publish(bus.log), bus.log
 
@@ -1354,7 +1357,6 @@ async def _schedule(client, tok, fid, member_id) -> str:
             "template_id": template.json()["id"],
             "recipient_email": "gp@example.org",
             "cadence": "weekly",
-            "shows_password": True,
         },
         headers=_auth(tok),
     )
@@ -1542,7 +1544,7 @@ async def test_cut_cancels_unreleased_emergency_and_schedule(
     hsm[0] += 86_400  # the recovery service keeps the window on a clock of its own
     before = await _link_count()
     polled = {r["id"]: r for r in await _poll(client, world["g1_tok"], world["conn1"])}
-    assert (polled[world["pending"]]["status"], polled[world["pending"]]["url"]) == (
+    assert (polled[world["pending"]]["status"], polled[world["pending"]]["emergency"]) == (
         "cancelled",
         None,
     )
@@ -1597,14 +1599,14 @@ async def test_lazy_release_and_reissue_refuse_pending_subject(
         elif entry == "direct":
             async with db.SessionLocal() as session:
                 req = await session.get(BreakGlassRequest, uuid.UUID(world["pending"]))
-                resolved, token = await resolve_request(
+                resolved = await resolve_request(
                     session, req=req, current=await current_for(session, req.requested_by_user_id)
                 )
-                assert (resolved.status, token) == ("cancelled", None)
+                assert (resolved.status, resolved.released_link_id) == ("cancelled", None)
                 await session.commit()
         else:
             polled = {r["id"]: r for r in await _poll(client, world["g1_tok"], world["conn1"])}
-            assert (polled[world["pending"]]["status"], polled[world["pending"]]["url"]) == (
+            assert (polled[world["pending"]]["status"], polled[world["pending"]]["emergency"]) == (
                 "cancelled",
                 None,
             )
@@ -1641,7 +1643,7 @@ async def _refusal_world(client, tag: str) -> dict:
     conn = await _connect(client, owner_tok, owner_fid, g_tok, g_fid)
     grant = await _grant(client, owner_tok, owner_fid, subject, conn, delay_hours=0)
     released = await _request(client, g_tok, conn, subject)
-    assert any(r["id"] == released and r["url"] for r in await _poll(client, g_tok, conn))
+    assert any(r["id"] == released and r.get("url") for r in await _poll(client, g_tok, conn))
     r = await client.patch(
         f"/families/{owner_fid}/break-glass-grants/{grant}",
         json={"delay_hours": 24},
@@ -1653,7 +1655,7 @@ async def _refusal_world(client, tag: str) -> dict:
     conn2 = await _connect(client, owner_tok, owner_fid, g2_tok, g2_fid)
     await _grant(client, owner_tok, owner_fid, subject, conn2, delay_hours=0)
     foreign_req = await _request(client, g2_tok, conn2, subject)
-    assert any(r["id"] == foreign_req and r["url"] for r in await _poll(client, g2_tok, conn2))
+    assert any(r["id"] == foreign_req and r.get("url") for r in await _poll(client, g2_tok, conn2))
     return {
         "owner_tok": owner_tok,
         "owner_fid": owner_fid,
@@ -1754,8 +1756,8 @@ async def test_grantee_refusals_never_tell_erasure_from_revocation(client, monke
         "emergency": None,  # ADR-0061: a sealed release's key material, absent here
     }
     assert sorted(_normalized(polled), key=lambda r: r["status"]) == [
-        {**row, "status": "cancelled", "url": None},
-        {**row, "status": "released", "url": None},
+        {**row, "status": "cancelled"},
+        {**row, "status": "released"},
     ]
     assert await _request_state(world["pending"]) == ("cancelled", 0)
     if state != "ledger_only":  # a ledger-only request has no cut to drop its bells

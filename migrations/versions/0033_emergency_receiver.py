@@ -10,7 +10,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0033_emergency_receiver"
-down_revision = "0029_measurement_left_at"
+down_revision = "0031_drop_plain_share_links"
 branch_labels = None
 depends_on = None
 

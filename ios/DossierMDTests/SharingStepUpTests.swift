@@ -173,7 +173,7 @@ final class SharingStepUpTests: XCTestCase {
         XCTAssertTrue(documents.contains("sharing.runSharing(repo, deadline: OfflinePolicy.longRequestDeadline)"))
         let doctor = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../DossierMD/UI/DoctorSharingFlow.swift"), encoding: .utf8)
-        XCTAssertTrue(doctor.contains("sharing.runSharing(repo, deadline: sendDeadline)"))
+        XCTAssertTrue(doctor.contains("sharing.runSharing(repo, deadline: OfflinePolicy.longRequestDeadline)"))
     }
 
     func testAKeyedFormStaysCorrectableAfterACancelledPrompt() {

@@ -68,7 +68,6 @@ from app.services.breakglass import (
     is_sealed_grant,
     live_released_links,
     lock_grant,
-    reissue_release,
     reissue_sealed_release,
     resolve_request,
     retire_grant_blobs,
@@ -78,7 +77,6 @@ from app.services.breakglass import (
     veto_request,
 )
 from app.services.connection_authority import ACTING_FAMILY, require_connection_side
-from app.services.email import capability_link
 from app.services.erasure.guard import pending_erasure_predicate
 from app.services.members import (
     family_names,
@@ -310,7 +308,6 @@ async def _request_out(
     session: AsyncSession,
     req: BreakGlassRequest,
     *,
-    url: str | None = None,
     emergency: EmergencyReleaseOut | None = None,
     grantee_view: bool = False,
     names: Mapping[uuid.UUID, str] = _NO_NAMES,
@@ -353,7 +350,6 @@ async def _request_out(
         veto_deadline=req.veto_deadline,
         released_at=req.released_at,
         created_at=req.created_at,
-        url=url,
         emergency=emergency,
     )
 
@@ -969,33 +965,23 @@ async def list_outgoing_requests(
         ).scalars()
     )
     out: list[BreakGlassRequestOut] = []
-    fresh_tokens: dict[uuid.UUID, str] = {}
     sealed: dict[uuid.UUID, EmergencyReleaseOut] = {}
-    # Releasing mints a password-less (possibly Tier-2) one-time URL and ends the owner's veto
+    # Releasing hands over a (possibly Tier-2) one-time link and ends the owner's veto
     # window — the same authority as invoking the grant (owner/admin). Any other member's poll
     # is a pure read: nothing resolves or commits, and a due request stays vetoable.
     if await user_is_admin(session, current.user.id, family_id):
         for req in rows:
-            _, token = await resolve_request(session, req=req, current=current, released=sealed)
-            if token is not None:
-                fresh_tokens[req.id] = token
+            await resolve_request(session, req=req, current=current, released=sealed)
         await session.commit()
-        if fresh_tokens or sealed:
+        if sealed:
             await publish_change(redis, owner_family, "break-glass")
             await publish_change(redis, family_id, "break-glass")
             await publish_change(redis, family_id, "notifications")  # "link ready" entry
     for req in rows:
-        url = None
-        if req.status == "released":
-            token = fresh_tokens.get(req.id)
-            # The raw token is only available the moment a link is minted; afterwards the
-            # grantee re-opens the report from the link they already received.
-            if token is not None:
-                url = capability_link("report", token)
+        # The link's token is only available the moment it is minted; afterwards the grantee
+        # re-opens the report from the link they already received.
         out.append(
-            await _request_out(
-                session, req, url=url, emergency=sealed.get(req.id), grantee_view=True
-            )
+            await _request_out(session, req, emergency=sealed.get(req.id), grantee_view=True)
         )
     return out
 
@@ -1060,18 +1046,10 @@ async def reissue_break_glass_link(
     ):
         raise emergency_unavailable()
     await require_sharing_auth(request, current, session, redis, family_id)
-    if link.sealing is not None:
-        emergency = await reissue_sealed_release(
-            session, req=req, grant=grant, old_link=link, current=current
-        )
-        await session.commit()
-        for fid in (owner_family, family_id):
-            await publish_change(redis, fid, "break-glass")
-        return await _request_out(session, req, emergency=emergency, grantee_view=True)
-    token = await reissue_release(
-        session, req=req, grant=grant, old_link=link, actor_user_id=current.user.id
+    emergency = await reissue_sealed_release(
+        session, req=req, grant=grant, old_link=link, current=current
     )
     await session.commit()
     for fid in (owner_family, family_id):
         await publish_change(redis, fid, "break-glass")
-    return await _request_out(session, req, url=capability_link("report", token), grantee_view=True)
+    return await _request_out(session, req, emergency=emergency, grantee_view=True)

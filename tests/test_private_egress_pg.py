@@ -23,6 +23,7 @@ from tests.capability_client import (
     document_content,
     document_meta,
     open_capability,
+    read_page,
     report_content,
     report_meta,
 )
@@ -84,10 +85,10 @@ async def _read(client, target, headers=None, *, meta=False):  # type: ignore[no
     if not isinstance(target, _Public):
         return await client.get(target + ("/meta" if meta else ""), headers=headers)
     if target.handle is not None:
+        if not meta:
+            return await read_page(client, target.purpose, target.handle)
         return await client.post(
-            f"/capabilities/{target.purpose}/{'meta' if meta else 'content'}",
-            json={},
-            headers={HANDLE: target.handle},
+            f"/capabilities/{target.purpose}/meta", json={}, headers={HANDLE: target.handle}
         )
     if target.purpose == "report":
         return await (report_meta if meta else report_content)(client, target.token)
@@ -1129,7 +1130,7 @@ async def test_delayed_breakglass_release_rechecks_committed_grant_revocation(
         async with db.SessionLocal() as session:
             row = await session.get(BreakGlassRequest, request_id)
             released = {}
-            current, _ = await resolve_request(
+            current = await resolve_request(
                 session,
                 req=row,
                 current=await current_for(session, row.requested_by_user_id),

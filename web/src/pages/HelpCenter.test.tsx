@@ -118,7 +118,7 @@ describe("hub help", () => {
     expect(screen.getAllByText(/An association, not a cause/).length).toBeGreaterThan(0);
     cleanup();
     renderHelp("/help/sharing-a-hub");
-    expect(screen.getByText("Sharing a hub with your clinician")).toBeTruthy();
+    expect(screen.getByText("Printing a hub for your clinician")).toBeTruthy();
   });
 
   it("hides them where condition hubs are switched off", () => {
@@ -288,9 +288,9 @@ describe("physician-report help", () => {
     "Person: choose who the report is about.",
     "Sections: tick what to include, and set how long the link stays valid.",
     "Review: check exactly what your doctor will see. Nothing is shared until you have reviewed it.",
-    "Delivery: create a protected link, print or save a PDF, or email the link to a care-team contact.",
+    "Delivery: create a protected link, or print or save a PDF.",
   ];
-  const PASSWORD = "The email contains the link only. Send the password separately, by a text or a call.";
+  const PASSWORD = "Copy the link and send it yourself. Give the password separately, by a text or a call.";
   const KINDS = [
     "Reports: Choose parts of one person’s record to show a doctor, as a protected link or a printed copy.",
     "Connections: Connect separate family accounts to share the records and family-history details you choose.",

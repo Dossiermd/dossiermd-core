@@ -165,7 +165,7 @@ def test_every_hub_route_is_in_the_openapi_contract():
 
 def test_report_contract_carries_the_hub_fields():
     schemas = _app.openapi()["components"]["schemas"]
-    assert "hub_ref" in schemas["ReportShareCreate"]["properties"]
+    assert "hub_ref" in schemas["ReportLinkPrepare"]["properties"]
     assert "hub_ref" in schemas["ReportShareLinkOut"]["properties"]
     assert "hub" in schemas["ReportOut"]["properties"]
     for name in ("HubOut", "HubDataOut", "TileResult", "HubSharePreviewOut", "HubSeriesOut"):

@@ -50,11 +50,13 @@ async def test_same_admin_needs_two_real_endpoint_events(client):
         await session.commit()
     cid = await _connect(client, a, af, a, bf)
     proposal = await client.post(
-        f"/connections/{cid}/links", headers=_auth(a), json={"member_id": am}
+        f"/families/{af}/connections/{cid}/links", headers=_auth(a), json={"member_id": am}
     )
     assert proposal.status_code == 201, proposal.text
     lid = proposal.json()["id"]
-    result = await client.post(f"/links/{lid}/confirm", headers=_auth(a), json={"member_id": bm})
+    result = await client.post(
+        f"/families/{bf}/links/{lid}/confirm", headers=_auth(a), json={"member_id": bm}
+    )
     assert result.status_code == 200, result.text
     assert await unproved(uuid.UUID(cid), uuid.UUID(lid)) == (False, False)
 
@@ -133,6 +135,7 @@ async def test_rejecting_pending_bridge_removes_suggestions_and_notifications(cl
             proposer_user_id=uid,
             proposer_member_id=uuid.UUID(am),
             suggested_member_id=uuid.UUID(bm),
+            proposer_member_name="Ada",
         )
         await session.commit()
     rejected = await client.post(f"/connections/{conn.id}/reject", headers=_auth(b))
@@ -145,7 +148,9 @@ async def test_rejecting_pending_bridge_removes_suggestions_and_notifications(cl
             )
         )
     assert (
-        await client.post(f"/links/{link.id}/confirm", headers=_auth(b), json={"member_id": bm})
+        await client.post(
+            f"/families/{bf}/links/{link.id}/confirm", headers=_auth(b), json={"member_id": bm}
+        )
     ).status_code == 409
 
 
@@ -170,6 +175,8 @@ async def test_erasing_proposer_family_cannot_gain_bridge_authority(
         )
     else:
         response = await client.post(
-            f"/links/{pair.link_id}/confirm", headers=_auth(pair.b), json={"member_id": str(member)}
+            f"/families/{pair.bf}/links/{pair.link_id}/confirm",
+            headers=_auth(pair.b),
+            json={"member_id": str(member)},
         )
     assert response.status_code == 404, response.text
