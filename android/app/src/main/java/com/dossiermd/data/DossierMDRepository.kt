@@ -158,20 +158,20 @@ data class HealthSyncResult(
 internal fun needsVaultKeysToReplace(row: MeasurementCreate): Boolean =
     row.overwrite && row.metric_type in setOf("other", "steps", "screen_time")
 
-/** One `screen_time` reading per day, the day stamped at LOCAL midnight: stable across syncs (so
- *  `overwrite` dedups per day, `total_day` after a move to another time zone too) and never in the
- *  future (the batch endpoint skips future-stamped readings). */
+/** One `screen_time` reading per day, stamped like every day total ([dayTotalStamp]), so that a
+ *  summary by UTC day shows it on its own day. `total_day` keeps the day to one reading. */
 internal fun screenTimeDrafts(
     days: List<Pair<java.time.LocalDate, Int>>,
     memberId: String,
     zone: ZoneId,
+    until: Instant,
 ): List<MeasurementCreate> = days.map { (day, minutes) ->
     MeasurementCreate(
         member_id = memberId,
         metric_type = "screen_time",
         value = minutes.toDouble(),
         unit = "min",
-        measured_at = DateTimeFormatter.ISO_INSTANT.format(day.atStartOfDay(zone).toInstant()),
+        measured_at = DateTimeFormatter.ISO_INSTANT.format(com.dossiermd.health.dayTotalStamp(day, zone, until)),
         source = "device",
         overwrite = true,
         total_day = day.toString(),
@@ -3954,9 +3954,9 @@ class DossierMDRepository(
         val memberId = tokens.screenTimeMemberId() ?: session.selfMemberId
             ?: return ScreenTimeSyncResult(0, "No person selected")
         val zone = ZoneId.systemDefault()
-        val today = java.time.LocalDate.now(zone) // before the read, so a day it calls finished is
+        val until = Instant.now() // before the read, so a day it calls finished is
         val days = withContext(Dispatchers.IO) { ScreenTimeManager.dailyScreenMinutes(ctx, 7) }
-        return uploadScreenTime(familyId, days, memberId, zone, today)
+        return uploadScreenTime(familyId, days, memberId, zone, until)
     }
 
     internal suspend fun uploadScreenTime(
@@ -3964,9 +3964,9 @@ class DossierMDRepository(
         days: List<Pair<java.time.LocalDate, Int>>,
         memberId: String,
         zone: ZoneId,
-        today: java.time.LocalDate,
+        until: Instant,
     ): ScreenTimeSyncResult {
-        val drafts = screenTimeDrafts(days, memberId, zone)
+        val drafts = screenTimeDrafts(days, memberId, zone, until)
         if (drafts.isEmpty()) {
             tokens.setScreenTimeLastSync(DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
             tokens.setScreenTimeLastError(null)
@@ -3980,10 +3980,11 @@ class DossierMDRepository(
                 drafts
             } catch (e: retrofit2.HttpException) {
                 if (e.code() !in setOf(403, 409, 428)) throw e
-                // No usable keys, or a day that may not be replaced. A figure stored without the
-                // keys is never replaced, so only finished days go up. Waiting instead would lose
-                // days: the phone keeps this history for about a week.
-                val finished = screenTimeDrafts(days.filter { it.first < today }, memberId, zone)
+                // No usable keys. A figure stored without the keys is never replaced, so only
+                // finished days go up. Waiting instead would lose days: the phone keeps this
+                // history for about a week.
+                val today = until.atZone(zone).toLocalDate()
+                val finished = screenTimeDrafts(days.filter { it.first < today }, memberId, zone, until)
                 if (finished.isNotEmpty()) {
                     rawApi.batch(
                         familyId,
