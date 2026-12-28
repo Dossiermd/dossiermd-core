@@ -51,7 +51,7 @@ import UIKit
         RepoStubURLProtocol.respond { request in
             let path = request.url!.path
             if path.hasSuffix("/me") {
-                return .init(status: 200, contentType: "application/json", body: #"{"id":"u1","email":"synthetic@example.com","display_name":"Alex","country":"GB"}"#)
+                return .init(status: 200, contentType: "application/json", body: #"{"id":"u1","email":"synthetic@example.com","display_name":"Alex","units":[],"country":"GB"}"#)
             }
             if path.hasSuffix("/usage") { return .init(status: 200, contentType: "application/json", body: usageJSON) }
             if path.hasSuffix("/auth/2fa/status") {
@@ -74,7 +74,7 @@ import UIKit
         }
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         let vm = MainViewModel(repo: DossierMDRepository(api: api.provingPasswords(), tokens: tokens), startBackgroundWork: false)
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"synthetic@example.com","display_name":"Alex","country":"GB"}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"synthetic@example.com","display_name":"Alex","units":[],"country":"GB"}"#.utf8))
         let session = Session(me: me, activeFamilyId: "family", selfMemberId: nil, role: "owner", usage: usage, flagResolution: .resolved)
         let host = DecimalFormHost(
             // A hosted view reads its scene as in the background, where the export list pauses its reads.

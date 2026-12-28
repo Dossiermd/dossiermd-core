@@ -40,7 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
 from app.config import get_settings
-from app.db import RestoreGuardedSession
+from app.db import side_session
 from app.models.care_provider import CareProvider
 from app.models.document import Document
 from app.models.exercise import WorkoutExercise, WorkoutSession
@@ -304,11 +304,7 @@ async def get_family_index(
         gen = _gen.get(key, 0)
         async with _semaphore():  # global concurrency cap on cold builds
             # Admission waits carry no family lock; the build owns a short read transaction.
-            async with AsyncSession(
-                bind=session.bind,
-                expire_on_commit=False,
-                sync_session_class=RestoreGuardedSession,
-            ) as build_session:
+            async with side_session(session) as build_session:
                 await acquire_family_crypto_read_lock(build_session, family_id)
                 if authorize is not None:
                     await authorize(build_session)
