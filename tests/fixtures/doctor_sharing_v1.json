@@ -28,7 +28,9 @@
     "PROTECTION_PASSWORD": "A password is needed to open it.",
     "PROTECTION_NONE": "No password: anyone holding the link can open it.",
     "PRINT_SCOPE_UNSUPPORTED": "Printing this selection is not available here yet. Your selection has been kept.",
-    "INVENTORY_HEADING": "Logins and invitations"
+    "INVENTORY_HEADING": "Logins and invitations",
+    "MISSING_PICK": "You picked a condition that can't be shown here, and the report may be refused because of it. If you clear it and pick no other, the report covers the whole profile.",
+    "CLEAR_MISSING_PICK": "Clear that pick"
   },
   "access_kinds": [
     {

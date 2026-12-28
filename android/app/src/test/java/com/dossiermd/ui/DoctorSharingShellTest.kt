@@ -186,6 +186,29 @@ class DoctorSharingShellTest {
 
     // --- the flow's own states --------------------------------------------------------------
 
+    /** TWIN: web ReportShareDialog.test.tsx "says when a picked condition isn't in the records". */
+    @Test fun aPickedConditionMissingFromTheRecordsIsSaidAndCanBeCleared() {
+        val kept = "22222222-2222-4222-8222-222222222222"
+        val gone = "33333333-3333-4333-8333-333333333333"
+        api.onMethodResponse("$BASE/records", "GET") { request ->
+            PrivateOmitted.note(request.path!!, omitted = true)
+            MockResponse().setHeader("Content-Type", "application/json").setBody(RECORDS)
+        }
+        val repo = api.repository()
+        compose.renderScreen { DoctorSharingFlow(repo, testSession(), documentDoctorSharingPreset("mem-1", setOf(kept, gone)), {}) }
+        compose.awaitText("Dr Amina 長谷川")
+        awaitPersonContinue()
+        compose.onNodeWithText(DoctorSharingCopy.CONTINUE, substring = false).performClick()
+        compose.awaitText(DoctorSharingCopy.MISSING_PICK)
+        compose.onNodeWithText(DoctorSharingCopy.CLEAR_MISSING_PICK, substring = false).performScrollTo()
+        compose.captureDialog("doctor-sections-missing-pick")
+        compose.onNodeWithText(DoctorSharingCopy.CLEAR_MISSING_PICK, substring = false).performClick()
+        compose.onAllNodesWithText(DoctorSharingCopy.MISSING_PICK).assertCountEquals(0)
+        compose.onNodeWithText(ReportReviewCopy.REVIEW_ACTION, substring = false).performClick()
+        awaitHold()
+        assertEquals(listOf(kept), previewBody()["condition_ids"].asJsonArray.map { it.asString })
+    }
+
     @Test fun backEditCloseAndReopenNeverReuseAReview() {
         var open by mutableStateOf(true)
         val repo = api.repository()
