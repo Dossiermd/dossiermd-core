@@ -23,7 +23,7 @@ from app.models.erasure import ErasureRequest, ErasureSideEffect
 from app.models.user import User
 from app.services.erasure import sweep
 from app.services.erasure.outbox import STUCK_AFTER_ATTEMPTS, backoff, due_side_effects
-from app.services.family_live import publish_each, share_recipients, tree_families
+from app.services.family_live import Going, going_from, publish_swept
 
 logger = logging.getLogger("dossiermd.erasure.engine")
 HEARTBEAT_STALE = datetime.timedelta(minutes=10)
@@ -34,9 +34,6 @@ _MAX_IDLE_BEATS = 60
 # A checkpoint waits for a beat under way, holding the family lock: give a stalled one up.
 _BEAT_TIMEOUT_S = 10.0
 _CLAIM = "erasure_claim"
-# A sweep shows the person's place again without their name, or deletes the links to the person or
-# the family, and the "Linked" badge on the other side with them.
-_SWEPT = ("members", "links", "tree")
 
 
 class ClaimLostError(Exception):
@@ -239,8 +236,7 @@ async def run_due_erasures(
             swept_before = sum((req.counts or {}).values())
             # Capture only in memory: the row will be gone after the successful commit.
             notice_email = None
-            trees: list[uuid.UUID] = []
-            recipients: set[uuid.UUID] = set()
+            going = Going([], set(), set())
             try:
                 if req.scope == "login":
                     notice_email = await session.scalar(
@@ -248,8 +244,7 @@ async def run_due_erasures(
                     )
                 if req.target_family_id is not None:
                     # Before the sweep deletes the links that lead to them.
-                    trees = await tree_families(session, req.target_family_id)
-                    recipients = await share_recipients(session, req.target_family_id)
+                    going = await going_from(session, req.target_family_id)
                 async with _beating(claim):
                     finished = await execute_request(session, req)
                 await _hold_claim(session)
@@ -307,9 +302,7 @@ async def run_due_erasures(
             finally:
                 # Every way out, a lost claim and a shutdown included: this attempt may have
                 # deleted the links already, and the next one can't follow them.
-                await publish_each(redis, trees, *_SWEPT)
-                # A hereditary condition that stays with the person's place can be read again.
-                await publish_each(redis, recipients, "shares")
+                await publish_swept(redis, going)
             if not finished:
                 req.status, req.heartbeat_at = "accepted", None
                 retry_at = clock() + datetime.timedelta(minutes=1)

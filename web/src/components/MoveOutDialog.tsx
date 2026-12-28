@@ -53,19 +53,16 @@ export function MoveOutDialog({
   familyId,
   member,
   trigger,
-  onOpenChange,
 }: {
   familyId: string;
   member: Member;
   /** Replaces the default discreet "Move out to own family" button. */
   trigger?: ReactNode;
-  onOpenChange?: (open: boolean) => void;
 }) {
   const navigate = useNavigate();
   const accept = useLeaveFamilyResult();
   const { activeUnit } = useUnit();
-  const [open, setShown] = useState(false);
-  const setOpen = (next: boolean) => { setShown(next); onOpenChange?.(next); };
+  const [open, setOpen] = useState(false);
   const [keepConnected, setKeepConnected] = useState(true);
   const [retention, setRetention] = useState<Retention>("full_copy");
   const [error, setError] = useState<string | null>(null);

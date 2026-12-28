@@ -145,7 +145,8 @@ async def test_deleting_a_family_reaches_the_families_connected_to_it(client, bu
     for resource in ("tree", "members", "links"):
         assert _told(bus, resource) == s.all
     assert _told(bus, "shares") == {s.a_unit}
-    assert _told(bus, "connections") == {s.a_unit, s.c_unit}
+    for resource in ("connections", "break-glass"):
+        assert _told(bus, resource) == {s.a_unit, s.c_unit}
     assert _committed_before_first_publish(bus.log), bus.log
 
 
@@ -235,3 +236,20 @@ async def test_a_deletion_that_stops_after_its_links_are_gone_still_tells_the_ot
     monkeypatch.setattr(sweep, "sweep_family", fail_at_the_end)
     assert await run_due_erasures(redis=bus) == 0
     assert _told(bus, "links") == s.all
+
+
+async def test_the_owner_of_a_record_hears_that_the_family_it_shared_with_is_gone(
+    client, bus, monkeypatch
+):
+    s = await _households(client, bus, "live-recipient")
+    await _share_bobs_condition(client, s)
+    monkeypatch.setattr(InlineDispatcher, "wake_erasure", AsyncMock())
+    gone = await client.post(
+        f"/families/{s.a_unit}/erase",
+        json={"password": PASSWORD, "confirm": "DELETE"},
+        headers=_auth(s.a_token),
+    )
+    assert gone.status_code == 202, gone.text
+    _forget(bus)
+    assert await run_due_erasures(redis=bus) == 1
+    assert _told(bus, "shares") == {s.b_unit}

@@ -188,13 +188,7 @@ from app.services.factors import (
     consume_factor,
     pending_live,
 )
-from app.services.family_live import (
-    GOING,
-    connected_families,
-    publish_each,
-    share_recipients,
-    tree_families,
-)
+from app.services.family_live import KINSHIP, going_from, publish_each, publish_going
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.invitations import (
     apply_acceptance,
@@ -1877,8 +1871,7 @@ async def _complete_invite_graduation(
     # the family they unlock must be durable first.
     user.email_verified_at = datetime.now(UTC)
     ev.consume(challenge)
-    trees = await tree_families(session, invitation.family_id)
-    recipients = await share_recipients(session, invitation.family_id)
+    going = await going_from(session, invitation.family_id)
     await ip.check_graduation_lease()
     async with _session_refusals(session):
         out, _ = await _issue_session(
@@ -1896,8 +1889,8 @@ async def _complete_invite_graduation(
         for resource in ("connections", "notifications"):
             with contextlib.suppress(Exception):  # realtime is best-effort
                 await publish_change(redis, fid, resource)
-    await publish_each(redis, [*trees, outcome.new_family_id], *GOING)
-    await publish_each(redis, recipients, "shares")
+    await publish_going(redis, going)
+    await publish_each(redis, [outcome.new_family_id], "members", "links", *KINSHIP)
     graduated = (
         BrowserInvitationGraduatedOut
         if isinstance(out, BrowserSessionOut)
@@ -3533,20 +3526,13 @@ async def close_account(
                 "message": "Your families changed while closing. Please try again.",
             },
         ) from None
-    trees: list[uuid.UUID] = []
-    connected: set[uuid.UUID] = set()
+    going = await going_from(session, *left)
     share_families = {fid for s in revoked for fid in (s.owner_family_id, s.recipient_family_id)}
-    for family_id, memberships in left.items():
-        trees += await tree_families(session, family_id)
-        share_families |= await share_recipients(session, family_id)
-        if len(memberships) == 1:  # the family goes with its only login
-            connected |= await connected_families(session, family_id)
     await session.commit()
     await auth_links.invalidate_auth_links(redis, email=link_email, credential_epoch=link_epoch)
     await wake_erasure_safely(dispatcher)
     await publish_each(redis, left, "memberships")
-    await publish_each(redis, trees, *GOING)
-    await publish_each(redis, connected, "connections")
+    await publish_going(redis, going)
     await publish_each(redis, share_families, "shares")
     return CloseAccountResponse(
         closed=True,

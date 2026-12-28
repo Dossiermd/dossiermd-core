@@ -49,6 +49,7 @@ import { SupplementsCard } from "@/components/SupplementsCard";
 import { GiveLoginAccessDialog } from "@/components/GiveLoginAccessDialog";
 import { GraduateDialog } from "@/components/GraduateDialog";
 import { PhoneShortLabel } from "@/components/PhoneShortLabel";
+import { useDialogOpen } from "@/components/useDialogOpen";
 import { UploadDocumentDialog } from "@/components/UploadDocumentDialog";
 import { WriteGate } from "@/components/WriteGate";
 import { Badge } from "@/components/ui/badge";
@@ -468,8 +469,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
   const familyId = activeUnit?.id;
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [actionDialog, setActionDialog] = useState<"upload" | "edit" | "share" | "login" | "grant" | "claim" | null>(null);
-  // Add record, Move out and Hand over keep their own open state and report it here.
-  const [ownDialogOpen, setOwnDialogOpen] = useState(false);
+  const dialogOpen = useDialogOpen();
   const moreButton = useRef<HTMLButtonElement>(null);
   const uploadButton = useRef<HTMLButtonElement>(null);
   const shareButton = useRef<HTMLButtonElement>(null);
@@ -529,7 +529,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
     // Held while a dialog is open: a live refresh could close it over typed input or a link that
     // is shown only once, or find the person gone before their own removal has answered.
     enabled: ({ state }) => !!familyId && !!memberId && !leaveOpen
-      && (state.data === undefined || (!confirmDelete && !ownDialogOpen && actionDialog === null)),
+      && (state.data === undefined || !dialogOpen),
   });
   const records = useFeatureQuery([], {
     ...personRecordsQuery(familyId!, memberId!), select: recordRows,
@@ -853,7 +853,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
           <WriteGate>
             {!linked && (
               <>
-                <AddRecordDialog familyId={activeUnit.id} member={m} onOpenChange={setOwnDialogOpen} />
+                <AddRecordDialog familyId={activeUnit.id} member={m} />
                 <Button ref={uploadButton} variant="outline" size="sm" onClick={() => setActionDialog("upload")}>
                   <Upload /> <PhoneShortLabel short="Upload" rest="document" />
                 </Button>
@@ -1341,7 +1341,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
               {isMe ? "your" : "their"} data. {isMe ? "Your" : "Their"} record stays here as managed.
             </p>
           </div>
-          <MoveOutDialog familyId={activeUnit.id} member={m} onOpenChange={setOwnDialogOpen} />
+          <MoveOutDialog familyId={activeUnit.id} member={m} />
         </div>
       )}
 
@@ -1355,7 +1355,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
               records themselves.
             </p>
           </div>
-          <GraduateDialog familyId={activeUnit.id} member={m} onOpenChange={setOwnDialogOpen} />
+          <GraduateDialog familyId={activeUnit.id} member={m} />
         </div>
       )}
     </div>

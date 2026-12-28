@@ -58,13 +58,12 @@ Two complementary mechanisms, each the right tool for its case:
   (`tree_families` in `app/services/family_live.py`), and `family-history` too when kinship
   changed (`KINSHIP`; a corrected name does not, because that read is costly).
   Read those families BEFORE the commit: a query after it could fail and lose an answer that is
-  shown only once, and a cut link leaves nothing to follow. When the worker has finished a
-  deletion it sends `members`, `links` and `tree` to the same families (and `shares` to
-  the share recipients): the person's place may be
-  shown again without their name, or the links are gone. Deleting a family also sends `connections`
-  to the families connected to it. A person or family that is going sends
-  `members` and `links` with them (`GOING`), and `shares` to the families it shares records with
-  (`share_recipients`). Closing an account sends `shares` to every recipient of a
+  shown only once, and a cut link leaves nothing to follow. When a person
+  or family is going, `going_from` reads everyone who must hear it: `members` and `links` go with
+  the tree hints, `connections` and `break-glass` to connected families, `shares` to families that
+  share a record with it in either direction. When the worker has finished (or stopped), it sends
+  `members`, `links`, `tree` and `shares` again (`publish_swept`): the person's place may be shown
+  again without their name, or the links are gone. Closing an account also sends `shares` for every
   record it takes back.
   A change that touches two families publishes to BOTH: disconnect
   (`connections`, `links`, `notifications`, `shares`, `break-glass` and `members` — the

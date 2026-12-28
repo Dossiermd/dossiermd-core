@@ -32,10 +32,9 @@ import type { Invitation, Member } from "@/lib/types";
  * whether an email went out); nothing moves until they accept, and the new family's recovery
  * phrase is shown ONCE to THEM, never here.
  */
-export function GraduateDialog({ familyId, member, onOpenChange }: { familyId: string; member: Member; onOpenChange?: (open: boolean) => void }) {
+export function GraduateDialog({ familyId, member }: { familyId: string; member: Member }) {
   const qc = useQueryClient();
-  const [open, setShown] = useState(false);
-  const setOpen = (next: boolean) => { setShown(next); onOpenChange?.(next); };
+  const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [retention, setRetention] = useState<Retention>("full_copy");
   const [keepConnected, setKeepConnected] = useState(true);

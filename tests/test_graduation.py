@@ -505,7 +505,7 @@ async def test_graduation_happy_path(client, monkeypatch, *, mail):
 
     # Both families' open clients are told to refetch, including person suggestions.
     for family in (unit, new_family):
-        assert {r for f, r in published if f == family} == {
+        assert {r for f, r in published if f == family} >= {
             "members",
             "tree",
             "family-history",
