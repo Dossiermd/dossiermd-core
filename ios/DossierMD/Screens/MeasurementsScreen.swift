@@ -88,11 +88,10 @@ func chartReadingCount(
 }
 
 /// The END of the window the chart's notes may reach: the later of the chart domain's end and
-/// the UTC end of the window's last date. A note added here is stamped `<date>T12:00:00Z` — after
-/// "now" for a note dated today in most zones — while "now" covers a note another client stamped at a
-/// real instant in a UTC-minus evening. Twin: android `notesUntilMs`, web MeasurementsPage `notesUntil`.
+/// the end of the window's last date in the account's zone, so a note added today still draws after
+/// "now" has moved on. Twin: android `notesUntilMs`, web MeasurementsPage `notesUntil`.
 func notesUntilMs(_ domainEndMs: Int64, _ winEnd: String) -> Int64 {
-    max(domainEndMs, dateEndMillis(winEnd))
+    max(domainEndMs, dateEndMillis(winEnd, in: displayZone()))
 }
 
 /// How many of the newest readings the "recent readings" list shows; the rest are one tap away in
@@ -960,7 +959,7 @@ struct MeasurementsScreen: View {
         }
         .loadTask(id: "\(memberId)|\(refresh)|w", into: $workouts) {
             try await vm.repo.api.workoutSessionHistory(
-                fid, memberId: memberId, start: workoutStart, end: isoDate()
+                fid, memberId: memberId, start: workoutStart, end: today()
             ).completeOrThrow()
         }
         )
@@ -1360,7 +1359,7 @@ struct MeasurementsScreen: View {
                 Field("Note (e.g. started insulin)", text: $noteText).disabled(noteSubmit.editsLocked)
                 Button {
                     let body = MeasurementAnnotationCreate(member_id: memberId, metric_type: activeMetric,
-                        custom_metric: activeMetric == "other" ? activeCustom : nil, at: "\(noteDate)T12:00:00Z", note: noteText.trimmingCharacters(in: .whitespacesAndNewlines))
+                        custom_metric: activeMetric == "other" ? activeCustom : nil, at: measuredAtIso(noteDate), note: noteText.trimmingCharacters(in: .whitespacesAndNewlines))
                     do { dispatchNote(try formWriteSnapshot(body, owner: owner, submit: noteSubmit), series: series) }
                     catch { submitStore[owner, row: series].end(formWriteFailureMessage(error, "Could not prepare this note.")) }
                 } label: {

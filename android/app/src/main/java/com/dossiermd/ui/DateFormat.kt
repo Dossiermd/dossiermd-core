@@ -97,6 +97,14 @@ fun displayZone(context: FormatContext = DateFormatPrefs.context): ZoneId = Zone
 fun civilNoonIso(day: String, context: FormatContext = DateFormatPrefs.context): String =
     LocalDate.parse(day).atTime(12, 0).atZone(displayZone(context)).toInstant().toString()
 
+/** The instant recorded for a picked date without a time: now when it is the account's today, else
+ *  noon of that day in the display zone. Twin: iOS `measuredAtIso`. */
+fun measuredAtIso(date: String, nowMs: Long = System.currentTimeMillis()): String =
+    if (date == todayAt(nowMs, DateFormatPrefs.context)) Instant.ofEpochMilli(nowMs).toString() else civilNoonIso(date)
+
+/** The day an instant falls on in the zone its time is shown in. Twins: web `isoDateInZone` ↔ iOS `measuredDay`. */
+fun accountDay(epochMs: Long): LocalDate = Instant.ofEpochMilli(epochMs).atZone(displayZone()).toLocalDate()
+
 fun todayAt(nowMs: Long, context: FormatContext): String = Instant.ofEpochMilli(nowMs).atZone(displayZone(context)).toLocalDate().toString()
 
 /**

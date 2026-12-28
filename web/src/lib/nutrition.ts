@@ -1,7 +1,7 @@
 import { countedInDayTotal } from "@/lib/dayTotals";
 import { plannedDoses, scheduleOf, type DoseSchedule } from "@/lib/doseSchedule";
 import { measurementForComputation } from "@/lib/units";
-import { isoDateInZone, parseNumber, validZone } from "@/lib/utils";
+import { civilNoonIso, isoDateInZone, parseNumber, validZone } from "@/lib/utils";
 import type { Meal, Measurement, NutritionUnits, Nutrients } from "@/lib/types";
 
 /** The macro nutrient keys in display order — what the food form/summaries show. */
@@ -252,14 +252,13 @@ export function formatMass(grams: number, system: NutritionUnits): string {
 
 /**
  * The `measured_at` (ISO-8601 UTC) for a manually-logged hydration reading on `day`
- * (YYYY-MM-DD). Anchored to **midday UTC of that day** so the reading files under the right
+ * (YYYY-MM-DD). Anchored to **midday of that day in the account's zone** so the reading files under the right
  * calendar date, but **clamped to now** so it's never in the future — logging before midday
  * would otherwise be rejected by the server's no-future-readings rule (the "water could not be
  * logged" bug). TWIN: Android `hydrationMeasuredAt`.
  */
 export function hydrationMeasuredAt(day: string, nowMs: number = Date.now()): string {
-  const noonUtc = Date.parse(`${day}T12:00:00Z`);
-  return new Date(Math.min(noonUtc, nowMs)).toISOString();
+  return new Date(Math.min(Date.parse(civilNoonIso(day)), nowMs)).toISOString();
 }
 
 /** The quick-add chips offered for one-tap logging, in each system (label + ml). */
@@ -505,12 +504,8 @@ export function consistency(
  * trend chart inherits its axis labels, text alternative and offline rendering rather than
  * hand-rolling a fourth chart. Mirrors `sleepChartData` in `@/lib/sleep`.
  *
- * Stamped at LOCAL noon (naive, no `Z` — JS resolves it in the viewer's own timezone), NOT the
- * UTC-noon convention `@/lib/rollup` uses for real measurement buckets: this synthetic point
- * only ever needs to land mid-day on the calendar date it represents in whoever is looking at
- * it, so local noon is simpler and can't drift a day off at the timezone extremes. Twin: Android
- * `nutritionChartData` in `ui/NutritionTrendsScreen.kt` — it stamps the equivalent local-noon
- * instant explicitly (Kotlin has no naive datetime to fall back on).
+ * Stamped at `civilNoonIso`, as every chart point that stands for a whole day is. Twin: Android
+ * `nutritionChartData` in `ui/NutritionTrendsScreen.kt`.
  *
  * Unlogged days are OMITTED, not zero-filled: `DayTotal.logged` distinguishes "ate
  * nothing we know about" from "logged nothing at all" ("the two must never be averaged
@@ -532,7 +527,7 @@ export function nutritionChartData(
       metric_type: "other" as const,
       custom_metric: `nutrition_${key}`,
       unit: NUTRIENT_UNITS[key],
-      measured_at: `${d.day}T12:00:00`,
+      measured_at: civilNoonIso(d.day),
       value: d.nutrients[key] ?? 0,
       value2: null,
       notes: null,

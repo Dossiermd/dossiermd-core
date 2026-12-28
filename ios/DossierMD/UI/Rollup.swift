@@ -70,7 +70,7 @@ func grainForSpan(_ spanDays: Int) -> Grain {
 
 /// The chart grain for a time-range selection ("All" has no start → widest = daily buckets; an
 /// unparseable custom range reads the same way, never as raw).
-func grainForRange(_ sel: TimeRangeSel, today: String = isoDate()) -> Grain {
+func grainForRange(_ sel: TimeRangeSel, today: String = today()) -> Grain {
     let bounds = rangeBounds(sel, today: today)
     guard let start = bounds.start,
           let s = LocalDate.parse(start),
@@ -334,13 +334,13 @@ func seriesProbeTotal(returned: Int, seriesCount: Int, live: Bool) -> Int? {
 }
 
 /// A bucket's OWN timestamp: `hour` is 0-23 (UTC) for an hour bucket, -1 (or absent) for a
-/// whole day.
+/// whole day, which stands at noon in the display zone so every label names the bucket's own day.
 private func bucketInstant(_ d: MeasurementDailyOut, within: MeasurementWindow? = nil) -> String {
     let nominal: String
     if d.grain == "hour", let hour = d.hour, hour >= 0 {
         nominal = "\(d.day)T\(String(format: "%02d", hour)):00:00Z"
     } else {
-        nominal = "\(d.day)T12:00:00Z"
+        nominal = civilNoonIso(d.day)
     }
     guard let within, let at = measurementInstant(nominal) else { return nominal }
     let ms = rollupMs(at)

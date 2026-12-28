@@ -170,17 +170,25 @@ export function isoDateInZone(value: string | number, tz: string): string | null
 }
 
 /** Milliseconds `tz` is ahead of UTC at the given instant. */
+// A year chart asks once per day bucket, and building a formatter is the slow part.
+const offsetFormatters = new Map<string, Intl.DateTimeFormat>();
+
 function tzOffsetMs(utcMs: number, tz: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: tz,
-    hour12: false,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).formatToParts(new Date(utcMs));
+  let formatter = offsetFormatters.get(tz);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      hour12: false,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    offsetFormatters.set(tz, formatter);
+  }
+  const parts = formatter.formatToParts(new Date(utcMs));
   const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
   // hour12:false renders midnight as "24" in some ICU versions.
   const asIfUtc = Date.UTC(
@@ -258,20 +266,16 @@ export function zonedHhmm(iso: string | null | undefined): string {
   }).format(new Date(t));
 }
 
-/** A local calendar date `n` days before today as YYYY-MM-DD, computed from the *device*
- *  calendar (never UTC — `toISOString` would roll over near midnight in non-UTC zones).
- *  Matches Android's `LocalDate.now().minusDays(n)` byte-for-byte so date-window twins
- *  (year-in-review, caregiver falls) agree across clients on the same device. */
+/** The calendar date `n` days before the account's today, as YYYY-MM-DD. Matches Android's
+ *  `todayDate().minusDays(n)` and iOS, so date-window twins (year-in-review, caregiver falls)
+ *  agree across clients. */
 export function localDaysAgo(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return _localYmd(d);
+  return addDaysIso(today(), -days);
 }
 
-/** A local calendar date `n` months before today as YYYY-MM-DD (calendar-month arithmetic,
- *  matching Android's `LocalDate.now().minusMonths(n)`). */
+/** The calendar date `n` months before the account's today, as YYYY-MM-DD. */
 export function localMonthsAgo(months: number): string {
-  const d = new Date();
+  const d = new Date(`${today()}T00:00:00`);
   d.setMonth(d.getMonth() - months);
   return _localYmd(d);
 }

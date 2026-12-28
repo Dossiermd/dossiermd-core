@@ -274,29 +274,21 @@ export function MeasurementChart({
   }, []);
 
   // For cumulative metrics, collapse readings to one synthetic per calendar day (the
-  // day's sum, from one source per day), stamped at local midday, so the chart shows daily totals not raw points.
+  // day's sum, from one source per day), stamped at the day's midday, so the chart shows daily totals not raw points.
   const prepared = useMemo(() => {
     const members = measurementWindow ? data.filter(m => measurementContains(Date.parse(m.measured_at), measurementWindow)) : data;
     if (!cumulative) return members;
     const byDay = new Map<string, BucketPoint>();
-    const dayKey = (m: BucketPoint) => {
-      const d = new Date(m.measured_at);
-      return (measurementWindow
-        ? isoDateInZone(d.getTime(), measurementWindow.tz)
-        : `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`) ?? "";
-    };
+    const zone = measurementWindow?.tz ?? effectiveTimeZone();
+    const dayKey = (m: BucketPoint) => isoDateInZone(m.measured_at, zone) ?? "";
     for (const m of countedInDayTotal(members.filter((m) => m.value != null), dayKey)) {
-      const d = new Date(m.measured_at);
       const key = dayKey(m);
       if (!key) continue;
       const existing = byDay.get(key);
       if (existing) {
         existing.value += m.value ?? 0;
       } else {
-        const midday = measurementWindow
-          ? new Date(zonedIso(key, "12:00", measurementWindow.tz))
-          : new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12);
-        byDay.set(key, { ...m, value: m.value ?? 0, value2: null, measured_at: midday.toISOString() });
+        byDay.set(key, { ...m, value: m.value ?? 0, value2: null, measured_at: zonedIso(key, "12:00", zone) });
       }
     }
     return [...byDay.values()];

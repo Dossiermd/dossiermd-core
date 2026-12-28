@@ -2380,7 +2380,7 @@ function HrZonesCard({
     const checked = scoped.flatMap((m) => { const row = measurementForComputation(m); return row ? [row] : []; });
     return { hr: checked.map((m) => m.value), inSession: windows.length > 0, excluded: scoped.length - checked.length, originalCount: scoped.length };
   }, [measurements.data, windows, dayWindow]);
-  const maxHr = resolveMaxHr(goal?.max_hr_override, birthYear, new Date().getFullYear());
+  const maxHr = resolveMaxHr(goal?.max_hr_override, birthYear, Number(todayIso().slice(0, 4)));
   if (!hr.length) return originalCount ? <AnalyticsTile label={inSession ? "Heart-rate zones" : "All-day heart rate"}><p>Heart-rate zones unavailable.</p><p>{excluded} excluded from calculations — Unit needs review.</p></AnalyticsTile> : null;
 
   const cardLabel = inSession ? "Heart-rate zones" : "All-day heart rate";

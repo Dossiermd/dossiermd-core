@@ -2540,7 +2540,7 @@ final class DossierMDRepository: @unchecked Sendable {
             return try await client.supplementIntakesCovered(familyId, supplementId: supplementId, memberId: memberId,
                                                              start: start, end: end, dayTimezone: dayTimezone)
         }
-        let day = LocalDate.now(in: .current)
+        let day = LocalDate.now()
         let fetchStart = start ?? day.minusDays(366).description
         let fetchEnd = end ?? day.description
         return IntakeHistoryRead(

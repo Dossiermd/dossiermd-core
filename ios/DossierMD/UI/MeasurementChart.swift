@@ -213,13 +213,10 @@ func formatDecimalInput(_ value: Double, keepDecimalZero: Bool = false) -> Strin
     return (value.sign == .minus ? "-" : "") + text
 }
 
-/// ISO instant for a picked date: "now" if today (avoids the future-date guard),
-/// else noon UTC on that past day.
-func measuredAtIso(_ date: String) -> String {
-    if date == isoDate() {
-        return ISO8601DateFormatter().string(from: Date())
-    }
-    return "\(date)T12:00:00Z"
+/// The instant recorded for a picked date without a time: now when it is the account's today, else
+/// noon of that day in the display zone. Twin: Android `measuredAtIso`.
+func measuredAtIso(_ date: String, now: Date = Date()) -> String {
+    date == isoDate(now, in: displayZone()) ? ISO8601DateFormatter().string(from: now) : civilNoonIso(date)
 }
 
 /// Trim a trailing ".0" for clean chart labels (also used by LabsScreen).
@@ -805,7 +802,7 @@ struct MeasurementChart: View {
         points.first.map { "\($0.metric_type):\($0.custom_metric ?? "")" } ?? ""
     }
 
-    /// Cumulative metrics (steps, calories…) collapse to one synthetic reading per local
+    /// Cumulative metrics (steps, calories…) collapse to one synthetic reading per account
     /// day (the day's sum), so the chart shows daily totals as bars, not raw readings.
     private var hardWindow: MeasurementWindow? {
         measurementWindow ?? (measurementDates ? editableMeasurementWindow(range ?? sel) : nil)
@@ -827,7 +824,7 @@ struct MeasurementChart: View {
         }
         var order: [String] = []
         var byDay: [String: ChartPt] = [:]
-        let zone = hardWindow.flatMap { TimeZone(identifier: $0.tz) } ?? labelZone ?? .current
+        let zone = hardWindow.flatMap { TimeZone(identifier: $0.tz) } ?? labelZone ?? displayZone()
         let dayOf = { (m: MeasurementOut) in measuredDay(m, in: zone) }
         for m in countedInDayTotal(memberPoints, dayOf) {
             let t = measuredMillis(m.measured_at)

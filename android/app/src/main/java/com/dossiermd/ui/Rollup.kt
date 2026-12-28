@@ -329,11 +329,12 @@ fun bucketToBand(d: MeasurementDailyOut, cumulative: Boolean = false, within: Me
     return ChartBand(measuredMillis(bucketInstant(d, within)), lo, hi)
 }
 
-/** A bucket's OWN timestamp: `hour` is 0-23 (UTC) for an hour bucket, -1 for a whole day —
+/** A bucket's OWN timestamp: `hour` is 0-23 (UTC) for an hour bucket, -1 for a whole day,
+ *  which stands at noon in the display zone so every label names the bucket's own day —
  *  clamped into [within] when given. */
 private fun bucketInstant(d: MeasurementDailyOut, within: MeasurementWindow? = null): String {
     val nominal = if (d.grain == "hour" && d.hour >= 0) "${d.day}T%02d:00:00Z".format(d.hour)
-    else "${d.day}T12:00:00Z"
+    else civilNoonIso(d.day)
     if (within == null) return nominal
     val ms = java.time.Instant.parse(nominal).toEpochMilli()
     val clamped = ms.coerceIn(within.startInstant.toEpochMilli(), within.endExclusiveInstant.toEpochMilli() - 1)

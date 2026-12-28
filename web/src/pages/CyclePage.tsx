@@ -80,7 +80,7 @@ import {
 } from "@/lib/cycle";
 import type { CycleLog, Measurement } from "@/lib/types";
 import { metricValueOrNull, tidyNumber } from "@/lib/units";
-import { parseNumber, formatDecimalInput, cn, formatDate, tempUnitLabel } from "@/lib/utils";
+import { civilNoonIso, parseNumber, formatDecimalInput, cn, formatDate, tempUnitLabel } from "@/lib/utils";
 import { useUnit } from "@/providers/UnitProvider";
 
 const MARK_STYLE: Record<Exclude<DayMark, null>, { dot: string; tint: string; label: string }> = {
@@ -203,7 +203,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         metric_type: "other" as const,
         custom_metric: "BBT",
         unit: tempUnitLabel(),
-        measured_at: `${p.date}T12:00:00Z`,
+        measured_at: civilNoonIso(p.date),
         // Stored in °C; chart in the user's preferred unit.
         value: metricValueOrNull("temperature",p.value,"°C",tempUnitLabel())!,
         value2: null,

@@ -6,6 +6,7 @@ import { countedInDayTotal } from "@/lib/dayTotals";
 import { SPARSE_READINGS } from "@/lib/rollup";
 import { formatReadingValue } from "@/lib/schedule";
 import type { Measurement } from "@/lib/types";
+import { effectiveTimeZone, isoDateInZone } from "@/lib/utils";
 
 function quantile(sorted: number[], q: number): number {
   if (sorted.length === 0) return 0;
@@ -17,19 +18,18 @@ function quantile(sorted: number[], q: number): number {
     : sorted[base];
 }
 
-function localDay(m: Measurement): string {
-  const d = new Date(m.measured_at);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate(),
-  ).padStart(2, "0")}`;
+/** The day a reading was taken on, in the zone its time is shown in. */
+function accountDay(m: Measurement): string {
+  return isoDateInZone(m.measured_at, effectiveTimeZone()) ?? "";
 }
 
-/** Collapse a series to one total per local day (for cumulative metrics like steps), from one
+/** Collapse a series to one total per account day (for cumulative metrics like steps), from one
  *  source per day. */
 export function dailyTotals(series: Measurement[]): { date: string; total: number }[] {
   const byDay = new Map<string, number>();
-  for (const m of countedInDayTotal(series.filter((m) => m.value != null), localDay)) {
-    const key = localDay(m);
+  for (const m of countedInDayTotal(series.filter((m) => m.value != null), accountDay)) {
+    const key = accountDay(m);
+    if (!key) continue;
     byDay.set(key, (byDay.get(key) ?? 0) + (m.value ?? 0));
   }
   return [...byDay.entries()].map(([date, total]) => ({ date, total })).sort((a, b) =>
@@ -296,16 +296,16 @@ export function pearson(xs: number[], ys: number[]): number | null {
   return num / Math.sqrt(dx * dy);
 }
 
-/** Day (YYYY-MM-DD) → value for a series: mean of the day's readings, or the day's
+/** Account day (YYYY-MM-DD) → value for a series: mean of the day's readings, or the day's
  *  SUM for cumulative tallies. Twin: Android `ui/Analytics.kt` `dailySeriesMap`. */
 export function dailySeriesMap(series: Measurement[], cumulative = false): Map<string, number> {
   const checked = series.flatMap(m => measurementForComputation(m) ?? []);
   if (new Set(checked.map(m => m.unit ?? "")).size > 1) return new Map();
   const sums = new Map<string, { total: number; count: number }>();
-  const utcDay = (m: Measurement) => m.measured_at.slice(0, 10);
   const usable = checked.filter((m) => m.value != null);
-  for (const m of cumulative ? countedInDayTotal(usable, utcDay) : usable) {
-    const day = utcDay(m);
+  for (const m of cumulative ? countedInDayTotal(usable, accountDay) : usable) {
+    const day = accountDay(m);
+    if (!day) continue;
     const cur = sums.get(day) ?? { total: 0, count: 0 };
     cur.total += m.value;
     cur.count += 1;

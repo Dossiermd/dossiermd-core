@@ -843,16 +843,15 @@ const isoDate = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad
  * the recurring "log your sleep" reminder so it starts on a matching day.
  */
 function nextMatchingDate(days: Set<number>): string {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  if (days.size === 0) return isoDate(today);
+  const start = new Date(`${today()}T00:00:00`);
+  if (days.size === 0) return isoDate(start);
   for (let i = 0; i < 7; i++) {
-    const d = new Date(today);
-    d.setDate(today.getDate() + i);
+    const d = new Date(start);
+    d.setDate(start.getDate() + i);
     const dow = (d.getDay() + 6) % 7; // Mon=0
     if (days.has(dow)) return isoDate(d);
   }
-  return isoDate(today);
+  return isoDate(start);
 }
 
 function reminderDaysLabel(csv: string | null): string {

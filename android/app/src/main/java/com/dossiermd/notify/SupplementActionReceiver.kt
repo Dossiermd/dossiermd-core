@@ -9,7 +9,6 @@ import com.dossiermd.data.SupplementIntakeCreate
 import com.dossiermd.widget.RepeatTapGuard
 import com.dossiermd.widget.canWriteFromWidget
 import java.time.Instant
-import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -44,7 +43,7 @@ class SupplementActionReceiver : BroadcastReceiver() {
         val now = Instant.now()
         // The dose is filed on the day the notice was for, so a tap on yesterday's is not one more today;
         // when it was taken is then not known. A notice shown ahead of its day is a dose taken now.
-        val today = now.atZone(ZoneId.systemDefault()).toLocalDate().toString()
+        val today = com.dossiermd.ui.accountDay(now.toEpochMilli()).toString()
         val dueOn = intent.getStringExtra(EXTRA_DUE_ON)?.takeIf { it <= today }
         val takenAt = if (dueOn != null && dueOn < today) null else now.toString()
         val app = context.applicationContext as? DossierMDApp ?: return

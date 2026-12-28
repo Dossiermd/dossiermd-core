@@ -28,7 +28,7 @@ import { accountDisplayUnit } from "@/lib/schedule";
 import { SCREENING_EVENTS_START, screeningPlan, SCREENINGS } from "@/lib/screening";
 import type { TimeRangeSel } from "@/lib/timeRange";
 import type { Member } from "@/lib/types";
-import { today } from "@/lib/utils";
+import { civilNoonIso, today } from "@/lib/utils";
 
 /** Feature flag gating each kind in-app (the same keys web's nav uses). A tile whose feature
  *  is off is not rendered at all — an operator-disabled feature must look absent.
@@ -136,7 +136,7 @@ function AssessmentTile({ familyId, member, tile, range }: Ctx & { tile: HubTile
   const key = tile.kind === "assessment" ? tile.questionnaire_key : undefined;
   return (
     <>
-      <AssessmentsListView assessments={(q.data ?? []).filter((a) => inRange(Date.parse(`${a.taken_on}T12:00:00`), range))} questionnaireKey={key} />
+      <AssessmentsListView assessments={(q.data ?? []).filter((a) => inRange(Date.parse(civilNoonIso(a.taken_on)), range))} questionnaireKey={key} />
       {more(`/assessments/${member.id}`, "Open assessments")}
     </>
   );

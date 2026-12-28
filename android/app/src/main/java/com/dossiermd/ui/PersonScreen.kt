@@ -2344,13 +2344,13 @@ fun MeasurementChart(
         if (hardWindow == null) points else points.filter { m -> measurementInstant(m.measured_at)?.let(hardWindow::contains) == true }
     }
     val formatContext = DateFormatPrefs.context
-    // Cumulative metrics (steps, calories…) collapse to one synthetic reading per local
+    // Cumulative metrics (steps, calories…) collapse to one synthetic reading per account
     // day (the day's sum), so the chart shows daily totals as bars, not raw readings.
-    val prepared = remember(memberPoints, cumulative, hardWindow?.tz) {
+    val prepared = remember(memberPoints, cumulative, hardWindow?.tz, formatContext) {
         if (!cumulative) {
             memberPoints
         } else {
-            val zone = hardWindow?.tz?.let(java.time.ZoneId::of) ?: java.time.ZoneId.systemDefault()
+            val zone = hardWindow?.tz?.let(java.time.ZoneId::of) ?: displayZone(formatContext)
             val dayOf = { m: MeasurementOut ->
                 java.time.Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate()
             }

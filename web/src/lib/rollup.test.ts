@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   BUCKET_MAX_DAYS,
   bucketFetchWindow,
@@ -39,6 +39,10 @@ function numericBucketPoint(...args: Parameters<typeof bucketToPoint>): BucketPo
 }
 import type { BucketPoint } from "./rollup";
 import type { MeasurementDaily, RollupCoverage, SeriesSummary } from "./types";
+import { clearUserFormatPreferences, setUserTimeZone } from "./utils";
+
+beforeAll(() => setUserTimeZone("UTC"));
+afterAll(clearUserFormatPreferences);
 
 // TWIN: mirror these cases in Android ui/Rollup.kt and iOS UI/Rollup.swift — the thresholds
 // and the coverage gate must be identical across clients or the same window would be charted

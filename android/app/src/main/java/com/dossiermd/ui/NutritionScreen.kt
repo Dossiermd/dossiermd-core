@@ -2122,14 +2122,12 @@ internal fun massToDisplay(grams: Double, imperial: Boolean): Double =
 internal fun formatMass(grams: Double, imperial: Boolean): String =
     "${trimNum(massToDisplay(grams, imperial))} ${massUnit(imperial)}"
 
-/** measured_at (ISO-8601 UTC) for a manual hydration log on [day] (YYYY-MM-DD): midday UTC,
- *  clamped to now so a morning log is never "in the future" (the server rejects future
+/** measured_at (ISO-8601 UTC) for a manual hydration log on [day] (YYYY-MM-DD): midday in
+ *  the account's zone, clamped to now so a morning log is never "in the future" (the server rejects future
  *  readings — the "water could not be logged" bug). TWIN: web hydrationMeasuredAt. */
-fun hydrationMeasuredAt(day: String): String {
-    val noonUtc = java.time.Instant.parse("${day}T12:00:00Z")
-    val now = java.time.Instant.now()
-    return (if (noonUtc.isAfter(now)) now else noonUtc).toString()
-}
+fun hydrationMeasuredAt(
+    day: String, now: java.time.Instant = java.time.Instant.now(), context: FormatContext = DateFormatPrefs.context,
+): String = minOf(java.time.Instant.parse(civilNoonIso(day, context)), now).toString()
 
 /** Quick-add chips for one-tap logging, per system (label + ml). */
 internal fun waterQuickAdds(imperial: Boolean): List<Pair<String, Double>> =
