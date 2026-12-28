@@ -903,6 +903,7 @@ describe("the edit's Idempotency-Key", () => {
   const loseSave = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.click(save());
     expect(await screen.findByText(UNKNOWN)).toBeTruthy();
+    expect(screen.getByText("Retry won't save it twice. If you close this form, check what was saved before you change it again.")).toBeTruthy();
     const dose = screen.getByLabelText("Dose") as HTMLInputElement;
     expect(dose.matches(":disabled")).toBe(true);
     expect(save().matches(":disabled")).toBe(true);
