@@ -31,6 +31,7 @@ import com.dossiermd.data.MembershipUpdate
 import com.dossiermd.data.Session
 import com.dossiermd.ui.design.*
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 
 /*
@@ -212,7 +213,7 @@ private fun FamilyAccessInventoryContent(
             confirmButton = { TextButton(onClick = { actWrite.clear(); resent = null }) { Text("Done") } })
     }
     inviteActions?.takeIf { manager }?.let { invitation -> FormDialog(onDismissRequest = { if (!actWrite.busy) { actWrite.clear(); inviteActions = null } }, title = { Text(invitation.email) },
-        text = { Column { MutedText("${roleLabel(invitation.role)} · expires ${fmtDate(invitation.expires_at)}"); actWrite.error?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
+        text = { Column { MutedText("${roleLabel(invitation.role)} · expires ${fmtDate(invitation.expires_at)}"); actWrite.error?.let { WriteError(it) } } },
         // Resend mints a FRESH link and returns it once — the one way to a link for an invite whose
         // create was answered by a replay (token null) — so it is kept, not thrown away.
         confirmButton = { TextButton(enabled = !actWrite.busy, onClick = {
@@ -284,7 +285,7 @@ private fun FamilyAccessInventoryContent(
                 TextButton(enabled = !actWrite.busy, onClick = { if (!actWrite.busy) { actWrite.clear(); cancelling = null } }) { Text("Keep") }
             },
             title = { Text("Cancel invitation?") },
-            text = { Column { Text("The invite to ${inv.email} will no longer be usable."); actWrite.error?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
+            text = { Column { Text("The invite to ${inv.email} will no longer be usable."); actWrite.error?.let { WriteError(it) } } },
         )
     }
 }
@@ -312,7 +313,7 @@ private fun EditMembershipDialog(
         title = { Text(membership.display_name) },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                error?.let { WriteError(it) }
                 MutedText(membership.email)
                 if (pendingRoleNote(membership.pending_role) != null) {
                     pendingRoleNote(membership.pending_role)?.let { MutedText(it) }

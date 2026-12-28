@@ -60,7 +60,8 @@
   `reset_hold` rescue link after the commit. The minute `release_password_reset_holds` cron takes account then hold (`SKIP
   LOCKED`), one commit per hold, and rechecks `_still_bound`. `cancel_hold` audits one of the six
   fixed reasons in `_FIXED_REASON_TEMPLATES`. A password change, an email change and a
-  phrase-only reset (immediate, not an inbox proof) cancel it. `/me` carries `reset_hold_release_at`; `DELETE /auth/reset-hold` is the signed-in
+  phrase-only reset (immediate, not an inbox proof) cancel it. `/me` carries `reset_hold_release_at`; a 72-hour recovery that released keys
+  sets `family_keys.recovery_released_at`, which only a key change clears, and `/me` `keys_released` lists it to the owners until then; `DELETE /auth/reset-hold` is the signed-in
   cancel. A release that cannot apply (sign-in settings changed, or a family's key did) goes through
   `_refuse_release`: cancelled, and the owner is mailed. A reset that leaves a member waiting for a family's key records its day in
   `rekeyed_family_wraps`; `GET /units/{id}/member-keys/public` gives it to an owner or admin as

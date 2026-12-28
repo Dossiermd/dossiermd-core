@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalDensity
 import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.design.ListReadError
 import com.dossiermd.ui.design.ListReadLoading
+import com.dossiermd.ui.design.SectionLoading
 import com.dossiermd.ui.theme.tabular
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
@@ -64,7 +65,7 @@ fun NutritionTrendsScreen(
 
     if (memberId == null) {
         ScreenColumn("Nutrition", eyebrow = "Track · Nutrition") {
-            ListState(members, empty = "Add a person first.") { CenteredLoader() }
+            ListState(members, empty = "Add a person first.") { SectionLoading() }
         }
         return
     }

@@ -3,12 +3,12 @@ package com.dossiermd.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 
 /** Keep the selected entity and confirmation until its own DELETE is acknowledged. */
 @Composable
@@ -26,7 +26,7 @@ internal fun ExerciseDeleteDialog(
         title = { Text("Delete $kind") },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) {
             Text(description)
-            write.error?.let { Text(if (it == VIEW_ONLY_MESSAGE) it else "Could not delete $kind. Try again.", color = MaterialTheme.colorScheme.error) }
+            write.error?.let { WriteError(if (it == VIEW_ONLY_MESSAGE) it else "Could not delete $kind. Try again.") }
         } },
         confirmButton = {
             TextButton(enabled = !write.busy, onClick = {

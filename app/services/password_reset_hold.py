@@ -206,6 +206,12 @@ STAGED_RESET = "reset"
 STAGED_GRANT = "grant"
 
 
+def recovery_released(user: User) -> bool:
+    """A recovery's keys went out and its reset has not finished; true past the grant's hour."""
+    staged = user.staged_credential
+    return isinstance(staged, dict) and staged.get("kind") == STAGED_GRANT
+
+
 def _grant_hold_id(staged: Any) -> str | None:
     """The recovery-service hold a staged released-escrow grant came from, if any."""
     if isinstance(staged, dict) and staged.get("kind") == STAGED_GRANT:

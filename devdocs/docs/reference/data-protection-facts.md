@@ -108,6 +108,7 @@ erasure removes it.
 | Resolved or closed support threads | 365 days after the last activity, guests included | [`app/services/retention.py`](gh:app/services/retention.py) |
 | Prepared export archives | 24 hours | [Data storage](../explanation/architecture/data-storage.md#blob-storage) |
 | Staged file imports not committed | 24 hours | [`app/worker/main.py`](gh:app/worker/main.py) |
+| Holds in the recovery service | a finished 72-hour recovery hold goes after a day, an unused one 7 days after its release time. An emergency hold never stores the owner's address and loses its key share once declined, or 400 days after its last release; random ids, times and hashes stay, so a declined request stays declined | [`recovery_hsm/main.py`](gh:recovery_hsm/main.py) |
 | Unfiled forwarded email | expires 30 days after it arrives | [`app/services/inbound_mail/constants.py`](gh:app/services/inbound_mail/constants.py) |
 | Installation backups | each set expires after `DM_BACKUP_MAX_DAYS` (35 by default); the newest set is kept | [Configuration settings](./configuration.md#whole-installation-backups) |
 | Erasure records | kept permanently, holding ids, timestamps, choices and counts only | [Backups, restore and erasure](../explanation/security/backup-and-erasure-safeguards.md#the-permanent-record-and-the-ledger) |

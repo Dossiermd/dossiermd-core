@@ -598,6 +598,17 @@ async def test_rescue_spends_the_link_under_the_lock_then_cancels_only_the_bound
     assert [o for o in order if o.startswith("hsm")] == [f"hsm:{hold_id}:spent"]  # replay: none
 
 
+async def test_a_rescue_link_says_when_the_keys_were_already_released(client, mail, escrow):  # noqa: F811
+    account = await escrow.make_account("tno-rescue-late@example.com")
+    _, hold_id = await escrow.start(account)
+    link = await _rescue_link(mail, account["email"])
+    escrow.clock[0] += 73 * 3600
+    assert (await escrow.release(account, hold_id)).status_code == 200
+    pressed = await client.post("/auth/rescue", json={"token": link})
+    assert pressed.status_code == 200, pressed.text
+    assert pressed.json() == {"outcome": "keys_released"}
+
+
 async def test_a_failed_recovery_service_cancel_leaves_the_rescue_link_spent(
     client,
     mail,

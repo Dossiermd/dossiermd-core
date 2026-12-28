@@ -34,6 +34,7 @@ from app.models.connection import ConnectionStatus, UnitConnection
 from app.models.family import Family, FamilyMember
 from app.models.member_link import LinkStatus, MemberLink
 from app.models.relationship import MemberRelationship
+from app.services.erasure.guard import removed_completely
 from app.services.tree import DEFAULT_MAX_DEGREE, classify_relations, compute_tree
 
 DEFAULT_MAX_UNITS = 50
@@ -112,10 +113,12 @@ async def assemble_connected_tree(
     max_units: int = DEFAULT_MAX_UNITS,
     load_first: uuid.UUID | None = None,
     without_connection: uuid.UUID | None = None,
+    after_deletions: bool = False,
 ) -> AssembledTree:
     """``load_first`` is the household the budget may never cut when it is reachable at the
     level being read; ``without_connection`` walks as if that connection were already gone.
-    Another household that is being deleted is never entered."""
+    Another household that is being deleted is never entered. ``after_deletions`` leaves out
+    everyone whose waiting deletion removes them completely, as if it had already run."""
     family_leaving = (
         select(Family.id)
         .where(
@@ -210,6 +213,10 @@ async def assemble_connected_tree(
         for m in members.values()
         if m.family_id != root_family_id and m.erasure_requested_at is not None
     }
+
+    if after_deletions:
+        for member_id in await removed_completely(session, members) - {root_member_id}:
+            del members[member_id]
 
     # Collapse linked members into one logical person, whose id is that of someone who may be
     # shown wherever there is one.

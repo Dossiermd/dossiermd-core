@@ -71,6 +71,7 @@ import com.dossiermd.ui.theme.Space
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -706,7 +707,7 @@ internal fun CreateApiKeyDialog(
                     }
                     ReauthPasskeyNote(reauth)
                     SigninCodeEntry(repo, owner, enabled = !write.busy, showFactor = false)
-                    write.error?.let { Text(writes.retries.errorMessage(it, retryNow, "create"), color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                    write.error?.let { WriteError(writes.retries.errorMessage(it, retryNow, "create")) }
                 }
             }
         },

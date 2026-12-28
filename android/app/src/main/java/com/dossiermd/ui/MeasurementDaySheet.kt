@@ -20,6 +20,8 @@ import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.EntryPage
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -229,7 +231,7 @@ internal fun MeasurementDaySheet(
         Text(prettyMetric(metric, customMetric) + if (unit.isNotBlank()) " · $unit" else "",
             style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         DateField("Date", date, maxDate = java.time.LocalDate.now(zone).toString(), enabled = !started) { date = it }
-        errors[""]?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        errors[""]?.let { WriteError(it) }
         MutedText(DECIMAL_HINT)
         rows.forEachIndexed { index, row ->
             val w = writeFor(row.id)

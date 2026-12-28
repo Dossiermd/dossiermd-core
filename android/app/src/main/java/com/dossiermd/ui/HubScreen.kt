@@ -18,7 +18,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -40,6 +39,9 @@ import com.dossiermd.data.TileResult
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -162,7 +164,7 @@ fun HubScreen(
         val h = hub
         val c = ctx
         when {
-            hubState == null -> CenteredLoader()
+            hubState == null -> SectionLoading()
             h == null || c == null -> MutedText(hubReadError(hubState?.exceptionOrNull()))
             else -> {
                 FavoriteHubButton(repo, session, h.id, legacyRecordId = h.record_id, memberId = h.member_id)
@@ -173,7 +175,7 @@ fun HubScreen(
                     }
                 } else TimeRangeChips(sel) { sel = it }
                 if (offline && canCustomize) MutedText(HubCopy.OFFLINE)
-                (error ?: writes.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                (error ?: writes.error)?.let { WriteError(it) }
                 val d = draft
                 if (d == null) {
                     FlowRow(

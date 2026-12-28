@@ -223,7 +223,7 @@ private fun HealthConnectContent(
         if (status != null) {
             SectionLabel("What we read")
             if (showContext && (history?.isFailure == true || night?.isFailure == true)) {
-                Text("Recent readings couldn't be loaded.", color = MaterialTheme.colorScheme.error)
+                WriteError("Recent readings couldn't be loaded.")
                 TextButton(onClick = { if (!historyRetrying) { historyRetrying = true; historyRefresh++ } }, enabled = !historyRetrying) { Text("Retry recent readings") }
             }
             val ordered = healthCoverageDisplayOrder(status.types)

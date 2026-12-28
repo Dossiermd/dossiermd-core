@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/feedback";
 import { FormError } from "@/components/ui/form-error";
+import { RECOVERY_TOO_LATE } from "@/lib/recoveryEscrow";
 
 interface ParsedCancelLink {
   kind: "hold" | "breakglass";
@@ -27,6 +28,64 @@ export function parseRecoveryCancelFragment(
   return { kind: isBreakglass ? "breakglass" : "hold", id, token };
 }
 
+type Outcome = "cancelled" | "already_released" | "superseded" | "unusable";
+
+const SIGN_IN = { to: "/login", label: "Go to sign in" };
+const RECOVER = { to: "/recover", label: "Recover with your recovery phrase" };
+
+const HOLD_COPY: Record<Outcome, OutcomeCopy> = {
+  cancelled: {
+    title: "Recovery request cancelled",
+    subtitle: "This request was stopped before any keys were released.",
+    body: "If you did not start this request, sign in and change your password as soon as possible.",
+    links: [SIGN_IN],
+  },
+  already_released: {
+    ...RECOVERY_TOO_LATE,
+    links: [SIGN_IN, RECOVER],
+  },
+  superseded: {
+    title: "This link is for an earlier request",
+    subtitle: "A newer recovery request replaced it.",
+    body: "To stop the newer one, open the link in the newest warning email. You can also sign in and cancel it on the Security page.",
+    links: [SIGN_IN],
+  },
+  unusable: {
+    title: "We couldn't use this link",
+    subtitle: "It may be old, incomplete or already finished.",
+    body: "This doesn't mean that nothing happened. Try signing in, and check the Security page. If your password no longer works, someone may have changed it. Use your recovery phrase to get back in.",
+    links: [SIGN_IN, RECOVER],
+  },
+};
+
+const BREAKGLASS_COPY: Record<Outcome, OutcomeCopy> = {
+  cancelled: {
+    title: "Emergency access vetoed",
+    subtitle: "This request was stopped before anything was released.",
+    body: "If you did not expect this request, sign in and check who has emergency access on the Connections page.",
+    links: [SIGN_IN],
+  },
+  already_released: {
+    title: "This emergency access was already released",
+    subtitle: "It was too late to stop it.",
+    body: "Your emergency contact can probably open the health summary you agreed to share, until its link expires. To end it now, sign in, open Connections, and remove the emergency grant for that family. Anything they've already seen or saved can't be taken back.",
+    links: [SIGN_IN],
+  },
+  superseded: HOLD_COPY.superseded,
+  unusable: {
+    ...HOLD_COPY.unusable,
+    body: "This doesn't mean that nothing happened. Sign in and check the emergency access on the Connections page.",
+    links: [SIGN_IN],
+  },
+};
+
+interface OutcomeCopy {
+  title: string;
+  subtitle: string;
+  body: string;
+  links: { to: string; label: string }[];
+}
+
 /**
  * Unauthenticated cancel/veto landing page for HSM-mailed recovery warnings.
  *
@@ -44,7 +103,7 @@ export function RecoveryCancelPage() {
   }
   const parsed = parsedRef.current;
 
-  const [state, setState] = useState<"idle" | "submitting" | "done" | "error">("idle");
+  const [state, setState] = useState<"idle" | "submitting" | Outcome>("idle");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -72,28 +131,24 @@ export function RecoveryCancelPage() {
         body: JSON.stringify(body),
       });
       if (res.ok) {
-        setState("done");
+        // The service says what the link could still stop: a late one stops no release.
+        const { status } = (await res.json()) as { status?: unknown };
+        if (status === "cancelled" || status === "vetoed") setState("cancelled");
+        else if (status === "already_released" || status === "superseded") setState(status);
+        else throw new Error("unknown cancel status");
         return;
       }
-      if (res.status === 429) {
-        setError("Too many attempts. Wait a moment and try again.");
-      } else {
-        let message = "Could not process this cancellation link.";
-        try {
-          const data = (await res.json()) as { detail?: unknown };
-          if (typeof data?.detail === "string" && data.detail.trim()) {
-            message = data.detail;
-          }
-        } catch {
-          /* keep default message */
-        }
-        setError(message);
+      if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+        setState("unusable");
+        return;
       }
-      setState("error");
+      setError(res.status === 429
+        ? "Too many attempts. Wait a moment and try again."
+        : "Could not process this cancellation link. Try again.");
     } catch {
-      setError("Could not reach the recovery service. Check your connection and try again.");
-      setState("error");
+      setError("We couldn't confirm that this was cancelled. Check your connection and try again.");
     }
+    setState("idle");
   };
 
   const isBreakglass = parsed?.kind === "breakglass" || kindParam === "breakglass";
@@ -119,25 +174,18 @@ export function RecoveryCancelPage() {
     );
   }
 
-  if (state === "done") {
+  if (state !== "idle" && state !== "submitting") {
+    const copy = (isBreakglass ? BREAKGLASS_COPY : HOLD_COPY)[state];
     return (
-      <AuthLayout
-        title={isBreakglass ? "Emergency access vetoed" : "Recovery request cancelled"}
-        subtitle={
-          isBreakglass
-            ? "The emergency-access request has been stopped. If your keys hadn't been released yet, they won't be."
-            : "The recovery request has been cancelled. If your keys hadn't been released yet, they won't be."
-        }
-      >
+      <AuthLayout title={copy.title} subtitle={copy.subtitle}>
         <Card>
           <CardContent className="pt-5 space-y-4 text-sm text-muted-foreground">
-            <p role="status">
-              If you did not start this request, sign in and change your password as soon as
-              possible.
-            </p>
-            <Link to="/login" className="block text-center text-sm font-medium text-primary hover:underline">
-              Go to sign in
-            </Link>
+            <p role={state === "cancelled" ? "status" : "alert"}>{copy.body}</p>
+            {copy.links.map(({ to, label }) => (
+              <Link key={to} to={to} className="block text-center text-sm font-medium text-primary hover:underline">
+                {label}
+              </Link>
+            ))}
           </CardContent>
         </Card>
       </AuthLayout>
@@ -157,8 +205,8 @@ export function RecoveryCancelPage() {
         <CardContent className="pt-5 space-y-4">
           <p className="text-sm text-muted-foreground">
             {isBreakglass
-              ? "Confirm to stop this emergency-access request. If your keys haven't been released yet, they won't be."
-              : "Confirm to cancel this recovery request. If your keys haven't been released yet, they won't be."}
+              ? "Confirm to stop this emergency-access request. We'll tell you if it was already released."
+              : "Confirm to cancel this recovery request. We'll tell you if your keys were already released."}
           </p>
           <FormError message={error} />
           <Button

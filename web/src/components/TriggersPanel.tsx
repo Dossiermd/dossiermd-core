@@ -1,3 +1,4 @@
+import { GuardedDialog } from "@/components/LeaveFormDialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ClipboardList, Plus } from "lucide-react";
 import { useMemo, useState, useId } from "react";
@@ -6,7 +7,7 @@ import { TriggerFindings } from "@/components/TriggerFindings";
 import { WriteGate } from "@/components/WriteGate";
 import { useUnitRole } from "@/lib/roles";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/feedback";
 import { Switch } from "@/components/ui/switch";
 import { SectionCard } from "@/components/ui/section";
@@ -234,7 +235,7 @@ function CheckinDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <GuardedDialog open={open} onOpenChange={onOpenChange} writes={[save]}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Today's check-in</DialogTitle>
@@ -262,9 +263,9 @@ function CheckinDialog({
           </div>
         </fieldset>
         <div className="mt-5 flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
+          <DialogClose asChild>
+            <Button variant="ghost">Cancel</Button>
+          </DialogClose>
           <Button onClick={() => submitSave()} disabled={save.editsLocked}>
             {save.busy ? <Spinner className="size-4" /> : <Check />} Save
           </Button>
@@ -272,7 +273,7 @@ function CheckinDialog({
       
 <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
 </DialogContent>
-    </Dialog>
+    </GuardedDialog>
   );
 }
 

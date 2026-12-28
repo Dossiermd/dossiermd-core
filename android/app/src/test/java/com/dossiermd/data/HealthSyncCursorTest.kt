@@ -997,7 +997,7 @@ class HealthSyncCursorTest {
         val pagesReadAtEachBatch = mutableListOf<Int>()
         onRequest = { if (it == "batch") pagesReadAtEachBatch += recordReads.count { r -> r.recordType == HeartRateRecord::class } }
         val result = repo.syncHealth(session)
-        assertEquals("a batch leaves as soon as it is full", (2..20 step 2).toList(), pagesReadAtEachBatch.take(10))
+        assertEquals("a batch leaves once the next moment is known", (4..20 step 2).toList(), pagesReadAtEachBatch.take(9))
         assertEquals(result.submitted, result.count)
         val rows = batches.flatMap { it.measurements }.filter { it.metric_type == "heart_rate" }
         assertEquals(20_000, rows.map { it.measured_at }.distinct().size)
@@ -1005,11 +1005,23 @@ class HealthSyncCursorTest {
         assertNotNull(repo.tokens.lastSync())
     }
 
-    @Test fun aReadingOnTwoPagesIsStoredOnce() = runBlocking {
+    @Test fun aCorrectionOnALaterPageReplacesTheReadingBeforeIt() = runBlocking {
         val sent = (0 until 2000).map { heartRate(weighedAt.plusSeconds(it.toLong())) }.chunked(1000)
         heartRatePages = sent + listOf(listOf(heartRate(weighedAt.plusSeconds(1999), 90), heartRate(weighedAt.plusSeconds(2000))))
         repo.syncHealth(session)
-        assertEquals(2001, filedMeasurements.count { it.metric_type == "heart_rate" })
+        val filed = filedMeasurements.filter { it.metric_type == "heart_rate" }
+        assertEquals(2001, filed.size)
+        assertEquals(1, filed.count { it.value == 90.0 })
+    }
+
+    @Test fun anUploadNeverSplitsTheReadingsOfOneMoment() {
+        fun rows(vararg seconds: Int) = seconds.map {
+            MeasurementCreate(member_id = "m", metric_type = "heart_rate", value = 60.0, measured_at = "T$it")
+        }
+        assertEquals(3, healthUploadCut(rows(1, 2, 3), 3))
+        assertEquals(3, healthUploadCut(rows(1, 2, 3, 4), 3))
+        assertEquals(1, healthUploadCut(rows(1, 2, 2, 2), 3))
+        assertEquals("one moment alone is more than an upload", 3, healthUploadCut(rows(1, 1, 1, 1), 3))
     }
 
     @Test fun workoutsAreReadAFewAtATimeAndOverlappingOnesReplaceNothing() = runBlocking {
@@ -1029,7 +1041,7 @@ class HealthSyncCursorTest {
         heartRatePages = (0 until 5000).map { heartRate(weighedAt.plusSeconds(it.toLong())) }.chunked(1000)
         batchFailure = httpError(503)
         assertTrue(runCatching { repo.syncHealth(session) }.isFailure)
-        assertEquals("nothing more is read once an upload failed", 2, recordReads.count { it.recordType == HeartRateRecord::class })
+        assertEquals("nothing more is read once an upload failed", 4, recordReads.count { it.recordType == HeartRateRecord::class })
         assertNull(repo.tokens.lastSync())
     }
 
