@@ -21,6 +21,7 @@ from app.models.journal import JournalEntry
 from app.schemas.hubs import HubWindow, MoodTileConfig, SeriesRef
 from app.security import rotation
 from app.security.rotation import _is_private_slot
+from app.services import secops
 from app.services.cycle import bleeding_days, period_starts
 from app.services.hubs.glance import resolve_mood
 from app.services.hubs.series import DAY_LOADERS
@@ -81,7 +82,9 @@ async def _journal(client, unit, h, me, day, **body):
 
 
 @pytest.mark.parametrize("damage", [FLIP_LAST, FLIP_HEADER])
-async def test_a_damaged_cycle_day_is_listed_and_replaced_only_on_purpose(client, damage):
+async def test_a_damaged_cycle_day_is_listed_and_replaced_only_on_purpose(
+    client, monkeypatch, damage
+):
     token, unit, me = await _ctx(client, f"damaged-cycle-{damage is FLIP_LAST}@example.com")
     h = _auth(token)
     saved = await _cycle(client, unit, h, me, _day(-1), flow="heavy")
@@ -94,10 +97,14 @@ async def test_a_damaged_cycle_day_is_listed_and_replaced_only_on_purpose(client
     assert (damaged["unreadable"], damaged["flow"]) == ("damaged", None)
 
     seen = damaged["updated_at"]
+    reported: list[secops.SignalKind] = []
+    monkeypatch.setattr(secops, "emit", lambda kind, **_: reported.append(kind))
     refused = await _cycle(
         client, unit, h, me, _day(-1), status=409, flow="medium", expected_updated_at=seen
     )
     assert refused["detail"]["code"] == "cycle_day_unreadable"
+    # A save that was not told of the damage reports it; one that replaces it on purpose does not.
+    assert reported == [secops.SignalKind.CIPHER_AUTH_FAILED]
     stale = await _cycle(
         client, unit, h, me, _day(-1), status=409, flow="medium", replace_unreadable=True
     )
@@ -113,6 +120,7 @@ async def test_a_damaged_cycle_day_is_listed_and_replaced_only_on_purpose(client
         replace_unreadable=True,
     )
     assert (replaced["flow"], replaced["unreadable"]) == ("medium", None)
+    assert len(reported) == 1
 
     # A day that opens is never replaced under that flag: the writer was looking at another state.
     late = await _cycle(

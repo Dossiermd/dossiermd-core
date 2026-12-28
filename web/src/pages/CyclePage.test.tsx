@@ -317,11 +317,24 @@ describe("a day that can't be opened", () => {
     const del = vi.spyOn(api, "deleteCycle").mockResolvedValue(undefined as never);
     expect(screen.getAllByRole("button", { name: "Delete entry" })).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Log today" }));
+    fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "again" } });
     fireEvent.click(await screen.findByRole("button", { name: "Clear this day" }));
     expect(del).not.toHaveBeenCalled();
     expect(await screen.findByText("What it says can't be shown. Deleting it removes it for good.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Delete day" }));
     await waitFor(() => expect(del).toHaveBeenCalledWith("f1", { id: "c1", updated_at: damaged.updated_at }));
+    // The form was a replacement for the day that is gone.
+    await waitFor(() => expect((screen.getByLabelText("Notes") as HTMLTextAreaElement).value).toBe(""));
+  });
+
+  it("shows the saved day when the one being cleared was changed elsewhere", async () => {
+    const { ApiError } = await import("@/lib/api");
+    vi.spyOn(api, "deleteCycle").mockRejectedValue(new ApiError(409, "x", { code: "cycle_day_conflict", message: "x" }, true));
+    fireEvent.click(screen.getByRole("button", { name: "Log today" }));
+    fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "again" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Clear this day" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete day" }));
+    await waitFor(() => expect((screen.getByLabelText("Notes") as HTMLTextAreaElement).value).toBe(""));
   });
 
   it("keeps the form for a locked day shut", async () => {

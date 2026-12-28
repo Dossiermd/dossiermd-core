@@ -121,7 +121,7 @@ async def _get_or_create_day(
             session, family_id, principal, reason="record cycle"
         ) as cipher:
             try:
-                decrypt_cycle(cipher, entry, expected=True)
+                decrypt_cycle(cipher, entry, expected=replace_unreadable)
             except Exception as exc:
                 reason = _unreadable(cipher, entry, exc)
                 if reason is None:
