@@ -1316,8 +1316,8 @@ private val supplements = listOf(
             ),
             Block.Heading("Reminders and logging are decoupled"),
             Block.Para(
-                "A reminder is just a prompt — it doesn't record anything by itself. Once you've logged the day's " +
-                    "doses, that day's reminders are considered handled and clear automatically. You can also mark " +
+                "A reminder is just a prompt — it doesn't record anything by itself. Each dose you log clears " +
+                    "that day's earliest reminder, so a dose you've already taken isn't reminded again. You can also mark " +
                     "a supplement reminder done straight from the calendar, which logs a dose for that day.",
             ),
             Block.Callout(
@@ -1777,8 +1777,8 @@ private val remindersCalendar = listOf(
             Block.Para(
                 "Once it's running, the reminder appears on your calendar and pops up in the bell when it's due. " +
                     "Logging the thing it's about — a reading, a supplement dose — never resolves or advances the " +
-                    "reminder itself: that day's reminder clears on its own once the day's reading (or all of the " +
-                    "day's doses) is logged, and the reminder moves on to its next due day by itself, so you rarely " +
+                    "reminder itself: a reading clears that day's reminder, each dose clears that day's earliest one, " +
+                    "and the reminder moves on to its next due day by itself, so you rarely " +
                     "have to dismiss anything by hand. A custom reminder has nothing to log, so mark it done yourself.",
             ),
             Block.Callout(
@@ -1872,8 +1872,8 @@ private val remindersCalendar = listOf(
             ),
             Block.Para(
                 "Supplement and measurement reminders are different: logging a dose or reading never resolves or " +
-                    "advances them. Each one moves on to its next due day by itself, and a day's reminder clears once " +
-                    "that day's reading — or all of that day's doses — is logged. See \"Notifications and the bell\".",
+                    "advances them. Each one moves on to its next due day by itself. A reading clears that day's " +
+                    "reminder, and each dose clears that day's earliest one. See \"Notifications and the bell\".",
             ),
             Block.Action("Open your calendar", HelpRoutes.CALENDAR),
         ),
