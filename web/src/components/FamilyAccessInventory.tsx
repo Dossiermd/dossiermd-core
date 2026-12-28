@@ -207,7 +207,7 @@ function InventoryBody({ familyId, role, owner, isCurrent }: {
             {invitations.isError && (
               <RefreshFailed subject="invitations" retrying={invitations.isFetching} onRetry={() => void invitations.refetch()} />
             )}
-            <FormError message={resendError} />
+            {resendError && <div className="mb-3"><FormError message={resendError} /></div>}
             {pending.length > 0 && (
               <DividedList className="border-t">
                 {pending.map((inv) => (
