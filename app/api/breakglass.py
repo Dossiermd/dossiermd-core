@@ -494,8 +494,12 @@ async def create_grant(
     if existing is not None:
         # Recheck the subject-only rule against the row as it stands under the cut's lock
         # order: the covered person may have switched private data off since the first read.
-        existing, _ = await lock_grant(session, existing.id)
-        if existing is None:
+        existing, locked_conn = await lock_grant(session, existing.id)
+        if (
+            existing is None
+            or locked_conn is None
+            or locked_conn.status != ConnectionStatus.accepted
+        ):
             raise HTTPException(status.HTTP_409_CONFLICT, "This changed meanwhile. Try again.")
         if req.emergency_keys is not None and existing.created_by_user_id != current.user_id:
             # The same creator-only rule as PATCH: this route re-uses the row,
@@ -512,7 +516,7 @@ async def create_grant(
             is not None
         ):
             raise HTTPException(status.HTTP_409_CONFLICT, "This changed meanwhile. Try again.")
-    await refresh_current_user(session, current)
+    await require_family_admin(family_id, await refresh_current_user(session, current), session)
     if (
         req.include_private
         and not (existing is not None and existing.include_private)
@@ -615,7 +619,7 @@ async def update_grant(
     grant, conn = await lock_grant(session, grant_id)
     if grant is None or conn is None or grant.family_id != family_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "grant not found")
-    await refresh_current_user(session, current)
+    await require_family_admin(family_id, await refresh_current_user(session, current), session)
     if not sharing_proved and _changes_more_than_switch_off(grant, changes):
         raise recent_auth_required("sharing")  # changed since the unlocked look
     if (

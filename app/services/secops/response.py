@@ -601,11 +601,15 @@ async def _cancel_request(
             resource=str(request_id),
             details=AuditDetails(related_ids=(alert_id,)) if alert_id else None,
         )
+        # Under the grant's lock: the service stops whatever timer the grant has, so a later call
+        # could stop a newer request's.
+        try:
+            await get_recovery_hsm_client().veto_breakglass_hold(request_id=request_id)
+        except Exception as exc:  # noqa: BLE001 - a timer alone releases nothing
+            logger.warning(
+                "Secure account: stopping a release timer failed: %s", type(exc).__name__
+            )
         await session.commit()
-    try:
-        await get_recovery_hsm_client().veto_breakglass_hold(request_id=request_id)
-    except Exception as exc:  # noqa: BLE001 - the timer alone releases nothing
-        logger.warning("Secure account: stopping a release timer failed: %s", type(exc).__name__)
     return 1
 
 

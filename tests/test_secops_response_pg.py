@@ -340,8 +340,9 @@ def _pause_after_the_session_check(monkeypatch, module) -> Checkpoint:
     checked = module.refresh_current_user
 
     async def pause(session, current):
-        await checked(session, current)
+        fresh = await checked(session, current)
         await gate.pause()
+        return fresh
 
     monkeypatch.setattr(module, "refresh_current_user", pause)
     return gate

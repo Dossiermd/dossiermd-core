@@ -671,6 +671,61 @@ async def test_an_ended_session_writes_no_emergency_access(client, monkeypatch, 
         assert await session.scalar(select(func.count(BreakGlassRequest.id))) == 0
 
 
+@pytest.mark.parametrize(
+    ("write", "change", "refused"),
+    [
+        ("create", "demoted", 403),
+        ("save again", "demoted", 403),
+        ("edit", "demoted", 403),
+        ("save again", "disconnected", 409),
+    ],
+)
+async def test_a_grant_write_reads_the_role_and_connection_under_the_lock(
+    client, monkeypatch, write, change, refused
+):
+    owner_tok, owner_fid, mid, _, _, conn_id = await _setup(client, f"moved-{refused}-{write[:4]}")
+    grant_id = None
+    if write != "create":
+        grant_id = await _grant(client, owner_tok, owner_fid, mid, conn_id, delay_hours=24)
+    login = uuid.UUID((await client.get("/me", headers=_auth(owner_tok))).json()["id"])
+    name = "acquire_family_crypto_lock" if write == "create" else "lock_grant"
+    lock = getattr(breakglass_api, name)
+
+    async def changed_before_the_lock(*args, **kwargs):
+        async with db.SessionLocal() as other:
+            await other.execute(
+                update(Membership).where(Membership.user_id == login).values(role=Role.member)
+                if change == "demoted"
+                else update(UnitConnection)
+                .where(UnitConnection.id == uuid.UUID(conn_id))
+                .values(status=ConnectionStatus.revoked)
+            )
+            await other.commit()
+        return await lock(*args, **kwargs)
+
+    monkeypatch.setattr(breakglass_api, name, changed_before_the_lock)
+    grants = f"/families/{owner_fid}/break-glass-grants"
+    if write == "edit":
+        r = await client.patch(
+            f"{grants}/{grant_id}", json={"link_expires_days": 3}, headers=_auth(owner_tok)
+        )
+    else:
+        r = await client.post(
+            grants,
+            json={
+                "member_id": mid,
+                "connection_id": conn_id,
+                "delay_hours": 24,
+                "link_expires_days": 3,
+            },
+            headers=_auth(owner_tok),
+        )
+    assert r.status_code == refused, r.text
+    async with db.SessionLocal() as session:
+        kept = list(await session.scalars(select(BreakGlassGrant.link_expires_days)))
+        assert 3 not in kept and len(kept) == (write != "create")
+
+
 # --- realtime ----------------------------------------------------------------------------
 
 
