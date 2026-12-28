@@ -11,6 +11,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -75,16 +76,83 @@ object PrivateOmitted {
     private var saved by mutableStateOf<Map<String, String>>(emptyMap())
     /** The family on screen. */
     private var family by mutableStateOf<String?>(null)
+
+    // Rows already on screen can lack private entries that the next answer will hold: those read
+    // before the private key arrived ([old]) and those from an offline copy once the phone is back
+    // online ([fromCopies], resources). Both start a round, and count until every open list has
+    // been read again in it, or closed.
+    private var old by mutableStateOf<Set<String>>(emptySet())
+    private var fromCopies by mutableStateOf<Set<String>>(emptySet())
+    private var round = 0
+    /** The open lists, and the round each was last read in (or first asked for). */
+    private val lists = mutableMapOf<Any, Int>()
+
+    /** How often a private key has arrived: taken when a read is sent, for [note]. */
+    @Volatile
+    var arrivals = 0
+        private set
+    /** The arrival the open lists were last read again for. */
+    var rereadFor by mutableStateOf(0)
+        private set
+    /** Reads answered short after a key they were sent without had arrived, for [pageLeftOut]. */
+    private val lateReads = mutableSetOf<String>()
     private val answers = mutableMapOf<OmittedRead, Int>()
 
     /** Remember what the latest answer to this read said. A condition page's tiles are one address
      *  for every page of a person, so they are kept by [hubId]. */
     @Synchronized
-    fun note(path: String, omitted: Boolean, hubId: String? = null) {
+    fun note(path: String, omitted: Boolean, hubId: String? = null, sentAt: Int = arrivals) {
         val families = path.indexOf("/families/").takeIf { it >= 0 } ?: return
         val key = path.substring(families) + hubId?.let { "#$it" }.orEmpty()
         if (omitted) omittedRead(key)?.let { answers.merge(it, 1, Int::plus) }
+        if (omitted && sentAt != arrivals) {
+            // Sent without the key that has arrived since. It counts until the open lists have
+            // been read again, which is asked for once.
+            lateReads += key
+            old = old + key
+            if (rereadFor == arrivals) settle() else readAgain()
+            return
+        }
+        lateReads -= key
         if ((key in reads) != omitted) reads = if (omitted) reads + key else reads - key
+    }
+
+    private fun readAgain() {
+        rereadFor = arrivals
+        startRound()
+        OfflineState.refreshReads()
+    }
+
+    private fun startRound() {
+        round++
+        settle()
+    }
+
+    private fun settle() {
+        if (lists.values.any { it < round }) return
+        old = emptySet()
+        fromCopies = emptySet()
+    }
+
+    /** A read of [list] starts, in the round returned, for [answered]. */
+    @Synchronized
+    fun begin(list: Any): Int {
+        lists.putIfAbsent(list, round)
+        return round
+    }
+
+    /** The rows of [list] now come from a read that started in round [begun]. */
+    @Synchronized
+    fun answered(list: Any, begun: Int) {
+        lists[list] = begun
+        settle()
+    }
+
+    /** [list] and its rows left the screen. */
+    @Synchronized
+    fun closed(list: Any) {
+        lists.remove(list)
+        settle()
     }
 
     /** How many answers so far left something out of [resource]: a rise across a fetch means that
@@ -97,22 +165,40 @@ object PrivateOmitted {
     fun answers(resource: String, memberId: String?): Int =
         answers[OmittedRead(resource, memberId?.lowercase(Locale.ROOT))] ?: 0
 
-    /** Forget everything, or one family's reads once this phone holds its private key. The offline
-     *  copies stay as they were saved, so what is known of them stays too. */
+    /** Forget everything: another login's lists. */
     @Synchronized
-    fun clear(familyId: String? = null) {
-        if (familyId == null) {
-            reads = emptySet()
-            saved = emptyMap()
-            family = null
-        } else {
-            reads = reads.filterNotTo(mutableSetOf()) { isOf(familyId, it) }
-        }
+    fun clear() {
+        reads = emptySet()
+        old = emptySet()
+        lateReads.clear()
+        saved = emptyMap()
+        fromCopies = emptySet()
+        family = null
+    }
+
+    /** This phone now holds the family's private key. Rows already read are still short, so their
+     *  notes stay until the open lists are read again, which is asked for here. */
+    @Synchronized
+    fun keyArrived(familyId: String) {
+        arrivals++
+        val short = reads.filterTo(mutableSetOf()) { isOf(familyId, it) }
+        if (short.isEmpty()) return
+        reads = reads - short
+        old = old + short
+        readAgain()
+    }
+
+    /** The phone is back online, with rows from the offline copies still on screen. */
+    @Synchronized
+    fun backOnline() {
+        fromCopies = saved.values.toSet()
+        startRound()
     }
 
     /** The family on screen, and which of its offline copies lack private entries. */
     @Synchronized
     fun show(familyId: String, copies: Map<String, String>) {
+        if (family != familyId) fromCopies = emptySet()
         family = familyId
         saved = copies
     }
@@ -123,8 +209,9 @@ object PrivateOmitted {
     fun has(resources: List<String>, memberId: String?): Boolean {
         val offline = OfflineState.offline
         if (offline && saved.values.any { it in resources }) return true
+        if (!offline && fromCopies.any { it in resources }) return true
         val person = memberId?.takeUnless { offline }?.lowercase(Locale.ROOT)
-        return reads.any { key ->
+        return (reads + old).any { key ->
             val read = omittedRead(key)
             read != null && read.resource in resources &&
                 if (person == null) family?.let { isOf(it, key) } ?: true else read.memberId == person
@@ -133,7 +220,8 @@ object PrivateOmitted {
 
     /** Whether the page of [resource] at [offset] left private entries out: it can then be short,
      *  or empty, without being the last. */
-    fun pageLeftOut(familyId: String, resource: String, offset: Int): Boolean = reads.any { key ->
+    @Synchronized
+    fun pageLeftOut(familyId: String, resource: String, offset: Int): Boolean = (reads + lateReads).any { key ->
         isOf(familyId, key) && omittedRead(key)?.resource == resource &&
             (Regex("[?&]offset=(\\d+)").find(key)?.groupValues?.get(1)?.toIntOrNull() ?: 0) == offset
     }
@@ -193,6 +281,12 @@ internal val PAGES_WITH_PRIVATE_ENTRIES: Map<String, PageReads> = mapOf(
     "search" to PageReads(listOf("search"), family = true),
     "notifications" to PageReads(listOf("notifications"), family = true),
 )
+
+/** Tells [PrivateOmitted] when the rows of [list] leave the screen. */
+@Composable
+internal fun ForgetClosedList(list: Any) {
+    DisposableEffect(list) { onDispose { PrivateOmitted.closed(list) } }
+}
 
 /** One quiet line: this page left private entries out. Never dismissible, because a page that looks
  *  whole could hide a medicine. TWIN: web `PrivateOmittedLine` ↔ iOS `PrivateOmittedLine`. */

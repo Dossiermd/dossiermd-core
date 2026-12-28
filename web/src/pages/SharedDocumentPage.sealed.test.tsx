@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "@/lib/api";
-import { frame, metaJson, sealEnvelope, type OutwardPurpose } from "@/lib/outwardSeal";
+import { frame, KDF_PARAMS, metaJson, passwordKeys, sealEnvelope, type OutwardPurpose } from "@/lib/outwardSeal";
 import { LINK_KEY_MISSING } from "@/lib/outwardSharing";
 import { b64uEncode, utf8Bytes } from "@/lib/tnoCrypto";
 import type { ShareLinkMeta } from "@/lib/types";
@@ -15,11 +15,11 @@ import { SharedDocumentPage } from "./SharedDocumentPage";
 const K_LINK = new Uint8Array(32).fill(5);
 const K_B64 = b64uEncode(K_LINK);
 const META: ShareLinkMeta = {
-  kind: "document", filename: null, content_type: null, requires_password: false,
-  expires_at: "2026-12-12T09:00:00Z", sealed: true, needs_link_key: true, kdf: null,
+  kind: "document", requires_password: false,
+  expires_at: "2026-12-12T09:00:00Z", needs_link_key: true, kdf: null,
 };
 
-const envelope = (purpose: OutwardPurpose, file = { contentType: "text/plain", filename: "note.txt", body: "SEALED NOTE TEXT" }) =>
+const envelope = (purpose: OutwardPurpose, file = { contentType: "text/plain", filename: "note.txt", body: "SEALED NOTE TEXT" }, pwRoot: Uint8Array | null = null) =>
   sealEnvelope({
     purpose,
     blobId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -28,6 +28,7 @@ const envelope = (purpose: OutwardPurpose, file = { contentType: "text/plain", f
       utf8Bytes(file.body),
     ),
     kLink: K_LINK,
+    pwRoot,
   });
 
 /** Every save the page triggered: the anchor's download name, at the moment it was clicked. */
@@ -123,22 +124,6 @@ describe("a device-sealed document link", () => {
     expect(screen.queryByRole("button", { name: "Next file" })).toBeNull();
   });
 
-  it.each([true, false])(
-    "refuses a keyed link whose meta says it is not sealed (password %s): no gate, nothing read",
-    async (requiresPassword) => {
-      vi.spyOn(api, "getShareMeta").mockResolvedValue({ ...META, sealed: false, needs_link_key: false, requires_password: requiresPassword });
-      const legacy = vi.spyOn(api, "fetchSharedFile");
-      const fetchSealed = vi.spyOn(api, "getSealedDocument");
-      await mount(`/share#token=tok_1&k=${K_B64}`);
-      expect(await screen.findByText("Link unavailable")).toBeTruthy();
-      expect(screen.queryByLabelText("File password")).toBeNull();
-      await new Promise((r) => setTimeout(r, 20));
-      expect(legacy).not.toHaveBeenCalled();
-      expect(fetchSealed).not.toHaveBeenCalled();
-      expect(api.getShareMeta).toHaveBeenCalledTimes(1);
-    },
-  );
-
   it("says the key is missing and fetches nothing", async () => {
     vi.spyOn(api, "getShareMeta").mockResolvedValue(META);
     const fetchSealed = vi.spyOn(api, "getSealedDocument");
@@ -153,5 +138,73 @@ describe("a device-sealed document link", () => {
     await mount(`/share#token=tok_1&k=${K_B64}`);
     expect(await screen.findByText("Couldn't open this file")).toBeTruthy();
     expect(screen.queryByText("SEALED NOTE TEXT")).toBeNull();
+  });
+
+  it("shows the file's name only once the password opened it, and sends a proof, never the password", async () => {
+    const PASSWORD = "ABCD-EFGH-JKMN";
+    const SALT = new Uint8Array(16).fill(3);
+    const keys = await passwordKeys(PASSWORD, SALT);
+    const proof = b64uEncode(keys.auth);
+    const env = await envelope("document", undefined, keys.pwRoot);
+    vi.spyOn(api, "getShareMeta").mockResolvedValue({ ...META, requires_password: true, kdf: { salt: b64uEncode(SALT), params: KDF_PARAMS } });
+    const fetchSealed = vi.spyOn(api, "getSealedDocument").mockImplementation(async (_handle, _index, auth) => {
+      if (auth !== proof) throw new ApiError(401, "password_incorrect");
+      return env;
+    });
+    await mount(`/share#token=tok_1&k=${K_B64}`);
+    const submit = (password: string) => {
+      fireEvent.change(screen.getByLabelText("File password"), { target: { value: password } });
+      fireEvent.click(screen.getByRole("button", { name: "View file" }));
+    };
+    await screen.findByLabelText("File password");
+    expect(fetchSealed).not.toHaveBeenCalled();
+    submit("ABCD-EFGH-JKMP");
+    expect(await screen.findByText("That password didn't work. Please try again.", undefined, { timeout: 30_000 })).toBeTruthy();
+    expect(screen.queryByText("note.txt")).toBeNull();
+    submit(PASSWORD);
+    expect(await screen.findByText("SEALED NOTE TEXT", undefined, { timeout: 30_000 })).toBeTruthy();
+    expect(screen.getByText("note.txt")).toBeTruthy();
+    expect(fetchSealed).toHaveBeenLastCalledWith(TEST_HANDLE, 0, proof);
+    expect(JSON.stringify(fetchSealed.mock.calls)).not.toContain("ABCD");
+  }, 60_000);
+
+  // A busy security check enables Try again only at the receipt's deadline; one click makes one
+  // load, and exactly one object URL is created.
+  it("waits for an explicit retry when the server is busy", async () => {
+    vi.spyOn(api, "getShareMeta").mockResolvedValue(META);
+    const env = await envelope("document");
+    const fetchSealed = vi.spyOn(api, "getSealedDocument")
+      .mockRejectedValueOnce(new ApiError(503, "Busy.", { code: "kdf_busy", message: "Busy." }, true))
+      .mockResolvedValue(env);
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:shared-file");
+    await mount(`/share#token=tok_1&k=${K_B64}`);
+    expect(await screen.findByText("This is busy. Try again in 1 second.")).toBeTruthy();
+    const retry = screen.getByRole("button", { name: "Try again" }) as HTMLButtonElement;
+    expect(retry.disabled).toBe(true);
+    await waitFor(() => expect(retry.disabled).toBe(false), { timeout: 3000 });
+    expect(fetchSealed).toHaveBeenCalledTimes(1); // expiry alone never calls
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(await screen.findByText("SEALED NOTE TEXT")).toBeTruthy();
+    expect(fetchSealed).toHaveBeenCalledTimes(2);
+    expect(createUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["result.svg", "result.html"])("saves %s as inert bytes, whatever type the sender named", async (filename) => {
+    // randomUUID is absent outside a secure context (a plain-http self-host): never needed here.
+    const body = "<svg onload=\"alert('FS_EXEC')\"></svg>";
+    const env = await envelope("document", { contentType: "image/png", filename, body });
+    vi.spyOn(crypto, "randomUUID").mockImplementation(() => { throw new TypeError("crypto.randomUUID is not a function"); });
+    vi.spyOn(api, "getShareMeta").mockResolvedValue(META);
+    vi.spyOn(api, "getSealedDocument").mockResolvedValue(env);
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:shared-file");
+    const saves = spySaves();
+    await mount(`/share#token=tok_1&k=${K_B64}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Download again" }));
+    expect(saves).toHaveLength(2);
+    expect(saves.every((name) => SAFE_BIN.test(name))).toBe(true);
+    const saved = createUrl.mock.calls[0][0] as Blob;
+    expect(saved.type).toBe("application/octet-stream");
+    expect(await saved.text()).toBe(body);
   });
 });

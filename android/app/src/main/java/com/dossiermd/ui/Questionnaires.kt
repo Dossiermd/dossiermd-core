@@ -91,10 +91,19 @@ fun severityWithFlags(bandSeverity: String?, flagSeverities: List<String>): Stri
     return best
 }
 
-/** True when a fired flag asks for crisis resources, or the band is severe on its own.
- *  TWIN: web `needsCrisisResources`. */
-fun needsCrisisResources(anyCrisisFlag: Boolean, bandSeverity: String?): Boolean =
-    anyCrisisFlag || bandSeverity == "severe"
+/** A severe total brings up crisis lines only for these categories. TWIN: web and iOS. */
+private val CRISIS_CATEGORIES = setOf("mental_health", "substance_use")
+
+/** True when a fired flag asks for crisis resources, or the band is severe on a questionnaire
+ *  they fit. An unknown category counts as fitting, so help is never withheld by mistake.
+ *  TWIN: web `needsCrisisResources`, iOS `needsCrisisResources`. */
+fun needsCrisisResources(anyCrisisFlag: Boolean, bandSeverity: String?, category: String?): Boolean =
+    anyCrisisFlag || (bandSeverity == "severe" && (category == null || category in CRISIS_CATEGORIES))
+
+/** The advice of the severe band a stored score falls into, or null for any other band.
+ *  TWIN: web `severeAdvice`, iOS `severeAdvice`. */
+fun severeAdvice(def: QuestionnaireDefOut?, score: Int): String? =
+    def?.let { bandForScore(it, score) }?.takeIf { it.severity == "severe" }?.advice
 
 // --- picker grouping -----------------------------------------------------------
 

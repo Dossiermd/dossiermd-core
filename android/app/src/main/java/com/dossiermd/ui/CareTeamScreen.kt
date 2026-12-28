@@ -205,7 +205,7 @@ private fun CareTeamContent(
     val providers = providerWindow?.map { providerHistory.items ?: it.items }
     // Decrypted records power the "conditions this provider treats" links.
     val records by featureLoad(session, emptyList(),fid) {
-        careTeamOwnedRequest(onAuthorizationError) { repo.api.records(fid) }
+        careTeamOwnedRequest(onAuthorizationError) { readRecordsOrSaved(repo.api, fid, null).rows }
     }
     // Read-safe: people's names and the picker; a failed roster only drops names.
     val memberList = members?.getOrNull().orEmpty()

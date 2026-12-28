@@ -41,7 +41,7 @@ class ReportReviewContractTest {
 
     @Test fun mintAndTemplateBodiesCarryTheReceiptOnlyWhenSet() {
         val mint = JsonParser.parseString(
-            gson.toJson(ReportLinkCreate(sections = listOf("records"), review_token = "r", label = "GP")),
+            gson.toJson(ReportLinkPrepare(sections = listOf("records"), review_token = "r", label = "GP")),
         ).asJsonObject
         assertEquals("r", mint["review_token"].asString)
         assertEquals("GP", mint["label"].asString)

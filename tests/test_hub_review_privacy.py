@@ -18,7 +18,7 @@ from app.models.document import Document, DocumentType, RecordDocumentLink
 from app.models.schedule import CalendarEvent, EventType
 from app.schemas.hubs import HubWindow, Tile
 from app.services.hubs.resolve import resolve_tiles
-from app.services.schedule import EventContent, _encrypt_into
+from app.services.schedule import EventContent, _encrypt_into, effective_private
 from tests.hub_helpers import add_condition, add_reading, auth, ctx, enable_flag, resolve_ctx
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
     enforced_mode,
@@ -54,7 +54,12 @@ async def seed_event(
         scheduled_for=NOW.date() + datetime.timedelta(days=1),
         title_ciphertext=b"",
     )
-    _encrypt_into(c.cipher, event, EventContent(title, SENTINEL, SENTINEL, screening_key))
+    _encrypt_into(
+        c.cipher,
+        event,
+        EventContent(title, SENTINEL, SENTINEL, screening_key),
+        private=await effective_private(c.session, event),
+    )
     c.session.add(event)
     return event
 

@@ -42,6 +42,7 @@ import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { DividedList, ListRow, SectionCard, Segmented } from "@/components/ui/section";
 import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
+import { personRecordsQuery, recordRows } from "@/lib/allRecords";
 import { api, ApiError, sessionEpoch, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
 import { eventTimeLabel, eventTimezone } from "@/lib/eventActions";
 import { clinicalTextError } from "@/lib/clinicalText";
@@ -57,6 +58,9 @@ import {
   JOURNAL_CONFLICT_COPY,
   JOURNAL_UNREADABLE_COPY,
   SEALED_PROSE_NOTE,
+  isJournalAuthor,
+  sealedAsWritten,
+  sealedProseNote,
   unreadableNote,
   type JournalDraft,
   type StoredJournalDraft,
@@ -84,6 +88,8 @@ import { useUnit } from "@/providers/UnitProvider";
  */
 const JOURNAL_BLURB =
   "Private to you — it never appears in reports, shares, or the assistant.";
+const SHARED_JOURNAL_BLURB =
+  "Shared with your family — it never appears in reports, shares, or the assistant.";
 
 const HISTORY_WINDOWS: { key: string; label: string; days: number | null }[] = [
   { key: "90d", label: "3 mo", days: 90 },
@@ -141,12 +147,13 @@ export function JournalPage() {
   // The server stays authoritative — this is presentation, not enforcement.
   const mayRead = canReadJournal(activeMemberObj, user?.id, canEdit);
   const mayShare = canSetJournalVisibility(activeMemberObj, user?.id, canEdit);
+  // Someone else's journal that they share: the server takes no writes from us.
+  const readsOnly = Boolean(activeMemberObj?.user_id && activeMemberObj.user_id !== user?.id);
 
   // The person's records — used both to offer conditions to link and to resolve a linked
   // record id back to its (decrypted) title for display/filtering.
   const records = useFeatureQuery([], {
-    queryKey: ["records", familyId, activeMember],
-    queryFn: ({ signal }) => api.listRecords(familyId, { member_id: activeMember }, signal),
+    ...personRecordsQuery(familyId, activeMember), select: recordRows,
     enabled: !!familyId && !!activeMember,
   });
   const recordsById = useMemo(
@@ -383,13 +390,16 @@ export function JournalPage() {
 
   return (
     <div className="mx-auto max-w-[1040px]">
-      <PageHeader title="Journal" description={JOURNAL_BLURB} />
+      <PageHeader
+        title="Journal"
+        description={activeMemberObj?.journal_visibility === "family" ? SHARED_JOURNAL_BLURB : JOURNAL_BLURB}
+      />
 
       <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
         <div className="flex flex-col gap-4">
           {/* A failed read must never produce a WRITE: a blank editor would upsert over the
               real stored entry for this day. Withhold it until we know what's there. */}
-          {entries.isError && !entries.data && !editorPending ? (
+          {readsOnly ? null : entries.isError && !entries.data && !editorPending ? (
             <SectionCard label="Today's entry">
               <p className="text-sm text-muted-foreground">
                 Editing is paused until today&rsquo;s entry loads, so a blank page can&rsquo;t
@@ -540,8 +550,8 @@ export function JournalPage() {
                                   {e.text}
                                 </span>
                               ) : e.encrypted_text ? (
-                                <span className="italic text-muted-foreground">
-                                  {SEALED_PROSE_NOTE}
+                                <span className="whitespace-normal italic text-muted-foreground">
+                                  {sealedProseNote(e, user?.id)}
                                 </span>
                               ) : null}
                               {(e.tags.length > 0 || e.record_ids.length > 0) && (
@@ -575,7 +585,7 @@ export function JournalPage() {
                               )}
                             </>
                           }
-                          trailing={
+                          trailing={readsOnly ? undefined : (
                             <span className="flex shrink-0 items-center gap-1">
                               <WriteGate>
                                 <Button variant="ghost" size="sm" onClick={() => selectDate(e.entry_date)}>
@@ -593,7 +603,7 @@ export function JournalPage() {
                                 )}
                               </WriteGate>
                             </span>
-                          }
+                          )}
                         />
                       );
                     })}
@@ -623,7 +633,7 @@ export function JournalPage() {
           <SectionCard label="Consistency">
             {logged.size === 0 ? (
               <p className="text-sm text-muted-foreground">
-                Write today's entry to start your streak.
+                {readsOnly ? "Nothing written yet." : "Write today's entry to start your streak."}
               </p>
             ) : (
               <p className="text-sm">
@@ -635,7 +645,7 @@ export function JournalPage() {
               logged={logged}
               moodByDate={moodByDate}
               todayIso={todayIso}
-              onPick={selectDate}
+              onPick={readsOnly ? undefined : selectDate}
             />
           </SectionCard>
           {loadedEntries.length > 0 && (
@@ -647,10 +657,13 @@ export function JournalPage() {
           )}
           {mayShare && activeMemberObj && (
             <JournalVisibilityCard
+              key={`${sessionEpoch()}:${familyId}:${activeMember}`}
               familyId={familyId}
               memberId={activeMember}
               value={(activeMemberObj.journal_visibility as JournalVisibility) ?? "private"}
               unitName={activeUnit.name}
+              authorUserId={isJournalAuthor(activeMemberObj, user?.id) ? (user?.id ?? null) : null}
+              entries={loadedEntries}
             />
           )}
           <WriteGate>
@@ -707,6 +720,7 @@ const entryDraft = (entry: JournalEntry | null): JournalDraft => ({
   mood: entry?.mood ?? null,
   tags: entry?.tags ?? [],
   conditions: entry?.record_ids ?? [],
+  sealed: entry?.sealed_elsewhere && entry.text ? entry.encrypted_text : null,
 });
 
 /** The revision of the saved entry as the person has seen it: null when none is saved, or while
@@ -792,6 +806,8 @@ function EntryEditor({
     rescued ? (rescued.base ?? null) : seenRevision(stored),
   );
 
+  // What the form was last filled with. Its seal goes back while the words are unchanged.
+  const filled = useRef<JournalDraft>(rescued ?? savedDraft);
   const [text, setText] = useState(rescued?.text ?? existing?.text ?? "");
   const [mood, setMood] = useState<number | null>(rescued?.mood ?? existing?.mood ?? null);
   const [tags, setTags] = useState<string[]>(rescued?.tags ?? existing?.tags ?? []);
@@ -819,6 +835,7 @@ function EntryEditor({
 
   /** Fill the form (and what it is compared with) from `content`, started from `revision`. */
   const seed = (content: JournalDraft, revision: string | null | undefined) => {
+    filled.current = content;
     setSavedDraft(content);
     setBase(revision);
     setText(content.text);
@@ -844,7 +861,7 @@ function EntryEditor({
 
   const persist = () => {
     if (voided.current) return; // the session this draft belongs to has ended
-    window.localStorage.setItem(key, JSON.stringify({ ...draft, base: base ?? null } satisfies StoredJournalDraft));
+    window.localStorage.setItem(key, JSON.stringify({ ...draft, sealed: sealedAsWritten(text, [filled.current, savedDraft]), base: base ?? null } satisfies StoredJournalDraft));
   };
 
   // Persist while typing (debounced) so a crash, a refresh or a mis-tap can't take the words.
@@ -909,6 +926,7 @@ function EntryEditor({
           sealAuthorUserId,
           body.entry_date,
           cleanText,
+          { familyId: owner.familyId, memberId: body.member_id },
         );
         wireBody = { ...body, text: "", encrypted_text: sealed };
       }
@@ -990,10 +1008,12 @@ function EntryEditor({
     setTextError(tooLong);
     if (tooLong) return;
     const capturedBody = (() => { 
+      const sealed = sealedAsWritten(text, [filled.current, savedDraft]);
       return {
         member_id: memberId,
         entry_date: date,
-        text: text.trim(),
+        text: sealed ? "" : text.trim(),
+        ...(sealed ? { encrypted_text: sealed } : {}),
         mood,
         tags,
         record_ids: conditions,
@@ -1584,7 +1604,7 @@ const MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep
 
 /** The last ~13 weeks as a GitHub-style week-column heatmap, coloured by that day's MOOD
  *  (Daylio idiom): rough→great ramp, a neutral swatch for a logged day with no rating.
- *  Clicking a day loads it into the editor. */
+ *  Clicking a day loads it into the editor, when there is one. */
 function MoodCalendar({
   logged,
   moodByDate,
@@ -1594,7 +1614,7 @@ function MoodCalendar({
   logged: Set<string>;
   moodByDate: Map<string, number | null>;
   todayIso: string;
-  onPick: (iso: string) => void;
+  onPick?: (iso: string) => void;
 }) {
   useFormatPreferences();
   const days: string[] = [];
@@ -1632,9 +1652,10 @@ function MoodCalendar({
                   <button
                     key={iso}
                     type="button"
-                    title={`${formatDate(iso)}${isLogged ? " — journalled" : " — tap to write"}`}
+                    title={`${formatDate(iso)}${isLogged ? " — journalled" : onPick ? " — tap to write" : ""}`}
                     aria-label={`${formatDate(iso)}${isLogged ? ", journalled" : ", not journalled"}`}
-                    onClick={() => onPick(iso)}
+                    disabled={!onPick}
+                    onClick={() => onPick?.(iso)}
                     style={color ? { backgroundColor: color } : undefined}
                     className={cn(
                       "size-3 rounded-[3px] transition-colors",
@@ -1663,7 +1684,7 @@ function MoodCalendar({
         <span className="inline-flex items-center gap-1">
           <span className="size-3 rounded-[3px] bg-muted" /> none
         </span>
-        <span>· {count} day{count === 1 ? "" : "s"} · tap a day to write or edit</span>
+        <span>· {count} day{count === 1 ? "" : "s"}{onPick && " · tap a day to write or edit"}</span>
       </div>
     </div>
   );

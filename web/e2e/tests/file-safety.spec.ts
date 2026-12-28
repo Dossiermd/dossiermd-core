@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readFile } from "node:fs/promises";
-import { API_URL, asUser, grantHeaders, passwordProof, registerFreshUser, signIn } from "./helpers";
+import { API_URL, asUser, confirmIfAsked, grantHeaders, passwordProof, registerFreshUser, signIn } from "./helpers";
 import { corpus, expectPreviewSettled, openActualFilePreview, upload, watchExecution } from "./file-safety-helpers";
 
 test.use({trace: "off", screenshot: "off", video: "off"}); // Authentication proofs never enter traces.
@@ -78,12 +78,16 @@ test("hostileOriginalSaveControlsKeepSafeNames and PDF preview containment", asy
       expect(rawPage.url()).toBe("about:blank");
       expect(signals).toEqual([]);
       await rawContext.close();
-      const linkResponse = await api.post(`${API_URL}/families/${user.familyId}/documents/${doc.id}/share-links`, {data: {expires_in_days: 1, password_protect: false}});
-      expect(linkResponse.status(), await linkResponse.text()).toBe(201);
-      const link = await linkResponse.json();
-      const publicPath = new URL(link.url).pathname;
+      // The link is sealed on this device, so it is made through the page itself.
+      await page.goto(`/documents/${doc.id}`);
+      await page.getByRole("button", {name: `Share ${doc.filename}`, exact: true}).click();
+      const share = page.getByRole("dialog", {name: `Share ${doc.filename}`});
+      await share.getByRole("switch").click();
+      await share.getByRole("button", {name: "Create link", exact: true}).click();
+      await confirmIfAsked(page, user, share.getByText("Link created.", {exact: true}));
+      const link = await share.getByText(/\/share#token=/).innerText();
       const firstDownload = page.waitForEvent("download");
-      await page.goto(publicPath);
+      await page.goto(link.trim());
       const first = await firstDownload;
       expect(first.suggestedFilename()).toMatch(/^[0-9a-f-]{36}\.bin$/);
       expect(await readFile((await first.path())!)).toEqual(Buffer.from(c.head_hex, "hex"));

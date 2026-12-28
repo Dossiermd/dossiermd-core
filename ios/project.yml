@@ -206,6 +206,8 @@ targets:
         buildPhase: resources
       - path: ../tests/fixtures/connection_scope_v1.json
         buildPhase: resources
+      - path: ../tests/fixtures/event_moved_v1.json
+        buildPhase: resources
       - path: ../tests/fixtures/emergency_card_vectors.json
         buildPhase: resources
       - path: ../tests/fixtures/family_departure_v1.json

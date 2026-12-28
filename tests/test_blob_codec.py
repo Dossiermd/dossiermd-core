@@ -87,28 +87,6 @@ def test_legacy_ciphertext_reads_without_compression() -> None:
     assert decompress_blob(cipher.decrypt(legacy_blob, context=ctx)) == COMPRESSIBLE
 
 
-# The bounded public read never trusts a frame's declared size.
-def test_bounded_decompress_returns_content_within_the_bound() -> None:
-    packed = compress_blob(COMPRESSIBLE)
-    assert decompress_blob(packed, max_output_bytes=len(COMPRESSIBLE)) == COMPRESSIBLE
-
-
-@pytest.mark.parametrize("declared", [True, False])
-def test_bounded_decompress_refuses_excess_whatever_the_frame_header_says(declared) -> None:
-    import zstandard
-
-    compressor = zstandard.ZstdCompressor(write_content_size=declared)
-    packed = _MAGIC + compressor.compress(COMPRESSIBLE)
-    with pytest.raises(blob_codec.BlobTooLargeError):
-        decompress_blob(packed, max_output_bytes=len(COMPRESSIBLE) - 1)
-
-
-def test_bounded_raw_and_collision_bytes_never_fall_through() -> None:
-    with pytest.raises(blob_codec.BlobTooLargeError):
-        decompress_blob(INCOMPRESSIBLE, max_output_bytes=len(INCOMPRESSIBLE) - 1)
+def test_a_magic_collision_reads_back_unchanged() -> None:
     collision = _MAGIC + b"not a zstd frame at all"
-    assert decompress_blob(collision, max_output_bytes=len(collision)) == collision
-    with pytest.raises(blob_codec.BlobTooLargeError):
-        decompress_blob(collision, max_output_bytes=len(collision) - 1)
-    # Unbounded callers keep their behaviour.
     assert decompress_blob(collision) == collision

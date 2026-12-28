@@ -104,17 +104,21 @@ final class ReportScheduleValidationTests: XCTestCase {
             RecoveryURLProtocol.reset()
             OfflineState.shared.markOnline()
         }
+        clearTestFamilyKeys()
     }
 
     @MainActor private func writes() throws -> (ReportScheduleWrites, Session) {
         guard case .LoggedIn(let session) = vm.auth else { throw URLError(.userAuthenticationRequired) }
         let state = vm.reportScheduleWrites(session)
+        // The password is made on this device; its keys go on the update.
+        try storeTestFamilyKeys(session.activeFamilyId)
+        RecoveryURLProtocol.route("/report-schedules/s1", .init(body: created("recipient@example.test")))
         state.open(ReportTemplateOut(id: "t1", member_id: "member-1", name: "Report", created_at: "2026-10-01"))
         return (state, session)
     }
 
-    private func created(_ email: String, _ password: String) -> String {
-        #"{"id":"s1","template_id":"t1","member_id":"member-1","template_name":"Report","recipient_email":"\#(email)","cadence":"weekly","active":true,"password_set":true,"next_run_at":"2026-10-11T00:30:00Z","created_at":"2026-10-01","password":"\#(password)"}"#
+    private func created(_ email: String) -> String {
+        #"{"id":"s1","template_id":"t1","member_id":"member-1","template_name":"Report","recipient_email":"\#(email)","cadence":"weekly","active":true,"password_set":true,"next_run_at":"2026-10-11T00:30:00Z","created_at":"2026-10-01"}"#
     }
 
     private func sent() -> [URLRequest] {
@@ -157,7 +161,7 @@ final class ReportScheduleValidationTests: XCTestCase {
         // Any edit clears it; a plausible value sends the fixture-trimmed text, never a rewrite.
         state.email = "\u{FEFF} Dr Example <Doctor@Example.test> "
         XCTAssertNil(state.recipientError)
-        RecoveryURLProtocol.route("/report-schedules", .init(status: 201, body: created("doctor@example.test", "direct-password")))
+        RecoveryURLProtocol.route("/report-schedules", .init(status: 201, body: created("doctor@example.test")))
         state.create(fixture.repository, session.activeFamilyId)
         try await waitUntil { state.password != nil }
         XCTAssertEqual(sent().map(recipient), ["Dr Example <Doctor@Example.test>"])
@@ -166,7 +170,7 @@ final class ReportScheduleValidationTests: XCTestCase {
     @MainActor func testDoubleSubmitSendsOneRequestAndAHeldPasswordBlocksTheNext() async throws {
         let (state, session) = try writes()
         state.email = "recipient@example.test"
-        RecoveryURLProtocol.route("/report-schedules", .init(status: 201, body: created("recipient@example.test", "once"), delay: 1))
+        RecoveryURLProtocol.route("/report-schedules", .init(status: 201, body: created("recipient@example.test"), delay: 1))
         state.create(fixture.repository, session.activeFamilyId)
         state.create(fixture.repository, session.activeFamilyId)
         try await waitUntil { state.password != nil }
@@ -192,7 +196,7 @@ final class ReportScheduleValidationTests: XCTestCase {
         XCTAssertEqual(state.email, "doctor@example.test")
         XCTAssertEqual(state.cadence, "weekly")
         state.email = "gp@example.test"
-        RecoveryURLProtocol.route("/report-schedules", .init(status: 201, body: created("gp@example.test", "fixed")))
+        RecoveryURLProtocol.route("/report-schedules", .init(status: 201, body: created("gp@example.test")))
         state.create(fixture.repository, session.activeFamilyId)
         try await waitUntil { state.password != nil }
         XCTAssertEqual(sent().map(recipient), ["doctor@example.test", "gp@example.test"])
@@ -243,7 +247,7 @@ final class ReportScheduleValidationTests: XCTestCase {
         state.create(fixture.repository, session.activeFamilyId)
         XCTAssertEqual(sent().count, 3)
         state.email = "gp@example.test"
-        RecoveryURLProtocol.route("/report-schedules", .init(status: 201, body: created("gp@example.test", "replay-fixed")))
+        RecoveryURLProtocol.route("/report-schedules", .init(status: 201, body: created("gp@example.test")))
         state.create(fixture.repository, session.activeFamilyId)
         try await waitUntil { state.password != nil }
         XCTAssertEqual(sent().count, 4)

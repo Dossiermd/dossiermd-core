@@ -363,7 +363,15 @@ struct ConditionHubRedirect: View {
                 CenteredLoader()
             }
         }
-        .loadTask(id: "\(fid)|\(recordId)|\(retry)|redirect-records", session: session, flags: [], into: $records) { try await readHubShortcutRecords(repo, fid, currentSession: currentSession) }
+        .loadTask(id: "\(fid)|\(recordId)|\(retry)|redirect-records", session: session, flags: [], into: $records) {
+            let rows = try await readHubShortcutRecords(repo, fid, currentSession: currentSession)
+            // The read above falls back to a saved copy. One that may lack this record is a failed
+            // read, never "wasn't found".
+            if rows.contains(where: { $0.id == recordId }) { return rows }
+            let read = try await readRecordsOrSaved(repo.api, fid)
+            guard read.complete || read.rows.contains(where: { $0.id == recordId }) else { throw IncompleteSavedCopyError() }
+            return read.rows
+        }
         .loadTask(id: "\(fid)|\(record?.member_id ?? "")|\(retry)|redirect-hubs", into: $hubs) {
             guard let mid = record?.member_id else { return nil }
             return try await repo.api.memberHubs(fid, mid)

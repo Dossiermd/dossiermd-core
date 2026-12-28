@@ -293,16 +293,17 @@ private extension ConnectedTreeResponse {
         return GraphData(
             nodes: nodes.map { n in
                 let mine = n.representations.first { $0.family_id == familyId }
-                let other = n.representations.first { $0.family_id != familyId }
+                let other = n.representations.first { $0.family_id != familyId }.map { unitName($0.family_id) }
                 return GraphPerson(
                     id: n.logical_id,
-                    displayName: n.display_name,
+                    displayName: relativeName(n.display_name, other),
                     generation: n.generation,
                     isSelf: n.logical_id == root_logical_id,
                     birthYear: n.birth_year,
                     hasPhoto: mine?.has_photo ?? false,
                     avatarMemberId: mine?.member_id,
-                    badge: mine == nil ? other.map { unitName($0.family_id) } : nil
+                    // The stand-in for a name already says the family.
+                    badge: mine == nil && n.display_name?.isEmpty == false ? other : nil
                 )
             },
             edges: edges.map { GraphEdgeN(from: $0.from_logical_id, to: $0.to_logical_id, relationType: $0.relation_type) }
@@ -694,20 +695,21 @@ private struct ConnectedTreeList: View {
                             // spouse) is shown read-only.
                             let mine = n.representations.first { $0.family_id == familyId }
                             // Which OTHER unit this person comes from (if any), to badge their origin.
-                            let otherUnit = n.representations.first { $0.family_id != familyId }
+                            let otherUnit = n.representations.first { $0.family_id != familyId }.map { unitName($0.family_id) }
+                            let name = relativeName(n.display_name, otherUnit)
                             // A person who exists only in another account is outlined (dashed border
                             // + tint) to show they belong to a different family unit.
                             let fromOther = mine == nil
                             let row = RowItem(
-                                title: n.display_name,
-                                subtitle: connectedSubtitle(n, otherUnit.map { unitName($0.family_id) }),
+                                title: name,
+                                subtitle: connectedSubtitle(n, otherUnit),
                                 onClick: mine.map { m in { onOpenPerson(m.member_id) } },
                                 leading: {
                                     MemberAvatar(
                                         repo: repo,
                                         familyId: familyId,
                                         memberId: mine?.member_id ?? n.logical_id,
-                                        name: n.display_name,
+                                        name: name,
                                         hasPhoto: false
                                     )
                                 }
@@ -735,7 +737,8 @@ private func connectedSubtitle(_ n: ConnectedTreeNode, _ otherUnitName: String?)
     let parts = [
         n.birth_year.map { "b. \($0)" },
         n.is_deceased ? "deceased" : nil,
-        otherUnitName,
+        // The stand-in for a name already says the family.
+        n.display_name?.isEmpty == false ? otherUnitName : nil,
     ].compactMap { $0 }
     let joined = parts.joined(separator: " · ")
     return joined.isEmpty ? "Relative" : joined

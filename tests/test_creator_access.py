@@ -173,7 +173,6 @@ async def _schedule(client, *, mail):
             "template_id": template.json()["id"],
             "recipient_email": "gp@example.com",
             "cadence": "weekly",
-            "shows_password": True,
         },
     )
     assert response.status_code == 201, response.text
@@ -426,12 +425,12 @@ async def test_departure_revokes_invites_and_schedules_at_cut(client, departure,
 
 
 @pytest.mark.asyncio
-async def test_legacy_passwordless_schedule_remains_paused(client, mail):
+async def test_a_schedule_without_a_password_remains_paused(client, mail):
     _, _, _, _, sid = await _schedule(client, mail=mail)
     now = datetime.datetime.now(datetime.UTC)
     async with db.SessionLocal() as session:
         sched = await session.get(ReportSchedule, uuid.UUID(sid))
-        sched.password_hash = None
+        sched.auth_verifier = None
         sched.next_run_at = now - datetime.timedelta(days=1)
         await session.commit()
     async with db.SessionLocal() as session:

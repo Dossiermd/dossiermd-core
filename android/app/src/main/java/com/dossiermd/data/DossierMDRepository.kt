@@ -66,6 +66,11 @@ data class Session(
     fun operatorFlag(key: String): Boolean = flagResolution == FlagResolution.RESOLVED && operatorFlagValue(featureFlags, key)
     fun flag(key: String): Boolean = operatorFlag(key) && key !in me.hidden_features
 
+    /** Off for certain, not merely unread. For a section that may hold a warning: a failed flag
+     *  read must not hide it. Twins: iOS `knownOff`, web `useOperatorFlagOff`. */
+    fun knownOff(key: String): Boolean =
+        key in me.hidden_features || (flagResolution == FlagResolution.RESOLVED && !operatorFlagValue(featureFlags, key))
+
     val canCreateApiKey: Boolean get() = featureFlagsLive && flag("public_api")
 
     // Role rank viewer < member < admin < owner — keep in sync with the web twin
@@ -481,21 +486,12 @@ class DossierMDRepository(
 
     // TWIN: Swift hubAccessState; observes revocation from sibling hub/preview reads.
     fun hubAccessStates() = vault?.hubAccessStates
+
+    /** Whom DossierMD refused to show, by (user, family). */
+    fun refusedPeople() = vault?.refusedPeople?.states
     suspend fun readHubData(family: String, member: String, body: HubDataRequest): Pair<HubDataOut, String?> =
         (api as? OfflineFallbackApi)?.hubDataRead(family, member, body)
             ?: (api.hubData(family, member, body) to null)
-
-    suspend fun shareHub(
-        familyId: String,
-        memberId: String,
-        hubId: String,
-        windowDays: Int?,
-        expiresInDays: Int,
-        passwordProtect: Boolean,
-        recipientEmail: String?,
-        reviewToken: String?,
-        stepUpToken: String? = null,
-    ): HubShareResult = mintHubShare(api, familyId, memberId, hubId, windowDays, expiresInDays, passwordProtect, recipientEmail, reviewToken, stepUpToken)
 
     suspend fun openRecordExplanation(family: String, source: SourceRef) = RecordExplanationAccess(rawApi, vault).open(family, source)
     suspend fun readRecordExplanation(family: String, id: String) = RecordExplanationAccess(rawApi, vault).read(family, id)
@@ -1672,7 +1668,8 @@ class DossierMDRepository(
         val me = runCatching { gson.fromJson(stored.first, Me::class.java) }.getOrNull()
             ?: return@withContext null
         val unit = me.units.firstOrNull { it.id == fid } ?: return@withContext null
-        val members: List<MemberDto> = readVault(v, uid, fid, VaultDatasets.MEMBERS) ?: emptyList()
+        val refused = runCatching { v.refusedPeople.of(uid, fid) }.getOrNull()
+        val members = readVault<List<MemberDto>>(v, uid, fid, VaultDatasets.MEMBERS).orEmpty().filter { refused != null && it.id !in refused }
         // A present but corrupt v2 snapshot cannot recover availability from legacy defaults.
         val flags = if (v.hasActiveSnapshot(VaultDatasets.FEATURE_FLAGS)) {
             readOfflineFlags(v, uid, fid, VaultDatasets.FEATURE_FLAGS)
@@ -1914,12 +1911,14 @@ class DossierMDRepository(
     // --- Offline vault ------------------------------------------------
 
     /** Explicit sampled offline readings and their stored timestamp; never a live/exact read.
-     * Callers must keep this provenance and must not infer complete history or statistics. */
-    internal suspend fun cachedMeasurements(accountId: String, familyId: String): Pair<List<MeasurementOut>, Long>? =
+     * Callers must keep this provenance and must not infer complete history or statistics.
+     * Refused when DossierMD refuses to show [memberId] ([com.dossiermd.data.offline.RefusedPeople]). */
+    internal suspend fun cachedMeasurements(accountId: String, familyId: String, memberId: String): Pair<List<MeasurementOut>, Long>? =
         withContext(Dispatchers.IO) {
             val store = vault ?: return@withContext null
             val identity = accountId to familyId
             if (store.activeScope() != identity) return@withContext null
+            store.refusedPeople.of(accountId, familyId)[memberId]?.let { throw com.dossiermd.data.offline.personRefusal(it) }
             try {
                 val cached = store.read(accountId, familyId, VaultDatasets.MEASUREMENTS)
                     ?: if (store.hasSnapshot(accountId, familyId, VaultDatasets.MEASUREMENTS)) throw SavedCopyUnreadableException()
@@ -2836,6 +2835,8 @@ class DossierMDRepository(
                 sealAuthorUserId,
                 body.entry_date,
                 body.text,
+                familyId,
+                body.member_id,
             ) ?: throw IOException(com.dossiermd.security.VaultCustody.JOURNAL_KEY_LOCKED)
             body.copy(text = "", encrypted_text = sealed)
         } else {

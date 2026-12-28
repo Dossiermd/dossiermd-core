@@ -105,7 +105,7 @@ final class ForegroundAdmissionTests: XCTestCase {
         XCTAssertFalse(state.canRetry(REPORT_LINK_ACTION, now + 6))
         XCTAssertEqual(state.message(REPORT_LINK_ACTION, now: now + 6), "This is busy. Try again in 1 second.")
         XCTAssertEqual(state.label(REPORT_LINK_ACTION, "Create link", now: now + 6), "Create link")
-        XCTAssertTrue(state.canRetry(HUB_SHARE_ACTION, now + 6))
+        XCTAssertTrue(state.canRetry(CREATE_LINK_ACTION, now + 6))
         // Expiry only re-enables an explicit retry; nothing is submitted.
         XCTAssertTrue(state.canRetry(REPORT_LINK_ACTION, now + 7))
         XCTAssertEqual(state.label(REPORT_LINK_ACTION, "Create link", now: now + 7), "Retry")

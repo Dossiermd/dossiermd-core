@@ -437,6 +437,21 @@ it("an unknown short span never becomes a short-sleep mood factor",async()=>{
  expect(screen.queryByText("A short night's sleep")).toBeNull();
 });
 
+describe("JournalPage of someone who shares their journal", () => {
+  it("shows the words without any way to write, because the server refuses it", async () => {
+    state.listJournalEntries.mockResolvedValue([{ ...entry(today(), "A good day"), author_user_id: null }]);
+    state.listMembers.mockResolvedValue([
+      { id: "person-1", display_name: "Robin", is_self: false, user_id: "user-2", journal_visibility: "family" },
+    ]);
+    renderPage();
+    expect(await screen.findByText("A good day")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByLabelText("Journal entry")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Delete entry/ })).toBeNull();
+    expect(screen.queryByText(/tap a day/)).toBeNull();
+  });
+});
+
 describe("JournalPage unconditional 0x04 sealing", () => {
   afterEach(async () => {
     await clearVaultCustody();
@@ -470,8 +485,38 @@ describe("JournalPage unconditional 0x04 sealing", () => {
     expect(b64uDecode(sentBody.encrypted_text!)[0]).toBe(0x04);
     const open = (entryDateIso: string) =>
       decryptJournalProse({ vkJournal, encryptedTextB64: sentBody.encrypted_text!, authorUserId: "user-1", entryDateIso });
-    expect(await open(today())).toBe("Updated confidential prose");
+    expect(await open(today())).toEqual({ text: "Updated confidential prose", familyId: "family-1", memberId: "person-1" });
     await expect(open("2020-01-01")).rejects.toThrow();
+  });
+
+  it("sends words from another journal back as they were sealed until the author changes them", async () => {
+    await storeJournalKey("user-1", new Uint8Array(32).fill(0x6b), { persistReload: false });
+    const row = { ...entry(today(), "From elsewhere"), author_user_id: "user-1", encrypted_text: "its-old-seal", sealed_elsewhere: true };
+    state.listJournalEntries.mockResolvedValue([row]);
+    state.listMembers.mockResolvedValue([
+      { id: "person-1", display_name: "Alice", is_self: true, user_id: "user-1", journal_visibility: "family" },
+    ]);
+    const saveWith = async (change: () => void) => {
+      renderPage();
+      await screen.findByDisplayValue("From elsewhere");
+      change();
+      const update = screen.getByRole("button", { name: /update entry/i });
+      await waitFor(() => expect((update as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(update);
+      fireEvent.click(await screen.findByRole("button", { name: /replace entry/i }));
+      await waitFor(() => expect(state.putJournalEntry).toHaveBeenCalled());
+      const body = state.putJournalEntry.mock.calls[0][1] as { text: string; encrypted_text?: string };
+      cleanup();
+      localStorage.clear();
+      state.putJournalEntry.mockClear();
+      return body;
+    };
+    // Only the mood: sealing the words again would make them look written here.
+    const moodOnly = await saveWith(() => fireEvent.click(screen.getByRole("radio", { name: "Good" })));
+    expect([moodOnly.text, moodOnly.encrypted_text]).toEqual(["", "its-old-seal"]);
+    const rewritten = await saveWith(() => fireEvent.change(screen.getByLabelText("Journal entry"), { target: { value: "Mine now" } }));
+    expect(rewritten.encrypted_text).toBeTruthy();
+    expect(rewritten.encrypted_text).not.toBe("its-old-seal");
   });
 
   it("refuses plaintext fallback when vault is locked in TNO mode", async () => {

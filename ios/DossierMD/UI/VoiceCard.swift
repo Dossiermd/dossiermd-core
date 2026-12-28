@@ -641,7 +641,7 @@ extension VoiceApplyRequest {
     }
 
     /// A dictated journal note is sealed exactly as a typed one is (`JournalScreen.save`): for
-    /// `sealAuthorUserId`'s own unshared journal the text leaves as `encrypted_text`, under the
+    /// `sealAuthorUserId`'s own journal the text leaves as `encrypted_text`, under the
     /// same key and authenticated data, and `journal_text` is left out. With the journal key
     /// unavailable it throws `JournalKeyLocked` and the text is never sent in plain.
     /// `occurredAtIso` pins the day the server files it under to the day it was sealed for.
@@ -655,14 +655,14 @@ extension VoiceApplyRequest {
         sealAuthorUserId: String?,
         entryDayIso: String,
         occurredAtIso: String,
-        dayText: String = "",
-        seal: (_ authorUserId: String, _ entryDayIso: String, _ text: String) -> String? = { author, day, text in
-            VaultCustody.encryptJournalText(authorUserId: author, entryDateIso: day, plaintext: text)
-        }
+        familyId: String,
+        dayText: String = ""
     ) throws -> VoiceApplyRequest {
         guard let author = sealAuthorUserId, needsJournalSeal(author) else { return self }
         let whole = joinedJournalText(dayText, journal_text ?? "")
-        guard let sealed = seal(author, entryDayIso, whole) else { throw JournalKeyLocked() }
+        guard let sealed = VaultCustody.encryptJournalText(
+            authorUserId: author, entryDateIso: entryDayIso, plaintext: whole, familyId: familyId, memberId: member_id
+        ) else { throw JournalKeyLocked() }
         var out = self
         out.journal_text = nil
         out.encrypted_text = sealed
@@ -725,16 +725,20 @@ func sealDictatedNotes(
             } catch {
                 throw JournalDayUnread()
             }
-            let entry = read.map { VaultCustody.decryptJournalEntry($0, familyId: familyId) }
+            let entry = read.map { VaultCustody.decryptJournalEntry($0, familyId: familyId, memberId: request.member_id) }
             // Still sealed after opening: this device cannot read it, so it must not replace it.
             if let entry, entry.isLocked { throw JournalDayUnread() }
             // It can't be opened, so it reads as empty: the note would replace it unseen.
             if entry?.unreadable != nil { throw LocalWriteRefusal(message: JournalUnreadableCopy.REFUSED) }
+            // The whole day would be sealed again as written here, with words from somewhere else in it.
+            if let entry, !(entry.encrypted_text ?? "").isBlank, !entry.words_from_here {
+                throw LocalWriteRefusal(message: JournalElsewhereCopy.DICTATED)
+            }
             before = (text: entry?.text ?? "", revision: entry?.updated_at)
         }
         held[slot] = (text: joinedJournalText(before.text, request.journal_text ?? ""), revision: before.revision)
         var sealed = try request.sealedJournal(
-            sealAuthorUserId: author, entryDayIso: day, occurredAtIso: occurredAtIso, dayText: before.text
+            sealAuthorUserId: author, entryDayIso: day, occurredAtIso: occurredAtIso, familyId: familyId, dayText: before.text
         )
         sealed.journal_expected_updated_at = before.revision
         out.append(sealed)

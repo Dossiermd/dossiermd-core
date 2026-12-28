@@ -2101,10 +2101,9 @@ private val sharing = listOf(
             ),
             Block.Heading("What connecting shows"),
             Block.Para(
-                "Connecting shares no health records. Once the request is accepted, owners and admins in each " +
-                    "family can see the other family's list of people — names, sex, birth year, whether they have " +
-                    "died, and who holds the account — so relatives can be matched. Either family can disconnect " +
-                    "later, but what has already been seen can't be taken back.",
+                "Connecting shares no health records. Neither family sees the other's people until one of them offers " +
+                    "to link a person: the other family then sees that person's name and birth year before it answers. " +
+                    "Either family can disconnect later, but what has already been seen can't be taken back.",
             ),
             // Connection-code lifecycle/share copy: shared/src/help/content/sharing.tsx ↔
             // iOS Help/HelpContentB.swift; frozen share sentence: connection_codes_v1.json.
@@ -2151,8 +2150,9 @@ private val sharing = listOf(
             ),
             Block.Heading("What linking shows"),
             Block.Para(
-                "While your families are linked, your family tree shows everyone in their family — names, sex, " +
-                    "birth year, whether they've died and how they're related — and everyone with access to their " +
+                "While your families are linked, your family tree shows everyone in their family — sex, birth year, " +
+                    "whether they've died, how they're related, and their names unless only their own family can " +
+                    "read them — and everyone with access to their " +
                     "family sees everyone in yours. From families linked only through them, you see just the close " +
                     "blood relatives of people in your family, and families that their family is linked with, now or " +
                     "later, see the people in yours who are their close blood relatives. After linking, a condition " +
@@ -2166,8 +2166,8 @@ private val sharing = listOf(
             Block.Steps(
                 listOf(
                     "On the Connections page, open the accepted connection and find the \"Linked people\" panel.",
-                    "Propose a link: pick one of your people, and the likely match on the other side (the app suggests one by name).",
-                    "The other family gets a notification and confirms with their matching person. Once both sides agree, the link is set.",
+                    "Propose a link: pick one of your people. The other family sees their name and birth year.",
+                    "The other family gets a notification, picks who that is among their own people, and confirms. Once both sides agree, the link is set.",
                 ),
             ),
             Block.Para(
@@ -2195,7 +2195,7 @@ private val sharing = listOf(
         body = listOf(
             Block.Para(
                 "You can create a temporary link to any single document (a scan, a lab PDF, a report) that a " +
-                    "doctor can open without a DossierMD account. The file is decrypted only when the link is opened, " +
+                    "doctor can open without a DossierMD account. Your device encrypts the file before it is shared, " +
                     "every access is logged, and you can revoke the link at any time.",
             ),
             Block.Heading("Create a link"),
@@ -2203,8 +2203,7 @@ private val sharing = listOf(
                 listOf(
                     "On Documents, tap the share icon on the document's row.",
                     "Choose how long the link should stay valid (1 to 90 days).",
-                    "Optionally enter the recipient's email — the app will email them the link directly. The email does not include the password; give it to them by a text or a call.",
-                    "Create the link, then copy the link (and password) for your own records.",
+                    "Create the link, then copy it and send it to the recipient yourself. DossierMD does not email it for you.",
                 ),
             ),
             Block.Para("You may be asked to confirm it's you first, with your password or a passkey."),
@@ -2256,10 +2255,10 @@ private val sharing = listOf(
                     "Person: choose who the report is about.",
                     "Sections: tick what to include, and set how long the link stays valid.",
                     "Review: check exactly what your doctor will see. Nothing is shared until you have reviewed it.",
-                    "Delivery: create a protected link, print or save a PDF, or email the link to a care-team contact.",
+                    "Delivery: create a protected link, or print or save a PDF.",
                 ),
             ),
-            Block.Para("The email contains the link only. Send the password separately, by a text or a call."),
+            Block.Para("Copy the link and send it yourself. Give the password separately, by a text or a call."),
             Block.Callout(
                 CalloutKind.NOTE,
                 "Use the web app to review and share this report. You can still manage existing links here.",
@@ -2268,7 +2267,7 @@ private val sharing = listOf(
             Block.Callout(
                 CalloutKind.WARNING,
                 "Report links are password-protected by default, and the password is shown only once. Copy it " +
-                    "before you close the dialog, then give it to the recipient by a text or a call. The email does not include it.",
+                    "before you close the dialog, then give it to the recipient by a text or a call.",
             ),
             Block.Heading("The hereditary section shares your relatives' data"),
             Block.Para(
@@ -2355,29 +2354,14 @@ private val sharing = listOf(
     HelpArticle(
         slug = "sharing-a-hub",
         category = "sharing",
-        title = "Sharing a hub with your clinician",
-        summary = "Send a password-protected, expiring link that shows a hub's tiles — kept up to date until it expires.",
-        keywords = listOf("share", "hub", "clinician", "doctor", "link", "appointment", "report"),
+        title = "Printing a hub for your clinician",
+        summary = "Print one hub, or save it as a PDF, for an appointment.",
+        keywords = listOf("print", "pdf", "hub", "clinician", "doctor", "appointment", "share"),
         body = listOf(
-            Block.Steps(
-                listOf(
-                    "Open the hub and choose Share.",
-                    "Check the list under \"Left out of the shared view\" — journals and anything marked private are never shared.",
-                    "Set how long the link lasts and, optionally, who to email it to. Keep password protection on.",
-                    "Create the link, then copy or share it. The link and its password are shown only once.",
-                ),
-            ),
-            Block.Bullets(
-                listOf(
-                    "The link shows the hub over its current window, with the data as it is when your clinician opens it.",
-                    "A hub linked to a condition marked private can't be shared.",
-                    "You can revoke a link at any time from the person's report links.",
-                ),
-            ),
-            Block.Callout(
-                CalloutKind.NOTE,
-                "On Android and iOS you share the link; printing a hub is available on the web.",
-            ),
+            Block.Para("Open a hub in the web app and choose Print. You get that hub over the window you're looking at, ready to print or save as a PDF."),
+            Block.Para("A hub can't be shared as a link. To give a clinician a link, share a health report instead."),
+            Block.Heading("What is left out"),
+            Block.Para("Journals are never printed, and anything you've marked private is left out. The page lists what was left out on screen, not on paper. A hub linked to a condition you've marked private can't be printed, because its title could name the condition."),
             Block.Action("Open condition hubs", HelpRoutes.HUBS),
         ),
     ),

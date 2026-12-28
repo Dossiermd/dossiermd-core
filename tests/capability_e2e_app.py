@@ -102,8 +102,9 @@ async def _seed(app: Any, mail: _CapturedMail) -> dict[str, str]:
 
     from app.services.email import drain_spawned_emails
     from tests.account_acceptance import valid_acceptance
+    from tests.device_transport import DeviceTransport
 
-    transport = httpx.ASGITransport(app=app, client=("203.0.113.77", 4000))
+    transport = DeviceTransport(app=app, client=("203.0.113.77", 4000))
     password = "correct horse battery staple"
     async with httpx.AsyncClient(transport=transport, base_url="http://fixture") as client:
         email = f"e2e-{secrets.token_hex(4)}@example.com"

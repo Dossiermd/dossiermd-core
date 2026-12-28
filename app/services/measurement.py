@@ -431,7 +431,12 @@ async def _sealed_custom_metric_names(
     from app.security.envelope import SLOT_PRIVATE
     from app.security.tno_metadata import open_tno_grant_cipher
     from app.services.connector_ingest import UNNAMED_SERIES
-    from app.services.schedule import EventContent, decrypt_event, respell_reminder
+    from app.services.schedule import (
+        EventContent,
+        decrypt_event,
+        public_event_filters,
+        respell_reminder,
+    )
 
     if await lacks_keys_to_replace(session, family_id):
         return []
@@ -461,8 +466,8 @@ async def _sealed_custom_metric_names(
                     CalendarEvent.metric_type == MetricType.other,
                     CalendarEvent.custom_metric.is_not(None),
                     CalendarEvent.status == EventStatus.scheduled,
-                    CalendarEvent.exclude_from_processing.is_(False),
-                    # One that is private through what it is linked to is sealed as private too.
+                    *public_event_filters(),
+                    # One whose source is public again can still be sealed as private.
                     func.substr(CalendarEvent.title_ciphertext, 2, 1) != bytes([SLOT_PRIVATE]),
                 )
             )
@@ -1157,6 +1162,11 @@ class RowReading:
     value_ciphertext: bytes
     original_unit: str | None
     document_id: uuid.UUID | None
+    left_at: datetime.datetime | None = None
+
+    @property
+    def copied(self) -> bool:
+        return self.origin_id is not None or self.left_at is not None
 
     def aad_context(self, column: str) -> bytes:
         # Byte-identical to Measurement.aad_context — the AAD binds ciphertext to the
@@ -1180,6 +1190,7 @@ _ROW_COLUMNS = (
     Measurement.value_ciphertext,
     Measurement.original_unit,
     Measurement.document_id,
+    Measurement.left_at,
 )
 
 
@@ -1428,6 +1439,8 @@ async def find_held_copies(
     caller that may only write test guesses of the stored value. It is stamped with the login
     that sent the reading, so that login's later keyless re-import finds it
     (``find_keyless_duplicate``)."""
+    # A copy left behind has no original, so it is never the held one.
+    items = [([m for m in matches if m.left_at is None], d) for matches, d in items]
     claims = Counter(m.id for matches, _ in items for m in matches)
     comparable = [
         len(matches) == 1
@@ -1593,7 +1606,7 @@ async def overwrite_chunk_readings(
     (``find_held_copies``), but still replace this unit's own packed sample when it differs.
 
     ``replaced`` are the raw rows to delete: the ones the caller matched under the family's locks
-    AND checked (``require_replaceable_mirrors``, ``unwritable_copies``). They are never
+    AND checked (``unwritable_copies``). They are never
     looked up again here, or a delete could reach a row nobody authorised and
     cascade into another unit.
 
@@ -2024,13 +2037,24 @@ def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
     listed again when the reading that hid it goes. A packed reading can't be seen here:
     readers compare ``writer_key``, and counts from plain columns include both.
 
+    A copy whose original was deleted (``left_at``) keeps its place, and gives way when its unit
+    sends the reading again.
+
     ``own_only`` leaves out only the copies that the unit's own reading hides."""
     other = aliased(Measurement)
     other_original = aliased(Measurement)
     original = aliased(Measurement)
     writer = (ObservationSource.device, ObservationSource.health_app)
+    other_unit = func.coalesce(other_original.family_id, other.left_from)
+    unit = func.coalesce(
+        select(original.family_id)
+        .where(original.id == Measurement.origin_id)
+        .correlate(Measurement)
+        .scalar_subquery(),
+        Measurement.left_from,
+    )
     return or_(
-        Measurement.origin_id.is_(None),
+        ~Measurement.copied,
         Measurement.source.not_in(writer),
         ~select(1)
         .select_from(other)
@@ -2045,15 +2069,12 @@ def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
             other.custom_metric.is_not_distinct_from(Measurement.custom_metric),
             # Every sealed name without an index of its own shares this one.
             other.custom_metric.is_distinct_from("h1:v3blind"),
-            other.origin_id.is_(None)
+            ~other.copied
             if own_only
             else or_(
-                other.origin_id.is_(None),
-                other_original.family_id
-                < select(original.family_id)
-                .where(original.id == Measurement.origin_id)
-                .correlate(Measurement)
-                .scalar_subquery(),
+                ~other.copied,
+                other_unit < unit,
+                and_(other_unit == unit, other.created_at > Measurement.left_at),
             ),
         )
         .correlate(Measurement)
@@ -2214,7 +2235,7 @@ async def read_series(
     probe = _row_stmt(*args).with_only_columns(
         Measurement.id,
         Measurement.measured_at,
-        Measurement.origin_id,
+        Measurement.copied,
         maintain_column_froms=True,
     )
     if paginated:
@@ -2233,7 +2254,7 @@ async def read_series(
     if chunked:
         # Ascending. Not the copies from another unit: one may stand for a packed reading that is
         # still to be read.
-        row_us_sorted = sorted(_utc_us(at) for _, at, origin_id in row_meta if origin_id is None)
+        row_us_sorted = sorted(_utc_us(at) for _, at, copied in row_meta if not copied)
         taken: list[tuple[int, int]] = []  # (start_us, count)
         after: tuple[datetime.datetime, uuid.UUID] | None = None
         stop = False
@@ -2335,13 +2356,13 @@ async def read_series(
                     m.measured_at,
                 )
                 for m in rows
-                if m.origin_id is None
+                if not m.copied
             }
             if chunks
             else frozenset()
         )
         # The unit's own packed reading is listed instead of a copy from another unit.
-        copied = bool(chunks) and any(m.origin_id is not None for m in rows)
+        copied = bool(chunks) and any(m.copied for m in rows)
         packed: set[tuple[Any, ...]] = set()
         merged: list[tuple[int, str, Measurement | ChunkReading, MeasurementValue | None]] = []
         budget = explode_cap
@@ -2387,7 +2408,7 @@ async def read_series(
                 if copied:
                     packed.add(writer_key(cr, chunk.custom_metric))
         for m in rows:
-            if m.origin_id is not None and writer_key(m, m.custom_metric) in packed:
+            if m.copied and writer_key(m, m.custom_metric) in packed:
                 continue
             if has_v3blind and post_filter_custom:
                 mv = decrypt_measurement(cipher, m)
@@ -2573,7 +2594,7 @@ def _merged_rollup_samples(
             m.measured_at,
         )
         for m in rows
-        if m.origin_id is None
+        if not m.copied
     }
     packed: set[tuple[Any, ...]] = set()
 
@@ -2616,7 +2637,7 @@ def _merged_rollup_samples(
     samples += [
         (rollup_key(m), _row_sample(m))
         for m in rows
-        if m.origin_id is None or writer_key(m, m.custom_metric) not in packed
+        if not m.copied or writer_key(m, m.custom_metric) not in packed
     ]
     return samples
 

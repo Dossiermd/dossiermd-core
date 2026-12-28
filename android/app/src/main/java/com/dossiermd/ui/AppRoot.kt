@@ -3071,6 +3071,12 @@ private fun PersonDestination(
                     },
                     onSpeakEntry = onSpeakEntry,
                     onBack = { nav.popBackStack() },
+                    onBackToPeople = {
+                        nav.navigate(Dest.People.route) {
+                            nav.currentBackStackEntry?.destination?.id?.let { popUpTo(it) { inclusive = true } }
+                            launchSingleTop = true
+                        }
+                    },
                     onOpenCollection = { nav.navigate("collection/$it") },
                     onOpenDocument = { nav.navigate("document/$it") },
                     onOpenConnections = { nav.navigate("connections") },
