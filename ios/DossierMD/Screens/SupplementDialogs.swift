@@ -1506,7 +1506,7 @@ struct IntakeHeatmap: View {
             let status = lvl < 0 ? "Dose history unavailable" : "\(entries.count) taken · " +
                 (outside ? "outside active period" : expected)
             let description = "\(fmtDate(date)) — \(status) · \(personName) · \(supplement.name)" +
-                entries.map { " · " + ($0.taken_at == nil ? "time not recorded" : regimenInspectionTime($0.taken_at)) }.joined()
+                (entries.isEmpty ? "" : " · ") + entries.map(intakeHistoryLabel).joined(separator: ", ")
             if let onDayTap {
                 Button {
                     activeDate = date
@@ -1579,15 +1579,8 @@ struct SupplementHistoryDialog: View {
     private var list: [SupplementIntakeOut] { intakes.value?.rows ?? [] }
     private var coverage: IntakeCoverage? { intakes.value?.coverage }
 
-    private var countByDay: [String: Int] {
-        Dictionary(grouping: list, by: { $0.taken_on }).mapValues { $0.count }
-    }
-
-    private var timesByDay: [String: [String]] {
+    private var entriesByDay: [String: [SupplementIntakeOut]] {
         Dictionary(grouping: list, by: { $0.taken_on })
-            .mapValues { v in
-                v.sorted { ($0.taken_at ?? "") < ($1.taken_at ?? "") }.map { doseChipTime($0) }
-            }
     }
 
     /// The item's own day, which can be ahead of the account's: a dose filed on it shows here.
@@ -1686,17 +1679,12 @@ struct SupplementHistoryDialog: View {
                         heatmap
                         legend
                         Spacer().frame(height: 4)
-                        // Recent doses with their times (not just dates).
+                        // Recent doses with their times and recorded amounts (not just dates).
                         if list.isEmpty {
                             MutedText(coverage != nil ? "No doses recorded in the saved range." : (intakes.value != nil && refreshError == nil ? "Nothing logged yet." : "Dose history unknown."))
                         } else {
                             ForEach(recentDays(), id: \.self) { day in
-                                let times = (timesByDay[day] ?? []).filter { $0 != "logged" }
-                                let n = countByDay[day] ?? 0
-                                let detail = !times.isEmpty
-                                    ? times.joined(separator: ", ")
-                                    : "\(n) dose\(n == 1 ? "" : "s")"
-                                MutedText("\(fmtDate(day)) · \(detail)")
+                                MutedText("\(fmtDate(day)) · \(intakeHistoryDetail(entriesByDay[day] ?? []))")
                             }
                         }
                     }
