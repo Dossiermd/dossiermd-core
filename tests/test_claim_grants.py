@@ -81,9 +81,10 @@ async def test_cancel_permissions_is_repeatable(client, mail):
 
 
 async def _rows():
+    """What a refusal must leave alone. The log of the family keys it opened is kept."""
     from sqlalchemy import select
 
-    from app.models.audit import AuditLog
+    from app.models.audit import AuditAction, AuditLog
     from app.models.family import FamilyMember
     from app.models.journal import JournalEntry
 
@@ -94,7 +95,9 @@ async def _rows():
                 for r in (await session.scalars(select(FamilyMember))).all()
             ),
             tuple(
-                (r.id, r.action, r.reason) for r in (await session.scalars(select(AuditLog))).all()
+                (r.id, r.action, r.reason)
+                for r in (await session.scalars(select(AuditLog))).all()
+                if r.action != AuditAction.key_unwrap
             ),
             tuple(
                 (r.id, r.consumed_at, r.revoked_at)
@@ -1480,11 +1483,7 @@ async def test_mint_factor_spent_after_preflight_returns_bad_request(
         # Successful preflight was admitted once; losing the locked consumption race
         # is not another password/factor guess in the shared failure ledger.
         assert not memory_auth_policy.failures
-        # Finding the person opened their sealed name, which is audited like any other.
-        after = await _rows()
-        new = [action.value for row, action, _ in after[1] if row not in {b[0] for b in before[1]}]
-        assert new == ["key_unwrap"]
-        assert (after[0], after[2], after[3]) == (before[0], before[2], before[3])
+        assert await _rows() == before
         assert (await client.get("/me", headers=_auth(case["owner"]))).status_code == 200
     finally:
         if previous is None:

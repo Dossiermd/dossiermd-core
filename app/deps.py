@@ -646,6 +646,9 @@ async def resolve_api_caller(
     request.state.api_key_id = row.id
     await maybe_bump_last_used(redis, session, row)
     activate_key_unwrap_aggregation(session)
+    from app.security.grant_context import note_token_owner
+
+    note_token_owner(user.id)
     await grant_session_rls_family(session, row.family_id)
 
     return ApiCaller(

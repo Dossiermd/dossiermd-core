@@ -9,8 +9,10 @@ connections — the failure mode that took down login once.
 
 from __future__ import annotations
 
+import logging
 import sys
 from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from pathlib import PurePath
 from typing import Any
 
@@ -24,6 +26,8 @@ from sqlalchemy.orm import Session, SessionTransaction
 
 from app.config import get_settings
 from app.security.rls import grant_session_rls_family as grant_session_rls_family
+
+logger = logging.getLogger(__name__)
 
 _settings = get_settings()
 
@@ -197,14 +201,17 @@ SessionLocal = async_sessionmaker(
 )
 
 
-async def get_session() -> AsyncIterator[AsyncSession]:
-    """FastAPI dependency that yields a transactional session.
+@asynccontextmanager
+async def request_session() -> AsyncIterator[AsyncSession]:
+    """One request's transactional session.
 
     Rolls back on ANY exception — note ``except BaseException``, not ``Exception``:
     ``asyncio.CancelledError`` (client disconnect) and timeout errors are
     ``BaseException``s, and missing them is exactly how a cancelled request used to
     orphan an open, lock-holding transaction. We roll back explicitly before re-raising;
     the ``idle_in_transaction_session_timeout`` GUC is the last-resort backstop.
+
+    The log of the family keys the request opened outlives a rollback, unless it was cancelled.
     """
     async with SessionLocal() as session:
         ordinary_session(session)
@@ -214,6 +221,26 @@ async def get_session() -> AsyncIterator[AsyncSession]:
 
             assert_followups_owned(session)
             await session.commit()
-        except BaseException:
+        except BaseException as exc:
             await session.rollback()
+            if isinstance(exc, Exception):
+                await _save_key_use_log(session)
             raise
+        await _save_key_use_log(session)
+
+
+async def _save_key_use_log(session: AsyncSession) -> None:
+    """Never replaces the request's own answer: a failure here is only logged."""
+    from app.audit.log import save_lost_key_unwraps
+
+    try:
+        await save_lost_key_unwraps(session)
+    except Exception as exc:  # noqa: BLE001
+        logger.error("could not save the key_unwrap log of a request (%s)", type(exc).__name__)
+        await session.rollback()
+
+
+async def get_session() -> AsyncIterator[AsyncSession]:
+    """FastAPI dependency that yields the request's session (:func:`request_session`)."""
+    async with request_session() as session:
+        yield session

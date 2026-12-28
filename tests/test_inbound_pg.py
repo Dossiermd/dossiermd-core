@@ -127,7 +127,8 @@ async def test_pg_always_accept_rejects_oversized_from_before_writes(pg_account,
                 .select_from(AuditLog)
                 .where(AuditLog.family_id == UUID(ctx.unit_id))
             )
-            == audits_before
+            # Reading the sender opened the key; the refusal keeps only that in the log.
+            == audits_before + 1
         )
 
 
