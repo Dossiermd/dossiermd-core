@@ -1729,6 +1729,9 @@ def test_measurement_reference_sealed_input_amendment():
     stock = "/families/{family_id}/supplements/{supplement_id}/stock"
     supply_operations = {("GET", stock), ("POST", stock), ("DELETE", stock + "/{event_id}")}
     assert supply_operations <= reviewed_keys
+    # The author's journal words in their other form, closed-admitted (no baseline or debt row).
+    journal_operations = {("POST", "/families/{family_id}/members/{member_id}/journal-words")}
+    assert journal_operations <= reviewed_keys
     tno_auth_operations = {
         ("GET", "/auth/vault-epoch"),
         ("POST", "/auth/opaque/register/start"),
@@ -1802,6 +1805,10 @@ def test_measurement_reference_sealed_input_amendment():
         ("POST", "/auth/change-password"),
         ("POST", "/inbound/confirm-sender"),
         ("POST", "/units/{family_id}/recovery-phrase/verify"),
+        ("POST", family + "/documents/{document_id}/share-links"),
+        ("POST", family + "/collections/{collection_id}/share-links"),
+        ("POST", family + "/members/{member_id}/report-links"),
+        ("POST", family + "/report-schedules/{schedule_id}/password"),
         ("GET", "/shared/report/{token}"),
         ("GET", "/shared/report/{token}/meta"),
         ("GET", "/shared/intake/{token}"),
@@ -1809,6 +1816,11 @@ def test_measurement_reference_sealed_input_amendment():
         ("POST", "/shared/intake/{token}"),
         ("GET", "/shared/{token}"),
         ("GET", "/shared/{token}/meta"),
+        ("GET", "/connections/{connection_id}/candidate-members"),
+        ("GET", "/connections/{connection_id}/links"),
+        ("POST", "/connections/{connection_id}/links"),
+        ("POST", "/links/{link_id}/confirm"),
+        ("POST", "/links/{link_id}/remove"),
     }
     assert not retired_operations & reviewed_keys
     # A restored family's one-time claim link: the start closed-admitted, the finish under the
@@ -1819,6 +1831,15 @@ def test_measurement_reference_sealed_input_amendment():
     # recovery-phrase re-auth (no baseline or debt row).
     key_change_operations = {("GET", family + "/key-change"), ("POST", family + "/key-change")}
     assert key_change_operations <= reviewed_keys
+    # Links between two families' people, on the path of the family that acts: closed-admitted
+    # (no baseline or debt row).
+    person_link_operations = {
+        ("GET", family + "/connections/{connection_id}/links"),
+        ("POST", family + "/connections/{connection_id}/links"),
+        ("POST", family + "/links/{link_id}/confirm"),
+        ("POST", family + "/links/{link_id}/remove"),
+    }
+    assert person_link_operations <= reviewed_keys
     assert len(reviewed_keys) == (
         # The core alone lacks the 47 operations of moved handlers with sealed rows (and the
         # agent MCP routes).
@@ -1847,8 +1868,10 @@ def test_measurement_reference_sealed_input_amendment():
         + len(tno_auth_operations)
         + len(outward_operations)
         + len(client_policy_operations)
+        + len(journal_operations)
         + len(family_claim_operations)
         + len(key_change_operations)
+        + len(person_link_operations)
         # One hosted operation reviewed without a baseline row.
         + (1 if hosted() else 0)
     )
@@ -2511,16 +2534,16 @@ def test_passwordless_break_glass_does_not_claim_a_kdf(endpoint):
     assert "kdf" not in {cost for cost, _ in evidence}
 
 
-def conditional_report_link(password):
-    from app.services.report_share import create_report_link
+def conditional_intake_link(password):
+    from app.services.intake import mint_intake_link
 
-    return create_report_link(None, password=password)
+    return mint_intake_link(None, password=password)
 
 
-def test_unknown_report_password_remains_expensive():
+def test_unknown_link_password_remains_expensive():
     from scripts.route_policy import source_cost_evidence
 
-    assert "kdf" in {cost for cost, _ in source_cost_evidence(conditional_report_link)}
+    assert "kdf" in {cost for cost, _ in source_cost_evidence(conditional_intake_link)}
 
 
 def test_independent_body_bound_cannot_supply_admission_or_decode_bounds():
@@ -2870,21 +2893,21 @@ def test_ingress_source_outside_the_repository_is_refused(tmp_path):
         generate_fixture(tmp_path / "repo")
 
 
-def reassign_report_password(password=None):
-    from app.services.report_share import create_report_link
+def reassign_link_password(password=None):
+    from app.services.intake import mint_intake_link
 
     password = "server-generated"
-    return create_report_link(None, password=password)
+    return mint_intake_link(None, password=password)
 
 
 def explicit_none_then_reassigned():
-    return reassign_report_password(password=None)
+    return reassign_link_password(password=None)
 
 
 def test_explicit_none_cannot_hide_a_reassigned_password(monkeypatch):
     from scripts.route_policy import source_cost_evidence
 
-    monkeypatch.setattr(reassign_report_password, "__module__", "app.test_cost_fixture")
+    monkeypatch.setattr(reassign_link_password, "__module__", "app.test_cost_fixture")
     assert "kdf" in {cost for cost, _ in source_cost_evidence(explicit_none_then_reassigned)}
 
 

@@ -28,7 +28,7 @@ describe("HubShareBlock (the clinician's view: egress data, no live fetch)", () 
     expect(screen.getByRole("heading", { name: "Diabetes" })).toBeTruthy();
     expect(screen.getByText("Walk after dinner.")).toBeTruthy();
     // Telling a clinician "a private item was left out" discloses that it exists.
-    expect(screen.queryByText("Left out of the shared view")).toBeNull();
+    expect(screen.queryByText("Left out of the printout")).toBeNull();
     expect(screen.queryByText(/Marked private|never shared/)).toBeNull();
   });
 
@@ -89,9 +89,9 @@ describe("LeftOutNote (the OWNER's share preview only)", () => {
         labelFor={(id) => (id === "t4" ? "Journal mood" : null)}
       />,
     );
-    expect(screen.getByText("Mood — Journals are never shared")).toBeTruthy();
+    expect(screen.getByText("Mood — Journals are never printed")).toBeTruthy();
     expect(screen.getByText("Birth control — Marked private")).toBeTruthy();
     // No tile_title from the server → the owner's own tile heading.
-    expect(screen.getByText("Journal mood — Journals are never shared")).toBeTruthy();
+    expect(screen.getByText("Journal mood — Journals are never printed")).toBeTruthy();
   });
 });

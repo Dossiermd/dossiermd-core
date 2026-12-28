@@ -60,14 +60,12 @@ export function CaregiverCard({ familyId, member }: { familyId: string; member: 
   );
   const falls = recentIncidents.filter((r) => /fall/i.test(r.title)).length;
 
-  // Latest function screen per instrument the catalog offers (the list is newest-first per
-  // taken_on order isn't guaranteed — sort defensively).
+  // Latest function screen per instrument the catalog offers (the list is newest-first, two
+  // takes of one day included).
   const screens = caregiverScreens(catalog.data?.questionnaires ?? []);
   const latest = new Map<string, { taken_on: string; interpretation: string | null }>();
-  for (const a of [...(assessments.data ?? [])].sort((x, y) =>
-    x.taken_on.localeCompare(y.taken_on),
-  )) {
-    if (screens.some((s) => s.key === a.questionnaire_key)) {
+  for (const a of assessments.data ?? []) {
+    if (!latest.has(a.questionnaire_key) && screens.some((s) => s.key === a.questionnaire_key)) {
       latest.set(a.questionnaire_key, {
         taken_on: a.taken_on,
         interpretation: a.interpretation,

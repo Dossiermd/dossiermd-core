@@ -671,6 +671,22 @@ struct JournalVisibilityOut: Codable {
     var journal_visibility: String
 }
 
+/// One own entry's words in their other form: exactly one of the two is sent (UI/JournalShare.swift).
+struct JournalWordsItem: Codable {
+    var id: String
+    var expected_updated_at: String
+    var text: String? = nil
+    var encrypted_text: String? = nil
+}
+
+struct JournalWordsUpdate: Codable {
+    var entries: [JournalWordsItem]
+}
+
+struct JournalWordsOut: Codable {
+    var skipped_ids: [String]
+}
+
 struct TreeNode: Codable, Hashable, Identifiable {
     var id: String
     var display_name: String
@@ -716,7 +732,8 @@ struct TreeRepresentation: Codable, Hashable {
 
 struct ConnectedTreeNode: Codable, Hashable, Identifiable {
     var logical_id: String
-    var display_name: String
+    // Nil for another family's person whose name only that family can read.
+    var display_name: String?
     var sex: String?
     var birth_year: Int?
     @DefaultFalse var is_deceased: Bool = false

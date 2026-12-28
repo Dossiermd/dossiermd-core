@@ -647,16 +647,8 @@ export type SharingPolicy = Schemas["SharingPolicyOut"];
 
 export interface ShareLink {
   id: string;
-  // Token + url are returned ONLY in the create response; for security the token is
-  // hashed at rest, so list endpoints return null (an existing link can't be re-copied).
-  token: string | null;
-  url: string | null;
-  // The generated password, returned ONCE at creation (only its hash is stored).
-  password?: string | null;
   // Whether the link requires a password at the viewer.
   password_protected?: boolean;
-  // Whether the link was emailed to a recipient on creation.
-  emailed?: boolean;
   expires_at: string;
   created_at: string;
   last_accessed_at: string | null;
@@ -669,13 +661,8 @@ export interface ShareLink {
 // Public, no-PHI metadata for a document/collection share link (drives the viewer gate).
 export interface ShareLinkMeta {
   kind: "document" | "collection";
-  filename: string | null;
-  display_name?: Schemas["ShareLinkMeta"]["display_name"];
-  content_type: string | null;
   requires_password: boolean;
   expires_at: string;
-  // Device-sealed copies (ADR-0061): absent from older servers.
-  sealed?: boolean;
   as_of?: string | null;
   kdf?: Schemas["OutwardKdfOut"] | null;
   needs_link_key?: boolean;
@@ -686,8 +673,6 @@ export interface ShareLinkMeta {
 export interface ReportShareMeta {
   requires_password: boolean;
   expires_at: string;
-  // Device-sealed copies (ADR-0061): absent from older servers.
-  sealed?: boolean;
   as_of?: string | null;
   kdf?: Schemas["OutwardKdfOut"] | null;
   needs_link_key?: boolean;
@@ -716,13 +701,7 @@ export type ReportSection =
 // chosen set of sections. Mirrors ShareLink but adds the section scope + member.
 export interface ReportShareLink {
   id: string;
-  // Token + url are returned ONLY in the create response; for security the token is
-  // hashed at rest, so list endpoints return null (an existing link can't be re-copied).
-  token: string | null;
-  url: string | null;
-  password?: string | null;
   password_protected?: boolean;
-  emailed?: boolean;
   sections: ReportSection[];
   // Set when the link shares a hub — a hub id, never a condition name.
   hub_ref?: string | null;
@@ -742,7 +721,7 @@ export interface ReportShareLink {
   can_revoke?: boolean;
 }
 
-// The public report payload served at POST /capabilities/report/content (no auth). Sections not
+// The report payload a shared copy opens to. Sections not
 // included are empty arrays / null.
 export interface ReportProfile {
   name: string;
@@ -1003,8 +982,7 @@ export interface ReportSchedule {
   last_run_at: string | null;
   last_status: string;
   created_at: string;
-  // Device-sealed schedules (ADR-0061): absent from older servers.
-  sealed?: boolean;
+  // When the next copy was prepared on a device (ADR-0061).
   prepared_as_of?: string | null;
 }
 
@@ -1190,6 +1168,9 @@ export interface JournalEntry {
   entry_date: string;
   text: string;
   encrypted_text?: string | null;
+  /** Set by this browser, never taken from the server: the sealed words were written for another
+   *  journal, or before a seal named its journal. They are not shared, and stay as they were sealed. */
+  sealed_elsewhere?: boolean;
   author_user_id?: string | null;
   mood: number | null; // 1 rough – 5 great
   tags: string[];
@@ -1421,18 +1402,17 @@ export interface MemberLink {
   status: "pending" | "confirmed" | "removed";
   a_family_id: string;
   a_member_id: string;
-  a_member_name: string;
+  // Null when it can't be read here, or before an admin has answered the offer.
+  a_member_name: string | null;
+  // Only for the other family's person, to tell namesakes apart.
+  a_member_birth_year: number | null;
   b_family_id: string;
   b_member_id: string | null;
   b_member_name: string | null;
-  // Proposer's suggested counterpart in the other unit (pre-fills confirm).
+  // The counterpart a move-out suggests (pre-fills confirm).
   suggested_member_id: string | null;
   suggested_member_name: string | null;
 }
-
-// A member of the *other* connected unit, offered so the proposer can pick /
-// suggest who to link to (Tier-0 only).
-export type LinkCandidate = Schemas["LinkCandidateOut"];
 
 export interface ConnectedTreeRep {
   family_id: string;
@@ -1442,7 +1422,8 @@ export interface ConnectedTreeRep {
 }
 export interface ConnectedTreeNode {
   logical_id: string;
-  display_name: string;
+  // Null for another family's person whose name only that family can read.
+  display_name: string | null;
   sex: BiologicalSex | null;
   birth_year: number | null;
   is_deceased: boolean;

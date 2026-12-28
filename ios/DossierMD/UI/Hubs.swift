@@ -299,7 +299,6 @@ enum HubCopy {
     static let MOVE_UP = "Move up"
     static let MOVE_DOWN = "Move down"
     static let SIZE = "Size"
-    static let SHARE = "Share"
 
     /// Web only — never rendered on iOS (recorded parity exception).
     static let PRINT = "Print"
@@ -312,10 +311,6 @@ enum HubCopy {
     static let CONFLICT_TITLE = "Someone else changed this hub"
     static let LOAD_THEIRS = "Load theirs"
     static let KEEP_MINE = "Keep mine"
-    static let LEFT_OUT = "Left out of the shared view"
-    static let DROP_JOURNAL = "Journals are never shared"
-    static let DROP_PRIVATE = "Marked private"
-    static let SHARE_BLOCKED = "This hub contains information from a private condition and cannot be shared."
     static let OFFLINE = "Editing needs a connection."
     static let OWN_WINDOW = "Own window"
 

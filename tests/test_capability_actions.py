@@ -17,6 +17,7 @@ import pytest
 from sqlalchemy import select
 
 import app.db as db
+from tests.capability_client import read_page
 from tests.capability_helpers import (
     PASSWORD,
     HandleStore,
@@ -74,13 +75,13 @@ async def test_report_meta_and_content_through_the_handle(client, store):
     meta = await client.post("/capabilities/report/meta", json={}, headers=_h(handle))
     assert meta.status_code == 200
     assert meta.json()["requires_password"] is False
-    content = await client.post("/capabilities/report/content", json={}, headers=_h(handle))
+    content = await read_page(client, "report", handle)
     assert content.status_code == 200, content.text
     assert "sections" in content.json()
     assert "no-store" in content.headers["cache-control"]
     # Reads are reusable within the window and two handles work independently.
     other = await open_handle(client, "report", case["token"])
-    again = await client.post("/capabilities/report/content", json={}, headers=_h(other))
+    again = await read_page(client, "report", other)
     assert again.status_code == 200
 
 
@@ -88,19 +89,11 @@ async def test_report_meta_and_content_through_the_handle(client, store):
 async def test_report_password_is_a_header_and_wrong_password_keeps_its_meaning(client, store):
     case = await _report(client, password=True)
     handle = await open_handle(client, "report", case["token"])
-    missing = await client.post("/capabilities/report/content", json={}, headers=_h(handle))
+    missing = await read_page(client, "report", handle)
     assert missing.status_code == 401 and missing.json()["detail"] == "password_required"
-    wrong = await client.post(
-        "/capabilities/report/content",
-        json={},
-        headers=_h(handle, **{"X-Share-Password": "AAA-BBB-CCC"}),
-    )
+    wrong = await read_page(client, "report", handle, "AAA-BBB-CCC")
     assert wrong.status_code == 401 and wrong.json()["detail"] == "password_incorrect"
-    right = await client.post(
-        "/capabilities/report/content",
-        json={},
-        headers=_h(handle, **{"X-Share-Password": case["password"]}),
-    )
+    right = await read_page(client, "report", handle, case["password"])
     assert right.status_code == 200, right.text
 
 
@@ -112,7 +105,7 @@ async def test_revoked_report_retires_every_handle(client, store):
         f"/families/{case['unit']}/report-links/{case['id']}", headers=auth(case["owner"])
     )
     assert revoked.status_code == 204, revoked.text
-    for path in ("/capabilities/report/meta", "/capabilities/report/content"):
+    for path in ("/capabilities/report/meta", "/capabilities/report/sealed"):
         response = await client.post(path, json={}, headers=_h(handle))
         assert response.status_code == 404
         assert response.json() == UNAVAILABLE
@@ -128,7 +121,7 @@ async def test_handles_never_ride_backup_export_or_archive(client, store):
 
     case = await _report(client, password=False)
     handle = await open_handle(client, "report", case["token"])
-    used = await client.post("/capabilities/report/content", json={}, headers=_h(handle))
+    used = await client.post("/capabilities/report/sealed", json={}, headers=_h(handle))
     assert used.status_code == 200
     family, owner = case["unit"], auth(case["owner"])
     outputs = []
@@ -169,9 +162,9 @@ async def test_public_reads_never_answer_family_access_changed(client, store, mo
 
     for path, handle in (
         ("/capabilities/document/meta", doc_handle),
-        ("/capabilities/document/content", doc_handle),
+        ("/capabilities/document/sealed", doc_handle),
         ("/capabilities/report/meta", rep_handle),
-        ("/capabilities/report/content", rep_handle),
+        ("/capabilities/report/sealed", rep_handle),
     ):
         adapter = await client.post(path, json={}, headers=_h(handle))
         assert adapter.status_code == 404, (path, adapter.text)
@@ -183,8 +176,8 @@ async def test_public_reads_never_answer_family_access_changed(client, store, mo
 
     # The signed-in member who triggers the same race keeps the retry hint.
     mint = await client.post(
-        f"/families/{doc['unit']}/documents/{doc['doc']}/share-links",
-        json={"expires_in_days": 14, "password_protect": False},
+        f"/families/{doc['unit']}/documents/{doc['doc']}/share-links/prepare",
+        json={"expires_in_days": 14, "password": False},
         headers=auth(doc["owner"]),
     )
     assert mint.status_code == 409, mint.text
@@ -220,9 +213,9 @@ async def test_public_reads_answer_a_busy_freeze_with_the_lease_503(client, stor
 
         for path, handle in (
             ("/capabilities/document/meta", doc_handle),
-            ("/capabilities/document/content", doc_handle),
+            ("/capabilities/document/sealed", doc_handle),
             ("/capabilities/report/meta", rep_handle),
-            ("/capabilities/report/content", rep_handle),
+            ("/capabilities/report/sealed", rep_handle),
         ):
             assert_busy(await client.post(path, json={}, headers=_h(handle)), path)
         for purpose, token in (("document", doc["token"]), ("report", rep["token"])):
@@ -231,8 +224,8 @@ async def test_public_reads_answer_a_busy_freeze_with_the_lease_503(client, stor
                 purpose,
             )
         mint = await client.post(
-            f"/families/{doc['unit']}/documents/{doc['doc']}/share-links",
-            json={"expires_in_days": 14, "password_protect": False},
+            f"/families/{doc['unit']}/documents/{doc['doc']}/share-links/prepare",
+            json={"expires_in_days": 14, "password": False},
             headers=auth(doc["owner"]),
         )
         assert mint.status_code == 409, mint.text
@@ -246,22 +239,21 @@ async def test_public_reads_answer_a_busy_freeze_with_the_lease_503(client, stor
 
     monkeypatch.setattr(retention, "_lock_login_user", forbidden)
     for path, handle in (
-        ("/capabilities/document/content", doc_handle),
-        ("/capabilities/report/content", rep_handle),
+        ("/capabilities/document/sealed", doc_handle),
+        ("/capabilities/report/sealed", rep_handle),
     ):
         assert (await client.post(path, json={}, headers=_h(handle))).status_code == 200, path
 
 
 @pytest.mark.usefixtures("enforced_mode")
 @pytest.mark.parametrize("surface", ["document", "report"])
-async def test_content_gate_refuses_before_any_lookup(client, store, monkeypatch, surface):
+async def test_sealed_gate_refuses_before_any_lookup(client, store, monkeypatch, surface):
     """Pre-peek admission: a counter on the STORED token hash runs before the first
     SQL and before the work lease. Over its limit, a known and an unknown token get the very
     same 429, and neither reaches a lookup (no oracle, no lease for a flood)."""
     import time
 
     import app.api.capabilities as capabilities_api
-    import app.api.public as public
     from app.services.share_link import hash_token
 
     case = await (_document if surface == "document" else _report)(client, password=False)
@@ -290,15 +282,14 @@ async def test_content_gate_refuses_before_any_lookup(client, store, monkeypatch
         raise AssertionError("a lookup ran before the pre-peek counter")
 
     for module, names in (
-        (public, ("capability_work",)),
         (
             capabilities_api,
-            ("peek_active_by_reference", "peek_active_report_by_reference"),
+            ("capability_work", "peek_active_by_reference", "peek_active_report_by_reference"),
         ),
     ):
         for name in names:
             monkeypatch.setattr(module, name, forbidden)
-    adapter = await client.post(f"/capabilities/{surface}/content", json={}, headers=_h(handle))
+    adapter = await client.post(f"/capabilities/{surface}/sealed", json={}, headers=_h(handle))
     assert adapter.status_code == 429, adapter.text
     assert "retry-after" in adapter.headers
     # An unknown token never gets a handle to reach this counter: the open refuses it.
@@ -321,10 +312,10 @@ def _token_counter_keys(store, prefix: str) -> list[str]:
 
 @pytest.mark.usefixtures("enforced_mode")
 @pytest.mark.parametrize("surface", ["document", "report"])
-async def test_capability_content_global_admission_precedes_the_token_counter(
+async def test_capability_sealed_global_admission_precedes_the_token_counter(
     client, store, monkeypatch, surface
 ):
-    """``/capabilities/*/content`` spends ``anonymous.global`` (before the handle is even read)
+    """``/capabilities/*/sealed`` spends ``anonymous.global`` (before the handle is even read)
     ahead of its ``docgate:``/``reportgate:`` counter: a refusing global gate leaves no per-token
     key. Negative control: the same call admitted does create it."""
     import app.services.cost_admission as cost
@@ -333,7 +324,7 @@ async def test_capability_content_global_admission_precedes_the_token_counter(
     case = await (_document if surface == "document" else _report)(client, password=False)
     handle = await open_handle(client, surface, case["token"])
     prefix = "docgate" if surface == "document" else "reportgate"
-    url = f"/capabilities/{surface}/content"
+    url = f"/capabilities/{surface}/sealed"
 
     async def busy(redis):
         raise cost._busy()
@@ -407,7 +398,7 @@ async def test_pending_scan_after_open_reads_as_unavailable_without_bytes(
     monkeypatch.setattr(file_snapshot, "decrypt_file_snapshot", no_decrypt)
     for path, body in (
         ("/capabilities/document/meta", {}),
-        ("/capabilities/document/content", {"download": True}),
+        ("/capabilities/document/sealed", {}),
     ):
         response = await client.post(path, json=body, headers=_h(handle))
         assert response.status_code == 404
@@ -417,17 +408,6 @@ async def test_pending_scan_after_open_reads_as_unavailable_without_bytes(
         "/capabilities/open", json={"purpose": "document", "token": case["token"]}
     )
     assert reopened.status_code == 404
-
-
-def test_public_zip_bounds_are_the_portable_archive_ceilings(monkeypatch):
-    from app.config import get_settings
-    from app.export.portable import ARCHIVE_TOTAL_CAP_MULTIPLIER
-    from app.services.share_link import PlaintextBounds, public_plaintext_bounds
-
-    monkeypatch.setattr(get_settings(), "max_archive_mb", 3)
-    assert public_plaintext_bounds() == PlaintextBounds(
-        3 * 1024 * 1024, 3 * 1024 * 1024 * ARCHIVE_TOTAL_CAP_MULTIPLIER
-    )
 
 
 # --- intake ------------------------------------------------------------------------------

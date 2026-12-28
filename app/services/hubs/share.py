@@ -1,7 +1,6 @@
-"""The live hub block of a shared report: resolved at ACCESS over
-the link's window, in egress mode, under the report-link principal, in the link creator's
-timezone. Nothing is cached; a deleted hub, a hub now linked to a private condition,
-or a hub moved to another person serves an explicit "no longer available" block. The block
+"""The hub block of a report built for sharing: resolved over the link's window, in egress
+mode, in the link creator's timezone. A deleted hub, a hub now linked to a private condition,
+or a hub moved to another person gives an explicit "no longer available" block. The block
 carries NO list of what was left out — only the owner's share-preview does."""
 
 from __future__ import annotations
@@ -14,7 +13,6 @@ from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.models.report import ProfileShareLink
 from app.schemas.hubs import HubShareOut, HubWindow
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
@@ -35,32 +33,6 @@ def window_for(days: int | None, now: datetime.datetime, tz: ZoneInfo) -> HubWin
 
 def _gone() -> HubShareOut:
     return HubShareOut(title="", tiles=[], data=None, unavailable=True)
-
-
-async def build_hub_share(
-    session: AsyncSession,
-    link: ProfileShareLink,
-    *,
-    principal: Principal,
-    now: datetime.datetime | None = None,
-) -> HubShareOut:
-    from app.services.report_share import current_report_link
-    from app.services.share_link import link_unavailable
-
-    current = await current_report_link(session, link)
-    if current is None:
-        raise link_unavailable()
-    link = current
-    return await hub_share_block(
-        session,
-        family_id=link.family_id,
-        member_id=link.member_id,
-        hub_ref=link.hub_ref or "",
-        window_days=link.window_days,
-        created_by_user_id=link.created_by_user_id,
-        principal=principal,
-        now=now,
-    )
 
 
 async def hub_share_block(

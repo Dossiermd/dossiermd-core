@@ -11,7 +11,7 @@ import { LoadingScreen } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { ForegroundRetryNotice } from "@/components/ForegroundRetryNotice";
 import { foregroundRetryFromError } from "@/lib/foregroundAdmission";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import { LINK_UNAVAILABLE_MESSAGE } from "@/lib/reportAvailability";
 import { formatDate, formatDateTime } from "@/lib/utils";
 import { capabilityKey, useCapability } from "@/lib/useCapability";
@@ -35,10 +35,6 @@ import type { Capability } from "@/lib/useCapability";
 export function ReportPage() {
   useFormatPreferences();
   const cap = useCapability("report");
-  const [password, setPassword] = useState("");
-  const [submitted, setSubmitted] = useState<string | null>(null);
-  // A nonsecret counter keys each password attempt; the password itself never enters a key.
-  const [unlock, setUnlock] = useState(0);
   const ready = cap.status === "ready";
 
   // Cheap, no-PHI probe: does this link need a password? Drives the gate before we
@@ -52,23 +48,9 @@ export function ReportPage() {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const needsPassword = meta.data?.requires_password ?? false;
-  // A link that carried a key fragment is always a sealed copy: if the server says otherwise,
-  // nothing (no password, no report read) is sent to it.
-  const keyed = ready && cap.clientKey() !== null;
-
-  const report = useQuery({
-    queryKey: capabilityKey(cap, "report", unlock),
-    queryFn: () => cap.withHandle((handle) => api.getSharedReport(handle, submitted ?? undefined)),
-    enabled: ready && meta.isSuccess && !meta.data?.sealed && !keyed && (!needsPassword || submitted !== null),
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
-
   if (!ready) return <Shell><CapabilityStatus cap={cap} unavailable={<Unavailable />} /></Shell>;
   if (meta.isLoading) return <LoadingScreen />;
-  if (meta.isError) {
+  if (meta.isError || !meta.data) {
     // A6 keeps its own restore-gate path (reportRefusalOf below).
     const busy = foregroundRetryFromError(meta.error);
     if (busy && busy.code !== "restore_gate_busy") {
@@ -86,58 +68,8 @@ export function ReportPage() {
     );
   }
 
-  // ADR-0061: a device-sealed copy is fetched as ciphertext and opened here, in memory.
-  if (meta.data?.sealed) return <SealedReport cap={cap} meta={meta.data} />;
-  if (keyed) return <Shell><Unavailable /></Shell>;
-
-  // Password gate — shown before the first submit, and again (with an error) on a
-  // wrong password.
-  const wrongPassword =
-    report.isError && report.error instanceof ApiError && report.error.status === 401;
-  if (needsPassword && (submitted === null || wrongPassword)) {
-    return (
-      <Shell>
-        <PasswordGate
-          value={password}
-          onChange={setPassword}
-          onSubmit={() => { setSubmitted(password); setUnlock((n) => n + 1); }}
-          loading={report.isFetching}
-          error={wrongPassword ? "That password didn't work. Please try again." : undefined}
-        />
-      </Shell>
-    );
-  }
-
-  if (report.isLoading || report.isFetching) return <LoadingScreen />;
-  if (report.isError || !report.data) {
-    // A busy verifier keeps the submitted password; Try again refetches it once.
-    // A6 keeps its own restore-gate path (reportRefusalOf below).
-    const busy = foregroundRetryFromError(report.error);
-    if (busy && busy.code !== "restore_gate_busy") {
-      return (
-        <Shell>
-          <ForegroundRetryNotice key={busy.wait.deadlineEpochSeconds} retry={busy} onRetry={() => void report.refetch()} />
-        </Shell>
-      );
-    }
-    const refused = reportRefusalOf(report.error, true);
-    return (
-      <Shell>
-        {refused ? <Unavailable refusal={refused} onRetry={() => void report.refetch()} /> : <Errored />}
-      </Shell>
-    );
-  }
-
-  const r = report.data;
-  return (
-    <Shell>
-      <ReportView
-        report={r}
-        metaLine={`Shared via DossierMD · generated ${formatDate(r.generated_at)} · expires ${formatDate(r.expires_at)}`}
-        forPrint
-      />
-    </Shell>
-  );
+  // ADR-0061: every copy is sealed on a device; it is fetched as ciphertext and opened here, in memory.
+  return <SealedReport cap={cap} meta={meta.data} />;
 }
 
 /** A device-sealed report (or scheduled run, or emergency copy): the link key from the
@@ -168,7 +100,6 @@ function SealedReport({ cap, meta }: { cap: Capability; meta: ReportShareMeta })
           onChange={setPassword}
           onSubmit={() => void keys.submitPassword(password)}
           loading={keys.deriving}
-          intro={ENTER_PASSWORD}
           error={keys.wrongPassword ? "That password didn't work. Please try again." : undefined}
         />
       </Shell>
@@ -241,14 +172,12 @@ function PasswordGate({
   onSubmit,
   loading,
   error,
-  intro = "This report is password-protected. Enter the password the patient shared with you to view it.",
 }: {
   value: string;
   onChange: (v: string) => void;
   onSubmit: () => void;
   loading: boolean;
   error?: string;
-  intro?: string;
 }) {
   return (
     <Card>
@@ -258,7 +187,7 @@ function PasswordGate({
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <p className="mb-3 text-sm text-muted-foreground">{intro}</p>
+        <p className="mb-3 text-sm text-muted-foreground">{ENTER_PASSWORD}</p>
         <form
           className="space-y-3"
           onSubmit={(e) => {

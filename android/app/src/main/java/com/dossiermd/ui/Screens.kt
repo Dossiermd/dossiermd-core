@@ -270,14 +270,17 @@ fun <T> load(
     block: suspend () -> T,
 ): androidx.compose.runtime.State<Result<T>?> {
     val runs = remember { LoadRetryState() }
+    ForgetClosedList(runs)
     return produceState<Result<T>?>(initialValue = null, key, OfflineState.recoveryVersion) {
         // TWIN: iOS LoadState.tracked. Activity is separate from retained display values.
         inFlight?.value = true
         try {
             if (runs.beginRun(key)) value = null
+            val begun = PrivateOmitted.begin(runs)
             val settled = boundedRead(block = block)
             runs.record(settled)
             value = settled
+            PrivateOmitted.answered(runs, begun)
         } finally {
             // A cancelled older producer must not clear the replacement run's activity.
             if (kotlinx.coroutines.currentCoroutineContext().isActive) inFlight?.value = false
@@ -341,7 +344,9 @@ internal fun <T> loadRetained(
 ): RetainedRead<T> {
     val state = remember(identity) { RetainedRead<T>() }
     val latestRead by rememberUpdatedState(block)
+    ForgetClosedList(state)
     LaunchedEffect(state, key, OfflineState.recoveryVersion) {
+        val begun = PrivateOmitted.begin(state)
         state.begin(now())
         val next = boundedRead { withReadObservation { latestRead() } }
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -349,6 +354,8 @@ internal fun <T> loadRetained(
             onSuccess = { state.accept(Result.success(it.value), now(), it.observation) },
             onFailure = { state.accept(Result.failure(it), now()) },
         )
+        // A failed read keeps the earlier rows.
+        if (state.refreshError == null) PrivateOmitted.answered(state, begun)
     }
     return state
 }

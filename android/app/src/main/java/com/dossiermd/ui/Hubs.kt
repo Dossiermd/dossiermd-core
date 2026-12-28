@@ -242,7 +242,6 @@ object HubCopy {
     const val MOVE_UP = "Move up"
     const val MOVE_DOWN = "Move down"
     const val SIZE = "Size"
-    const val SHARE = "Share"
 
     /** Web only — never rendered on Android (recorded parity exception). */
     const val PRINT = "Print"
@@ -255,10 +254,6 @@ object HubCopy {
     const val CONFLICT_TITLE = "Someone else changed this hub"
     const val LOAD_THEIRS = "Load theirs"
     const val KEEP_MINE = "Keep mine"
-    const val LEFT_OUT = "Left out of the shared view"
-    const val DROP_JOURNAL = "Journals are never shared"
-    const val DROP_PRIVATE = "Marked private"
-    const val SHARE_BLOCKED = "This hub contains information from a private condition and cannot be shared."
     const val OFFLINE = "Editing needs a connection."
     const val OWN_WINDOW = "Own window"
 

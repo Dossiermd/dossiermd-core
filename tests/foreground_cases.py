@@ -534,7 +534,6 @@ async def _schedule_create(client, token, family_id, member_id, template_id):
             "template_id": template_id,
             "recipient_email": "recipient@example.com",
             "cadence": "weekly",
-            "shows_password": True,
         },
         headers=_auth(token),
     )

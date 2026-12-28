@@ -75,6 +75,39 @@ async def test_scheduled_mail_rechecks_at_dispatch_and_pauses_without_remint(
         assert len(list(await session.scalars(select(ProfileShareLink)))) == 1
 
 
+async def test_a_password_set_at_dispatch_retires_the_link_and_keeps_the_schedule(
+    client, mail, monkeypatch
+):
+    """The email would carry a link under the replaced password, so it is not sent. Nothing was
+    denied: the schedule goes on under the new password with the status that change gave it."""
+    from app.models.report import ReportSchedule
+    from tests.schedule_helpers import set_schedule_password
+    from tests.test_share_password_email import _run, _schedule
+
+    case = await prepare_egress_case(client, operation="report_mint", state="public")
+    family = str(case.family_id)
+    created = await _schedule(client, case.token, family, str(case.member_id))
+    begin = email.begin_email
+
+    async def admitted(reservation):
+        state = await begin(reservation)
+        await set_schedule_password(
+            client, {"Authorization": f"Bearer {case.token}"}, family, created["id"]
+        )
+        return state
+
+    monkeypatch.setattr(email, "begin_email", admitted)
+    assert await _run(created["id"]) == 0
+    await mail.flush()
+    assert not mail.to("recipient@example.com")
+    async with db.SessionLocal() as session:
+        schedule = await session.get(ReportSchedule, uuid.UUID(created["id"]))
+        [link] = await session.scalars(select(ProfileShareLink))
+        assert link.revoked_at is not None
+        assert schedule.active
+        assert schedule.last_status == "Password set. Future links use the new password."
+
+
 async def test_denied_guard_retry_cannot_send_old_link_after_privacy_restored(client, mail):
     from app.services.private_egress import capability_egress_guard
 
