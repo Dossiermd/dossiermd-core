@@ -45,6 +45,18 @@ final class UnlockTests: XCTestCase {
     @MainActor func testAbortedRefusalCleanupAllowsRestoreRetry() async throws { try await abortedRefusalCleanup(false) }
     @MainActor func testThrowingRefusalCleanupAllowsRestoreRetry() async throws { try await abortedRefusalCleanup(true) }
 
+    @MainActor func testScratchWarmRounds() async throws {
+        executionTimeAllowance = 3000
+        for round in 0..<150 {
+            try await testUnreadableCredentialsKeepTheQueuedVaultAndRetryTheSameOperation()
+            try await tearDown(); try await setUp()
+            executionTimeAllowance = 3000
+            try await warmReadRetry(restoreRetry: nil)
+            try await tearDown(); try await setUp()
+            if round % 10 == 0 { print("SCRATCH round \(round)") }
+        }
+    }
+
     // TWIN: MainViewModelOfflineUnlockTest. Swift's cleanup closure cannot throw; false also
     // represents storage failure here, so both ordering cases exercise the same recovery boundary.
     @MainActor private func abortedRefusalCleanup(_ storageFailure: Bool) async throws {
@@ -306,7 +318,11 @@ final class UnlockTests: XCTestCase {
             if case .LoggedIn(let session) = self.vm.auth { return session.me.display_name == "Recovered account" && !OfflineState.shared.offline }
             return false
         }
-        XCTAssertTrue(fixture.tokens.refreshOwner() == owner)
+        let after = fixture.tokens.refreshOwner()
+        if after != owner {
+            print("SCRATCH changed before=\(owner.generation)|\(owner.access ?? "nil")|\(owner.refresh)|\(owner.sessionId ?? "nil")|\(String(describing: owner.refreshGeneration)) after=\(after.map { "\($0.generation)|\($0.access ?? "nil")|\($0.refresh)|\($0.sessionId ?? "nil")|\(String(describing: $0.refreshGeneration))" } ?? "NIL") state=\(fixture.tokens.credentialState()) requests=\(RecoveryURLProtocol.requests().map { ($0.httpMethod ?? "") + " " + ($0.url?.path ?? "") })")
+        }
+        XCTAssertTrue(after == owner)
         let fresh = try await fixture.repository.rawApi.me()
         XCTAssertEqual(fresh.display_name, "Recovered account")
         await ReplayWorker.drain(fixture.repository)
