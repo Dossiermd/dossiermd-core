@@ -435,7 +435,7 @@ export function AddMeasurementDialog({
   });
   const dayUnresolved = running || Object.entries(rowStates).some(([id, r]) => r.attempted && !confirmedRows.has(id));
   const unresolved = write.snapshot !== null || dayUnresolved;
-  const unconfirmed = write.unconfirmed || running || Object.values(rowStates).some((r) => r.unconfirmed);
+  const unconfirmed = write.unconfirmed || running || Object.entries(rowStates).some(([id, r]) => r.unconfirmed && !confirmedRows.has(id));
   // Rows whose answer can still be had (Retry, in flight). A spent or expired row is history
   // review, not a reason to hold the sheet.
   const dayRetryable = running || Object.entries(rowStates).some(([id, r]) =>

@@ -482,7 +482,7 @@ struct AddFoodDialog: View {
 
     /// Cancel never abandons a write in flight, and an unresolved one asks first.
     private func close() {
-        guard !foodSubmit.saving else { return }
+        guard !estimateSubmit.saving, !foodSubmit.saving else { return }
         if foodSubmit.unconfirmed || estimateSubmit.unconfirmed { leaving = true } else { onDismiss() }
     }
 
@@ -493,7 +493,7 @@ struct AddFoodDialog: View {
             valid: saveValid,
             onDismiss: close,
             onSave: { save() },
-            dismissEnabled: !estimateSubmit.editsLocked && !foodSubmit.saving
+            dismissEnabled: !estimateSubmit.saving && !foodSubmit.saving
         ) {
             FormActionMessage(error: estimateSubmit.error, onRetry: estimateSubmit.canRetry ? estimateRetryAction : nil,
                 retryEnabled: estimateSubmit.canRetry, failureRevision: estimateSubmit.failureRevision,

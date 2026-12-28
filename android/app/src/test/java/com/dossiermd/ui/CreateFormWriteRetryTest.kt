@@ -982,6 +982,20 @@ class CreateFormWriteRetryTest {
         }
     }
     @Test fun trackingMeasurement() = recover(source("AddMeasurementDialog", "AddMeasurementDialog", "logMeasurement"))
+    /** Closing drops the rows of the day sheet, so refused ones are never dropped without a word. */
+    @Test fun refusedDaySheetRowsAskBeforeTheyAreDropped() {
+        val site = measurementDaySheetCase()
+        site.mount(); site.fill()
+        api.onMethodResponse("$base/measurements", "POST") {
+            MockResponse().setResponseCode(429).setHeader("Content-Type", "application/json").setBody("""{"detail":"Slow down"}""")
+        }
+        tap("Save readings"); compose.awaitText("Retry")
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.awaitText("Discard this entry?")
+        tap("Keep editing")
+        locked("Heart rate", "70")
+        Assert.assertEquals(0, completed)
+    }
     @Test fun trackingMeasurementDaySheet() = recover(source("MeasurementDaySheet", "MeasurementDaySheet", "logMeasurement"))
 
     // Explicit JUnit entry points: one RED domain cannot prevent another source site running.

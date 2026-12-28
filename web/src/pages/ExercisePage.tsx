@@ -1129,6 +1129,7 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
                   }}
                   planLocked={createPlan.editsLocked}
                   planPending={createPlan.unconfirmed}
+                  planHeld={createPlan.snapshot !== null}
                   planBusy={createPlan.busy}
                   plansSaved={plansSaved}
                   onPlanCancelled={createPlan.clear}
@@ -1889,6 +1890,7 @@ function PlansCard({
   onCreate,
   planLocked,
   planPending,
+  planHeld,
   planBusy,
   plansSaved,
   onPlanCancelled,
@@ -1907,6 +1909,7 @@ function PlansCard({
   onCreate: (body: WorkoutPlanCreate) => void;
   planLocked: boolean;
   planPending: boolean;
+  planHeld: boolean;
   planBusy: boolean;
   plansSaved: number;
   onPlanCancelled: () => void;
@@ -1932,7 +1935,7 @@ function PlansCard({
       label="Training plans"
       action={
         <WriteGate>
-          <CreatePlanDialog routines={routines} onCreate={onCreate} locked={planLocked} pending={planPending} busy={planBusy}
+          <CreatePlanDialog routines={routines} onCreate={onCreate} locked={planLocked} pending={planPending} held={planHeld} busy={planBusy}
             saved={plansSaved} onCancelled={onPlanCancelled} status={planStatus} />
         </WriteGate>
       }
@@ -2027,6 +2030,7 @@ function CreatePlanDialog({
   onCreate,
   locked,
   pending,
+  held,
   busy,
   saved,
   onCancelled,
@@ -2038,6 +2042,8 @@ function CreatePlanDialog({
   locked: boolean;
   /** An attempt may be stored: leaving needs confirmation. */
   pending: boolean;
+  /** An unsaved attempt, refused ones included: its fields stay for the next open. */
+  held: boolean;
   /** The send is in flight: the dialog cannot close until it answers (as the upload dialogs). */
   busy: boolean;
   /** Bumped by the host when a plan create is acknowledged: close and start clean. */
@@ -2081,9 +2087,9 @@ function CreatePlanDialog({
       onOpenChange={(o) => {
         if (!o && busy) return;
         if (!o && pending) { setConfirmLeave(true); return; }
-        if (!o) onCancelled();
+        if (!o && !held) onCancelled();
         setOpen(o);
-        if (o && !pending) reset();
+        if (o && !held) reset();
       }}
     >
       <DialogTrigger asChild>

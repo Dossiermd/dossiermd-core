@@ -248,7 +248,11 @@ export function AddSleepDialog({
       unconfirmed.current.set(activeMemberId, form);
       setForm(initial());
     }
-    const waiting = unconfirmed.current.get(id) ?? (typed.current?.id === id ? typed.current.form : undefined);
+    let waiting = unconfirmed.current.get(id);
+    if (typed.current?.id === id) {
+      waiting ??= typed.current.form;
+      typed.current = null;
+    }
     if (waiting) setForm(waiting);
     unconfirmed.current.delete(id);
     setSubjectId(id);

@@ -157,11 +157,11 @@ export async function resolveEventKeyed(
   try {
     next = await api.resolveEvent(familyId, event.id, pending.status, pending.day, { idempotencyKey: pending.key });
   } catch (error) {
-    // A refusal the person can correct stored nothing, so the next tap may choose another outcome.
+    // A refusal stored nothing, so the next tap may choose another outcome.
     // After an answer that was lost, the first outcome stays: it may have been recorded.
     // A moved event proves that it was not: a recorded one is answered before the date is checked.
     if (createOutcomeUnknown(error)) pending.uncertain = true;
-    else if ((isEventMoved(error) || (!pending.uncertain && error instanceof ApiError && (error.status === 422 || error.status === 428)))
+    else if ((isEventMoved(error) || !pending.uncertain)
       && pendingResolveKeys.get(scope) === pending) pendingResolveKeys.delete(scope);
     throw error;
   }

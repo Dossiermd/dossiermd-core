@@ -115,7 +115,10 @@ internal fun MeasurementDaySheet(
         (writeFor(row.id).phase == WritePhase.QUEUED && captureOf(row)?.failureStatus != null))
     fun handedOff(row: DayRowDraft) = writeFor(row.id).phase in setOf(WritePhase.CONFIRMED, WritePhase.QUEUED)
     val started = running || rows.any { it.key != null }
-    val unresolved = running || rows.any { writeFor(it.id).unconfirmed }
+    // Refused rows were not stored, and closing drops them.
+    val refused = rows.any { writeFor(it.id).snapshot != null && !writeFor(it.id).unconfirmed && !handedOff(it) }
+    // Beside refused rows, the ones already saved are a reason to check the saved history too.
+    val unresolved = running || rows.any { writeFor(it.id).unconfirmed } || (refused && rows.any(::handedOff))
     fun prompt(row: DayRowDraft): String? {
         val v = parseNumber(row.value)?.takeIf { it.isFinite() }
         val v2 = if (paired) parseNumber(row.value2)?.takeIf { it.isFinite() } else null
@@ -211,6 +214,7 @@ internal fun MeasurementDaySheet(
         title = { Text("Enter several readings") },
         onDismiss = { if (unresolved) leaving = "" else onDismiss() },
         busy = running,
+        dirty = refused && !unresolved,
         person = { Text(memberName.substringBefore(" ").ifBlank { "Person" }) },
         footer = {
             if (started) Text(measurementDaySummary(rows.size, confirmed, queued, review),
