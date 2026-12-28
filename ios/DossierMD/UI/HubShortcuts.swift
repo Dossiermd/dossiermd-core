@@ -43,8 +43,8 @@ func starsOfCondition<Ids: Collection>(_ ids: Ids, _ recordId: String?) -> [Stri
     return ids.filter { $0 == recordId || $0.hasPrefix("r:\(recordId):") }
 }
 
-/// A5 redirects a customised virtual id to its new UUID. Resolve only unmatched virtual pins;
-/// ordinary stale ids stay omitted. Legacy record aliases and redirects share the same toggle.
+/// A5 redirects a customised virtual id to its new UUID. The server resolves every unmatched pin;
+/// stale ids stay omitted. Legacy record aliases and redirects share the same toggle.
 func resolveHubFavorites(_ api: ApiService, _ familyId: String, _ ids: [String], _ hubs: [HubSummaryOut]) async throws -> HubFavoriteSnapshot {
     var aliases: [String: String] = [:]
     var needKey: Set<String> = []
@@ -53,7 +53,8 @@ func resolveHubFavorites(_ api: ApiService, _ familyId: String, _ ids: [String],
         if let match = hubs.first(where: { $0.id == id || $0.record_id == id }) {
             // Identity mappings replace an older redirect when a customised hub is reverted.
             aliases[id] = match.id
-        } else if id.hasPrefix("r:"), isAllowedPendingRoute(hubRoute(id)) {
+        } else if id.hasPrefix("r:") ? isAllowedPendingRoute(hubRoute(id)) : UUID(uuidString: id) != nil {
+            // A bare id may be a condition whose hub the list leaves out, so only the server can say it is gone.
             do {
                 aliases[id] = try await api.hub(familyId, id).id
             } catch let error as ApiError where error.status == 404 {

@@ -41,6 +41,7 @@ import com.dossiermd.ui.design.TextButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import retrofit2.HttpException
 import kotlin.coroutines.coroutineContext
@@ -88,7 +89,8 @@ internal suspend fun resolveHubFavorites(
         val match = hubs.firstOrNull { it.id == id || it.record_id == id }
         if (match != null) {
             aliases[id] = match.id
-        } else if (id.startsWith("r:") && isAllowedPendingRoute(hubRoute(id))) {
+        } else if (if (id.startsWith("r:")) isAllowedPendingRoute(hubRoute(id)) else runCatching { UUID.fromString(id) }.isSuccess) {
+            // A bare id may be a condition whose hub the list leaves out, so only the server can say it is gone.
             try {
                 aliases[id] = api.hub(familyId, id).id
             } catch (e: HttpException) {
