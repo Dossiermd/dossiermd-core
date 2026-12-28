@@ -51,7 +51,7 @@ from app.models.mcp_connector import McpGrant, McpToken
 from app.models.measurement import ObservationSource
 from app.models.schedule import EventType
 from app.models.supplement import Supplement
-from app.realtime import publish_change
+from app.realtime import publish_change, publish_respelled_reminders
 from app.schemas import ASSISTANT_SOURCE_CONTEXT, DoseTime, EventCreate, MeasurementCreate
 from app.schemas.measurement_reference import measurement_refusal_from_errors
 from app.security.boundary import open_family_cipher
@@ -464,6 +464,7 @@ async def _prepare_measurement(ctx: ToolContext, args: MeasurementArgs) -> Answe
             await publish_change(ctx.redis, fid, "measurements")
             # A reading can satisfy a measurement reminder for the day.
             await publish_change(ctx.redis, fid, "notifications")
+            await publish_respelled_reminders(session, ctx.redis, fid)
             if mirrored:
                 await measurement_api.publish_member_families(
                     session, ctx.redis, mirror_owner, "measurements", skip=fid

@@ -45,6 +45,7 @@ from app.models.schedule import (
 )
 from app.models.supplement import Supplement
 from app.models.treatment import TreatmentCycle
+from app.realtime import REMINDERS_RESPELLED
 from app.schemas import MINIMUM_ACCOUNT_AGE
 from app.security.boundary import family_cipher_scope
 from app.security.envelope import SLOT_PRIVATE, FamilyCipher, LockedPrivateEpochError
@@ -745,7 +746,9 @@ async def open_series_reminders(
                 # One whose source is public again can still be sealed as private.
                 func.substr(CalendarEvent.title_ciphertext, 2, 1) != bytes([SLOT_PRIVATE]),
             )
-            # The caller may seal them again: never from a copy loaded before it had the lock.
+            # The caller may seal them again: as ``lock_event``, from the row as it stands now.
+            .order_by(CalendarEvent.id)
+            .with_for_update()
             .execution_options(populate_existing=True)
         )
     )
@@ -789,6 +792,7 @@ async def respell_reminder(
     _encrypt_into(cipher, event, content, private=False, raw_custom_metric=name)
     await session.flush()
     set_committed_value(event, "custom_metric", name)
+    session.info[REMINDERS_RESPELLED] = True
 
 
 def decrypt_event(cipher: FamilyCipher, event: CalendarEvent) -> EventContent:

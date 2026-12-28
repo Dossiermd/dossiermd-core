@@ -40,7 +40,6 @@ from app.services.schedule import (
     _encrypt_into,
     decrypt_event,
     generate_due_reminders,
-    respell_reminder,
 )
 from app.tasks import InlineDispatcher
 from tests.compaction_helpers import compact_family
@@ -424,27 +423,21 @@ async def test_a_device_reading_in_other_letters_clears_a_reminder(fam, keyed):
 
 
 @pytest.mark.asyncio
-async def test_a_reminder_keeps_a_spelling_that_readings_have(fam):
-    now = datetime.datetime.now(tz=datetime.UTC).isoformat()
-    await fam.log("ketones", 1.0)
+async def test_a_reminder_follows_the_newest_reading_of_its_series(fam):
+    now = datetime.datetime.now(tz=datetime.UTC)
     await fam.remind("ketones")
-    await fam.batch(fam.reading("Ketones", 2.0, now), source="device")
-    assert await fam.bell() == ["ketones"]
 
+    async def send(name, days_ago):
+        at = (now - datetime.timedelta(days=days_ago)).isoformat()
+        await fam.batch(fam.reading(name, 1.0, at), source="device")
+        [shown] = await fam.send("GET", "events")
+        return shown["custom_metric"]
 
-@pytest.mark.asyncio
-async def test_a_reminder_takes_the_spelling_that_was_just_written(fam):
-    """An older series in yet another spelling is not the one the device goes on with."""
-    now = datetime.datetime.now(tz=datetime.UTC).isoformat()
-    await fam.batch(fam.reading("KETONES", 1.0), source="device")
-    await fam.remind("ketones")
-    async with _db.SessionLocal() as s:  # as when the reminder came before the first series
-        with with_vault_bundle(fam.bundle):
-            async with open_family_cipher(s, fam.fid, Principal.worker("t"), reason="t") as cipher:
-                event = await s.scalar(select(CalendarEvent))
-                await respell_reminder(s, cipher, event, decrypt_event(cipher, event), "ketones")
-        await s.commit()
-    await fam.batch(fam.reading("Ketones", 2.0, now), source="device")
+    assert await send("Ketones", 3) == "Ketones"
+    assert await send("KETONES", 900) == "Ketones"  # old history doesn't take the reminder along
+    assert await send("KETONES", 2) == "KETONES"
+    assert await fam.bell() == ["KETONES"]
+    assert await send("Ketones", 0) == "Ketones"
     assert await fam.bell() == []
 
 
@@ -480,6 +473,7 @@ async def test_open_screens_hear_of_a_respelled_reminder(fam, monkeypatch):
         heard.append(resource)
 
     monkeypatch.setattr("app.api.measurement.publish_change", publish)
+    monkeypatch.setattr("app.realtime.publish_change", publish)
     await fam.remind("ketones")
     await fam.batch(fam.reading("Water", 1.0), source="device")
     assert heard == ["measurements"]

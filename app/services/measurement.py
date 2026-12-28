@@ -465,36 +465,42 @@ async def _sealed_custom_metric_names(
 async def respell_reminders(
     session: AsyncSession, cipher: FamilyCipher, written: list[Measurement]
 ) -> None:
-    """Give open reminders the spelling of the custom series just written, unless a reading has
-    the reminder's own. Needs the family's crypto lock and rows whose names are readable."""
+    """Give open reminders the spelling of the newest reading of their series, of which
+    ``written`` are the ones just stored: the bell matches a reminder by its exact spelling.
+    Needs the family's crypto lock and rows whose names are readable."""
     from sqlalchemy.orm.attributes import set_committed_value
 
     from app.security.tno_metadata import blind_if_strict
     from app.services.schedule import open_series_reminders, respell_reminder
 
-    newest: dict[tuple[uuid.UUID, str], str] = {}  # the last spelling of each series
+    newest: dict[tuple[uuid.UUID, str], tuple[str, datetime.datetime]] = {}
     for m in sorted(written, key=lambda m: _utc_us(m.measured_at)):
         if m.metric_type == MetricType.other and (name := stored_custom_name(m)):
             if not is_blinded(name):
-                newest[(m.member_id, _custom_key(name))] = name
+                newest[(m.member_id, _custom_key(name))] = (name, m.measured_at)
     if not newest:
         return
     await session.flush()
-    stored: dict[uuid.UUID, set[str]] = {}
     for event, content, name in await open_series_reminders(
         session, cipher, written[0].family_id, {member_id for member_id, _ in newest}
     ):
-        member_id = event.member_id
-        spelling = newest.get((member_id, _custom_key(name)), name)
-        if spelling != name and member_id not in stored:
-            found = await sealed_series_names(session, event.family_id, member_id, cipher)
-            stored[member_id] = set(found.values())
-        if spelling != name and name not in stored[member_id]:
+        # Back to the index, which the request may still compare with readings, as the bell does.
+        token = blind_if_strict(cipher, "custom_metric", name)
+        set_committed_value(event, "custom_metric", token)
+        spelling, at = newest.get((event.member_id, _custom_key(name)), (name, None))
+        if at is None or spelling == name:
+            continue
+        own = await session.scalar(
+            select(func.max(Measurement.measured_at)).where(
+                Measurement.family_id == event.family_id,
+                Measurement.member_id == event.member_id,
+                Measurement.custom_metric == token,
+            )
+        )
+        if own is None or _utc_us(own) < _utc_us(at):
             await respell_reminder(session, cipher, event, content, spelling)
-            name = spelling
-            session.info["reminders_respelled"] = True  # the route tells open screens
-        # The request may still compare the reminder with stored indexes, as the bell does.
-        set_committed_value(event, "custom_metric", blind_if_strict(cipher, "custom_metric", name))
+            token = blind_if_strict(cipher, "custom_metric", spelling)
+            set_committed_value(event, "custom_metric", token)
 
 
 async def create_measurement(
