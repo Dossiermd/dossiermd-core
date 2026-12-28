@@ -20,12 +20,7 @@ import { cn, formatDate } from "@/lib/utils";
  * Compact summary of a person's standardized assessments (PHQ-9, GAD-7, …). Shows the
  * latest result per instrument; the full list + trend live on the Assessments page.
  */
-export function AssessmentsCard({ familyId, member, canTake = true }: {
-  familyId: string;
-  member: Member;
-  /** False while the feature's setting is unread: results show, new takes wait. */
-  canTake?: boolean;
-}) {
+export function AssessmentsCard({ familyId, member }: { familyId: string; member: Member }) {
   useFormatPreferences();
   const catalog = useQuery({
     queryKey: ["questionnaire-catalog", familyId],
@@ -61,7 +56,7 @@ export function AssessmentsCard({ familyId, member, canTake = true }: {
         <CardTitle className="flex min-w-0 items-center gap-2">
           <ClipboardList className="size-4 shrink-0 text-muted-foreground" /> Assessments
         </CardTitle>
-        {canTake && <WriteGate>
+        <WriteGate>
           <TakeAssessmentDialog
             familyId={familyId}
             memberId={member.id}
@@ -72,7 +67,7 @@ export function AssessmentsCard({ familyId, member, canTake = true }: {
               </Button>
             }
           />
-        </WriteGate>}
+        </WriteGate>
       </CardHeader>
       <CardContent className="space-y-2">
         {catalogRead.state === "known" && catalog.isError && (
@@ -108,10 +103,10 @@ export function AssessmentsCard({ familyId, member, canTake = true }: {
         ) : read.value.length === 0 ? (
           <p className="py-4 text-center text-sm text-muted-foreground">
             No assessments yet.
-            {canTake && <WriteGate>
+            <WriteGate>
               {" "}
               Use “Take questionnaire” to record a PHQ-9, GAD-7, fall-risk check, and more.
-            </WriteGate>}
+            </WriteGate>
           </p>
         ) : (
           <>
