@@ -313,7 +313,7 @@ export const EXITS: readonly Exit[] = [
       { path: "app/rag/indexer.py", symbol: "reindex_family", contains: "select(model.id, model.member_id).where(" },
       { path: "app/rag/indexer.py", symbol: "_record_text", contains: 'type_label = record.record_type.value.replace("_", " ")' },
       { path: "app/services/records.py", symbol: "update_record", contains: "delete(RecordChunk).where(RecordChunk.record_id == record.id)" },
-      { path: "app/rag/indexer.py", symbol: "reindex_family", contains: "Purge chunks whose parent is now Tier-2" },
+      { path: "app/rag/indexer.py", symbol: "_purge_excluded_chunks", contains: "delete(chunk).where(" },
     ],
   },
   {
