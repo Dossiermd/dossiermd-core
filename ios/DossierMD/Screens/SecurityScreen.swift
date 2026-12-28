@@ -268,7 +268,9 @@ struct SecurityScreen: View {
                 onDismiss: { changePwOpen = false }
             )
         }
-        .sheet(isPresented: $changeEmailOpen, onDismiss: refreshEmail) {
+        // Captured on purpose: nothing else in `body` reads it, so without the capture the sheet would
+        // open on the value from before the tap, and "Enter code" would ask for a new address.
+        .sheet(isPresented: $changeEmailOpen, onDismiss: refreshEmail) { [pendingEmailCode] in
             changeEmailDialog(pendingEmailCode) { changeEmailOpen = false }
         }
         .sheet(isPresented: $verifyEmailOpen, onDismiss: refreshEmail) {
