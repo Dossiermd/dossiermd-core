@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import datetime
 import uuid
-from collections.abc import Collection
+from collections.abc import Iterable
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from sqlalchemy import or_, select
@@ -49,7 +49,7 @@ from app.services.connection_authority import (
     require_connection_side,
 )
 from app.services.exercise import create_routine
-from app.services.family_live import publish_each, tree_families
+from app.services.family_live import KINSHIP, publish_each, tree_families
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.link_names import forget_link_names, open_link_name, seal_link_name, shown_name
@@ -60,7 +60,7 @@ router = APIRouter(tags=["links"])
 
 
 async def _publish_links(
-    redis, conn: UnitConnection, *, notify: uuid.UUID, trees: Collection[uuid.UUID] = ()
+    redis, conn: UnitConnection, *, notify: uuid.UUID, trees: Iterable[uuid.UUID] = ()
 ) -> None:
     """Tell both units' channels their links changed (live UI), and
     nudge `notify`'s notifications channel. Also refreshes `members` for the "Linked" badge,
@@ -68,7 +68,7 @@ async def _publish_links(
     for fid in (conn.requester_family_id, conn.addressee_family_id):
         await publish_change(redis, fid, "links")
         await publish_change(redis, fid, "members")
-    await publish_each(redis, trees, "tree")
+    await publish_each(redis, trees, *KINSHIP)
     await publish_change(redis, notify, "notifications")
 
 

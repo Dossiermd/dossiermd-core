@@ -57,7 +57,7 @@ from app.services.erasure.cut import (
 from app.services.erasure.guard import pending_login_erasure
 from app.services.erasure.preparation import prepare_erasure
 from app.services.family_erase import locked_login_memberships
-from app.services.family_live import publish_each, tree_families
+from app.services.family_live import KINSHIP, publish_each, tree_families
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.moveout import (
     MoveOutError,
@@ -400,7 +400,7 @@ async def leave_family(
             await wake_erasure_safely(dispatcher)
             for resource in ("members", "notifications"):
                 await publish_change(redis, family_id, resource)
-            await publish_each(redis, trees, "tree")
+            await publish_each(redis, trees, *KINSHIP)
             return LeaveFamilyOut(
                 request_id=request_id,
                 copy_family_id=copy_family_id,

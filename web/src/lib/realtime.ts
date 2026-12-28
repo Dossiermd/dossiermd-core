@@ -32,8 +32,9 @@ export const REALTIME_FANOUT: Readonly<Record<string, readonly string[]>> = {
   ],
   connections: ["shares-overview"],
   links: ["connected-tree", "family-history"],
-  // Who is related to whom decides whose conditions family history lists.
-  tree: ["connected-tree", "hereditary-risk", "family-history"],
+  tree: ["connected-tree", "hereditary-risk"],
+  // Sent with `tree` when kinship changed. Listed so that a read in flight is cancelled first.
+  "family-history": [],
   shares: ["family-history", "shares-overview"],
   // A measurement summary leaves out the adult blood pressure category for a minor, so it
   // depends on the person's birth and death dates. `member` is one person's own page.

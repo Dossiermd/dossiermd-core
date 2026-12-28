@@ -51,7 +51,7 @@ from app.services.archive_import import (
 from app.services.blob_mutation import stage_blob
 from app.services.blobstore import BACKEND_DB, BlobNotFound, blob_store_for, get_blob_store, new_ref
 from app.services.cost_admission import family_kdf_engine
-from app.services.family_live import publish_each, tree_families
+from app.services.family_live import KINSHIP, publish_each, tree_families
 from app.services.feature_flags import (
     POLICY_DENIED,
     PolicyAction,
@@ -767,7 +767,7 @@ async def run_export_job(
         trees = (
             await tree_families(session, family_id)
             if job is not None and job.kind == "import" and job.status == "ready"
-            else set()
+            else []
         )
         await commit_and_run_followups(session)
         if redis is not None and job is not None:
@@ -778,7 +778,7 @@ async def run_export_job(
                     # refetch — not just the exports list.
                     for resource in _IMPORTED_RESOURCES:
                         await publish_change(redis, job.family_id, resource)
-                    await publish_each(redis, trees, "tree")
+                    await publish_each(redis, trees, *KINSHIP)
 
 
 async def prune_expired_exports(session: AsyncSession, *, now: datetime.datetime) -> int:

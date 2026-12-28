@@ -57,7 +57,7 @@ from app.security.locks import acquire_family_crypto_lock
 from app.services import intake_catalog
 from app.services.cost_admission import admit_intake_detail
 from app.services.email import EMAIL_WAIT_S, intake_link, send_link_email, web_base_url
-from app.services.family_live import publish_each, tree_families
+from app.services.family_live import KINSHIP, publish_each, tree_families
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.history_pages import (
     history_scope,
@@ -266,7 +266,7 @@ async def create_local_submission(
     await session.commit()
     for resource in _APPLY_RESOURCES:
         await publish_change(redis, family_id, resource)
-    await publish_each(redis, trees, "tree")
+    await publish_each(redis, trees, *KINSHIP)
     return _submission_out(sub, answers)
 
 
@@ -482,7 +482,7 @@ async def apply_pending_submission(
     await session.commit()
     for resource in _APPLY_RESOURCES:
         await publish_change(redis, family_id, resource)
-    await publish_each(redis, trees, "tree")
+    await publish_each(redis, trees, *KINSHIP)
     await publish_change(redis, family_id, "intake")
     return _submission_out(sub, answers)
 

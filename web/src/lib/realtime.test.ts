@@ -35,7 +35,7 @@ describe("realtime fan-out (the other family's open views must refresh)", () => 
     expect(invalidated(qc, ["connected-tree", "f2"])).toBe(false);
   });
 
-  it("tree refreshes the connected tree, hereditary risk and family history", async () => {
+  it("tree refreshes the connected tree, hereditary risk, not family history", async () => {
     const qc = seeded(
       ["connected-tree", "f1"],
       ["hereditary-risk", "f1", "m1"],
@@ -44,6 +44,9 @@ describe("realtime fan-out (the other family's open views must refresh)", () => 
     await refreshRealtimeResources(qc, "f1", ["tree"]);
     expect(invalidated(qc, ["connected-tree", "f1"])).toBe(true);
     expect(invalidated(qc, ["hereditary-risk", "f1", "m1"])).toBe(true);
+    expect(invalidated(qc, ["family-history", "f1"])).toBe(false);
+    // The server names it when kinship changed.
+    await refreshRealtimeResources(qc, "f1", ["family-history"]);
     expect(invalidated(qc, ["family-history", "f1"])).toBe(true);
   });
 

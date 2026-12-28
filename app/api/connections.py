@@ -64,7 +64,7 @@ from app.services.connection_codes import (
     resolve_connection_code,
     revoke_connection_code,
 )
-from app.services.family_live import publish_each, tree_families
+from app.services.family_live import KINSHIP, publish_each, tree_families
 from app.services.family_tree import (
     assemble_connected_tree,
     own_person,
@@ -724,7 +724,9 @@ async def revoke_connection(
     for fid in (conn.requester_family_id, conn.addressee_family_id):
         for resource in ("links", "members", "notifications", "shares", "break-glass"):
             await publish_change(redis, fid, resource)
-    await publish_each(redis, trees | {conn.requester_family_id, conn.addressee_family_id}, "tree")
+    await publish_each(
+        redis, [conn.requester_family_id, conn.addressee_family_id, *trees], *KINSHIP
+    )
     if preserve:
         await publish_change(redis, family_id, "relationships")
     return revoked

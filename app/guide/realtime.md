@@ -55,7 +55,8 @@ Two complementary mechanisms, each the right tool for its case:
   target families come from DB rows (`conn.other_family(...)`, the share row, the grant) — never
   from request input. A connected tree also shows people of families farther away, so a change to
   people, relationships or links sends `tree` to every family the confirmed links reach
-  (`tree_families` in `app/services/family_live.py`).
+  (`tree_families` in `app/services/family_live.py`), and `family-history` too when kinship
+  changed (`KINSHIP`; a corrected name does not, because that read is costly).
   Read those families BEFORE the commit: a query after it could fail and lose an answer that is
   shown only once, and a cut link leaves nothing to follow. When the worker has finished a
   deletion it sends `members`, `links` and `tree` to the same families: the person's place may be
@@ -71,7 +72,7 @@ Two complementary mechanisms, each the right tool for its case:
   every break-glass grant/request/veto/release/reissue (`break-glass` to owner + grantee). Those
   views are keyed differently from the resource, so the web maps each resource to every view
   built from it — `REALTIME_FANOUT` in `web/src/lib/realtime.ts` (`links` → connected tree +
-  family history; `tree` → connected tree + hereditary risk + family history; `members` → each
+  family history; `tree` → connected tree + hereditary risk; `members` → each
   person page; `shares` → family history + the
   sharing overview; `connections` → the sharing overview; `break-glass` → grants, requests,
   availability + the sharing overview). The bridge cancels any in-flight fetch THEN invalidates

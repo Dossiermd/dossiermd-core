@@ -188,7 +188,7 @@ from app.services.factors import (
     consume_factor,
     pending_live,
 )
-from app.services.family_live import connected_families, publish_each, tree_families
+from app.services.family_live import KINSHIP, connected_families, publish_each, tree_families
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.invitations import (
     apply_acceptance,
@@ -1889,7 +1889,7 @@ async def _complete_invite_graduation(
         for resource in ("members", "connections", "links", "notifications"):
             with contextlib.suppress(Exception):  # realtime is best-effort
                 await publish_change(redis, fid, resource)
-    await publish_each(redis, trees | {outcome.new_family_id}, "tree")
+    await publish_each(redis, [*trees, outcome.new_family_id], *KINSHIP)
     graduated = (
         BrowserInvitationGraduatedOut
         if isinstance(out, BrowserSessionOut)
@@ -3525,24 +3525,20 @@ async def close_account(
                 "message": "Your families changed while closing. Please try again.",
             },
         ) from None
-    trees: set[uuid.UUID] = set()
+    trees: list[uuid.UUID] = []
     connected: set[uuid.UUID] = set()
     for family_id, memberships in left.items():
-        trees |= await tree_families(session, family_id)
+        trees += await tree_families(session, family_id)
         if len(memberships) == 1:  # the family goes with its only login
             connected |= await connected_families(session, family_id)
     share_families = {fid for s in revoked for fid in (s.owner_family_id, s.recipient_family_id)}
     await session.commit()
     await auth_links.invalidate_auth_links(redis, email=link_email, credential_epoch=link_epoch)
     await wake_erasure_safely(dispatcher)
-    for resource, families in (
-        ("members", left),
-        ("memberships", left),
-        ("tree", trees),
-        ("connections", connected),
-        ("shares", share_families),
-    ):
-        await publish_each(redis, families, resource)
+    await publish_each(redis, left, "members", "memberships")
+    await publish_each(redis, trees, *KINSHIP)
+    await publish_each(redis, connected, "connections")
+    await publish_each(redis, share_families, "shares")
     return CloseAccountResponse(
         closed=True,
         shared_data=req.shared_data,

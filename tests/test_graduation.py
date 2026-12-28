@@ -508,6 +508,7 @@ async def test_graduation_happy_path(client, monkeypatch, *, mail):
         assert {r for f, r in published if f == family} == {
             "members",
             "tree",
+            "family-history",
             "connections",
             "links",
             "notifications",

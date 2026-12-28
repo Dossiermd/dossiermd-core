@@ -131,6 +131,10 @@ it("keeps a typed code, and finishes a claim, through live refreshes of the pers
   expect(screen.getByLabelText("Claim code")).toBe(field);
   read(unclaimed);
   await waitFor(() => expect(client.isFetching()).toBe(0));
+  // A refresh that fails takes nothing away either.
+  vi.mocked(api.getMember).mockRejectedValueOnce(new ApiError(502, "bad gateway"));
+  await client.invalidateQueries({ queryKey: ["member", "fam_1"] });
+  expect((screen.getByLabelText("Claim code") as HTMLInputElement).value).toBe("one-use-code");
 
   // The refresh our own claim causes arrives before its answer.
   fireEvent.click(screen.getByRole("button", { name: "Link my login" }));

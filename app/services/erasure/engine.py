@@ -34,6 +34,9 @@ _MAX_IDLE_BEATS = 60
 # A checkpoint waits for a beat under way, holding the family lock: give a stalled one up.
 _BEAT_TIMEOUT_S = 10.0
 _CLAIM = "erasure_claim"
+# A sweep shows the person's place again without their name, or deletes the links to the person or
+# the family, and the "Linked" badge on the other side with them.
+_SWEPT = ("members", "links", "tree")
 
 
 class ClaimLostError(Exception):
@@ -236,7 +239,7 @@ async def run_due_erasures(
             swept_before = sum((req.counts or {}).values())
             # Capture only in memory: the row will be gone after the successful commit.
             notice_email = None
-            trees: set[uuid.UUID] = set()
+            trees: list[uuid.UUID] = []
             try:
                 if req.scope == "login":
                     notice_email = await session.scalar(
@@ -298,6 +301,8 @@ async def run_due_erasures(
                 req.heartbeat_at = None
                 logger.warning("erasure %s failed (attempt %d)", req.id, req.attempts)
                 await session.commit()
+                # This attempt may have deleted the links already, and the next one can't follow them.
+                await publish_each(redis, trees, *_SWEPT)
                 continue
             if not finished:
                 req.status, req.heartbeat_at = "accepted", None
@@ -321,10 +326,7 @@ async def run_due_erasures(
                     req.next_attempt_at = retry_at
                 await session.commit()
                 continue
-            # The person's place is shown again without their name, or the links to the person or
-            # the family are gone, and the "Linked" badge on the other side with them.
-            for resource in ("members", "links", "tree"):
-                await publish_each(redis, trees, resource)
+            await publish_each(redis, trees, *_SWEPT)
             if notice_email is not None:
                 from app.services.erasure.login import send_completion_notice
 

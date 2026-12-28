@@ -86,7 +86,7 @@ from app.services import auth_links
 from app.services import records as records_service
 from app.services.api_key import lock_credential_user
 from app.services.erasure.cut import cut_person
-from app.services.family_live import publish_each, tree_families
+from app.services.family_live import KINSHIP, publish_each, tree_families
 from app.services.family_tree import (
     DEFAULT_MAX_UNITS,
     assemble_connected_tree,
@@ -372,7 +372,7 @@ async def create_member(
     trees = await tree_families(session, family_id)
     await commit_and_run_followups(session)
     await publish_change(redis, family_id, "members")
-    await publish_each(redis, trees, "tree")
+    await publish_each(redis, trees, *(KINSHIP if rel is not None else ("tree",)))
     if rel is not None:
         await publish_change(redis, family_id, "relationships")
     if created_record:
@@ -671,7 +671,7 @@ async def delete_member(
     await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
     await wake_erasure_safely(dispatcher)
     await publish_change(redis, family_id, "members")
-    await publish_each(redis, trees, "tree")
+    await publish_each(redis, trees, *KINSHIP)
     return ErasureAcceptedOut(request_id=erasure.id)
 
 
@@ -967,7 +967,7 @@ async def create_relationship(
         reservation.resource_id = rel.id
     trees = await tree_families(session, family_id)
     await session.commit()
-    await publish_each(redis, trees, "tree")
+    await publish_each(redis, trees, *KINSHIP)
     await publish_change(redis, family_id, "relationships")
     return rel
 
@@ -1006,7 +1006,7 @@ async def delete_relationship(
     )
     trees = await tree_families(session, family_id)
     await session.commit()
-    await publish_each(redis, trees, "tree")
+    await publish_each(redis, trees, *KINSHIP)
     await publish_change(redis, family_id, "relationships")
 
 

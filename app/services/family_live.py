@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import uuid
-from collections.abc import Collection
+from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy import or_, select
@@ -25,12 +25,17 @@ from app.realtime import publish_change
 _MAX_FAMILIES = 500
 _PUBLISH_TIMEOUT_S = 2.0
 
+#: Who is related to whom, or who is shown at all, has changed. Family history lists conditions by
+#: kinship. A corrected name or date sends ``tree`` alone: reading family history is costly (it
+#: locks every sharing family and records each read).
+KINSHIP = ("tree", "family-history")
 
-async def tree_families(session: AsyncSession, family_id: uuid.UUID) -> set[uuid.UUID]:
-    """The family and every other one whose connected tree can show its people. A family farther
-    away shows blood relatives too, so this follows the same confirmed links as
+
+async def tree_families(session: AsyncSession, family_id: uuid.UUID) -> list[uuid.UUID]:
+    """The family first, then every other one whose connected tree can show its people. A family
+    farther away shows blood relatives too, so this follows the same confirmed links as
     ``assemble_connected_tree``, nearest first."""
-    found = {family_id}
+    found = [family_id]
     level = [family_id]
     while level:
         rows = await session.execute(
@@ -42,9 +47,9 @@ async def tree_families(session: AsyncSession, family_id: uuid.UUID) -> set[uuid
                 or_(MemberLink.a_family_id.in_(level), MemberLink.b_family_id.in_(level)),
             )
         )
-        discovered = {fid for sides in rows for fid in sides} - found
+        discovered = {fid for sides in rows for fid in sides}.difference(found)
         level = sorted(discovered)[: _MAX_FAMILIES - len(found)]
-        found.update(level)
+        found += level
     return found
 
 
@@ -62,10 +67,11 @@ async def connected_families(session: AsyncSession, family_id: uuid.UUID) -> set
     return {fid for sides in rows for fid in sides} - {family_id}
 
 
-async def publish_each(redis: Any, family_ids: Collection[uuid.UUID], resource: str) -> None:
-    """One hint per family. A Redis that hangs holds the answer for one timeout, not for one per
-    family."""
+async def publish_each(redis: Any, family_ids: Iterable[uuid.UUID], *resources: str) -> None:
+    """One hint per family and resource, in the order given. A Redis that hangs holds the answer
+    for one timeout, not for one per hint."""
     with contextlib.suppress(TimeoutError):
         async with asyncio.timeout(_PUBLISH_TIMEOUT_S):
-            for family_id in family_ids:
-                await publish_change(redis, family_id, resource)
+            for family_id in dict.fromkeys(family_ids):
+                for resource in resources:
+                    await publish_change(redis, family_id, resource)

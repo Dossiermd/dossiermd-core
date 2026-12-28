@@ -33,11 +33,13 @@ function ClaimSelfForm({ familyId, memberId, open, onOpenChange }: Props) {
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const member = useQuery({ queryKey: ["member", familyId, memberId], queryFn: () => api.getMember(familyId, memberId), retry: false, staleTime: 0 });
   // Only the first check hides the form: a later live refresh must not take away a typed code.
-  const checking = !member.isFetchedAfterMount;
+  const checking = member.isFetching && !member.isFetchedAfterMount;
+  // Neither may a later check that failed, unless it says the person is gone.
+  const unchecked = !member.data || (member.error instanceof ApiError && member.error.status === 404);
   // While our own claim is running, a refresh may already show our login on this person.
   const stale = !busy && member.data?.user_id != null;
   async function claim() {
-    if (working.current || retryAt > 0 || member.isError || checking || !member.data || stale || !code.trim()) return;
+    if (working.current || retryAt > 0 || unchecked || checking || stale || !code.trim()) return;
     working.current = true;
     setBusy(true);
     try {
@@ -64,11 +66,11 @@ function ClaimSelfForm({ familyId, memberId, open, onOpenChange }: Props) {
         <DialogTitle>Link your login</DialogTitle>
         <DialogDescription>An archive suggestion is not permission to claim a person. Ask another family owner or admin for a claim code for your login. Linking removes your empty starter profile.</DialogDescription>
       </DialogHeader>
-      {checking ? <Spinner /> : member.isError || !member.data ? <p>{member.error instanceof ApiError && member.error.status === 404 ? "This person is no longer available." : "Couldn't check this person. Try again before linking your login."}</p>
+      {checking ? <Spinner /> : unchecked ? <p>{member.error instanceof ApiError && member.error.status === 404 ? "This person is no longer available." : "Couldn't check this person. Try again before linking your login."}</p>
         : stale ? <p>That person is already linked to another login.</p> : <Field label="Claim code" htmlFor="claim-code"><Input id="claim-code" autoComplete="off" maxLength={128} value={code} onChange={e => setCode(e.target.value)} disabled={busy} /><p>Enter the claim code a family owner or admin gave you.</p></Field>}
       <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Close</Button>
-        {!stale && member.data && !checking && <Button onClick={() => void claim()} disabled={busy || retryAt > 0 || member.isError || checking || !member.data || !code.trim()}>{busy ? "Linking…" : "Link my login"}</Button>}
+        {!stale && !unchecked && !checking && <Button onClick={() => void claim()} disabled={busy || retryAt > 0 || !code.trim()}>{busy ? "Linking…" : "Link my login"}</Button>}
       </div>
     </DialogContent>
   </Dialog>;

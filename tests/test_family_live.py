@@ -14,6 +14,7 @@ import pytest
 
 from app.models.family import Role
 from app.services import family_live
+from app.services.erasure import sweep
 from app.services.erasure.engine import run_due_erasures
 from app.tasks import InlineDispatcher
 from tests.record_share_helpers import share_with
@@ -55,18 +56,21 @@ async def _households(client, bus, tag: str, **kwargs):
 async def test_people_and_relationship_changes_reach_every_linked_family(client, bus):
     s = await _households(client, bus, "live")
 
-    async def expect(answer, status: int) -> None:
+    async def expect(answer, status: int, *, kinship: bool = True) -> None:
         assert answer.status_code == status, answer.text
         assert _told(bus, "tree") == s.all
+        assert _told(bus, "family-history") == (s.all if kinship else set())
         assert _told(bus, "members") <= {s.b_unit}
         assert _committed_before_first_publish(bus.log), bus.log
         _forget(bus)
 
     people, auth = f"/families/{s.b_unit}/members", _auth(s.b_token)
     added = await client.post(people, json={"display_name": "BobNiece"}, headers=auth)
-    await expect(added, 201)
+    await expect(added, 201, kinship=False)
     niece = f"{people}/{added.json()['id']}"
-    await expect(await client.patch(niece, json={"sex": "female"}, headers=auth), 200)
+    await expect(
+        await client.patch(niece, json={"sex": "female"}, headers=auth), 200, kinship=False
+    )
     related = await client.post(
         f"/families/{s.b_unit}/relationships",
         json={
@@ -196,3 +200,26 @@ async def test_removing_a_login_refreshes_the_familys_people_and_logins(client, 
     assert removed.status_code == 204, removed.text
     assert {(unit, "memberships"), (unit, "members")} <= set(bus.events)
     assert _committed_before_first_publish(bus.log), bus.log
+
+
+async def test_a_deletion_that_fails_after_its_links_are_gone_still_tells_the_others(
+    client, bus, monkeypatch
+):
+    s = await _households(client, bus, "live-retry")
+    monkeypatch.setattr(InlineDispatcher, "wake_erasure", AsyncMock())
+    gone = await client.post(
+        f"/families/{s.b_unit}/erase",
+        json={"password": PASSWORD, "confirm": "DELETE"},
+        headers=_auth(s.b_token),
+    )
+    assert gone.status_code == 202, gone.text
+    _forget(bus)
+    sweep_family = sweep.sweep_family
+
+    async def fail_at_the_end(*args, **kwargs):
+        await sweep_family(*args, **kwargs)
+        raise RuntimeError("busy")
+
+    monkeypatch.setattr(sweep, "sweep_family", fail_at_the_end)
+    assert await run_due_erasures(redis=bus) == 0
+    assert _told(bus, "links") == s.all
