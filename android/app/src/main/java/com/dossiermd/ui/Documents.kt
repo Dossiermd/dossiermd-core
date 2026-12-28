@@ -1135,7 +1135,7 @@ private fun DocumentsContent(
         UploadDocumentDialog(
             // Read-safe: people's names and the picker; a failed roster only drops names.
             members = members?.getOrNull().orEmpty(),
-            defaultMemberId = session.selfMemberId,
+            defaultMemberId = session.defaultPersonId,
             initialRoute = uploadRoute,
             // Frame 30 offers a DICOM study from this sheet; it used to live only behind the
             // library header's MoreVert menu.
@@ -1153,7 +1153,7 @@ private fun DocumentsContent(
         UploadCollectionDialog(
             // Read-safe: people's names and the picker; a failed roster only drops names.
             members = members?.getOrNull().orEmpty(),
-            defaultMemberId = session.selfMemberId,
+            defaultMemberId = session.defaultPersonId,
             onDismiss = { collectionUploadOpen = false },
             onUpload = { sending ->
                 documentsOwnedUpload({ onAuthorizationError(it) }) {

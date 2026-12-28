@@ -13,6 +13,7 @@ enum FamilyKeyGateCopy {
     static let TRY_AGAIN = "Try again"
     static let CHOOSE_TITLE = "Whose records do you want to open?"
     static let CHOOSE_BODY = "You're offline, and the copy saved on this device doesn't say which person you are. Choose someone to open their records."
+    static let CHOOSE_EMPTY = "The copy saved on this device has no people in it yet. Connect to the internet to load your records."
 }
 
 /// Pages that work without the family's records: the login's own account, help and support.
@@ -32,14 +33,23 @@ func familyKeyGated(_ route: String, _ familyId: String) -> Bool {
     !familyKeyOpenRoutes.contains(parseRoute(route).0) && familyKeyBlock(familyId) != nil
 }
 
-/// Which person this login is was not read yet, and nobody is chosen: a page would take the first
-/// person instead. No page opens before that, so none is replaced with a draft in it.
+/// Which person this login is was not read yet, and nobody is chosen.
+@MainActor
+func nobodyKnown(_ session: Session) -> Bool { session.selfUnknown && ActivePerson.shared.memberId == nil }
+
+/// While `nobodyKnown`, a page would take the first person instead. No page opens before that, so
+/// none is replaced with a draft in it.
 @MainActor
 func selfPending(_ route: String, _ session: Session) -> Bool {
-    !familyKeyOpenRoutes.contains(parseRoute(route).0) && session.selfUnknown && ActivePerson.shared.memberId == nil
+    !familyKeyOpenRoutes.contains(parseRoute(route).0) && nobodyKnown(session)
 }
 
 let SELF_PENDING_TITLE = "Loading your records"
+
+extension Session {
+    /// Who a new entry starts on: the login's own person, else the chosen one.
+    @MainActor var defaultPersonId: String? { selfMemberId ?? ActivePerson.shared.memberId }
+}
 
 /// In place of a page while `selfPending`: the password, when the family's key needs it. Then the
 /// shell reads the session again by itself; when that takes too long, it can be asked for. Offline
@@ -125,7 +135,7 @@ private struct ChoosePersonPage: View {
             } else if case .loading = saved {
                 ProgressView().accessibilityLabel(SELF_PENDING_TITLE)
             } else {
-                SectionReadError(message: readFailureMessage(ReadFailure(kind: .unavailable))) {
+                SectionReadError(message: saved.value == nil ? readFailureMessage(ReadFailure(kind: .unavailable)) : FamilyKeyGateCopy.CHOOSE_EMPTY) {
                     tries += 1
                     onRetry()
                 }

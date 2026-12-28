@@ -352,7 +352,7 @@ struct DocumentsScreen: View {
         .sheet(isPresented: $uploadOpen, onDismiss: { focusHost?.dismissed(uploadSheet) }) {
             UploadDocumentDialog(
                 members: members.value ?? [],
-                defaultMemberId: session.selfMemberId,
+                defaultMemberId: session.defaultPersonId,
                 owner: vm.uploadWriteOwner(session, endpoint: "documents"),
                 onDismiss: { uploadOpen = false },
                 // One frozen attempt: the sheet's snapshot carries the bytes, fields and key.
@@ -365,7 +365,7 @@ struct DocumentsScreen: View {
         .sheet(isPresented: $collectionUploadOpen) {
             UploadCollectionDialog(
                 members: members.value ?? [],
-                defaultMemberId: session.selfMemberId,
+                defaultMemberId: session.defaultPersonId,
                 owner: vm.uploadWriteOwner(session, endpoint: "collections"),
                 onDismiss: { collectionUploadOpen = false },
                 onUpload: { sending in

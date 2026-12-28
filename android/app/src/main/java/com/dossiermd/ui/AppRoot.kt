@@ -1310,7 +1310,7 @@ private fun MainShellContent(
     var voiceAutoStart by remember { mutableStateOf(false) }
     val editable = canEdit(state.session)
     // Nothing can be added to a family whose key this login doesn't hold.
-    val canAdd = editable && familyKeyBlock(state.session.activeFamilyId) == null
+    val canAdd = editable && familyKeyBlock(state.session.activeFamilyId) == null && !nobodyKnown(state.session)
     LaunchedEffect(canAdd) { if (!canAdd) quickAddOpen = false }
     val selfId = state.session.selfMemberId
     // Acceptance belongs to the requesting login, and survives the family-keyed route's adoption.
@@ -1330,7 +1330,7 @@ private fun MainShellContent(
         load(MembersRefresh.version) { vm.repo.api.members(state.session.activeFamilyId) }
     }
     // Still loading while nobody is chosen and the login's own person isn't known ([selfPending]).
-    val shellMembers = shellRoster.takeUnless { state.session.selfUnknown && ActivePerson.memberId == null }
+    val shellMembers = shellRoster.takeUnless { nobodyKnown(state.session) }
     // Read-safe: names for the shell; no list or count is drawn from it.
     val shellMemberList = shellMembers?.getOrNull().orEmpty()
     val targetPerson = quickAddPerson(shellMemberList, ActivePerson.memberId, selfId, state.session.selfUnknown)

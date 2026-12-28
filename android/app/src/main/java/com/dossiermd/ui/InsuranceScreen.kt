@@ -629,7 +629,7 @@ private fun PoliciesTab(
     }
     fun addRenewalReminder(p: InsurancePolicyOut) {
         val renewal = p.renewal_date ?: return
-        val mid = p.member_id ?: session.selfMemberId ?: members.firstOrNull()?.id ?: return
+        val mid = p.member_id ?: session.defaultPersonId ?: members.firstOrNull()?.id ?: return
         reminderWrite(p.id).runKeyed(repo, fid, mid, "events",
             EventCreate(member_id = mid, event_type = "other", scheduled_for = renewal,
                 title = "Insurance renewal — ${p.insurer}", recurrence_interval = 1,

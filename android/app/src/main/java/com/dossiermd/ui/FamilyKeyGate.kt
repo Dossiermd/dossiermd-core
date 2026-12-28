@@ -46,6 +46,7 @@ internal object FamilyKeyGateCopy {
     const val TRY_AGAIN = "Try again"
     const val CHOOSE_TITLE = "Whose records do you want to open?"
     const val CHOOSE_BODY = "You're offline, and the copy saved on this device doesn't say which person you are. Choose someone to open their records."
+    const val CHOOSE_EMPTY = "The copy saved on this device has no people in it yet. Connect to the internet to load your records."
 }
 
 /** Pages that work without the family's records: the menu, the login's own account, help and support. */
@@ -62,10 +63,16 @@ internal fun familyKeyBlock(familyId: String): FamilyKeyBlock? =
 internal fun familyKeyGated(route: String, familyId: String): Boolean =
     route !in OPEN_ROUTES && familyKeyBlock(familyId) != null
 
-/** Which person this login is was not read yet, and nobody is chosen: a page would take the first
- *  person instead. No page opens before that, so none is replaced with a draft in it. */
+/** Which person this login is was not read yet, and nobody is chosen. */
+internal fun nobodyKnown(session: Session): Boolean = session.selfUnknown && ActivePerson.memberId == null
+
+/** While [nobodyKnown], a page would take the first person instead. No page opens before that, so
+ *  none is replaced with a draft in it. */
 internal fun selfPending(route: String, session: Session): Boolean =
-    route !in OPEN_ROUTES && session.selfUnknown && ActivePerson.memberId == null
+    route !in OPEN_ROUTES && nobodyKnown(session)
+
+/** Who a new entry starts on: the login's own person, else the chosen one. */
+internal val Session.defaultPersonId: String? get() = selfMemberId ?: ActivePerson.memberId
 
 /** In place of a page while [selfPending]: the password, when the family's key needs it. Then the
  *  shell reads the session again by itself; when that takes too long, it can be asked for. Offline
@@ -114,7 +121,9 @@ private fun ChoosePersonPage(repo: DossierMDRepository, familyId: String, onRetr
     ScreenColumn(if (people.isEmpty()) SELF_PENDING_TITLE else FamilyKeyGateCopy.CHOOSE_TITLE) {
         when {
             saved == null -> ListReadLoading(SELF_PENDING_TITLE)
-            people.isEmpty() -> SectionReadError(readFailureMessage(ReadFailure(ReadFailureKind.UNAVAILABLE)), onRetry = {
+            people.isEmpty() -> SectionReadError(
+                if (saved?.isSuccess == true) FamilyKeyGateCopy.CHOOSE_EMPTY else readFailureMessage(ReadFailure(ReadFailureKind.UNAVAILABLE)),
+                onRetry = {
                 tries++
                 onRetry()
             }, retryLabel = "Try again")

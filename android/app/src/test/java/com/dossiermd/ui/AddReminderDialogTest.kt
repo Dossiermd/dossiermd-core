@@ -8,6 +8,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
+import com.dossiermd.data.MemberDto
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.time.LocalDate
@@ -107,5 +108,21 @@ class AddReminderDialogTest {
         compose.awaitText("Couldn’t load medications.")
         assertEquals(0, compose.countOf("No medications yet."))
         compose.onNodeWithText("Try again").assertExists()
+    }
+
+    @Test fun offlineNobodyIsPreselectedWhileTheLoginsOwnPersonIsUnknown() {
+        val picked = mutableListOf<String>()
+        val people = listOf(MemberDto(id = "mem-1", display_name = "Maya"), MemberDto(id = "mem-2", display_name = "Tom"))
+        compose.renderScreen(heightDp = 1600) {
+            AddReminderDialog(
+                api.repository(), testSession().copy(selfMemberId = null, selfUnknown = true), people, null,
+                onAuthorizationError = { false }, onEvent = { person, _ -> picked += person }, onMedicationSaved = {}, onDismiss = {},
+            )
+        }
+        compose.awaitText("What is it for?")
+        compose.onNode(inDialog("Custom")).assertIsNotEnabled()
+        choose("Tom")
+        choose("Custom")
+        compose.runOnIdle { assertEquals(listOf("mem-2"), picked) }
     }
 }

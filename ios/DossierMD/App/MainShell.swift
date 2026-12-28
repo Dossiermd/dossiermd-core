@@ -98,12 +98,12 @@ struct MainShell: View {
 
     private var editable: Bool { canEdit(session) }
     /// Nothing can be added to a family whose key this login doesn't hold.
-    private var canAdd: Bool { editable && familyKeyBlock(session.activeFamilyId) == nil }
+    private var canAdd: Bool { editable && familyKeyBlock(session.activeFamilyId) == nil && !nobodyKnown(session) }
     private var selfId: String? { session.selfMemberId }
     /// The people to choose from. Still loading while nobody is chosen and the login's own person
     /// isn't known (`selfPending`).
     private var selectableMembers: [MemberDto]? {
-        session.selfUnknown && activePerson.memberId == nil ? nil : shellMembers.value
+        nobodyKnown(session) ? nil : shellMembers.value
     }
     // Solo declutter (UI/Capabilities.swift): a 1-seat unit holding just one person gets
     // "My profile" instead of a People list/tree — the menu relabels the entry and the

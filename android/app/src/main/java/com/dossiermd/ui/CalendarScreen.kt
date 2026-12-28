@@ -225,7 +225,7 @@ fun CalendarScreen(
                 monthView = !monthView
             },
             addDefaultType = "appointment",
-            addDefaultMemberId = effectiveEventMemberId(memberFilter, session.selfMemberId),
+            addDefaultMemberId = effectiveEventMemberId(memberFilter, session.defaultPersonId),
             initialEventId = initialEventId,
             onInitialEventResolved = { event ->
                 memberFilter = event.member_id
@@ -359,7 +359,7 @@ fun RemindersScreen(repo: DossierMDRepository, session: Session, onChanged: () -
         },
         addLabel = "Add reminder",
         addDefaultType = "measurement",
-        addDefaultMemberId = session.selfMemberId,
+        addDefaultMemberId = session.defaultPersonId,
         emptyText = "No reminders yet. Supplement reminders are set up on the Supplements page; " +
             "sleep reminders on the Sleep page.",
         overdueLabel = "Due now",

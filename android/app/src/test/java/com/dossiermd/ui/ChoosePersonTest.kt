@@ -62,6 +62,9 @@ class ChoosePersonTest {
         compose.runOnIdle {
             Assert.assertEquals("mem-2", ActivePerson.memberId)
             Assert.assertFalse(selfPending(Dest.Home.route, session))
+            // New entries start on them too, not on the family's first person.
+            Assert.assertEquals("mem-2", session.defaultPersonId)
+            Assert.assertEquals("mem-1", session.copy(selfMemberId = "mem-1").defaultPersonId)
         }
     }
 
@@ -82,7 +85,7 @@ class ChoosePersonTest {
         var retries = 0
         val repo = api.repository(vault)
         compose.renderScreen { SelfPendingPage(repo, FAMILY_ID) { retries++ } }
-        compose.awaitText("Try again")
+        compose.awaitText(FamilyKeyGateCopy.CHOOSE_EMPTY)
         compose.onNodeWithText(FamilyKeyGateCopy.CHOOSE_BODY).assertDoesNotExist()
         compose.onNodeWithText("Try again").performClick()
         compose.runOnIdle { Assert.assertEquals(1, retries) }

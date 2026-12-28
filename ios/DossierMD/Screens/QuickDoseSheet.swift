@@ -188,7 +188,7 @@ struct QuickDoseSheet: View {
             if let memberId, memberList.isEmpty || memberList.contains(where: { $0.id == memberId }) {
                 return memberId
             }
-            return memberList.first?.id
+            return session.selfUnknown ? nil : memberList.first?.id
         }()
         let personName = memberList.first { $0.id == subject }?.display_name ?? ""
         let todayIso = today()

@@ -192,6 +192,7 @@ final class FamilyKeyChangeTests: XCTestCase {
             "check_again": FamilyKeyGateCopy.CHECK_AGAIN, "unreadable_title": FamilyKeyGateCopy.UNREADABLE_TITLE,
             "unreadable_body": FamilyKeyGateCopy.UNREADABLE_BODY, "try_again": FamilyKeyGateCopy.TRY_AGAIN,
             "choose_title": FamilyKeyGateCopy.CHOOSE_TITLE, "choose_body": FamilyKeyGateCopy.CHOOSE_BODY,
+            "choose_empty": FamilyKeyGateCopy.CHOOSE_EMPTY,
         ])
     }
 

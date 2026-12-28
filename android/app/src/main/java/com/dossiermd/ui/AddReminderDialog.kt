@@ -53,7 +53,7 @@ internal fun AddReminderDialog(
     onDismiss: () -> Unit,
 ) {
     val fid = session.activeFamilyId
-    var memberId by remember { mutableStateOf(defaultMemberId ?: members.firstOrNull()?.id.orEmpty()) }
+    var memberId by remember { mutableStateOf(defaultMemberId ?: members.firstOrNull()?.id.takeUnless { session.selfUnknown }.orEmpty()) }
     var choosingMedication by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SupplementOut?>(null) }

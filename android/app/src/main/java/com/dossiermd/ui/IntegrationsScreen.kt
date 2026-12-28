@@ -803,9 +803,8 @@ private fun CgmBroadcastCard(
     // The person is chosen EXPLICITLY here rather than inherited from the header switcher: this
     // choice is written once and then used headlessly for months, so silently binding it to
     // whoever happened to be selected is the misattribution risk the whole feature guards against.
-    var picked by remember(storedMember) {
-        mutableStateOf(storedMember ?: session.selfMemberId ?: members.firstOrNull()?.id.takeUnless { session.selfUnknown })
-    }
+    var chosen by remember(storedMember) { mutableStateOf(storedMember) }
+    val picked = chosen ?: session.selfMemberId ?: members.firstOrNull()?.id.takeUnless { session.selfUnknown }
     val senders = remember { installedGlucoseSenders(context) }
 
     SectionCard("Fast glucose from another app") {
@@ -833,7 +832,7 @@ private fun CgmBroadcastCard(
                 "Found on this phone: ${senders.joinToString(", ")}."
             },
         )
-        if (!on && members.size > 1) {
+        if (!on && (members.size > 1 || picked == null && members.isNotEmpty())) {
             Text("Whose readings?", style = MaterialTheme.typography.bodyMedium)
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -842,7 +841,7 @@ private fun CgmBroadcastCard(
                 members.forEach { m ->
                     FilterChip(
                         selected = picked == m.id,
-                        onClick = { picked = m.id },
+                        onClick = { chosen = m.id },
                         label = { Text(m.display_name) },
                     )
                 }
@@ -852,7 +851,7 @@ private fun CgmBroadcastCard(
             vm.setCgmBroadcast(session, picked, want, owner) { refresh++ }
         }
         if (picked == null) {
-            MutedText("Add a person first — readings have to be filed to someone.")
+            MutedText(if (members.isEmpty()) "Add a person first — readings have to be filed to someone." else "Choose whose readings these are first.")
         } else if (on) {
             val name = members.firstOrNull { it.id == (storedMember ?: picked) }?.display_name
             MutedText("Readings are filed to ${name ?: "the selected person"}.")

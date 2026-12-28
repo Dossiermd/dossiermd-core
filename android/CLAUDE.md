@@ -776,7 +776,8 @@ Twins: `app/services/client_signal.py` ↔ web `lib/clientSignal.ts` ↔ `data/C
   chooser instead (`ChoosePersonPage`): a saved copy that names nobody as the login's own is
   `Session.selfUnknown` too, because only the server can say that a login has no person. While it
   is, nothing falls back to the family's first person (`resolvedActivePerson`, `quickAddPerson`); the
-  person somebody chooses, or opens by a link, ends the wait.
+  person somebody chooses, or opens by a link, ends the wait. A form's preselected person is
+  `Session.defaultPersonId`, never `selfMemberId` alone.
 - **The other vault 428s** (`vault_locked`, `vault_grant_stale`, `vault_private_key_required`,
   `vault_pending_batches`): the interceptor sends the request again with what the code asks for. It
   answers each code once per request and adds the scopes up (`VaultGrantScope`), because an archive

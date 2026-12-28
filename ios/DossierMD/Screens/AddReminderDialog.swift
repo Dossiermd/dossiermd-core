@@ -29,7 +29,7 @@ struct AddReminderDialog: View {
     @State private var retry = 0
 
     private var memberId: String {
-        picked ?? members.first { $0.id == defaultMemberId }?.id ?? members.first?.id ?? ""
+        picked ?? members.first { $0.id == defaultMemberId }?.id ?? (session.selfUnknown ? nil : members.first?.id) ?? ""
     }
 
     var body: some View {

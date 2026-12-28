@@ -362,7 +362,7 @@ private struct PoliciesTab: View {
 
     private func addRenewalReminder(_ p: InsurancePolicyOut) {
         guard let renewal = p.renewal_date else { return }
-        guard let mid = p.member_id ?? session.selfMemberId ?? members.first?.id else { return }
+        guard let mid = p.member_id ?? session.defaultPersonId ?? members.first?.id else { return }
         do {
             let create = EventCreate(member_id: mid, event_type: "other", scheduled_for: renewal,
                 title: "Insurance renewal — \(p.insurer)", recurrence_interval: 1, recurrence_unit: "year", reminder_days_before: 14)
