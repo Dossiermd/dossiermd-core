@@ -745,6 +745,8 @@ async def update_measurement_value(
             measurement.measured_at = cast(datetime.datetime, updates["measured_at"])
             if _utc_us(old_at) != _utc_us(measurement.measured_at):
                 measurement.total_day = None  # moved by a person: no sync replaces it any more
+        if measurement.origin_id is not None:
+            measurement.left_behind = None  # this unit's own value now, kept as any edit is
         write_measurement_value(cipher, measurement, reading=reading, mode=write_mode)
         await retire_sealed_series(
             session,
@@ -943,7 +945,7 @@ async def create_measurements_bulk(
                         m.measured_at, m.total_day = d.measured_at, d.total_day
                         m.source, m.source_id, m.source_app = d.source, d.source_id, d.source_app
                         m.written_by_user_id = _writer_user_id(principal, None)
-                        m.document_id = None
+                        m.document_id = m.left_behind = None
                     write_measurement_value(active, m, reading=d.reading, mode=write_mode)
 
             # AES-GCM releases the GIL — one thread hop for the whole loop keeps the
@@ -1644,7 +1646,7 @@ async def overwrite_chunk_readings(
     (``find_held_copies``), but still replace this unit's own packed sample when it differs.
 
     ``replaced`` are the raw rows to delete: the ones the caller matched under the family's locks
-    AND checked (``require_replaceable_mirrors``, ``unwritable_copies``). They are never
+    AND checked (``unwritable_copies``). They are never
     looked up again here, or a delete could reach a row nobody authorised and
     cascade into another unit.
 

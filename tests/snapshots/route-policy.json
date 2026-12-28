@@ -469,6 +469,7 @@
         "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.services.supplement.set_reminders > app.services.schedule.create_event > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_join > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.security.boundary.open_family_cipher",
         "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_join > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_join > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher",
         "decrypt: app.api.auth.verify_invitation > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.security.boundary.open_family_cipher",
         "decrypt: app.api.auth.verify_invitation > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.services.file_snapshot.decrypt_file_snapshot > app.security.boundary.open_family_cipher",
         "decrypt: app.api.auth.verify_invitation > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.services.meal_photo.read_meal_photo > app.security.boundary.open_family_cipher",
@@ -1501,6 +1502,7 @@
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.services.supplement.set_reminders > app.services.schedule.create_event > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_join > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.security.boundary.open_family_cipher",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_join > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_join > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.security.boundary.open_family_cipher",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.services.file_snapshot.decrypt_file_snapshot > app.security.boundary.open_family_cipher",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.services.meal_photo.read_meal_photo > app.security.boundary.open_family_cipher",
@@ -4748,9 +4750,10 @@
     {
       "cost_evidence": [
         "decrypt: app.api.measurement.log_measurement > app.api.measurement._held_copies > app.services.measurement.find_held_copies > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.measurement.log_measurement > app.api.measurement._refresh_replaced_mirrors > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher",
         "decrypt: app.api.measurement.log_measurement > app.services.measurement.create_measurement > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.measurement.log_measurement > app.services.profile_sync.mirror_measurement > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope"
+        "decrypt: app.api.measurement.log_measurement > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.measurement.log_measurement > app.services.profile_sync.mirror_measurement > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.measurement.log_measurement > app.services.profile_sync.mirror_measurement > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.measurement.log_measurement > app.api.measurement._reject_measurement_canonical_fields",
@@ -4763,6 +4766,7 @@
       ],
       "direct_calls": [
         "app.api.measurement._held_copies",
+        "app.api.measurement._keep_in_place",
         "app.api.measurement._out",
         "app.api.measurement._refresh_replaced_mirrors",
         "app.api.measurement._source_document",
@@ -4781,6 +4785,7 @@
         "app.services.measurement._folds_custom_name",
         "app.services.measurement.canonical_custom_metric",
         "app.services.measurement.create_measurement",
+        "app.services.measurement.create_measurements_bulk",
         "app.services.measurement.find_keyless_duplicate",
         "app.services.measurement.find_overwrite_measurements",
         "app.services.measurement.lacks_keys_to_replace",
@@ -4790,9 +4795,10 @@
         "app.services.measurement.stored_custom_name",
         "app.services.members.get_member",
         "app.services.profile_sync.copied_instants",
+        "app.services.profile_sync.leave_copies",
         "app.services.profile_sync.lock_measurement_families",
         "app.services.profile_sync.mirror_measurement",
-        "app.services.profile_sync.require_replaceable_mirrors",
+        "app.services.profile_sync.unwritable_copies",
         "app.services.search_index.invalidate"
       ],
       "endpoint": "app.api.measurement.log_measurement",
@@ -4802,10 +4808,12 @@
     {
       "cost_evidence": [
         "decrypt: app.api.measurement.batch_log_measurements > app.api.measurement._held_copies > app.services.measurement.find_held_copies > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.measurement.batch_log_measurements > app.api.measurement._refresh_replaced_mirrors > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher",
         "decrypt: app.api.measurement.batch_log_measurements > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.measurement.batch_log_measurements > app.services.measurement.overwrite_chunk_readings > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.measurement.batch_log_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope"
+        "decrypt: app.api.measurement.batch_log_measurements > app.services.profile_sync.catch_up_copies > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.measurement.batch_log_measurements > app.services.profile_sync.catch_up_copies > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.measurement.batch_log_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.measurement.batch_log_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.measurement.batch_log_measurements > app.api.measurement._reject_measurement_canonical_fields",
@@ -4819,9 +4827,9 @@
       "direct_calls": [
         "app.api.measurement._bump_source",
         "app.api.measurement._held_copies",
+        "app.api.measurement._keep_in_place",
         "app.api.measurement._out",
         "app.api.measurement._refresh_replaced_mirrors",
-        "app.api.measurement._retire_writable_copies",
         "app.api.measurement.publish_member_families",
         "app.deps.require_family_member",
         "app.deps.require_locked_family_access",
@@ -4850,10 +4858,11 @@
         "app.services.measurement.measurement_writer_source",
         "app.services.measurement.mirror_rollup_keys",
         "app.services.measurement.overwrite_chunk_readings",
-        "app.services.measurement.retire_sealed_series",
         "app.services.measurement.stored_custom_name",
         "app.services.measurement.stored_spelling",
+        "app.services.profile_sync.catch_up_copies",
         "app.services.profile_sync.copied_instants",
+        "app.services.profile_sync.leave_copies",
         "app.services.profile_sync.lock_measurement_families",
         "app.services.profile_sync.lock_profile_families",
         "app.services.profile_sync.mirror_measurements_bulk",
@@ -5098,9 +5107,10 @@
         "app.services.measurement.retire_sealed_mirror_series",
         "app.services.measurement.retire_sealed_series",
         "app.services.measurement.rollup_key",
+        "app.services.profile_sync.leave_copies",
         "app.services.profile_sync.lock_profile_families",
         "app.services.profile_sync.require_profile_source_write",
-        "app.services.profile_sync.require_replaceable_mirrors"
+        "app.services.profile_sync.unwritable_copies"
       ],
       "endpoint": "app.api.measurement.delete_measurement",
       "middleware": 0,
@@ -5133,9 +5143,10 @@
         "app.services.measurement.require_keys_to_replace",
         "app.services.measurement.retire_sealed_mirror_series",
         "app.services.measurement.retire_sealed_series",
+        "app.services.profile_sync.leave_copies",
         "app.services.profile_sync.lock_profile_families",
         "app.services.profile_sync.require_profile_source_write",
-        "app.services.profile_sync.require_replaceable_mirrors"
+        "app.services.profile_sync.unwritable_copies"
       ],
       "endpoint": "app.api.measurement.bulk_delete_measurements",
       "middleware": 0,
@@ -5401,6 +5412,7 @@
         "decrypt: app.api.measurement.import_measurements > app.security.boundary.open_family_cipher",
         "decrypt: app.api.measurement.import_measurements > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.measurement.import_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.measurement.import_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher",
         "parser: app.api.measurement.import_measurements > app.api.measurement._read_health_import > app.services.parser_algorithms.parse_health_isolated"
       ],
       "dependencies": [
@@ -5450,7 +5462,8 @@
     {
       "cost_evidence": [
         "decrypt: app.api.measurement.sync_profile > app.services.profile_sync.backfill_user_measurements > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.measurement.sync_profile > app.services.profile_sync.backfill_user_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope"
+        "decrypt: app.api.measurement.sync_profile > app.services.profile_sync.backfill_user_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.measurement.sync_profile > app.services.profile_sync.backfill_user_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.measurement.sync_profile > app.deps.get_current_user",
@@ -5507,7 +5520,8 @@
       "cost_evidence": [
         "decrypt: app.api.measurement.commit_measurement_import > app.services.measurement_import.commit_import > app.security.boundary.open_family_cipher",
         "decrypt: app.api.measurement.commit_measurement_import > app.services.measurement_import.commit_import > app.services.measurement_import._commit_locked_import > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.measurement.commit_measurement_import > app.services.measurement_import.commit_import > app.services.measurement_import._commit_locked_import > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope"
+        "decrypt: app.api.measurement.commit_measurement_import > app.services.measurement_import.commit_import > app.services.measurement_import._commit_locked_import > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.measurement.commit_measurement_import > app.services.measurement_import.commit_import > app.services.measurement_import._commit_locked_import > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.measurement.commit_measurement_import > app.api.measurement._reject_measurement_import_commit_fields",
@@ -9837,6 +9851,7 @@
         "decrypt: app.api.integrations.oauth_complete > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.services.connector_ingest._persist_batch > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.integrations.oauth_complete > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.services.connector_ingest._persist_batch > app.services.measurement.recompute_rollups > app.security.boundary.open_family_cipher",
         "decrypt: app.api.integrations.oauth_complete > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.services.connector_ingest._persist_batch > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.integrations.oauth_complete > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.services.connector_ingest._persist_batch > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher",
         "decrypt: app.api.integrations.oauth_complete > app.services.oauth_health.sync_oauth_integration > app.services.oauth_health._persist_pulled_activities > app.security.boundary.open_family_cipher",
         "decrypt: app.api.integrations.oauth_complete > app.services.oauth_health.sync_oauth_integration > app.services.oauth_health._persist_pulled_activities > app.services.oauth_health._persist_one > app.services.connector_activity.upsert_pulled_night > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.integrations.oauth_complete > app.services.oauth_health.sync_oauth_integration > app.services.oauth_health._persist_pulled_activities > app.services.oauth_health._persist_one > app.services.connector_activity.upsert_pulled_night > app.services.sleep.create_sleep_entry > app.security.boundary.family_cipher_scope",
@@ -9886,6 +9901,7 @@
         "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.services.connector_ingest._persist_batch > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.services.connector_ingest._persist_batch > app.services.measurement.recompute_rollups > app.security.boundary.open_family_cipher",
         "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.services.connector_ingest._persist_batch > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.services.connector_ingest._persist_batch > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher",
         "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.integrations.read_sync_grant > app.services.oauth_health._load_bundle > app.security.boundary.open_family_cipher",
         "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.oauth_health._persist_pulled_activities > app.security.boundary.open_family_cipher",
         "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.oauth_health._persist_pulled_activities > app.services.oauth_health._persist_one > app.services.connector_activity.upsert_pulled_night > app.security.boundary.family_cipher_scope",
@@ -13663,7 +13679,8 @@
     {
       "cost_evidence": [
         "decrypt: app.api.capabilities.invite_accept > app.api.units.accept_invitation_action > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.capabilities.invite_accept > app.api.units.accept_invitation_action > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope"
+        "decrypt: app.api.capabilities.invite_accept > app.api.units.accept_invitation_action > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.capabilities.invite_accept > app.api.units.accept_invitation_action > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.capabilities.invite_accept > app.deps.get_current_user",
@@ -14347,9 +14364,10 @@
     {
       "cost_evidence": [
         "decrypt: app.api.v1.measurements.create_measurement > app.api.measurement.log_measurement > app.api.measurement._held_copies > app.services.measurement.find_held_copies > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.v1.measurements.create_measurement > app.api.measurement.log_measurement > app.api.measurement._refresh_replaced_mirrors > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher",
         "decrypt: app.api.v1.measurements.create_measurement > app.api.measurement.log_measurement > app.services.measurement.create_measurement > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.v1.measurements.create_measurement > app.api.measurement.log_measurement > app.services.profile_sync.mirror_measurement > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope"
+        "decrypt: app.api.v1.measurements.create_measurement > app.api.measurement.log_measurement > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.v1.measurements.create_measurement > app.api.measurement.log_measurement > app.services.profile_sync.mirror_measurement > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.v1.measurements.create_measurement > app.api.measurement.log_measurement > app.services.profile_sync.mirror_measurement > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.v1.measurements.create_measurement > app.api.measurement._reject_measurement_canonical_fields",
@@ -14377,10 +14395,12 @@
     {
       "cost_evidence": [
         "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.api.measurement._held_copies > app.services.measurement.find_held_copies > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.api.measurement._refresh_replaced_mirrors > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher",
         "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.services.measurement.overwrite_chunk_readings > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope"
+        "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.services.profile_sync.catch_up_copies > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.services.profile_sync.catch_up_copies > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.v1.measurements.batch_create_measurements > app.api.measurement._reject_measurement_canonical_fields",

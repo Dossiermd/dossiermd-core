@@ -196,3 +196,135 @@ async def test_two_uploads_of_one_kept_reading_in_a_batch_store_the_last(client)
     await _send(client, token, a, total(a_self, 900, MORNING), total(a_self, 9000, NOON))
     assert await _listed(client, token, a, a_self) == [9000]
     assert await _values(client, token, b) == [800]
+
+
+async def _delete_reading(client, token: str, unit: str, member: str, reading_id: str) -> None:
+    r = await client.delete(f"/families/{unit}/measurements/{reading_id}", headers=_auth(token))
+    assert r.status_code == 204, r.text
+
+
+async def _reimport(client, token: str, unit: str, member: str, reading_id: str) -> None:
+    r = await client.delete(
+        f"/families/{unit}/measurements",
+        headers=_auth(token),
+        params={"member_id": member, "source": "health_app"},
+    )
+    assert r.status_code == 204, r.text
+
+
+async def _sync_profile(client, token: str, unit: str) -> None:
+    r = await client.post(f"/families/{unit}/profile-sync", headers=_auth(token))
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("remove", [_delete_reading, _reimport])
+@pytest.mark.parametrize("make", [total, water])
+async def test_a_deleted_reading_leaves_the_copy_in_a_read_only_unit(client, make, remove):
+    token, [(a, a_self), (b, b_self), (c, c_self)] = await _three_units(
+        client, f"left-{make.__name__}-{remove.__name__}@example.com"
+    )
+    [first] = await _send(client, token, a, make(a_self, 800, MORNING))
+    await _role_in(b, Role.viewer)
+    await remove(client, token, a, a_self, first["id"])
+    assert await _listed(client, token, a, a_self) == []
+    assert await _values(client, token, b) == [800]
+    assert await _listed(client, token, c, c_self) == []
+
+    # The copy left there never brings the deleted reading back.
+    await _role_in(b, Role.owner)
+    await _sync_profile(client, token, a)
+    assert (await _stored(a), await _stored(b), await _stored(c)) == (0, 1, 0)
+    assert await _listed(client, token, b, b_self) == [800]
+
+    # The same day sent again takes its place, also at another time.
+    await _send(client, token, a, make(a_self, 9000, NOON))
+    for unit, member in ((a, a_self), (b, b_self), (c, c_self)):
+        assert await _listed(client, token, unit, member) == [9000]
+    assert await _stored(b) == 1
+
+
+async def test_deleting_leaves_a_read_only_units_own_reading_as_listed(client):
+    """``b`` holds its own reading of that moment, which hides the copy: only its own stays."""
+    token, a, a_self, b = await _two_units(client, "left-hidden@example.com")
+    b_self = await _self_in(client, token, b)
+    await _send(client, token, b, reading(b_self, value=64, overwrite=True))
+    [mine] = await _send(client, token, a, reading(a_self, value=60, overwrite=True))
+    assert await _stored(b) == 2
+    await _role_in(b, Role.viewer)
+    await _delete_reading(client, token, a, a_self, mine["id"])
+    assert await _values(client, token, b) == [64]
+    assert await _stored(b) == 1
+
+
+async def test_a_copy_left_behind_catches_up_when_access_comes_back(client):
+    """The phone doesn't send a finished day again: any later upload brings the copy up to date."""
+    token, a, a_self, b = await _two_units(client, "left-catch-up@example.com")
+    b_self = await _self_in(client, token, b)
+    await _send(client, token, a, total(a_self, 800, MORNING), water(a_self, 1, MORNING))
+    await _role_in(b, Role.viewer)
+    await _send(client, token, a, total(a_self, 9000, NOON), water(a_self, 3, NOON))
+    heart = reading(a_self, value=61, overwrite=True)
+    await _send(client, token, a, heart)
+    assert await _values(client, token, b) == [1, 800]
+
+    await _role_in(b, Role.owner)
+    await _send(client, token, a, heart)
+    assert 9000 in await _listed(client, token, b, b_self)
+    assert [v for v in await _listed(client, token, b, b_self) if v != 61] == [3, 9000]
+
+
+async def test_a_copy_edited_by_hand_is_kept_when_access_comes_back(client):
+    token, a, a_self, b = await _two_units(client, "left-edited@example.com")
+    b_self = await _self_in(client, token, b)
+    await _send(client, token, a, total(a_self, 800, MORNING))
+    await _role_in(b, Role.viewer)
+    await _send(client, token, a, total(a_self, 9000, NOON))
+    await _role_in(b, Role.owner)
+    [copy] = (await client.get(f"/families/{b}/measurements", headers=_auth(token))).json()
+    r = await client.patch(
+        f"/families/{b}/measurements/{copy['id']}", headers=_auth(token), json={"value": 5000}
+    )
+    assert r.status_code == 200, r.text
+    await _send(client, token, a, reading(a_self, value=61, overwrite=True))
+    await _sync_profile(client, token, a)
+    assert 5000 in await _listed(client, token, b, b_self)
+    assert 9000 not in await _listed(client, token, b, b_self)
+
+
+async def test_a_single_overwrite_edits_the_reading_where_it_is(client):
+    token, a, a_self, b = await _two_units(client, "left-single@example.com")
+    body = {
+        "member_id": a_self,
+        "metric_type": "weight",
+        "value": 70,
+        "unit": "kg",
+        "measured_at": NOON.isoformat(),
+        "overwrite": True,
+    }
+    url = f"/families/{a}/measurements"
+    first = await client.post(url, headers=_auth(token), json=body)
+    await _role_in(b, Role.viewer)
+    again = await client.post(url, headers=_auth(token), json=body | {"value": 71})
+    assert again.status_code == 201, again.text
+    assert again.json()["id"] == first.json()["id"]
+    assert await _listed(client, token, a, a_self) == [71]
+    assert await _values(client, token, b) == [70]
+
+
+async def test_one_upload_replaces_two_readings_with_copies_that_stay(client):
+    token, a, a_self, b = await _two_units(client, "left-two@example.com")
+    await _send(client, token, a, total(a_self, 700, MORNING), total(a_self, 800, NOON))
+    async with db.SessionLocal() as session:
+        kept = await session.scalar(
+            select(Measurement).where(
+                Measurement.family_id == uuid.UUID(a), Measurement.origin_id.is_(None)
+            )
+        )
+        kept.total_day = None  # so that the next upload is stored beside it
+        await session.commit()
+    await _send(client, token, a, total(a_self, 750, MORNING))
+    assert await _listed(client, token, a, a_self) == [750, 800]
+    await _role_in(b, Role.viewer)
+    await _send(client, token, a, total(a_self, 9000, NOON))
+    assert await _listed(client, token, a, a_self) == [9000]
+    assert await _values(client, token, b) == [750, 800]

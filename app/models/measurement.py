@@ -164,6 +164,12 @@ class Measurement(UUIDPrimaryKey, Timestamps, Base):
     origin_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("measurements.id", ondelete="CASCADE"), default=None, index=True
     )
+    # Set on a copy that kept its reading when the original was replaced or deleted by someone who
+    # may not write to this family; NULL on every other row. It holds the original's custom name
+    # as stored in ITS family ("" for a built-in metric). A deleted original's copy has no
+    # ``origin_id`` any more, but is never mirrored out, and the name is how the same reading sent
+    # again finds it without this family's keys. See ``left_behind_copies`` in profile_sync.
+    left_behind: Mapped[str | None] = mapped_column(String(60), default=None)
     # The login that created this primary, or that re-sent this mirror's reading with keys (NULL
     # for workers, connectors, other mirrors and rows written before an earlier migration).
     # Tier-0 and server-stamped from the authenticated principal, never from the request body:
@@ -190,6 +196,12 @@ class Measurement(UUIDPrimaryKey, Timestamps, Base):
             "total_day",
             postgresql_where=text("total_day IS NOT NULL"),
             sqlite_where=text("total_day IS NOT NULL"),
+        ),
+        Index(
+            "ix_measurements_member_left_behind",
+            "member_id",
+            postgresql_where=text("left_behind IS NOT NULL"),
+            sqlite_where=text("left_behind IS NOT NULL"),
         ),
     )
 

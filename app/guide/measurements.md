@@ -636,7 +636,11 @@ own packed sample at that instant is replaced only when it differs. An API token
 A changed value replaces this unit's rows and is mirrored out like any new reading. When a row a batch would replace
 has a copy in a unit the caller may no longer write to, the batch edits that row in place, as an edit by hand does:
 that copy keeps its value, the copies in the other units are made again, and no row stops the rest of a phone's
-sync (`unwritable_copies`, `create_measurements_bulk` `in_place`). The unit that logged
+sync (`unwritable_copies`, `create_measurements_bulk` `in_place`). A single `POST` with `overwrite` does the same.
+Deleting such a reading (one, or a source's in bulk) leaves that copy to its unit as its own reading (`leave_copies`),
+as erasing a family does. Both mark the copy `left_behind`: it is never mirrored out, so a deleted reading can't come
+back, and once the person may write there again their next batch upload (or `POST /profile-sync`) replaces it with the
+original's value, or with the same reading sent again. Editing a linked copy by hand clears the mark. The unit that logged
 the original keeps its own value and lists only that one: **each unit keeps its own reading**, and no write
 deletes another unit's original. The extra copy stays stored but is left out by `listed_once()`, which every
 query that lists or counts `Measurement` rows for a person applies (reads, rollups, CSV, archive, hubs, RAG,

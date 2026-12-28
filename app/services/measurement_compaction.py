@@ -151,6 +151,7 @@ def _candidate_filter(stmt, watermark: datetime.datetime, settle: datetime.datet
         Measurement.measured_at < watermark,
         Measurement.created_at < settle,
         Measurement.origin_id.is_(None),  # never pack a mirror
+        Measurement.left_behind.is_(None),  # nor what is left of one
         Measurement.notes_ciphertext.is_(None),  # a noted reading stays a row
         Measurement.document_id.is_(None),  # a chunk has no room for the document link
         or_(Measurement.custom_metric.is_(None), Measurement.custom_metric != "h1:v3blind"),
