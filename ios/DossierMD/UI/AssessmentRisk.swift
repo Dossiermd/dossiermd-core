@@ -20,10 +20,14 @@ import SwiftUI
 func riskAnnouncement(
     fired: [QuestionnaireItemFlagOut], bandSeverity: String?, category: String?, advice: String?
 ) -> String {
-    if !fired.isEmpty { return fired.map { "\($0.label). \($0.advice)" }.joined(separator: " ") }
-    let help = needsCrisisResources(anyCrisisFlag: false, bandSeverity: bandSeverity, category: category)
-        ? "Where to get help." : nil
-    return [help, advice].compactMap { $0 }.joined(separator: " ")
+    var parts = fired.map { "\($0.label). \($0.advice)" }
+    // A crisis answer already shows where to get help beside itself.
+    if !fired.contains(where: \.crisis),
+       needsCrisisResources(anyCrisisFlag: false, bandSeverity: bandSeverity, category: category) {
+        parts.append("Where to get help.")
+    }
+    if let advice { parts.append(advice) }
+    return parts.joined(separator: " ")
 }
 
 struct CrisisResources: View {
