@@ -444,6 +444,62 @@ async def test_a_vetoed_grant_cannot_be_requested_again_until_it_is_sealed_afres
         assert len(sent) == 2
 
 
+async def test_a_finished_emergency_hold_keeps_no_address_and_no_share(
+    sent: list[tuple[str, str, str]],
+) -> None:
+    stack = _Stack()
+    vetoed, released = (stack.breakglass_body(uuid.uuid4()) for _ in range(2))
+    release = f"/breakglass/{released['request_id']}/release"
+    async with stack.client() as hc:
+
+        async def post(path: str, body: dict | None = None) -> httpx.Response:
+            return await hc.post(path, headers=stack.auth, json=body)
+
+        for body in (vetoed, released):
+            assert (await post("/breakglass/start", body)).status_code == 201
+        assert (await post(f"/breakglass/{vetoed['request_id']}/veto")).json() == {"vetoed": True}
+        stack.now += 3600
+        granted = {"grant_id": released["grant_id"]}
+        assert (await post(release, granted)).status_code == 200
+
+        assert hsm._purge_finished_holds(stack.state) == 0
+        assert (await post(release, granted)).status_code == 200  # a lost answer is sent again
+        stack.now += 24 * 3600
+        assert hsm._purge_finished_holds(stack.state) == 2
+        assert hsm._purge_finished_holds(stack.state) == 0
+        for row in stack.rows("breakglass_holds"):
+            assert row["owner_email"] == "" and len(row["wrapped_share_b"]) == 32
+        assert (await post(release, granted)).status_code == 404
+
+        # The veto still holds for the share it answered, and the owner's link still answers.
+        again = await post("/breakglass/start", {**vetoed, "request_id": str(uuid.uuid4())})
+        assert again.json()["detail"]["code"] == "breakglass_grant_vetoed"
+        link = next(word for word in sent[0][2].split() if "kind=breakglass#r=" in word)
+        token = parse_qs(urlsplit(link).fragment)["t"][0]
+        late = await hc.post(
+            "/public/breakglass/veto", json={"request_id": vetoed["request_id"], "token": token}
+        )
+        assert late.json() == {"status": "vetoed"}
+
+
+async def test_an_unused_emergency_hold_goes_after_thirty_days(
+    sent: list[tuple[str, str, str]],
+) -> None:
+    stack = _Stack()
+    body = stack.breakglass_body(uuid.uuid4())
+    async with stack.client() as hc:
+        started = await hc.post("/breakglass/start", headers=stack.auth, json=body)
+        stack.now = started.json()["release_at"] + 30 * 24 * 3600 - 1
+        assert hsm._purge_finished_holds(stack.state) == 0
+        stack.now += 1
+        assert hsm._purge_finished_holds(stack.state) == 1
+        assert stack.rows("breakglass_holds") == []
+        # Nobody declined it, so the contact may ask again, and the owner is told again.
+        again = {**body, "request_id": str(uuid.uuid4())}
+        restarted = await hc.post("/breakglass/start", headers=stack.auth, json=again)
+        assert restarted.status_code == 201 and len(sent) == 2
+
+
 # ---------------------------------------------------------------- public limiter (4c)
 
 

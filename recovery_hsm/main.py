@@ -120,6 +120,11 @@ _WARNING_INTERVAL_S = 60.0
 # own row then too). ``_purge_finished_holds`` runs with the warning loop.
 _CLOSED_HOLD_PURGE_S = 24 * 3600
 _EXPIRED_HOLD_PURGE_S = 7 * 24 * 3600
+# An emergency hold closes the same way, but its row stays without the owner's address and the
+# key share: a veto is final for the share it answered, and the owner's link still says what
+# happened. One that nobody released or vetoed goes 30 days after its release time; the contact
+# may come late, and has to ask again after that.
+_EXPIRED_BREAKGLASS_PURGE_S = 30 * 24 * 3600
 # docker-compose.yml's fallback seed. It is public, so the key it derives protects nothing.
 _DEV_SEED = bytes(range(1, 33))
 
@@ -822,7 +827,8 @@ def _run_tick_warnings(st: RecoveryHsmState) -> int:
 def _purge_finished_holds(st: RecoveryHsmState) -> int:
     """Delete holds that can no longer do anything: cancelled or released more than
     ``_CLOSED_HOLD_PURGE_S`` ago, or past ``release_at`` by ``_EXPIRED_HOLD_PURGE_S``.
-    Returns how many rows went."""
+    A closed emergency hold is only emptied: no address, and a hash in place of the share.
+    Returns how many rows went or were emptied."""
     with st.lock:
         now = st.now()
         cur = st.conn.execute(
@@ -834,8 +840,26 @@ def _purge_finished_holds(st: RecoveryHsmState) -> int:
             """,
             (now - _CLOSED_HOLD_PURGE_S, now - _CLOSED_HOLD_PURGE_S, now - _EXPIRED_HOLD_PURGE_S),
         )
+        purged = int(cur.rowcount or 0)
+        cur = st.conn.execute(
+            "DELETE FROM breakglass_holds "
+            "WHERE vetoed_at IS NULL AND released_at IS NULL AND release_at <= ?",
+            (now - _EXPIRED_BREAKGLASS_PURGE_S,),
+        )
+        purged += int(cur.rowcount or 0)
+        closed = st.conn.execute(
+            "SELECT request_id, wrapped_share_b FROM breakglass_holds "
+            "WHERE owner_email != '' AND COALESCE(vetoed_at, released_at) <= ?",
+            (now - _CLOSED_HOLD_PURGE_S,),
+        ).fetchall()
+        for row in closed:
+            st.conn.execute(
+                "UPDATE breakglass_holds SET owner_email = '', wrapped_share_b = ? "
+                "WHERE request_id = ?",
+                (hashlib.sha256(row["wrapped_share_b"]).digest(), row["request_id"]),
+            )
+        purged += len(closed)
         st.conn.commit()
-    purged = int(cur.rowcount or 0)
     if purged:
         logger.info("recovery_hsm.holds_purged count=%d", purged)
     return purged
@@ -1404,8 +1428,8 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
             # switched off and on again) starts a new hold.
             vetoed = st.conn.execute(
                 "SELECT 1 FROM breakglass_holds "
-                "WHERE grant_id = ? AND vetoed_at IS NOT NULL AND wrapped_share_b = ?",
-                (gid, wrapped),
+                "WHERE grant_id = ? AND vetoed_at IS NOT NULL AND wrapped_share_b IN (?, ?)",
+                (gid, wrapped, hashlib.sha256(wrapped).digest()),
             ).fetchone()
             if vetoed is not None:
                 raise HTTPException(
@@ -1553,7 +1577,7 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
             row = st.conn.execute(
                 """
                 SELECT grant_id, wrapped_share_b, delay_seconds, requested_at, release_at,
-                       vetoed_at, epoch
+                       vetoed_at, epoch, owner_email
                 FROM breakglass_holds WHERE request_id = ?
                 """,
                 (rid,),
@@ -1568,11 +1592,14 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
                 release_at,
                 vetoed_at,
                 stored_epoch,
+                owner_email,
             ) = row
             if stored_gid != gid:
                 raise HTTPException(status.HTTP_403_FORBIDDEN, "grant mismatch")
             if vetoed_at is not None:
                 raise HTTPException(status.HTTP_409_CONFLICT, "breakglass hold vetoed")
+            if not owner_email:  # released long ago and emptied since
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "breakglass hold not found")
             if now < int(release_at) or now < int(requested_at) + int(delay_seconds):
                 raise HTTPException(
                     status.HTTP_425_TOO_EARLY,
