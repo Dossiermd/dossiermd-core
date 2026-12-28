@@ -1756,14 +1756,23 @@ export const api = {
     round: () => Promise<T>,
     /** What the person does first (the passkey prompt): keeps the key, never holds the app. */
     prompt?: () => Promise<void>,
+    /** Aborted when the person leaves the page. Read before the app is published, because every
+     *  sign-in that works leaves the page too. */
+    signal?: AbortSignal,
   ): Promise<T> => {
     let release = () => {};
     try {
       const { result, muk, lapsed } = await withPendingTwofaMuk(challenge, async () => {
         await prompt?.();
+        signal?.throwIfAborted();
         release = holdForVaultOpening();
         return round();
-      });
+      }, signal);
+      if (signal?.aborted) {
+        muk?.fill(0);
+        await Promise.resolve(browserSession.logout()).catch(() => {});
+        throw signal.reason;
+      }
       if (muk) await unlockAfterOpaqueSignin(muk);
       else if (lapsed) throw await abandonSignin(null);
       return result;

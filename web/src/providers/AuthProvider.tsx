@@ -66,10 +66,11 @@ interface AuthContextValue {
   // code and calls completeTwofa), `{ passkey }` when its factor is a passkey (caller then calls
   // completePasskeyFactor); returns null when login completed normally.
   login: (email: string, password: string, proof?: OwnerProof, secretKey?: string | null) => Promise<string | { passkey: string } | null>;
-  completeTwofa: (challenge: string, code: string, proof?: OwnerProof) => Promise<void>;
-  completePasskeyFactor?: (challenge: string) => Promise<void>;
+  // The sign-ins with a second step take a signal the page aborts when the person leaves it.
+  completeTwofa: (challenge: string, code: string, proof?: OwnerProof, signal?: AbortSignal) => Promise<void>;
+  completePasskeyFactor?: (challenge: string, signal?: AbortSignal) => Promise<void>;
   // Returns a challenge when an enrolled second factor is required, as password login does.
-  loginWithPasskey: (email?: string) => Promise<string | void>;
+  loginWithPasskey: (email?: string, signal?: AbortSignal) => Promise<string | void>;
   logout: () => void;
   refreshUser: () => Promise<void>;
   setFeatureVisibility?: (key: string, visible: boolean) => Promise<boolean>;
@@ -133,6 +134,23 @@ function trustedByAnswer(queued: ServerKeyConfirmRequest, answered: ServerKeyCon
     queued.recoverySha256Hex === null &&
     queued.fingerprint === null
   );
+}
+
+/** The browser's passkey prompt for a sign-in. Leaving the page closes it, and an answer that
+ *  comes anyway is not sent. */
+async function askForPasskey(options: unknown, signal?: AbortSignal) {
+  const webauthn = await import("@simplewebauthn/browser");
+  signal?.throwIfAborted();
+  const close = () => webauthn.WebAuthnAbortService.cancelCeremony();
+  signal?.addEventListener("abort", close);
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const credential = await webauthn.startAuthentication({ optionsJSON: options as any });
+    signal?.throwIfAborted();
+    return credential;
+  } finally {
+    signal?.removeEventListener("abort", close);
+  }
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -530,10 +548,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return null;
   };
 
-  const completeTwofa = async (challenge: string, code: string, proof?: OwnerProof) => {
+  const completeTwofa = async (challenge: string, code: string, proof?: OwnerProof, signal?: AbortSignal) => {
     // The key derived at the password step unlocks the vault once the code is accepted; a vault
     // that stays locked fails the sign-in (api.completeOpaqueFactor).
-    await api.completeOpaqueFactor(challenge, () => api.twofaVerify(challenge, code, proof));
+    await api.completeOpaqueFactor(challenge, () => api.twofaVerify(challenge, code, proof), undefined, signal);
     clearUserFormatPreferences();
     setUser(null);
     await refreshUser();
@@ -541,25 +559,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // The signed challenge carries the owner lane (`owner_attempt`), so a sign-in link needs no
   // proof here, as /2fa/verify's does not.
-  const completePasskeyFactor = async (challenge: string) => {
+  const completePasskeyFactor = async (challenge: string, signal?: AbortSignal) => {
     let answer!: { handle: string; credential: Record<string, unknown> };
     await api.completeOpaqueFactor(challenge, () => api.passkeyFactorComplete({ challenge, ...answer }), async () => {
       const { handle, options } = await api.passkeyFactorBegin({ challenge });
-      const { startAuthentication } = await import("@simplewebauthn/browser");
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const credential = await startAuthentication({ optionsJSON: options as any });
+      const credential = await askForPasskey(options, signal);
       answer = { handle, credential: credential as unknown as Record<string, unknown> };
-    });
+    }, signal);
     clearUserFormatPreferences();
     setUser(null);
     await refreshUser();
   };
 
-  const loginWithPasskey = async (email?: string) => {
+  const loginWithPasskey = async (email?: string, signal?: AbortSignal) => {
     const { handle, options } = await api.passkeyLoginBegin(email);
-    const { startAuthentication } = await import("@simplewebauthn/browser");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const credential = await startAuthentication({ optionsJSON: options as any });
+    const credential = await askForPasskey(options, signal);
     const result = await api.passkeyLoginComplete({ handle, credential });
     if ("totp_required" in result && result.totp_required && result.challenge) return result.challenge;
     clearUserFormatPreferences();
