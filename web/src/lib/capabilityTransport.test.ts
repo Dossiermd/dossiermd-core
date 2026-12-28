@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createCapabilityMemory, openPastedLinks, type OpenPost } from "@/bootstrap/capability";
+import { bootstrapCapability, createCapabilityMemory, dropCapability, openPastedLinks, type OpenPost } from "@/bootstrap/capability";
 import { parseAuthRetry } from "./authMessages";
 import { CAPABILITY_LANDINGS, captureAndClear, captureCapability, captureRescue, isCapabilityUnavailable, isRetiredCapability, RESCUE_LANDING, type CapturedCapability } from "./capabilityTransport";
 
@@ -23,6 +23,21 @@ describe("openPastedLinks", () => {
     } as never);
     changed();
     expect(reload).toHaveBeenCalledTimes(reloads);
+  });
+
+  it("keeps a sign-up in progress when the link from its code email is pasted into the same tab", () => {
+    bootstrapCapability(at("/accept-invite#token=offer"), () => {}, vi.fn<OpenPost>(() => new Promise(() => {})));
+    const reload = vi.fn(), replaceState = vi.fn();
+    let changed = () => {};
+    openPastedLinks({
+      location: { ...at("/accept-invite#token=proof&challenge_id=11111111-1111-4111-8111-111111111111&mode=create"), reload },
+      history: { replaceState },
+      addEventListener: (_: string, listener: () => void) => { changed = listener; },
+    } as never);
+    changed();
+    expect(reload).not.toHaveBeenCalled();
+    expect(replaceState).toHaveBeenCalledExactlyOnceWith(null, "", "/accept-invite");
+    dropCapability();
   });
 });
 

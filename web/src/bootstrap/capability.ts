@@ -298,10 +298,15 @@ export function bootstrapCapability(
 }
 
 /** A link pasted into a tab that already shows the app changes only the fragment, so nothing loads
- *  and its secret would stay in the address bar. Load it as a newly opened link. */
-export function openPastedLinks(win: Pick<Window, "location" | "addEventListener"> = window): void {
+ *  and its secret would stay in the address bar. Load it as a newly opened link. The one from a code
+ *  email is only cleared while its invitation is open here: the sign-up it belongs to lives in this
+ *  tab's memory, and the code still finishes it. */
+export function openPastedLinks(win: Pick<Window, "location" | "history" | "addEventListener"> = window): void {
   win.addEventListener("hashchange", () => {
-    if (captureRescue(win.location) || captureCapability(win.location)) win.location.reload();
+    const pasted = captureCapability(win.location);
+    if (pasted && "invite" in pasted && pasted.invite && owner?.purpose === "invite" && !owner.snapshot().invite) {
+      win.history.replaceState(null, "", pasted.cleanPath);
+    } else if (pasted || captureRescue(win.location)) win.location.reload();
   });
 }
 
