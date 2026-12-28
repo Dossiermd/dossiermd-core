@@ -766,7 +766,6 @@ private fun AttachmentRow(
                     enabled = !busy,
                     onValueChange = onPassword,
                     label = { Text("Password") },
-                    placeholder = { Text("Not needed") },
                     supportingText = { Text("Only if the file itself is protected.") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),

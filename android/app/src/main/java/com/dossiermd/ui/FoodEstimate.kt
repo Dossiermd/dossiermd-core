@@ -262,7 +262,7 @@ internal fun EstimateTab(
                 onValueChange = { description = it },
                 enabled = !locked,
                 label = { Text("Describe your meal") },
-                placeholder = { Text("2 eggs, wholemeal toast, black coffee") },
+                placeholder = { Text("e.g. 2 eggs, wholemeal toast, black coffee") },
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth(),
             )

@@ -361,7 +361,7 @@ internal fun UploadDocumentDialog(
                 if (needsPassword) MutedText("This file is password-protected. The password is used once and isn't saved.")
                 OutlinedTextField(
                     value = password, onValueChange = { password = it }, enabled = !locked,
-                    label = { Text("Password") }, placeholder = { Text("Not needed") },
+                    label = { Text("Password") }, placeholder = if (needsPassword) null else ({ Text("Not needed") }),
                     supportingText = { Text(pwError ?: "Only if the file itself is protected.") },
                     singleLine = true, isError = pwError != null,
                     visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),

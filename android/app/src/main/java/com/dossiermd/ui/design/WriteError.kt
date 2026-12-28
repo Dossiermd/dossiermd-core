@@ -12,6 +12,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -43,11 +44,14 @@ import com.dossiermd.ui.theme.toneTint
 fun WriteError(message: String?, modifier: Modifier = Modifier) {
     // A wait that has run out leaves an empty message behind (AuthRetryState.errorMessage).
     val text = message?.takeUnless { it.isBlank() } ?: return
+    // A wait counts down in this text every second (AuthRetryState.message). Only the first wording
+    // is announced: a message that differs from it by its numbers alone is on screen, not spoken.
+    val announced = remember(text.filterNot(Char::isDigit)) { text }
     val scheme = MaterialTheme.colorScheme
     Row(
         // The outer edge keeps the banner off the sentence above it in a dialog without row spacing.
         modifier.fillMaxWidth().padding(vertical = 4.dp)
-            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+            .semantics(mergeDescendants = true) { if (text == announced) liveRegion = LiveRegionMode.Polite }
             .background(
                 // The sign-in cover is dark in both themes, so the light tint would hide its text.
                 if (LocalOnCover.current) scheme.error.copy(alpha = 0.16f) else toneTint(Tone.CLAY),

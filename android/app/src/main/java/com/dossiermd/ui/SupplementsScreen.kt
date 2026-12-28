@@ -4165,10 +4165,10 @@ internal fun DoseChangeDialog(
                     label = { Text("Medication") }, placeholder = { Text("e.g. Sertraline") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(from, { from = it }, enabled = !locked,
-                    label = { Text("From") }, placeholder = { Text("50 mg") },
+                    label = { Text("From") }, placeholder = { Text("e.g. 50 mg") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(to, { to = it }, enabled = !locked,
-                    label = { Text("To") }, placeholder = { Text("100 mg") },
+                    label = { Text("To") }, placeholder = { Text("e.g. 100 mg") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 if (locked) MutedText("Date of change: ${fmtDate(date)}")
                 else DateField("Date of change", date) { date = it }
