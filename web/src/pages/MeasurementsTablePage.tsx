@@ -10,6 +10,7 @@ import { AddMeasurementDialog } from "@/components/AddMeasurementDialog";
 import { PollReadError } from "@/components/PollReadError";
 import { ReadingDocument } from "@/components/ReadingDocument";
 import { EditMeasurementDialog } from "@/components/EditMeasurementDialog";
+import { WriteGate } from "@/components/WriteGate";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -25,7 +26,7 @@ import { readState, sectionReadError } from "@/lib/readState";
 import { ownWrite } from "@/lib/realtime";
 import { SOURCE_LABEL } from "@/lib/labs";
 import { rangeVerdictLabel } from "@/lib/ranges";
-import { measurementSourceLabel, METRICS, metricLabel } from "@/lib/schedule";
+import { customMetricLabel, measurementSourceLabel, METRICS, metricLabel } from "@/lib/schedule";
 import { readingStatus, type SummaryState } from "@/lib/measurementSummary";
 import { useReadingPolicies } from "@/lib/useMeasurementSummary";
 import type { Measurement, MetricType } from "@/lib/types";
@@ -234,7 +235,7 @@ function MeasurementsTableContent() {
     ? all.find((m) => (m.custom_metric || m.metric_type) === scopedKey)
     : undefined;
   const scopedLabel = scopedSample
-    ? scopedSample.custom_metric || metricLabel(scopedSample.metric_type)
+    ? (scopedSample.custom_metric ? customMetricLabel(scopedSample.custom_metric) : metricLabel(scopedSample.metric_type))
     : "";
 
   // Full member export is built SERVER-SIDE with constant memory (keyset pagination), so it
@@ -246,6 +247,14 @@ function MeasurementsTableContent() {
   // search is deliberately NOT sent — it filters on decrypted text the server can't match in
   // SQL, so the button says what it covers instead of quietly dropping it.
   const filtered = !!metric || !!source;
+  const anyFilterActive = filtered || !!before || !!q.trim() || unusualOnly;
+  const clearFilters = () => {
+    setMetric("");
+    setSource("");
+    setQ("");
+    setBefore("");
+    setUnusualOnly(false);
+  };
   const exportCsv = useMutation({
     mutationFn: () => { const fileId = newFileId(); return recentAuth.run({kind: "csv", familyId: activeUnit!.id, filters: {
       member_id: activeMemberObj?.id, metric_type: serverMetricType,
@@ -276,7 +285,7 @@ function MeasurementsTableContent() {
     }
   }
   const sortIcon = (k: SortKey) =>
-    sort === k ? (dir === "asc" ? <ArrowUp className="inline size-3" /> : <ArrowDown className="inline size-3" />) : null;
+    sort === k ? (dir === "asc" ? <ArrowUp className="inline size-3" aria-hidden="true" /> : <ArrowDown className="inline size-3" aria-hidden="true" />) : null;
 
   if (!activeUnit) return <Spinner />;
 
@@ -285,13 +294,13 @@ function MeasurementsTableContent() {
   // failed readings read said "No readings match."; and a failed person-range read classified
   // every reading against the built-in band instead of the person's own. Each claim below is made
   // only from a read that landed.
-  const readings = readState(measurements);
+  const readings = unusualOnly ? readState(outliers) : readState(measurements);
 
   return (
     <div className="">
       <Link
         to={`/measurements/${activeMember}`}
-        className="mb-3 inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-muted-foreground hover:text-foreground"
+        className="mb-3 inline-flex min-h-[44px] items-center gap-1.5 text-[12.5px] font-semibold text-muted-foreground hover:text-foreground"
       >
         <ChevronLeft className="size-4" /> Back to Measurements
       </Link>
@@ -302,18 +311,24 @@ function MeasurementsTableContent() {
           scopedSample?.unit ? ` · ${scopedSample.unit}` : ""
         }`}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               onClick={() => exportCsv.mutate()}
               disabled={!activeMemberObj || exportCsv.isPending || !boundsReady}
-              title="Download the full series for this person (all metrics, all time)"
+              title={
+                filtered
+                  ? "Download the matching readings for the selected metric, source, and date filters"
+                  : "Download the full series for this person (all metrics, all time)"
+              }
             >
               <Download className="size-4" />{" "}
               {exportCsv.isPending ? "Exporting…" : filtered ? "Export these" : "Export CSV"}
             </Button>
             {activeMemberObj && (
-              <AddMeasurementDialog familyId={activeUnit.id} member={activeMemberObj} />
+              <WriteGate>
+                <AddMeasurementDialog familyId={activeUnit.id} member={activeMemberObj} />
+              </WriteGate>
             )}
           </div>
         }
@@ -326,7 +341,7 @@ function MeasurementsTableContent() {
               so the control never reads "All metrics" over a filtered table. */}
           {(metric && !metrics.includes(metric) ? [...metrics, metric] : metrics).map((m) => (
             <option key={m} value={m}>
-              {metricLabel(m as MetricType) || m}
+              {METRICS.some((x) => x.value === m) ? metricLabel(m as MetricType) : customMetricLabel(m)}
             </option>
           ))}
         </Select>
@@ -338,7 +353,7 @@ function MeasurementsTableContent() {
             </option>
           ))}
         </Select>
-        <Input placeholder="Search notes…" value={q} onChange={(e) => setQ(e.target.value)} className="w-48" />
+        <Input aria-label="Search notes" placeholder="Search notes…" value={q} onChange={(e) => setQ(e.target.value)} className="w-48" />
         {/* The outlier review — offered only when there IS something to review, so a person
             with clean data is never nudged toward a near-miss list. */}
         {outlierCount > 0 && (
@@ -390,23 +405,57 @@ function MeasurementsTableContent() {
       ) : readings.state === "unavailable" ? (
         <PollReadError
           message={sectionReadError("this person's readings")}
-          onRetry={() => void measurements.refetch()}
+          onRetry={() => void (unusualOnly ? outliers.refetch() : measurements.refetch())}
           checking={false}
         />
       ) : rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No readings match{measurements.hasNextPage ? " in what's loaded — load older readings below" : ""}.
-        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-muted-foreground">
+            No readings match{!unusualOnly && measurements.hasNextPage ? " in what's loaded — load older readings below" : ""}.
+          </p>
+          {anyFilterActive && (
+            <Button variant="outline" size="sm" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          )}
+        </div>
       ) : (
         <Table>
           <THead>
             <tr>
-              <TH className="cursor-pointer" onClick={() => toggleSort("measured_at")}>
-                Date &amp; time {sortIcon("measured_at")}
+              <TH
+                className="cursor-pointer"
+                aria-sort={sort === "measured_at" ? (dir === "asc" ? "ascending" : "descending") : "none"}
+                onClick={() => toggleSort("measured_at")}
+              >
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 font-inherit hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleSort("measured_at");
+                  }}
+                >
+                  Date &amp; time {sortIcon("measured_at")}
+                </button>
               </TH>
               <TH>Metric</TH>
-              <TH align="right" className="cursor-pointer" onClick={() => toggleSort("value")}>
-                Value {sortIcon("value")}
+              <TH
+                align="right"
+                className="cursor-pointer"
+                aria-sort={sort === "value" ? (dir === "asc" ? "ascending" : "descending") : "none"}
+                onClick={() => toggleSort("value")}
+              >
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 font-inherit hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleSort("value");
+                  }}
+                >
+                  Value {sortIcon("value")}
+                </button>
               </TH>
               <TH>Unit</TH>
               <TH>Source</TH>
@@ -416,10 +465,18 @@ function MeasurementsTableContent() {
             </tr>
           </THead>
           <TBody>
-            {rows.map((m) => (
+            {rows.map((m) => {
+              const rowDescId = `tbl-row-${m.id}`;
+              const label = m.custom_metric ? customMetricLabel(m.custom_metric) : metricLabel(m.metric_type);
+              return (
               <TR key={m.id}>
-                <TD className="whitespace-nowrap">{formatDateTime(m.measured_at)}</TD>
-                <TD>{m.custom_metric || metricLabel(m.metric_type)}</TD>
+                <TD id={rowDescId} className="whitespace-nowrap">
+                  {formatDateTime(m.measured_at)}
+                  <span className="sr-only">
+                    {" "}— {label} {m.value}{m.value2 != null ? `/${m.value2}` : ""}{m.unit ? ` ${m.unit}` : ""}
+                  </span>
+                </TD>
+                <TD>{label}</TD>
                 <TD align="right" className="tabular-nums">
                   {m.value}
                   {m.value2 != null ? `/${m.value2}` : ""}
@@ -449,15 +506,18 @@ function MeasurementsTableContent() {
                 </TD>
                 <TD className="max-w-40 truncate text-muted-foreground">{m.notes ?? ""}</TD>
                 <TD align="right" className="whitespace-nowrap">
-                  <Button variant="ghost" size="icon" aria-label="Edit" onClick={() => setEditing(m)}>
-                    <Pencil className="size-4" />
-                  </Button>
-                  <Button variant="ghost" size="icon" aria-label="Delete" onClick={() => setToDelete(m)}>
-                    <Trash2 className="size-4" />
-                  </Button>
+                  <WriteGate>
+                    <Button variant="ghost" size="icon" aria-label="Edit" aria-describedby={rowDescId} onClick={() => setEditing(m)}>
+                      <Pencil className="size-4" />
+                    </Button>
+                    <Button variant="ghost" size="icon" aria-label="Delete" aria-describedby={rowDescId} onClick={() => setToDelete(m)}>
+                      <Trash2 className="size-4" />
+                    </Button>
+                  </WriteGate>
                 </TD>
               </TR>
-            ))}
+              );
+            })}
           </TBody>
         </Table>
       )}
@@ -497,6 +557,7 @@ function MeasurementsTableContent() {
         <EditMeasurementDialog
           familyId={activeUnit.id}
           measurement={editing}
+          memberName={activeMemberObj?.display_name}
           onClose={() => setEditing(null)}
           // The dialog's own write refreshes the readings (ownWrite).
           onSaved={() => setEditing(null)}

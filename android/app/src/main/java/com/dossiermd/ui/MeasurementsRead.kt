@@ -173,7 +173,7 @@ private suspend fun readOnlineMeasurements(
     val readings = index?.second ?: repo.rawApi.measurements(query.family, memberId=query.member, limit=50, tz=query.tz)
     val keys = METRIC_LABELS.keys + readings.filter { it.metric_type == "other" }.map { seriesKeyOf(it) }
     val selected = query.requestedMetric?.takeIf { it in keys }
-        ?: readings.maxByOrNull { it.measured_at }?.let { seriesKeyOf(it) } ?: "weight"
+        ?: readings.maxByOrNull { measuredMillis(it.measured_at) }?.let { seriesKeyOf(it) } ?: "weight"
     val custom = selected.takeIf { it.startsWith("other:") }?.removePrefix("other:")
     val metric = if (custom == null) selected else "other"
     // A custom series is narrowed server-side (`custom_metric`), so its siblings under `other`

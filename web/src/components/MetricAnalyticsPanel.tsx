@@ -54,7 +54,15 @@ function Stat({
 }) {
   return (
     // `min-w-0` + wrapping keep a long value inside its own grid cell.
-    <div className="min-w-0 py-1" title={help}>
+    <div
+      className={cn(
+        "min-w-0 py-1",
+        help && "rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      )}
+      title={help}
+      tabIndex={help ? 0 : undefined}
+      aria-label={help ? `${label}: ${value}. ${help}` : undefined}
+    >
       <p
         className={cn(
           "font-serif text-2xl font-medium tabular-nums leading-none [overflow-wrap:anywhere]",
@@ -109,7 +117,7 @@ const pct = (v: number | null | undefined) => (v == null ? null : Math.round(v))
 export function UrgentReading({ s, unit }: { s: SeriesSummary; unit: string }) {
   if (!s.urgency) return null;
   return (
-    <p className="text-sm font-medium text-ochre">
+    <p role="status" className="text-sm font-medium text-ochre">
       {latestReadingLabel(formatDateTime(s.urgency.observed_at))}:{" "}
       {num(s.urgency.value)}{s.urgency.value2 != null ? `/${num(s.urgency.value2)}` : ""}{unit ? ` ${unit}` : ""}
     </p>
@@ -265,7 +273,7 @@ export function MetricAnalyticsPanel({
             <Stat label="Daily average" value={`${num(daily.mean, 0)}${u}`} help="Per logged day." />
             <Stat label="Best day" value={`${num(daily.max, 0)}${u}`} />
             <Stat label="Total" value={`${num(daily.total, 0)}${u}`} />
-            <Stat label="Days logged" value={String(daily.days_logged)} />
+            <Stat label="Days logged" value={daily.days_logged != null ? String(daily.days_logged) : "—"} />
           </div>
         ) : (
           <>
@@ -628,7 +636,7 @@ function Insights({
   if (metric === "heart_rate") {
     return (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Stat label="Resting (lowest)" value={`${s.min != null ? Math.round(s.min) : "—"}${u}`} />
+        <Stat label="Lowest" value={`${s.min != null ? Math.round(s.min) : "—"}${u}`} />
         <Stat label="Peak" value={`${s.max != null ? Math.round(s.max) : "—"}${u}`} />
       </div>
     );
@@ -645,7 +653,6 @@ function Insights({
         <Stat
           label="Net change"
           value={`${change >= 0 ? "+" : ""}${num(change)}${u}`}
-          tone={change > 0 ? "text-ochre" : "text-success"}
         />
         <Stat
           label="Per week"

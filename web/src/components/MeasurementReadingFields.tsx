@@ -21,15 +21,20 @@ import { DECIMAL_HINT, formatClock } from "@/lib/utils";
 export const SWAP_PROMPT = "Diastolic is higher than systolic — did you swap them?";
 export { MEASUREMENT_OFFSET_REQUIRED as OFFSET_REQUIRED, MEASUREMENT_FUTURE_TIME as FUTURE_TIME } from "@/lib/measurementBackEntry";
 
-/** The first Save surfaces whichever concern applies (unusual → swapped → big jump); never a refusal. */
+/** The first Save surfaces whichever concern applies (unusual → swapped → big jump, with swapped
+ *  normal BP like 72/118 recognised before low-systolic unusual); never a refusal. */
 export function measurementSoftPrompt(args: {
   bounds: BoundsByMetric; metric: MetricType; unit: string; value: string; numeric: number | null;
   numeric2: number | null; paired: boolean; prev: Measurement | null; atMs: number;
 }): string | null {
   const { bounds, metric, unit, value, numeric, numeric2, paired, prev, atMs } = args;
+  const swapped = paired && numeric !== null && numeric2 !== null && looksSwapped(numeric, numeric2);
+  // A reversed normal BP (e.g. 72/118) has a systolic below soft_min only because the fields were
+  // swapped; check whether value2 would be a normal systolic so the user sees the swap hint.
+  if (swapped && numeric2 > numeric && !unusualNote(bounds, metric, numeric2, unit)) return SWAP_PROMPT;
   const unusual = numeric !== null ? unusualNote(bounds, metric, numeric, unit, value) : null;
   if (unusual) return unusual;
-  if (paired && numeric !== null && numeric2 !== null && looksSwapped(numeric, numeric2)) return SWAP_PROMPT;
+  if (swapped) return SWAP_PROMPT;
   if (numeric === null || !prev) return null;
   // Measured against the reading's own time — a month's gap allows a month's change.
   return bigJumpNote(metric, numeric, unit.trim() || null, prev.value, prev.unit, Date.parse(prev.measured_at), atMs);

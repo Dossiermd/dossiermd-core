@@ -16,7 +16,7 @@ internal suspend fun readHealthContext(api: ApiService, family: String, member: 
     do {
         val page = api.measurements(family, member, start = measurementBounds.start, end = measurementBounds.end, limit = 500, offset = offset, tz = measurementBounds.tz)
         result.addAll(page.filter { row ->
-            val at = runCatching { Instant.parse(row.measured_at) }.getOrNull()
+            val at = measurementInstant(row.measured_at)
             row.member_id == member && at != null && !at.isBefore(startAt) && at.isBefore(now)
         })
         offset += page.size
@@ -58,7 +58,10 @@ internal fun latestHealthReading(label: String, readings: List<MeasurementOut>, 
     if (member == null || sourceId == null) return null
     val metric = healthContextMetric(label) ?: return null
     return readings.asSequence().filter { it.member_id == member && it.source_id == sourceId }
-        .filter { (if (it.metric_type == "other") "other:${it.custom_metric}" else it.metric_type) == metric }
-        .mapNotNull { row -> runCatching { Instant.parse(row.measured_at) }.getOrNull()?.let { row to it } }
+        .filter {
+            val key = seriesKeyOf(it)
+            key == metric || (metric == "other:resting_heart_rate" && key == "resting_heart_rate")
+        }
+        .mapNotNull { row -> measurementInstant(row.measured_at)?.let { row to it } }
         .maxByOrNull { it.second }?.first
 }

@@ -246,4 +246,4 @@ private fun DrawScope.drawAgpBand(
 
 private fun fmtAgp(v: Double): String =
     if (v == floor(v)) v.toInt().toString()
-    else runCatching { String.format("%.1f", v) }.getOrElse { v.toString() }
+    else runCatching { String.format(java.util.Locale.ROOT, "%.1f", v) }.getOrElse { v.toString() }

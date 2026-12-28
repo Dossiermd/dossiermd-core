@@ -108,6 +108,7 @@ function rememberedUnit(
 }
 /** Remember only registry choices for known metrics; custom series keep their own text unit. */
 function rememberUnit(m: MetricType, unit: string) {
+  if (m === "other") return;
   const known = metricUnitOptions(m, "metric").concat(metricUnitOptions(m, "imperial"));
   if (known.length > 0 && !known.some((u) => u.toLowerCase() === unit.trim().toLowerCase())) return;
   try {
@@ -115,6 +116,16 @@ function rememberUnit(m: MetricType, unit: string) {
   } catch {
     /* ignore — preference is best-effort */
   }
+}
+
+function isStrictCalendarDate(value: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return false;
+  const y = parseInt(m[1], 10);
+  const mo = parseInt(m[2], 10);
+  const d = parseInt(m[3], 10);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
 }
 
 // TWIN: Android ui/AddMeasurementDialog.kt ↔ iOS Screens/PersonScreen.swift AddMeasurementDialog.
@@ -225,18 +236,21 @@ export function AddMeasurementDialog({
   const [offsetAt, setOffsetAt] = useState<number | null>(null);
   // Build the ISO timestamp, never in the future. A bare past date is logged at
   // midday to avoid TZ date-drift; a bare today is logged at "now" (pinned at submit,
-  // below); an explicit future time, a nonexistent (DST gap) time or an unresolved repeated
-  // hour is refused inline.
+  // below); a typed time without a date applies to today; an explicit future date/time,
+  // an invalid date, a nonexistent (DST gap) time or an unresolved repeated hour is refused inline.
+  const effectiveDate = date;
   const buildMeasuredAt = (): { iso?: string } | { error: string } => {
-    if (!date) return {}; // now
+    if (!effectiveDate) return {}; // now
+    if (!isStrictCalendarDate(effectiveDate)) return { error: "Enter a valid date." };
     if (!time) {
-      if (date >= today) return {}; // today (or guarded future) -> now
-      return { iso: zonedIso(date, "12:00") };
+      if (effectiveDate > today) return { error: FUTURE_TIME };
+      if (effectiveDate === today) return {}; // today -> now
+      return { iso: zonedIso(effectiveDate, "12:00") };
     }
     let at: number;
-    if (generated && generated.date === date && generated.time === time) at = generated.instantMs;
+    if (generated && generated.date === effectiveDate && generated.time === time) at = generated.instantMs;
     else {
-      const options = measurementTimeOptions(date, time, zone);
+      const options = measurementTimeOptions(effectiveDate, time, zone);
       if (!options.length) return { error: MEASUREMENT_TIME_GAP };
       const chosen = options.length === 1 ? options[0] : options.find((o) => o.instantMs === offsetAt);
       if (!chosen) return { error: OFFSET_REQUIRED };
@@ -682,7 +696,7 @@ export function AddMeasurementDialog({
         <Field
           label="Measurement name"
           htmlFor="ms-custom"
-          hint="Your own canonical name — reuse it to build a series."
+          hint="Reuse the same name each time to track it as a series."
         >
           <Combobox
             id="ms-custom"
@@ -706,8 +720,9 @@ export function AddMeasurementDialog({
   const switchMode = (next: "single" | "day") => {
     setMode(next);
     setFormError(null);
-    if (next === "day") setDate((d) => d || today);
+    if (next === "day") setDate((d) => d || (subject.is_deceased && subject.deceased_on ? subject.deceased_on : today));
   };
+  const maxDate = subject.is_deceased && subject.deceased_on && subject.deceased_on < today ? subject.deceased_on : today;
 
   return (
     <>
@@ -737,7 +752,9 @@ export function AddMeasurementDialog({
             <DialogDescription>
               {/* With a picker, the picker says who — "For …" would go stale on a switch. */}
               {!members && `For ${subject.display_name}. `}
-              Readings are encrypted and tracked over time.
+              {subject.is_deceased
+                ? "Historical record — this person is deceased."
+                : "Readings are encrypted and tracked over time."}
             </DialogDescription>
           </DialogHeader>
           {mode === "single" ? (
@@ -752,8 +769,8 @@ export function AddMeasurementDialog({
             <CaptureRangeContext familyId={familyId} draft={captureDraft} offerRangeFor={subject} />
             {paired && unitField("ms-unit-p")}
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Date" htmlFor="ms-date" hint="Blank = now.">
-                <Input id="ms-date" type="date" max={today} value={date} onChange={(e) => setDate(e.target.value)} />
+              <Field label="Date" htmlFor="ms-date" hint={subject.is_deceased ? "Historical date." : "Blank = now."}>
+                <Input id="ms-date" type="date" max={maxDate} value={date} onChange={(e) => setDate(e.target.value)} />
               </Field>
               <Field label="Time" htmlFor="ms-time" hint="Optional.">
                 <Input id="ms-time" type="time" value={time} onChange={(e) => setTime(e.target.value)}
@@ -761,21 +778,25 @@ export function AddMeasurementDialog({
                   aria-describedby={displayedError?.field === "time" ? "ms-error" : undefined} />
               </Field>
             </div>
-            <MeasurementOffsetChoice id="ms-offset" date={date} time={time} zone={zone}
-              value={generated && generated.date === date && generated.time === time ? null : offsetAt}
-              onChange={setOffsetAt} disabled={write.editsLocked || (!!generated && generated.date === date && generated.time === time)} />
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="-mt-2"
-              onClick={() => {
-                setDate(today);
-                setTime("");
-              }}
-            >
-              Now
-            </Button>
+            {isStrictCalendarDate(effectiveDate) && (
+              <MeasurementOffsetChoice id="ms-offset" date={effectiveDate} time={time} zone={zone}
+                value={generated && generated.date === effectiveDate && generated.time === time ? null : offsetAt}
+                onChange={setOffsetAt} disabled={write.editsLocked || (!!generated && generated.date === effectiveDate && generated.time === time)} />
+            )}
+            {!subject.is_deceased && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="-mt-2"
+                onClick={() => {
+                  setDate(today);
+                  setTime("");
+                }}
+              >
+                Now
+              </Button>
+            )}
             <Field label="Notes" htmlFor="ms-notes" hint="Optional.">
               <Textarea id="ms-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
             </Field>

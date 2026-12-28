@@ -13,7 +13,7 @@ export function MeasurementUnitField({ metric, unit, onChange, id, disabled, inv
   describedBy?: string;
 }) {
   const props = { id, disabled, "aria-invalid": invalid || undefined, "aria-describedby": describedBy };
-  if (metric === "other") return <Input {...props} value={unit} onChange={(e) => onChange(e.target.value)} />;
+  if (metric === "other") return <Input {...props} placeholder="Optional (e.g. mmol/L, score)" value={unit} onChange={(e) => onChange(e.target.value)} />;
   const options = metricDefinition(metric)?.allowed_units ?? [];
   const selected = normaliseMeasurementUnit(metric, unit);
   return (

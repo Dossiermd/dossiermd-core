@@ -61,7 +61,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -1236,7 +1238,7 @@ private fun PersonHealthSections(
                 me = me,
                 repo = repo,
                 familyId = fid,
-                onPick = { onOpenMeasurements() },
+                onPick = onOpenMetric,
                 // Read-safe: without ranges a reading shows its value and no verdict.
                 overrides = metricRanges?.getOrNull().orEmpty(),
                 onToggleFavorite = if (editable) { mt, cm, fav ->
@@ -1272,6 +1274,7 @@ private fun PersonHealthSections(
                     repo = repo,
                     familyId = fid,
                     memberId = memberId,
+                    memberName = memberName,
                     onChanged = { measRefresh++ },
                     onDeleteReading = { m -> deleteReading = m },
                     me = me,
@@ -1324,8 +1327,9 @@ private fun PersonHealthSections(
 
     SocialHistorySection(repo, fid, memberId, editable)
 
-    // Weight goals are adults-only (children get growth percentiles; the server enforces it too).
-    if (birthYear == null || (todayDate().year - birthYear) >= 18) {
+    // Weight goals are adults-only and never offered for deceased members (children get growth percentiles).
+    val weightGoalAge = memberAgeYears(birthDate, birthYear, isDeceased, deceasedOn)
+    if (!isDeceased && minor != true && (weightGoalAge == null || weightGoalAge >= 18)) {
         WeightGoalSection(repo, fid, memberId, editable)
     }
 
@@ -1994,12 +1998,12 @@ internal fun MeasurementsBody(
     minor: Boolean,
     session: Session,
     onOpenDocument: (String) -> Unit = {},
+    memberName: String = "",
 ) {
     val series = remember(list) { list.groupBy { measurementComputationKey(it) } }
     val keys = series.keys.toList()
-    // Default to the series with the most-recent reading (ISO timestamps sort
-    // lexicographically), so the chart opens on what the person logged last.
-    val latestKey = remember(list) { list.maxByOrNull { it.measured_at }?.let { measurementComputationKey(it) } }
+    // Default to the series with the most-recent reading by instant, so the chart opens on what the person logged last.
+    val latestKey = remember(list) { list.maxByOrNull { measuredMillis(it.measured_at) }?.let { measurementComputationKey(it) } }
     var selected by remember(keys) { mutableStateOf(latestKey ?: keys.firstOrNull()) }
     var editRangeOpen by remember { mutableStateOf(false) }
 
@@ -2009,15 +2013,16 @@ internal fun MeasurementsBody(
     ) {
         keys.forEach { k ->
             val sample = series[k]!!.first()
+            val unitTag = sample.unit?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
             FilterChip(
                 selected = selected == k,
                 onClick = { selected = k },
-                label = { Text(prettyMetric(sample.metric_type,sample.custom_metric) + if(sample.metric_type == "other") " (${sample.unit.orEmpty()})" else "") },
+                label = { Text(prettyMetric(sample.metric_type, sample.custom_metric) + if (sample.metric_type == "other") unitTag else "") },
             )
         }
     }
 
-    val originals = selected?.let { series[it] }?.sortedBy { it.measured_at } ?: emptyList()
+    val originals = selected?.let { series[it] }?.sortedBy { measuredMillis(it.measured_at) } ?: emptyList()
     val sample = originals.firstOrNull()
     val isOther = (selected ?: "").startsWith("other:")
     val activeMetric = sample?.metric_type ?: ""
@@ -2118,7 +2123,7 @@ internal fun MeasurementsBody(
             repo = repo,
             familyId = familyId,
             memberId = memberId,
-            memberName = "",
+            memberName = memberName,
             metric = activeMetric,
             customMetric = activeCustom,
             unit = unit,
@@ -2329,7 +2334,7 @@ fun MeasurementChart(
         if (!cumulative) {
             memberPoints
         } else {
-            val zone = hardWindow?.tz?.let(java.time.ZoneId::of) ?: java.time.ZoneId.systemDefault()
+            val zone = hardWindow?.tz?.let(java.time.ZoneId::of) ?: displayZone()
             val dayOf = { m: MeasurementOut ->
                 java.time.Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate()
             }
@@ -3027,6 +3032,7 @@ fun MeasurementChart(
             "${reading(p)}$unit · ${pointWhen(p)}",
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
     if (showSummary) {

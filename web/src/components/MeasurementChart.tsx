@@ -860,7 +860,7 @@ export function MeasurementChart({
           <button
             type="button"
             onClick={() => setZoom(null)}
-            className="rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
+            className="min-h-11 rounded-md border px-3 py-1 text-xs text-muted-foreground hover:text-foreground"
           >
             Reset zoom
           </button>
@@ -870,7 +870,7 @@ export function MeasurementChart({
             type="button"
             aria-pressed={fit}
             onClick={() => setFit((v) => !v)}
-            className="rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground print:hidden"
+            className="min-h-11 rounded-md border px-3 py-1 text-xs text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground print:hidden"
           >
             Focus on usual readings
           </button>
@@ -1329,7 +1329,7 @@ export function MeasurementChart({
                 Math.max(valueLabel.length, dateLabel.length, rangeLabel?.length ?? 0) * 6.3 + 16;
               const boxH = rangeLabel ? 46 : 34;
               const flip = hx + 10 + boxW > W - PAD.right;
-              const bx = flip ? hx - 10 - boxW : hx + 10;
+              const bx = Math.max(4, Math.min(W - boxW - 4, flip ? hx - 10 - boxW : hx + 10));
               return (
                 <g pointerEvents="none">
                   <line

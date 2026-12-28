@@ -101,6 +101,7 @@ export function TimeRangeChips({
         type="date"
         value={value.end ?? seedEnd}
         min={value.start}
+        max={today}
         onChange={(e) => onChange({ ...value, preset: "custom", end: e.target.value })}
         faceClassName={dateInput}
         aria-label="To date"
@@ -109,7 +110,7 @@ export function TimeRangeChips({
         type="button"
         onClick={() => onChange({ preset: lastPreset.current })}
         aria-label="Exit custom range"
-        className="grid size-6 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+        className="grid min-h-11 min-w-11 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
       >
         <X className="size-3.5" />
       </button>
@@ -141,6 +142,7 @@ export function TimeRangeChips({
     >
       <Segmented
         size={size}
+        label="Time range"
         options={options}
         value={value.preset}
         onChange={(key) =>

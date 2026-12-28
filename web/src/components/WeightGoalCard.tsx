@@ -11,9 +11,9 @@ import { Input, Select } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { SectionCard } from "@/components/ui/section";
 import { api } from "@/lib/api";
-import { measurementForComputation } from "@/lib/units";
+import { measurementForComputation, metricValueOrNull } from "@/lib/units";
 import { normaliseKg } from "@/lib/schedule";
-import type { Measurement, Member, WeightGoal } from "@/lib/types";
+import type { Measurement, Member, MetricRange, WeightGoal } from "@/lib/types";
 import { parseNumber, formatDecimalInput, formatDate, today } from "@/lib/utils";
 
 // NHS/CDC guidance: sustainable loss is ~0.5–1 kg per week. The card flags a pace
@@ -65,6 +65,9 @@ export function WeightGoalCard({
   const latestKg = checkedLatest?.value ?? null;
   const excluded = series.filter((m) => !measurementForComputation(m)).length;
   const goal = goalQ.data ?? null;
+
+  // Never prompt to start a new weight goal for a deceased family member (existing historical goals stay readable).
+  if (member.is_deceased && !goal) return null;
 
   return (
     <SectionCard
@@ -122,9 +125,15 @@ function GoalProgress({
   onEdit: () => void;
 }) {
   useFormatPreferences();
+  const displayUnit = goal.unit === "lb" ? "lb" : "kg";
   const targetKg = kg(goal.target_value, goal.unit);
   if(targetKg===null) return null;
   const startKg = goal.start_value != null ? kg(goal.start_value, goal.unit) : null;
+  const toDisplay = (vKg: number) =>
+    displayUnit === "lb" ? (metricValueOrNull("weight", vKg, "kg", "lb") ?? vKg) : vKg;
+  const targetShown = toDisplay(targetKg);
+  const startShown = startKg != null ? toDisplay(startKg) : null;
+  const latestShown = latestKg != null ? toDisplay(latestKg) : null;
   const gaining = startKg != null && targetKg > startKg;
   const total = startKg != null ? Math.abs(targetKg - startKg) : null;
   const done =
@@ -135,20 +144,22 @@ function GoalProgress({
       : null;
   const pct =
     total && total > 0 && done != null ? Math.max(0, Math.min(100, (done / total) * 100)) : null;
-  const remaining = latestKg != null ? Math.abs(targetKg - latestKg) : null;
+  const remainingKg = latestKg != null ? Math.abs(targetKg - latestKg) : null;
+  const remainingShown = remainingKg != null ? toDisplay(remainingKg) : null;
 
   // Pace vs the target date (when one is set).
   let paceLine: string | null = null;
   let paceWarn = false;
-  if (goal.target_date && remaining != null && remaining > 0.1) {
+  if (goal.target_date && remainingKg != null && remainingKg > 0.1) {
     const days = Math.ceil(
       (Date.parse(`${goal.target_date}T00:00`) - Date.parse(`${today()}T00:00`)) / 86_400_000,
     );
     if (days > 0) {
-      const perWeek = (remaining / days) * 7;
-      paceWarn = perWeek > SAFE_KG_PER_WEEK.high;
-      paceLine = `${perWeek.toFixed(1)} kg/week needed to hit ${formatDate(goal.target_date)}`;
-      const kcalPerDay = Math.round((remaining * KCAL_PER_KG) / days);
+      const perWeekKg = (remainingKg / days) * 7;
+      const perWeekShown = toDisplay(perWeekKg);
+      paceWarn = perWeekKg > SAFE_KG_PER_WEEK.high;
+      paceLine = `${perWeekShown.toFixed(1)} ${displayUnit}/week needed to hit ${formatDate(goal.target_date)}`;
+      const kcalPerDay = Math.round((remainingKg * KCAL_PER_KG) / days);
       paceLine += ` · ≈${kcalPerDay} kcal/day ${gaining ? "above" : "below"} maintenance`;
     } else {
       paceLine = `Target date ${formatDate(goal.target_date)} has passed — adjust the goal?`;
@@ -160,19 +171,19 @@ function GoalProgress({
       <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
         <p>
           <span className="font-semibold tabular-nums">
-            {latestKg != null ? latestKg.toFixed(1) : "—"} kg
+            {latestShown != null ? latestShown.toFixed(1) : "—"} {displayUnit}
           </span>{" "}
           <span className="text-muted-foreground">
-            → {targetKg.toFixed(1)} kg
-            {remaining != null && remaining > 0.1
-              ? ` (${remaining.toFixed(1)} kg to go)`
-              : remaining != null ? " — goal reached 🎉" : ""}
+            → {targetShown.toFixed(1)} {displayUnit}
+            {remainingKg != null && remainingKg > 0.1 && remainingShown != null
+              ? ` (${remainingShown.toFixed(1)} ${displayUnit} to go)`
+              : remainingKg != null ? " — goal reached 🎉" : ""}
           </span>
         </p>
         <WriteGate>
-          <button type="button" className="text-xs font-semibold text-primary hover:underline" onClick={onEdit}>
+          <Button type="button" variant="link" size="sm" className="h-auto min-h-[44px] px-1 text-xs font-semibold" onClick={onEdit}>
             Edit goal
-          </button>
+          </Button>
         </WriteGate>
       </div>
       {pct != null && (
@@ -187,9 +198,9 @@ function GoalProgress({
           <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
         </div>
       )}
-      {startKg != null && (
+      {startShown != null && (
         <p className="text-xs text-muted-foreground">
-          Started at {startKg.toFixed(1)} kg
+          Started at {startShown.toFixed(1)} {displayUnit}
           {goal.start_date ? ` on ${formatDate(goal.start_date)}` : ""}
           {pct != null ? ` · ${Math.round(pct)}% there` : ""}
         </p>
@@ -198,7 +209,9 @@ function GoalProgress({
         <p className={paceWarn ? "text-xs font-medium text-destructive" : "text-xs text-muted-foreground"}>
           {paceLine}
           {paceWarn &&
-            " — faster than the sustainable 0.5–1 kg/week; consider a later date. Steady beats fast."}
+            (displayUnit === "lb"
+              ? " — faster than the sustainable 1–2 lb/week; consider a later date. Steady beats fast."
+              : " — faster than the sustainable 0.5–1 kg/week; consider a later date. Steady beats fast.")}
         </p>
       )}
     </div>
@@ -242,25 +255,45 @@ function GoalDialog({
   const save = useMutation({
     mutationFn: async () => {
       if (targetValue == null || targetValue <= 0) throw new Error("Enter a positive target weight.");
+      // Keep start_value in `unit` so GoalProgress never double-converts lb values.
+      const startValue =
+        existing?.start_value != null
+          ? (metricValueOrNull("weight", existing.start_value, existing.unit, unit) ?? existing.start_value)
+          : latest
+            ? metricValueOrNull("weight", latest.value, latest.unit, unit)
+            : null;
       const goal = await api.putWeightGoal(familyId, memberId, {
         target_value: targetValue!,
         unit,
         // The journey starts from today's latest reading (kept on edits so progress
         // doesn't reset when the target moves).
-        start_value:
-          existing?.start_value ?? (latest ? kg(latest.value, latest.unit) : null),
+        start_value: startValue,
         start_date: existing?.start_date ?? today(),
         target_date: targetDate || null,
         active: true,
       });
+      // Preserve any existing personal weight low/high bounds (converted to `unit`) while updating target.
+      const cachedRanges = qc.getQueryData<MetricRange[]>(["metric-ranges", familyId, memberId])
+        ?? qc.getQueryData<MetricRange[]>(["metric-ranges", familyId]);
+      const existingRange = cachedRanges?.find(
+        (r) => r.member_id === memberId && r.metric_type === "weight" && !r.custom_metric,
+      );
+      const preservedLow =
+        existingRange?.low != null
+          ? (metricValueOrNull("weight", existingRange.low, existingRange.unit ?? unit, unit) ?? existingRange.low)
+          : null;
+      const preservedHigh =
+        existingRange?.high != null
+          ? (metricValueOrNull("weight", existingRange.high, existingRange.unit ?? unit, unit) ?? existingRange.high)
+          : null;
       // One target concept: the chart's reference line is MetricRange.target.
       await api.setMetricRange(familyId, {
         member_id: memberId,
         metric_type: "weight",
         custom_metric: null,
         unit,
-        low: null,
-        high: null,
+        low: preservedLow,
+        high: preservedHigh,
         target: targetValue!,
       });
       return goal;
@@ -268,6 +301,7 @@ function GoalDialog({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["weight-goal", familyId, memberId] });
       void qc.invalidateQueries({ queryKey: ["metric-ranges", familyId] });
+      void qc.invalidateQueries({ queryKey: ["measurements", familyId] });
       onOpenChange(false);
     },
     onError: (err) =>

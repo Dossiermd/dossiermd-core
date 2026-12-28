@@ -308,6 +308,8 @@ describe("MeasurementsCard recent readings", () => {
         name: "Delete measurement",
       })) as HTMLButtonElement[];
       fireEvent.click(first);
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
       await waitFor(() => expect(first.disabled).toBe(true));
       expect(second.disabled).toBe(false);
       release();
@@ -333,6 +335,8 @@ describe("MeasurementsCard one refetch per write", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Recent readings/ }));
     const isIndex = (u: URL) => u.pathname.endsWith("/measurements/index");
     fireEvent.click((await screen.findAllByRole("button", { name: "Delete measurement" }))[0]);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(urls.filter(isIndex)).toHaveLength(1));
     expect(qc.getQueryState(["measurements", "fam_demo", "dashboard-probe"])?.isInvalidated).toBe(true);
     handleFamilyEvent(qc, "fam_demo", "measurements");

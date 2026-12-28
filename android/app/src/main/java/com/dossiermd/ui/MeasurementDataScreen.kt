@@ -1,6 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.horizontalScroll
@@ -22,6 +23,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.DossierMDRepository
@@ -44,27 +48,35 @@ fun MeasurementDataScreen(
     val deleteWrite = rememberFormWrite(listOf(repo, fid, "delete-reading"))
     // Driven by the top-bar person switcher (ActivePerson) instead of an in-body picker.
     val memberId = ActivePerson.memberId ?: session.selfMemberId ?: ""
-    var metricFilter by remember { mutableStateOf("") }
-    var visible by remember { mutableStateOf(50) }
-    var editing by remember { mutableStateOf<MeasurementOut?>(null) }
-    var deleting by remember { mutableStateOf<MeasurementOut?>(null) }
+    val members by load(fid) { repo.api.members(fid) }
+    // Read-safe: people's names and the picker; a failed roster only drops names.
+    val memberList = members?.getOrNull().orEmpty()
+    val mid = memberId.ifBlank { session.selfMemberId ?: memberList.firstOrNull()?.id ?: "" }
+    val memberName = memberList.firstOrNull { it.id == mid }?.display_name
+    var metricFilter by remember(mid) { mutableStateOf("") }
+    var visible by remember(mid) { mutableStateOf(50) }
+    var editing by remember(mid) { mutableStateOf<MeasurementOut?>(null) }
+    var deleting by remember(mid) { mutableStateOf<MeasurementOut?>(null) }
     // The table stays viewable for read-only viewers; editing/deleting needs write access.
     val editable = canEdit(session)
+    val largeText = LocalDensity.current.fontScale > 1.3f
 
     // Correcting a row opens the same full-page editor as logging one, in edit mode.
     val correcting = editing
     if (correcting != null) {
-        EditMeasurementPage(repo, fid, correcting) { changed ->
+        EditMeasurementPage(
+            repo = repo,
+            familyId = fid,
+            reading = correcting,
+            memberName = memberName,
+            onDelete = if (editable) ({ editing = null; deleting = correcting }) else null,
+        ) { changed ->
             editing = null
             if (changed) refresh++
         }
         return
     }
 
-    val members by load(fid) { repo.api.members(fid) }
-    // Read-safe: people's names and the picker; a failed roster only drops names.
-    val memberList = members?.getOrNull().orEmpty()
-    val mid = memberId.ifBlank { session.selfMemberId ?: memberList.firstOrNull()?.id ?: "" }
     // All-time raw table, paginated SERVER-SIDE (most-recent-first) via `limit` grown by the
     // "Show more" button — the server otherwise defaults to the last 90 days. A far-past `start`
     // gets the full history; `limit` caps the rows fetched so a dense (CGM) history stays bounded.
@@ -76,21 +88,22 @@ fun MeasurementDataScreen(
     }
     val metrics = remember(seriesReadings) {
         // Read-safe: the table shows its own read state.
-        (seriesReadings?.getOrNull().orEmpty()).map { it.custom_metric ?: it.metric_type }
-            .distinct().sorted()
+        (seriesReadings?.getOrNull().orEmpty()).map { seriesKeyOf(it) }
+            .distinct().sortedBy { seriesLabel(it).lowercase() }
     }
-    // The selected chip's preset type — so the raw pagination filters SERVER-SIDE and isn't
-    // swamped by the CGM stream (custom "other" metrics are sparse; the client match narrows them).
-    val serverMetricType = remember(metricFilter, seriesReadings) {
-        if (metricFilter.isBlank()) {
-            null
-        } else {
-            // Read-safe: the table shows its own read state.
-            (seriesReadings?.getOrNull().orEmpty())
-                .firstOrNull { (it.custom_metric ?: it.metric_type) == metricFilter }?.metric_type
+    // The selected chip's preset type + custom series name — so the raw pagination filters
+    // SERVER-SIDE and isn't swamped by a dense CGM or sibling custom series.
+    val serverMetricType = remember(metricFilter) {
+        when {
+            metricFilter.isBlank() -> null
+            metricFilter.startsWith("other:") -> "other"
+            else -> metricFilter
         }
     }
-    val readings by load(listOf(listOf(mid, refresh, visible, serverMetricType ?: "all", "data"), displayZone().id)) {
+    val serverCustom = remember(metricFilter) {
+        metricFilter.takeIf { it.startsWith("other:") }?.removePrefix("other:")
+    }
+    val readings by load(listOf(listOf(mid, refresh, visible, serverMetricType ?: "all", serverCustom ?: "", "data"), displayZone().id)) {
         if (mid.isBlank()) {
             emptyList()
         } else {
@@ -98,6 +111,7 @@ fun MeasurementDataScreen(
                 fid,
                 memberId = mid,
                 metricType = serverMetricType,
+                customMetric = serverCustom,
                 start = measurementBounds.start,
                 limit = visible,
                 maxPoints = null, tz = measurementBounds.tz,
@@ -107,8 +121,8 @@ fun MeasurementDataScreen(
     // Read-safe: the table shows its own read state.
     val all = readings?.getOrNull().orEmpty()
     val rows = all
-        .filter { metricFilter.isBlank() || (it.custom_metric ?: it.metric_type) == metricFilter }
-        .sortedByDescending { it.measured_at }
+        .filter { metricFilter.isBlank() || seriesKeyOf(it) == metricFilter }
+        .sortedByDescending { measuredMillis(it.measured_at) }
 
     // The page is a drill-down, not a tracker: it carries its own back chevron and does NOT
     // inherit the Track sub-tab row, which arrived with no pill selected above a table.
@@ -116,12 +130,12 @@ fun MeasurementDataScreen(
         if (metrics.isNotEmpty()) {
             MutedText("Metric")
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = metricFilter.isBlank(), onClick = { metricFilter = "" }, label = { Text("All") })
+                FilterChip(selected = metricFilter.isBlank(), onClick = { metricFilter = ""; visible = 50 }, label = { Text("All") })
                 metrics.forEach { m ->
                     FilterChip(
                         selected = metricFilter == m,
                         onClick = { metricFilter = m; visible = 50 },
-                        label = { Text(prettyMetric(m, m)) },
+                        label = { Text(seriesLabel(m)) },
                     )
                 }
             }
@@ -148,6 +162,7 @@ fun MeasurementDataScreen(
                             measurementRowStatus(m.metric_type, rangeVerdictWord(verdict))
                         }
                     }
+                    val readingDesc = "${prettyMetric(m.metric_type, m.custom_metric)} ${m.storedDisplay()} on ${fmtInstant(measuredMillis(m.measured_at))}"
                     // Swipe left reveals delete — but only on a reading the person entered.
                     // android/CLAUDE.md (UI conventions) withholds the gesture from imported and device-sourced
                     // rows; the explicit Delete button below is unchanged, so a wrong device
@@ -168,10 +183,17 @@ fun MeasurementDataScreen(
                         below = m.document_id?.let { id -> { ReadingDocumentLink(session, id, documents[id], onOpenDocument) } },
                         trailing = if (!editable) null else {
                             {
-                                Row {
-                                    TextButton(onClick = { editing = m }) { Text("Edit") }
-                                    TextButton(onClick = { deleting = m }) { Text("Delete") }
+                                val actions: @Composable () -> Unit = {
+                                    TextButton(
+                                        onClick = { editing = m },
+                                        modifier = Modifier.semantics { contentDescription = "Edit $readingDesc" },
+                                    ) { Text("Edit") }
+                                    TextButton(
+                                        onClick = { deleting = m },
+                                        modifier = Modifier.semantics { contentDescription = "Delete $readingDesc" },
+                                    ) { Text("Delete") }
                                 }
+                                if (largeText) Column { actions() } else Row { actions() }
                             }
                         },
                     )

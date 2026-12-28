@@ -274,27 +274,54 @@ fun TimeRangeChips(value: TimeRangeSel, compact: Boolean, onChange: (TimeRangeSe
     ) { custom ->
         if (custom) {
             // Custom range — occupies the space the presets did, with a close button.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.weight(1f)) {
+            val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
+            val todayStr = todayDate().toString()
+            if (largeText) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     DateField(
                         label = "From",
                         value = value.start ?: "",
+                        maxDate = value.end ?: todayStr,
                         onChange = { onChange(value.copy(preset = "custom", start = it)) },
                     )
-                }
-                Column(Modifier.weight(1f)) {
                     DateField(
                         label = "To",
                         value = value.end ?: "",
+                        maxDate = todayStr,
                         onChange = { onChange(value.copy(preset = "custom", end = it)) },
                     )
+                    TextButton(onClick = { onChange(TimeRangeSel(preset = lastPreset)) }) {
+                        Text("Exit custom range")
+                    }
                 }
-                IconButton(onClick = { onChange(TimeRangeSel(preset = lastPreset)) }) {
-                    Icon(Icons.Default.Close, contentDescription = "Exit custom range")
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        DateField(
+                            label = "From",
+                            value = value.start ?: "",
+                            maxDate = value.end ?: todayStr,
+                            onChange = { onChange(value.copy(preset = "custom", start = it)) },
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        DateField(
+                            label = "To",
+                            value = value.end ?: "",
+                            maxDate = todayStr,
+                            onChange = { onChange(value.copy(preset = "custom", end = it)) },
+                        )
+                    }
+                    IconButton(onClick = { onChange(TimeRangeSel(preset = lastPreset)) }) {
+                        Icon(Icons.Default.Close, contentDescription = "Exit custom range")
+                    }
                 }
             }
         } else if (compact) {

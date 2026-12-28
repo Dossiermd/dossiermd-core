@@ -19,6 +19,7 @@ import { TimeRangeChips } from "@/components/TimeRangeChips";
 import { autoFitPreset, measurementFetchBounds, validMeasurementRange, type TimeRangeSel } from "@/lib/timeRange";
 import { measurementIndexQuery, useMeasurementSeries } from "@/lib/useMeasurementSeries";
 import { summaryScope, useMeasurementSummary, useReadingPolicies } from "@/lib/useMeasurementSummary";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { WriteGate } from "@/components/WriteGate";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -52,6 +53,7 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
   // Empty = no explicit choice yet → auto-select the series with the latest reading.
   const [metric, setMetric] = useState<string>("");
   const [customUnit, setCustomUnit] = useState<string | undefined>();
+  const [toDelete, setToDelete] = useState<Measurement | null>(null);
   // Card-owned chart window (drives the windowed chart fetch below).
   const [range, setRange] = useState<TimeRangeSel>({ preset: "14d" });
   // A window the user chose sticks for the rest of the visit, across series and people; auto-fit
@@ -81,6 +83,7 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
       ownWrite(qc, familyId, "measurements", () => api.deleteMeasurement(familyId, id)),
     onSuccess: () => {
       toast.success("Measurement removed");
+      setToDelete(null);
     },
     onError: () => toast.error("Could not remove measurement."),
   });
@@ -123,6 +126,7 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
     metric && present.some((m) => m.value === metric)
       ? metric
       : (latestSeriesKey ?? present[0]?.value ?? "weight");
+  useEffect(() => setCustomUnit(undefined), [activeKey, member.id]);
   const series = all.filter((m) => seriesKey(m) === activeKey);
   const recent = [...series].sort(
     (a, b) => new Date(b.measured_at).getTime() - new Date(a.measured_at).getTime(),
@@ -286,7 +290,26 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
               </div>
             </div>
 
-            {activeMetric === "other" && chart.units.length > 0 && <label>Unit scale <select aria-label="Unit scale" value={chart.selectedUnit ?? ""} onChange={e=>setCustomUnit(e.target.value)}>{chart.units.map(u=><option key={u} value={u}>{u || "No unit"}</option>)}</select></label>}
+            {activeMetric === "other" && chart.units.length > 0 && (
+              <div className="flex items-center gap-2">
+                <label htmlFor={`mc-unit-${member.id}`} className="text-xs font-medium text-muted-foreground">
+                  Unit scale
+                </label>
+                <Select
+                  id={`mc-unit-${member.id}`}
+                  aria-label="Unit scale"
+                  className="w-auto"
+                  value={chart.selectedUnit ?? ""}
+                  onChange={(e) => setCustomUnit(e.target.value)}
+                >
+                  {chart.units.map((u) => (
+                    <option key={u} value={u}>
+                      {u || "No unit"}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
             <BodyComposition measurements={all} member={member}
               growthHref={flag("growth") ? `/growth/${member.id}` : null} />
 
@@ -319,7 +342,7 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
                     metricType={activeMetric}
                     customMetric={activeCustom}
                     favorite={override?.favorite ?? false}
-                    className="size-6"
+                    className="size-9"
                   />
                   <EditRangeDialog
                     familyId={familyId}
@@ -330,16 +353,16 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
                     override={override}
                     suggested={suggestedRange}
                     trigger={
-                      <Button variant="ghost" size="sm" className="h-6 px-2 text-xs">
+                      <Button variant="ghost" size="sm" className="min-h-9 px-2 text-xs">
                         Edit range
                       </Button>
                     }
                   />
                 </WriteGate>
               </figcaption>
-              {!win ? <p role="alert">Choose valid measurement dates.</p> : chart.error ? (
+              {!win ? <p role="alert" className="text-sm text-destructive">Choose valid measurement dates.</p> : chart.error ? (
                 <LoadError title="Could not load measurement history" onRetry={chart.refetch} />
-              ) : chartSeries.length === 0 && chart.retainedCount > 0 ? <p>Measurement calculations unavailable — retained readings need review.</p> : (
+              ) : chartSeries.length === 0 && chart.retainedCount > 0 ? <p className="text-sm text-muted-foreground">Measurement calculations unavailable — retained readings need review.</p> : (
                 <MeasurementChart
                   data={chartSeries}
                   range={range}
@@ -363,7 +386,7 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
                 />
               )}
               {chart.note && <p className="mt-1 text-xs text-muted-foreground">{chart.note}</p>}
-              {chart.canShowAnyway && <Button variant="outline" size="sm" onClick={() => setShowRawAnyway(true)}>Show anyway</Button>}
+              {chart.canShowAnyway && <Button variant="outline" size="sm" className="mt-2 min-h-11" onClick={() => setShowRawAnyway(true)}>Show anyway</Button>}
               {/* min-w-0 + flex-wrap matter here: this card's min-content width drives the
                   person page's grid track, and a wider header once made the WHOLE page
                   scroll sideways at 390px. Read affordance, so outside WriteGate. */}
@@ -387,7 +410,7 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
                     key={m.id}
                     reading={m}
                     policy={policyFor(m)}
-                    onDelete={() => del.mutate(m.id)}
+                    onDelete={() => setToDelete(m)}
                     deleting={del.isPending && del.variables === m.id}
                   />
                 ))}
@@ -397,6 +420,16 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
                 <ViewAllReadingsLink memberId={member.id} seriesKey={activeKey} total={null} />
               )}
             </Disclosure>
+            <ConfirmDialog
+              open={!!toDelete}
+              onOpenChange={(o) => !o && setToDelete(null)}
+              title="Remove measurement?"
+              description="This permanently removes this reading."
+              confirmLabel="Remove"
+              destructive
+              loading={del.isPending}
+              onConfirm={() => toDelete && del.mutate(toDelete.id)}
+            />
           </>
         )}
       </CardContent>

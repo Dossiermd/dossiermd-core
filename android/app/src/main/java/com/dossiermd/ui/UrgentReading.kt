@@ -129,9 +129,10 @@ internal fun UrgentReadings(
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+            val metricName = metricLabel(urgentReadingMetric(prompt.urgency.trigger)).lowercase()
             TextButton(
                 onClick = { onOpen(prompt) },
-                modifier = Modifier.semantics { contentDescription = "See the chart for $name" },
+                modifier = Modifier.semantics { contentDescription = "See the $metricName chart for $name" },
             ) { Text("See the chart") }
         }
     }
