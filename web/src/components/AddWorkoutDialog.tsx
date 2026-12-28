@@ -466,9 +466,9 @@ export function AddWorkoutDialog({
       return;
     }
     // Refused: nothing was stored. A live workout's draft stays for Resume, as after "Leave form";
-    // any other workout has no draft, so closing would lose it.
+    // a new workout logged afterwards has no draft, so closing would lose it.
     if (createWrites.some((w) => w.snapshot)) {
-      if (!liveMode) {
+      if (!liveMode && logWrite.snapshot) {
         setConfirmDiscard(true);
         return;
       }

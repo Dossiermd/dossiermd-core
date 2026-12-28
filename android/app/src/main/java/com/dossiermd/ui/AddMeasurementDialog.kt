@@ -139,7 +139,7 @@ fun AddMeasurementDialog(
     var reviewed by remember(owner) { mutableStateOf(false) }
     val dismiss = {
         if (!displaySaving) {
-            if (creates && keyed.unconfirmed) leaving = true
+            if (creates && (keyed.unconfirmed || keyed.phase == WritePhase.PARKED)) leaving = true
             else { if (creates) keyed.invalidate(); onDismiss() }
         }
     }
@@ -463,7 +463,7 @@ fun AddMeasurementDialog(
             onMemberChange = if (locked) null else onMemberChange,
             saving = displaySaving,
             editsLocked = locked,
-            refused = creates && keyed.snapshot != null && !keyed.unconfirmed,
+            refused = creates && keyed.snapshot != null && !keyed.unconfirmed && keyed.phase != WritePhase.PARKED,
             error = draftError?.message ?: displayError,
             errorInFooter = creates && draftError == null,
             fieldError = draftError,
