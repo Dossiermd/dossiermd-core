@@ -115,7 +115,8 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
   keys a provider's correction cannot be told from a repeat (`_persist_blind_tno_samples` in
   `app/services/connector_ingest.py`). A correction that only a background, keyless pull sees is
   therefore not applied until a pull carrying a member's key sees it; if no keyed pull covers that
-  day again, it is never applied. For the same reason every pull for such a family leaves out a
+  day again, it is never applied. That includes a night's figure, such as heart rate variability,
+  that the provider reported before the night was over. For the same reason every pull for such a family leaves out a
   day's steps and calories until that day is over everywhere, at 16:00 UTC the next day. A keyless
   pull still sees the incoming readings in plain text
   while it encrypts them.
