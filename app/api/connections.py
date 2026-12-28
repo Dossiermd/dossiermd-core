@@ -48,6 +48,7 @@ from app.schemas.recent_auth import SHARING_RESPONSES
 from app.security.boundary import open_public_family_cipher
 from app.services.breakglass import sever_emergency_access
 from app.services.connection_authority import (
+    connection_of,
     lock_connection_families,
     lock_connection_sides,
     require_bridge_admin,
@@ -310,16 +311,7 @@ async def list_connections(
         await note_foreign_refusal(session, current.user_id, family_id)
         raise HTTPException(status.HTTP_403_FORBIDDEN, "not a member of this unit")
     rows = (
-        (
-            await session.execute(
-                select(UnitConnection).where(
-                    or_(
-                        UnitConnection.requester_family_id == family_id,
-                        UnitConnection.addressee_family_id == family_id,
-                    )
-                )
-            )
-        )
+        (await session.execute(select(UnitConnection).where(connection_of(family_id))))
         .scalars()
         .all()
     )

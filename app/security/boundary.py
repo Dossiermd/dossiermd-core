@@ -1519,6 +1519,7 @@ async def _fold_vault_batches_with_cipher(
     from app.services.measurement import (
         decrypt_measurement,
         mark_rollups_stale,
+        respell_reminders,
         rollup_key,
         write_measurement_value,
     )
@@ -1540,6 +1541,7 @@ async def _fold_vault_batches_with_cipher(
 
     folded = 0
     affected_keys = set()
+    folded_readings: list[Measurement] = []
     still_referenced_batch_ids: set[uuid.UUID] = set()
     busy_batch_ids: set[uuid.UUID] = set()
 
@@ -1581,6 +1583,7 @@ async def _fold_vault_batches_with_cipher(
             _note_fold_failure("Measurement", m.id, family_id, (v3_val, v3_notes), exc)
             continue
         affected_keys.add(rollup_key(m))
+        folded_readings.append(m)
         folded += 1
 
     # 2. All other tables written by PublicFamilyCipher (SQL-filtered for 0x03 prefix only)
@@ -1785,6 +1788,7 @@ async def _fold_vault_batches_with_cipher(
 
     if affected_keys:
         await mark_rollups_stale(session, family_id, since=min(day for *_, day in affected_keys))
+        await respell_reminders(session, cipher, folded_readings)
 
     for b in batches:
         if b.id in still_referenced_batch_ids:
