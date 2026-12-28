@@ -50,7 +50,6 @@ from app.services.private_egress import EgressPurpose, SourceRef, sources_eligib
 
 logger = logging.getLogger(__name__)
 
-SEALING_V1 = "v1"
 LEASE = datetime.timedelta(minutes=10)
 #: A prepared copy older than this is rebuilt on the next trigger.
 FRESH = datetime.timedelta(hours=24)
@@ -556,7 +555,6 @@ async def retire_sealed_for_sources(
             await session.scalars(
                 select(model.blob_id).where(
                     model.family_id == family_id,
-                    model.sealing.is_not(None),
                     model.revoked_at.is_not(None),
                     model.blob_id.is_not(None),
                 )
@@ -725,7 +723,6 @@ async def sweep_outward(session: AsyncSession, *, limit: int = 500) -> dict[str,
         await session.execute(
             delete(model)
             .where(
-                model.sealing.is_not(None),
                 model.activated_at.is_(None),
                 model.created_at <= now - LEASE,
             )
@@ -821,14 +818,13 @@ def sealed_meta_fields(
 ) -> dict[str, Any]:
     """The no-PHI fields a recipient page needs before opening a sealed copy."""
     if blob is None or not blob_servable(blob, family_id):
-        return {"sealed": True, "as_of": None, "kdf": None, "needs_link_key": False}
+        return {"as_of": None, "kdf": None, "needs_link_key": False}
     kdf = (
         {"salt": seal.b64u(bytes(auth_salt)), "params": seal.KDF_PARAMS}
         if auth_salt is not None
         else None
     )
     return {
-        "sealed": True,
         "as_of": blob.as_of,
         "kdf": kdf,
         "needs_link_key": bool(blob.flags & seal.FLAG_LINK_KEY),
@@ -842,15 +838,6 @@ SEALED_HEADERS = {
     "content-disposition": content_disposition("sealed.dmos"),
     "x-content-type-options": "nosniff",
 }
-
-
-def sealed_mint_required() -> HTTPException:
-    """The legacy one-shot mint in a device-held family."""
-    return outward_error(
-        status.HTTP_409_CONFLICT,
-        "sealed_mint_required",
-        "Update the app to share from this family.",
-    )
 
 
 def rekey_required() -> HTTPException:
@@ -914,7 +901,6 @@ async def pending_work(
             .where(
                 ReportSchedule.family_id == family_id,
                 ReportSchedule.active.is_(True),
-                ReportSchedule.sealing.is_not(None),
             )
             .order_by(ReportSchedule.next_run_at.asc())
         )

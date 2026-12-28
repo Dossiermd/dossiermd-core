@@ -180,7 +180,7 @@ def capability_egress_guard(
                     and schedule.family_id == family_id
                     and schedule.active
                     and schedule.created_by_user_id == creator_id
-                    and schedule.password_hash == link.password_hash
+                    and schedule.auth_verifier == link.auth_verifier
                 )
                 allowed = (
                     allowed

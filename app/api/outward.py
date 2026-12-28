@@ -210,7 +210,6 @@ async def prepare_report_link(
             principal=current.principal,
             label=req.label,
         )
-        link.sealing = outward.SEALING_V1
         await session.flush()
         # The one assembly the device seals, at the reviewed instant; its sources are the
         # copy's manifest.
@@ -354,12 +353,7 @@ async def _activate(
     purpose: str,
     family_id: uuid.UUID,
 ) -> SealedLinkCreated:
-    if (
-        link is None
-        or link.family_id != family_id
-        or link.sealing is None
-        or link.created_by_user_id != current.user_id
-    ):
+    if link is None or link.family_id != family_id or link.created_by_user_id != current.user_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "link not found")
     if link.activated_at is not None or link.revoked_at is not None:
         raise outward.outward_error(
@@ -570,7 +564,6 @@ async def _prepare_document_link(
             )
             files = [(doc_id, members.get(doc_id)) for doc_id, _ in files]
         container = SourceRef("document_collections", target.id, target.member_id)
-    link.sealing = outward.SEALING_V1
     await session.flush()
     as_of = datetime.datetime.now(datetime.UTC)
     flags = outward.flags_for(outward.PURPOSE_DOCUMENT, password=req.password)
@@ -740,7 +733,7 @@ async def prepare_schedule_run(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if schedule is None or schedule.sealing is None:
+    if schedule is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "schedule not found")
     if not schedule.active or schedule.wrapped_schedule_key is None:
         raise _run_conflict("schedule_not_ready", "This schedule is paused or has no password.")
@@ -880,7 +873,7 @@ async def activate_schedule_run(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if schedule is None or schedule.sealing is None or run is None:
+    if schedule is None or run is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "run not found")
     if run.state != "reserved" or run.blob_id is None:
         raise _run_conflict("run_not_pending", "This run was already activated or replaced.")

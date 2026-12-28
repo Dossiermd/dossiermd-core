@@ -15,22 +15,20 @@ adapters (``app/api/capabilities.py``).
 from __future__ import annotations
 
 import json
-from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager
-from dataclasses import replace
+from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import Any, Protocol
 
 from fastapi import HTTPException, Request, Response, status
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.background import BackgroundTask, BackgroundTasks
+from starlette.background import BackgroundTask
 
 from app.audit.log import record_audit
 from app.models.audit import AuditAction
-from app.models.document import Document, DocumentCollection, DocumentShareLink
+from app.models.document import DocumentShareLink
 from app.models.family import Family
 from app.models.intake import IntakeLink
 from app.models.report import ProfileShareLink
@@ -38,15 +36,11 @@ from app.schemas import (
     IntakePublicSubmitResult,
     IntakeShareMeta,
     IntakeSubmissionCreate,
-    ReportShareMeta,
-    ShareLinkMeta,
 )
 from app.security.locks import acquire_family_crypto_lock
 from app.services import intake_catalog
-from app.services.blob_codec import BlobTooLargeError
-from app.services.cost_admission import capability_work, family_kdf_engine, run_kdf, work_busy
+from app.services.cost_admission import family_kdf_engine, run_kdf
 from app.services.idempotency import public_intake_receipt_exists, reserve_public_intake
-from app.services.image_sanitize import ImageNotCleanable, clean_image_for_egress
 from app.services.intake import (
     INTAKE_LINK_PRINCIPAL,
     IntakeAdmissionRefusal,
@@ -55,19 +49,10 @@ from app.services.intake import (
 )
 from app.services.members import get_member
 from app.services.ratelimit import FailureLimit, network_rate_limit, rate_limit
-from app.services.report_share import build_report
 from app.services.security_alerts import record_share_used
 from app.services.share_link import (
-    LINK_PRINCIPAL,
     check_share_password,
-    clean_collection_images,
-    iter_spooled,
     link_unavailable,
-    public_plaintext_bounds,
-    read_collection_through_link,
-    read_through_link,
-    require_link_servable,
-    uniform_link_refusal,
 )
 
 # Hard byte cap on the unauthenticated intake body, enforced by streaming the raw body
@@ -161,17 +146,6 @@ async def _gate_released[L: _PasswordLink](
     return current
 
 
-def content_too_large() -> HTTPException:
-    return HTTPException(
-        413,
-        {
-            "code": "content_too_large",
-            "message": "This file is too large to open from a shared link.",
-        },
-        headers=_NO_STORE,
-    )
-
-
 async def _read_body_capped(request: Request, max_bytes: int) -> bytes:
     """Stream the raw request body, aborting (413) once it exceeds ``max_bytes`` — so an
     oversized unauthenticated body is rejected without buffering more than the cap."""
@@ -185,85 +159,10 @@ async def _read_body_capped(request: Request, max_bytes: int) -> bytes:
     return b"".join(chunks)
 
 
-# --- physician profile report ------------------------------------------------
-
-
-async def report_meta_action(
-    redis: Any, link: ProfileShareLink, *, sealed: dict[str, Any] | None = None
-) -> Response:
-    """Whether a report link needs a password (+ expiry), with no PHI. A device-sealed link
-    adds its "as of", password parameters and whether the fragment key is needed."""
-    await rate_limit(redis, f"reportmeta:{link.id}", limit=60, window_seconds=60)
-    meta = ReportShareMeta(
-        requires_password=link.password_hash is not None or link.auth_verifier is not None,
-        expires_at=link.expires_at,
-        **(sealed or {}),
-    )
-    return JSONResponse(content=jsonable_encoder(meta), headers=_NO_STORE)
-
-
-async def _resolved[L](reload: Callable[[], Awaitable[L | None]]) -> L:
-    """The authoritative resolve under the work lease; unknown is the uniform 404."""
-    link = await reload()
-    if link is None:
-        raise link_unavailable()
-    return link
-
-
 def share_used_notice(redis: Any, link: ProfileShareLink | DocumentShareLink) -> BackgroundTask:
     """The creator's bell, after the bytes have left: a public read never waits on it. Reads
     here carry no identity, so a creator opening their own link rings it like anyone else."""
     return BackgroundTask(record_share_used, redis, link.id, link.created_by_user_id)
-
-
-async def report_content_action(
-    session: AsyncSession,
-    redis: Any,
-    link: ProfileShareLink,
-    *,
-    password: str | None,
-    reload: Callable[[], Awaitable[ProfileShareLink | None]],
-) -> Response:
-    """Decrypt and assemble the report under the public work bounds; audited.
-
-    ``link`` is the caller's LOCK-FREE first look (``peek_active_report_by_reference``): it
-    only names the
-    family to lease. The work lease is admitted before the first egress lock, so a second
-    concurrent build of one family is refused at once (503, Retry-After 1) instead of queueing
-    on the first build's exclusive fence. The authoritative resolve is ``reload``,
-    under the lease.
-    """
-    async with capability_work(session, family_id=link.family_id), uniform_link_refusal():
-        link = await _resolved(reload)
-        # Bound reload/scan churn on a known link (fail-open) before the decrypt+assemble cost,
-        # independent of the password-guess limiter (which no-ops on password-less links).
-        await rate_limit(redis, f"reportview:{link.id}", limit=60, window_seconds=60)
-        link = await _gate_released(session, redis, link, password, reload)
-        try:
-            report = await build_report(session, link)
-        except LookupError as exc:
-            raise link_unavailable() from exc
-        except HTTPException as exc:
-            # A family whose keys are held on its members' devices can't be read with no member
-            # present (428 ``vault_locked``). An anonymous holder gets the uniform answer, as a
-            # document link does (``read_through_link``), never the custody state.
-            if exc.status_code == status.HTTP_428_PRECONDITION_REQUIRED:
-                raise link_unavailable() from None
-            raise
-        used = share_used_notice(redis, link)
-        await session.commit()
-    # Decrypted PHI — never cache (matches the document endpoints).
-    return JSONResponse(content=jsonable_encoder(report), headers=_NO_STORE, background=used)
-
-
-_REPORT_LINK_UNAVAILABLE: dict[int | str, dict[str, Any]] = {
-    404: {
-        "description": (
-            "This link has expired or is unavailable: revoked, private, erased, missing or "
-            "withdrawn links are indistinguishable (no-store)."
-        )
-    }
-}
 
 
 # --- health-history intake (UNAUTHENTICATED inbound WRITE) --------------------
@@ -425,140 +324,3 @@ async def intake_submit_action(
         raise HTTPException(exc.status_code, exc.detail.model_dump(), headers=_NO_STORE) from None
     await session.commit()
     return JSONResponse(content=jsonable_encoder(IntakePublicSubmitResult()), headers=_NO_STORE)
-
-
-# --- document / collection ---------------------------------------------------
-
-
-async def document_meta_action(
-    session: AsyncSession,
-    redis: Any,
-    link: DocumentShareLink,
-    *,
-    password: str | None,
-    reload: Callable[[], Awaitable[DocumentShareLink | None]],
-) -> Response:
-    """What the link points at + whether it needs a password. For a PASSWORD-PROTECTED
-    link the filename/content-type are withheld until the password is presented (medical
-    filenames can embed names/diagnoses, so the password must gate the metadata too)."""
-    # Before the rate limit and the password: a non-servable file reads as an unknown link.
-    async with uniform_link_refusal():
-        await require_link_servable(session, link)
-    await rate_limit(redis, f"docmeta:{link.id}", limit=60, window_seconds=60)
-    kind = "collection" if link.collection_id is not None else "document"
-    requires_password = link.password_hash is not None
-    expires_at = link.expires_at
-    filename: str | None = None
-    display_name: str | None = None
-    content_type: str | None = None
-    if not requires_password or password is not None:
-        async with uniform_link_refusal():
-            link = await _gate_released(session, redis, link, password, reload)
-        if link.document_id is not None:
-            doc = await session.get(Document, link.document_id)
-            if doc is not None:
-                filename, content_type = doc.filename, doc.content_type
-                display_name = doc.display_name
-        elif link.collection_id is not None:
-            coll = await session.get(DocumentCollection, link.collection_id)
-            if coll is not None:
-                filename = coll.name
-        # The password unlocked the name: audit that disclosure. An unprotected link's probe
-        # stays a read (its file fetch is audited), so anonymous probes write nothing.
-        if requires_password:
-            await record_audit(
-                session,
-                actor_type=LINK_PRINCIPAL.actor_type,
-                actor_id=LINK_PRINCIPAL.actor_id,
-                action=AuditAction.share_link_access,
-                family_id=link.family_id,
-                resource=str(link.document_id or link.collection_id),
-                reason=str(link.id),
-            )
-            await session.commit()
-    meta = ShareLinkMeta(
-        kind=kind,
-        filename=filename,
-        display_name=display_name,
-        content_type=content_type,
-        requires_password=requires_password,
-        expires_at=expires_at,
-    )
-    return JSONResponse(content=jsonable_encoder(meta), headers=_NO_STORE)
-
-
-async def document_content_action(
-    session: AsyncSession,
-    redis: Any,
-    link: DocumentShareLink,
-    *,
-    password: str | None,
-    download: bool,
-    reload: Callable[[], Awaitable[DocumentShareLink | None]],
-) -> Response:
-    """The shared document's bytes, or a collection ZIP. Safe inline type-safelist, the
-    sandbox CSP and no-store come from ``file_response_headers``; readers recheck
-    servability before decrypting. Plaintext is bounded per member and in total."""
-    from app.services.file_safety import ZIP_SAFETY, file_response_headers
-
-    # ``link`` is the caller's lock-free first look (``peek_active_by_reference``); see
-    # report_content_action.
-    bounds = public_plaintext_bounds()
-    async with capability_work(session, family_id=link.family_id), uniform_link_refusal():
-        link = await _resolved(reload)
-        # Before the rate limit and the password: a non-servable file reads as an unknown link.
-        await require_link_servable(session, link)
-        # Bound reload/scan churn on a known link (fail-open) before the decrypt cost,
-        # independent of the password-guess limiter (which no-ops on password-less links).
-        await rate_limit(redis, f"docview:{link.id}", limit=60, window_seconds=60)
-        link = await _gate_released(session, redis, link, password, reload)
-        used = share_used_notice(redis, link)
-        family_id = link.family_id
-        try:
-            if link.collection_id is not None:
-                collection_id = link.collection_id
-                name, spool = await read_collection_through_link(session, link, bounds=bounds)
-                try:
-                    await session.commit()
-                except BaseException:
-                    spool.close()
-                    raise
-                # Photos leave without their location/device metadata. After the
-                # commit, so the sandbox never decodes under a crypto or egress lock.
-                with _metadata_refusal():
-                    spool = await clean_collection_images(session, family_id, spool)
-                # Spooled temp file (built one slice at a time) → stream it out, close after.
-                return StreamingResponse(
-                    iter_spooled(spool),
-                    media_type="application/zip",
-                    headers=file_response_headers(collection_id, ZIP_SAFETY, download=True),
-                    background=BackgroundTasks([BackgroundTask(spool.close), used]),
-                )
-            served = await read_through_link(session, link, bounds=bounds)
-        except LookupError as exc:
-            raise link_unavailable() from exc
-        except BlobTooLargeError:
-            await session.rollback()
-            raise content_too_large() from None
-        await session.commit()
-        with _metadata_refusal():
-            served = replace(
-                served, data=await clean_image_for_egress(served.data, family_id=family_id)
-            )
-    return Response(
-        content=served.data,
-        media_type=served.safety.content_type,
-        headers=file_response_headers(served.metadata.file_id, served.safety, download=download),
-        background=used,
-    )
-
-
-@contextmanager
-def _metadata_refusal() -> Iterator[None]:
-    """An image whose metadata could not be removed is never served. A busy sandbox is
-    the work lease's retryable 503; anything else is the uniform unknown-link 404, exactly like
-    a file the scan gate will not release, so a link holder learns nothing about the file."""
-    try:
-        yield
-    except ImageNotCleanable as exc:
-        raise (work_busy() if exc.busy else link_unavailable()) from None

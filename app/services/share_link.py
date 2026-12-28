@@ -1,11 +1,9 @@
-"""Temporary, unauthenticated view links for a single document.
+"""Temporary, unauthenticated links to a document, a scan collection or a report.
 
-A share link is a *capability*: whoever holds the unguessable token can view the
-one document it points at, until it expires or is revoked. Decryption still goes
-through the audited crypto boundary (the server has KMS access), attributed to a
-``share-link`` worker principal, and every access is logged. This is a deliberate
-convenience (a physician without an account) bounded by: a 256-bit token, a short
-default lifetime, revocation, and an audit trail.
+A share link is a *capability*: whoever holds the unguessable token can fetch the one copy it
+points at, until it expires or is revoked. The copy was sealed on the sharer's device (ADR-0061),
+so the server serves ciphertext and can never read it. A link is bounded by a 256-bit token, a
+short default lifetime, revocation, an optional password and an audit trail.
 """
 
 from __future__ import annotations
@@ -17,7 +15,6 @@ import tempfile
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from typing import cast
 
 from fastapi import HTTPException, status
@@ -35,7 +32,6 @@ from app.security.passwords import hash_password as _hash_secret
 from app.security.passwords import hash_password_async
 from app.security.passwords import verify_password as _verify_secret
 from app.security.principal import Principal
-from app.services.admission_observer import record
 from app.services.cost_admission import family_kdf_engine, work_busy
 from app.services.feature_flags import (
     PolicyAction,
@@ -44,7 +40,6 @@ from app.services.feature_flags import (
     require_target_policy,
 )
 from app.services.file_safety import FILE_SECURITY_HEADERS
-from app.services.file_snapshot import ServedFile
 from app.services.integration_authority import subject_live
 from app.services.private_egress import (
     EgressPurpose,
@@ -313,43 +308,19 @@ async def collection_slices(
     ]
 
 
-@dataclass(frozen=True)
-class PlaintextBounds:
-    """Public capability ZIP ceilings: each member and the whole decompressed output."""
-
-    member_bytes: int
-    total_bytes: int
-
-
-def public_plaintext_bounds() -> PlaintextBounds:
-    """The portable-archive ceilings (``Settings.max_archive_mb`` and its total multiplier);
-    no separate public knob."""
-    from app.config import get_settings
-    from app.export.portable import ARCHIVE_TOTAL_CAP_MULTIPLIER
-
-    member = get_settings().max_archive_mb * 1024 * 1024
-    return PlaintextBounds(member, member * ARCHIVE_TOTAL_CAP_MULTIPLIER)
-
-
 async def zip_documents(
     session: AsyncSession,
     family_id: uuid.UUID,
     principal: Principal,
     docs: Sequence[tuple[uuid.UUID, str | None]],
     *,
-    bounds: PlaintextBounds | None = None,
     build_slot: ZipBuildSlot | None = None,
 ) -> tempfile.SpooledTemporaryFile[bytes]:
     """Copy approved slices one at a time; discard the entire ZIP on a late pending slice.
 
     The build holds one ZIP build slot: the caller's, else one reserved here.
     Decryption stays on the loop; the ZIP sink gets bounded bytes on the slot's worker.
-
-    With ``bounds``, stored sizes are checked before any blob is read and each member's
-    actual decompressed bytes are bounded; an excess raises BlobTooLargeError and no
-    partial archive is returned.
     """
-    from app.services.blob_codec import BlobTooLargeError
     from app.services.file_safety import safe_file_name
     from app.services.file_snapshot import (
         UnavailableFileSnapshot,
@@ -357,24 +328,6 @@ async def zip_documents(
         decrypt_file_snapshot,
     )
 
-    if bounds is not None:
-        sizes = (
-            await session.execute(
-                select(Document.size_bytes).where(
-                    Document.id.in_([doc_id for doc_id, _ in docs]),
-                    Document.family_id == family_id,
-                    # Never zipped, so never part of the declared bound.
-                    Document.file_available.is_(True),
-                )
-            )
-        ).scalars()
-        declared = [max(size or 0, 0) for size in sizes]
-        record("decoded-limit")
-        if any(size > bounds.member_bytes for size in declared) or (
-            sum(declared) > bounds.total_bytes
-        ):
-            raise BlobTooLargeError("collection exceeds its public bound")
-    written = 0
     async with build_entrance(session, family_id, build_slot) as slot:
         writer = AsyncZipWriter(
             slot,
@@ -392,17 +345,7 @@ async def zip_documents(
                     if exc.status_code == 410:
                         continue
                     raise
-                served = await decrypt_file_snapshot(
-                    session,
-                    snapshot,
-                    principal,
-                    max_output_bytes=(
-                        min(bounds.member_bytes, bounds.total_bytes - written)
-                        if bounds is not None
-                        else None
-                    ),
-                )
-                written += len(served.data)
+                served = await decrypt_file_snapshot(session, snapshot, principal)
                 await writer.write_flat(safe_file_name(doc_id, served.safety), served.data)
             spool = await writer.finish()
             await slot.confirm()
@@ -410,62 +353,6 @@ async def zip_documents(
         except BaseException:
             await writer.abort()
             raise
-
-
-async def clean_collection_images(
-    session: AsyncSession, family_id: uuid.UUID, spool: tempfile.SpooledTemporaryFile[bytes]
-) -> tempfile.SpooledTemporaryFile[bytes]:
-    """The shared collection ZIP with every image member's metadata removed.
-
-    Called after the reading transaction committed, so no crypto or egress lock is held while
-    the sandbox decodes. A ZIP holding no image is returned as it is; otherwise it is rebuilt
-    member by member under a fresh ZIP build slot, images cleaned at full resolution in their
-    own format and everything else copied unchanged. One image that cannot be cleaned refuses
-    the whole ZIP (``ImageNotCleanable``): never a partial copy, never one with metadata.
-    Takes ownership of ``spool``: it is either returned or closed.
-    """
-    import zipfile
-    from functools import partial
-
-    from app.services.file_safety import SIGNATURE_BYTES
-    from app.services.image_sanitize import clean_image_for_egress
-    from parser_runner.file_previews import image_format
-
-    def head(source: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
-        with source.open(info) as member:
-            return member.read(SIGNATURE_BYTES)
-
-    try:
-        async with build_entrance(session, family_id, None) as slot:
-            source = await slot.run(lambda: zipfile.ZipFile(spool))
-            members = await slot.run(source.infolist)
-            images = [
-                image_format(await slot.run(partial(head, source, info))) is not None
-                for info in members
-            ]
-            if not any(images):
-                return spool
-            writer = AsyncZipWriter(
-                slot,
-                spool=tempfile.SpooledTemporaryFile(max_size=_ZIP_SPOOL_MAX_BYTES),
-                allow_zip64=False,
-            )
-            try:
-                for info, image in zip(members, images, strict=True):
-                    data = await slot.run(partial(source.read, info))
-                    if image:
-                        data = await clean_image_for_egress(data, family_id=family_id)
-                    await writer.write_flat(info.filename, data)
-                cleaned = await writer.finish()
-                await slot.confirm()
-            except BaseException:
-                await writer.abort()
-                raise
-    except BaseException:
-        spool.close()
-        raise
-    spool.close()
-    return cast("tempfile.SpooledTemporaryFile[bytes]", cleaned)
 
 
 def iter_spooled(
@@ -489,19 +376,13 @@ async def create_link(
     expires_in_days: int,
     created_by_user_id: uuid.UUID,
     principal: Principal,
-    password: str | None = None,
-    password_hash: str | None = None,
 ) -> tuple[DocumentShareLink, str]:
     """Mint a share link for exactly one of a document or a collection. Returns
     ``(link, raw_token)`` — the raw token is shown to the creator once and never
-    stored (only its hash is). When ``password`` is given, its hash is stored as a
-    required second factor at the public viewer."""
+    stored (only its hash is). It serves nothing until its sealed copy is uploaded."""
     if (document is None) == (collection is None):
         raise ValueError("exactly one of document/collection must be given")
     family_id = document.family_id if document else collection.family_id  # type: ignore[union-attr]
-    password_hash = await prepared_hash(
-        session, family_id=family_id, password=password, password_hash=password_hash
-    )
     await lock_source_egress_families(session, family_id=family_id, sources=())
     await require_target_policy(
         session,
@@ -545,7 +426,6 @@ async def create_link(
         document_id=document.id if document else None,
         collection_id=collection.id if collection else None,
         token=hash_token(raw_token),  # store the hash; raw is returned once
-        password_hash=password_hash,
         expires_at=_now() + datetime.timedelta(days=days),
         created_by_user_id=created_by_user_id,
     )
@@ -572,8 +452,8 @@ async def _unexpired_link_row(
     ).scalar_one_or_none()
     if link is None or link.revoked_at is not None:
         return None
-    if link.sealing is not None and link.activated_at is None:
-        return None  # a sealed link reserved for upload is no link yet (ADR-0061)
+    if link.activated_at is None:
+        return None  # a link reserved for upload is no link yet (ADR-0061)
     # SQLite (tests) drops tzinfo; normalise to UTC before comparing.
     expires = link.expires_at
     if expires.tzinfo is None:
@@ -696,91 +576,3 @@ async def require_link_servable(session: AsyncSession, link: DocumentShareLink) 
         slices = await collection_slices(session, link.collection_id, family_id=link.family_id)
         if not collection_servable(scan for _, _, scan in slices):
             raise link_unavailable()
-
-
-async def read_through_link(
-    session: AsyncSession, link: DocumentShareLink, *, bounds: PlaintextBounds | None = None
-) -> ServedFile:
-    """Decrypt the linked document for public viewing; records the access."""
-    from app.services.file_snapshot import (
-        capture_servable_file,
-        decrypt_file_snapshot,
-    )
-
-    await require_link_servable(session, link)
-    if link.document_id is None or link.sealing is not None:
-        raise link_unavailable()
-    await session.flush()
-    try:
-        snapshot = await capture_servable_file(
-            session, family_id=link.family_id, file_id=link.document_id, kind="document"
-        )
-        served = await decrypt_file_snapshot(
-            session,
-            snapshot,
-            LINK_PRINCIPAL,
-            max_output_bytes=bounds.member_bytes if bounds is not None else None,
-        )
-    except HTTPException as exc:
-        raise link_unavailable() from exc
-    link.access_count += 1
-    link.last_accessed_at = _now()
-    await record_audit(
-        session,
-        actor_type=LINK_PRINCIPAL.actor_type,
-        actor_id=LINK_PRINCIPAL.actor_id,
-        action=AuditAction.share_link_access,
-        family_id=snapshot.family_id,
-        resource=str(snapshot.file_id),
-        reason=str(link.id),
-    )
-    return served
-
-
-def _retryable_build_refusal(exc: HTTPException) -> bool:
-    detail: dict[str, object] = exc.detail if isinstance(exc.detail, dict) else {}
-    return exc.status_code == 503 and detail.get("code") in {
-        "zip_busy",
-        "security_store_unavailable",
-    }
-
-
-async def read_collection_through_link(
-    session: AsyncSession, link: DocumentShareLink, *, bounds: PlaintextBounds | None = None
-) -> tuple[str, tempfile.SpooledTemporaryFile[bytes]]:
-    """Decrypt a shared collection into a spooled .zip for public viewing; records
-    access. Returns (collection name, open zip file — caller closes it)."""
-    await require_link_servable(session, link)
-    if link.sealing is not None:
-        raise link_unavailable()
-    collection = await session.get(DocumentCollection, link.collection_id)
-    if collection is None:
-        raise LookupError("collection no longer exists")
-    rows = await collection_slices(session, collection.id, family_id=collection.family_id)
-    if not rows:
-        raise LookupError("collection is empty")
-    if not collection_servable(scan for _, _, scan in rows):
-        raise link_unavailable()
-    docs = [(doc_id, filename) for doc_id, filename, _ in rows]
-    try:
-        data = await zip_documents(
-            session, collection.family_id, LINK_PRINCIPAL, docs, bounds=bounds
-        )
-    except HTTPException as exc:
-        if _retryable_build_refusal(exc):
-            # ``zip_busy`` / ``security_store_unavailable`` reveal nothing about the link
-            # and must stay retryable rather than read as a dead link.
-            raise
-        raise link_unavailable() from exc
-    link.access_count += 1
-    link.last_accessed_at = _now()
-    await record_audit(
-        session,
-        actor_type=LINK_PRINCIPAL.actor_type,
-        actor_id=LINK_PRINCIPAL.actor_id,
-        action=AuditAction.share_link_access,
-        family_id=collection.family_id,
-        resource=str(collection.id),
-        reason=str(link.id),
-    )
-    return collection.name or "collection", data

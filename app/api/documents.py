@@ -36,10 +36,8 @@ from app.db import get_session
 from app.deps import (
     OFFSET_MAX,
     CurrentUser,
-    get_current_user,
     get_dispatcher,
     get_redis,
-    note_foreign_refusal,
     refresh_current_user,
     require_family_access,
     require_family_member,
@@ -73,12 +71,10 @@ from app.schemas import (
     ExtractionNotReadyOut,
     ParserErrorOut,
     RecordDocumentsOut,
-    ShareLinkCreate,
     ShareLinkOut,
 )
-from app.schemas.foreground import FOREGROUND_KDF_RESPONSES, FOREGROUND_ZIP_RESPONSES
+from app.schemas.foreground import FOREGROUND_ZIP_RESPONSES
 from app.schemas.quota import QuotaRefusalOut
-from app.schemas.recent_auth import SHARING_RESPONSES
 from app.security.boundary import open_family_cipher
 from app.security.envelope import PrivateSlotUnavailableError
 from app.security.tno_metadata import (
@@ -110,7 +106,7 @@ from app.services.email import (
     capability_link,
 )
 from app.services.extract import CandidateResult
-from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
+from app.services.feature_flags import PolicyAction
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.link_revoke import link_revoke_rights, may_revoke_link, require_link_revoker
 from app.services.malware import MalwareScanner, get_scanner
@@ -119,7 +115,6 @@ from app.services.members import get_member
 from app.services.outward import (
     retire_link_blobs,
     retire_sealed_for_sources,
-    sealed_mint_required,
 )
 from app.services.parser_algorithms import review_candidates_isolated
 from app.services.parser_client import preparation_reservation
@@ -1587,7 +1582,7 @@ def _link_out(
         id=link.id,
         token=raw_token,
         url=_share_link_url(raw_token) if raw_token else None,
-        password_protected=link.password_hash is not None or link.auth_verifier is not None,
+        password_protected=link.auth_verifier is not None,
         expires_at=link.expires_at,
         created_at=link.created_at,
         last_accessed_at=link.last_accessed_at,
@@ -1611,48 +1606,6 @@ async def _listed_links(
     ]
 
 
-@router.post(
-    "/documents/{document_id}/share-links",
-    responses={
-        **FOREGROUND_KDF_RESPONSES,
-        **SHARING_RESPONSES,
-        409: {
-            "description": (
-                "Private source or current sharing policy refusal; "
-                "private_source includes a fixed message."
-            )
-        },
-    },
-    response_model=ShareLinkOut,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_share_link(
-    family_id: uuid.UUID,
-    document_id: uuid.UUID,
-    request: Request,
-    req: ShareLinkCreate,
-    current: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
-    redis: Any = Depends(get_redis),
-) -> ShareLinkOut:
-    """Create a temporary public link to view this document (e.g. for a physician).
-    Anyone with the link can view it until it expires; revoke anytime."""
-
-    try:
-        await require_target_policy(
-            session,
-            PolicyActor(current.user.id),
-            family_id,
-            "documents",
-            PolicyAction("mint", "document"),
-        )
-    except HTTPException:
-        await note_foreign_refusal(session, current.user_id, family_id)
-        raise
-    # ADR-0061: a share is a copy sealed on the device (…/share-links/prepare).
-    raise sealed_mint_required()
-
-
 @router.get("/documents/{document_id}/share-links", response_model=list[ShareLinkOut])
 async def list_share_links(
     family_id: uuid.UUID,
@@ -1672,11 +1625,8 @@ async def list_share_links(
                     DocumentShareLink.document_id == document_id,
                     DocumentShareLink.revoked_at.is_(None),
                     DocumentShareLink.expires_at > now,
-                    # A sealed link still waiting for its upload is not listed.
-                    or_(
-                        DocumentShareLink.sealing.is_(None),
-                        DocumentShareLink.activated_at.is_not(None),
-                    ),
+                    # A link still waiting for its upload is not listed.
+                    DocumentShareLink.activated_at.is_not(None),
                 )
                 .order_by(DocumentShareLink.created_at.desc())
             )
@@ -1868,47 +1818,6 @@ async def _get_collection(
     return collection
 
 
-@router.post(
-    "/collections/{collection_id}/share-links",
-    responses={
-        **FOREGROUND_KDF_RESPONSES,
-        **SHARING_RESPONSES,
-        409: {
-            "description": (
-                "Private source or current sharing policy refusal; "
-                "private_source includes a fixed message."
-            )
-        },
-    },
-    response_model=ShareLinkOut,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_collection_share_link(
-    family_id: uuid.UUID,
-    collection_id: uuid.UUID,
-    request: Request,
-    req: ShareLinkCreate,
-    current: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
-    redis: Any = Depends(get_redis),
-) -> ShareLinkOut:
-    """Temporary public link to view a whole collection (served as a .zip)."""
-
-    try:
-        await require_target_policy(
-            session,
-            PolicyActor(current.user.id),
-            family_id,
-            "documents",
-            PolicyAction("mint", "document"),
-        )
-    except HTTPException:
-        await note_foreign_refusal(session, current.user_id, family_id)
-        raise
-    # ADR-0061: a share is a copy sealed on the device (…/share-links/prepare).
-    raise sealed_mint_required()
-
-
 @router.get("/collections/{collection_id}/share-links", response_model=list[ShareLinkOut])
 async def list_collection_share_links(
     family_id: uuid.UUID,
@@ -1927,11 +1836,8 @@ async def list_collection_share_links(
                     DocumentShareLink.collection_id == collection_id,
                     DocumentShareLink.revoked_at.is_(None),
                     DocumentShareLink.expires_at > now,
-                    # A sealed link still waiting for its upload is not listed.
-                    or_(
-                        DocumentShareLink.sealing.is_(None),
-                        DocumentShareLink.activated_at.is_not(None),
-                    ),
+                    # A link still waiting for its upload is not listed.
+                    DocumentShareLink.activated_at.is_not(None),
                 )
                 .order_by(DocumentShareLink.created_at.desc())
             )

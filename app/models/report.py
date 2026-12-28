@@ -30,10 +30,6 @@ class ProfileShareLink(UUIDPrimaryKey, Timestamps, Base):
         ForeignKey("family_members.id", ondelete="CASCADE"), index=True
     )
     token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    # Optional second factor: Argon2id hash of a short password (on by default). When set,
-    # the public report viewer requires the password in addition to the token.
-    # 255 fits the ~97-char Argon2 encoding (was 64 for SHA-256 hex).
-    password_hash: Mapped[str | None] = mapped_column(String(255), default=None)
     # CSV of section keys to expose. Concrete since the doctor review (a migration materialized
     # the
     # old blank = "everything except cycle"); blank only on a hub-only link.
@@ -75,12 +71,11 @@ class ProfileShareLink(UUIDPrimaryKey, Timestamps, Base):
         DateTime(timezone=True), default=None
     )
     access_count: Mapped[int] = mapped_column(Integer, default=0)
-    # Device-sealed links (ADR-0061): ``sealing='v1'`` serves the envelope in ``blob_id``,
-    # never a live assembly. A protected sealed link has no ``password_hash``: the recipient
-    # proves the password with ``auth`` (``auth_verifier`` = SHA-256(auth), ``auth_salt`` is
+    # Device-sealed (ADR-0061): a link serves the envelope in ``blob_id``, never a live
+    # assembly. The recipient of a protected link proves its password with ``auth``
+    # (``auth_verifier`` = SHA-256(auth), ``auth_salt`` is
     # the Argon2id salt). ``activated_at`` is set when the device activates the link; until
     # then its token is unusable and the link is not listed.
-    sealing: Mapped[str | None] = mapped_column(String(8), default=None)
     blob_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     auth_salt: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
     auth_verifier: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
@@ -132,8 +127,6 @@ class ReportSchedule(UUIDPrimaryKey, Timestamps, Base):
         ForeignKey("report_templates.id", ondelete="CASCADE"), index=True
     )
     recipient_email: Mapped[str] = mapped_column(String(320))
-    # One Argon2id password per schedule; legacy rows pause until the owner sets one.
-    password_hash: Mapped[str | None] = mapped_column(String(255), default=None)
     cadence: Mapped[str] = mapped_column(String(16))  # weekly | fortnightly | monthly
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     next_run_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), index=True)
@@ -147,7 +140,6 @@ class ReportSchedule(UUIDPrimaryKey, Timestamps, Base):
     # Device-sealed schedules (ADR-0061): the device's Argon2id salt and parameters, the
     # password verifier SHA-256(auth), and pw_root sealed under DK_Standard, which only
     # a member device can open. The server never sees the password.
-    sealing: Mapped[str | None] = mapped_column(String(8), default=None)
     kdf_salt: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
     kdf_params: Mapped[str | None] = mapped_column(String(32), default=None)
     auth_verifier: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)

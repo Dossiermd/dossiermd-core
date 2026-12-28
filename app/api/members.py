@@ -38,11 +38,9 @@ from app.audit.log import record_audit
 from app.db import get_session
 from app.deps import (
     CurrentUser,
-    get_current_user,
     get_dispatcher,
     get_redis,
     get_redis_degraded,
-    note_foreign_refusal,
     require_family_access,
     require_family_admin,
     require_family_member,
@@ -70,16 +68,13 @@ from app.schemas import (
     MemberDeleteRequest,
     RelationshipCreate,
     RelationshipOut,
-    ReportShareCreate,
     ReportShareLinkOut,
     TreeEdge,
     TreeNode,
     TreeRepresentation,
     TreeResponse,
 )
-from app.schemas.foreground import FOREGROUND_KDF_RESPONSES
 from app.schemas.quota import quota_responses
-from app.schemas.recent_auth import SHARING_RESPONSES
 from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.tno_metadata import (
@@ -90,9 +85,6 @@ from app.security.tno_metadata import (
 from app.services import auth_links
 from app.services import records as records_service
 from app.services.api_key import lock_credential_user
-from app.services.email import (
-    capability_link,
-)
 from app.services.erasure.cut import cut_person
 from app.services.family_tree import (
     DEFAULT_MAX_UNITS,
@@ -101,7 +93,6 @@ from app.services.family_tree import (
     own_person,
     visible_logical_ids,
 )
-from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.file_safety import SIGNATURE_BYTES, classify_file
 from app.services.hereditary import compute_hereditary_risk
 from app.services.idempotency import Replayed, form_endpoint, reserve
@@ -111,7 +102,7 @@ from app.services.malware import MalwareScanner, get_scanner
 from app.services.measurement import require_keys_to_replace
 from app.services.members import get_member as resolve_member
 from app.services.members import require_person_departure_authority
-from app.services.outward import retire_link_blobs, sealed_mint_required
+from app.services.outward import retire_link_blobs
 from app.services.photo import (
     ALLOWED_CONTENT_TYPES,
     MAX_PHOTO_BYTES,
@@ -430,16 +421,10 @@ async def member_hereditary_risk(
         )
 
 
-def _report_link_out(
-    link: ProfileShareLink, raw_token: str | None = None, *, can_revoke: bool = True
-) -> ReportShareLinkOut:
-    # token/url only at creation — the token is stored hashed, so listed links can't
-    # reproduce the URL (copy it when you create the link).
+def _report_link_out(link: ProfileShareLink, *, can_revoke: bool = True) -> ReportShareLinkOut:
     return ReportShareLinkOut(
         id=link.id,
-        token=raw_token,
-        url=capability_link("report", raw_token) if raw_token else None,
-        password_protected=link.password_hash is not None or link.auth_verifier is not None,
+        password_protected=link.auth_verifier is not None,
         sections=[] if link.hub_ref else link_sections(link),
         hub_ref=link.hub_ref,
         member_id=link.member_id,
@@ -453,73 +438,6 @@ def _report_link_out(
         review_required=link_review_required(link),
         can_revoke=can_revoke,
     )
-
-
-@router.post(
-    "/members/{member_id}/report-links",
-    responses={
-        **FOREGROUND_KDF_RESPONSES,
-        **SHARING_RESPONSES,
-        404: {
-            "description": (
-                "Feature not available, or the person's report is unavailable "
-                "(fixed copy; never an identity or erasure explanation)."
-            )
-        },
-        409: {
-            "description": (
-                "Private source or current sharing policy refusal (private_source includes a "
-                "fixed message), or a review refusal: detail.code report_review_required "
-                "(no current receipt) or report_changed (the report differs from the review). "
-                "Nothing is created, hashed or sent."
-            )
-        },
-        429: {"description": "The family's report-work budget is spent; see Retry-After."},
-        422: {
-            "description": (
-                "Invalid request, or a report selection refusal: the machine code is "
-                "report_sections_empty, report_section_unknown, report_sections_null or "
-                "report_sections_hub_only."
-            ),
-            "content": {
-                "application/json": {
-                    "schema": {
-                        "anyOf": [
-                            {"$ref": "#/components/schemas/HTTPValidationError"},
-                            {"$ref": "#/components/schemas/ReportSelectionErrorResponse"},
-                        ]
-                    }
-                }
-            },
-        },
-    },
-    response_model=ReportShareLinkOut,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_member_report_link(
-    family_id: uuid.UUID,
-    member_id: uuid.UUID,
-    req: ReportShareCreate,
-    request: Request,
-    current: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
-    redis: Any = Depends(get_redis),
-) -> ReportShareLinkOut:
-    """The older way to share a report. A share is a copy sealed on the device now, so this
-    refuses and names the way (…/report-links/prepare)."""
-    try:
-        await require_target_policy(
-            session,
-            PolicyActor(current.user.id),
-            family_id,
-            "reports",
-            PolicyAction("mint", "report"),
-        )
-    except HTTPException:
-        await note_foreign_refusal(session, current.user_id, family_id)
-        raise
-    # ADR-0061
-    raise sealed_mint_required()
 
 
 @router.get("/members/{member_id}/report-links", response_model=list[ReportShareLinkOut])
