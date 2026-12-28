@@ -253,6 +253,7 @@ internal fun FavoriteHubButton(
     // Unstarring removes only the ids known to be this hub, so it never needs the key.
     val needsKey = !favorite && starsOfCondition(needKey, legacyRecordId).isNotEmpty()
     // A star that was asked for and is still unresolved was removed: it holds nothing back.
+    // Read-safe: a failed read leaves the button waiting, and it says that the hub could not be loaded.
     val waiting = !aliasRead?.getOrNull().orEmpty().containsAll(unresolved)
     val failed = waiting && aliasRead?.isFailure == true
     var told by remember(repo, session.me.id, session.activeFamilyId, recordId) { mutableStateOf<String?>(null) }
