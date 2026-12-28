@@ -176,6 +176,21 @@ describe("JournalVisibilityCard", () => {
     expect(sent()).toHaveLength(1);
   });
 
+  it("counts what sharing left out in the whole journal, not only on screen", async () => {
+    const elsewhere = async (n: number) => ({ ...(await sealed(n)), sealed_elsewhere: true });
+    const rows = newestFirst([await elsewhere(1), await elsewhere(2), await sealed(3), await elsewhere(4)]);
+    calls.listJournalEntries.mockResolvedValue(rows);
+    const update = show("private", rows.slice(0, 2));
+    fireEvent.click(screen.getByRole("button", { name: "Share with Doe family" }));
+    fireEvent.click(await screen.findByRole("button", { name: JOURNAL_SHARE_COPY.confirm }));
+    await waitFor(() => expect(sent().map((e) => e.id)).toEqual(["e3"]));
+    update("family", rows.slice(0, 2));
+    expect(await screen.findByText(JOURNAL_ELSEWHERE_COPY.notShared(3, formatDate(day(4))))).toBeTruthy();
+    // Written again here, it no longer counts.
+    update("family", [await sealed(4), rows[1]]);
+    expect(await screen.findByText(JOURNAL_ELSEWHERE_COPY.notShared(2, formatDate(day(2))))).toBeTruthy();
+  });
+
   it("leaves another author's words, and a caregiver's journal, alone", async () => {
     setJournalShareAgreed("u1", "f1", "p1", true);
     const other = { ...(await sealed(1)), author_user_id: "u2" };

@@ -57,6 +57,8 @@ export function JournalVisibilityCard({
   const [asking, setAsking] = useState(false);
   const [progress, setProgress] = useState<[number, number] | null>(null);
   const [key, setKey] = useState<"here" | "missing" | null>(null);
+  /** What the last sharing left out, also from before the entries on screen. */
+  const [leftOut, setLeftOut] = useState<JournalEntry[]>([]);
   /** What this card last switched to, until the people list says the same. */
   const switchedTo = useRef<JournalVisibility | null>(null);
   const agreed = authorUserId !== null && journalShareAgreed(authorUserId, familyId, memberId);
@@ -75,8 +77,10 @@ export function JournalVisibilityCard({
         return;
       }
       try {
-        await changeJournalWords({ userId: authorUserId, familyId, memberId }, next, (done, total) =>
-          setProgress([done, total]),
+        setLeftOut(
+          await changeJournalWords({ userId: authorUserId, familyId, memberId }, next, (done, total) =>
+            setProgress([done, total]),
+          ),
         );
       } catch (err) {
         if (isJournalVisibilityChanged(err)) setJournalShareAgreed(authorUserId, familyId, memberId, false);
@@ -112,7 +116,8 @@ export function JournalVisibilityCard({
   }, [authorUserId, entries]);
 
   const left = authorUserId && key === "here" ? journalWordsToChange(entries, authorUserId, value) : [];
-  const elsewhere = authorUserId && shared ? journalWordsFromElsewhere(entries, authorUserId) : [];
+  const older = leftOut.filter((e) => e.member_id === memberId && !entries.some((shown) => shown.id === e.id));
+  const elsewhere = authorUserId && shared ? journalWordsFromElsewhere([...entries, ...older], authorUserId) : [];
   const latest = elsewhere.map((e) => e.entry_date).sort().pop();
   const leftKey = left.map((e) => `${e.id}@${e.updated_at}`).join();
   const tried = useRef("");

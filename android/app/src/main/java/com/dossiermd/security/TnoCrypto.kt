@@ -1151,10 +1151,10 @@ object TnoCrypto {
      *  family only. */
     data class OpenedJournal(val text: String, val familyId: String?, val memberId: String?) {
         /** Whether the words were sealed for this journal. False for one that an import or a move
-         *  brought, for one sealed before the place was written, and for one a server put in the wrong
+         *  brought, for one that an older version of the app sealed, and for one a server put in the wrong
          *  list. TWIN: web `journalWrittenHere`. */
         fun writtenIn(family: String, member: String): Boolean =
-            familyId == family.trim().lowercase(Locale.ROOT) && (memberId == null || memberId == member.trim().lowercase(Locale.ROOT))
+            familyId == family.trim().lowercase(Locale.ROOT) && memberId == member.trim().lowercase(Locale.ROOT)
     }
 
     private fun journalDayAad(version: String, authorUserId: String, entryDateIso: String): String =

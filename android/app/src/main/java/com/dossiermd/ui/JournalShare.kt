@@ -113,7 +113,8 @@ internal fun journalWordsNeedKey(rows: List<JournalEntryOut>, userId: String, vi
 }
 
 /** Save every own entry's words in the form [visibility] calls for. Oldest first, so what an
- *  interruption leaves is among the newest entries, where opening the journal finds it. */
+ *  interruption leaves is among the newest entries, where opening the journal finds it. Returns the
+ *  entries of the whole journal that are not shared because they came from elsewhere. */
 internal suspend fun changeJournalWords(
     familyId: String,
     memberId: String,
@@ -123,13 +124,14 @@ internal suspend fun changeJournalWords(
     save: suspend (List<JournalWordsItem>) -> Unit,
     agreed: () -> Boolean,
     onProgress: (done: Int, total: Int) -> Unit,
-) {
+): List<JournalEntryOut> {
     val rows = mutableListOf<JournalEntryOut>()
     do {
         val page = readPage(rows.lastOrNull()?.entry_date, WORDS_PAGE)
         rows += page.map { VaultCustody.decryptJournalEntry(it, familyId, memberId) }
     } while (page.size >= WORDS_PAGE)
-    val todo = journalWordsToChange(rows.filter { it.member_id == memberId }, userId, visibility).asReversed()
+    val own = rows.filter { it.member_id == memberId }
+    val todo = journalWordsToChange(own, userId, visibility).asReversed()
     todo.chunked(WORDS_BATCH).forEachIndexed { i, batch ->
         onProgress(i * WORDS_BATCH, todo.size)
         val items = batch.map { row ->
@@ -144,9 +146,10 @@ internal suspend fun changeJournalWords(
             JournalWordsItem(row.id, revision, encrypted_text = sealed)
         }
         // The answer can change while this runs: the agreement is read each time.
-        if (visibility == "family" && !agreed()) return
+        if (visibility == "family" && !agreed()) return emptyList()
         save(items)
     }
+    return if (visibility == "family") journalWordsFromElsewhere(own, userId) else emptyList()
 }
 
 /** Outlives the card, which goes away while the people are read again. */
@@ -155,6 +158,8 @@ internal class JournalShareState {
     var asking by mutableStateOf(false)
     var progress by mutableStateOf<String?>(null)
     var error by mutableStateOf<String?>(null)
+    /** What the last sharing left out, also from before the entries on screen. */
+    var leftOut by mutableStateOf(emptyList<JournalEntryOut>())
     /** What was tried without being asked: once per set of entries. */
     var tried = ""
     /** What this card last switched to, until the people list says the same. */
@@ -201,7 +206,7 @@ internal fun JournalVisibilityCard(
                 if (authorUserId != null) {
                     if (switched) JournalShareAgreement.set(context, authorUserId, familyId, member.id, next == "family")
                     stage = JournalShareCopy.FAILED
-                    if (VaultCustody.hasJournalKey(authorUserId)) changeJournalWords(
+                    if (VaultCustody.hasJournalKey(authorUserId)) state.leftOut = changeJournalWords(
                         familyId, member.id, authorUserId, next,
                         readPage = { before, limit -> repo.rawApi.journalPage(familyId, member.id, "9999-12-30", before, limit) },
                         save = { repo.rawApi.saveJournalWords(familyId, member.id, JournalWordsUpdate(it)) },
@@ -232,7 +237,8 @@ internal fun JournalVisibilityCard(
     val hasKey = authorUserId != null && VaultCustody.hasJournalKey(authorUserId)
     val left = if (authorUserId != null && hasKey) journalWordsToChange(entries, authorUserId, value) else emptyList()
     val needsKey = authorUserId != null && !hasKey && journalWordsNeedKey(entries, authorUserId, value)
-    val elsewhere = if (authorUserId != null && shared) journalWordsFromElsewhere(entries, authorUserId) else emptyList()
+    val older = state.leftOut.filter { row -> row.member_id == member.id && entries.none { it.id == row.id } }
+    val elsewhere = if (authorUserId != null && shared) journalWordsFromElsewhere(entries + older, authorUserId) else emptyList()
     val leftKey = left.joinToString { "${it.id}@${it.updated_at}" }
     val agreed = authorUserId != null && JournalShareAgreement.given(context, authorUserId, familyId, member.id)
     LaunchedEffect(value, leftKey, state.busy) {

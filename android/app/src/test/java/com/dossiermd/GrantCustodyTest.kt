@@ -717,7 +717,8 @@ class GrantCustodyTest {
             author_user_id = uid, mood = 4, tags = emptyList(), record_ids = emptyList(),
         )
         val here = VaultCustody.decryptJournalEntry(entry, familyId, "mem-1")
-        assertEquals(vectors.get("plaintext").asString to true, here.text to here.words_from_here)
+        // Its seal does not name the person, so it is not proven to be from this journal.
+        assertEquals(vectors.get("plaintext").asString to false, here.text to here.words_from_here)
         assertEquals("", VaultCustody.decryptJournalEntry(entry.copy(id = familyId), familyId, "mem-1").text)
         // It opens wherever it is now, and says whether it was written there.
         val moved = entry.copy(id = familyId, encrypted_text = TnoCrypto.encryptJournalProse(vk, "Moved.", uid, entry.entry_date, familyId, "mem-1"))

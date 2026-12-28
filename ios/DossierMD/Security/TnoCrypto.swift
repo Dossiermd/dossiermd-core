@@ -1641,10 +1641,10 @@ enum TnoCrypto {
         let memberId: String?
 
         /// Whether the words were sealed for this journal. False for one that an import or a move
-        /// brought, for one sealed before the place was written, and for one a server put in the wrong
+        /// brought, for one that an older version of the app sealed, and for one a server put in the wrong
         /// list. TWIN: web `journalWrittenHere` ↔ Android `OpenedJournal.writtenIn`.
         func writtenIn(_ family: String, _ member: String) -> Bool {
-            familyId == TnoCrypto.journalId(family) && (memberId == nil || memberId == TnoCrypto.journalId(member))
+            familyId == TnoCrypto.journalId(family) && memberId == TnoCrypto.journalId(member)
         }
     }
 

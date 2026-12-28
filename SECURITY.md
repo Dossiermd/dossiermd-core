@@ -253,7 +253,7 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
   server could also give that device the author's sealed texts from another journal. The device
   sends only words whose seal names the family and person of the journal it shares. An entry from an
   import or a move, or from an older version of the app, stays sealed until its author changes the
-  words, and the card says so. A change of the mood alone sends the old seal back as it was. The
+  words, and the card says so when the journal is shared. A change of the mood alone sends the old seal back as it was. The
   place in the seal is the one the server named when the words were written. So this does not help
   against a server that lied about the family at that moment, or that replays an older text of the
   same journal and day. Making the journal private closes it at once, and the author's device then seals the

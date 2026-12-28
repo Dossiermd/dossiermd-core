@@ -55,6 +55,10 @@ import XCTest
         let rows = [try row(1, sealed: true, family: "f2"), try row(2, sealed: true, member: "m2"), try row(3, sealed: true)]
         let batches = try await change(rows, "family", agreed: true)
         XCTAssertEqual(batches.flatMap { $0 }.map(\.id), ["e3"])
+        let leftOut = try await changeJournalWords(
+            familyId: "f1", memberId: "m1", userId: "user-1", visibility: "family",
+            readPage: { before, _ in before == nil ? rows : [] }, save: { _ in }, agreed: { true }, onProgress: { _, _ in })
+        XCTAssertEqual(leftOut.map(\.id), ["e1", "e2"])
         let opened = rows.map { VaultCustody.decryptJournalEntry($0, familyId: "f1", memberId: "m1") }
         XCTAssertEqual(journalWordsFromElsewhere(opened, "user-1").map(\.id), ["e1", "e2"])
         // The server's own claim is not read.

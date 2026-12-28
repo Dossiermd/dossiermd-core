@@ -718,7 +718,7 @@ describe("the place inside a journal seal", () => {
     const text = "family:x|member:y\nmine";
     const sealed = await encryptJournalProse({ ...base, text, familyId: "f1", memberId: "p1" });
     expect(await decryptJournalProse({ ...base, encryptedTextB64: sealed })).toEqual({ text, familyId: "f1", memberId: "p1" });
-    for (const ids of [{ familyId: "", memberId: "p1" }, { familyId: "f1", memberId: " " }, { familyId: "f1|member:p2\n", memberId: "p1" }])
+    for (const ids of [{ familyId: "", memberId: "p1" }, { familyId: "f1", memberId: " " }, { familyId: "f1|member:p2\n", memberId: "p1" }, { familyId: "f1|member:p2\nx", memberId: "p1" }])
       await expect(encryptJournalProse({ ...base, text, ...ids })).rejects.toThrow();
   });
 });

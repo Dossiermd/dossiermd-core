@@ -117,6 +117,16 @@ class JournalShareTest {
         assertEquals(listOf("e4"), sent.map { it.id })
     }
 
+    /** The screen lists 90 days; what sharing left out before them counts too. */
+    @Test fun whatSharingLeftOutCountsInTheWholeJournal() = runBlocking {
+        val old = sealed(1, family = "another-family").copy(id = "old", entry_date = "2025-01-01",
+            encrypted_text = VaultCustody.encryptJournalText("user-1", "2025-01-01", "old words", "another-family", "mem-1"))
+        val left = changeJournalWords(FAMILY_ID, "mem-1", "user-1", "family",
+            readPage = { before, _ -> if (before == null) listOf(sealed(6), sealed(5, member = "mem-2"), old) else emptyList() },
+            save = {}, agreed = { true }, onProgress = { _, _ -> })
+        assertEquals(listOf("e5", "old"), left.map { it.id })
+    }
+
     @Test fun aServerThatSaysSharedNeverGetsTheWordsWithoutAYesOnThisPhone() {
         visibility = "family"
         rows = listOf(sealed(6))

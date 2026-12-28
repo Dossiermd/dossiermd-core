@@ -419,7 +419,7 @@ final class TnoCryptoTwinTests: XCTestCase {
             try TnoCrypto.decryptJournalProse(vkJournal: vkJ, encryptedTextB64: try seal("f1", "p1"), authorUserId: "u1", entryDateIso: "2026-11-30"),
             TnoCrypto.OpenedJournal(text: "family:x|member:y\nmine", familyId: "f1", memberId: "p1")
         )
-        for (family, member) in [("", "p1"), ("f1", " "), ("f1|member:p2\n", "p1"), ("f1", "p1\r\nx")] { XCTAssertThrowsError(try seal(family, member)) }
+        for (family, member) in [("", "p1"), ("f1", " "), ("f1|member:p2\n", "p1"), ("f1|member:p2\nx", "p1"), ("f1", "p1\r\nx")] { XCTAssertThrowsError(try seal(family, member)) }
         // An entry that an earlier version edited opens for its own family and entry only.
         let edited = f.journal_v4.edited_before
         func openEdited(_ familyId: String?, _ entryId: String?) -> TnoCrypto.OpenedJournal? {

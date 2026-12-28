@@ -65,12 +65,13 @@ export function isJournalVisibilityChanged(err: unknown): boolean {
 }
 
 /** Save every own entry's words in the form `visibility` calls for. Oldest first, so what an
- *  interruption leaves is among the newest entries, where opening the journal finds it. */
+ *  interruption leaves is among the newest entries, where opening the journal finds it. Returns the
+ *  entries of the whole journal that are not shared because they came from elsewhere. */
 export async function changeJournalWords(
   { userId, familyId, memberId }: { userId: string; familyId: string; memberId: string },
   visibility: JournalVisibility,
   onProgress: (done: number, total: number) => void,
-): Promise<void> {
+): Promise<JournalEntry[]> {
   const rows: JournalEntry[] = [];
   for (let before: string | undefined; ; before = rows[rows.length - 1]?.entry_date) {
     const page = await api.listJournalEntries(familyId, memberId, { end: "9999-12-30", before, limit: PAGE });
@@ -94,7 +95,8 @@ export async function changeJournalWords(
       }),
     );
     // The answer to an earlier batch can change while this runs: the agreement is read each time.
-    if (visibility === "family" && !journalShareAgreed(userId, familyId, memberId)) return;
+    if (visibility === "family" && !journalShareAgreed(userId, familyId, memberId)) return [];
     await api.saveJournalWords(familyId, memberId, entries);
   }
+  return visibility === "family" ? journalWordsFromElsewhere(rows, userId) : [];
 }

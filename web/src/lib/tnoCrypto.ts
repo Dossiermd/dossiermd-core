@@ -1408,7 +1408,8 @@ export async function encryptJournalProse(params: JournalEntryKey & {
 }): Promise<string> {
   if (params.vkJournal.length !== 32) throw new Error("vkJournal must be 32 bytes");
   const place = `family:${params.familyId.trim().toLowerCase()}|member:${params.memberId.trim().toLowerCase()}\n`;
-  if (!JOURNAL_PLACE.test(place)) throw new Error("a journal entry needs its family and person");
+  // The whole of it, so an id can't bring a place of its own.
+  if (JOURNAL_PLACE.exec(place)?.[0] !== place) throw new Error("a journal entry needs its family and person");
   const aad = utf8Bytes(journalDayAad("v5", params));
   const subkey = await journalSubkey("v5", params.vkJournal, aad);
   const nonce = params.detNonce ?? crypto.getRandomValues(new Uint8Array(12));

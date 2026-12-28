@@ -1499,10 +1499,9 @@ export async function decryptClientJournalText(
 }
 
 /** Whether the words were sealed for this journal. False for one that an import or a move brought,
- *  for one sealed before the place was written, and for one a server put in the wrong list. */
+ *  for one that an older version of the app sealed, and for one a server put in the wrong list. */
 export const journalWrittenHere = (opened: OpenedJournal, place: JournalPlace): boolean =>
-  opened.familyId === place.familyId.trim().toLowerCase() &&
-  (opened.memberId === null || opened.memberId === place.memberId.trim().toLowerCase());
+  opened.familyId === place.familyId.trim().toLowerCase() && opened.memberId === place.memberId.trim().toLowerCase();
 
 // --- Device-sealed outward sharing (ADR-0061) -----------------------------------
 // The family keys never leave the worker (or the in-page fallback): callers hand in the secret

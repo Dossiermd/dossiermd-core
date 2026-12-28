@@ -254,7 +254,7 @@ class TnoCryptoTwinTest {
         // The words can't claim a place, and an id can't leave it out or break it.
         fun seal(family: String, member: String) = TnoCrypto.encryptJournalProse(vkJ, "family:x|member:y\nmine", "u1", "2026-11-30", family, member)
         assertEquals(TnoCrypto.OpenedJournal("family:x|member:y\nmine", "f1", "p1"), TnoCrypto.decryptJournalProse(vkJ, seal("f1", "p1"), "u1", "2026-11-30"))
-        listOf("" to "p1", "f1" to " ", "f1|member:p2\n" to "p1").forEach { (family, member) ->
+        listOf("" to "p1", "f1" to " ", "f1|member:p2\n" to "p1", "f1|member:p2\nx" to "p1").forEach { (family, member) ->
             org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { seal(family, member) }
         }
 

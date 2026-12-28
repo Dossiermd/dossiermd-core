@@ -553,7 +553,10 @@ item says what does not work or is simplified and, where there is one, the worka
   family sees its mood and tags. The author is asked again after signing out.
 - The app shares only words that were written in that journal. Entries that came with an import or
   from another family, or that an older version of the app saved, stay locked in a shared journal. The
-  author sees a line that says so. To share one, open the entry, change the words and save it.
+  author sees how many when they share the journal, and later only those among the days on screen. To
+  share one, open the entry, change the words and save it.
+- Update DossierMD on all your devices together. An app older than the one that saved a journal entry
+  can't open its words, and shows the entry as locked until the app is updated.
 - You can't add a voice note to such an entry. Open the entry and type there instead.
 - Making a journal private again closes it to the family at once, but the words are locked with the
   author's own key only when their app finishes, on a device that has the key. A backup made while

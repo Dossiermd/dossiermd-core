@@ -98,21 +98,23 @@ func journalWordsNeedKey(_ rows: [JournalEntryOut], _ userId: String, _ visibili
 struct JournalWordsNotSealed: Error {}
 
 /// Save every own entry's words in the form `visibility` calls for. Oldest first, so what an
-/// interruption leaves is among the newest entries, where opening the journal finds it.
-@MainActor func changeJournalWords(
+/// interruption leaves is among the newest entries, where opening the journal finds it. Returns the
+/// entries of the whole journal that are not shared because they came from elsewhere.
+@discardableResult @MainActor func changeJournalWords(
     familyId: String, memberId: String, userId: String, visibility: String,
     readPage: (_ before: String?, _ limit: Int) async throws -> [JournalEntryOut],
     save: ([JournalWordsItem]) async throws -> Void,
     agreed: () -> Bool,
     onProgress: (_ done: Int, _ total: Int) -> Void
-) async throws {
+) async throws -> [JournalEntryOut] {
     var rows: [JournalEntryOut] = []
     while true {
         let page = try await readPage(rows.last?.entry_date, WORDS_PAGE)
         rows += page.map { VaultCustody.decryptJournalEntry($0, familyId: familyId, memberId: memberId) }
         if page.count < WORDS_PAGE { break }
     }
-    let todo = Array(journalWordsToChange(rows.filter { $0.member_id == memberId }, userId, visibility).reversed())
+    let own = rows.filter { $0.member_id == memberId }
+    let todo = Array(journalWordsToChange(own, userId, visibility).reversed())
     for start in stride(from: 0, to: todo.count, by: WORDS_BATCH) {
         onProgress(start, todo.count)
         var items: [JournalWordsItem] = []
@@ -132,9 +134,10 @@ struct JournalWordsNotSealed: Error {}
             items.append(item)
         }
         // The answer can change while this runs: the agreement is read each time.
-        if visibility == "family" && !agreed() { return }
+        if visibility == "family" && !agreed() { return [] }
         try await save(items)
     }
+    return visibility == "family" ? journalWordsFromElsewhere(own, userId) : []
 }
 
 /// Who can see this journal: shown to the AUTHOR, or an unclaimed person's caregiver
@@ -158,6 +161,8 @@ struct JournalVisibilityCard: View {
     @State private var asking = false
     @State private var progress: String?
     @State private var error: String?
+    /// What the last sharing left out, also from before the entries on screen.
+    @State private var leftOut: [JournalEntryOut] = []
     /// What was tried without being asked: once per set of entries.
     @State private var tried = ""
     /// What this card last switched to, until the people list says the same.
@@ -175,7 +180,8 @@ struct JournalVisibilityCard: View {
     }
     private var elsewhere: [JournalEntryOut] {
         guard let authorUserId, shared else { return [] }
-        return journalWordsFromElsewhere(entries, authorUserId)
+        let shown = Set(entries.map(\.id))
+        return journalWordsFromElsewhere(entries + leftOut.filter { $0.member_id == member.id && !shown.contains($0.id) }, authorUserId)
     }
     private var leftKey: String { left.map { "\($0.id)@\($0.updated_at ?? "")" }.joined(separator: ",") }
 
@@ -258,7 +264,7 @@ struct JournalVisibilityCard: View {
                 if switched { JournalShareAgreement.set(author, family, person, next == "family") }
                 do {
                     if VaultCustody.hasJournalKey(author) {
-                        try await changeJournalWords(
+                        leftOut = try await changeJournalWords(
                             familyId: family, memberId: person, userId: author, visibility: next,
                             readPage: { try await repo.rawApi.journalPage(family, memberId: person, end: "9999-12-30", before: $0, limit: $1) },
                             save: { _ = try await repo.rawApi.saveJournalWords(family, memberId: person, JournalWordsUpdate(entries: $0)) },
