@@ -977,17 +977,6 @@ final class MainViewModel: ObservableObject {
     /// family just changed underneath it. This unconditionally installs the fresh read instead.
     /// Twin: Android `MainViewModel.adoptErasedFamilySession`.
     func adoptErasedFamilySession() async throws {
-        if leaveSessionFamilyId != nil {
-            // A pending leave's refresh also adopts a changed family, and retries. Start it afresh, so
-            // it reads after the erase; two reads at once would end each other. The caller waits one
-            // read's time at most, and the refresh goes on behind it.
-            pauseLeaveRecovery()
-            refreshAfterLeave()
-            if let refresh = leaveSessionJob {
-                _ = try await OfflinePolicy.withDeadline(deadlines.leaveRead) { await refresh.value }
-            }
-            return
-        }
         let identity = repo.tokens.reminderAdoptionIdentity()
         let epoch = reminderLifecycleEpoch
         func current() -> Bool {
@@ -996,6 +985,17 @@ final class MainViewModel: ObservableObject {
         }
         var attempt = 1
         while true {
+            if leaveSessionFamilyId != nil {
+                // A pending leave's refresh also adopts a changed family, and retries. Start it afresh, so
+                // it reads after the erase; two reads at once would end each other. The caller waits one
+                // read's time at most, and the refresh goes on behind it.
+                pauseLeaveRecovery()
+                refreshAfterLeave()
+                if let refresh = leaveSessionJob {
+                    _ = try await OfflinePolicy.withDeadline(deadlines.leaveRead) { await refresh.value }
+                }
+                return
+            }
             stopRecovery()
             do {
                 let fresh = try await repo.loadSession()
