@@ -459,6 +459,8 @@ struct SupplyIn: Codable, Hashable {
 struct StockEventIn: Codable, Hashable {
     var kind: String // refill | count
     var quantity: Double
+    /// The unit the dialog showed: 409 `supply_unit_changed` when the item is counted in another one by now.
+    var expected_unit: String? = nil
 }
 
 /// One supply-history entry (GET …/supplements/{id}/stock, newest first, at most 100). `unit` is the

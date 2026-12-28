@@ -117,6 +117,30 @@ import UIKit
         XCTAssertEqual(stockWriteError(submit), "\(message) \(KEYED_WRITE_SPENT)")
     }
 
+    // 30 typed as tablets must not be recorded as 30 ml. TWIN: web SupplyPanel.test.tsx / Android SupplyPanelTest.
+    func testAUnitChangedElsewhereIsRefusedAndTheCheckedAmountGoesUnderTheSameKey() throws {
+        let message = "This item is now counted in another unit. Check the amount, then save again."
+        let refused = ApiError.http(status: 409, body: #"{"detail":{"code":"supply_unit_changed","message":"\#(message)","unit":"ml"}}"#,
+                                    contentType: "application/json")
+        XCTAssertEqual(supplyUnitNow(refused), "ml")
+        XCTAssertNil(supplyUnitNow(ApiError.http(status: 409, body: "<html>conflict</html>", contentType: "text/html")))
+        let owner = WriteOwner(epoch: 1, userId: "user-1", familyId: "family-1", subjectId: "m", endpoint: "supplements/s1/stock")
+        var submit = CreateSubmit()
+        func snapshot(_ body: StockEventIn, _ key: String) throws -> WriteSnapshot {
+            WriteSnapshot(owner: owner, bodyJson: try captureBodyJson(body), key: key, capturedAtEpochMs: RetryClock.system.wallMs())
+        }
+        _ = try XCTUnwrap(submit.begin(snapshot: snapshot(StockEventIn(kind: "refill", quantity: 30, expected_unit: "tablet"), "stock-key-3")))
+        submit.end(outcome: nil, error: refused)
+        XCTAssertEqual(submit.phase, .FAILED)
+        XCTAssertEqual(stockWriteError(submit), message)
+        XCTAssertFalse(submit.editsLocked)
+        XCTAssertFalse(submit.canRetry)
+        let checked = StockEventIn(kind: "refill", quantity: 200, expected_unit: "ml")
+        let next = try XCTUnwrap(submit.begin(snapshot: snapshot(checked, "another-key")))
+        XCTAssertEqual(next.key, "stock-key-3")
+        XCTAssertEqual(try next.decoded(StockEventIn.self), checked)
+    }
+
     func testTheActionGateIsWritersOnlineOnly() {
         XCTAssertTrue(supplyWritesOffered(editable: true, offline: false))
         XCTAssertFalse(supplyWritesOffered(editable: true, offline: true))

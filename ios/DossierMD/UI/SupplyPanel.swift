@@ -153,6 +153,8 @@ struct StockDialog: View {
     // panel, so a switch of person or Back keeps the attempt there too .
     @ObservedObject private var submitStore = CreateSubmitStore.shared
     @State private var raw: String
+    /// The unit the item was counted in when the dialog opened.
+    @State private var openedUnit: String
 
     init(repo: DossierMDRepository, session: Session, familyId: String, supplement: SupplementOut, kind: String,
          onDismiss: @escaping () -> Void, onSaved: @escaping (SupplementOut) -> Void) {
@@ -160,6 +162,7 @@ struct StockDialog: View {
         self.kind = kind; self.onDismiss = onDismiss; self.onSaved = onSaved
         // A held attempt reseeds this on appear (`retainsCreateSubmit`'s onAppearRestored).
         self._raw = State(initialValue: Self.opening(kind, supplement))
+        self._openedUnit = State(initialValue: supplement.supply?.unit ?? "dose")
     }
 
     /// What a fresh opening shows: a refill on the pack size, a count empty.
@@ -176,6 +179,9 @@ struct StockDialog: View {
     private var frozen: StockEventIn? { try? submit.snapshot?.decoded(StockEventIn.self) }
     /// The kind on screen: the retained attempt's, else the opening button's.
     private var shown: String { frozen?.kind ?? kind }
+    /// The amount is typed in the unit shown, so a unit changed elsewhere never replaces it unasked: the
+    /// server refuses it and names the new one, which is shown from then on.
+    private var unit: String { supplyUnitNow(submit.lastFailure) ?? frozen?.expected_unit ?? openedUnit }
 
     var body: some View {
         let refill = sameUtf16(shown, "refill")
@@ -197,7 +203,7 @@ struct StockDialog: View {
                 failureRevision: submit.failureRevision,
                 onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
             Group {
-                Text(stockDialogDescription(supplement.name, supplement.supply?.unit ?? "dose"))
+                Text(stockDialogDescription(supplement.name, unit))
                     .font(.subheadline)
                     .foregroundStyle(Color.brandMutedFg)
                 // The amount's problem shows only once something is typed; Save waits for a valid one.
@@ -211,7 +217,8 @@ struct StockDialog: View {
         .retainsCreateSubmit(owner: writeOwner, onShow: { restored in
             raw = restored.flatMap(reseed) ?? Self.opening(kind, supplement)
         }, onAppearRestored: { snapshot in
-            if let amount = reseed(snapshot) { raw = amount }
+            // A refusal stored nothing: a new opening starts afresh.
+            if !submit.unconfirmed { submitStore.clear(writeOwner) } else if let amount = reseed(snapshot) { raw = amount }
         })
     }
 
@@ -222,7 +229,7 @@ struct StockDialog: View {
     private func save() {
         let kind = shown
         guard !submit.editsLocked, stockQuantityError(kind, raw) == nil, let quantity = parseNumber(raw) else { return }
-        do { send(try formWriteSnapshot(StockEventIn(kind: kind, quantity: quantity), owner: writeOwner, submit: submit)) }
+        do { send(try formWriteSnapshot(StockEventIn(kind: kind, quantity: quantity, expected_unit: unit), owner: writeOwner, submit: submit)) }
         catch { submit.end(formWriteFailureMessage(error, "Could not update.")) }
     }
 

@@ -8396,28 +8396,20 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals("No saved dashboards in this archive.", HubCopy.ARCHIVE_EMPTY)
     }
 
-    // ---- The edit dialog's attempt key (twin of web idempotency.test.ts / iOS WriteSubmitTests) ----
-
-    private val editBody = """{"name":"Fictional medicine","supply":{"on_hand":30.0}}"""
-
-    @Test fun editAttemptKeyMintsAFreshKeyWithNothingPending() {
-        val attempt = com.dossiermd.ui.editAttemptKey(null, editBody, mint = { "minted-1" })
-        assertEquals(com.dossiermd.ui.EditAttempt("minted-1", editBody), attempt)
-        // The default mint is inside the server's key grammar (an invalid key is silently ignored).
-        assertTrue(Regex("^[A-Za-z0-9_-]{8,64}$").matches(com.dossiermd.ui.editAttemptKey(null, editBody).key))
-    }
-
-    @Test fun editAttemptKeyReusesThePendingKeyForAnIdenticalBody() {
-        val pending = com.dossiermd.ui.EditAttempt("pending-1", editBody)
-        assertEquals(pending, com.dossiermd.ui.editAttemptKey(pending, String(editBody.toCharArray()), mint = { "minted-1" }))
-    }
-
-    @Test fun editAttemptKeyMintsAFreshKeyForADifferentBody() {
-        val pending = com.dossiermd.ui.EditAttempt("pending-1", editBody)
-        val changed = editBody.replace("30.0", "29.0")
-        val attempt = com.dossiermd.ui.editAttemptKey(pending, changed, mint = { "minted-1" })
-        assertEquals(com.dossiermd.ui.EditAttempt("minted-1", changed), attempt)
-        org.junit.Assert.assertNotEquals(pending.key, com.dossiermd.ui.editAttemptKey(pending, changed).key)
+    /** A proxy's page with a refusal's status says nothing about the write; DossierMD's own JSON does.
+     *  TWIN: iOS WriteSubmitTests / web idempotency.test.ts. */
+    @Test fun aRefusalPageThatIsNotDossierMDsLeavesTheOutcomeUnknown() {
+        fun http(status: Int, type: String) = retrofit2.HttpException(retrofit2.Response.error<Any>(status,
+            with(okhttp3.ResponseBody.Companion) {
+                (if (type == "text/html") "<html></html>" else """{"detail":"No"}""").toResponseBody(with(okhttp3.MediaType.Companion) { type.toMediaType() })
+            }))
+        for (status in listOf(404, 409, 422)) {
+            assertTrue(com.dossiermd.ui.keyedOutcomeUnknown(http(status, "text/html")))
+            org.junit.Assert.assertFalse(com.dossiermd.ui.keyedOutcomeUnknown(http(status, "application/json")))
+        }
+        assertTrue(com.dossiermd.ui.keyedOutcomeUnknown(java.io.IOException("lost")))
+        assertTrue(com.dossiermd.ui.keyedOutcomeUnknown(http(504, "text/html")))
+        org.junit.Assert.assertFalse(com.dossiermd.ui.keyedOutcomeUnknown(com.dossiermd.data.offline.KnownOfflineException()))
     }
 
 }

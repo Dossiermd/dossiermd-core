@@ -284,7 +284,10 @@ records/docs only.
   family's closed per-family budget `admit_supply_stock` once the caller is authorised, before any item
   lookup, lock or decrypt. The POST takes an `Idempotency-Key` (form kind `supply_stock`): a replay answers
   with the item as it now stands and writes nothing, and a key reused on another item is a 409. Writes
-  take the family crypto lock; 409 `supply_not_tracked` while tracking is off. Settings go through
+  take the family crypto lock; 409 `supply_not_tracked` while tracking is off. The POST's
+  `expected_unit` is the unit the person was shown when the dialog opened: when the item is counted in another
+  one by now it answers 409 `supply_unit_changed` with the current `unit` and stores nothing, so "30" typed as
+  tablets is never kept as 30 ml. The dialogs keep the amount, show the new unit and send under the same key. Settings go through
   `PATCH`/`POST` on the supplement itself (`SupplementUpdate.supply`): a `SupplyIn` object REPLACES all
   five settings, `null` stops tracking.
   The PATCH's `supply.on_hand` is a COUNT, so `edit_supplement` takes the same optional `Idempotency-Key`

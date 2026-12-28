@@ -256,26 +256,16 @@ func formWriteCheckCurrent(_ repo: DossierMDRepository) throws {
     else { throw CancellationError() }
 }
 
-// MARK: - Edit attempt key
-
-/// One edit Save as sent: its `Idempotency-Key` and the exact JSON body it carried.
-struct EditAttempt: Equatable, Sendable {
-    let key: String
-    let body: String
-}
-
-/// The key for an edit sheet's Save. Edit sheets do not freeze a failed attempt (the person may
-/// keep editing after an error), so a key names ONE exact body: `pending`, the attempt whose answer
-/// was lost, is reused only when `body` is identical to what it sent; any other body gets a fresh
-/// key. The caller holds the result while the sheet is open, clears it on success or on DossierMD's
-/// own refusal (`outcomeUnknown` false), and keeps it after an unknown outcome so an unchanged Save
-/// replays it instead of recording a supply count twice.
-/// Bodies compare byte for byte (UTF-8), as on web and Android: Swift's `==` on String treats
-/// canonically equivalent text as equal, and two such bodies are still two different requests.
-/// TWIN: web/src/lib/idempotency.ts editAttemptKey ↔ Android ui/FormWriteState.kt editAttemptKey.
-func editAttemptKey(_ pending: EditAttempt?, _ body: String, mint: () -> String = { UUID().uuidString }) -> EditAttempt {
-    if let pending, pending.body.utf8.elementsEqual(body.utf8) { return pending }
-    return EditAttempt(key: mint(), body: body)
+/// Whether a keyed write that failed may be stored all the same: no answer, a server fault, or a page
+/// with a refusal's status that isn't DossierMD's own JSON (a proxy's says nothing about the write).
+/// TWIN: web lib/idempotency.ts `createOutcomeUnknown` / Android ui/FormWriteState.kt `keyedOutcomeUnknown`.
+func keyedOutcomeUnknown(_ failure: Error) -> Bool {
+    if failure is CaptureStorageError || failure is KnownOfflineError || failure is LocalWriteRefusal
+        || failure is PartialWriteRefusal { return false }
+    guard let api = failure as? ApiError else { return true }
+    let refusalPages: Set<Int> = [404, 409, 422]
+    return OfflinePolicy.isUnreachable(failure)
+        || (refusalPages.contains(api.status) && !OfflinePolicy.isApiRejection(failure, statusCodes: refusalPages))
 }
 
 /// The key of a "Save to my foods / supplements" catalogue parent for the next save:

@@ -1,11 +1,10 @@
 import { REGIMEN_PRIVACY_COPY } from "@/lib/regimenDisplay";
 import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
-import { createDuplicateReview, RegimenDuplicateReview, regimenConflictMessage, SavedRegimenLink, useAskedReview } from "@/components/RegimenDuplicateReview";
+import { createDuplicateReview, RegimenDuplicateReview, regimenConflictMessage, SavedRegimenLink } from "@/components/RegimenDuplicateReview";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { GuardedDialog, type GuardedWrite } from "@/components/LeaveFormDialog";
-import { outcomeUnknown } from "@/lib/writeOutcome";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Pencil, Pill, Plus, Search, Sparkles } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useId } from "react";
 import { toast } from "sonner";
@@ -16,7 +15,6 @@ import { DoseScheduleEditor } from "@/components/DoseScheduleEditor";
 import { supplyBlocksSave, supplyBody, supplyDraft, SupplyFields, type SupplyDraft } from "@/components/SupplyFields";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -44,7 +42,7 @@ import {
   setRemind,
   SLOT_LABELS,
 } from "@/lib/doseSchedule";
-import { editAttemptKey, type EditAttempt, newIdempotencyKey } from "@/lib/idempotency";
+import { newIdempotencyKey } from "@/lib/idempotency";
 import { nextCatalogParentKey } from "@/lib/catalogParent";
 import { MICRONUTRIENT_KEYS, NUTRIENT_LABELS, NUTRIENT_UNITS } from "@/lib/nutrition";
 import { confirmingDuplicate, COURSE_DAYS_REQUIRED, courseStart, type DuplicateReview, duplicateReview, parseCourseDays, REGIMEN_DOSE_PROMPT, sendRegimen } from "@/lib/regimenCreation";
@@ -1401,40 +1399,12 @@ function EditSupplementDialog({
   // The schedule as the editor opened it: left untouched, it is not sent (and not re-checked).
   const [baseline, setBaseline] = useState<DoseSchedule | null>(() => editFields(supplement).regimen.schedule);
   // The rest of what the body reads from the item, also as the editor opened it: a refetch while
-  // the dialog is open (the echo of a save whose answer was lost) must not change an unchanged
-  // Save's body, or it would go out under a new key (`editAttemptKey`).
+  // the dialog is open must not change what an untouched field sends.
   const [opened, setOpened] = useState(() => openedItem(supplement));
-  const [refusal, setRefusal] = useState<ScheduleTimingRefusal | null>(null);
   const isMed = supplement.kind === "medication";
   const effectiveClass = classOverride || (isMed ? "other" : classifySupplement(name));
   // The item's own kind, not the host page's: the person-page stack edits both kinds.
   const kind = isMed ? "medication" : "supplement";
-
-  // Reset the form to the latest supplement each time it opens — and only then, so a host
-  // re-render (a new object for the same item) never overwrites an edit in progress
-  // (AddEventDialog's rule).
-  const wasOpen = useRef(open);
-  // The PATCH last sent and not yet resolved, kept while the dialog stays open. The body can
-  // carry a supply count, which a blind re-send would record twice, so an unchanged Save after a
-  // lost answer replays under the same key (`editAttemptKey`); any other body is a new attempt.
-  const pending = useRef<EditAttempt | null>(null);
-  // The duplicate review that attempt confirmed. The attempt is named by the form's own body, so
-  // an unchanged Save after a lost confirmation sends the confirmation again under its key.
-  const pendingReview = useRef<DuplicateReview | null>(null);
-  const [asked, setAsked] = useAskedReview<DuplicateReview>();
-  const saveButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (open && !wasOpen.current) {
-      const openedFields = editFields(supplement);
-      setFields(openedFields);
-      setBaseline(openedFields.regimen.schedule);
-      setOpened(openedItem(supplement));
-      setRefusal(null);
-      setAsked(null);
-      pending.current = null;
-    }
-    wasOpen.current = open;
-  }, [open, supplement, setAsked]);
 
   const invalid = (!sameDose(dose, opened.dose) && !doseOf(dose)) || courseBlocked(regimen) || invalidNutrients(nutrients);
 
@@ -1450,45 +1420,57 @@ function EditSupplementDialog({
       classChanged: !!onSubmitDraft || classOverride !== opened.supplementClass,
     });
 
-  const save = useMutation({
-    mutationFn: (review: DuplicateReview | null) => {
-      const plain = body();
-      const attempt = editAttemptKey(pending.current, JSON.stringify(plain));
-      const confirmed = review ?? (attempt.key === pending.current?.key ? pendingReview.current : null);
-      pending.current = attempt;
-      pendingReview.current = confirmed;
-      return sendRegimen(confirmingDuplicate(plain, confirmed), (b) => api.updateSupplement(familyId, supplement.id, b, { idempotencyKey: attempt.key }));
-    },
-    onSuccess: () => {
-      pending.current = null;
+  // The body can carry a supply count, which a second write would record again. So after a lost
+  // answer the form stays as sent until Retry replays it under its key, or the person leaves it.
+  // Any refusal of DossierMD's own stored nothing, and the form can be edited again.
+  // TWIN: Android ui/SupplementsScreen.kt RegimenEditor / iOS RegimenSubmitState.submitEdit.
+  const errorId = useId();
+  const write = useFormWrite<{ payload: SupplementWriteBody & SupplementUpdateBody }, unknown>({
+    owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId, subjectId: memberId, endpoint: `supplements/${supplement.id}` },
+    send: async ({ owner, body: sent, key }) => ({
+      outcome: "confirmed",
+      result: await sendRegimen(sent.payload, (b) => api.updateSupplement(owner.familyId, supplement.id, b, { idempotencyKey: key })),
+    }),
+    correctable: (failure) => failure instanceof ApiError && failure.isApiResponse && failure.status < 500,
+    failureMessage: (failure) => refusalMessage(failure) ?? (failure instanceof ApiError && failure.isApiResponse ? failure.message : null),
+    onAcknowledged: () => {
       toast.success("Updated");
       onSaved();
       setOpen(false);
     },
-    onError: (err) => {
-      // DossierMD's own refusal stored nothing: the next Save is a new attempt. A lost answer
-      // (transport, deadline, 5xx) keeps the attempt, so the same body replays under its key.
-      if (!outcomeUnknown(err)) pending.current = null;
-      // A typed timing refusal keeps the form as typed and asks about the refused slot;
-      // nothing is re-sent until the person chooses and saves again.
-      const timing = err instanceof ApiError && err.status === 422 ? scheduleTimingRefusal(err.detail) : null;
-      // Giving a finished course more days starts it again.
-      const review = duplicateReview(err, supplement);
-      if (timing) setRefusal(timing);
-      else if (review) setAsked(review);
-      else toast.error(err instanceof ApiError ? err.message : "Could not save.");
-    },
   });
-  const scheduleBlock = scheduleSaveProblem(regimen.schedule, baseline);
-  // Pending only while it still names a slot of this draft (see `pendingRefusal`).
-  const activeRefusal = pendingRefusal(refusal, regimen.schedule);
+  const submit = (payload: SupplementWriteBody & SupplementUpdateBody) => {
+    write.correct({ payload });
+    void write.submit({ payload });
+  };
+  // Giving a finished course more days starts it again.
+  const review = duplicateReview(write.failure, supplement);
+  const withReview = (confirmed: DuplicateReview | null) => confirmingDuplicate(write.snapshot!.body.payload, confirmed);
+  const closeReview = () => write.correct({ payload: withReview(null) });
+  // A typed timing refusal keeps the form as typed and asks about the refused slot; nothing is
+  // re-sent until the person chooses and saves again.
+  const timing = useTimingRefusal(write, regimen.schedule);
 
-  // memberId is part of the cache key the parent invalidates; touch it to keep the
-  // signature uniform with the add path.
-  void memberId;
+  // Reset the form to the latest supplement each time it opens, and only then, so a host
+  // re-render (a new object for the same item) never overwrites an edit in progress
+  // (AddEventDialog's rule).
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (open && !wasOpen.current) {
+      const openedFields = editFields(supplement);
+      setFields(openedFields);
+      setBaseline(openedFields.regimen.schedule);
+      setOpened(openedItem(supplement));
+      write.clear();
+    }
+    wasOpen.current = open;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, supplement]);
+  const scheduleBlock = scheduleSaveProblem(regimen.schedule, baseline);
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <GuardedDialog open={open} onOpenChange={setOpen} writes={[write]}>
       {!hideTrigger && (
         <DialogTrigger asChild>
           {trigger ?? (
@@ -1502,13 +1484,13 @@ function EditSupplementDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (invalid || activeRefusal || scheduleBlock || supplyBlocked(regimen, form.trim() || null, !!onSubmitDraft)) return;
+            if (write.editsLocked || invalid || timing.refusal || scheduleBlock || supplyBlocked(regimen, form.trim() || null, !!onSubmitDraft)) return;
             if (onSubmitDraft) {
               onSubmitDraft(body());
               setOpen(false);
               return;
             }
-            save.mutate(null);
+            submit(body());
           }}
         >
           <DialogHeader>
@@ -1518,7 +1500,7 @@ function EditSupplementDialog({
             </DialogDescription>
           </DialogHeader>
           <DeceasedNotice person={person} />
-          <div className="mt-4 space-y-3">
+          <fieldset className="mt-4 space-y-3" disabled={write.editsLocked} aria-describedby={errorId}>
             <Field label="Name" htmlFor="es-name">
               <Input id="es-name" value={name} onChange={(e) => set("name")(e.target.value)} />
             </Field>
@@ -1534,8 +1516,8 @@ function EditSupplementDialog({
               />
             )}
             <RegimenFields state={regimen} onChange={set("regimen")} idPrefix="es" kind={kind} hideKeepPrivate={!!onSubmitDraft}
-              hideSupply={!!onSubmitDraft} form={form.trim() || null} originalSchedule={baseline} refusal={activeRefusal} onRefusalResolved={() => {
-                setRefusal(null);
+              hideSupply={!!onSubmitDraft} form={form.trim() || null} originalSchedule={baseline} refusal={timing.refusal} onRefusalResolved={() => {
+                timing.resolve();
                 // An explicit timing choice is a schedule change: always sent, always checked.
                 setBaseline(null);
               }} />
@@ -1614,19 +1596,20 @@ function EditSupplementDialog({
               ref={saveButton}
               type="submit"
               className="w-full"
-              disabled={save.isPending || invalid || !name.trim() || !!activeRefusal || !!scheduleBlock
+              disabled={write.editsLocked || invalid || !name.trim() || !!timing.refusal || !!scheduleBlock
                 || supplyBlocked(regimen, form.trim() || null, !!onSubmitDraft)}
             >
-              {save.isPending && <Spinner className="size-4 text-primary-foreground" />}
+              {write.busy && <Spinner className="size-4 text-primary-foreground" />}
               Save changes
             </Button>
-          </div>
+          </fieldset>
+          {!review && <FormWriteError id={errorId} write={write} onRetry={write.retry} />}
         </form>
-        <RegimenDuplicateReview familyId={familyId} review={asked} restart returnFocus={saveButton}
-          onConfirm={(review) => { setAsked(null); save.mutate(review); }}
-          onBack={() => setAsked(null)}
-          onLeave={() => { setAsked(null); setOpen(false); }} />
+        <RegimenDuplicateReview familyId={familyId} review={review} restart returnFocus={saveButton}
+          onConfirm={(confirmed) => submit(withReview(confirmed))}
+          onBack={closeReview}
+          onLeave={() => { closeReview(); setOpen(false); }} />
       </DialogContent>
-    </Dialog>
+    </GuardedDialog>
   );
 }

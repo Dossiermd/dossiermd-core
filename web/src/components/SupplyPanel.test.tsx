@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { demoMe, demoSupplements, demoUnit } from "../../.storybook/withApp";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, NetworkError } from "@/lib/api";
 import type { Schemas } from "@/lib/schema";
-import { removeStockEventLabel, stockEventLine, SUPPLY_COPY, supplyHistoryCaption, supplyLine } from "@/lib/supply";
+import { stockDialogDescription, removeStockEventLabel, stockEventLine, SUPPLY_COPY, supplyHistoryCaption, supplyLine } from "@/lib/supply";
 import type { Role, Supplement } from "@/lib/types";
 import { formatShortDay } from "@/lib/utils";
 import { AuthContext } from "@/providers/AuthProvider";
@@ -197,7 +197,7 @@ describe("Refilled and Count…", () => {
     expect((within(dialog).getByLabelText(SUPPLY_COPY.refill_field) as HTMLInputElement).value).toBe("30");
     fireEvent.click(within(dialog).getByRole("button", { name: SUPPLY_COPY.refill_button }));
     await waitFor(() => expect(record).toHaveBeenCalledOnce());
-    expect(record.mock.calls[0].slice(0, 3)).toEqual(["fam_demo", "supp-1", { kind: "refill", quantity: 30 }]);
+    expect(record.mock.calls[0].slice(0, 3)).toEqual(["fam_demo", "supp-1", { kind: "refill", quantity: 30, expected_unit: "tablet" }]);
     expect(record.mock.calls[0][3]?.idempotencyKey).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -219,7 +219,7 @@ describe("Refilled and Count…", () => {
     fireEvent.change(within(dialog).getByLabelText(SUPPLY_COPY.count_field), { target: { value: "0" } });
     fireEvent.click(within(dialog).getByRole("button", { name: SUPPLY_COPY.count_button }));
     await waitFor(() => expect(record).toHaveBeenCalledOnce());
-    expect(record.mock.calls[0][2]).toEqual({ kind: "count", quantity: 0 });
+    expect(record.mock.calls[0][2]).toEqual({ kind: "count", quantity: 0, expected_unit: "tablet" });
   });
 
   it("a refill refused because tracking was switched off elsewhere says so, in the server's words", async () => {
@@ -232,6 +232,32 @@ describe("Refilled and Count…", () => {
     const dialog = await screen.findByRole("dialog", { name: SUPPLY_COPY.refill_title });
     fireEvent.click(within(dialog).getByRole("button", { name: SUPPLY_COPY.refill_button }));
     expect(await within(dialog).findByText((text) => text.startsWith(message))).toBeTruthy();
+  });
+});
+
+// 30 typed as tablets must not be recorded as 30 ml. TWIN: Android SupplyPanelTest / iOS SupplyPanelTests.
+describe("a unit changed on another device", () => {
+  it("keeps the unit the amount was typed in, says it changed, and saves the checked amount in the new one", async () => {
+    const message = "This item is now counted in another unit. Check the amount, then save again.";
+    const record = vi.spyOn(api, "recordSupplyStock")
+      .mockRejectedValueOnce(new ApiError(409, message, { code: "supply_unit_changed", message, unit: "ml" }, true))
+      .mockResolvedValue(item({ unit: "ml" }));
+    mount(item());
+    fireEvent.click(screen.getByRole("button", { name: SUPPLY_COPY.action_refill }));
+    const dialog = await screen.findByRole("dialog", { name: SUPPLY_COPY.refill_title });
+    const name = item().name;
+    expect(within(dialog).getByText(stockDialogDescription(name, "tablet"))).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: SUPPLY_COPY.refill_button }));
+    expect(await within(dialog).findByText(message)).toBeTruthy();
+    expect(within(dialog).getByText(stockDialogDescription(name, "ml"))).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "Retry" })).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText(SUPPLY_COPY.refill_field), { target: { value: "200" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: SUPPLY_COPY.refill_button }));
+    await waitFor(() => expect(record).toHaveBeenCalledTimes(2));
+    expect(record.mock.calls.map((c) => c[2])).toEqual([
+      { kind: "refill", quantity: 30, expected_unit: "tablet" }, { kind: "refill", quantity: 200, expected_unit: "ml" },
+    ]);
+    expect(record.mock.calls[1][3]?.idempotencyKey).toBe(record.mock.calls[0][3]?.idempotencyKey);
   });
 });
 
@@ -265,7 +291,7 @@ describe("an unresolved refill outlives the panel", () => {
     expect(amount.closest("fieldset")?.disabled).toBe(true); // frozen: the attempt as it was sent
     fireEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(record).toHaveBeenCalledTimes(2));
-    expect(record.mock.calls[1][2]).toEqual({ kind: "refill", quantity: 28 });
+    expect(record.mock.calls[1][2]).toEqual({ kind: "refill", quantity: 28, expected_unit: "tablet" });
     expect(record.mock.calls[1][3]?.idempotencyKey).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
     expect(record.mock.calls[1][3]?.idempotencyKey).toBe(record.mock.calls[0][3]?.idempotencyKey);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -284,7 +310,7 @@ describe("an unresolved refill outlives the panel", () => {
     expect((within(dialog).getByLabelText(SUPPLY_COPY.refill_field) as HTMLInputElement).value).toBe("30");
     fireEvent.click(within(dialog).getByRole("button", { name: SUPPLY_COPY.refill_button }));
     await waitFor(() => expect(record).toHaveBeenCalledTimes(2));
-    expect(record.mock.calls[1].slice(1, 3)).toEqual(["supp-2", { kind: "refill", quantity: 30 }]);
+    expect(record.mock.calls[1].slice(1, 3)).toEqual(["supp-2", { kind: "refill", quantity: 30, expected_unit: "tablet" }]);
     expect(record.mock.calls[1][3]?.idempotencyKey).not.toBe(record.mock.calls[0][3]?.idempotencyKey);
   });
 

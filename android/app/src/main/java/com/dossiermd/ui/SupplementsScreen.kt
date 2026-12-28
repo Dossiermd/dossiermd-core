@@ -3304,66 +3304,58 @@ internal fun RegimenEditor(
     var editRefusal by key(repo, session.me.id, fid, scope, supplement.id) {
         remember { mutableStateOf<ScheduleTimingRefusal?>(null) }
     }
-    // The Save whose answer was lost, held with [editWrite] (it goes when the dialog does).
-    // An edit can carry a supply count; resent under a fresh key after a dose was logged, it
-    // would record the count again and cancel that dose. [editAttemptKey] reuses the key only
-    // for the identical body. TWIN: iOS RegimenSubmitState.submitEdit / web edit dialog.
-    var editAttempt by key(repo, session.me.id, fid, scope, "edit", supplement.id) {
-        remember { mutableStateOf<EditAttempt?>(null) }
+    // The Save on the wire, or whose answer was lost: its key and exact body. An edit can carry a
+    // supply count, which a second write would record again, cancelling a dose logged since. So
+    // the form stays as sent until Retry replays it, or the person leaves.
+    // TWIN: iOS RegimenSubmitState.submitEdit / web edit dialog.
+    var sentEdit by key(repo, session.me.id, fid, scope, "edit", supplement.id) {
+        remember { mutableStateOf<Pair<String, String>?>(null) }
     }
     // More days on a finished course start it again, beside an active entry of the same name.
     var editReview by key(repo, session.me.id, fid, scope, "edit-review", supplement.id) {
         remember { mutableStateOf<Pair<String, com.dossiermd.data.RegimenDuplicateReviewDetail>?>(null) }
     }
-    // The review [editAttempt] confirmed. The attempt is named by the form's own body, so an
-    // unchanged Save after a lost confirmation sends the confirmation again under its key.
-    var confirmedReview by key(repo, session.me.id, fid, scope, "edit-confirmed", supplement.id) {
-        remember { mutableStateOf<com.dossiermd.data.RegimenDuplicateReviewDetail?>(null) }
-    }
-    fun saveEdit(bodyJson: String, review: com.dossiermd.data.RegimenDuplicateReviewDetail? = null) {
+    fun saveEdit(bodyJson: String) {
         editRefusal = null // a new attempt answers for itself
         editReview = null
         editWrite.run("Couldn't save ${supplement.name}. Your changes have not been saved.",
             write = {
-                // The form's exact bytes name the attempt; they go on the wire, with the
-                // confirmation when there is one.
-                val attempt = editAttemptKey(editAttempt, bodyJson)
-                val confirmed = review ?: confirmedReview.takeIf { attempt.key == editAttempt?.key }
-                editAttempt = attempt
-                confirmedReview = confirmed
-                val sent = if (confirmed == null) bodyJson else confirmingDuplicate(bodyJson, confirmed)
+                val lost = sentEdit != null
+                val (editKey, sent) = sentEdit ?: (newCreateKey() to bodyJson).also { sentEdit = it }
                 try {
                     regimenOwnedRequest(onAuthorizationError) {
-                        sendRegimen(sent) { repo.api.updateSupplement(fid, supplement.id, it.toRequestBody(JSON_BODY), attempt.key) }
+                        sendRegimen(sent) { repo.api.updateSupplement(fid, supplement.id, it.toRequestBody(JSON_BODY), editKey) }
                     }
                 } catch (failure: Exception) {
                     // Captured before the generic failure message; rethrown so the
                     // success branch (dismiss + refresh) never runs.
                     scheduleTimingRefusal(failure)?.let { editRefusal = it }
-                    duplicateReview(failure, supplement.member_id, supplement.kind)?.let { editReview = bodyJson to it }
-                    // DossierMD's own refusal stored nothing: the next Save is a new
-                    // attempt. A lost answer (deadline, transport, 5xx) keeps this one.
-                    if (!outcomeUnknown(failure)) editAttempt = null
+                    duplicateReview(failure, supplement.member_id, supplement.kind)?.let { editReview = sent to it }
+                    // DossierMD's own refusal stored nothing, but says nothing about an earlier send
+                    // whose answer was lost. The review does: the server reads its receipt first.
+                    if (isDuplicateRefusal(failure) || (!lost && !keyedOutcomeUnknown(failure))) sentEdit = null
                     throw failure
                 }
-                editAttempt = null
+                sentEdit = null
             },
             onSuccess = onSaved)
     }
+    val lostEdit = sentEdit?.takeIf { !editWrite.busy }
     EditSupplementDialog(
         supplement = supplement,
         owner = personOf(supplement.member_id),
         busy = editWrite.busy,
-        error = editWrite.error,
+        error = if (lostEdit != null) KEYED_WRITE_UNKNOWN else editWrite.error,
+        onRetry = lostEdit?.let { (_, sent) -> { saveEdit(sent) } },
         onDismiss = { if (!editWrite.busy) onDismiss() },
-        timingRefusal = editRefusal,
+        timingRefusal = editRefusal.takeIf { lostEdit == null },
         onTimingRefusalResolved = { editRefusal = null },
         onSave = { body -> saveEdit(okio.Buffer().also(body::writeTo).readUtf8()) },
     )
     editReview?.let { (body, review) ->
         RegimenDuplicateReview(
             review = review, person = personOf(review.member_id), restart = true,
-            onConfirm = { saveEdit(body, review) },
+            onConfirm = { saveEdit(confirmingDuplicate(body, review)) },
             onBack = { editReview = null; editWrite.clear() },
             onView = onOpenItem,
         )
@@ -3396,6 +3388,8 @@ internal fun EditSupplementDialog(
     onDismiss: () -> Unit,
     onSave: (RequestBody) -> Unit,
     error: String? = null,
+    /** Set while the last Save may be stored: it is sent again as it was, and the fields stay so. */
+    onRetry: (() -> Unit)? = null,
     /** The server's typed timing refusal for this item's last Save. */
     timingRefusal: ScheduleTimingRefusal? = null,
     onTimingRefusalResolved: () -> Unit = {},
@@ -3403,7 +3397,10 @@ internal fun EditSupplementDialog(
 ) {
     val noun = if (supplement.kind == "medication") "medication" else "supplement"
     val draftMode = onDraft != null
+    val locked = busy || onRetry != null
     var confirmDiscard by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    FormLeaveConfirmation(confirmLeave && onRetry != null, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
     var name by remember { mutableStateOf(supplement.name) }
     var brand by remember { mutableStateOf(supplement.brand.orEmpty()) }
     val openedDose = remember { doseDraft(supplement.dose, supplement.dose_unit, unknown = true) }
@@ -3457,7 +3454,7 @@ internal fun EditSupplementDialog(
         keepPrivate != supplement.exclude_from_processing || supply != openedSupply
     val requestDismiss = {
         if (!busy) {
-            if (dirty) confirmDiscard = true else onDismiss()
+            if (onRetry != null) confirmLeave = true else if (dirty) confirmDiscard = true else onDismiss()
         }
     }
     if (confirmDiscard) {
@@ -3485,16 +3482,14 @@ internal fun EditSupplementDialog(
         }),
         confirmButton = {
             // Beside the action, not at the top of a page the user has scrolled away from.
-            error?.let {
-                WriteError(it)
-            }
+            FormActionMessage(error, onRetry = onRetry)
             Button(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                 shape = RoundedCornerShape(12.dp),
-                enabled = fieldsValid && !busy &&
+                enabled = fieldsValid && !locked &&
                     (scheduleUntouched || scheduleProblem(schedule) == null) && activeRefusal == null && !supplyBlocked,
                 onClick = save@{
-                    if (busy || !fieldsValid) return@save
+                    if (locked || !fieldsValid) return@save
                     if (activeRefusal != null || (!scheduleUntouched && scheduleProblem(schedule) != null) || supplyBlocked) return@save
                     // An untouched section is omitted, a switch-off is an explicit null.
                     val supplyChange = if (draftMode) SupplyBody.Omit else supplyBody(supply, supplyForm, asNeeded)
@@ -3542,16 +3537,16 @@ internal fun EditSupplementDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    enabled = !busy,
+                    enabled = !locked,
                     label = { Text("Name") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                RegimenDoseFields(dose, enabled = !busy) { dose = it }
+                RegimenDoseFields(dose, enabled = !locked) { dose = it }
                 // A supplement's question, not a medication's — as on the add form (web and iOS
                 // hide it too). Hidden, not cleared: the stored values still ride the save.
                 if (supplement.kind != "medication") {
-                    SupplementNutrientFields(nutrientEdits, name, dose.amount, dose.unit, enabled = !busy)
+                    SupplementNutrientFields(nutrientEdits, name, dose.amount, dose.unit, enabled = !locked)
                 }
 
                 Text("Class", style = MaterialTheme.typography.bodyMedium)
@@ -3559,7 +3554,7 @@ internal fun EditSupplementDialog(
                     options = (if (supplement.kind == "medication") MEDICATION_CLASS_LABELS.keys.toList() else SUPPLEMENT_CLASSES).map { it to regimenClassLabel(supplement.kind, it) },
                     selected = classOverride.takeIf { it in (if (supplement.kind == "medication") MEDICATION_CLASS_LABELS.keys else SUPPLEMENT_CLASSES) }
                             ?: "other",
-                    enabled = !busy,
+                    enabled = !locked,
                     onSelect = { classOverride = it },
                 )
                 if (classOverride.isNotBlank() && classOverride !in (if (supplement.kind == "medication") MEDICATION_CLASS_LABELS.keys else SUPPLEMENT_CLASSES)) {
@@ -3577,27 +3572,27 @@ internal fun EditSupplementDialog(
                 ChipRow(
                     options = listOf("false" to "Ongoing", "true" to "Course"),
                     selected = isCourse.toString(),
-                    enabled = !busy,
+                    enabled = !locked,
                     onSelect = { isCourse = it == "true" },
                 )
                 if (isCourse) {
-                    CourseDaysField(courseDays, enabled = !busy) { courseDays = it }
+                    CourseDaysField(courseDays, enabled = !locked) { courseDays = it }
                 }
 
-                DoseScheduleEditor(schedule, enabled = !busy, originalSchedule = baseline, refusal = activeRefusal,
+                DoseScheduleEditor(schedule, enabled = !locked, originalSchedule = baseline, refusal = activeRefusal,
                     onRefusalResolved = { baseline = null; onTimingRefusalResolved() }) { schedule = it }
 
                 Text("How to take it", style = MaterialTheme.typography.bodyMedium)
-                ChipRow(options = INTAKE_TIMING, selected = intakeTiming, enabled = !busy, onSelect = { intakeTiming = it })
+                ChipRow(options = INTAKE_TIMING, selected = intakeTiming, enabled = !locked, onSelect = { intakeTiming = it })
 
                 // Not in draft mode: a filing never carries supply.
                 if (!draftMode) {
-                    SupplyFields(supply, { supply = it }, form = supplyForm, asNeeded = asNeeded, enabled = !busy)
+                    SupplyFields(supply, { supply = it }, form = supplyForm, asNeeded = asNeeded, enabled = !locked)
                 }
 
                 // Not in draft mode: the Inbox filing's own Keep private decides.
                 if (!draftMode) {
-                    ToggleRow("Keep private", keepPrivate, enabled = !busy) { keepPrivate = it }
+                    ToggleRow("Keep private", keepPrivate, enabled = !locked) { keepPrivate = it }
                     MutedText(
                         REGIMEN_PRIVACY_COPY,
                     )
@@ -3613,7 +3608,7 @@ internal fun EditSupplementDialog(
                     OutlinedTextField(
                         value = brand,
                         onValueChange = { brand = it },
-                        enabled = !busy,
+                        enabled = !locked,
                         label = { Text("Brand") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -3621,7 +3616,7 @@ internal fun EditSupplementDialog(
                     OutlinedTextField(
                         value = form,
                         onValueChange = { form = it },
-                        enabled = !busy,
+                        enabled = !locked,
                         label = { Text("Form") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -3630,7 +3625,7 @@ internal fun EditSupplementDialog(
                         OutlinedTextField(
                             value = route,
                             onValueChange = { route = it },
-                            enabled = !busy,
+                            enabled = !locked,
                             label = { Text("Route (oral, topical…)") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -3638,7 +3633,7 @@ internal fun EditSupplementDialog(
                         OutlinedTextField(
                             value = prescriber,
                             onValueChange = { prescriber = it },
-                            enabled = !busy,
+                            enabled = !locked,
                             label = { Text("Prescriber") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -3647,7 +3642,7 @@ internal fun EditSupplementDialog(
                     OutlinedTextField(
                         value = sourceUrl,
                         onValueChange = { sourceUrl = it },
-                        enabled = !busy,
+                        enabled = !locked,
                         label = { Text("Source URL") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -3656,7 +3651,7 @@ internal fun EditSupplementDialog(
                     OutlinedTextField(
                         value = storage,
                         onValueChange = { storage = it },
-                        enabled = !busy,
+                        enabled = !locked,
                         label = { Text("Storage") },
                         placeholder = { Text("e.g. Keep refrigerated") },
                         singleLine = true,
@@ -3665,7 +3660,7 @@ internal fun EditSupplementDialog(
                     OutlinedTextField(
                         value = notes,
                         onValueChange = { notes = it },
-                        enabled = !busy,
+                        enabled = !locked,
                         label = { Text("Notes") },
                         modifier = Modifier.fillMaxWidth(),
                     )

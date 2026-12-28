@@ -187,6 +187,8 @@ internal fun SupplyPanel(
     val write = rememberCreateFormWrite(repo, familyId, key, memory = memory)
     var dialog by remember(memory, key) { memory?.state<String?>("$key-dialog") { null } ?: mutableStateOf<String?>(null) }
     var raw by remember(memory, key) { memory?.state("$key-raw") { "" } ?: mutableStateOf("") }
+    // The unit [raw] is typed in.
+    var unit by remember(memory, key) { memory?.state("$key-unit") { "" } ?: mutableStateOf("") }
     val now = System.currentTimeMillis()
     val day = { iso: String? -> iso?.takeIf { it.isNotEmpty() }?.let { fmtShortDay(it, now) } }
     Column(Modifier.fillMaxWidth().testTag("supply-panel"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -201,6 +203,8 @@ internal fun SupplyPanel(
                         // Each opening starts afresh — a refill on the pack size, a count empty —
                         // unless an attempt is still unresolved, which shows its own frozen amount
                         // (read back from the attempt: this panel may be new since it was sent).
+                        if (!write.unconfirmed) write.clear()
+                        unit = supply.unit
                         raw = write.snapshot?.decoded<StockEventIn>()?.let { formatDecimalInput(it.quantity) }
                             ?: if (kind == "refill") supply.pack_size?.let { formatDecimalInput(it) }.orEmpty() else ""
                         dialog = kind
@@ -213,7 +217,7 @@ internal fun SupplyPanel(
     }
     dialog?.let { opened ->
         StockDialog(
-            repo = repo, familyId = familyId, supplement = item, supply = supply, kind = opened, write = write,
+            repo = repo, familyId = familyId, supplement = item, openedUnit = unit, kind = opened, write = write,
             raw = raw, onRaw = { raw = it }, onAuthorizationError = onAuthorizationError,
             onClose = { dialog = null },
             onSaved = { saved -> answeredFor = supplement to saved; dialog = null; host.value?.invoke() },
@@ -227,7 +231,8 @@ private fun StockDialog(
     repo: DossierMDRepository,
     familyId: String,
     supplement: SupplementOut,
-    supply: SupplyOut,
+    /** The unit the item was counted in when the dialog opened. */
+    openedUnit: String,
     /** Which button opened the dialog. */
     kind: String,
     write: FormWriteState,
@@ -238,7 +243,11 @@ private fun StockDialog(
     onSaved: (SupplementOut) -> Unit,
 ) {
     // A retained attempt decides what is shown: its kind and its frozen amount.
-    val shown = write.snapshot?.decoded<StockEventIn>()?.kind ?: kind
+    val sent = write.snapshot?.decoded<StockEventIn>()
+    val shown = sent?.kind ?: kind
+    // The amount is typed in the unit shown, so a unit changed elsewhere never replaces it unasked: the
+    // server refuses it and names the new one, which is shown from then on.
+    val unit = supplyUnitNow(write.lastFailure) ?: sent?.expected_unit ?: openedUnit
     val refill = shown == "refill"
     val title = if (refill) SUPPLY_COPY.refill_title else SUPPLY_COPY.count_title
     val label = if (refill) SUPPLY_COPY.refill_field else SUPPLY_COPY.count_field
@@ -267,7 +276,7 @@ private fun StockDialog(
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stockDialogDescription(supplement.name, supply.unit), style = MaterialTheme.typography.bodyMedium,
+                Text(stockDialogDescription(supplement.name, unit), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 DecimalField(
                     value = raw, label = label, onChange = { next, _ -> onRaw(next) }, enabled = !locked,
@@ -283,7 +292,7 @@ private fun StockDialog(
             Button(enabled = problem == null && !locked && !write.busy, onClick = submit@{
                 val quantity = parseNumber(raw)
                 if (problem != null || quantity == null || locked || write.busy) return@submit
-                send(StockEventIn(shown, quantity))
+                send(StockEventIn(shown, quantity, unit))
             }) {
                 Text(if (write.busy) "Saving…" else button)
             }

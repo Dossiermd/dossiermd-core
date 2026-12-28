@@ -87,6 +87,14 @@ export function isDuplicateRefusal(error: unknown): boolean {
   return code === "regimen_duplicate_review_required" || code === "regimen_duplicate_review_changed";
 }
 
+/** The unit an item is counted in now, from the refusal of a stock amount typed in another one (409
+ *  `supply_unit_changed`). The server reads its receipt for the key before it compares the units, so
+ *  nothing is stored under this key and it sends the checked amount. TWIN: Android / iOS `supplyUnitNow`. */
+export function supplyUnitNow(error: unknown): string | null {
+  const detail = conflictDetail(error);
+  return detail?.code === "supply_unit_changed" && typeof detail.unit === "string" ? detail.unit : null;
+}
+
 /** The review a duplicate refusal asks for, read from the error's body. Null when it is something
  *  else, carries no version to confirm with (an automated caller), or answers for another person or
  *  kind than was sent. */

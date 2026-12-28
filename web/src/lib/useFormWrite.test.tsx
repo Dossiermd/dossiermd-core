@@ -231,7 +231,7 @@ describe("useFormWrite", () => {
 
   it("validation_keeps_details_and_key", async () => {
     const detail = [{ loc: ["body", "value"], msg: "Check value", type: "value_error" }];
-    const { result, send } = setup(vi.fn().mockRejectedValueOnce(new ApiError(422, "unsafe raw input", detail)).mockResolvedValue({ outcome: "confirmed", result: { id: "saved" } }));
+    const { result, send } = setup(vi.fn().mockRejectedValueOnce(new ApiError(422, "unsafe raw input", detail, true)).mockResolvedValue({ outcome: "confirmed", result: { id: "saved" } }));
     await act(async () => { await result.current.submit(body()); });
     const first = result.current.snapshot!;
     expect(result.current.error).toBe("Check the highlighted details and try again.");

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { createOutcomeUnknown, dropsCreateKey, useCreateKey } from "@/lib/idempotency";
 import { quotaRefusalOf } from "@/lib/quotaMessages";
-import { isDuplicateRefusal } from "@/lib/regimenCreation";
+import { isDuplicateRefusal, supplyUnitNow } from "@/lib/regimenCreation";
 
 export type WriteOwner = { epoch: number; userId: string; familyId: string; subjectId: string; endpoint: string };
 export type CapabilityWriteOwner = { realm: "capability"; epoch: number; scopeId: string; endpoint: string };
@@ -342,13 +342,13 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       const quota = failure instanceof ApiError && failure.isApiResponse && !!quotaRefusalOf(failure);
       // A possible duplicate medication: the server reads its receipt for this key first, so
       // reaching the review proves that no attempt under the key stored anything, a lost one
-      // included. TWIN: Android FormWriteState / iOS CreateSubmit.end.
-      const duplicate = isDuplicateRefusal(failure);
+      // included. So does a stock amount refused for its unit. TWIN: Android FormWriteState / iOS CreateSubmit.end.
+      const unsaved = isDuplicateRefusal(failure) || supplyUnitNow(failure) !== null;
       // The server reads its receipt before it checks the date, so a moved event also proves that
       // nothing was stored under this key.
       const moved = isEventMoved(failure);
-      if (duplicate || moved) s.uncertain = false;
-      const correctable = status === 422 || proofNeeded || quota || duplicate || failure instanceof LocalWriteRefusal || !!latest.current.correctable?.(failure);
+      if (unsaved || moved) s.uncertain = false;
+      const correctable = status === 422 || proofNeeded || quota || unsaved || failure instanceof LocalWriteRefusal || !!latest.current.correctable?.(failure);
       s.correctable = correctable && !s.uncertain;
       const guidance = spent ? latest.current.reviewCopy?.spent ?? SPENT : s.uncertain ? UNKNOWN : status === 422
         ? "Check the highlighted details and try again." : status === 429
@@ -358,7 +358,7 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
         : failure instanceof LocalWriteRefusal || failure instanceof PartialWriteRefusal ? failure.message
           : latest.current.failureMessage?.(failure);
       const error = moved ? EVENT_MOVED : proofNeeded && !s.uncertain ? (failure as Error).message
-        : (quota || duplicate) && !s.uncertain ? explanation ?? (failure as Error).message
+        : (quota || unsaved) && !s.uncertain ? explanation ?? (failure as Error).message
           // What the form itself names as correctable needs no "please retry" after it.
           : explanation && status === 409 && correctable ? explanation
             : explanation ? `${explanation} ${guidance}` : guidance;

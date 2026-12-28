@@ -697,7 +697,7 @@ describe("AddMemberDialog relationship choice", () => {
   });
 
   it.each([
-    [new ApiError(422, "refused"), /^Pat wasn't added\./],
+    [new ApiError(422, "refused", undefined, true), /^Pat wasn't added\./],
     [new NetworkError("lost"), /^We couldn't confirm whether Pat was added\./],
   ])("says so when a save fails after its page has gone", async (failure, copy) => {
     let fail = (_: Error) => {};

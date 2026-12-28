@@ -72,6 +72,14 @@ func isDuplicateRefusal(_ error: Error?) -> Bool {
     conflictCode(error).map(duplicateCodes.contains) ?? false
 }
 
+/// The unit an item is counted in now, from the refusal of a stock amount typed in another one (409
+/// `supply_unit_changed`). The server reads its receipt for the key before it compares the units, so
+/// nothing is stored under this key and it sends the checked amount. TWIN: web / Android `supplyUnitNow`.
+func supplyUnitNow(_ error: Error?) -> String? {
+    guard let detail = conflictDetail(error), detail["code"] as? String == "supply_unit_changed" else { return nil }
+    return detail["unit"] as? String
+}
+
 /// The review a duplicate refusal asks for. Nil when it is something else, carries no version to
 /// confirm with (an automated caller), or answers for another person or kind than was sent.
 func duplicateReview(_ error: Error?, memberId: String, kind: String) -> RegimenDuplicateReviewDetail? {
