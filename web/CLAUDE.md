@@ -291,8 +291,10 @@ Collections model is in `app/CLAUDE.md` → "Architecture: documents"):
   `eventTypeLabel`, `initials`). Consolidate duplication when you find it.
 - **An add-or-edit dialog for one kind of record is `components/RecordDialog.tsx`**
   (`useRecordDialog` + `RecordDialog`): it owns opening, the keyed create, the edit, closing and
-  clearing. The dialog keeps only its fields and builds the body. Every form that asks before it
-  closes over an unconfirmed save uses `components/LeaveFormDialog.tsx`.
+  clearing. The dialog keeps only its fields and builds the body. Every create form asks before it
+  closes over an unconfirmed save, through `components/LeaveFormDialog.tsx`; its `GuardedDialog` is
+  the ready-made frame. `CreateFormWriteRetry.test.tsx` checks each one and names the
+  exceptions.
 - **The logo is `@dossiermd/shared/brand/BrandMark`** — never a hand-built letter tile or a pasted
   SVG. Every header passes `boxed` (the D in its rounded box, at the old letter box's size); default
   `variant="auto"` follows `.dark`/`.high-contrast` via `--dm-mark-box*`; never below 24 px (it

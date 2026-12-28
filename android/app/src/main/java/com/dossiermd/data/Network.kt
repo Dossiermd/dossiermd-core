@@ -242,7 +242,8 @@ private fun localAnswer(request: Request, code: Int, detail: String): Response =
  * and before anything else sees it, into the web's proof: the password runs an OPAQUE exchange
  * with `POST /auth/opaque/reauth/start` on this device, and the request goes out with
  * `opaque_ceremony_id` + `opaque_ke3` where the password was (the field sent empty, or left out for
- * step-up and cancelling a held reset). A wrong password is found on the device and answered as
+ * step-up and cancelling a held reset). A mailed sign-in code's grant moves from the form to that
+ * start, the step that waits. A wrong password is found on the device and answered as
  * the server's own 400, so the forms' copy is unchanged. Nothing protected is sent when:
  * - the body is an email change with the password still in it (the form uses
  *   [com.dossiermd.security.OpaqueAccount.emailChange]): a local 409;
@@ -300,7 +301,7 @@ internal class OpaquePasswordProofInterceptor(
             com.dossiermd.security.OpaqueAccount.reauthProof(email, password, secretKey = null) { ke1 ->
                 val started = send(
                     Request.Builder().url(baseUrl + "auth/opaque/reauth/start")
-                        .post(gson.toJson(OpaqueProofStartIn(ke1)).toRequestBody(json)).build(),
+                        .post(gson.toJson(OpaqueProofStartIn(ke1, preauth_nonce = text(fields, "preauth_nonce"), attempt_grant = text(fields, "attempt_grant"))).toRequestBody(json)).build(),
                 )
                 if (!started.isSuccessful) {
                     refused = started
@@ -318,6 +319,9 @@ internal class OpaquePasswordProofInterceptor(
         val proven = com.dossiermd.security.OpaqueAccount.provenBody(fields, path, proof)
         return request.newBuilder().method(request.method, proven.toString().toRequestBody(json)).build()
     }
+
+    private fun text(fields: com.google.gson.JsonObject, name: String): String? =
+        fields.get(name)?.takeIf { it.isJsonPrimitive }?.asString
 
     private class StartRefused : RuntimeException()
 

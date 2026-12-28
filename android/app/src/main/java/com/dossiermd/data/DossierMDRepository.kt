@@ -172,6 +172,16 @@ data class HealthSyncResult(
 internal fun needsVaultKeysToReplace(row: MeasurementCreate): Boolean =
     row.overwrite && row.metric_type in setOf("other", "steps", "screen_time")
 
+/** How many of [rows] go in the next upload of at most [max]: never a part of the readings of one moment.
+ *  The server merges two values of one reading, the later one winning, only when they come together.
+ *  Twin: iOS `healthUploadCut`. */
+internal fun healthUploadCut(rows: List<MeasurementCreate>, max: Int): Int {
+    if (rows.size <= max) return rows.size
+    var cut = max
+    while (cut > 0 && rows[cut - 1].measured_at == rows[cut].measured_at) cut--
+    return if (cut > 0) cut else max
+}
+
 /** One `screen_time` reading per day, stamped like every day total ([dayTotalStamp]), so that a
  *  summary by UTC day shows it on its own day. `total_day` keeps the day to one reading. */
 internal fun screenTimeDrafts(
@@ -1319,7 +1329,7 @@ class DossierMDRepository(
             if (vaultKeys.has_secret_key) throw com.dossiermd.security.OpaqueAccount.Refusal(com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE)
             withContext(Dispatchers.Default) {
                 com.dossiermd.security.OpaqueAccount.emailChange(email, newEmail, body.current_password, null, vaultKeys) { ke1, blinded ->
-                    kotlinx.coroutines.runBlocking { api.opaqueReauthStart(OpaqueProofStartIn(ke1, blinded)) }
+                    kotlinx.coroutines.runBlocking { api.opaqueReauthStart(OpaqueProofStartIn(ke1, blinded, body.preauth_nonce, body.attempt_grant)) }
                 }
             }
         }
@@ -1330,6 +1340,9 @@ class DossierMDRepository(
                 opaque_ceremony_id = change.proof.ceremonyId,
                 opaque_ke3 = change.proof.ke3,
                 opaque_rebind = change.rebind,
+                // Spent on the start of the proof.
+                preauth_nonce = null,
+                attempt_grant = null,
             ),
         )
     }
@@ -3363,7 +3376,7 @@ class DossierMDRepository(
         // the sync, a worker or the Sync button, and tells the server to take it keyless.
         suspend fun sendKeyless(atLeast: Int) {
             while (keylessRows.size >= atLeast) {
-                val chunk = keylessRows.take(HEALTH_BATCH)
+                val chunk = keylessRows.take(healthUploadCut(keylessRows, HEALTH_BATCH))
                 upload(chunk, Network.BACKGROUND_WRITE_VALUE)
                 keylessRows.subList(0, chunk.size).clear()
             }
@@ -3381,7 +3394,7 @@ class DossierMDRepository(
             // A replacement goes after the reading it replaces, which may still wait above.
             if (keyedRows.size >= atLeast) sendKeyless(1)
             while (keyedRows.size >= atLeast) {
-                val chunk = keyedRows.take(HEALTH_BATCH)
+                val chunk = keyedRows.take(healthUploadCut(keyedRows, HEALTH_BATCH))
                 try {
                     upload(chunk, null)
                 } catch (e: retrofit2.HttpException) {
@@ -3420,8 +3433,8 @@ class DossierMDRepository(
             // A full year goes up with the keys: without them the server does not find a reading
             // that came from an archive or another app, and would store it twice.
             rows.forEach { (if (!incremental || needsVaultKeysToReplace(it)) keyedRows else keylessRows) += it }
-            sendKeyless(HEALTH_BATCH)
-            sendKeyed(HEALTH_BATCH)
+            sendKeyless(HEALTH_BATCH + 1)
+            sendKeyed(HEALTH_BATCH + 1)
         }
         sendKeyless(1)
         sendKeyed(1)

@@ -985,24 +985,38 @@ final class MainViewModel: ObservableObject {
     /// family just changed underneath it. This unconditionally installs the fresh read instead.
     /// Twin: Android `MainViewModel.adoptErasedFamilySession`.
     func adoptErasedFamilySession() async throws {
-        if leaveSessionFamilyId != nil {
-            // A pending leave's refresh also adopts a changed family, and retries. Start it afresh, so
-            // it reads after the erase; two reads at once would end each other. The caller waits one
-            // read's time at most, and the refresh goes on behind it.
-            pauseLeaveRecovery()
-            refreshAfterLeave()
-            if let refresh = leaveSessionJob {
-                _ = try await OfflinePolicy.withDeadline(deadlines.leaveRead) { await refresh.value }
-            }
-            return
-        }
-        stopRecovery()
         let identity = repo.tokens.reminderAdoptionIdentity()
         let epoch = reminderLifecycleEpoch
-        let fresh = try await repo.loadSession()
-        guard !Task.isCancelled, !sessionEnding, epoch == reminderLifecycleEpoch,
-              identity == repo.tokens.reminderAdoptionIdentity() else { return }
-        await adoptReminderSession(fresh)
+        func current() -> Bool {
+            !Task.isCancelled && !sessionEnding && epoch == reminderLifecycleEpoch
+                && identity == repo.tokens.reminderAdoptionIdentity()
+        }
+        var attempt = 1
+        while true {
+            if leaveSessionFamilyId != nil {
+                // A pending leave's refresh also adopts a changed family, and retries. Start it afresh, so
+                // it reads after the erase; two reads at once would end each other. The caller waits one
+                // read's time at most, and the refresh goes on behind it.
+                pauseLeaveRecovery()
+                refreshAfterLeave()
+                if let refresh = leaveSessionJob {
+                    _ = try await OfflinePolicy.withDeadline(deadlines.leaveRead) { await refresh.value }
+                }
+                return
+            }
+            stopRecovery()
+            do {
+                let fresh = try await repo.loadSession()
+                guard current() else { return }
+                await adoptReminderSession(fresh)
+                return
+            } catch let ended as CancellationError {
+                // A profile answer or another session read ended this one. Recovery never adopts a
+                // changed family, so read again, or the app stays on the deleted one.
+                guard current(), attempt < 3 else { throw ended }
+                attempt += 1
+            }
+        }
     }
 
     /// The offline banner's Retry: the user asked, so lift the exit dwell and the known-offline

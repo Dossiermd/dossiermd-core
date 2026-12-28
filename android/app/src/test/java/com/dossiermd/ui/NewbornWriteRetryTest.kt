@@ -47,6 +47,11 @@ class NewbornWriteRetryTest {
         compose.onNodeWithText("120").assertExists()
         compose.onNodeWithText("Volume (ml)").assertIsNotEnabled()
         compose.captureDialog("newborn-bottle-save-failed-large")
+        // Closing over the unconfirmed feed asks first, and keeping it changes nothing.
+        compose.onNodeWithText("Cancel", substring = false).performClick()
+        compose.onNodeWithText("Keep editing").performClick()
+        compose.onNodeWithText("Leave form").assertDoesNotExist()
+        compose.onNodeWithText("120").assertExists()
         clock += 600_000
         api.onMethod(base, "POST", """{"id":"b1","member_id":"mem-1","kind":"bottle","started_at":"2026-08-30T12:00:00Z","ended_at":"2026-08-30T12:00:00Z","volume_ml":120}""", 200, 1200)
         compose.onNodeWithText("Retry", substring = false).performClick()

@@ -16,6 +16,7 @@ import com.dossiermd.data.offline.ReplayTrigger
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -153,7 +154,7 @@ internal fun PendingWorkouts(repo: DossierMDRepository, familyId: String, member
                 }
             }
         }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        error?.let { WriteError(it) }
     }
     discard?.let { entry ->
         com.dossiermd.ui.design.ConfirmDialog(

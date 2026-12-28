@@ -171,7 +171,7 @@ describe("step-up and cancelling a held reset", () => {
   });
 
   it("cancelling a held reset never puts the password on the wire", async () => {
-    server.extra.set("/auth/reset-hold", (body) => server.reauthAccepted(body, "current_password") ?? new Response(null, { status: 204 }));
+    server.extra.set("/auth/reset-hold", (body) => server.reauthAccepted(body, "current_password") ?? Response.json({ keys_released: false }));
     const held = { ...me, reset_hold_release_at: "2026-12-04T10:00:00Z" } as Me;
     const user = userEvent.setup();
     render(wrap(<ResetHoldBanner />, held));

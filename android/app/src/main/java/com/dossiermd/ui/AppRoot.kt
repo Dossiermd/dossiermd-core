@@ -91,7 +91,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -161,6 +160,7 @@ import com.dossiermd.ui.design.PersonMenuAction
 import com.dossiermd.ui.design.PersonSwitcherChip
 import com.dossiermd.ui.design.SwitchablePerson
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.SectionLoading
 import com.dossiermd.ui.theme.Space
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -1041,7 +1041,7 @@ internal fun AppRootContent(vm: MainViewModel, foregroundServices: Boolean = tru
                         onSignOut = { if (queued.needsSignOutConfirm) confirmSignOut = true else vm.signOutUnreachable() },
                         onReauthenticate = if (vm.refreshSignInRequired) ({ vm.reauthenticate() }) else null,
                     )
-                } ?: CenteredLoader()
+                } ?: SectionLoading()
             else -> Unit
         } }
     }

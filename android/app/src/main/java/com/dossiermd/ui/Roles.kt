@@ -21,6 +21,7 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
+import com.dossiermd.ui.design.WriteError
 
 /**
  * Role-based write gating — the Android twin of `web/src/lib/roles.ts` (keep in lockstep).
@@ -162,7 +163,7 @@ fun rememberRetryReady(refusal: ReportRefusal?): Boolean {
  *  (recovery/busy) refusal, enabled only once [retryReady]. Twin of web `ReportRefusal`. */
 @Composable
 fun ReportRefusalNotice(refusal: ReportRefusal, retryReady: Boolean, onRetry: (() -> Unit)?) {
-    Text(refusal.message, color = MaterialTheme.colorScheme.error)
+    WriteError(refusal.message)
     if (refusal.retryAfterSeconds != null && onRetry != null) {
         com.dossiermd.ui.design.TextButton(enabled = retryReady, onClick = onRetry) {
             Text(REPORT_RETRY_LABEL)

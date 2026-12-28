@@ -126,8 +126,9 @@ final class AccountTakeoverClientTests: XCTestCase {
         // The cancel carries the password's proof, or an older passkey's assertion, never both.
         await MainActor.run { fixture = VMFixture.make() }
         try fixture.tokens.save(TokenPair(access_token: "access-1", refresh_token: "refresh-1", token_type: "bearer"))
-        RecoveryURLProtocol.route("/auth/reset-hold", .init(status: 204, body: ""))
-        try await fixture.repository.api.provingPasswords().cancelResetHold(ResetHoldCancelRequest(current_password: "correct horse"))
+        RecoveryURLProtocol.route("/auth/reset-hold", .init(status: 200, body: #"{"keys_released":true}"#))
+        let out = try await fixture.repository.api.provingPasswords().cancelResetHold(ResetHoldCancelRequest(current_password: "correct horse"))
+        XCTAssertTrue(out.keys_released)
         XCTAssertEqual(RecoveryURLProtocol.count("/auth/reset-hold"), 1)
         let request = try XCTUnwrap(RecoveryURLProtocol.requests().last { $0.url?.path.hasSuffix("/auth/reset-hold") == true })
         XCTAssertEqual(request.httpMethod, "DELETE")

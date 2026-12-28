@@ -34,7 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -72,6 +71,8 @@ import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RowTrail
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneColor
 import com.google.gson.JsonNull
@@ -359,7 +360,7 @@ fun InsuranceScreen(
         }) else null,
     ) {
         when {
-            policies == null || claims == null || expenses == null -> CenteredLoader()
+            policies == null || claims == null || expenses == null -> SectionLoading()
             policies?.isFailure == true || claims?.isFailure == true || expenses?.isFailure == true ->
                 MutedText("Could not load insurance. Please try again.")
             policyList.isEmpty() && claimList.isEmpty() && expenseList.isEmpty() ->
@@ -488,7 +489,7 @@ private fun OverviewTab(
     totalsComplete: Boolean = true,
 ) {
     if (loading) {
-        CenteredLoader()
+        SectionLoading()
         return
     }
     // Sums over a prefix of the history would understate what was spent.
@@ -639,7 +640,7 @@ private fun PoliciesTab(
     }
 
     if (loading) {
-        CenteredLoader()
+        SectionLoading()
     } else if (policies.isEmpty()) {
         // The screen's pinned footer carries the one "Add policy"; this disclosure only manages
         // the policies that exist.
@@ -785,7 +786,7 @@ private fun ClaimsTab(
     }
 
     if (loading) {
-        CenteredLoader()
+        SectionLoading()
     } else if (claims.isEmpty()) {
         BlurredPreview(
             icon = Icons.Outlined.Description,
@@ -928,7 +929,7 @@ private fun ExpensesTab(
     }
 
     if (loading) {
-        CenteredLoader()
+        SectionLoading()
     } else if (expenses.isEmpty()) {
         BlurredPreview(
             icon = Icons.Outlined.Payments,
