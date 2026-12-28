@@ -107,6 +107,23 @@ async def test_trusted_forward_with_labs_becomes_ready(client, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_an_attachment_with_one_very_long_line_only_loses_its_lab_hint(client, monkeypatch):
+    ctx = await setup_account(client, monkeypatch, "proc-long-line@example.com")
+    await trust(ctx.user_id, SENDER)
+    patch_trust(monkeypatch)
+    raw = forward_with_text_attachment(sender=SENDER, filename="results.txt", text=LAB_TEXT)
+    mail = BytesParser(policy=policy.default).parsebytes(raw)
+    mail.add_attachment(b"A" * 70_000, maintype="text", subtype="plain", filename="long.txt")
+    assert (await deliver(mail.as_bytes(), ctx.address)).accepted == 1
+    assert await drain() == 1
+
+    msg = await only_item(ctx.user_id)
+    assert msg.status == InboundStatus.ready
+    hints = {p.filename: p.lab_hint for p in (await summary_of(msg.id)).parts}
+    assert (hints["results.txt"], hints["long.txt"]) == (2, 0)
+
+
+@pytest.mark.asyncio
 async def test_unknown_sender_is_held_and_never_read(client, monkeypatch):
     ctx = await setup_account(client, monkeypatch, "proc-held@example.com")
     patch_trust(monkeypatch)

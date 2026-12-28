@@ -132,35 +132,44 @@ async def _candidates(
     wait: bool = False,
     reservation: parser_client.ClientReservation | None = None,
 ) -> CandidateResult:
+    """Suggestions are optional: text past the reader's limits (a minified file, base64) has
+    none, and never fails the email or document it came from. Other failures still raise."""
     from app.services.parser_limits import MAX_SECOND_READER_BYTES, admit_text
 
-    admit_text(text, 4 * 1024**2, line_maximum=65536)
-    # Optional corrupt/oversized stored content is discarded, never a partial JSON prefix.
-    if payload is not None and len(payload) > MAX_SECOND_READER_BYTES:
-        payload = None
-    if mode == "second_read" and payload is None:
-        payload = b"{}"
-    header = candidate_header(
-        family_id, mode=mode, day_first=day_first, payload=payload is not None
-    )
-    if reservation is None:
-        async with parser_client.ParserClient.reserve(
-            parser_client.get_parser_client(), header, wait=wait
-        ) as active:
-            return await _candidates(
-                text,
-                payload,
-                family_id=family_id,
-                mode=mode,
-                day_first=day_first,
-                reservation=active,
-            )
-    if reservation.header != header:
-        raise ParserFailure(ParserCode.invalid_request)
-    parts: tuple[UploadPart, ...] = (UploadPart(text.encode("utf-8"), "text/plain", "text"),)
-    if payload is not None:
-        parts += (UploadPart(payload, "application/json", "candidates"),)
-    return cast(CandidateResult, await parser_client.ClientReservation.execute(reservation, parts))
+    try:
+        admit_text(text, 4 * 1024**2, line_maximum=65536)
+        # Optional corrupt/oversized stored content is discarded, never a partial JSON prefix.
+        if payload is not None and len(payload) > MAX_SECOND_READER_BYTES:
+            payload = None
+        if mode == "second_read" and payload is None:
+            payload = b"{}"
+        header = candidate_header(
+            family_id, mode=mode, day_first=day_first, payload=payload is not None
+        )
+        if reservation is None:
+            async with parser_client.ParserClient.reserve(
+                parser_client.get_parser_client(), header, wait=wait
+            ) as active:
+                return await _candidates(
+                    text,
+                    payload,
+                    family_id=family_id,
+                    mode=mode,
+                    day_first=day_first,
+                    reservation=active,
+                )
+        if reservation.header != header:
+            raise ParserFailure(ParserCode.invalid_request)
+        parts: tuple[UploadPart, ...] = (UploadPart(text.encode("utf-8"), "text/plain", "text"),)
+        if payload is not None:
+            parts += (UploadPart(payload, "application/json", "candidates"),)
+        return cast(
+            CandidateResult, await parser_client.ClientReservation.execute(reservation, parts)
+        )
+    except ParserFailure as exc:
+        if exc.code != ParserCode.input_limit_exceeded:
+            raise
+        return CandidateResult((), (), None)
 
 
 async def extract_candidates_isolated(

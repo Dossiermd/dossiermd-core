@@ -1404,3 +1404,46 @@ async def test_api_dicom_admission_evidence(client):
     from tests.test_viewer_previews import test_slices_render_to_png_the_boot_payload_names
 
     await test_slices_render_to_png_the_boot_payload_names(client)
+
+
+async def test_a_document_with_one_very_long_line_keeps_its_text(client, configured_parser_client):
+    """No suggestions, but a parsed document whose review opens."""
+    import app.db as db
+    from app.models.document import ParseStatus
+    from app.security.principal import Principal
+    from app.services import documents
+    from tests.test_documents import _ctx, _upload_bytes
+
+    token, family, member = await _ctx(client, "parser-long-line@example.com")
+    data = b"BP 128/82 mmHg\n" + b"A" * 70_000
+    response = await _upload_bytes(client, token, family, member, "long.txt", data, "text/plain")
+    ident = UUID(response.json()[0]["id"])
+    async with db.SessionLocal() as session:
+        status = await documents.parse_document(session, ident, Principal.worker("long line"))
+        await session.commit()
+    assert status == ParseStatus.parsed
+    review = await client.post(
+        f"/families/{family}/documents/{ident}/extract",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert (review.status_code, review.json()["candidates"]) == (200, [])
+
+
+@pytest.mark.parametrize("code", ["parser_busy", "input_limit_exceeded"])
+async def test_only_the_limit_error_means_no_suggestions(
+    configured_parser_client, monkeypatch, code
+):
+    from app.services import parser_algorithms, parser_client
+    from app.services.extract import CandidateResult
+    from parser_runner.contract import ParserCode, ParserFailure
+
+    async def refuse(*args, **kwargs):
+        raise ParserFailure(ParserCode(code))
+
+    monkeypatch.setattr(parser_client.ClientReservation, "execute", refuse)
+    read = parser_algorithms.extract_candidates_isolated("text", family_id=UUID(int=1))
+    if code == "input_limit_exceeded":
+        assert await read == CandidateResult((), (), None)
+    else:
+        with pytest.raises(ParserFailure, match=code):
+            await read
