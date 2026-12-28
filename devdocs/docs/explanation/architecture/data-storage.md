@@ -93,8 +93,8 @@ erDiagram
 - **`audit_logs`** is append-only, apart from the retention prune of old rows. Every
   privileged action and every key unwrap is recorded, with the actor (a user, an operator, a
   named worker or the system), the family and a fixed reason chosen by the audit writer (the
-  caller's own reason text is not stored). Key unwraps within one request are folded into one
-  row that carries their count.
+  caller's own reason text is not stored). Key unwraps within one database
+  transaction of a request are folded into one row that carries their count.
 
 The [family model](../design/family-model.md) explains families, people and logins in more
 depth. The models themselves are in [`app/models/`](gh:app/models/).
