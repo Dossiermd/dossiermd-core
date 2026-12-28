@@ -245,7 +245,7 @@ Twin: Android `data/DossierMDRepository.kt` / `security/VaultCustody.kt`, web `l
   `X-DossierMD-Background-Write: 1` (`backgroundWriteHeader`) is SENT ON THE WIRE for
   `POST …/measurements` and `POST …/measurements/batch` (`takesBackgroundWriteMarker`; `batch` /
   `batchDevice` pass it): the server takes a keyless write only from a request that carries it.
-  One exception, as on Android: overwrites of a custom series (`needsVaultKeysToReplace`) go up
+  One exception, as on Android: overwrites of a custom series or a step total (`needsVaultKeysToReplace`) go up
   apart with `keyless: false`, and a 428 there holds them (`HealthSyncResult.heldForKeys`) and the
   cursor until a sync that has the keys. Any other background write (sleep entries, health sources) goes keyless without the marker,
   is refused, and waits for a foreground sync.

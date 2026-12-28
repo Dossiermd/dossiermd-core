@@ -513,7 +513,7 @@ class CreateKeyRetryTest {
         var dismissed = 0
         val repo = api.repository()
         compose.renderScreen { VoiceAssistant(repo, testSession(), { dismissed++ }, initialMemberId = "mem-2") }
-        compose.awaitText("Recording for Robert")
+        compose.awaitText("New entry for Robert")
         compose.onNodeWithText("Type instead").performClick()
         compose.onNodeWithText("Type what to log").performScrollTo().performTextInput("blood pressure 138 over 86")
         compose.onNodeWithText("Parse").performClick()

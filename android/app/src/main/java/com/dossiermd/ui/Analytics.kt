@@ -231,7 +231,11 @@ private fun TrendPillRow(dir: String, tone: String, value: String, label: String
         // The shared tag: a tone-tinted fill with foreground text. This was the tone colour at
         // 15% alpha behind the same tone as type, which is the pairing the redesign measured at
         // 2.5-3.3:1 and removed everywhere.
-        StatusTag(if (dir == "steady") "Steady" else "$arrow $value", semanticTone(tone))
+        StatusTag(
+            if (dir == "steady") "Steady" else "$arrow $value",
+            semanticTone(tone),
+            preserveCase = dir != "steady",
+        )
     }
 }
 

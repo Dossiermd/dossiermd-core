@@ -672,12 +672,16 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   measurement write from a session only when it reads it (428 `vault_locked` otherwise). No route
   is keyless by its path; a batch without the marker is an ordinary keyed write. The three callers
   (Health Connect `syncHealth`, CGM / glucose broadcast `ingestGlucose`, `syncScreenTime`) all
-  pass it. One exception rides inside `syncHealth`: the server refuses a whole keyless batch that
-  holds an `overwrite` of a custom series (`metric_type = "other"`), so those rows
+  pass it. The exception is an `overwrite` only the keys can do: a custom series (`metric_type =
+  "other"`), for which the server refuses the whole keyless batch, and a day's total (`steps`,
+  `screen_time`), which grows until the day is over and which a keyless write never replaces. In
+  `syncHealth` those rows
   (`needsVaultKeysToReplace`) go up apart, unmarked, with keys; a 428 there means the device
   holds no keys right now (a worker on an app-locked phone), and the rows are held
-  (`HealthSyncResult.heldForKeys`) and keep the cursor. Screen time and glucose are first-class
-  metrics and never need this.
+  (`HealthSyncResult.heldForKeys`) and keep the cursor. `syncScreenTime` has no cursor and the
+  phone's history is short, so when the keyed write is refused it sends finished days keyless and leaves today's out.
+- **A phone's total for a day** covers the whole local day and names it (`total_day`), so a fuller
+  one replaces it. It is stamped at local noon, before noon at the sync's time (`dayTotalStamp`, twin iOS).
 - **A wrong password is found on the device.** The server answers every OPAQUE start alike; the
   check of its answer fails here (`finishOpaqueSignIn` → `InvalidSignInException`) and the form
   shows `INVALID_SIGNIN`, the copy DossierMD's own 401 gets, never the check's wording.

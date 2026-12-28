@@ -11,6 +11,8 @@ stored is skipped (its row untouched, a changed value waits for a keyed sync), a
 
 from __future__ import annotations
 
+import datetime
+
 import pytest
 
 from app.security.envelope import ENVELOPE_V2_1, ENVELOPE_V3, envelope_version
@@ -193,3 +195,76 @@ async def test_chunk_replacement_needs_this_familys_keys_for_every_caller(client
     assert caught.value.status_code == 428
     assert caught.value.detail["code"] == "vault_locked"
     assert [m.id for m in await _rows(fid)] == [m.id for m in keyed]
+
+
+def _steps(mid, value: float) -> dict:
+    """A phone's total for one day, stamped at local noon on every sync."""
+    return {
+        "member_id": str(mid),
+        "metric_type": "steps",
+        "value": value,
+        "unit": "steps",
+        "measured_at": AT,
+        "source": "health_app",
+        "overwrite": True,
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_fuller_day_total_replaces_the_partial_one_once_the_keys_are_there(client):
+    """A step total grows until the day is over. The keyless figure stays only until a sync that
+    holds the keys; an unmarked write without them is refused, so the phone knows to send it again
+    (it was answered 201 with nothing stored, and the day kept its partial total for good)."""
+    uid, fid, mid, tv, dk_std, _dkp, _vkp, _vpkp = await _seed_tno_family(
+        email="partial-day-total@example.com"
+    )
+    token = await issue_access(uid)
+    auth = {"Authorization": f"Bearer {token}"}
+    batch = f"/families/{fid}/measurements/batch"
+    single = f"/families/{fid}/measurements"
+
+    r = await client.post(
+        batch, headers={**auth, **MARKER}, json={"measurements": [_steps(mid, 3000.0)]}
+    )
+    assert r.status_code == 201, r.text
+    partial = await _rows(fid)
+    assert len(partial) == 1
+
+    for path, body in (
+        (batch, {"measurements": [_steps(mid, 9000.0)]}),
+        (single, _steps(mid, 9000.0)),
+    ):
+        r = await client.post(path, headers=auth, json=body)
+        assert r.status_code == 428, r.text
+        assert r.json()["detail"]["code"] == "vault_locked"
+    assert _snapshot(await _rows(fid)) == _snapshot(partial)
+
+    r = await client.post(
+        batch,
+        headers={**auth, "X-Vault-Grant": _grant(fid, dk_std, token, "POST", batch)},
+        json={"measurements": [_steps(mid, 9000.0)]},
+    )
+    assert r.status_code == 201, r.text
+    assert [m["value"] for m in r.json()] == [9000.0]
+    after = await _rows(fid)
+    assert len(after) == 1
+    assert after[0].id != partial[0].id
+
+
+@pytest.mark.asyncio
+async def test_a_keyless_day_total_is_stored_once_whatever_time_it_was_sent(client):
+    """The total's time moves until noon; its day does not. A sync without keys leaves the stored
+    one as it is and never adds a second."""
+    uid, fid, mid, _tv, _dk_std, _dkp, _vkp, _vpkp = await _seed_tno_family(
+        email="keyless-day-total@example.com"
+    )
+    auth = {"Authorization": f"Bearer {await issue_access(uid)}", **MARKER}
+    batch = f"/families/{fid}/measurements/batch"
+    noon = datetime.datetime.fromisoformat(AT)
+    morning = (noon - datetime.timedelta(hours=4)).isoformat()
+    day = {"total_day": noon.date().isoformat()}
+    for row in (_steps(mid, 800.0) | day | {"measured_at": morning}, _steps(mid, 9000.0) | day):
+        r = await client.post(batch, headers=auth, json={"measurements": [row]})
+        assert r.status_code == 201, r.text
+    [stored] = await _rows(fid)
+    assert stored.measured_at.isoformat()[:19] == morning[:19]

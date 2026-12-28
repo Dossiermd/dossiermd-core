@@ -35,7 +35,7 @@ class VoiceMergeTest {
         compose.renderScreen(widthDp = 412, heightDp = 2000, fontScale = 2f) {
             VoiceAssistant(api.repository(), testSession(), {}, initialMemberId = "mem-2")
         }
-        compose.awaitText("Recording for Robert")
+        compose.awaitText("New entry for Robert")
         compose.onNodeWithText("Type instead").performClick()
         compose.onNodeWithText("Type what to log").performScrollTo().performTextInput(intent.transcript)
         compose.onNodeWithText("Parse").performClick()

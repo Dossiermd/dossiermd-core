@@ -19,10 +19,10 @@ private struct Staleness {
     let stale: Bool
 }
 
-/// "never" / "today" / "N d ago" / "N mo ago" / a date — stale once >30 days.
+/// "no date" / "today" / "N d ago" / "N mo ago" / a date — stale once >30 days.
 /// TWIN: web `DataQualityPage` `staleness` (+ `daysSince`, local calendar days).
 private func staleness(_ last: String?) -> Staleness {
-    guard let last, !last.isEmpty else { return Staleness(label: "never", stale: true) }
+    guard let last, !last.isEmpty else { return Staleness(label: "no date", stale: true) }
     guard let day = LocalDate.parse(String(last.prefix(10))) else {
         return Staleness(label: fmtDate(last), stale: true)
     }
@@ -80,7 +80,7 @@ struct DataQualityScreen: View {
                 }
 
                 SectionLabel("Freshness by person")
-                MutedText("Most recent entry per domain — em-dash = never tracked.")
+                MutedText("Most recent entry per domain. “—” means not tracked yet.")
                 ForEach(data.members) { m in
                     if let person = memberById[m.member_id] {
                         SectionCard {
@@ -202,7 +202,7 @@ private struct IssueRow: View {
 }
 
 /// One label/value row per domain: "count · staleness" (amber once stale, unless the
-/// person is deceased) or an em-dash when never tracked.
+/// person is deceased) or an em-dash when not tracked yet.
 private struct MemberDomainRows: View {
     let m: MemberDataQuality
 

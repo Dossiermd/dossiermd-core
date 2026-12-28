@@ -840,22 +840,20 @@ class AllergiesAdaptiveTest {
         // a label above its value, which is what the drawing shows and what a
         // screen reader can announce.
         compose.onNodeWithText(FIRST_NOTE, substring = false).assertExists()
-        // The SectionCard title ("Allergy"/"Intolerance") is announced in its natural case now
-        // (Common.kt's SectionLabel a11y fix: `.uppercase()` is visual-only, semantics carry the
-        // original string via `clearAndSetSemantics`) — unlike AllergyDetailRow's plain field
-        // labels below (REACTION/SEVERITY/…), which still expose their uppercase glyphs as-is.
+        // The card title and the field labels are drawn in capitals but announced in their natural
+        // case (SectionLabel).
         compose.onNodeWithText("Allergy", substring = false).assertExists()
-        compose.onNodeWithText("REACTION", substring = false).assertExists()
+        compose.onNodeWithText("Reaction", substring = false).assertExists()
         compose.onNodeWithText(FIRST_REACTION, substring = false).assertExists()
-        compose.onNodeWithText("SEVERITY", substring = false).assertExists()
+        compose.onNodeWithText("Severity", substring = false).assertExists()
         // The severity word is also the LIST row's status tag when both panes are on screen,
         // so this is "at least one", scoped by the SEVERITY label above it.
         compose.onAllNodesWithText("Life-threatening", substring = false).onLast().assertExists()
-        compose.onNodeWithText("PATTERN", substring = false).assertExists()
+        compose.onNodeWithText("Pattern", substring = false).assertExists()
         compose.onNodeWithText("Episodic", substring = false).assertExists()
-        compose.onNodeWithText("ADVICE", substring = false).assertExists()
+        compose.onNodeWithText("Advice", substring = false).assertExists()
         compose.onNodeWithText(FIRST_ADVICE, substring = false).assertExists()
-        compose.onNodeWithText("RECORDED", substring = false).assertExists()
+        compose.onNodeWithText("Recorded", substring = false).assertExists()
         compose.onNodeWithText("2026-08-14", substring = false).assertExists()
         compose.onNodeWithText("Edit", substring = false).assertExists()
     }
@@ -864,15 +862,15 @@ class AllergiesAdaptiveTest {
         compose.onNodeWithText(SECOND_NOTE, substring = false).assertExists()
         // See assertFirstRealDetail's note: the SectionCard title is announced in natural case.
         compose.onNodeWithText("Intolerance", substring = false).assertExists()
-        compose.onNodeWithText("REACTION", substring = false).assertExists()
+        compose.onNodeWithText("Reaction", substring = false).assertExists()
         compose.onNodeWithText(SECOND_REACTION, substring = false).assertExists()
-        compose.onNodeWithText("SEVERITY", substring = false).assertExists()
+        compose.onNodeWithText("Severity", substring = false).assertExists()
         compose.onAllNodesWithText("Moderate", substring = false).onLast().assertExists()
-        compose.onNodeWithText("PATTERN", substring = false).assertExists()
+        compose.onNodeWithText("Pattern", substring = false).assertExists()
         compose.onNodeWithText("Perennial (year-round)", substring = false).assertExists()
-        compose.onNodeWithText("ADVICE", substring = false).assertExists()
+        compose.onNodeWithText("Advice", substring = false).assertExists()
         compose.onNodeWithText(SECOND_ADVICE, substring = false).assertExists()
-        compose.onNodeWithText("RECORDED", substring = false).assertExists()
+        compose.onNodeWithText("Recorded", substring = false).assertExists()
         compose.onNodeWithText("2026-07-04", substring = false).assertExists()
         compose.onNodeWithText("Edit", substring = false).assertExists()
     }

@@ -4,6 +4,9 @@ import android.widget.Toast
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -37,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -481,17 +485,19 @@ private fun CycleRow(
     val armed = c.reminders_event_id != null
 
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        c.regimen,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    c.regimen,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Pill(TREATMENT_STATUS_LABEL[c.status] ?: c.status, Tone.MUTED)
                     if (c.exclude_from_processing) Pill("Private", Tone.MUTED)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (active && !st.complete && !st.notStarted) {
                         Pill(
                             st.label + (c.cycles_planned?.let { " · cycle ${st.cycle}/$it" } ?: ""),
@@ -513,6 +519,7 @@ private fun CycleRow(
                 if (progress != null) {
                     LinearProgressIndicator(
                         progress = { progress },
+                        drawStopIndicator = {},
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
@@ -565,11 +572,25 @@ private fun CycleRow(
         }
 
         var scheduleOpen by remember(c.id) { mutableStateOf(active) }
-        TextButton(onClick = { scheduleOpen = !scheduleOpen }) { Text(if (scheduleOpen) "Hide cycle schedule" else "Cycle schedule") }
+        TextButton(
+            onClick = { scheduleOpen = !scheduleOpen },
+            contentPadding = PaddingValues(0.dp),
+        ) { Text(if (scheduleOpen) "Hide cycle schedule" else "Cycle schedule") }
         if (scheduleOpen) {
+            if (LocalDensity.current.fontScale < 1.6f) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("Cycle", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.6f))
+                    Text("Start", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.2f))
+                    Text("End", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.2f))
+                    Text("Status", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.9f))
+                }
+            }
             cycleSchedule(c.started_on, c.cycle_length_days, c.cycles_planned, now).forEach { r ->
                 val stateLabel = when (r.state) { "current" -> "Now"; "done" -> "Done"; else -> "Upcoming" }
-                if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.6f) {
+                if (LocalDensity.current.fontScale >= 1.6f) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Cycle ${r.cycle}", fontWeight = FontWeight.SemiBold)

@@ -401,7 +401,7 @@ function TakeAssessmentBody({
         <DialogHeader>
           <DialogTitle>Take a questionnaire</DialogTitle>
           <DialogDescription>
-            Standardized screening questionnaires for {memberName}. Choose one to begin.
+            Standardised screening questionnaires for {memberName}. Choose one to begin.
           </DialogDescription>
         </DialogHeader>
         <div className="mt-4 space-y-4">
