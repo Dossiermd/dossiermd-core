@@ -10,13 +10,9 @@ a booked class, workout children, a stale explanation/source link, and a fiction
 connector grant is deliberately never valid; recovery must disconnect it. No signup, external
 service, mail, or patient data is used.
 
-Master keys are **derived at test runtime**, not stored in `expected.json`:
-`SHA256(UTF8("dossiermd/backup-corpus/synthetic/source-master/v1"))` and
-`SHA256(UTF8("dossiermd/backup-corpus/synthetic/destination-master/v1"))`. Metadata contains those
-public labels only. The recovery phrase is BIP39 over `SHA256(UTF8("largest/phrase"))`, and the
-fixture DEK is SHA-256 over `dossiermd/backup-corpus/synthetic/largest/dek`. These are public test
-inputs and must never protect real data. Production crypto retains its random nonces/salts, so the
-bytes differ on every run and `expected.json` records their digest.
+Every run makes the family new keys with the current code, sealed under a new recovery phrase that
+`expected.json` records. They are test inputs and must never protect real data. The random keys,
+nonces and salts make the bytes differ on every run, so `expected.json` records their digest.
 
 The generator emits `backup.zip` and `expected.json` for **exactly 10,737,418,240 aggregate decoded
 bytes**, including the manifest, with **268,435,456-byte** full encrypted members and a final

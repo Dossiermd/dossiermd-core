@@ -421,7 +421,7 @@ async def test_malformed_child_manifest_is_typed_before_parent_field_access(tmp_
     import json
 
     raw = io.BytesIO()
-    write_frame(raw, b"M", json.dumps({"format": "dossiermd.backup.v2", "tables": tables}).encode())
+    write_frame(raw, b"M", json.dumps({"format": "dossiermd.backup.v3", "tables": tables}).encode())
     write_frame(raw, b"F", b"{}")
     raw.seek(0)
     runner = FramesRunner(raw, tmp_path)

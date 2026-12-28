@@ -1,10 +1,9 @@
-"""A tno_v3 family's recovery phrase is not a BIP39 mnemonic, and the pre-checks accept it.
+"""A phrase an app made is not a BIP39 mnemonic, and nothing calls it malformed.
 
-The apps make a zero-standing-key family's phrase from their own 64-word list
-(`web/src/lib/vaultCustody.ts` `generateRecoveryPhrase24`, and its Android/iOS twins). CLI
-`restore` ran the BIP39 checksum first, so it called the exact phrase shown at sign-up malformed
-before its unwrap was ever tried. The BIP39 check now applies only to a legacy family or backup.
-The in-app "Check your recovery phrase" opens such a family's wrap on the device.
+The apps make a family's phrase from their own 64-word list (`web/src/lib/vaultCustody.ts`
+`generateRecoveryPhrase24`, and its Android/iOS twins). CLI `restore` once ran the BIP39 checksum
+first, so it called the exact phrase shown at sign-up malformed before its unwrap was ever tried.
+The in-app "Check your recovery phrase" opens the family's wrap on the device.
 """
 
 from __future__ import annotations
@@ -20,7 +19,6 @@ import app.db as _appdb
 from app import cli
 from app.models.family_key import FamilyKey
 from app.security.opaque import b64u_decode, b64u_encode, unwrap_recovery_v4, wrap_recovery_v4
-from app.security.recovery import generate_recovery_code
 from tests.session_cases import issue_access
 from tests.test_tno_backup_key_commitments import _register
 
@@ -54,9 +52,8 @@ async def _family_with_v3_phrase(client: Any, email: str) -> tuple[dict[str, Any
     return reg, phrase
 
 
-async def test_the_in_app_check_runs_on_the_device(client, monkeypatch):
-    """A tno_v3 family's phrase never reaches the server: the app reads the wrap and opens it
-    itself, and the server's check refuses such a family without running a KDF."""
+async def test_the_in_app_check_runs_on_the_device(client):
+    """The phrase never reaches the server: the app reads the wrap and opens it itself."""
     reg, phrase = await _family_with_v3_phrase(client, "v3-phrase-verify@example.com")
     token = await issue_access(reg["user_id"])
     headers = {"Authorization": f"Bearer {token}"}
@@ -72,34 +69,16 @@ async def test_the_in_app_check_runs_on_the_device(client, monkeypatch):
         assert row is not None and row.pub_vault
         assert served.json()["pub_vault"] == b64u_encode(row.pub_vault)
 
-    import app.security.opaque as opaque
-    import app.security.recovery as recovery
 
-    def no_kdf(*_args, **_kwargs):  # type: ignore[no-untyped-def]
-        raise AssertionError("the server ran a KDF over a tno_v3 phrase")
-
-    monkeypatch.setattr(opaque, "unwrap_recovery_v4", no_kdf)
-    monkeypatch.setattr(recovery, "unwrap_dek_async", no_kdf)
-    refused = await client.post(
-        f"/units/{reg['family_id']}/recovery-phrase/verify",
-        json={"phrase": phrase},
-        headers=headers,
-    )
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"]["code"] == "check_on_device"
-
-
-def _fake_prepare(monkeypatch, *, tno: bool) -> None:
+def _fake_prepare(monkeypatch) -> None:
     """Stand in for the restore runner's admission, which this test setup has no runner
-    for: the phrase check sits right after it, and needs only the backup's custody."""
+    for."""
     import contextlib
     from types import SimpleNamespace
 
     import app.backup.runner as runner
 
-    prepared = SimpleNamespace(
-        backup=SimpleNamespace(tno_key_metadata={"key_epoch": 1} if tno else None), blobs={}
-    )
+    prepared = SimpleNamespace(backup=SimpleNamespace(), blobs={})
 
     async def prepare(_fh):  # type: ignore[no-untyped-def]
         return contextlib.nullcontext(prepared)
@@ -113,11 +92,11 @@ async def _cli_restore(tmp_path, phrase: str) -> None:
     await cli._restore(argparse.Namespace(**{"in": str(path), "recovery_code": phrase}))
 
 
-# Past the phrase check, the restore fence of this test setup refuses: exit 1, not 2.
+# The restore fence of this test setup refuses: exit 1, never the exit 2 of a malformed phrase.
 
 
 async def test_cli_restore_does_not_refuse_a_v3_phrase_as_bip39(tmp_path, capsys, monkeypatch):
-    _fake_prepare(monkeypatch, tno=True)
+    _fake_prepare(monkeypatch)
     with pytest.raises(SystemExit) as exc:
         await _cli_restore(tmp_path, _v3_phrase())
     assert exc.value.code == 1
@@ -125,21 +104,7 @@ async def test_cli_restore_does_not_refuse_a_v3_phrase_as_bip39(tmp_path, capsys
     assert "BIP39" not in err and "recovery phrase" not in err
 
 
-async def test_cli_restore_still_checks_a_legacy_phrase(tmp_path, capsys, monkeypatch):
-    _fake_prepare(monkeypatch, tno=False)
-    with pytest.raises(SystemExit) as exc:
-        await _cli_restore(tmp_path, _v3_phrase())
-    assert exc.value.code == 2
-    assert "BIP39 checksum failed" in capsys.readouterr().err
-
-    with pytest.raises(SystemExit) as exc:
-        await _cli_restore(tmp_path, generate_recovery_code())
-    assert exc.value.code == 1
-    err = capsys.readouterr().err
-    assert "BIP39" not in err and "recovery phrase" not in err
-
-
-async def test_cli_import_archive_says_a_tno_v3_family_cannot_be_written(
+async def test_cli_import_archive_says_a_family_cannot_be_written(
     client, tmp_path, capsys, monkeypatch
 ):
     """The server holds no key for a tno_v3 family. `import-archive` died deep in the import
@@ -157,4 +122,4 @@ async def test_cli_import_archive_says_a_tno_v3_family_cannot_be_written(
         )
     assert exc.value.code == 2
     err = capsys.readouterr().err
-    assert "keeps no server key" in err and "Your data" in err
+    assert "does not keep this family's key" in err and "Your data" in err

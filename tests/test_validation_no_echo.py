@@ -24,14 +24,13 @@ def _assert_no_echo(errors: list[dict], body: str, secret: str) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("invalid_field", ["password", "email"])
-async def test_register_validation_never_echoes_password(client, invalid_field: str) -> None:
-    secret = "tiny-pw" if invalid_field == "password" else "fake-valid-password-123"
+async def test_register_validation_never_echoes_what_was_sent(client) -> None:
+    secret = "fake-blinded-password-123"
     response = await client.post(
-        "/auth/register",
+        "/auth/opaque/register/start",
         json={
-            "email": "invalid" if invalid_field == "email" else "validation@example.com",
-            "password": secret,
+            "email": "invalid",
+            "blinded_element": secret,
             "display_name": "Validation",
             "family_name": "Validation",
             "country": "GB",
@@ -40,15 +39,6 @@ async def test_register_validation_never_echoes_password(client, invalid_field: 
     )
 
     assert response.status_code == 422
-    if invalid_field == "password":
-        # Password length is a screening refusal, not a schema error.
-        assert secret not in response.text
-        assert response.json()["detail"] == {
-            "code": "password_length",
-            "field": "password",
-            "message": "Use 12 to 256 characters.",
-        }
-        return
     errors = response.json()["detail"]
     _assert_no_echo(errors, response.text, secret)
     assert errors[0]["loc"] == ["body", "email"]

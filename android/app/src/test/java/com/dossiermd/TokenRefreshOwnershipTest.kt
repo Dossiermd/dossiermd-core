@@ -2,7 +2,8 @@ package com.dossiermd
 
 import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
-import com.dossiermd.data.ChangePasswordRequest
+import com.dossiermd.data.CHANGE_PASSWORD_PATH
+import com.dossiermd.data.changePasswordForTest
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.MeasurementCreate
 import com.dossiermd.data.Network
@@ -554,7 +555,7 @@ class TokenRefreshOwnershipTest {
         val server = MockWebServer().apply {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
-                    check(request.path == "/auth/change-password") { "unexpected ${request.path}" }
+                    check(request.path == "/$CHANGE_PASSWORD_PATH") { "unexpected ${request.path}" }
                     arrived.countDown()
                     check(release.await(10, TimeUnit.SECONDS))
                     return MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body)
@@ -571,7 +572,7 @@ class TokenRefreshOwnershipTest {
         /** Start the change on its own thread and return once the server holds it. */
         fun start(pool: java.util.concurrent.ExecutorService): java.util.concurrent.Future<Result<Unit>> {
             val change = pool.submit<Result<Unit>> {
-                runCatching { runBlocking { repo.changePassword(ChangePasswordRequest("the-current-one", "a-new-password-123")) } }
+                runCatching { runBlocking { repo.changePasswordForTest() } }
             }
             assertTrue("the change never reached the server", arrived.await(10, TimeUnit.SECONDS))
             return change
@@ -650,7 +651,7 @@ class TokenRefreshOwnershipTest {
         val server = MockWebServer().apply {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
-                    check(request.path == "/auth/change-password") { "unexpected ${request.path}" }
+                    check(request.path == "/$CHANGE_PASSWORD_PATH") { "unexpected ${request.path}" }
                     return if (requests.incrementAndGet() == 1) {
                         arrivedA.countDown()
                         check(releaseA.await(10, TimeUnit.SECONDS))
@@ -674,7 +675,7 @@ class TokenRefreshOwnershipTest {
         com.dossiermd.data.NativeRefreshFixtures.observeRefusal(tokens) { cleaned = it }
         val pool = Executors.newFixedThreadPool(2)
         fun change() = pool.submit<Result<Unit>> {
-            runCatching { runBlocking { repo.changePassword(ChangePasswordRequest("the-current-one", "a-new-password-123")) } }
+            runCatching { runBlocking { repo.changePasswordForTest() } }
         }
         try {
             val a = change()
@@ -737,7 +738,7 @@ class TokenRefreshOwnershipTest {
                 }
                 rotator.start()
                 try {
-                    runBlocking { repo.changePassword(ChangePasswordRequest("the-current-one", "a-new-password-123")) }
+                    runBlocking { repo.changePasswordForTest() }
                 } finally {
                     stop.set(true)
                     rotator.join(10_000)

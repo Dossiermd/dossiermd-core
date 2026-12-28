@@ -118,19 +118,6 @@ class AuthRedesignTest {
         compose.awaitText(OTHER_WAYS_TO_SIGN_IN)
     }
 
-    @Test fun aRefusedPasswordAtTheCodeStepSaysWhyOnTheFirstPage() {
-        api.on("auth/account-policy", policy)
-        val vm = testViewModel(api.repository())
-        vm.openSignup()
-        val step = pendingSignup()
-        vm.signupPending = step
-        val refused = refusal(422, """{"detail":{"code":"password_too_common","field":"password","message":"x"}}""")
-        vm.signupFinishFailure = SignupFinishFailure(step, refused)
-        compose.renderScreen { LoginScreen(vm) }
-        compose.awaitText("Create your space")
-        compose.awaitText(AuthMessages.PASSWORD_PREDICTABLE_MESSAGE)
-    }
-
     /** The link never lies over the Password label on a narrow phone with the largest text. */
     @Test fun forgotPasswordClearsTheLabelAtTheLargestText() {
         val vm = testViewModel(api.repository())
@@ -213,15 +200,12 @@ class AuthRedesignTest {
         retrofit2.Response.error<Any>(status, okhttp3.ResponseBody.create("application/json".toMediaType(), body)),
     )
 
-    /** Each refusal reads by `detail.code`: a wrong code keeps the step, a replaced or spent
+    /** Each refusal reads by `detail.code`: a wrong code keeps the step, a spent
      *  sign-up goes back to the form, and changed terms are read again. */
     @Test fun signUpRefusalsMapByCode() {
         val wrongCode = signUpFailure(refusal(400, """{"detail":{"code":"code_invalid","message":"x"}}"""), atCodeStep = true)
         assertFalse(wrongCode.restart)
         assertNotNull(wrongCode.message)
-        val replaced = signUpFailure(refusal(400, """{"detail":{"code":"password_mismatch","message":"x"}}"""), atCodeStep = true)
-        assertEquals(SIGNUP_REPLACED, replaced.message)
-        assertTrue(replaced.restart)
         val spent = signUpFailure(refusal(400, """{"detail":{"code":"signup_unavailable","message":"Start again."}}"""), atCodeStep = true)
         assertEquals("Start again.", spent.message)
         assertTrue(spent.restart)

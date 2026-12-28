@@ -9,7 +9,7 @@ description: "Why each family has a recovery phrase that restores its encrypted 
 
 # ADR-0010: Each family has a recovery phrase that can restore its backups
 
-- **Status:** Accepted
+- **Status:** Accepted (the key derivation, the wrap under a master key and the check on the server superseded by [ADR-0089](/adr/0089-members-devices-hold-every-key))
 - **Date:** 2026-06-29
 - **Deciders:** Project maintainers
 
@@ -107,13 +107,12 @@ the operator or support if it is lost.
 
 ## Where it lives
 
-- [`app/security/recovery.py`](gh:app/security/recovery.py#_KDF_PROFILES): the KDF profile, phrase
-  strength and recovery-wrap AAD
-- [`app/security/boundary.py`](gh:app/security/boundary.py#provision_family_key): `provision_family_key`,
-  `rewrap_from_recovery` and `reissue_recovery_phrase`
+- [`app/security/recovery.py`](gh:app/security/recovery.py): the phrase, and its wrap
+  prepared before any lock is taken
+- [`app/security/boundary.py`](gh:app/security/boundary.py): `reissue_recovery_phrase`
 - [`app/models/family_key.py`](gh:app/models/family_key.py): `recovery_salt`,
   `recovery_wrapped_dek`, `recovery_holder_user_id` and `recovery_phrase_disclosed`
-- [`app/api/auth.py`](gh:app/api/auth.py#recover_account): `recover_account`
+- [`app/api/auth.py`](gh:app/api/auth.py): `recover_account`
 - [`app/backup/archive.py`](gh:app/backup/archive.py): backups carry the recovery-wrapped DEK
 - [`tests/test_recovery.py`](gh:tests/test_recovery.py): round trip, wrong phrase, family
   binding and the 24-word length

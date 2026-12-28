@@ -881,7 +881,7 @@ async def test_instance_alert_lists_the_rules_kinds(db_session, secops_on):
     db_session.add_all(
         [
             row,
-            event(SignalKind.KMS_INTEGRITY, count=6),
+            event(SignalKind.CIPHER_AUTH_FAILED, count=6),
             event(SignalKind.LOGIN_FAILED, count=7),
         ]
     )

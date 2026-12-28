@@ -58,10 +58,9 @@ class BreakGlassGrant(UUIDPrimaryKey, Timestamps, Base):
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), default=None
     )
-    # TNO v3 2-of-2 split-secret escrow: Share A (grantee Pub_Vault) + Share B (recovery-hsm).
+    # 2-of-2 split-secret escrow: Share A (grantee Pub_Vault) + Share B (recovery-hsm).
     wrapped_share_a: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
     wrapped_share_b: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
-    wrapped_vault_bundle: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
     # Device-sealed emergency copy (ADR-0061): the split protects only K_emergency, which
     # seals the snapshot; ``wrapped_emergency_key`` is K_emergency sealed under DK_Standard
     # (DK_Private for a private grant) so the owner's devices can refresh it. A released epoch

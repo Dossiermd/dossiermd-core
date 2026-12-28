@@ -959,7 +959,7 @@ describe("C dated inspection", () => {
   pinClock(new Date("2026-09-07T12:00:00Z"));
   afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); clearUserFormatPreferences(); });
   const row = {...notDue, schedule: {...weekdaysOnly, pattern: "daily" as const}, started_on: "2026-09-01"};
-  const records = [
+  const records: SupplementIntake[] = [
     {id: "intake-0802", supplement_id: row.id, member_id: row.member_id, taken_on: "2026-09-06", taken_at: "2026-09-06T07:02:00Z", dose: "2.5 mg", source: "manual"},
     {id: "intake-date-only", supplement_id: row.id, member_id: row.member_id, taken_on: "2026-09-06", taken_at: null, dose: null, source: "manual"},
   ];
@@ -984,6 +984,18 @@ describe("C dated inspection", () => {
     fireEvent.click(screen.getByRole("button", {name: "Go back"}));
     expect(log).not.toHaveBeenCalled(); expect(remove).not.toHaveBeenCalled();
     await waitFor(() => expect(document.activeElement).toBe(day));
+  });
+  // TWIN: Android RegimenInspectionTest / iOS RegimenInspectionTests historyLinesKeepTheRecordedAmount.
+  it("names each dose's recorded amount on its history day", async () => {
+    const day = await open();
+    const label = day.getAttribute("aria-label")!;
+    expect(label).toContain(`· ${formatTime(records[0].taken_at!)} · 2.5 mg, time not recorded`);
+    expect(day.getAttribute("title")).toBe(label);
+    cleanup();
+    records.push({ ...records[1], id: "untimed-half", dose: "1000 IU (half dose)" });
+    try {
+      expect((await open()).getAttribute("aria-label")).toContain("time not recorded · 1000 IU (half dose), time not recorded");
+    } finally { records.pop(); }
   });
   it("uses seven semantic rows, one Tab stop and heatmap keyboard deltas in read-only history", async () => {
     const log = vi.spyOn(api, "logSupplement"); const remove = vi.spyOn(api, "deleteSupplementIntake");
@@ -1242,14 +1254,14 @@ describe("doses of the other kind logged today", () => {
   const vitD = { ...demoSupplements[0], id: "vitd", name: "Vitamin D3", kind: "supplement",
     schedule: { ...doseSchedule.scheduleOf(demoSupplements[0], today()), tz: null } };
   const magnesium = { ...vitD, id: "mag", name: "Magnesium" };
-  const dose = (supplement_id: string): SupplementIntake => ({
+  const dose = (supplement_id: string, amount: string | null = null): SupplementIntake => ({
     id: `dose-${supplement_id}`, supplement_id, member_id: "mem_self", taken_on: today(),
-    taken_at: `${today()}T08:30:00Z`, source: "manual", dose: null });
+    taken_at: `${today()}T08:30:00Z`, source: "manual", dose: amount });
 
   function renderMeds(flags: Record<string, boolean>, regimens: Supplement[] = [med, vitD, magnesium]) {
     const list = vi.spyOn(api, "listSupplements").mockImplementation(async (_f, q) =>
       regimens.filter(s => s.kind === q?.kind));
-    vi.spyOn(api, "listSupplementIntakes").mockResolvedValue([dose("med1"), dose("vitd")]);
+    vi.spyOn(api, "listSupplementIntakes").mockResolvedValue([dose("med1"), dose("vitd", "1000 IU (half dose)")]);
     renderWithApp(<ActiveMemberProvider><SupplementsPage kind="medication" /></ActiveMemberProvider>, {
       seed: qc => qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], flags),
     });
@@ -1261,6 +1273,7 @@ describe("doses of the other kind logged today", () => {
     expect(await screen.findByText("Supplements logged today")).toBeTruthy();
     const link = await screen.findByRole("link", { name: "Vitamin D3" });
     expect(link.getAttribute("href")).toBe("/supplements/mem_self?item=vitd");
+    expect(link.closest("li")!.textContent).toContain(`Taken ${formatTime(`${today()}T08:30:00Z`)} · 1000 IU (half dose)`);
     // Only doses actually logged: an untaken supplement is not listed.
     expect(screen.queryByText("Magnesium")).toBeNull();
   });

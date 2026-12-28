@@ -19,7 +19,6 @@ from app.models.family_key import FamilyKey
 from app.models.integration import Integration
 from app.models.record import MedicalRecord
 from app.security.boundary import open_family_cipher
-from app.security.kms import LocalKMS
 from app.security.principal import Principal
 from tests.crypto_write_cases import seed_crypto_family, write_record
 from tests.restore_helpers import backup_bytes, pack_backup, unpack_backup
@@ -214,7 +213,6 @@ REVIEWED_AT = datetime.datetime(2026, 10, 16, 10, tzinfo=datetime.UTC)
 
 @pytest_asyncio.fixture
 async def backup_case(client, db_session, monkeypatch, tmp_path):
-    from app.security import boundary
     from app.services import oauth_health
     from app.worker import main as worker
 
@@ -270,8 +268,6 @@ async def backup_case(client, db_session, monkeypatch, tmp_path):
     monkeypatch.setattr(get_settings(), "blob_backend", "fs")
     blob_root = tmp_path / "blobs"
     monkeypatch.setattr(get_settings(), "blob_fs_root", str(blob_root))
-    destination_kms = LocalKMS(b"B" * 32)
-    monkeypatch.setattr(boundary, "get_kms", lambda: destination_kms)
     factory = async_sessionmaker(db_session.bind, expire_on_commit=False)
     monkeypatch.setattr(worker, "SessionLocal", factory)
     vendor = AsyncMock(side_effect=AssertionError("restored grant contacted vendor"))

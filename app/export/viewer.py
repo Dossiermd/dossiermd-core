@@ -210,7 +210,6 @@ _SYNTHETIC_ID_DATASETS = frozenset(
         "genetic_variants",
         "immunizations",
         "intake_submissions",
-        "journal_entries",
         "meal_presets",
         "medical_expenses",
         "metric_ranges",

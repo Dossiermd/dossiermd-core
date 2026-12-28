@@ -1,7 +1,6 @@
 {
   "services": {
     "api": {
-      "DM_TNO_MODE": "${DM_TNO_MODE:-enforce}",
       "DM_EXTENSIONS": "${DM_EXTENSIONS-}",
       "DM_AUTH_DEPLOYMENT_EPOCH": "${DM_AUTH_DEPLOYMENT_EPOCH:-00000000-0000-0000-0000-000000000001}",
       "DM_AUTH_REGION": "${DM_AUTH_REGION:-development}",
@@ -32,9 +31,7 @@
       "DM_KMS_WORKER_TOKEN": "",
       "DM_KMS_RATE_LIMIT_PER_MIN": "",
       "DM_KMS_API_SPREAD_ALERT": "",
-      "DM_KMS_API_SPREAD_LIMIT": "",
       "DM_KMS_SPREAD_WINDOW_SECONDS": "",
-      "DM_KMS_CANARY_FAMILIES": "",
       "DM_DATABASE_URL": "postgresql+asyncpg://dossiermd:${DM_POSTGRES_PASSWORD:?run python3 scripts/make_env.py}@db:5432/dossiermd",
       "DM_REDIS_URL": "redis://redis:6379/0",
       "DM_AI_SERVICE_URL": "http://ai:8001",
@@ -48,7 +45,6 @@
       "DM_API_WORKERS": "2"
     },
     "worker": {
-      "DM_TNO_MODE": "${DM_TNO_MODE:-enforce}",
       "DM_EXTENSIONS": "${DM_EXTENSIONS-}",
       "DM_AUTH_DEPLOYMENT_EPOCH": "${DM_AUTH_DEPLOYMENT_EPOCH:-00000000-0000-0000-0000-000000000001}",
       "DM_AUTH_REGION": "${DM_AUTH_REGION:-development}",
@@ -80,9 +76,7 @@
       "DM_KMS_WORKER_TOKEN": "",
       "DM_KMS_RATE_LIMIT_PER_MIN": "",
       "DM_KMS_API_SPREAD_ALERT": "",
-      "DM_KMS_API_SPREAD_LIMIT": "",
       "DM_KMS_SPREAD_WINDOW_SECONDS": "",
-      "DM_KMS_CANARY_FAMILIES": "",
       "DM_DATABASE_URL": "postgresql+asyncpg://dossiermd:${DM_POSTGRES_PASSWORD:?run python3 scripts/make_env.py}@db:5432/dossiermd",
       "DM_REDIS_URL": "redis://redis:6379/0",
       "DM_AI_SERVICE_URL": "http://ai:8001",
@@ -101,12 +95,9 @@
       "DM_KMS_WORKER_TOKEN": "${DM_KMS_WORKER_TOKEN:?run python3 scripts/make_env.py}",
       "DM_KMS_PROBE_TOKEN": "${DM_KMS_PROBE_TOKEN:?run python3 scripts/make_env.py}",
       "DM_ENVIRONMENT": "${DM_ENVIRONMENT:-development}",
-      "DM_TNO_MODE": "${DM_TNO_MODE:-enforce}",
       "DM_KMS_RATE_LIMIT_PER_MIN": "${DM_KMS_RATE_LIMIT_PER_MIN:-6000}",
       "DM_KMS_API_SPREAD_ALERT": "${DM_KMS_API_SPREAD_ALERT:-100}",
-      "DM_KMS_API_SPREAD_LIMIT": "${DM_KMS_API_SPREAD_LIMIT:-0}",
-      "DM_KMS_SPREAD_WINDOW_SECONDS": "${DM_KMS_SPREAD_WINDOW_SECONDS:-600}",
-      "DM_KMS_CANARY_FAMILIES": "${DM_KMS_CANARY_FAMILIES:-}"
+      "DM_KMS_SPREAD_WINDOW_SECONDS": "${DM_KMS_SPREAD_WINDOW_SECONDS:-600}"
     }
   },
   "localKeyOverride": {

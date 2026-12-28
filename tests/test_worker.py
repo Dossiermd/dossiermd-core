@@ -34,7 +34,10 @@ async def test_legacy_document_job_retries_candidate_refusal(client, monkeypatch
     from app.services import parser_algorithms
     from app.worker import main
     from parser_runner.contract import ParserCode, ParserFailure
+    from tests.device_transport import open_families_on_the_server
     from tests.test_ai_queue import _register, _upload_txt
+
+    open_families_on_the_server(monkeypatch.setattr)
 
     token, unit_id = await _register(client, "legacy-candidate-retry@example.com")
     doc_id = await _upload_txt(client, token, unit_id)

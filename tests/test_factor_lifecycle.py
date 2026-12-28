@@ -127,7 +127,8 @@ async def test_setup_requires_the_password_and_writes_only_pending(client, enfor
     headers = _auth(pair["access_token"])
     before = await _factor_state("setup@example.com")
     missing = await client.post("/auth/2fa/setup", headers=headers)
-    assert missing.status_code == 400 and missing.json()["detail"] == "current password is required"
+    assert missing.status_code == 400
+    assert missing.json()["detail"]["code"] == "opaque_proof_required"
     wrong = await client.post(
         "/auth/2fa/setup", json={"current_password": "not it at all"}, headers=headers
     )
@@ -285,7 +286,7 @@ async def test_disable_when_off_and_without_password_is_form_guidance(client, en
     before = await _factor_state("nopw@example.com")
     missing = await _disable(client, session, _code(secret, clock), password=None)
     assert missing.status_code == 400
-    assert missing.json()["detail"] == "current password is required"
+    assert missing.json()["detail"]["code"] == "opaque_proof_required"
     wrong = await _disable(client, session, _code(secret, clock), password="not it at all")
     assert wrong.status_code == 400
     assert await _factor_state("nopw@example.com") == before

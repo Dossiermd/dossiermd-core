@@ -231,7 +231,7 @@ async def test_legacy_cleanup_skips_login_reactivated_before_family_lock(
         )
         await session.commit()
         key = await session.scalar(
-            select(FamilyKey.wrapped_dek).where(FamilyKey.family_id == uuid.UUID(fid))
+            select(FamilyKey.recovery_wrapped_dek).where(FamilyKey.family_id == uuid.UUID(fid))
         )
         assert key is not None
 
@@ -254,7 +254,7 @@ async def test_legacy_cleanup_skips_login_reactivated_before_family_lock(
         assert (await session.get(User, uid)).is_active
         assert (
             await session.scalar(
-                select(FamilyKey.wrapped_dek).where(FamilyKey.family_id == uuid.UUID(fid))
+                select(FamilyKey.recovery_wrapped_dek).where(FamilyKey.family_id == uuid.UUID(fid))
             )
             == key
         )

@@ -91,7 +91,12 @@ async def test_pg_sparse_bp_comparison_denominator(pg_client, prior_pairs):
 
 
 @pytest.mark.usefixtures("enforced_mode")
-async def test_pg_public_hub_policy_filters(pg_client, monkeypatch):
+@pytest.mark.usefixtures("hub_copies")
+@pytest.mark.parametrize(
+    ("surface", "accepted"),
+    [("share", None), ("share", True), ("share", False), ("print", True), ("print", False)],
+)
+async def test_pg_public_hub_policy_filters(pg_client, monkeypatch, surface, accepted):
     # PG migrations may already seed this flag. Preserve its state for later gates.
     from sqlalchemy import select
 
@@ -117,14 +122,14 @@ async def test_pg_public_hub_policy_filters(pg_client, monkeypatch):
 
     monkeypatch.setattr(consumers, "enable_flag", enable_builder)
     try:
-        await consumers.test_private_and_foreign_conditions_cannot_influence_hub_targets(
-            pg_client, monkeypatch, "share"
-        )
-        for surface in ("share", "print"):
-            for accepted in (True, False):
-                await consumers.test_condition_policy_metadata_is_owner_only(
-                    pg_client, monkeypatch, surface, accepted
-                )
+        if accepted is None:
+            await consumers.test_private_and_foreign_conditions_cannot_influence_hub_targets(
+                pg_client, monkeypatch, surface
+            )
+        else:
+            await consumers.test_condition_policy_metadata_is_owner_only(
+                pg_client, monkeypatch, surface, accepted
+            )
     finally:
         async with db.SessionLocal() as session:
             flag = (

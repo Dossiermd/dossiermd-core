@@ -31,7 +31,7 @@ You need a DNS name for the web app and one for the console. The examples use `a
 ## Serve each app and its API from one origin
 
 The built web app and the console call the API at the relative path `/api`. The API itself serves
-its routes from the root, such as `/readyz` and `/auth/login`. So the proxy:
+its routes from the root, such as `/readyz` and `/auth/refresh`. So the proxy:
 
 1. serves the built app on `https://app.example.com/`
 2. sends `https://app.example.com/api/…` to the API with the `/api` prefix removed

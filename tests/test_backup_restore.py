@@ -25,6 +25,7 @@ from app.models.family_key import FamilyKey
 from app.models.record import MedicalRecord
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
+from app.security.tno_metadata import hydrate_document_names
 from app.services.feature_flags import PolicyActor
 from tests.account_acceptance import valid_acceptance
 from tests.restore_helpers import (
@@ -96,7 +97,7 @@ async def test_building_a_backup_opens_no_family_key(client, monkeypatch):
         raise AssertionError("building a backup asked for a family key")
 
     before = await unwraps()
-    monkeypatch.setattr("app.security.boundary.get_kms", refuse)
+    monkeypatch.setattr("app.security.kms.get_kms", refuse)
     async with db.SessionLocal() as s:
         spool, _ = await create_backup_archive(s, family_id, Principal.worker("backup"))
         spool.close()
@@ -108,7 +109,6 @@ async def test_building_a_backup_opens_no_family_key(client, monkeypatch):
 async def test_backup_restore_round_trip_via_recovery_phrase(client, db_session, monkeypatch):
     family_id, record_id, recovery = await _seed(client, "backup@example.com")
     from app.models.user import User
-    from app.security.kms import LocalKMS
     from tests.account_security_artifacts import assert_no_account_state, seed_account_security
 
     async with db.SessionLocal() as session:
@@ -128,10 +128,7 @@ async def test_backup_restore_round_trip_via_recovery_phrase(client, db_session,
     assert manifest["encrypted"] is True
     assert SECRET_TITLE not in json.dumps(manifest), "backup archive leaked plaintext"
     assert_no_account_state([json.dumps(manifest)], security_sentinels)
-    # A different operational master key cannot read source credentials; recovery still
-    # restores the health record, without reconstructing any login account.
-    destination_kms = LocalKMS(b"\x07" * 32)
-    monkeypatch.setattr("app.security.boundary.get_kms", lambda: destination_kms)
+    # Recovery restores the health record, without reconstructing any login account.
 
     # Restore onto a FRESH instance (db_session is a separate engine) using the phrase.
     restored_family_id = await restore_in_scope(
@@ -144,7 +141,7 @@ async def test_backup_restore_round_trip_via_recovery_phrase(client, db_session,
     assert key.recovery_holder_user_id is None  # login policy never rides a patient backup
     assert "recovery_holder_user_id" not in json.dumps(manifest)
 
-    # The restored record decrypts to the original plaintext under the re-derived+re-wrapped DEK.
+    # The restored record decrypts to the original plaintext under the keys the phrase opens.
     async with open_family_cipher(
         db_session, family_id, Principal.worker("verify"), reason="restore-verify"
     ) as cipher:
@@ -331,7 +328,7 @@ async def test_metadata_only_import_backup_fresh_restore(
     rows = {row["id"]: row for row in manifest["tables"]["documents"]}
     missing = rows[str(ids["unavailable"])]
     assert (missing["file_available"], missing["scan_status"]) == (False, source_status)
-    assert (missing["display_name"], missing["size_bytes"]) == ("Imported study", 0)
+    assert (missing["display_name"], missing["size_bytes"]) == (None, 0)  # sealed
     assert "content_path" not in missing and f"documents/{missing['id']}.bin" not in blobs
     assert rows[str(ids["available"])]["file_available"] is True
     assert {link["document_id"] for link in manifest["tables"]["record_document_links"]} >= {
@@ -352,6 +349,7 @@ async def test_metadata_only_import_backup_fresh_restore(
     )
     await db_session.commit()
     restored = await db_session.get(Document, ids["unavailable"])
+    await hydrate_document_names(db_session, family_id, [restored])
     assert restored.file_available is False
     assert restored.scan_status is ScanStatus(source_status)
     assert (restored.display_name, restored.size_bytes) == ("Imported study", 0)

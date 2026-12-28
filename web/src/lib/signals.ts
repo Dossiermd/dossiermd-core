@@ -34,7 +34,7 @@ import { addDaysIso, effectiveTimeZone, formatDate, formatDateTime, today, userM
 /**
  * THE signal layer — "what actually matters right now", across every domain and person.
  *
- * The app has excellent per-domain judgement (analyzeSeries, effectiveRange, bpCategory,
+ * The app has excellent per-domain judgement (effectiveRange, bpCategory,
  * metricGoodDirection/trendTone, adherence_30d, lab result flags) but it only ever ran
  * one-metric-at-a-time, behind a page + a picker + a disclosure. Nothing ever swept everything
  * and said "this is the bit you should look at." That's what this does: run the existing

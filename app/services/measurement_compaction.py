@@ -23,7 +23,7 @@ Safety properties (each has a regression test):
   their own transactions, so group rollbacks (all of shadow mode) can never erase
   the decryption trail. "Write nothing" != "commit nothing".
 * **Crypto mutual exclusion** — every group transaction takes the per-family
-  advisory try-lock that ``rotate_family_dek`` also takes, plus a ``FamilyKey.
+  advisory try-lock that ``rotate_tno_family_keys`` also takes, plus a ``FamilyKey.
   key_version`` re-check (column select — an entity select would return the
   identity-mapped stale object), so a chunk can never commit under a retiring DEK.
 * **Idempotent by construction** — committed groups vanish from the candidate
@@ -60,7 +60,7 @@ from app.db import RestoreGuardedSession
 from app.models.audit import AuditAction
 from app.models.family_key import FamilyKey
 from app.models.measurement import Measurement, MeasurementChunk, MetricType, ObservationSource
-from app.security.boundary import CUSTODY_TNO_V3, may_write_on_read, open_family_cipher
+from app.security.boundary import may_write_on_read, open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.instance_settings import get_demo_state
@@ -185,12 +185,7 @@ async def families_with_compaction_work(
     watermark, settle = _cutoffs(now)
     stmt = _candidate_filter(
         select(Measurement.family_id)
-        .where(
-            ~exists().where(
-                FamilyKey.family_id == Measurement.family_id,
-                FamilyKey.custody_mode == CUSTODY_TNO_V3,
-            )
-        )
+        .where(~exists().where(FamilyKey.family_id == Measurement.family_id))
         .distinct(),
         watermark,
         settle,
@@ -639,10 +634,7 @@ async def pack_on_read(session: AsyncSession, family_id: uuid.UUID, principal: P
     look_at, since = _ON_READ_NEXT.get(family_id, (now, datetime.date.min))
     if now < look_at:
         return False
-    custody = await session.scalar(
-        select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
-    )
-    if custody != CUSTODY_TNO_V3 or not await may_write_on_read(session, family_id, principal):
+    if not await may_write_on_read(session, family_id, principal):
         return False
     if not await chunks_available(session) or family_id in await demo_family_ids(session):
         return False

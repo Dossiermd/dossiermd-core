@@ -293,6 +293,56 @@
       "added": "2026-12-23"
     },
     {
+      "change": "operation-removed POST /auth/change-password",
+      "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
+      "added": "2026-12-24"
+    },
+    {
+      "change": "operation-removed POST /auth/invitations/verify",
+      "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
+      "added": "2026-12-24"
+    },
+    {
+      "change": "operation-removed POST /auth/login",
+      "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
+      "added": "2026-12-24"
+    },
+    {
+      "change": "operation-removed POST /auth/recover-account",
+      "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
+      "added": "2026-12-24"
+    },
+    {
+      "change": "operation-removed POST /auth/register",
+      "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
+      "added": "2026-12-24"
+    },
+    {
+      "change": "operation-removed POST /auth/register-and-accept",
+      "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
+      "added": "2026-12-24"
+    },
+    {
+      "change": "operation-removed POST /auth/register-and-graduate",
+      "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
+      "added": "2026-12-24"
+    },
+    {
+      "change": "operation-removed POST /auth/register/verify",
+      "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
+      "added": "2026-12-24"
+    },
+    {
+      "change": "operation-removed POST /capabilities/reset/confirm",
+      "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
+      "added": "2026-12-24"
+    },
+    {
+      "change": "request-field-removed POST /capabilities/verify_email/confirm body.password",
+      "reason": "The password was read only for a sign-up link from before OPAQUE, which no server sends any more. An app that still sends the field is answered as before.",
+      "added": "2026-12-24"
+    },
+    {
       "change": "request-parameter-required POST /connections/{connection_id}/revoke query:family_id",
       "reason": "Without it the server had to guess which family a person who administers both was acting for, and could take back the wrong family's records. Refusing (422, nothing changed) is safer than guessing. The v0.2.0 phone apps cannot end a connection until they are updated; the web app ships with its server.",
       "added": "2026-12-27"
@@ -325,6 +375,11 @@
     {
       "change": "request-parameter-required POST /connections/{connection_id}/copy-routine query:family_id",
       "reason": "Without it the server had to guess which family a person who belongs to both was acting for, so a routine could be copied into the wrong family. Refusing (422, nothing changed) is safer than guessing. The v0.2.0 phone apps cannot copy a connected family's routines until they are updated; the web app ships with its server.",
+      "added": "2026-12-27"
+    },
+    {
+      "change": "operation-removed POST /units/{family_id}/recovery-phrase/verify",
+      "reason": "A phrase is checked on the device, so it never reaches the server. Released apps call this route only for a family whose key the server held, and no such family is left.",
       "added": "2026-12-27"
     }
   ]

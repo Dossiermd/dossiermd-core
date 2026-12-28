@@ -29,16 +29,16 @@ decides what it may do ([`app/deps.py`](gh:app/deps.py#_ROLE_RANK),
 Roles are an authorisation layer over one key. They decide what the server will do for a login;
 they do not put one person's data under a different key. The daily journal is the clearest case:
 it is private to its author by default and only the author can share it
-([`JournalVisibility`](gh:app/models/family.py#JournalVisibility)), but in a family with a server-held key
+([`JournalVisibility`](gh:app/models/family.py#JournalVisibility)), but
 anyone who has an encrypted backup of the family and its recovery phrase can restore that backup
-and read every entry. The journal's sharing setting says so on the web, Android and iOS. The same
-phrase, together with the email address of the owner recorded as holding it, can also reset that
-owner's password in such a family (see [account recovery](authentication-and-sessions.md#account-recovery)).
+and read the entries' moods and factors. The written text of a claimed person's journal stays closed
+to them, because that person's app encrypts it under a key only it holds. The same phrase, together
+with the email address of the owner recorded as holding it, can also reset that owner's password (see [account recovery](authentication-and-sessions.md#account-recovery)).
 
-In a zero-standing-key family the server refuses journal text for a person with a login unless
+The server refuses journal text for a person with a login unless
 the client has already encrypted it
-([`app/api/journal.py`](gh:app/api/journal.py#put_entry)), and an OPAQUE account recovers as
-described in [recovery under OPAQUE](authentication-and-sessions.md#recovery-under-opaque). The
+([`app/api/journal.py`](gh:app/api/journal.py#put_entry)), and an account recovers as
+described in [account recovery](authentication-and-sessions.md#account-recovery). The
 mood and factors of an entry stay under the family's private-slot key, which a restore with the
 phrase can read.
 
@@ -84,7 +84,7 @@ link**: whoever holds the token can do the one thing it names, until it expires 
 | Physician report link | A read-only report of chosen sections of one person's profile, optionally limited to chosen conditions, or of one condition hub |
 | Intake link | A form to fill in one person's health history. Each answer set waits as a pending submission until an owner or admin approves it into the records. A link accepts 10 submissions by default, at most 100 |
 | Connection code | A code another family uses to ask to connect, so the two can share hereditary information with consent. One per family, minted by an owner or admin, valid for 30 days |
-| Emergency-access grant | A standing permission for the owners and admins of a connected family to request an emergency report about one person. If the owner family does not veto it within the grant's window, the server mints a report link without a password (in a zero-standing-key family, a link to a copy sealed in advance; see [below](#sealed-copies-in-a-zero-standing-key-family)) |
+| Emergency-access grant | A standing permission for the owners and admins of a connected family to request an emergency report about one person. If the owner family does not veto it within the grant's window, the server mints a report link without a password (a link to a copy sealed in advance; see [below](#sealed-copies)). The owner family's activity log names who asked and which admin received it |
 | Report schedule | A fresh, password-protected report link emailed to a chosen address weekly, fortnightly or monthly. The report itself is never in the email, and the email names neither the person nor the report |
 
 ### How tokens are stored
@@ -98,13 +98,14 @@ digest ([`hash_token`](gh:app/services/share_link.py#hash_token),
 working links. A plain digest is enough for a uniformly random value of that size; there is no
 small space of candidates to search.
 
-A link can also carry a password: nine characters from an alphabet without look-alike letters and
-digits, about 44 bits, shown once (a sealed copy in a zero-standing-key family uses twelve, made on
-the device; see [below](#sealed-copies-in-a-zero-standing-key-family)) ([`generate_share_password`](gh:app/services/share_link.py#generate_share_password)).
-A password is on by default for document, report and intake links; an emergency release never has
-one. Because the password is human-typed and much weaker than the token, it is stored with
-Argon2id, not a plain digest. The recipient types it into the page, and it travels in a request
-header (`X-Share-Password`), never the URL.
+A link can also carry a password, on by default and shown once. For a document or report link the
+sharer's device makes it: twelve characters from an alphabet without look-alike letters and digits.
+The recipient's page turns it into a proof with Argon2id and sends only that, in a request header
+(`X-Share-Auth`), so the server never sees the password (see
+[below](#sealed-copies)). For an intake link the server makes nine
+characters ([`generate_share_password`](gh:app/services/share_link.py#generate_share_password))
+and stores them with Argon2id, because a password is human-typed and much weaker than the token;
+it travels in `X-Share-Password`, never the URL. An emergency release never has a password.
 
 ### How a link is opened
 
@@ -163,12 +164,11 @@ scanner configured, an unscanned one (see
 person and only the sections the creator chose, assembled by the single report builder in
 [`app/services/report_share.py`](gh:app/services/report_share.py).
 
-In a family with a server-held key, a report is built when it is opened, not when the link is made. A recipient who opens a link next
-week sees the person's data as it is next week, within the chosen sections and time window. That is
-what a clinician usually wants, and it is also why revoking a link is the way to stop disclosure.
+A report is built and sealed on the member's device when the link is made. A recipient who opens the
+link next week sees the person's data as it was when it was sealed, within the chosen sections and
+time window ([sealed copies](#sealed-copies)).
 
-Decryption for a link runs as a named worker principal (`share-link` or `report-link`), and each
-access writes an audit row. The creator gets a notification when someone reads the report or the
+The server cannot decrypt what a link serves, and each access writes an audit row. The creator gets a notification when someone reads the report or the
 document behind the link. Each link has at most one unread notification; further reads add a new
 one only after that one is read, or once it is a week old
 ([`notify_share_used`](gh:app/services/security_alerts.py#notify_share_used)).
@@ -223,7 +223,7 @@ a link at all ([`app/services/private_egress.py`](gh:app/services/private_egress
 medication or supplement are titled "Medication reminder" or "Supplement reminder", never by name
 ([`reminder_title`](gh:app/services/supplement.py#reminder_title)).
 
-The single exception is an emergency release. In a family with a server-held key it is an ordinary report link, minted without a
+The single exception is an emergency release. It is a link to a sealed report without a
 password, and when its grant says `include_private` it carries the person's private records and
 documents; private lab results, medications and cycle data stay out
 ([`resolve_request`](gh:app/services/breakglass.py#resolve_request),
@@ -241,14 +241,13 @@ its scope still fits them, with the original expiry
 the veto window leaves a live link alone. Which egress paths honour Tier 2 is
 listed in full in the [data tier reference](../../reference/data-tiers.md).
 
-## Sealed copies in a zero-standing-key family
+## Sealed copies
 
-In a zero-standing-key family the server can open the family's data only during a request that
-carries a member's key grant, and a link holder has none. So for these families a doctor report
+The server can open a family's data only during a request that
+carries a member's key grant, and a link holder has none. So a doctor report
 link, a document or collection link, a scheduled report and an emergency release serve a copy that
 a member's device sealed in advance. The server stores the ciphertext and never holds the key that
-opens it ([ADR-0061](/adr/0061-device-sealed-outward-sharing)). Families with a server-held key keep
-the live links described above.
+opens it ([ADR-0061](/adr/0061-device-sealed-outward-sharing)).
 
 ### How a copy is made
 
@@ -380,14 +379,10 @@ Two families can connect to share hereditary information. A connection does not 
 shared item is encrypted under its own fresh key, which is wrapped under each family's own data
 key, so the receiving family reads it with its own key
 ([`app/services/sharing.py`](gh:app/services/sharing.py)). Neither family's data key is used to
-read the other family's data. In a family with a server-held key, the server holds both keys,
-does the wrapping, and writes an audit row for each family key it opens. When the receiving
-family is a zero-standing-key family whose key is not present on the request, the server wraps the
-item's key to that family's public vault key instead: it can write the wrapped copy but cannot
-open it ([`app/services/sharing.py`](gh:app/services/sharing.py#_encrypt_shared_record)). Reading the source item still opens the sharing family's key
-([`app/services/sharing.py`](gh:app/services/sharing.py#_encrypt_shared_record)), so when the sharing family is a
-zero-standing-key family the request has to carry that key, and the server sees the shared item
-while it builds the copy.
+read the other family's data. The request carries the sharing family's key, and the server
+writes an audit row for each family key it opens. When the receiving family's key is not on the
+request, the server wraps the item's key to that family's public vault key instead: it can write the wrapped copy but cannot
+open it ([`app/services/sharing.py`](gh:app/services/sharing.py#_encrypt_shared_record)). The server sees the shared item while it builds the copy.
 
 ## Limits
 

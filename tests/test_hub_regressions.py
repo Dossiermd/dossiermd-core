@@ -51,7 +51,8 @@ async def test_chart_and_stats_share_one_decrypt_budget_charge(client, monkeypat
 
     def count_decrypt(self, blob, **kwargs):
         nonlocal calls
-        calls += 1
+        # The person's own name is sealed too, and the budget doesn't count it.
+        calls += not kwargs["context"].startswith(b"member:")
         return decrypt(self, blob, **kwargs)
 
     monkeypatch.setattr(FamilyCipher, "decrypt", count_decrypt)

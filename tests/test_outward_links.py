@@ -365,21 +365,6 @@ async def test_sealed_document_meta_runs_the_manifest_check(client):
     assert meta.status_code == 404 and meta.json() == UNAVAILABLE
 
 
-async def test_server_custody_family_cannot_prepare(client):
-    """A server-custody family keeps today's live links; prepare answers 409."""
-    from tests.test_share_links import _auth as bearer
-    from tests.test_share_links import _ctx
-
-    token, fid, mid = await _ctx(client, f"custody-{uuid.uuid4().hex[:6]}@example.com")
-    refused = await client.post(
-        f"/families/{fid}/members/{mid}/report-links/prepare",
-        json={**SCOPE, "password": True},
-        headers=bearer(token),
-    )
-    assert refused.status_code == 409
-    assert refused.json()["detail"]["code"] == "sealing_not_available"
-
-
 # --- documents -------------------------------------------------------------------------
 
 
@@ -584,6 +569,47 @@ async def test_sealed_prepare_refuses_a_file_that_is_not_servable(client):
                 {"expires_in_days": 7, "password": False},
             )
             assert refused.status_code == code, (target, status, refused.text)
+    async with db.SessionLocal() as session:
+        assert not list(
+            await session.scalars(select(OutwardBlob.id).where(OutwardBlob.family_id == dev.fid))
+        )
+
+
+async def test_sealed_prepare_refuses_a_private_file(client):
+    """A private document, or a collection holding one, is refused before any copy exists."""
+    from sqlalchemy import update
+
+    from app.models.document import Document
+
+    dev, mid = await device_member(client, "seal-private-file")
+    doc_id = await _upload_doc(dev, mid)
+    path = f"/families/{dev.fid}/collections"
+    created = await dev.client.post(
+        path,
+        data={"member_id": mid, "name": "Study"},
+        files=[("files", ("a.pdf", DOC, "application/pdf"))],
+        headers=dev.headers("POST", path),
+    )
+    assert created.status_code == 201, created.text
+    coll_id = created.json()["id"]
+    files = [uuid.UUID(d["id"]) for d in created.json()["documents"]]
+    targets = (f"documents/{doc_id}", f"collections/{coll_id}")
+
+    async def prepare(target: str) -> tuple[int, str]:
+        answer = await dev.post(
+            f"/families/{dev.fid}/{target}/share-links/prepare",
+            {"expires_in_days": 7, "password": False},
+        )
+        return answer.status_code, answer.json()["detail"]["code"]
+
+    async with db.SessionLocal() as session:
+        await session.execute(
+            update(Document)
+            .where(Document.id.in_([uuid.UUID(doc_id), *files]))
+            .values(exclude_from_processing=True)
+        )
+        await session.commit()
+    assert {await prepare(target) for target in targets} == {(409, "private_source")}
     async with db.SessionLocal() as session:
         assert not list(
             await session.scalars(select(OutwardBlob.id).where(OutwardBlob.family_id == dev.fid))

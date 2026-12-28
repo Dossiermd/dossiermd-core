@@ -10,8 +10,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Device-sealed outward sharing (ADR-0061):
- * prepare → seal on this device → upload → activate, for a family whose keys this device holds
- * (`tno_v3`). A server-custody family keeps its one-shot mint; [sealsOnDevice] decides.
+ * prepare → seal on this device → upload → activate.
  *
  * Secrets: the link key, the password and every derived key live in local variables of one call
  * and are zeroized before it returns. The link key leaves only inside the URL fragment of the
@@ -26,9 +25,7 @@ object OutwardShares {
     const val REPORT_CONTENT_TYPE = "application/json"
 
     /** Whether shares from [familyId] are sealed on this device: it holds the family's vault keys.
-     *  A server-custody family never has a bundle here, and its prepare would answer 409
-     *  `sealing_not_available`; a device-held family's legacy mint answers 409
-     *  `sealed_mint_required`. */
+     *  A mint that is not sealed answers 409 `sealed_mint_required`. */
     fun sealsOnDevice(familyId: String): Boolean = VaultCustody.hasBundle(familyId)
 
     /** The web origin a capability opens on: the API base without its `/api` suffix (the same

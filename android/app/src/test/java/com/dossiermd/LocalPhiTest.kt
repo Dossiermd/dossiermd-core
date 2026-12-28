@@ -158,6 +158,19 @@ class LocalPhiTest {
         }
     }
 
+    /** A killed app can leave an opened archive behind. */
+    @Test
+    fun an_import_left_behind_is_cleared_whatever_its_age() {
+        val exports = LocalPhi.cacheDir(app, "exports")
+        val left = File(exports, "${LocalPhi.IMPORT_PREFIX}1.partial").apply { writeText("PHI") }
+        val shared = File(exports, "archive.zip").apply { writeText("PHI") }
+
+        LocalPhi.clearImports(app)
+
+        assertFalse(left.exists())
+        assertTrue("a file another app may be reading", shared.delete())
+    }
+
     /**
      * REGRESSION, and a cross-account leak that appears in no audit document.
      *
