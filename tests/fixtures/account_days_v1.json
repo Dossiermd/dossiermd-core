@@ -1,9 +1,9 @@
 {
   "logged_water": [
-    { "case": "past day, UTC+13", "zone": "Pacific/Auckland", "day": "2026-01-10", "now": "2026-01-12T00:00:00Z", "at": "2026-01-09T23:00:00Z" },
+    { "case": "past day, UTC+13", "zone": "Pacific/Auckland", "day": "2026-01-10", "now": "2026-01-12T00:00:00Z", "at": "2026-01-10T00:00:00Z" },
     { "case": "past day, UTC-11", "zone": "Pacific/Pago_Pago", "day": "2026-01-10", "now": "2026-01-12T00:00:00Z", "at": "2026-01-10T23:00:00Z" },
     { "case": "today before local noon", "zone": "Pacific/Auckland", "day": "2026-01-10", "now": "2026-01-09T21:00:00Z", "at": "2026-01-09T21:00:00Z" },
-    { "case": "today after local noon", "zone": "Pacific/Auckland", "day": "2026-01-10", "now": "2026-01-10T05:00:00Z", "at": "2026-01-09T23:00:00Z" }
+    { "case": "today after local noon", "zone": "Pacific/Auckland", "day": "2026-01-10", "now": "2026-01-10T05:00:00Z", "at": "2026-01-10T00:00:00Z" }
   ],
   "chart_notes": [
     { "case": "today", "zone": "Pacific/Auckland", "day": "2026-01-10", "now": "2026-01-10T05:00:00Z", "at": "2026-01-10T05:00:00Z" },

@@ -6,7 +6,8 @@ import { hydrationMeasuredAt, nutritionChartData, type DayTotal } from "./nutrit
 import { bucketToPoint } from "./rollup";
 import { relativeDay } from "./schedule";
 import type { Measurement, MeasurementDaily } from "./types";
-import { clearUserFormatPreferences, formatDate, localDaysAgo, setUserTimeZone } from "./utils";
+import { inRange } from "./timeRange";
+import { civilNoonIso, clearUserFormatPreferences, formatDate, localDaysAgo, setUserTimeZone } from "./utils";
 
 /**
  * A day is the account's day, whatever zone the browser is in. Shared vectors with Android
@@ -60,5 +61,12 @@ describe("account days", () => {
     expect(relativeDay("2026-01-11")).toBe("Today");
     setUserTimeZone("Pacific/Pago_Pago");
     expect(relativeDay("2026-01-10")).toBe("Today");
+  });
+
+  it("reads a custom range as whole account days", () => {
+    setUserTimeZone("Pacific/Auckland");
+    const custom = { preset: "custom", start: "2026-01-10", end: "2026-01-12" };
+    expect(inRange(Date.parse(civilNoonIso("2026-01-10")), custom)).toBe(true);
+    expect(inRange(Date.parse(civilNoonIso("2026-01-13")), custom)).toBe(false);
   });
 });

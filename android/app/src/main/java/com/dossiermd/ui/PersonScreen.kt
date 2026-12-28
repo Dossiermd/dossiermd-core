@@ -2388,7 +2388,7 @@ fun MeasurementChart(
     val sparse = appliesSparseDomain(sorted.size, domain)
     val window = chartWindow(
         dataMin, dataMax, sorted.size, effSel, zoom, domain, latestNoteWithin(annotationsAt, annotationsUntil), hardWindow,
-        if (dateOnly) displayZone(formatContext) else java.time.ZoneOffset.UTC,
+        displayZone(formatContext),
     )
     val winMin = window.min
     val winMax = window.max
@@ -3122,7 +3122,7 @@ internal fun chartWindow(
     domain: ChartDomain?,
     lastNoteMs: Long? = null,
     measurementWindow: MeasurementWindow? = null,
-    // The zone whose days a custom range or preset counts: UTC, or the account's for whole-day points.
+    // The zone whose days a custom range or preset counts; the chart passes the account's.
     dayZone: java.time.ZoneId = java.time.ZoneOffset.UTC,
 ): ChartWindow {
     if (zoom != null) return ChartWindow(zoom.first, zoom.second)

@@ -274,7 +274,7 @@ struct MeasurementsScreen: View {
     /// A held note for [owner]'s [series] (the active metric key) reseeds the editor; nil when none.
     private func reseedNote(_ owner: WriteOwner, _ series: String) -> Bool {
         guard let sent = try? submitStore.peek(owner, row: series)?.snapshot?.decoded(MeasurementAnnotationCreate.self) else { return false }
-        noteText = sent.note; noteDate = String(sent.at.prefix(10))
+        noteText = sent.note; noteDate = accountDay(sent.at)
         return true
     }
     @State private var noteQuery = ""
@@ -1517,7 +1517,7 @@ struct MeasurementSparklines: View {
             if isCumulativeMetric(latest.metric_type, latest.custom_metric) {
                 var dayOrder: [String] = []
                 var byDay: [String: Double] = [:]
-                let dayOf = { (m: MeasurementOut) in measuredDay(m, in: .current) }
+                let dayOf = { (m: MeasurementOut) in accountDay(m.measured_at) }
                 for m in countedInDayTotal(sorted, dayOf) {
                     let d = dayOf(m)
                     if byDay[d] == nil { dayOrder.append(d) }

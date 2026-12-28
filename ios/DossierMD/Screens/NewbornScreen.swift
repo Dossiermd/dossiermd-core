@@ -29,7 +29,7 @@ let DIAPER_LABEL: [String: String] = ["wet": "Wet", "dirty": "Dirty", "both": "W
 /// YYYY-MM-DD key for a timestamp: the day it falls on in the account's zone, the one the
 /// entry's own time is shown in. TWIN: web `newbornDayKey`.
 func newbornDayKey(_ iso: String) -> String {
-    isoDate(Date(timeIntervalSince1970: Double(measuredMillis(iso)) / 1000.0), in: displayZone())
+    accountDay(iso)
 }
 
 /// Java `Math.round` parity (half-up) — matches the Kotlin `roundToInt`/web `Math.round` twins.

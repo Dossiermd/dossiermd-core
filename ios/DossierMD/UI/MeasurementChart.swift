@@ -893,7 +893,7 @@ struct MeasurementChart: View {
         let dataMax = sorted.last?.t ?? now
         return chartWindow(
             dataMin, dataMax, sorted.count, effSel, zoom, domain, latestNoteWithin(annotationsAt, annotationsUntil), measurementWindow: hardWindow,
-            dayZone: dateOnly ? displayZone() : TimeZone(secondsFromGMT: 0)!
+            dayZone: displayZone()
         )
     }
 

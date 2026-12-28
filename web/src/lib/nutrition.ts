@@ -258,7 +258,9 @@ export function formatMass(grams: number, system: NutritionUnits): string {
  * logged" bug). TWIN: Android `hydrationMeasuredAt`.
  */
 export function hydrationMeasuredAt(day: string, nowMs: number = Date.now()): string {
-  return new Date(Math.min(Date.parse(civilNoonIso(day)), nowMs)).toISOString();
+  // From UTC+13 on, local noon is still the UTC day before, and the server's day buckets are UTC days.
+  const inBothDays = Math.max(Date.parse(civilNoonIso(day)), Date.parse(`${day}T00:00:00Z`));
+  return new Date(Math.min(inBothDays, nowMs)).toISOString();
 }
 
 /** The quick-add chips offered for one-tap logging, in each system (label + ml). */
