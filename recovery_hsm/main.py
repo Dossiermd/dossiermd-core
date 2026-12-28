@@ -120,9 +120,9 @@ _WARNING_INTERVAL_S = 60.0
 # own row then too). ``_purge_finished_holds`` runs with the warning loop.
 _CLOSED_HOLD_PURGE_S = 24 * 3600
 _EXPIRED_HOLD_PURGE_S = 7 * 24 * 3600
-# An emergency hold's key share is needed as long as a released link can be replaced, which is up
-# to 365 days. After this it is swapped for its hash. The row stays: a veto is final for the share
-# it answered, also one that comes late.
+# A released emergency hold's key share is needed as long as its link can be replaced, which is up
+# to 365 days. After this, or at once after a veto, the share is swapped for its hash. The row
+# stays: a veto is final for the share it answered.
 _BREAKGLASS_SHARE_PURGE_S = 400 * 24 * 3600
 # docker-compose.yml's fallback seed. It is public, so the key it derives protects nothing.
 _DEV_SEED = bytes(range(1, 33))
@@ -333,6 +333,7 @@ class RecoveryHsmState:
         if not is_memory_db:
             self.conn.execute("PRAGMA journal_mode=WAL")
             self.conn.execute("PRAGMA synchronous=FULL")
+            self.conn.execute("PRAGMA secure_delete=ON")
             self.conn.execute("PRAGMA busy_timeout=5000")
         self.conn.execute(
             """
@@ -827,7 +828,8 @@ def _run_tick_warnings(st: RecoveryHsmState) -> int:
 def _purge_finished_holds(st: RecoveryHsmState) -> int:
     """Delete holds that can no longer do anything: cancelled or released more than
     ``_CLOSED_HOLD_PURGE_S`` ago, or past ``release_at`` by ``_EXPIRED_HOLD_PURGE_S``.
-    An emergency hold keeps its row but loses its key share after ``_BREAKGLASS_SHARE_PURGE_S``.
+    An emergency hold keeps its row but loses its key share once vetoed, or
+    ``_BREAKGLASS_SHARE_PURGE_S`` after its release.
     Returns how many holds were deleted or emptied."""
     with st.lock:
         now = st.now()
@@ -843,7 +845,7 @@ def _purge_finished_holds(st: RecoveryHsmState) -> int:
         purged = int(cur.rowcount or 0)
         old = st.conn.execute(
             "SELECT request_id, wrapped_share_b FROM breakglass_holds "
-            "WHERE length(wrapped_share_b) > ? AND COALESCE(released_at, release_at) <= ?",
+            "WHERE length(wrapped_share_b) > ? AND (vetoed_at IS NOT NULL OR released_at <= ?)",
             (hashlib.sha256().digest_size, now - _BREAKGLASS_SHARE_PURGE_S),
         ).fetchall()
         for row in old:
@@ -1409,9 +1411,8 @@ def create_recovery_hsm_app(state: RecoveryHsmState | None = None) -> FastAPI:
                 }
             active_for_grant = st.conn.execute(
                 "SELECT request_id FROM breakglass_holds "
-                "WHERE grant_id = ? AND vetoed_at IS NULL AND released_at IS NULL "
-                "AND length(wrapped_share_b) > ?",  # an emptied hold can't release any more
-                (gid, hashlib.sha256().digest_size),
+                "WHERE grant_id = ? AND vetoed_at IS NULL AND released_at IS NULL",
+                (gid,),
             ).fetchone()
             if active_for_grant is not None:
                 raise HTTPException(

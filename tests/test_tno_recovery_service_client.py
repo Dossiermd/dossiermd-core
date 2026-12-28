@@ -466,20 +466,21 @@ async def test_an_old_emergency_hold_keeps_no_address_and_no_share(
         granted = {"grant_id": released["grant_id"]}
         share = (await post(release, granted)).json()
 
+        assert hsm._purge_finished_holds(stack.state) == 1  # the declined one, at once
+        assert (await ask_again(vetoed)).json()["detail"]["code"] == "breakglass_grant_vetoed"
         stack.now += 365 * 24 * 3600  # the longest a link can last: it can still be replaced
         assert hsm._purge_finished_holds(stack.state) == 0
         assert (await post(release, granted)).json() == share
         stack.now += 35 * 24 * 3600
-        assert hsm._purge_finished_holds(stack.state) == 3
+        assert hsm._purge_finished_holds(stack.state) == 1
         assert hsm._purge_finished_holds(stack.state) == 0
-        assert {len(row["wrapped_share_b"]) for row in stack.rows("breakglass_holds")} == {32}
         assert (await post(release, granted)).status_code == 404
-        assert (await ask_again(vetoed)).json()["detail"]["code"] == "breakglass_grant_vetoed"
 
-        # The contact may ask again where nobody declined, until a late veto of the old request.
-        assert (await ask_again(unused)).status_code == 201
+        # A request nobody answered still waits, and a late decline is as final as an early one.
         late = await post(f"/breakglass/{unused['request_id']}/veto")
         assert late.json() == {"vetoed": True}
+        assert hsm._purge_finished_holds(stack.state) == 1
+        assert {len(row["wrapped_share_b"]) for row in stack.rows("breakglass_holds")} == {32}
         assert (await ask_again(unused)).json()["detail"]["code"] == "breakglass_grant_vetoed"
 
 
