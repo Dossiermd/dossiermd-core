@@ -469,8 +469,7 @@ class FailedReadEmptyStateTest {
             "units/$FAMILY_ID/connections",
             """[{"id":"conn-1","status":"accepted","direction":"outgoing","other_family_id":"fam-2","other_family_name":"Rivera household"}]""",
         )
-        api.on("connections/conn-1/links", "{}", 503)
-        api.on("connections/conn-1/candidate-members", "[]")
+        api.on("families/$FAMILY_ID/connections/conn-1/links", "{}", 503)
         val repo = api.repository()
         compose.renderScreen { ConnectionsScreen(repo, testSession()) }
 
@@ -480,7 +479,7 @@ class FailedReadEmptyStateTest {
         compose.awaitText("The people linked on this connection could not be loaded.")
         absent("No people linked yet.")
 
-        api.on("connections/conn-1/links", "[]")
+        api.on("families/$FAMILY_ID/connections/conn-1/links", "[]")
         compose.onNodeWithText("Try again").performScrollTo().performClick()
         compose.awaitText("No people linked yet.")
     }

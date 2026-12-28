@@ -29,6 +29,7 @@ from app.models.family import FamilyMember
 from app.security import outward_seal as seal
 from app.security.principal import Principal
 from app.services import file_scan
+from tests.capability_client import read_page
 from tests.file_safety_helpers import CORPUS
 from tests.test_file_scan import RecordingDispatcher, ScriptedScanner
 from tests.test_malware_scan import CLEAN, _auth, _ctx, _upload
@@ -44,18 +45,18 @@ SCAN_STATUS_ROUTES = (
     ("POST", "/families/{unit}/documents/{doc}/extract", "document", "session"),
     ("POST", "/families/{unit}/documents/{doc}/lab-extract", "document", "session"),
     ("POST", "/families/{unit}/documents/{doc}/reparse", "document", "session"),
-    ("POST", "/families/{unit}/documents/{doc}/share-links", "document", "session"),
+    ("POST", "/families/{unit}/documents/{doc}/share-links/prepare", "document", "session"),
     ("GET", "/families/{unit}/collections/{coll}/download", "collection", "session"),
-    ("POST", "/families/{unit}/collections/{coll}/share-links", "collection", "session"),
+    ("POST", "/families/{unit}/collections/{coll}/share-links/prepare", "collection", "session"),
     ("GET", "/families/{unit}/members/{member}/photo", "member_photo", "session"),
-    # Open can mint file authority; meta/content act on a header handle. The
+    # Open can mint file authority; meta and the sealed copy act on a header handle. The
     # handle is minted while the file is servable, before its scan state changes.
     ("POST", "/capabilities/open", "document_link", "capability_open"),
     ("POST", "/capabilities/document/meta", "document_link", "capability"),
-    ("POST", "/capabilities/document/content", "document_link", "capability"),
+    ("POST", "/capabilities/document/sealed", "document_link", "capability"),
     ("POST", "/capabilities/open", "collection_link", "capability_open"),
     ("POST", "/capabilities/document/meta", "collection_link", "capability"),
-    ("POST", "/capabilities/document/content", "collection_link", "capability"),
+    ("POST", "/capabilities/document/sealed", "collection_link", "capability"),
 )
 
 # These adapters deliberately have no Document scan enum or retain ciphertext only.
@@ -67,22 +68,11 @@ EGRESS_ADAPTERS = (
     ("GET", "/families/{unit}/exports/{job}/download", "archive_artifact", "session"),
     ("GET", "/families/{unit}/backup", "encrypted_backup", "session"),
     ("GET", "/families/{unit}/exports/{job}/download", "backup_artifact", "session"),
-    # ADR-0061: a sealed copy is ciphertext the server cannot scan, so the gate sits on the
-    # original: prepare refuses a non-servable file, and the view rechecks it every time.
-    ("POST", "/families/{unit}/documents/{doc}/share-links/prepare", "sealed_prepare", "session"),
-    (
-        "POST",
-        "/families/{unit}/collections/{coll}/share-links/prepare",
-        "sealed_prepare",
-        "session",
-    ),
-    ("POST", "/capabilities/document/sealed", "sealed_view", "capability"),
 )
 EGRESS_ROUTES = SCAN_STATUS_ROUTES + EGRESS_ADAPTERS
 
 
 CAPABILITY_UNAVAILABLE = {"code": "capability_unavailable"}
-CONTENT = "/capabilities/document/content"
 
 
 @dataclass
@@ -298,7 +288,7 @@ async def test_collection_link_with_one_pending_slice_is_unknown(gate_world):
     world = await gate_world(kind="collection_link", state="mixed")
     for path, auth in (
         ("/capabilities/document/meta", "capability"),
-        ("/capabilities/document/content", "capability"),
+        ("/capabilities/document/sealed", "capability"),
         ("/capabilities/open", "capability_open"),
     ):
         r = await world.client.post(path, json=world.body(auth), headers=world.headers(auth))
@@ -309,7 +299,7 @@ async def test_collection_link_with_one_pending_slice_is_unknown(gate_world):
 @pytest.mark.parametrize("kind", ["document_link", "collection_link"])
 @pytest.mark.parametrize("state", ["pending", "blocked"])
 @pytest.mark.parametrize("password", ["absent", "wrong", "correct"])
-async def test_capability_refusal_precedes_password_bytes_decrypt_zip_and_audit(
+async def test_capability_refusal_precedes_password_bytes_and_decrypt(
     gate_world, monkeypatch, kind, state, password
 ):
     from app.services import file_snapshot
@@ -334,8 +324,6 @@ async def test_capability_refusal_precedes_password_bytes_decrypt_zip_and_audit(
     for target, name in (
         ("app.services.file_snapshot.capture_servable_file", "blob"),
         ("app.services.file_snapshot.decrypt_file_snapshot", "decrypt"),
-        ("app.services.share_link.zip_documents", "zip"),
-        ("app.api.public.record_audit", "audit"),
     ):
         module, _, attr = target.rpartition(".")
         import importlib
@@ -346,7 +334,7 @@ async def test_capability_refusal_precedes_password_bytes_decrypt_zip_and_audit(
         world.link_password = None
     elif password == "wrong":
         world.link_password = "WRNG-PASS-2345"
-    for path in ("/capabilities/document/meta", "/capabilities/document/content"):
+    for path in ("/capabilities/document/meta", "/capabilities/document/sealed"):
         r = await world.client.post(path, json={}, headers=world.headers("capability"))
         assert r.status_code == 404, r.text
         assert r.json()["detail"] == CAPABILITY_UNAVAILABLE
@@ -421,7 +409,8 @@ async def test_clean_and_not_scanned_are_served(gate_world):
         )
         assert r.status_code == 200
         link = await gate_world(kind="document_link", state=state)
-        r = await link.client.post(CONTENT, json={}, headers=link.headers("capability"))
+        assert link.capability_handle is not None
+        r = await read_page(link.client, "document", link.capability_handle, link.link_password)
         assert r.status_code == 200
         assert r.content == CLEAN
 
@@ -531,14 +520,6 @@ def test_dedicated_adapters_have_executable_regressions():
         "backup_artifact": (
             "test_file_egress.py",
             "test_saved_artifact_requires_producer_policy_marker",
-        ),
-        "sealed_prepare": (
-            "test_outward_links.py",
-            "test_sealed_prepare_refuses_a_file_that_is_not_servable",
-        ),
-        "sealed_view": (
-            "test_outward_links.py",
-            "test_document_link_round_trip_and_scan_block_at_view",
         ),
     }
     assert {row[2] for row in EGRESS_ADAPTERS} == set(cases)

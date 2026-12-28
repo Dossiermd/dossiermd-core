@@ -31,7 +31,6 @@ REVIEWED_DECISION_SITES = frozenset(
         "app.services.cost_admission._admit_closed",
         "app.services.cost_admission._owned_kdf",
         "app.services.cost_admission.capability_work",
-        "app.services.share_link.zip_documents",
         # ZIP build admission (family lease, then a process slot).
         "app.services.zip_build.zip_build_slot",
         "app.services.ratelimit.FailureLimit.check",

@@ -76,7 +76,7 @@ import { useUnitRole } from "@/lib/roles";
 import { intakeTimingLabel } from "@/lib/supplements";
 import { cn, formatDate, today } from "@/lib/utils";
 import type { MedicalRecord, Member, NutritionUnits } from "@/lib/types";
-import { useFeatureFlags } from "@/lib/featureFlags";
+import { useFeatureFlags, useOperatorFlagOff } from "@/lib/featureFlags";
 import { useActiveMember } from "@/providers/ActiveMemberProvider";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
@@ -456,6 +456,9 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
   const { activeUnit } = useUnit();
   const { user } = useAuth();
   const flag = useFeatureFlags();
+  // Hidden only when known to be off: a failed flag read must not hide a questionnaire's warning.
+  const assessmentsSwitchedOff = useOperatorFlagOff("assessments");
+  const showAssessments = !assessmentsSwitchedOff && !user?.hidden_features?.includes("assessments");
   // Person deletion + issuing login invites are admin-only server-side (require_family_admin).
   const { canManage, canEdit } = useUnitRole();
   const { soloUsers: soloLogins } = useUnitCapabilities();
@@ -526,6 +529,11 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
   });
   const records = useFeatureQuery([], {
     ...personRecordsQuery(familyId!, memberId!), select: recordRows,
+    enabled: !!familyId && !!memberId,
+  });
+  // The same read: whether its rows are all there.
+  const recordsWhole = useFeatureQuery([], {
+    ...personRecordsQuery(familyId!, memberId!), select: (read) => !read.privateLeftOut,
     enabled: !!familyId && !!memberId,
   });
   // Allergy/intolerance records have a canonical card on this page. Legacy MedicalRecord
@@ -685,7 +693,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
     items.push({ id: "supplements", label: "Supplements" });
     items.push({ id: "doses", label: "Doses" });
     if (flag("treatments")) items.push({ id: "treatments", label: "Treatment cycles" });
-    items.push({ id: "assessments", label: "Assessments" });
+    if (showAssessments) items.push({ id: "assessments", label: "Assessments" });
     items.push({ id: "sleep", label: "Sleep" });
     items.push({ id: "cycle", label: "Cycle" });
     items.push({ id: "nutrition", label: "Nutrition" });
@@ -1167,6 +1175,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
                   documents={documents.data ?? []}
                   collections={collections.data ?? []}
                   records={records.data ?? []}
+                  recordsWhole={recordsWhole.data === true}
                 />
               )}
             </CollapsedSection>
@@ -1244,15 +1253,12 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
               </ProfileSection>
             )}
 
-            <CollapsedSection
-              id="assessments"
-              title="Assessments"
-              summary="Standardised questionnaires & score trends"
-              anchored={isAnchored("assessments")}
-              className="lg:col-span-2"
-            >
-              <AssessmentsCard familyId={activeUnit.id} member={m} />
-            </CollapsedSection>
+            {/* Open, so a questionnaire's warning is never behind a closed section. */}
+            {showAssessments && (
+              <CollapsedSection id="assessments" title="Assessments" defaultOpen anchored={isAnchored("assessments")} className="lg:col-span-2">
+                <AssessmentsCard familyId={activeUnit.id} member={m} />
+              </CollapsedSection>
+            )}
 
             <CollapsedSection
               id="sleep"

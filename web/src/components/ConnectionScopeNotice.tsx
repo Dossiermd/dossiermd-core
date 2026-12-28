@@ -11,16 +11,17 @@ export function connectionScopeText(
 ): string {
   if (stage === "connect") {
     return (
-      "Connecting shares no health records. Once the request is accepted, owners and admins in " +
-      "each family can see the other family's list of people — names, sex, birth year, whether " +
-      "they have died, and who holds the account — so relatives can be matched. Either family " +
-      "can disconnect later, but what has already been seen can't be taken back."
+      "Connecting shares no health records. Neither family sees the other's people until one of " +
+      "them offers to link a person: the other family then sees that person's name and birth " +
+      "year before it answers. Either family can disconnect later, but what has already been " +
+      "seen can't be taken back."
     );
   }
   const x = otherFamilyName ?? "their family";
   return (
-    `While your families are linked, your family tree shows everyone in ${x} — names, sex, ` +
-    `birth year, whether they've died and how they're related — and everyone with access to ` +
+    `While your families are linked, your family tree shows everyone in ${x} — sex, birth year, ` +
+    `whether they've died, how they're related, and their names unless only their own family can ` +
+    `read them — and everyone with access to ` +
     `${x} sees everyone in yours. From families linked only through them, you see just the ` +
     `close blood relatives of people in your family, and families that ${x} is linked with, ` +
     `now or later, see the people in yours who are their close blood relatives. After linking, ` +
@@ -44,8 +45,8 @@ export function connectionScopeText(
  * tests/fixtures/connection_scope_v1.json.
  *
  * Keep the text in step with what the server actually exposes — never soften or broaden it:
- * the roster (who's in the other family) is owner/admin-only (`app/api/links.py
- * list_candidate_members`), and the connected tree shows direct-link households whole but
+ * a family is shown another's person only once they are offered (`app/api/links.py`), and the
+ * connected tree shows direct-link households whole but
  * farther households only as close blood relatives, in BOTH directions
  * (`app/services/family_tree.py visible_logical_ids`).
  */

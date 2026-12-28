@@ -138,12 +138,26 @@ export function severityWithFlags(
   return best;
 }
 
-/** True when any fired flag asks for crisis resources to be shown alongside it. */
+// A severe total brings up crisis lines only for these categories. TWIN: Android and iOS.
+const CRISIS_CATEGORIES = ["mental_health", "substance_use"];
+
+/** True when a fired flag asks for crisis resources, or the band is severe on a questionnaire
+ *  they fit. An unknown category counts as fitting, so help is never withheld by mistake.
+ *  TWIN: Android `needsCrisisResources`, iOS `needsCrisisResources`. */
 export function needsCrisisResources(
   flags: { crisis?: boolean }[],
-  bandSeverity?: string | null,
+  bandSeverity: string | null | undefined,
+  category: string | undefined,
 ): boolean {
-  return flags.some((f) => f.crisis) || bandSeverity === "severe";
+  if (flags.some((f) => f.crisis)) return true;
+  return bandSeverity === "severe" && (category == null || CRISIS_CATEGORIES.includes(category));
+}
+
+/** The advice of the severe band a stored score falls into, or null for any other band.
+ *  TWIN: Android `severeAdvice`, iOS `severeAdvice`. */
+export function severeAdvice(def: QuestionnaireDef | undefined, score: number): string | null {
+  const band = def ? bandForScore(def, score) : null;
+  return band?.severity === "severe" ? (band.advice ?? null) : null;
 }
 
 /** A stored assessment's flags. Rows written before item flags shipped have none, and the server

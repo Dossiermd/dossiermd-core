@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { LoadError, LoadingScreen } from "@/components/ui/feedback";
 import { api, ApiError } from "@/lib/api";
+import { relativeName } from "@/lib/linkedNames";
 import { connectedTreeToGraphData, TREE_GROUP_COPY, treeGroup } from "@/lib/treeGraph";
 import type { ConnectedTree, ConnectedTreeNode } from "@/lib/types";
 import { cn, degreeLabel } from "@/lib/utils";
@@ -95,9 +96,9 @@ export function ConnectedFamilyList({ tree: t, familyId }: { tree: ConnectedTree
               );
               const content = (
                 <>
-                  {n.display_name}
+                  {relativeName(n.display_name, badge)}
                   {n.birth_year ? <span className="text-muted-foreground">b.{n.birth_year}</span> : null}
-                  {badge && (
+                  {badge && n.display_name && (
                     <Badge variant="secondary" className="ml-0.5">
                       {badge}
                     </Badge>

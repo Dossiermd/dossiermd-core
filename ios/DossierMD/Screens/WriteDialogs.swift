@@ -129,7 +129,10 @@ struct CreateSubmit {
         // reaching the review proves that no attempt under the key stored anything, a lost one
         // included. TWIN: web useFormWrite ↔ Android FormWriteState.
         let duplicate = isDuplicateRefusal(failure)
-        if duplicate { uncertain = false }
+        // The server reads its receipt before it checks the date, so a moved event also proves that
+        // nothing was stored under this key.
+        let moved = isEventMoved(failure)
+        if duplicate || moved { uncertain = false }
         let spent = !quota && !duplicate && OfflinePolicy.isApiRejection(failure, statusCodes: [404, 409])
         let gatewayAnswer = api.map { [404, 409].contains($0.status) } == true && !spent && !quota && !duplicate
         let unknown = !local && !knownOffline && refused == nil && partial == nil
@@ -137,7 +140,7 @@ struct CreateSubmit {
         uncertain = uncertain || unknown
         correctable = !uncertain && (local || knownOffline || refused != nil || quota || duplicate || api?.status == 422)
         if spent {
-            phase = .PARKED; error = savedRegimenEntry(failure) == nil ? KEYED_WRITE_SPENT : REGIMEN_INTENT_CHANGED
+            phase = .PARKED; error = moved ? EVENT_MOVED : savedRegimenEntry(failure) == nil ? KEYED_WRITE_SPENT : REGIMEN_INTENT_CHANGED
         } else if uncertain {
             phase = .UNKNOWN; error = KEYED_WRITE_UNKNOWN
         } else {

@@ -480,10 +480,9 @@ async def test_a_pre_adr_2of2_grant_bundle_is_never_opened_on_release(client, mo
                 r_row = await release_session.get(BreakGlassRequest, req_id)
                 assert r_row is not None
                 with with_vault_bundle(_bundle(reg_grantee)):
-                    _updated, raw_tok = await resolve_request(
+                    _updated = await resolve_request(
                         release_session, req=r_row, actor_user_id=r_row.requested_by_user_id
                     )
-                    assert raw_tok is None
                     assert _updated.released_link_id is None
                 await release_session.commit()
         async with _appdb.SessionLocal() as check:

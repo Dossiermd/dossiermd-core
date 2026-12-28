@@ -65,7 +65,7 @@ class PersonActionRetryTest {
         compose.awaitText("▸  Charts and recent readings")
         compose.onNodeWithText("No measurements yet.").assertDoesNotExist()
         compose.onNodeWithText("▸  Charts and recent readings", substring = false).performScrollTo().performClick()
-        compose.onNodeWithText("No measurements yet.").assertExists()
+        compose.awaitText("No measurements yet.")
         compose.onNodeWithText("▾  Charts and recent readings", substring = false).performScrollTo().performClick()
         compose.onNodeWithText("No measurements yet.").assertDoesNotExist()
     }

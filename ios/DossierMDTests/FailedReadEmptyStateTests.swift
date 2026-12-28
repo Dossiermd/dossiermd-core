@@ -20,7 +20,7 @@ import XCTest
         [{"id":"member-1","display_name":"Robert Ellison","is_self":true,"user_id":"user-1","sex":"male","birth_date":"2024-03-01","journal_visibility":"private"}]
         """#))
         for path in ["/supplements", "/supplement-intakes", "/records", "/events", "/measurements", "/measurements/summary", "/sleep",
-                     "/assessments", "/metric-ranges", "/cycle-logs", "/pregnancies", "/pregnancy-logs", "/candidate-members", "/links"] {
+                     "/assessments", "/metric-ranges", "/cycle-logs", "/pregnancies", "/pregnancy-logs", "/links"] {
             RecoveryURLProtocol.route(path, empty)
         }
         RecoveryURLProtocol.route("/cycle-preference", .init(body: #"{"member_id":"member-1"}"#))
@@ -270,7 +270,7 @@ import XCTest
         RecoveryURLProtocol.route("/connection-code", .init(body: #"{"exists":false}"#))
         RecoveryURLProtocol.route("/connections", .init(body: #"[{"id":"conn-1","status":"accepted","direction":"outgoing","other_family_id":"family-2","other_family_name":"The Lowes"}]"#))
         RecoveryURLProtocol.route("/links", refused, empty)
-        RecoveryURLProtocol.route("/candidate-members", refused)
+        RecoveryURLProtocol.route("/members", refused)
         let host = DecimalFormHost(AnyView(ConnectionsScreen(repo: fixture.repository, session: try session())))
         defer { host.close() }
         try await host.waitFor { self.has(host, "The people linked on this connection could not be loaded.") }
@@ -278,13 +278,16 @@ import XCTest
         try await host.activate("Try again")
         try await host.waitFor { self.has(host, "No people linked yet.") }
         try await host.activate("Manage links")
-        try await host.waitFor { self.has(host, self.unread("who can be linked")) }
+        try await host.waitFor { self.has(host, self.unread("your people")) }
     }
 
     // MARK: Person
 
-    private func person(birthYear: Int? = nil, emergencyProfile: EmergencyProfile? = nil) throws -> DecimalFormHost<AnyView> {
-        let session = try session()
+    private func person(birthYear: Int? = nil, emergencyProfile: EmergencyProfile? = nil,
+                        flagResolution: FlagResolution = .resolved) throws -> DecimalFormHost<AnyView> {
+        var held = try self.session()
+        held.flagResolution = flagResolution
+        let session = held
         return DecimalFormHost(AnyView(PersonHealthSections(repo: fixture.repository, session: session,
             currentSession: { session }, memberId: "member-1", memberName: "Robert Ellison", editable: true, actions: ActionWrites(),
             onOpenCollection: { _ in }, onOpenSleep: {}, onOpenCycle: {}, onOpenNutrition: {}, onOpenExercise: {},
@@ -358,6 +361,20 @@ import XCTest
         let host = try person()
         defer { host.close() }
         try await host.waitFor { self.has(host, "predictions paused") }
+    }
+
+    /// The Assessments section may hold a questionnaire's warning, so only a known "off" hides it.
+    func testPersonKeepsAssessmentsWhenTheFeatureFlagsCantBeRead() async throws {
+        RecoveryURLProtocol.route("/questionnaire-catalog", .init(body:
+            #"{"questionnaires":[],"crisis_resources":{"lines":[],"fallback_url":"https://example.test/help","emergency_hint":"Fixture help"}}"#))
+        let unread = try person(flagResolution: .error)
+        defer { unread.close() }
+        try await unread.waitFor { self.has(unread, "No assessments yet") }
+
+        let off = try person()
+        defer { off.close() }
+        try await off.waitFor { self.has(off, "Allergies & intolerances") }
+        XCTAssertFalse(has(off, "No assessments yet"))
     }
 
     func testCaregiverOverviewNamesEachFailedReadAndKeepsTheOthers() async throws {

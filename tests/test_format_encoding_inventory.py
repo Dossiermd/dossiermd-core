@@ -29,15 +29,12 @@ ZIP_ENCODER = ("app/services/output_encoding.py", "ZipEntries")
 # an admitted build and drives it on the slot's ZIP worker; its name rules are ZipNames'.
 ZIP_ASYNC_ENCODER = ("app/services/zip_build.py", "AsyncZipWriter")
 ZIP_ASYNC_CONSTRUCTOR = ("app/services/zip_build.py", "AsyncZipWriter._archive")
-# The four patient-data ZIP builders. Each writes through one AsyncZipWriter (or, for a
+# The three patient-data ZIP builders. Each writes through one AsyncZipWriter (or, for a
 # synchronous owner, hands its own archive to one ZipEntries); only these may construct
 # an AsyncZipWriter, so a new builder cannot skip review (or admission).
-# clean_collection_images rebuilds a shared collection ZIP with each image's
-# metadata removed, under its own build_entrance slot.
 ZIP_WRITE_OWNERS = frozenset(
     {
         ("app/services/share_link.py", "zip_documents"),
-        ("app/services/share_link.py", "clean_collection_images"),
         ("app/export/portable.py", "build_portable_archive"),
         ("app/backup/archive.py", "create_backup_archive"),
     }
@@ -839,9 +836,6 @@ def test_the_async_encoder_is_the_only_unregistered_archive_constructor():
 _OWNER = "app/services/share_link.py"
 _OWNER_HEAD = (
     "import zipfile\nfrom app.services.output_encoding import ZipEntries\n"
-    # The file's other registered owner, present so it is not reported stale here.
-    "async def clean_collection_images(slot, spool):\n"
-    "    return AsyncZipWriter(slot, spool=spool)\n"
     "async def zip_documents(p, data):\n"
 )
 

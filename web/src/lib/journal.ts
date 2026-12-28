@@ -257,7 +257,15 @@ export type JournalDraft = {
   mood: number | null;
   tags: string[];
   conditions: string[];
+  /** The seal `text` came out of, when it was made for another journal (`JournalEntry.sealed_elsewhere`). */
+  sealed?: string | null;
 };
+
+/** The seal to send back while the words are still the ones it holds: sealing them again would make
+ *  words from another journal look written in this one. `from`: what the form was filled from.
+ *  TWIN: Android `ui/JournalDraft.kt` / iOS `UI/JournalDraft.swift`. */
+export const sealedAsWritten = (text: string, from: JournalDraft[]): string | null =>
+  from.find((draft) => draft.sealed && draft.text.trim() === text.trim())?.sealed ?? null;
 
 /** A stored draft also remembers the revision (`updated_at`) of the entry it was started from, so
  * restoring it later can never lend a newer entry's revision to older words. */
@@ -325,6 +333,48 @@ export const JOURNAL_UNREADABLE_COPY = {
 
 /** Prose this browser holds no journal key for. Copy twin of the phones' `SEALED_PROSE_NOTE`. */
 export const SEALED_PROSE_NOTE = "Personal diary prose is sealed with the author's journal key; only their devices can open it.";
+
+/** What someone else sees of a shared entry the author's device has not shared the words of yet.
+ *  Copy twin of the phones' `WORDS_NOT_SHARED_NOTE`. */
+export const WORDS_NOT_SHARED_NOTE =
+  "The words of this entry aren't shared yet. The author can share them from their own device.";
+
+export const sealedProseNote = (entry: { author_user_id?: string | null }, userId: string | undefined): string =>
+  !entry.author_user_id || entry.author_user_id === userId ? SEALED_PROSE_NOTE : WORDS_NOT_SHARED_NOTE;
+
+/** "I agreed on this device that the family may read this journal's words" (lib/journalWords.ts). */
+export const JOURNAL_SHARE_PREFIX = "dm-journal-share:";
+
+/** TWIN (copy byte-identical): Android `ui/JournalShare.kt` / iOS `UI/JournalShare.swift`. */
+export const JOURNAL_SHARE_COPY = {
+  title: (unit: string) => `Share your journal with ${unit}?`,
+  body: (unit: string) =>
+    `Everyone in ${unit} will be able to read what you wrote on every day, and can keep a copy. ` +
+    "You can make it private again, but words they have already read can't be taken back. " +
+    "Backups made while it is shared keep the words too.",
+  confirm: "Share my journal",
+  sharing: (done: number, total: number) => `Sharing your entries: ${done} of ${total}`,
+  locking: (done: number, total: number) => `Making your entries private: ${done} of ${total}`,
+  notShared: "The words of some entries aren't shared from this device yet, so your family can't read them.",
+  shareHere: "Share the words",
+  notLocked: "Some entries aren't locked with your own key again yet.",
+  lockHere: "Finish making it private",
+  failed: "Not every entry could be changed. Try again.",
+  noKey: "This device can't open your journal's words, so it can't share or lock them. Open the journal on a device that can.",
+} as const;
+
+/** Own entries whose words were sealed for another journal, or before a seal named its journal: they
+ *  are never shared as they are, because a compromised server could have put them in this list.
+ *  `latest`: the newest one's day as shown. TWIN (copy byte-identical): Android `ui/JournalShare.kt` /
+ *  iOS `UI/JournalShare.swift`. */
+export const JOURNAL_ELSEWHERE_COPY = {
+  notShared: (count: number, latest: string) =>
+    count === 1
+      ? `Your entry for ${latest} came from another journal or an older version of the app, so its words aren't shared. To share them, open the entry, change the words and save it.`
+      : `${count} entries, the latest for ${latest}, came from another journal or an older version of the app, so their words aren't shared. To share one, open the entry, change the words and save it.`,
+  dictated:
+    "The entry saved for this day came from another journal or an older version of the app, so your note wasn't added. Open the entry in your journal and add it there.",
+} as const;
 
 export const unreadableNote = (entry: { unreadable?: "damaged" | "locked" | null } | null): string | null =>
   entry?.unreadable ? JOURNAL_UNREADABLE_COPY[entry.unreadable] : null;

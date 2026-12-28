@@ -30,9 +30,7 @@ CAPABILITY_ROUTES = {
     "/capabilities/intake/catalog": "intake_catalog",
     "/capabilities/intake/submit": "intake_submit",
     "/capabilities/report/meta": "report_meta",
-    "/capabilities/report/content": "report_content",
     "/capabilities/document/meta": "document_meta",
-    "/capabilities/document/content": "document_content",
     "/capabilities/report/sealed": "report_sealed",
     "/capabilities/document/sealed": "document_sealed",
     "/capabilities/sender_confirmation/confirm": "sender_confirmation",
@@ -170,12 +168,8 @@ async def test_capability_bodies_are_capped_before_parsing(client, store, path):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "operation",
-    # The collection link runs the same document-content route through its ZIP builder.
     # A hosted adapter is named by its dotted handler; its case is seeded by the short name.
-    [
-        *sorted(n.rpartition(".")[2] for n in CAPABILITY_ROUTES.values()),
-        "document_content_collection",
-    ],
+    sorted(n.rpartition(".")[2] for n in CAPABILITY_ROUTES.values()),
 )
 async def test_real_redis_capability_route_enforcement(
     pg_race, pg_client, mail, monkeypatch, operation

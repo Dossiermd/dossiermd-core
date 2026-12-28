@@ -285,10 +285,25 @@ internal fun <T> documentSlice(
 ): DocumentSliceState<T> {
     var state by remember(identity) { mutableStateOf(DocumentSliceState<T>()) }
     val latestRead by rememberUpdatedState(read)
-    LaunchedEffect(identity, refresh) {
+    val list = remember { Any() }
+    var lastRefresh by remember { mutableStateOf<List<Any?>?>(null) }
+    ForgetClosedList(list)
+    LaunchedEffect(identity, refresh, OfflineState.recoveryVersion) {
+        val begun = PrivateOmitted.begin(list)
         val previous = state
         state = previous.copy(loading = true)
-        state = DocumentSliceState(settled = boundedRead { latestRead() }, loading = false)
+        val settled = boundedRead { latestRead() }
+        val sweep = lastRefresh == listOf(identity, refresh)
+        lastRefresh = listOf(identity, refresh)
+        // A sweep nobody asked for never takes the library, or the document open beside it, away,
+        // unless the server says it is no longer theirs to see.
+        val refused = readFailure(settled.exceptionOrNull()).kind in setOf(ReadFailureKind.DENIED, ReadFailureKind.REMOVED)
+        if (sweep && settled.isFailure && !refused && previous.settled?.isSuccess == true) {
+            state = previous.copy(loading = false)
+            return@LaunchedEffect
+        }
+        state = DocumentSliceState(settled = settled, loading = false)
+        PrivateOmitted.answered(list, begun)
     }
     return state
 }
@@ -1602,10 +1617,9 @@ private fun ScopedDocumentDetailScreen(
     )
     if (shareOpen && d != null) ShareLinkDialog(
         repo = repo, familyId = fid, key = d.id, titleName = d.displayName, scope = "this one file",
-        loadLinks = { repo.api.shareLinks(fid, d.id) }, createLink = { body, stepUp -> repo.api.createShareLink(fid, d.id, body, stepUp) },
+        loadLinks = { repo.api.shareLinks(fid, d.id) }, target = sealedDocumentTarget(repo, fid, d.id),
         onDismiss = { shareOpen = false },
         onReadFailure = onReadFailure,
-        sealed = sealedDocumentTarget(repo, fid, d.id),
     )
 }
 
@@ -1902,10 +1916,9 @@ fun DocumentRow(
             titleName = doc.displayName,
             scope = "this one file",
             loadLinks = { repo.api.shareLinks(familyId, doc.id) },
-            createLink = { body, stepUp -> repo.api.createShareLink(familyId, doc.id, body, stepUp) },
+            target = sealedDocumentTarget(repo, familyId, doc.id),
             onDismiss = { shareOpen = false },
             onReadFailure = onReadFailure,
-            sealed = sealedDocumentTarget(repo, familyId, doc.id),
         )
     }
     if (linkOpen) {
@@ -2121,10 +2134,9 @@ fun CollectionRow(
             titleName = collection.name,
             scope = "this whole scan",
             loadLinks = { repo.api.collectionShareLinks(familyId, collection.id) },
-            createLink = { body, stepUp -> repo.api.createCollectionShareLink(familyId, collection.id, body, stepUp) },
+            target = sealedCollectionTarget(repo, familyId, collection.id),
             onDismiss = { shareOpen = false },
             onReadFailure = onReadFailure,
-            sealed = sealedCollectionTarget(repo, familyId, collection.id),
         )
     }
 }

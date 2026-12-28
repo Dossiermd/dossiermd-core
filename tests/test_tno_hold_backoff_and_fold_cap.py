@@ -202,7 +202,7 @@ async def test_a_read_fold_that_keeps_failing_stops_being_retried(client, monkey
 
     calls = []
 
-    async def failing_fold(session, family_id, cipher):
+    async def failing_fold(session, family_id, cipher, **options):
         calls.append(family_id)
         await session.execute(delete(VaultBatch).where(VaultBatch.family_id == family_id))
         raise OperationalError("SELECT 1", {}, Exception("lock timeout"))
@@ -236,7 +236,7 @@ async def test_a_read_fold_that_keeps_failing_stops_being_retried(client, monkey
 async def test_a_failed_read_fold_leaves_no_loaded_row_expired(client, monkeypatch):
     _uid, fid, mid, *_ = await _seed_tno_family(email="tno-read-fold-expire@example.com")
 
-    async def failing_fold(session, family_id, cipher):
+    async def failing_fold(session, family_id, cipher, **options):
         row = await session.get(FamilyMember, mid)
         row.display_name = "Changed inside the fold"
         await session.flush()

@@ -95,10 +95,12 @@ import XCTest
     }
 
     func testRiskAnnouncementSpeaksTheWarningOrWhereToGetHelp() {
-        let flag = QuestionnaireItemFlagOut(question_id: "a", min_value: 1, severity: "severe", label: "Fixture warning", advice: "Fixture advice.")
-        XCTAssertEqual(riskAnnouncement(fired: [flag], bandSeverity: "severe"), "Fixture warning. Fixture advice.")
-        XCTAssertEqual(riskAnnouncement(fired: [], bandSeverity: "severe"), "Where to get help")
-        XCTAssertEqual(riskAnnouncement(fired: [], bandSeverity: "mild"), "")
-        XCTAssertEqual(riskAnnouncement(fired: [], bandSeverity: nil), "")
+        let flag = QuestionnaireItemFlagOut(question_id: "a", min_value: 1, severity: "severe", label: "Fixture warning", advice: "Fixture advice.", crisis: true)
+        XCTAssertEqual(riskAnnouncement(fired: [flag], bandSeverity: "severe", category: "mental_health", advice: nil), "Fixture warning. Fixture advice.")
+        XCTAssertEqual(riskAnnouncement(fired: [flag], bandSeverity: "severe", category: "mental_health", advice: "Band advice."), "Fixture warning. Fixture advice. Band advice.")
+        XCTAssertEqual(riskAnnouncement(fired: [], bandSeverity: "severe", category: "mental_health", advice: nil), "Where to get help.")
+        XCTAssertEqual(riskAnnouncement(fired: [], bandSeverity: "severe", category: "respiratory", advice: "See your doctor."), "See your doctor.")
+        XCTAssertEqual(riskAnnouncement(fired: [], bandSeverity: "mild", category: "mental_health", advice: nil), "")
+        XCTAssertEqual(riskAnnouncement(fired: [], bandSeverity: nil, category: "mental_health", advice: nil), "")
     }
 }
