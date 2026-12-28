@@ -582,7 +582,7 @@ class OfflineVaultDomainReadTest {
         changed.clear()
         val medicine = Gson().fromJson(medication("t", "Ramipril"), com.dossiermd.data.SupplementOut::class.java)
         live(medicine).addSupplement("f", json)
-        live(medicine.copy(name = "Ramipril 5 mg")).recordSupplyStock("f", "t", json)
+        live(Gson().fromJson(medication("t", "Ramipril 5 mg"), com.dossiermd.data.SupplementOut::class.java)).recordSupplyStock("f", "t", json)
         live(Unit).deleteSupplement("f", "s")
         assertEquals(listOf("Ramipril 5 mg"), Gson().fromJson(saved(VaultDatasets.SUPPLEMENTS), Array<com.dossiermd.data.SupplementOut>::class.java).map { it.name })
         assertEquals(List(3) { VaultDatasets.SUPPLEMENTS }, changed)
