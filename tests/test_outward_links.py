@@ -88,7 +88,7 @@ async def test_doctor_link_round_trip_through_the_sealed_route(client):
     meta = await client.post("/capabilities/report/meta", json={}, headers=handle)
     assert meta.status_code == 200, meta.text
     m = meta.json()
-    assert m["sealed"] is True and m["requires_password"] is True and m["needs_link_key"] is True
+    assert m["requires_password"] is True and m["needs_link_key"] is True
     assert m["kdf"]["params"] == seal.KDF_PARAMS and m["as_of"]
     unproven = await client.post("/capabilities/report/sealed", json={}, headers=handle)
     assert unproven.status_code == 401
@@ -103,9 +103,6 @@ async def test_doctor_link_round_trip_through_the_sealed_route(client):
     assert got.headers["content-disposition"].startswith("attachment")
     _meta, body = seal.unframe(seal.open_envelope(got.content, k_link=k_link, pw_root=keys.pw_root))
     assert json.loads(body)["sections"] is not None
-    # The live content route never serves a sealed link.
-    live = await client.post("/capabilities/report/content", json={}, headers=handle)
-    assert live.status_code == 404 and live.json() == UNAVAILABLE
 
 
 async def test_only_a_wrong_auth_is_charged_and_the_budget_fails_closed(client, monkeypatch):
@@ -442,7 +439,7 @@ async def test_document_link_round_trip_and_scan_block_at_view(client):
     handle = await open_handle(client, "document", done.json()["token"])
     meta = await client.post("/capabilities/document/meta", json={}, headers=handle)
     assert meta.status_code == 200, meta.text
-    assert meta.json()["sealed"] is True and meta.json()["filename"] is None
+    assert "labs" not in meta.text  # a file name rides only inside the sealed copy
     assert await _opened_notices(p) == 0
     got = await client.post("/capabilities/document/sealed", json={"index": 0}, headers=handle)
     assert got.status_code == 200, got.text
@@ -453,8 +450,6 @@ async def test_document_link_round_trip_and_scan_block_at_view(client):
         "/capabilities/document/sealed", json={"index": 1}, headers=handle
     )
     assert out_of_range.status_code == 404
-    live = await client.post("/capabilities/document/content", json={}, headers=handle)
-    assert live.status_code == 404
     async with db.SessionLocal() as session:
         doc = await session.get(Document, uuid.UUID(doc_id))
         assert doc is not None

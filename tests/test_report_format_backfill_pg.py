@@ -111,7 +111,6 @@ async def fill_store(request, monkeypatch):
                         family_id=family.id,
                         member_id=UUID(int=1),
                         token=f"{number:064x}",
-                        password_hash="synthetic-share-hash",
                         created_by_user_id=None if number == 6 else user.id,
                         sections="profile",
                         hub_ref="synthetic-hub" if number == 2 else None,

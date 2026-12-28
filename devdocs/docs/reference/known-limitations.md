@@ -630,7 +630,7 @@ item says what does not work or is simplified and, where there is one, the worka
   report is built when it is opened.
 - The doctor report carries the person's birth year, not the full birth date, so it shows an
   approximate age.
-- Document and report links offer expiry, a password and an optional recipient email. There is no
+- Document and report links offer expiry and a password. There is no
   per-link download permission, no watermark and no choice of individual values.
 - The phone apps create and share report links but have no report viewer and cannot print; the
   report opens in a browser.

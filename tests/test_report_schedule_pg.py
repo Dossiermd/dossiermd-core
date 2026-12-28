@@ -88,7 +88,6 @@ async def test_reservation_collision_preserves_family_lock_until_replay_commits(
                     "template_id": created["template_id"],
                     "recipient_email": "changed-retry@example.com",
                     "cadence": "monthly",
-                    "shows_password": True,
                 },
             )
         ) as replay:

@@ -127,10 +127,11 @@ sequenceDiagram
     A->>D: Look up SHA-256(token): live, not revoked, not expired
     A->>K: Store handle reference (at most 10 minutes)
     A-->>R: Handle
-    R->>A: POST /capabilities/report/content (X-Capability-Handle, password)
-    A->>D: Recheck the link's current state
-    A->>D: Decrypt through the audited boundary, write an access audit row
-    A-->>R: Report, Cache-Control: no-store
+    R->>A: POST /capabilities/report/sealed (X-Capability-Handle, X-Share-Auth)
+    A->>D: Recheck the link's current state and the copy's sources
+    A->>D: Read the sealed copy, write an access audit row
+    A-->>R: Ciphertext, Cache-Control: no-store
+    R->>R: Open it with the key from the fragment
 ```
 
 Opening a link is not using it. The handle stores only ids and hashes, lasts at most ten minutes
@@ -177,11 +178,10 @@ one only after that one is read, or once it is a week old
 
 A photo taken on a phone usually holds EXIF metadata: where it was taken (GPS), when, and on which
 device. DossierMD stores a document exactly as it was uploaded, so the stored photo keeps that
-metadata. It is removed when the photo leaves to someone else: through a document link, inside a
-shared collection ZIP, and from the public API's document download
-([`clean_image_for_egress`](gh:app/services/image_sanitize.py),
-[`clean_collection_images`](gh:app/services/share_link.py)). The server cannot clean a copy that a
-device seals for a link, so the device downloads the file with `for_sharing=true` and seals the
+metadata. It is removed when the photo leaves to someone else: through a document or collection
+link, and from the public API's document download
+([`clean_image_for_egress`](gh:app/services/image_sanitize.py)). The server cannot clean a copy that
+a device seals for a link, so the device downloads the file with `for_sharing=true` and seals the
 cleaned bytes ([`download_document`](gh:app/api/documents.py#download_document)).
 
 - The parser runner decodes the image, turns it upright from its EXIF orientation, and encodes it
@@ -204,11 +204,10 @@ cleaned bytes ([`download_document`](gh:app/api/documents.py#download_document))
 - An image that cannot be cleaned is never sent with its metadata. That covers AVIF, HEIC photos
   with transparency or with a crop that leaves the hidden pixels in the file, animated images,
   images over 20 MB or 52 megapixels, images that are over 15 MB once cleaned, and files that
-  cannot be read. A link answers the same `404` as any unavailable link, and a
-  collection ZIP that holds such an image is refused whole. The public API answers `409`
-  (`image_metadata_unremovable`), and so does a device's download for sharing, so it seals nothing.
-  If the runner is busy, all of them answer `503` with `Retry-After`. If it cannot be reached or
-  does not answer in time, a link answers `404` and the other two `503`.
+  cannot be read. The device's download for sharing answers `409`
+  (`image_metadata_unremovable`), so the device seals nothing and makes no link, and the public API
+  answers the same. If the runner is busy, cannot be reached or does not answer in time, both
+  answer `503`.
 - Files that are not images, such as PDFs, leave byte for byte.
 
 The person's own download, the portable archive and backups keep the original file, metadata

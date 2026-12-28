@@ -1,5 +1,4 @@
 import { useFormatPreferences } from "@/lib/formatPreferences";
-import { safeAuthorizeUrl } from "@/lib/integrations";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -59,7 +58,6 @@ import {
   SAFETY_CODE_OWN_HINT,
   safetyCodeContactHint,
 } from "@/lib/outwardSharing";
-import { useSealsOutward } from "@/lib/useOutwardRefresh";
 import { AuthContext } from "@/providers/AuthProvider";
 import { POLICY_DENIED_MESSAGE } from "@/lib/targetPolicy";
 
@@ -107,13 +105,12 @@ export function BreakGlassPanel({
   /** Undefined until your people have loaded: the host says so, and no grant form is offered. */
   members: Member[] | undefined;
 }) {
-  // ADR-0061: a device-held family sees its OWN safety code here, computed from the
+  // ADR-0061: a family sees its OWN safety code here, computed from the
   // vault key this device holds, to read to the family on the other end.
-  const sealed = useSealsOutward(familyId);
   const ownCode = useQuery({
     queryKey: ["own-safety-code", familyId],
     queryFn: () => ownSafetyCode(familyId),
-    enabled: sealed && connection.status === "accepted",
+    enabled: connection.status === "accepted",
     staleTime: Infinity,
     retry: false,
   });
@@ -124,7 +121,7 @@ export function BreakGlassPanel({
         <ShieldAlert className="size-4 text-ochre" aria-hidden />
         Emergency access
       </div>
-      {sealed && ownCode.data && (
+      {ownCode.data && (
         <SafetyCode code={ownCode.data} hint={SAFETY_CODE_OWN_HINT} testId="safety-code-own" />
       )}
       <OwnerGrants connection={connection} familyId={familyId} members={members} />
@@ -149,16 +146,15 @@ function OwnerGrants({
   const { canManage, canEdit } = useUnitRole();
   const qc = useQueryClient();
   const [confirm, setConfirm] = useState<string | null>(null);
-  // ADR-0061: a device-held family's emergency copy is sealed on a device; each row says how
+  // ADR-0061: the emergency copy is sealed on a device; each row says how
   // current it is, and an owner/admin can set the next key epoch and prepare it now.
-  const sealed = useSealsOutward(familyId);
   const owner = useContext(AuthContext)?.user ?? null;
   const prepare = useMutation({
     mutationFn: (g: Schemas["BreakGlassGrantOut"]) =>
       prepareEmergencyCopy(familyId, g, owner, { kind: "automatic", connectionFamilyId: connection.other_family_id }),
     onSettled: () => qc.invalidateQueries({ queryKey: ["break-glass-grants", familyId] }),
   });
-  const contactCode = useContactSafetyCode(familyId, connection, sealed).data?.code ?? null;
+  const contactCode = useContactSafetyCode(familyId, connection).data?.code ?? null;
   const [reviewing, setReviewing] = useState<Schemas["BreakGlassGrantOut"] | null>(null);
 
   const grants = useQuery({
@@ -218,7 +214,6 @@ function OwnerGrants({
               grant={g}
               familyId={familyId}
               connection={connection}
-              sealed={sealed}
               canManage={canManage}
               canEdit={canEdit}
               contactCode={contactCode}
@@ -261,14 +256,13 @@ function OwnerGrants({
 
 type Grant = Schemas["BreakGlassGrantOut"];
 
-/** The contact family's safety code for this connection, only for a device-held
- *  family: the key the server names, bound to the connection's other family as this device
+/** The contact family's safety code for this connection: the key the server names, bound to the connection's other family as this device
  *  knows it. */
-function useContactSafetyCode(familyId: string, connection: Connection, sealed: boolean) {
+function useContactSafetyCode(familyId: string, connection: Connection, wanted = true) {
   return useQuery({
     queryKey: ["contact-safety-code", familyId, connection.id, connection.other_family_id],
     queryFn: () => contactSafetyCode(familyId, connection.id, connection.other_family_id),
-    enabled: sealed && !!familyId,
+    enabled: wanted && !!familyId,
     staleTime: 5 * 60_000,
     retry: false,
   });
@@ -289,7 +283,6 @@ function GrantRow({
   grant: g,
   familyId,
   connection,
-  sealed,
   canManage,
   canEdit,
   contactCode,
@@ -303,7 +296,6 @@ function GrantRow({
   grant: Grant;
   familyId: string;
   connection: Connection;
-  sealed: boolean;
   canManage: boolean;
   canEdit: boolean;
   contactCode: string | null;
@@ -319,7 +311,7 @@ function GrantRow({
   // Only the grant's creator may set its keys (`can_set_keys`): anyone else reads the line
   // without the Review or Prepare actions.
   const userId = useContext(AuthContext)?.user?.id ?? null;
-  const needsKeys = sealed && g.active && g.rekey_required;
+  const needsKeys = g.active && g.rekey_required;
   const setsKeys = canManage && g.can_set_keys;
   const stored = g.sealed_approval ?? null;
   const check = useQuery({
@@ -350,23 +342,21 @@ function GrantRow({
             incl. private
           </span>
         )}
-        {sealed && (
-          <span className="mt-0.5 block text-muted-foreground">
-            {review
-              ? emergencyReviewRequired(g.member_name ?? "this person")
-              : g.rekey_required
-                ? emergencyCopyLine(null, formatDate, Date.now())
-                : emergencyCopyLine(g.snapshot_as_of ?? null, formatDate, Date.now()) ??
-                  asOfLine(formatDateTime(g.snapshot_as_of!))}
-          </span>
-        )}
-        {sealed && contactCode && (
+        <span className="mt-0.5 block text-muted-foreground">
+          {review
+            ? emergencyReviewRequired(g.member_name ?? "this person")
+            : g.rekey_required
+              ? emergencyCopyLine(null, formatDate, Date.now())
+              : emergencyCopyLine(g.snapshot_as_of ?? null, formatDate, Date.now()) ??
+                asOfLine(formatDateTime(g.snapshot_as_of!))}
+        </span>
+        {contactCode && (
           <span className="mt-0.5 block text-muted-foreground" data-testid="safety-code-contact">
             {SAFETY_CODE_LABEL} ({connection.other_family_name ?? "this family"}):{" "}
             <span className="font-mono tabular-nums text-ink-1">{contactCode}</span>
           </span>
         )}
-        {sealed && !review && prepareError != null && (
+        {!review && prepareError != null && (
           <span role="alert" className="mt-0.5 block text-destructive">
             {prepareError instanceof Error ? prepareError.message : EMERGENCY_OPEN_FAILED}
           </span>
@@ -384,7 +374,7 @@ function GrantRow({
           {EMERGENCY_REVIEW_ACTION}
         </Button>
       )}
-      {sealed && !review && canManage && g.active && (g.rekey_required || !g.key_epoch ? setsKeys : !g.snapshot_as_of) && (
+      {!review && canManage && g.active && (g.rekey_required || !g.key_epoch ? setsKeys : !g.snapshot_as_of) && (
         <Button variant="outline" size="sm" className="h-7 shrink-0" disabled={preparing} onClick={onPrepare}>
           {EMERGENCY_PREPARE_ACTION}
         </Button>
@@ -405,8 +395,7 @@ function GrantRow({
 }
 
 /**
- * Create a grant, or (with `editing`) change one. On a device-held family the save is the
- * person's approval: the device checks the returned grant matches what was entered,
+ * Create a grant, or (with `editing`) change one. The save is the person's approval: the device checks the returned grant matches what was entered,
  * seals the approval and makes the keys; a mismatch seals nothing and the form says so.
  */
 function GrantDialog({
@@ -452,12 +441,11 @@ function GrantDialog({
   const me = useContext(AuthContext)?.user?.id;
   const picked = members.find((m) => m.id === memberId);
   const otherLogin = !!picked?.user_id && picked.user_id !== me;
-  const sealed = useSealsOutward(familyId);
   const owner = useContext(AuthContext)?.user ?? null;
   // The key shown is the key used: the save is bound to this answer's SHA-256.
   // Only the grant's creator may set its keys (`can_set_keys`, always true for a new grant);
   // anyone else's save sends the settings alone and fetches no contact key.
-  const makesKeys = sealed && (!target || target.can_set_keys === true);
+  const makesKeys = !target || target.can_set_keys === true;
   const contactQuery = useContactSafetyCode(familyId, connection, makesKeys && open);
   const shownContact = contactQuery.data ?? null;
 
@@ -526,7 +514,7 @@ function GrantDialog({
         throw new EmergencySettingsMismatch(target.connection_id.toLowerCase() !== connection.id.toLowerCase() ? "connection" : "member");
       }
       if (!makesKeys || !target) {
-        // A server-custody family (or a new grant) saves its settings on their own.
+        // A new grant, or one whose keys belong to its creator, saves its settings on their own.
         const saved = await withSharingAuth(familyId, (stepUp) =>
           target
             ? api.updateBreakGlassGrant(familyId, target.id, body, { stepUp })
@@ -538,7 +526,7 @@ function GrantDialog({
         );
         qc.invalidateQueries({ queryKey: ["break-glass-grants", familyId] });
         if (!makesKeys || saved.can_set_keys !== true) return;
-        // A device-held family's new grant has no keys until this device makes them (they bind
+        // A new grant has no keys until this device makes them (they bind
         // its id): make them against what was submitted, for the contact key shown, then prepare
         // the first copy. A mismatch is shown in the form; any other failure is reported as
         // saved-but-not-prepared, and the row offers it again.
@@ -560,7 +548,7 @@ function GrantDialog({
           qc.invalidateQueries({ queryKey: ["break-glass-grants", familyId] });
         }
       }
-      // An edit on a device-held family sends settings, keys and the new approval together:
+      // An edit by the grant's creator sends settings, keys and the new approval together:
       // the server wants new keys with a changed delay or private flag.
       if (!owner) throw new Error(EMERGENCY_OPEN_FAILED);
       try {
@@ -769,22 +757,11 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
   // Requesting and releasing are owner/admin only on the server; mirror it so a viewer isn't
   // offered a button that 403s.
   const { canManage } = useUnitRole();
-  // Every one-time report URL the server has handed back (a releasing poll or a reissue), by
-  // request id. The server returns a URL only in the response that minted it — a later poll
-  // says `url: null` — so without this a poll could wipe a link nobody has opened yet. Memory
-  // only: a capability URL is never written to storage or logged.
+  // Every one-time report URL this device has built (`openSealed`), by request id. The server
+  // hands over the key shares only in the response that released them, so without this a later
+  // poll could wipe a link nobody has opened yet. Memory only: a capability URL is never written
+  // to storage or logged.
   const [keptUrls, setKeptUrls] = useState<Record<string, string>>({});
-  const keepUrls = (list: readonly BreakGlassRequest[]) => {
-    // A sealed release's link is built on this device (`openSealed`): a server-supplied URL is
-    // never kept for it.
-    const fresh = list.filter((r) => r.url && !r.emergency);
-    if (fresh.length > 0) {
-      setKeptUrls((prev) => ({
-        ...prev,
-        ...Object.fromEntries(fresh.map((r) => [r.id, r.url!])),
-      }));
-    }
-  };
   // A full poll is authoritative about which releases still stand: a request the server no
   // longer lists as released (cancelled, removed) drops its kept URL.
   const reconcileUrls = (list: readonly BreakGlassRequest[]) => {
@@ -845,8 +822,7 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
     queryFn: async () => {
       const list = await api.listBreakGlassOutgoing(familyId, connection.id);
       reconcileUrls(list);
-      keepUrls(list); // in the fetch itself, so a cancelled or superseded response still counts
-      openSealed(list);
+      openSealed(list); // in the fetch itself, so a cancelled or superseded response still counts
       return list;
     },
     enabled: connection.status === "accepted",
@@ -885,7 +861,6 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
       withSharingAuth(familyId, (stepUp) => api.reissueBreakGlass(familyId, connection.id, requestId, { stepUp })),
     onSuccess: (fresh) => {
       setNotReplaced((prev) => new Set([...prev].filter((id) => id !== fresh.id)));
-      keepUrls([fresh]);
       opening.current.delete(fresh.id);
       openSealed([fresh]);
       qc.setQueryData<BreakGlassRequest[]>(["break-glass-outgoing", familyId, connection.id], (old) =>
@@ -946,13 +921,8 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
   // A request is live for a member if a pending/released one exists for that member.
   const statusFor = (memberId: string) =>
     reqs.find((r) => r.member_id === memberId && (r.status === "pending" || r.status === "released"));
-  // A sealed release opens only through the URL this device built with its key, never one the
-  // server supplied. A server-supplied link opens only as https (the same guard as OAuth links).
-  const urlFor = (req: BreakGlassRequest) => {
-    if (req.emergency) return keptUrls[req.id];
-    const raw = req.url ?? keptUrls[req.id];
-    return raw ? safeAuthorizeUrl(raw) ?? undefined : undefined;
-  };
+  // A release opens only through the URL this device built with its key.
+  const urlFor = (req: BreakGlassRequest) => (req.emergency ? keptUrls[req.id] : undefined);
   const openReport = (url: string, req?: BreakGlassRequest) => (
     <span className="flex flex-col items-end gap-0.5">
       <a href={url} target="_blank" rel="noreferrer" className="font-semibold text-primary hover:underline">

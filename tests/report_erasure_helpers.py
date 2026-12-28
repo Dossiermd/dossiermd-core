@@ -439,7 +439,6 @@ async def park_dispatch(case: ReportErasureCase, monkeypatch) -> ParkedDispatch:
             "template_id": template.json()["id"],
             "recipient_email": "gp@example.org",
             "cadence": "weekly",
-            "shows_password": True,
         },
         headers=case.auth_headers,
     )

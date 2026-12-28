@@ -188,19 +188,17 @@ async def test_schedule_in_a_device_held_family_waits_for_device_keys(client, ma
             "template_id": template.json()["id"],
             "recipient_email": "recipient@example.com",
             "cadence": "weekly",
-            "shows_password": True,
         },
     )
     assert created.status_code == 201, created.text
-    assert created.json()["password"] is None and created.json()["password_set"] is False
+    assert created.json()["password_set"] is False
     async with db.SessionLocal() as session:
         [schedule] = (
             await session.scalars(
                 select(ReportSchedule).where(ReportSchedule.family_id == keyed.fid)
             )
         ).all()
-        assert schedule.password_hash is None and schedule.auth_verifier is None
-        assert schedule.sealing is not None
+        assert schedule.auth_verifier is None
         schedule.next_run_at = datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=1)
         await session.commit()
         assert await send_due_report_schedules(session) == 0

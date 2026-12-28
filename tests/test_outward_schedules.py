@@ -144,7 +144,7 @@ async def _prepare(dev: Device, schedule_id: str, keys: seal.PasswordKeys) -> di
 async def test_sealed_schedule_round_trip(client, mail):
     dev, mid = await device_member(client, "seal-sched")
     created, keys = await _schedule(dev, mid)
-    assert created["sealed"] is True and created["password_set"] is True
+    assert created["password_set"] is True
     assert created["password_set"] is True
     # The slot arrives with nothing prepared: nothing goes to the recipient; the creator is
     # told in the app and by email.
@@ -181,7 +181,7 @@ async def test_sealed_schedule_round_trip(client, mail):
     assert url is not None
     handle = await open_handle(client, "report", link_token(url[0]))
     meta = (await client.post("/capabilities/report/meta", json={}, headers=handle)).json()
-    assert meta["sealed"] is True and meta["requires_password"] is True
+    assert meta["requires_password"] is True
     assert meta["needs_link_key"] is False and meta["kdf"]["params"] == seal.KDF_PARAMS
     got = await client.post(
         "/capabilities/report/sealed",
@@ -220,7 +220,7 @@ async def test_a_sealed_schedule_is_created_without_keys_and_sends_nothing(clien
     schedule is sealed and password-required, prepares nothing and mails nothing."""
     dev, mid = await device_member(client, "seal-sched-keys")
     created = await _create(dev, mid)
-    assert created["sealed"] is True and created["password_set"] is False
+    assert created["password_set"] is False
     assert created["last_status"] == PASSWORD_REQUIRED_STATUS
     listed = await dev.get(f"/families/{dev.fid}/report-schedules")
     [row] = [r for r in listed.json() if r["id"] == created["id"]]
@@ -272,7 +272,7 @@ async def test_a_malformed_or_private_schedule_key_is_refused(client, bad):
     assert refused.json()["detail"]["code"] == "schedule_key_invalid"
 
 
-async def test_strict_mode_allows_a_sealed_schedule_but_not_an_unsealed_one(client):
+async def test_strict_mode_allows_a_device_sealed_schedule(client):
     dev, mid = await device_member(client, "seal-sched-strict")
     async with db.SessionLocal() as session:
         fk = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == dev.fid))
@@ -280,24 +280,7 @@ async def test_strict_mode_allows_a_sealed_schedule_but_not_an_unsealed_one(clie
         fk.strict_tno = True
         await session.commit()
     created, _keys_ = await _schedule(dev, mid)
-    async with db.SessionLocal() as session:
-        legacy = await session.get(ReportSchedule, uuid.UUID(created["id"]))
-        assert legacy is not None
-        legacy.sealing = None  # a schedule from before sealing
-        legacy.active = False
-        await session.commit()
-    path = f"/families/{dev.fid}/report-schedules/{created['id']}"
-    resumed = await dev.client.patch(
-        path, json={"active": True}, headers=dev.headers("PATCH", path)
-    )
-    assert resumed.status_code == 409
-    assert resumed.json()["detail"]["code"] == "sealed_keys_required"
-    body, _keys2 = _keys()
-    resealed = await dev.client.patch(
-        path, json={"active": True, "sealed_keys": body}, headers=dev.headers("PATCH", path)
-    )
-    assert resealed.status_code == 200, resealed.text
-    assert resealed.json()["sealed"] is True and resealed.json()["active"] is True
+    assert created["active"] is True and created["password_set"] is True
 
 
 async def test_an_unprepared_slot_is_skipped_after_72_hours(client, mail):

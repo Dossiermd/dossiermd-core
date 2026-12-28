@@ -149,45 +149,30 @@ collections and re-groups the files via id remapping). The older JSON `export`/`
 still carry the files only, not the grouping.
 
 **Temporary share links** (`app/models/document.py` `DocumentShareLink`,
-`app/services/share_link.py`, public `app/api/public.py`): a time-boxed,
-**unauthenticated** capability to view one document — e.g. for a physician.
-`POST …/documents/{id}/share-links {expires_in_days}` (default 14, ≤365) mints an
-unguessable `secrets.token_urlsafe(32)` token; **`POST /capabilities/document/content`** (no auth,
-a handle from `POST /capabilities/open`) serves the decrypted file
-inline (`cache-control: no-store`) via the `share-link` worker principal. The link
-is inert once `expires_at` passes or `revoked_at` is set; creation/access/revoke
-are all audited and access bumps `access_count`/`last_accessed_at`. Listable +
-revocable per document. **Tokens are hashed at rest** (`share_link.hash_token`);
-the raw token is returned once at creation. **Password (default-on) + optional
-email (built):** every link gets a generated one-time **password** by default
-(`generate_share_password`, stored as an Argon2id `password_hash`,
-on both `document_share_links` and `profile_share_links`) — a second factor beyond
-the token. `ShareLinkCreate` adds `password_protect` (default true) +
-`recipient_email`; `ShareLinkOut` returns the raw `password` once + `emailed`. The
-**URL now points at the SPA viewer** `{web}/s/{token}` (not the API): a new public
-`SharedDocumentPage` (`/s/:token`) reads `POST /capabilities/document/meta`
-(kind/filename/requires_password, no PHI), shows a **password gate**, then fetches
-`POST /capabilities/document/content` with an `X-Share-Password` header and previews inline / downloads.
-`public.py` `_enforce_password` rate-limits guesses per token (12/min, fail-open) and
-returns 401 `password_required`/`password_incorrect`. If `recipient_email` is set the
-link is emailed via `send_link_email(password_protected=...)` (best-effort, reuses the
-`EmailSender`); the password never enters the mail service. Clients show it once and ask
-the sender to pass it by a text or a call. The send is called after the commit with
-`wait_s=EMAIL_WAIT_S` (3 s): the send runs as a spawned task, and `emailed` is true only
-if the relay accepted it within that wait — a send still in flight reads false (the client
-says to copy the link) and carries on in the background. Frontend: `ShareLinkDialog` (email field +
-"Password protect" switch + shows the link & password once). Collections share the
-same path. **Photos leave without metadata:** the stored document is the exact upload, but
-the link's bytes (single file in `document_content_action`, collection ZIP via
-`share_link.clean_collection_images`) and the PAT download (`app/api/v1/documents.py`) go through
+`app/services/share_link.py`): a time-boxed, **unauthenticated** capability to view one document or
+one collection, e.g. for a physician. Every link serves a copy that the member's device sealed:
+`POST …/documents/{id}/share-links/prepare` (or `…/collections/{id}/share-links/prepare`), upload
+the ciphertext, then `POST …/share-links/{id}/activate`, which returns the token once. See
+[`outward-sharing.md`](outward-sharing.md). The link is inert once `expires_at` passes or
+`revoked_at` is set; creation, access and revoke are audited and access bumps
+`access_count`/`last_accessed_at`. Listable and revocable per document. **Tokens are hashed at
+rest** (`share_link.hash_token`). The password, on by default, is made on the device and never
+reaches the server, and DossierMD never emails a link. The recipient opens the SPA viewer
+(`SharedDocumentPage`), which trades the token for a handle (`POST /capabilities/open`), reads
+`POST /capabilities/document/meta` (kind, expiry, `requires_password` and what the page needs to
+derive the key, never a file name) and opens `POST /capabilities/document/sealed` in the browser.
+
+**Photos leave without metadata:** the stored document is the exact upload, but
+the copy a device seals for a link (`GET …/documents/{id}/download?for_sharing=true`) and the PAT
+download (`app/api/v1/documents.py`) go through
 `image_sanitize.clean_image_for_egress` AFTER the reading commit: parser-runner operation
 `image_strip` (`image_worker._strip`) re-encodes JPEG/PNG/WebP/GIF/BMP/TIFF in the same format and
 size with orientation applied and no EXIF/GPS/XMP/IPTC/comments, and the parent re-walks the output
 (`parser_runner.file_previews.metadata_free`). HEIC is not decoded (the HEVC codec wheels are GPL):
 `parser_runner/heif.py` copies the primary picture's coded data into a new, bare container, and the
 parent accepts only its canonical bytes. Fail closed: an uncleanable image (AVIF, HEIC with alpha,
-animated, over 20 MiB/52 MP, undecodable) is never served — link 404 (503 when the runner is busy),
-whole ZIP refused, PAT 409 `image_metadata_unremovable` (parser 503 when busy/unavailable).
+animated, over 20 MiB/52 MP, undecodable) is never served: both answer 409
+`image_metadata_unremovable` (parser 503 when busy/unavailable).
 Non-images pass byte for byte; own downloads, archive and backups keep the original. Any NEW
 third-party egress of document bytes must call `clean_image_for_egress` (route policy: cost
 `parser` + `parser.admission`/`parser.image_strip`, regression nodes in `tests/test_share_exif.py`).
@@ -196,18 +181,15 @@ third-party egress of document bytes must call `clean_image_for_egress` (route p
 `app/services/report_share.py`, public viewer in `app/api/public.py`): the same
 capability shape, but the payload is an *assembled, decrypted, read-only report*
 of **one person's selected profile sections** rather than a file — "share with my
-doctor, pick what they see." `POST …/members/{id}/report-links {sections[],
-expires_in_days}` (sections ⊂ `REPORT_SECTIONS` = profile/records/measurements/
-labs/hereditary/supplements/documents; empty = all) mints a `token_urlsafe(32)`
-token; **`POST /capabilities/report/content`** (no auth) returns the report JSON, built
-through the boundary as a `report-link` principal (one unwrap), audited
-(`report_link_create`/`_access`/`_revoke`). **Same password (default-on) + email**
-as document links: `ReportShareCreate` adds `password_protect`/`recipient_email`,
-the response returns `password`/`emailed`, the public endpoint enforces the password
-(header, rate-limited) with a `POST /capabilities/report/meta` probe, and
-`ReportPage` shows a password gate before rendering. The link `url` points at the
-**web SPA** route `/report/:token` (built from `web_base_url()`), a public page that
-fetches the JSON and renders it; Android only mints + shares the link (no native viewer).
+doctor, pick what they see." `POST …/members/{id}/report-links/prepare {sections[],
+expires_in_days}` (sections ⊂ `REPORT_SECTIONS`; empty = all) builds the report during the
+member's request, through the boundary, and the member's device seals it
+([`outward-sharing.md`](outward-sharing.md)); `POST …/report-links/{id}/activate` returns the
+token once. The recipient's page is the **web SPA** route `/report` (`ReportPage`): it reads
+`POST /capabilities/report/meta`, asks for the password when there is one, and opens
+`POST /capabilities/report/sealed` in the browser. Creation, access and revoke are audited
+(`report_link_create`/`_access`/`_revoke`). The phones only make and share the link (no native
+viewer).
 Documents ride the report as **Tier-0 metadata only** (no file bytes — hand out a
 document share link for the file itself). List/revoke per member. Hereditary risk in
 the report reuses `compute_hereditary_risk` (`app/services/hereditary.py`), the same

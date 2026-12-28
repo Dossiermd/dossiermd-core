@@ -16,7 +16,6 @@ from app.models.intake import IntakeLink, IntakeSubmission
 from app.models.report import ProfileShareLink, ReportSchedule
 from app.models.user import User
 from app.services import intake, report_schedule, report_share, share_link
-from app.services.hubs.share import build_hub_share
 from tests.capability_client import (
     document_content,
     document_meta,
@@ -255,21 +254,10 @@ async def test_public_and_direct_capabilities_refuse_before_effects(
             else:
                 resolver = report_share.resolve_active_report
             await assert_refused(resolver(session, case["raw"]))
-            if kind != "intake":
-                reader = (
-                    share_link.read_through_link
-                    if kind == "document"
-                    else share_link.read_collection_through_link
-                    if kind == "collection"
-                    else report_share.build_report
-                )
+            if kind in ("report", "hub"):
                 with pytest.raises(REFUSALS) as failure:
-                    await reader(session, stale)
+                    await report_share.build_report(session, stale)
                 assert_refusal(failure.value)
-                if kind == "hub":
-                    with pytest.raises(REFUSALS) as direct_hub:
-                        await build_hub_share(session, stale, principal=report_share.LINK_PRINCIPAL)
-                    assert_refusal(direct_hub.value)
             effects.assert_zero()
         assert await session.scalar(select(func.count()).select_from(IntakeSubmission)) == baseline
 

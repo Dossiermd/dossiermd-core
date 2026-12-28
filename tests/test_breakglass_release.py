@@ -478,7 +478,6 @@ async def test_reissue_returns_a_fresh_link_and_revokes_the_previous(client, bus
     assert new.include_tier2 == old.include_tier2 is True
     assert new.condition_ids == old.condition_ids
     assert new.window_days == old.window_days
-    assert new.password_hash is None
     assert {(s["owner_fid"], "break-glass"), (s["grantee_fid"], "break-glass")} <= set(bus.events)
     assert _commit_before_first_publish(bus.log), bus.log
 
@@ -958,7 +957,6 @@ async def _schedule(client, tok, fid, member_id) -> str:
             "template_id": template.json()["id"],
             "recipient_email": "gp@example.org",
             "cadence": "weekly",
-            "shows_password": True,
         },
         headers=_auth(tok),
     )

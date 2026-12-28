@@ -270,14 +270,14 @@ sequenceDiagram
     participant C as Client
     participant A as API
     participant R as Redis
-    C->>A: POST .../members/{id}/report-links
+    C->>A: POST .../members/{id}/report-links/prepare
     A-->>C: 428 recent authentication required (purpose sharing)
     C->>A: POST /auth/step-up (password proof, or passkey assertion)
     A->>R: Store receipt hash (5 minutes, bound to purpose, family, session)
     A-->>C: Step-up token
     C->>A: Retry once with X-Step-Up-Token
     A->>R: Check receipt binding
-    A-->>C: 201 link created
+    A-->>C: 201 report to seal
 ```
 
 A receipt lasts five minutes and can be reused within that time, so several shares in a row prompt

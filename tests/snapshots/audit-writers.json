@@ -1237,17 +1237,6 @@
     "classification": "D"
   },
   {
-    "path": "app/api/public.py",
-    "function": "document_meta_action",
-    "action": "AuditAction.share_link_access",
-    "arguments": {
-      "resource": "str(link.document_id or link.collection_id)",
-      "reason": "str(link.id)"
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
     "path": "app/api/record_explanations.py",
     "function": "create",
     "action": "AuditAction.record_explanation_create",
@@ -3018,17 +3007,6 @@
     "classification": "D"
   },
   {
-    "path": "app/services/report_share.py",
-    "function": "build_report",
-    "action": "AuditAction.report_link_access",
-    "arguments": {
-      "resource": "str(link.member_id)",
-      "reason": "str(link.id)"
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
     "path": "app/services/schedule.py",
     "function": "generate_teen_handover_nudges",
     "action": "AuditAction.reminder_create",
@@ -3227,28 +3205,6 @@
     "arguments": {
       "resource": "str(target_id)",
       "reason": "f\"share link, {days}d\""
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
-    "path": "app/services/share_link.py",
-    "function": "read_through_link",
-    "action": "AuditAction.share_link_access",
-    "arguments": {
-      "resource": "str(snapshot.file_id)",
-      "reason": "str(link.id)"
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
-    "path": "app/services/share_link.py",
-    "function": "read_collection_through_link",
-    "action": "AuditAction.share_link_access",
-    "arguments": {
-      "resource": "str(collection.id)",
-      "reason": "str(link.id)"
     },
     "argument_class": "dynamic",
     "classification": "D"

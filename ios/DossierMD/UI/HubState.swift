@@ -155,7 +155,7 @@ func rangeSelOf(_ w: HubWindow?) -> TimeRangeSel {
 
 /// The report link's `window_days` for a hub share: nil when the chosen window IS the hub's
 /// default (the server resolves it, All included); otherwise the window's days clamped to the
-/// link's 7…365 bound (ReportShareCreate.window_days) — a non-default "All" shares the last year.
+/// link's 7…365 bound (ReportLinkPrepare.window_days) — a non-default "All" shares the last year.
 func shareWindowDays(_ sel: TimeRangeSel, _ hubDefault: HubWindow, today: String = isoDate()) -> Int? {
     if hubWindowOf(sel) == hubDefault { return nil }
     var days = 365

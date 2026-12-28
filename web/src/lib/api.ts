@@ -2140,28 +2140,6 @@ export const api = {
   // --- physician report share links (time-boxed, section-scoped public report) ---
   listReportLinks: (familyId: string, memberId: string) =>
     request<ReportShareLink[]>(`/families/${seg(familyId)}/members/${seg(memberId)}/report-links`),
-  createReportLink: (
-    familyId: string,
-    memberId: string,
-    body: {
-      sections: ReportSection[];
-      expires_in_days: number;
-      password_protect?: boolean;
-      recipient_email?: string | null;
-      condition_ids?: string[];
-      hub_ref?: string | null;
-      window_days?: number | null;
-      // The receipt from previewReport for exactly this scope (409 without one).
-      review_token?: string;
-      label?: string | null;
-    },
-    opts?: CreateOptions,
-  ) =>
-    request<ReportShareLink>(`/families/${seg(familyId)}/members/${seg(memberId)}/report-links`, {
-      method: "POST",
-      body,
-      headers: idempotencyHeader(opts),
-    }),
   // What the doctor will see + a ten-minute review receipt; creates nothing.
   // The receipt lives only in component memory — never a URL, cache, storage or queue.
   previewReport: (familyId: string, memberId: string, body: ReportPreviewRequest) =>
@@ -2321,20 +2299,14 @@ export const api = {
       template_id: string;
       recipient_email: string;
       cadence: ReportCadence;
-      shows_password?: boolean;
     },
     opts?: CreateOptions,
   ) =>
-    request<Schemas["ReportScheduleCreated"]>(`/families/${seg(familyId)}/report-schedules`, {
+    request<ReportSchedule>(`/families/${seg(familyId)}/report-schedules`, {
       method: "POST",
       body,
       headers: idempotencyHeader(opts),
     }),
-  replaceReportSchedulePassword: (familyId: string, scheduleId: string) =>
-    request<Schemas["ReportSchedulePasswordOut"]>(
-      `/families/${seg(familyId)}/report-schedules/${seg(scheduleId)}/password`,
-      { method: "POST" },
-    ),
   updateReportSchedule: (
     familyId: string,
     scheduleId: string,
@@ -2352,12 +2324,6 @@ export const api = {
   getSharedReportMeta: (handle: CapabilityHandle) =>
     request<ReportShareMeta>("/capabilities/report/meta", {
       method: "POST", body: {}, auth: false, read: true, headers: capability(handle),
-    }),
-  // Public, no-auth read of an opened report (404 when the link is gone, 401 when a password
-  // is required/incorrect). The password rides its header, never a URL.
-  getSharedReport: (handle: CapabilityHandle, password?: string) =>
-    request<Report>("/capabilities/report/content", {
-      method: "POST", body: {}, auth: false, read: true, headers: capability(handle, password),
     }),
   // Public, no-auth read of a device-sealed report's envelope. A password-protected copy is
   // opened with `auth` (derived from the password on this device), never the password itself.
@@ -3872,17 +3838,6 @@ export const api = {
   },
   listShareLinks: (familyId: string, documentId: string) =>
     request<ShareLink[]>(`/families/${seg(familyId)}/documents/${seg(documentId)}/share-links`),
-  createShareLink: (
-    familyId: string,
-    documentId: string,
-    body: { expires_in_days: number; password_protect?: boolean; recipient_email?: string | null },
-    opts?: CreateOptions,
-  ) =>
-    request<ShareLink>(`/families/${seg(familyId)}/documents/${seg(documentId)}/share-links`, {
-      method: "POST",
-      body,
-      headers: idempotencyHeader(opts),
-    }),
   revokeShareLink: (familyId: string, linkId: string) =>
     request<void>(`/families/${seg(familyId)}/document-share-links/${seg(linkId)}`, { method: "DELETE" }),
   // Central "Sharing & access" dashboard: every active outbound grant in one list.
@@ -3895,21 +3850,9 @@ export const api = {
   revokeRecordShare: (familyId: string, sharedId: string) =>
     request<void>(`/families/${seg(familyId)}/shares/${seg(sharedId)}/revoke`, { method: "POST" }),
   // Public, no-auth metadata for an opened document/collection link (drives the viewer gate).
-  getShareMeta: (handle: CapabilityHandle, password?: string) =>
+  getShareMeta: (handle: CapabilityHandle) =>
     request<ShareLinkMeta>("/capabilities/document/meta", {
-      method: "POST", body: {}, auth: false, read: true, headers: capability(handle, password),
-    }),
-  // Public, no-auth POST of the shared file (or collection .zip). Returns the raw Response so
-  // the viewer can make a revocable blob URL; never a token-bearing src/href. 401 if the
-  // password is required/incorrect.
-  fetchSharedFile: (handle: CapabilityHandle, password?: string) =>
-    request<Response>("/capabilities/document/content", {
-      method: "POST",
-      body: { download: false },
-      auth: false,
-      raw: true,
-      read: true,
-      headers: capability(handle, password),
+      method: "POST", body: {}, auth: false, read: true, headers: capability(handle),
     }),
   // Public, no-auth read of one device-sealed document envelope (`index` picks a collection's file).
   getSealedDocument: async (handle: CapabilityHandle, index: number, auth?: string): Promise<Uint8Array> => {
@@ -3921,17 +3864,6 @@ export const api = {
   // Collection share links + condition links — uniform with documents.
   listCollectionShareLinks: (familyId: string, collectionId: string) =>
     request<ShareLink[]>(`/families/${seg(familyId)}/collections/${seg(collectionId)}/share-links`),
-  createCollectionShareLink: (
-    familyId: string,
-    collectionId: string,
-    body: { expires_in_days: number; password_protect?: boolean; recipient_email?: string | null },
-    opts?: CreateOptions,
-  ) =>
-    request<ShareLink>(`/families/${seg(familyId)}/collections/${seg(collectionId)}/share-links`, {
-      method: "POST",
-      body,
-      headers: idempotencyHeader(opts),
-    }),
   linkCollection: (familyId: string, collectionId: string, record_id: string) =>
     request<DocumentCollectionDetail>(`/families/${seg(familyId)}/collections/${seg(collectionId)}/links`, {
       method: "POST",

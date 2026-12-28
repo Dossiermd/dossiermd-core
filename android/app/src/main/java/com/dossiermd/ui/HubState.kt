@@ -161,7 +161,7 @@ fun rangeSelOf(w: HubWindow?): TimeRangeSel = when {
 
 /** The report link's `window_days` for a hub share: null when the chosen window IS the hub's
  *  default (the server resolves it, All included); otherwise the window's days clamped to the
- *  link's 7…365 bound (ReportShareCreate.window_days) — a non-default "All" shares the last year. */
+ *  link's 7…365 bound (ReportLinkPrepare.window_days) — a non-default "All" shares the last year. */
 fun shareWindowDays(sel: TimeRangeSel, hubDefault: HubWindow, today: LocalDate = todayDate()): Int? {
     if (hubWindowOf(sel) == hubDefault) return null
     val days = rangeDays(sel)?.toInt()

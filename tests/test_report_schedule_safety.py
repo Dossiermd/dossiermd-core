@@ -83,7 +83,7 @@ async def test_cron_freezes_connected_families_before_schedule_mutation(client, 
         link = (await session.scalars(select(ProfileShareLink))).one()
         schedule = await session.get(ReportSchedule, uuid.UUID(created["id"]))
         assert link.family_id == uuid.UUID(fid) and link.member_id == uuid.UUID(mid)
-        assert link.password_hash is None and link.auth_verifier == schedule.auth_verifier
+        assert link.auth_verifier == schedule.auth_verifier
         assert schedule.last_status == "sent"
         assert schedule.last_run_at is not None
         assert report_schedule._aware(schedule.next_run_at) > report_schedule._aware(
@@ -135,12 +135,11 @@ async def test_a_new_schedule_sends_nothing_before_it_has_a_password(client, mai
     monkeypatch.setattr("app.services.email.get_email_sender", lambda: mail)
     token, fid, mid = await _ctx(client, "old-schedule@example.com")
     created = await _schedule(client, token, fid, mid, ready=False)
-    assert created["password"] is None
     assert created["password_set"] is False
     assert created["last_status"] == PAUSED
     async with db.SessionLocal() as session:
         row = await session.get(ReportSchedule, uuid.UUID(created["id"]))
-        assert row.password_hash is None and row.auth_verifier is None
+        assert row.auth_verifier is None
     await mail.flush()
     mail.sent.clear()
     assert await _run(created["id"]) == 0
@@ -193,13 +192,11 @@ async def test_schedule_output_has_one_server_pause_explanation(
                 "template_id": created["template_id"],
                 "recipient_email": created["recipient_email"],
                 "cadence": created["cadence"],
-                "shows_password": False,
             },
             headers={**_auth(token), "Idempotency-Key": "pause-explanation-0001"},
         )
         assert replay.status_code == 201, replay.text
         assert replay.json()["last_status"] == expected
-        assert replay.json()["password"] is None
 
 
 async def test_invalid_create_body_does_not_reserve_key_and_corrected_replay_creates_once(client):
@@ -218,7 +215,6 @@ async def test_invalid_create_body_does_not_reserve_key_and_corrected_replay_cre
         "template_id": template.json()["id"],
         "recipient_email": "bad address@",
         "cadence": "weekly",
-        "shows_password": True,
     }
     for _ in range(2):
         refused = await client.post(url, json=body, headers=headers)
@@ -265,7 +261,6 @@ async def test_failed_create_rolls_back_schedule_reservation(client, monkeypatch
         "template_id": template.json()["id"],
         "recipient_email": "recipient@example.com",
         "cadence": "weekly",
-        "shows_password": True,
     }
 
     async def fail_after_reserve(*args, **kwargs):
@@ -320,7 +315,6 @@ async def test_deleted_schedule_retry_does_not_create_another(client):
             "template_id": created["template_id"],
             "recipient_email": "recipient@example.com",
             "cadence": "weekly",
-            "shows_password": True,
         },
         headers={**_auth(token), "Idempotency-Key": "report-deleted-0001"},
     )
@@ -850,7 +844,6 @@ async def test_concurrent_keyed_creates_reserve_before_writing(pg_client):
         "template_id": template.json()["id"],
         "recipient_email": "recipient@example.com",
         "cadence": "weekly",
-        "shows_password": True,
     }
     headers = {**_auth(token), "Idempotency-Key": "concurrent-report-0001"}
     responses = await asyncio.wait_for(
