@@ -61,9 +61,10 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
     // Rows already on screen can lack private entries that the next answer will hold: those read
     // before the private key arrived (`old`) and those from an offline copy once the phone is back
     // online (`fromCopies`, resources). Both start a round, and count until every open list has
-    // been read again in it, or closed.
-    private var old: Set<String> = []
-    private var fromCopies: Set<String> = []
+    // been read again in it, or closed. Each is kept with its round, because a list under another
+    // page can stay behind for longer than the lists on screen.
+    private var old: [String: Int] = [:]
+    private var fromCopies: [String: Int] = [:]
     private var round = 0
     /// The open lists, and the round each was last read in (or first asked for).
     private var lists: [ObjectIdentifier: Int] = [:]
@@ -95,13 +96,14 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
                 // Sent without the key that has arrived since. It counts until the open lists have
                 // been read again, which is asked for once.
                 lateReads.insert(key)
-                old.insert(key)
-                if rereadFor == keyArrivals {
-                    settle()
-                    return (true, false)
+                let known = rereadFor == keyArrivals
+                if !known {
+                    rereadFor = keyArrivals
+                    round += 1
                 }
-                rereadFor = keyArrivals
-                startRound()
+                old[key] = round
+                settle()
+                if known { return (true, false) }
                 return (true, true)
             }
             lateReads.remove(key)
@@ -113,16 +115,11 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
         if late { Task { @MainActor in OfflineState.shared.refreshReads() } }
     }
 
-    // `startRound`, `settle` and `heldNotes` run with the lock held.
-    private func startRound() {
-        round += 1
-        settle()
-    }
-
+    // `settle` and `heldNotes` run with the lock held.
     private func settle() {
-        if lists.values.contains(where: { $0 < round }) { return }
-        old = []
-        fromCopies = []
+        let oldest = lists.values.min() ?? round
+        old = old.filter { $0.value > oldest }
+        fromCopies = fromCopies.filter { $0.value > oldest }
     }
 
     /// A read of `list` starts, in the round returned, for `answered`.
@@ -167,9 +164,10 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
         if changed { announce() }
     }
 
-    /// What still counts of the rows read before this round, if a list on screen can hold them.
+    /// The notes that still count: `old` and `fromCopies` from after a list on screen was last read.
     private var heldNotes: [Set<String>] {
-        lists.contains { $0.value < round && !covered.contains($0.key) } ? [old, fromCopies] : [[], []]
+        guard let oldest = lists.filter({ !covered.contains($0.key) }).values.min() else { return [[], []] }
+        return [old, fromCopies].map { notes in Set(notes.filter { $0.value > oldest }.keys) }
     }
 
     /// How many answers so far left something out of `resource`: a rise across a fetch means that
@@ -187,10 +185,10 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
     func clear() {
         lock.withLock {
             reads = []
-            old = []
+            old = [:]
             lateReads = []
             saved = [:]
-            fromCopies = []
+            fromCopies = [:]
             family = nil
         }
         announce()
@@ -204,9 +202,10 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
             let short = reads.filter { Self.isOf(familyId, $0) }
             if short.isEmpty { return false }
             reads.subtract(short)
-            old.formUnion(short)
             rereadFor = keyArrivals
-            startRound()
+            round += 1
+            for key in short { old[key] = round }
+            settle()
             return true
         }
         guard short else { return }
@@ -217,8 +216,9 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
     /// The phone is back online, with rows from the offline copies still on screen.
     func backOnline() {
         lock.withLock {
-            fromCopies = Set(saved.values)
-            startRound()
+            round += 1
+            for resource in saved.values { fromCopies[resource] = round }
+            settle()
         }
         announce()
     }
@@ -226,7 +226,7 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
     /// The family on screen, and which of its offline copies lack private entries.
     func show(_ familyId: String, _ copies: [String: String]) {
         lock.withLock {
-            if family != familyId { fromCopies = [] }
+            if family != familyId { fromCopies = [:] }
             family = familyId
             saved = copies
         }

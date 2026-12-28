@@ -120,6 +120,10 @@ import XCTest
         try read(events)
         omitted.cover(records, true)
         XCTAssertFalse(omitted.has(["records"], ana))
+        // Nor when the connection comes back and the page on top is read again.
+        OfflineState.shared.markOffline(1)
+        OfflineState.shared.markOnline()
+        XCTAssertFalse(omitted.has(["records"], ana))
         omitted.cover(records, false)
         XCTAssertTrue(omitted.has(["records"], ana))
         events = nil
