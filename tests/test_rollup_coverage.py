@@ -438,18 +438,21 @@ async def test_stale_marker_between_windows_restarts_the_prefix(rclient, monkeyp
         visited.append(min(k[3] for k in kwargs["keys"]))
         await original(*args, **kwargs)
 
-    async def invalidate(_):
-        nonlocal invalidated
-        if not invalidated:
-            invalidated = True
-            async with db.SessionLocal() as s:
-                await svc.mark_rollups_stale(s, fid)
-                await s.commit()
-
     monkeypatch.setattr(svc, "_refresh_rollups", track)
-    monkeypatch.setattr(svc.asyncio, "sleep", invalidate)
     async with db.SessionLocal() as s:
-        await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL, window_days=1, pace_ms=1)
+        commit = s.commit
+
+        async def commit_then_mark_stale():
+            nonlocal invalidated
+            await commit()
+            if visited and not invalidated:
+                invalidated = True
+                async with db.SessionLocal() as other:
+                    await svc.mark_rollups_stale(other, fid)
+                    await other.commit()
+
+        monkeypatch.setattr(s, "commit", commit_then_mark_stale)
+        await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL, window_days=1)
     assert visited == [
         datetime.date(2026, 1, 1),
         datetime.date(2026, 1, 1),
@@ -589,7 +592,6 @@ async def test_rollup_integrity_failure_pauses_and_keeps_coverage_incomplete(rcl
     async def corrupt(*args, **kwargs):
         raise svc.MeasurementDataUnreadable()
 
-    refresh = svc._refresh_rollups
     monkeypatch.setattr(svc, "_refresh_rollups", corrupt)
     async with db.SessionLocal() as s:
         assert await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL) == 0
@@ -603,16 +605,9 @@ async def test_rollup_integrity_failure_pauses_and_keeps_coverage_incomplete(rcl
         assert repair.phase == "paused"
         cov = await svc.rollup_coverage(s, fid)
         assert not cov["complete"] and not cov["rebuilding"]
-        assert fid not in await svc.families_needing_rollups(s)
     # An explicit standalone backfill also defers the paused family without opening another key.
     async with db.SessionLocal() as s:
         assert await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL) == 0
-    # An operator who names the family retries it, and it recovers once the data reads again.
-    monkeypatch.setattr(svc, "_refresh_rollups", refresh)
-    async with db.SessionLocal() as s:
-        assert await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL, resume_paused=True) > 0
-    async with db.SessionLocal() as s:
-        assert (await svc.rollup_coverage(s, fid))["complete"]
 
 
 @pytest.mark.parametrize("skip", ["family-erasure", "member-erasure", "no-key", "busy"])
@@ -658,8 +653,6 @@ async def test_rollup_window_rechecks_eligibility_and_leaves_progress_untouched(
     async with db.SessionLocal() as s:
         state = await svc.get_rollup_state(s, fid)
         assert (state.version, state.built_through, state.rebuilding) == (0, None, False)
-        if skip != "busy":
-            assert fid not in await svc.families_needing_rollups(s)
 
 
 async def test_live_rebuild_observation_applies_without_a_state_row(rclient, monkeypatch):
@@ -718,17 +711,3 @@ async def test_no_window_finalization_discards_unproven_checkpoints(rclient, emp
         state = await svc.get_rollup_state(s, fid)
         assert state.built_through is None
         assert state.version == (4 if empty else 0)
-
-
-async def test_rollup_discovery_skips_families_the_worker_holds_no_key_for(rclient):
-    import uuid
-
-    from app import db
-    from app.services import measurement as svc
-
-    _, family, _ = await _dated_readings(rclient, "discovery-no-key@example.com", ("2026-01-01",))
-    fid = uuid.UUID(family)
-    async with db.SessionLocal() as s:
-        await svc.mark_rollups_stale(s, fid)
-        await s.commit()
-        assert await svc.families_needing_rollups(s) == []

@@ -696,8 +696,7 @@ item says what does not work or is simplified and, where there is one, the worka
   because it can't tell whether they are already stored, and says how many.
 - A stored reading that can't be decrypted does not block other readings on its day, but it keeps
   the family's prepared chart totals switched off. After you delete it, the server switches them
-  on again within about a week, or at once when an operator runs
-  `python -m app.cli backfill-rollups --family <id>`. The server
+  on again within about a week. The server
   holds no key, so its totals are rebuilt while someone who may edit the family looks at a chart.
   A long history takes several visits, and its long charts show single readings over a shorter
   period until then.
@@ -1055,8 +1054,7 @@ item says what does not work or is simplified and, where there is one, the worka
   [reference catalogues](configuration.md#reference-catalogues).
 - Re-wrapping the master key must run with the old `DM_MASTER_KEY` still set; the CLI says so but
   cannot check it. Only an owner, in the app, can change a family's keys, and the master key
-  can be rotated on an installation that has families only after `DM_KHS_SEED` is pinned. The operator commands that take
-  no recovery phrase, such as `reindex`, `compact` and `import-archive`, cannot open a family. See [Rotate a family key](../how-to/self-hosting/rotate-a-family-key.md) and
+  can be rotated on an installation that has families only after `DM_KHS_SEED` is pinned. See [Rotate a family key](../how-to/self-hosting/rotate-a-family-key.md) and
   [Rotate the master key](../how-to/self-hosting/rotate-the-master-key.md).
 - The key service sidecar runs as a single instance. See [Run the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md).
 - Nothing updates an installation by itself. Each release publishes signed images for amd64 and
@@ -1071,8 +1069,6 @@ item says what does not work or is simplified and, where there is one, the worka
 - The vector indexes for the assistant's document index are created by the database migrations
   only. A database built another way lacks them until you create them.
 - The audit log table is not partitioned. Its size is bounded by retention.
-- The first hourly runs on a large existing installation rebuild chart summaries for many
-  families, capped by `DM_ROLLUP_BACKFILL_MAX_FAMILIES`. Watch the first runs.
 - Outgoing email is sent from the process that needs it, with no durable outbox. A send whose
   outcome is unknown is never repeated.
 - An invitation waits at most 3 seconds for the mail server. If it has not answered, the app shows

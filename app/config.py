@@ -549,11 +549,10 @@ class Settings(BaseSettings):
     weather_api_url: str = "https://api.open-meteo.com/v1/forecast"
 
     # --- Measurements: chunk compaction --------------------------------------
-    # Nightly packing of device/health_app readings older than the watermark into
-    # per-day encrypted chunks (ADR-0026). "off" (default):
-    # rows only. "shadow": full pack+verify pipeline, commits only audit rows and
-    # logs stats — writes no data. "on": compacts and deletes the packed rows.
-    measurement_compaction: str = "off"  # off | shadow | on
+    # Packing of device/health_app readings older than the watermark into per-day encrypted
+    # chunks (ADR-0026), done by a family's own chart reads. "off" (default): rows only.
+    # "on": packs and deletes the packed rows.
+    measurement_compaction: Literal["off", "on"] = "off"
     # Watermark: only readings whose measured_at is older than this many UTC days
     # compact. Routine syncs re-read only a short overlap (_SYNC_OVERLAP_DAYS in
     # services/oauth_health.py), so they never reach a
@@ -562,9 +561,6 @@ class Settings(BaseSettings):
     # Floor of 7 enforced: below reminder recency, satisfied_measurement_days would
     # silently break.
     measurement_compact_after_days: int = 30
-    # Per-run ceiling on (series x day) groups compacted per family sweep — bounds
-    # nightly work/WAL and paces the historical backfill across nights.
-    measurement_compact_max_groups: int = 500
     # Read-path bound: max readings exploded from chunks per request (oldest are
     # dropped beyond it; the audit reason records the truncation).
     measurement_explode_cap: int = 500_000
@@ -580,19 +576,6 @@ class Settings(BaseSettings):
     # (raw readings + rollup buckets + domain rows). A tile that would exceed it answers
     # unavailable/too_much_data ("choose a shorter window") — never a silent truncation.
     hub_decrypt_budget: int = 200_000
-    # Hourly rebuild sweep for families whose cache is missing or below the current
-    # payload version (restored, imported, bulk-seeded, or predating the cache).
-    # "on" (default) | "off". Defaults ON because a family it never reaches reports
-    # `coverage.complete = false` forever, which clamps every client's 90D/1Y/All chart to
-    # a 30-day raw fallback — the cache existing but never being blessed is indistinguishable
-    # to the user from having no history. Families created
-    # after `mark_rollups_current` landed don't need the sweep at all; it is the recovery
-    # path for restored/imported/bulk-seeded and pre-existing ones. Tier-0 pre-filtered,
-    # capped by `rollup_backfill_max_families` and paced by `rollup_backfill_pace_ms`, so a
-    # large instance spreads the first run over hours rather than one long burst.
-    rollup_backfill: str = "on"
-    rollup_backfill_max_families: int = 50
-    rollup_backfill_pace_ms: int = 50
 
     # --- Global search: transient in-process index ------------------------------
     # A per-family index over the decrypted Tier-1 searchable corpus, built through the

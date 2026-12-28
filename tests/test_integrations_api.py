@@ -582,7 +582,7 @@ async def test_reimport_dedups_against_compacted_history(client):
 
     import app.db as _db
     from app.models.measurement import Measurement, MeasurementChunk
-    from app.services.measurement_compaction import compact_family
+    from tests.compaction_helpers import compact_family
 
     token, unit, self_id = await _ctx(client, "dedup-compacted@example.com")
 
@@ -611,7 +611,7 @@ async def test_reimport_dedups_against_compacted_history(client):
     # Run the compactor the way the cron does, with `now` pushed past the 24h settle window.
     now = _dt.datetime.now(tz=_dt.UTC) + _dt.timedelta(hours=25)
     async with _db.SessionLocal() as s:
-        stats = await compact_family(s, _uuid.UUID(unit), mode="on", now=now)
+        stats = await compact_family(s, _uuid.UUID(unit), now=now)
     assert stats.chunks_written == 1 and stats.rows_packed == 30
 
     async with _db.SessionLocal() as s:

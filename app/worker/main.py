@@ -33,7 +33,6 @@ from app.config import get_settings
 from app.db import SessionLocal, engine
 from app.extensions import extension_worker_jobs, log_loaded_extensions
 from app.job_serialization import deserialize_job, serialize_job
-from app.models.document import Document
 from app.models.family import FamilyMember
 from app.models.integration import Integration
 from app.models.medical_code import CodeSourceStatus
@@ -42,7 +41,7 @@ from app.models.schedule import CalendarEvent, Notification
 from app.models.user import User
 from app.observability.metrics import METRICS
 from app.observability.private_logging import install_private_logging
-from app.rag.indexer import families_with_index_work, reindex_family
+from app.rag.indexer import families_with_chunks, purge_excluded_chunks, reindex_family
 from app.realtime import publish_change
 from app.security import exec_guard
 from app.security.kms import KMSBusy
@@ -57,7 +56,6 @@ from app.services.audit_retention import (
 )
 from app.services.catalog_releases import check_catalog_releases, release_of
 from app.services.code_import import import_code_dump, resolve_lines, set_code_status
-from app.services.documents import parse_document
 from app.services.email import MailIntent, drain_spawned_emails, send_email
 from app.services.email_verification import trusted_email
 from app.services.export_jobs import (
@@ -81,8 +79,6 @@ from app.services.integration_registry import INTEGRATIONS, is_switched_off, syn
 from app.services.integrations import sync_integration
 from app.services.key_change import TRIES as KEY_CHANGE_TRIES
 from app.services.key_change import KeyChangeBusy, run_key_change_job, sweep_key_changes
-from app.services.measurement import backfill_rollups, families_needing_rollups
-from app.services.measurement_compaction import compact_family, families_with_compaction_work
 from app.services.oauth_health import STATUS_DISCONTINUED, fitbit_connect_retired, sync_resources
 from app.services.oauth_health import is_enabled as provider_enabled
 from app.services.observability import capture_snapshot
@@ -110,11 +106,9 @@ from app.services.supplement_import import (
     set_supplement_source_status,
 )
 from app.tasks import (
-    DOCUMENT_PARSER_PRINCIPAL,
     PROPAGATION_PRINCIPAL,
     REMINDER_PRINCIPAL,
 )
-from parser_runner.contract import ParserFailure
 
 # Before any job or dependency start-up; on_startup repeats it after ARQ's dictConfig.
 install_private_logging()
@@ -170,7 +164,7 @@ async def reindex_family_job(ctx: dict[str, Any], family_id: str, full: bool = F
         raise
     except KMSBusy as busy:
         # The phase rolled back; retry the same job after the server's wait within
-        # arq's existing try bound, then the nightly reindex is the backstop.
+        # arq's existing try bound.
         job_try = int(ctx.get("job_try", 1))
         if job_try >= _REINDEX_MAX_TRIES:
             raise
@@ -326,30 +320,24 @@ async def propagate_record_job(
         raise Retry(defer=job_try * 30) from exc
 
 
-async def nightly_reindex(ctx: dict[str, Any]) -> int:
-    """Cron job: reindex every family with indexable content. Scoped + audited per-family,
-    and isolated per-family so one family's failure (a decrypt blip, the AI sidecar down)
-    can't abort the sweep for everyone after it — the shape the other heavy crons use."""
-    total = 0
+async def purge_search_index(ctx: dict[str, Any]) -> int:
+    """Cron job: drop search chunks of records and documents that may not be processed any more.
+    The backstop for private items. It needs no family key. One family's failure (its keys are
+    being changed, or it is busy) never stops the families after it."""
+    dropped = 0
     async with SessionLocal() as session:
-        family_ids = await families_with_index_work(session)
-    for fid in family_ids:
+        family_ids = await families_with_chunks(session)
+    for family_id in family_ids:
         try:
             async with SessionLocal() as session:
-                total += await reindex_family(session, fid)
+                purged = await purge_excluded_chunks(session, family_id)
                 await session.commit()
-        except KMSBusy:  # closed code only; tomorrow's sweep (or a job) retries it
+            dropped += purged
+        except Exception as exc:  # noqa: BLE001 — the next run tries this family again
             logging.getLogger("mm.worker").warning(
-                "nightly reindex deferred for family %s: kms_busy", fid
+                "search index purge failed for family %s (%s)", family_id, type(exc).__name__
             )
-        except Exception as exc:  # noqa: BLE001 — isolate one family from the rest of the sweep
-            if getattr(exc, "status_code", None) == 428:
-                note_locked_job("nightly_reindex", fid, locked_reason(exc))
-                continue
-            logging.getLogger("mm.worker").warning(
-                "nightly reindex failed for family %s", fid, exc_info=True
-            )
-    return total
+    return dropped
 
 
 async def prune_audit_log_job(ctx: dict[str, Any]) -> int:
@@ -385,46 +373,6 @@ async def api_usage_rollup_job(ctx: dict[str, Any]) -> int:
         written = await rollup_usage_for_day(session, redis, yesterday)
         await session.commit()
     return written
-
-
-async def parse_document_job(ctx: dict[str, Any], document_id: str) -> str:
-    """Parse a stored document into structured metrics (placeholder for now)."""
-    from app.services.ai_queue import MAX_ATTEMPTS
-
-    async with SessionLocal() as session:
-        document = await session.get(Document, uuid.UUID(document_id))
-        family_id = document.family_id if document else None
-        job_try = int(ctx.get("job_try") or 1)
-        try:
-            status = await parse_document(
-                session,
-                uuid.UUID(document_id),
-                DOCUMENT_PARSER_PRINCIPAL,
-                retry_transient=job_try < MAX_ATTEMPTS,
-            )
-        except ParserFailure:
-            raise Retry(defer=30 * job_try) from None
-        await session.commit()
-    # Announce the parse-status change so open clients update live.
-    if family_id is not None:
-        await publish_change(ctx.get("redis"), family_id, "documents")
-        # Reindex so the freshly-parsed document's text is searchable / retrievable now,
-        # rather than waiting for the nightly reindex. Best-effort; deferred via the queue.
-        redis = ctx.get("redis")
-        if status.value == "parsed" and redis is not None:
-            try:
-                # Fixed _job_id + a small defer: concurrent parses of the same family
-                # coalesce into one reindex (reindex_family_job is keep_result=0, so a
-                # finished run never blocks the next enqueue).
-                await redis.enqueue_job(
-                    "reindex_family_job",
-                    str(family_id),
-                    _job_id=f"reindex:{family_id}",
-                    _defer_by=datetime.timedelta(seconds=10),
-                )
-            except Exception:  # noqa: BLE001 — nightly reindex is the backstop
-                logging.getLogger("mm.worker").debug("reindex enqueue failed", exc_info=True)
-    return status.value
 
 
 #: Per-wake drain cap — a backstop against a runaway queue monopolising one job slot;
@@ -1573,82 +1521,6 @@ def instrument(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any
     return wrapper
 
 
-async def compact_measurements(ctx: dict[str, Any]) -> int:
-    """Cron (nightly): pack device/health_app readings older than the watermark into
-    per-day encrypted chunks. Registered
-    unconditionally, gated in-body on DM_MEASUREMENT_COMPACTION (the off_delta_sync
-    pattern). Pre-filtered to families with candidate rows (never unwraps an idle
-    family's DEK); a fresh session + per-family try/except so one family's failure
-    can't abort the night's sweep (deliberately NOT the nightly_reindex shape). A family whose
-    keys live on its devices is packed by its own chart reads (``pack_on_read``).
-    Returns rows packed (shadow mode: rows that WOULD pack)."""
-    mode = get_settings().measurement_compaction
-    if mode not in ("shadow", "on"):
-        return 0
-    now = datetime.datetime.now(tz=datetime.UTC)
-    async with SessionLocal() as session:
-        family_ids = await families_with_compaction_work(session, now)
-    total = 0
-    for fid in family_ids:
-        try:
-            async with SessionLocal() as session:
-                stats = await compact_family(session, fid, mode=mode, now=now)
-            total += stats.rows_packed
-            if mode == "on" and stats.chunks_written:
-                # Reading ids changed (rows -> synthetic chunk ids); open charts refetch
-                # through the normal audited path. Post-commit, like every publisher.
-                await publish_change(ctx.get("redis"), fid, "measurements")
-        except Exception:  # noqa: BLE001 — one family must never abort the sweep
-            logging.getLogger("mm.worker").exception("compaction failed family=%s", fid)
-    return total
-
-
-async def enqueue_rollup_backfill(ctx: dict[str, Any]) -> None:
-    """Hourly trigger; the fixed job id keeps a long sweep from overlapping the next one."""
-    redis = ctx.get("redis")
-    if redis is not None:
-        await redis.enqueue_job("rollup_backfill", _job_id="rollup_backfill")
-
-
-async def rollup_backfill(ctx: dict[str, Any]) -> int:
-    """Hourly: rebuild the measurement rollup cache for families that are missing
-    one or are below the current payload version.
-
-    A family whose readings arrived outside the normal write path — backup restore,
-    archive import, bulk demo seed — has real data with no aggregates. That is not a
-    cosmetic gap: a chart cannot tell "no rollup" from "no data", so until this runs the
-    API honestly reports the cache incomplete and the clients stay on raw readings.
-
-    Registered unconditionally, gated in-body on DM_ROLLUP_BACKFILL (the
-    compact_measurements / off_delta_sync pattern). Tier-0 pre-filter, so an idle
-    family's DEK is never unwrapped; fresh session + per-family try/except so one
-    family's failure can't abort the sweep. Returns day-buckets rebuilt.
-    """
-    settings = get_settings()
-    if settings.rollup_backfill != "on":
-        return 0
-    async with SessionLocal() as session:
-        family_ids = await families_needing_rollups(
-            session, limit=settings.rollup_backfill_max_families
-        )
-    total = 0
-    for fid in family_ids:
-        try:
-            async with SessionLocal() as session:
-                total += await backfill_rollups(
-                    session,
-                    fid,
-                    Principal.worker("rollup-backfill"),
-                    pace_ms=settings.rollup_backfill_pace_ms,
-                    resume_paused=True,
-                )
-                await session.commit()
-            await publish_change(ctx.get("redis"), fid, "measurements")
-        except Exception:  # noqa: BLE001 — one family must never abort the sweep
-            logging.getLogger("mm.worker").warning("rollup backfill failed family=%s", fid)
-    return total
-
-
 async def capture_worker_metrics(ctx: dict[str, Any]) -> int:
     """Cron (every minute): persist this worker process's metrics + pool usage so the admin
     console can chart the worker (a separate process the API can't introspect live)."""
@@ -2111,9 +1983,6 @@ class WorkerSettings:
         arq_func(instrument(reindex_family_job), keep_result=0),
         instrument(propagate_record_job),
         instrument(refresh_record_shares_job),
-        # Legacy direct-parse job — kept so parses enqueued by a pre-ai_jobs deploy
-        # still run; new parses ride the durable queue below.
-        instrument(parse_document_job),
         # Durable AI-queue wake-up (one enqueued per inserted ai_jobs row; the row,
         # not this job, is the source of truth — see app/services/ai_queue.py).
         arq_func(instrument(ai_queue_wake), keep_result=0),
@@ -2130,13 +1999,6 @@ class WorkerSettings:
         arq_func(instrument(prune_audit_log_job), keep_result=0),
         # Enqueue-able so operators can expire unfiled mail on demand.
         arq_func(instrument(prune_inbound_messages_job), keep_result=0),
-        # Enqueue-able so an operator can pace historical packing on demand (CLI/admin
-        # "compact now") instead of waiting for the 03:30 cron. Self-gates on
-        # DM_MEASUREMENT_COMPACTION; fixed _job_id so double-triggers coalesce.
-        arq_func(instrument(compact_measurements), keep_result=0),
-        # Same shape: an operator (or a restore/import) can ask for a rebuild now
-        # instead of waiting for the hourly cron. Self-gates on DM_ROLLUP_BACKFILL.
-        arq_func(instrument(rollup_backfill), keep_result=0),
         # Async archive/backup/import — one job per request, no coalescing (each is distinct).
         arq_func(instrument(build_export_job), keep_result=0, max_tries=EXPORT_BUILD_TRIES),
         arq_func(instrument(change_family_keys), keep_result=0, max_tries=KEY_CHANGE_TRIES),
@@ -2170,13 +2032,7 @@ class WorkerSettings:
             timeout=REGIONAL_BACKUP_SECONDS,
             max_tries=1,
         ),
-        cron(instrument(nightly_reindex), hour=3, minute=0),
-        # Measurement chunk compaction (no-op unless DM_MEASUREMENT_COMPACTION is
-        # shadow/on). 03:30: clear of the 03:00 reindex and the 04:15-05:10 cluster.
-        cron(instrument(compact_measurements), hour=3, minute=30),
-        # Rollup cache rebuild (no-op unless DM_ROLLUP_BACKFILL=on). Hourly, so a restored or
-        # imported family's long charts come back soon; :45 follows compaction at 03:30.
-        cron(instrument(enqueue_rollup_backfill), minute=45),
+        cron(instrument(purge_search_index), hour=3, minute=0),
         # AI-queue durability backstop: requeue crash-orphaned jobs + drain lost wake-ups.
         # Offset from the :00/:05 tick_reminders cluster.
         cron(instrument(ai_queue_sweep), minute=set(range(2, 60, 5))),

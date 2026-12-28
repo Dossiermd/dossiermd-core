@@ -287,7 +287,7 @@ async def test_history_packed_into_chunks_is_matched_too(client):
     Tier-0 ``custom_metric`` as well as the rows."""
     import app.db as _db
     from app.models.measurement import MeasurementChunk
-    from app.services.measurement_compaction import compact_family
+    from tests.compaction_helpers import compact_family
 
     token, unit_id, self_id = await _ctx(client, "packedname@example.com")
     day = datetime.datetime.now(tz=datetime.UTC).date() - datetime.timedelta(days=100)
@@ -311,7 +311,7 @@ async def test_history_packed_into_chunks_is_matched_too(client):
 
     now = datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(hours=25)
     async with _db.SessionLocal() as s:
-        stats = await compact_family(s, uuid.UUID(unit_id), mode="on", now=now)
+        stats = await compact_family(s, uuid.UUID(unit_id), now=now)
     assert stats.chunks_written == 1
     assert await _other_rows(self_id) == []  # every "Ketones" reading now lives in a chunk
     async with _db.SessionLocal() as s:

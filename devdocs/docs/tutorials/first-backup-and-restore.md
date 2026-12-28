@@ -172,7 +172,7 @@ The database is now empty. Your old account and family no longer exist.
 ## Restore into the fresh installation
 
 You import from the web app, because your browser holds the new family's keys and sends them with
-the request. The `import-archive` command has no way to supply a key.
+the request. An operator can also run `import-archive` with the new family's recovery phrase.
 
 1. Open `http://localhost:7401/register` and create a new account, as in the first tutorial.
 
