@@ -66,6 +66,6 @@ import XCTest
         try await host.waitFor { self.says(host, "For Arthur Rivera.") }
         XCTAssertTrue(says(host, "Arthur Rivera is marked deceased. Only continue if you are recording past history."))
         try await host.activate("Save")
-        try await host.waitFor { !RepoStubURLProtocol.requests(pathSuffix: "/sleep-entries").filter { $0.httpMethod == "POST" }.isEmpty }
+        try await host.waitFor { !RepoStubURLProtocol.requests(pathSuffix: "/sleep-entries").filter { $0.request.httpMethod == "POST" }.isEmpty }
     }
 }

@@ -474,8 +474,9 @@ struct SleepScreen: View {
                 showAdd = false; sleepFormRevision += 1; refresh += 1
             }
             // One night per person: a live 409 hands back the night already logged,
-            // offered as an edit — the refused attempt stays reviewable in the store.
-            else if let e = result.error as? ApiError, e.status == 409, let id = conflictEntryId(e) {
+            // offered as an edit — the refused attempt stays reviewable in the store. Another
+            // person's nights are not on this page, so their form stays open on the refusal.
+            else if frozen.owner.subjectId == memberId, let e = result.error as? ApiError, e.status == 409, let id = conflictEntryId(e) {
                 showAdd = false
                 conflict = id
             }
@@ -1727,6 +1728,8 @@ private struct AddSleepDialog: View {
     let onRetry: (() -> Void)?
     let onStartNewAfterReview: (() -> Void)?
     @State private var leaving = false
+    /// The person just left had sent this night.
+    @State private var leavingSent = false
     private func close() {
         guard write?.saving != true else { return }
         if write?.snapshot != nil { leaving = true } else { onDismiss() }
@@ -1791,22 +1794,23 @@ private struct AddSleepDialog: View {
         _journal = State(initialValue: e?.journal ?? d?.journal ?? "")
     }
 
-    /// The person changed under an open form: what was typed stays, unless that person's own
-    /// unconfirmed night is held, which shows exactly what was sent.
-    private func showHeldNight() {
-        guard existing == nil, let sent = write?.snapshot.flatMap({ try? $0.decoded(SleepEntryCreate.self) }) else { return }
-        nightOf = sent.night_of
-        mode = sent.sleep_start == nil ? "duration" : "times"
-        if let start = clockField(sent.sleep_start) { bedtime = start }
-        if let end = clockField(sent.sleep_end) { wakeTime = end }
-        if let total = sent.duration_min.map({ mathRound($0) }) {
-            durH = formatDecimalInput(floor(total / 60)); durM = formatDecimalInput(total.truncatingRemainder(dividingBy: 60))
-        }
-        quality = sent.quality
-        latency = sent.latency_min.map { formatDecimalInput($0) } ?? ""
-        awakenings = sent.awakenings.map { String($0) } ?? "0"
-        nocturia = sent.nocturia.map { String($0) } ?? "0"
-        journal = sent.journal ?? ""
+    /// The person changed under an open form: a draft goes along, but a night already sent stays
+    /// with its person. Someone's own unconfirmed night shows exactly what was sent.
+    private func showNight(leavingSent: Bool) {
+        let sent = write?.snapshot.flatMap { try? $0.decoded(SleepEntryCreate.self) }
+        guard existing == nil, sent != nil || leavingSent else { return }
+        nightOf = sent?.night_of ?? today()
+        mode = sent != nil && sent?.sleep_start == nil ? "duration" : "times"
+        bedtime = clockField(sent?.sleep_start) ?? "23:00"
+        wakeTime = clockField(sent?.sleep_end) ?? "07:00"
+        let total = sent?.duration_min.map { mathRound($0) } ?? 450
+        durH = formatDecimalInput(floor(total / 60))
+        durM = formatDecimalInput(total.truncatingRemainder(dividingBy: 60))
+        quality = sent?.quality
+        latency = sent?.latency_min.map { formatDecimalInput($0) } ?? ""
+        awakenings = sent?.awakenings.map { String($0) } ?? "0"
+        nocturia = sent?.nocturia.map { String($0) } ?? "0"
+        journal = sent?.journal ?? ""
     }
 
     // TWIN: web AddSleepDialog.tsx / Android SleepScreen.kt SleepEntryDialog.
@@ -1860,7 +1864,9 @@ private struct AddSleepDialog: View {
                                 if members.count > 1 {
                                     MutedText("Person")
                                     ChipRow(options: personOptions(members), selected: memberId) {
-                                        if $0 != memberId { onMemberChange($0) }
+                                        guard $0 != memberId else { return }
+                                        leavingSent = write?.snapshot != nil
+                                        onMemberChange($0)
                                     }
                                     .disabled(write?.saving == true)
                                 }
@@ -1999,7 +2005,7 @@ private struct AddSleepDialog: View {
             }
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .onChange(of: memberId) { _, _ in showHeldNight() }
+        .onChange(of: memberId) { _, _ in showNight(leavingSent: leavingSent) }
         .interactiveDismissDisabled(write?.editsLocked == true)
         .formPresentation(isPresented)
         .presentationDetents([.medium, .large])
