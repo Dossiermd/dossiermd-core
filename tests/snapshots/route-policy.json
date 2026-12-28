@@ -8523,6 +8523,7 @@
         "app.api.exercise._require_family_member",
         "app.realtime.publish_change",
         "app.schemas.quota.quota_responses",
+        "app.security.locks.acquire_family_crypto_lock",
         "app.services.device_precedence.upload_is_cloud_covered",
         "app.services.exercise.create_workout_session",
         "app.services.idempotency.queue_endpoint",
