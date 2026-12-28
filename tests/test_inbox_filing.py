@@ -22,6 +22,7 @@ from app.models.document import (
 from app.models.family import Family
 from app.models.inbound_mail import InboundStatus
 from app.models.schedule import CalendarEvent, EventStatus
+from app.security.envelope import SLOT_PRIVATE
 from app.security.tno_metadata import hydrate_document_names
 from app.services.decrypt import detect_protected_kind
 from tests.inbound_mail_fixtures import (
@@ -326,6 +327,58 @@ async def test_a_cancellation_cancels_the_matched_event(client, monkeypatch):
     async with _db.SessionLocal() as session:
         event = await session.get(CalendarEvent, uuid.UUID(event_id))
     assert event.status == EventStatus.cancelled
+
+
+@pytest.mark.asyncio
+async def test_a_private_cancellation_seals_the_event_it_links_to_as_private(client, monkeypatch):
+    ctx, first = await _ready(
+        client, monkeypatch, "file-cancel-private@example.com", ics_request(sender=SENDER, uid=UID)
+    )
+    pid = (await _detail(client, ctx, first))["proposals"][0]["proposal_id"]
+    added = await _file(client, ctx, first, appointments=[{"proposal_id": pid, "action": "add"}])
+    [event_id] = added.json()["event_ids"]
+    [before] = await _events(client, ctx)
+
+    await deliver(ics_cancel(sender=SENDER, uid=UID), ctx.address)
+    await drain()
+    second = (await items(ctx.user_id))[-1]
+    pid = (await _detail(client, ctx, second))["proposals"][0]["proposal_id"]
+    resp = await _file(
+        client,
+        ctx,
+        second,
+        private=True,
+        appointments=[{"proposal_id": pid, "action": "cancel", "event_id": event_id}],
+    )
+    assert resp.status_code == 200, resp.text
+    async with _db.SessionLocal() as session:
+        event = await session.get(CalendarEvent, uuid.UUID(event_id))
+    assert (event.status, event.exclude_from_processing) == (EventStatus.cancelled, False)
+    assert event.title_ciphertext[1] == SLOT_PRIVATE
+    [after] = await _events(client, ctx)
+    assert after["effective_private"] is True
+    assert [after[k] for k in ("title", "notes", "location")] == [
+        before[k] for k in ("title", "notes", "location")
+    ]
+
+    # The copy in another family is linked to a private copy of the email.
+    archive = await client.get(
+        f"/families/{ctx.unit_id}/archive",
+        headers=await proof_headers(client, auth(ctx.token), ctx.unit_id),
+    )
+    token2, unit2, _self2, _uid2 = await register(client, "file-cancel-private-dst@example.com")
+    imported = await client.post(
+        f"/families/{unit2}/archive/import",
+        files={"file": ("archive.zip", archive.content, "application/zip")},
+        headers=auth(token2),
+    )
+    assert imported.status_code == 200, imported.text
+    async with _db.SessionLocal() as session:
+        copy = await session.scalar(
+            select(CalendarEvent).where(CalendarEvent.family_id == uuid.UUID(unit2))
+        )
+    assert copy.document_id is not None and copy.exclude_from_processing is False
+    assert copy.title_ciphertext[1] == SLOT_PRIVATE
 
 
 @pytest.mark.asyncio

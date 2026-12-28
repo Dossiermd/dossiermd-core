@@ -689,8 +689,8 @@ ROUTE_WRITE_CASES = tuple(
     ),
     (
         RESOLVE_REMINDER_SPEC.name,
-        # The canonical title is written, then moved to the event's effective slot.
-        (RESOLVE_REMINDER_SPEC.callable, "app.api.schedule._reencrypt_event_slot"),
+        # The canonical title is written in the event's effective slot.
+        (RESOLVE_REMINDER_SPEC.callable, "app.services.schedule._encrypt_into"),
         _run_resolve_private_reminder,
         _prepare_private_reminder,
         True,

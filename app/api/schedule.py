@@ -63,6 +63,7 @@ from app.services.schedule import (
     canonical_event_content,
     create_event,
     decrypt_event,
+    effective_private,
     event_local_day,
     has_reminder_notifications,
     is_late_dose,
@@ -118,12 +119,6 @@ def _effective_private_expr() -> ColumnElement[bool]:
     """True when the event's own marker or a linked source is private: the
     negation of the one filter PAT/hub egress applies, so the two can never disagree."""
     return not_(and_(*public_event_filters()))
-
-
-async def _effective_private(session: AsyncSession, event: CalendarEvent) -> bool:
-    return bool(
-        await session.scalar(select(_effective_private_expr()).where(CalendarEvent.id == event.id))
-    )
 
 
 def _out(
@@ -220,7 +215,7 @@ async def _read_event(
         family_id=family_id,
         resource=str(event.id),
     )
-    return _out(event, content, await _effective_private(session, event), zone=zone)
+    return _out(event, content, await effective_private(session, event), zone=zone)
 
 
 # User-scoped security bell rows: the alert kinds plus the projected account notices
@@ -345,7 +340,7 @@ async def _create_calendar_event(
         reservation.resource_id = event.id
     await session.commit()
     await publish_change(redis, family_id, "events")
-    return _out(event, content, await _effective_private(session, event), zone=zone)
+    return _out(event, content, await effective_private(session, event), zone=zone)
 
 
 @router.get("/events", response_model=list[EventOut])
@@ -457,28 +452,6 @@ async def read_calendar_events(
             reason=f"listed {len(out)} events",
         )
     return out
-
-
-def _reencrypt_event_slot(cipher: Any, event: CalendarEvent, *, private: bool) -> None:
-    event.title_ciphertext = cipher.encrypt(
-        cipher.decrypt(event.title_ciphertext, context=event.aad_context("title_ciphertext")),
-        context=event.aad_context("title_ciphertext"),
-        private=private,
-    )
-    if event.notes_ciphertext:
-        event.notes_ciphertext = cipher.encrypt(
-            cipher.decrypt(event.notes_ciphertext, context=event.aad_context("notes_ciphertext")),
-            context=event.aad_context("notes_ciphertext"),
-            private=private,
-        )
-    if event.location_ciphertext:
-        event.location_ciphertext = cipher.encrypt(
-            cipher.decrypt(
-                event.location_ciphertext, context=event.aad_context("location_ciphertext")
-            ),
-            context=event.aad_context("location_ciphertext"),
-            private=private,
-        )
 
 
 @router.patch("/events/{event_id}", response_model=EventOut)
@@ -630,7 +603,7 @@ async def update_calendar_event(
     if upcoming is not None:
         event.recurrence_count = upcoming.remaining
         event.recurrence_until = upcoming.until
-    eff_priv = await _effective_private(session, event)
+    eff_priv = await effective_private(session, event)
     async with open_family_cipher(
         session, family_id, current.principal, reason="update event"
     ) as cipher:
@@ -673,10 +646,10 @@ async def update_calendar_event(
             cipher,
             event,
             new_content,
+            private=eff_priv,
             raw_custom_metric=None if is_blinded(raw_cm) else raw_cm,
             raw_questionnaire_key=None if is_blinded(raw_qk) else raw_qk,
         )
-        _reencrypt_event_slot(cipher, event, private=eff_priv)
         if cipher.strict_versioned:
             await session.flush()
             if raw_qk is not None and is_blinded(event.questionnaire_key):
@@ -696,7 +669,7 @@ async def update_calendar_event(
     if notifications_changed:
         await publish_change(redis, family_id, "notifications")
     return _out(
-        event, new_content, await _effective_private(session, event), zone=current.user.timezone
+        event, new_content, await effective_private(session, event), zone=current.user.timezone
     )
 
 
@@ -904,7 +877,7 @@ async def _resolve(
         )
     if reservation is not None:
         reservation.resource_id = result.id
-    eff_priv = await _effective_private(session, result)
+    eff_priv = await effective_private(session, result)
     async with open_family_cipher(
         session, family_id, current.principal, reason="read event after resolve"
     ) as cipher:
@@ -912,8 +885,7 @@ async def _resolve(
         if is_living and result.supplement_id is not None:
             canonical = await canonical_event_content(session, cipher, result, content)
             if canonical.title != content.title:
-                _encrypt_into(cipher, result, canonical)
-                _reencrypt_event_slot(cipher, result, private=eff_priv)
+                _encrypt_into(cipher, result, canonical, private=eff_priv)
             content = canonical
     await session.commit()
     await publish_change(redis, family_id, "events")
@@ -921,7 +893,7 @@ async def _resolve(
         await publish_change(redis, family_id, "notifications")
     if is_supplement:
         await publish_change(redis, family_id, "supplements")
-    return _out(result, content, await _effective_private(session, result), zone=zone)
+    return _out(result, content, await effective_private(session, result), zone=zone)
 
 
 @router.post(

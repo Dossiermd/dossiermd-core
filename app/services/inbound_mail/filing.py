@@ -79,6 +79,7 @@ from app.services.schedule import (  # _encrypt_into: the one event-encryption h
     canonical_event_content,
     create_event,
     decrypt_event,
+    effective_private,
     is_reminder_event,
     public_event_filters,
     update_reminder_timing,
@@ -340,6 +341,10 @@ async def _apply_appointments(
                 timezone=proposal.tz or target.timezone,
                 reminder_days_before=target.reminder_days_before,
             )
+        if link_doc_id is not None:
+            target.document_id = link_doc_id
+        private = await effective_private(session, target)
+        if action.action == "update":
             current = decrypt_event(cipher, target)
             _encrypt_into(
                 cipher,
@@ -350,9 +355,11 @@ async def _apply_appointments(
                     target,
                     EventContent(title=title, notes=current.notes, location=location),
                 ),
+                private=private,
             )
-        if link_doc_id is not None:
-            target.document_id = link_doc_id
+        elif link_doc_id is not None and private:
+            # The email it now links to is private, so its text moves under the private key.
+            _encrypt_into(cipher, target, decrypt_event(cipher, target), private=True)
         if uid_hash:
             target.external_uid_hash = uid_hash
         await record_audit(

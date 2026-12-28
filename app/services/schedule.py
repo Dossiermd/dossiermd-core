@@ -57,6 +57,15 @@ from app.services.read_budgets import REMINDER_BATCH_SIZE
 MAX_RECURRENCE_COUNT = 1000
 
 
+#: What makes an event private besides its own flag: a link to a private source.
+_PRIVATE_SOURCES = (
+    (MedicalRecord, CalendarEvent.record_id),
+    (Supplement, CalendarEvent.supplement_id),
+    (TreatmentCycle, CalendarEvent.treatment_cycle_id),
+    (Document, CalendarEvent.document_id),
+)
+
+
 def public_event_filters() -> list[ColumnElement[bool]]:
     """Filter private events and links before decryption or a list cap."""
     return [CalendarEvent.exclude_from_processing.is_(False)] + [
@@ -70,13 +79,26 @@ def public_event_filters() -> list[ColumnElement[bool]]:
             )
             .exists(),
         )
-        for model, key in (
-            (MedicalRecord, CalendarEvent.record_id),
-            (Supplement, CalendarEvent.supplement_id),
-            (TreatmentCycle, CalendarEvent.treatment_cycle_id),
-            (Document, CalendarEvent.document_id),
-        )
+        for model, key in _PRIVATE_SOURCES
     ]
+
+
+async def effective_private(session: AsyncSession, event: CalendarEvent) -> bool:
+    """The negation of ``public_event_filters`` for one event, which need not be stored yet.
+    Its text is sealed under the private key when this is true."""
+    if event.exclude_from_processing:
+        return True
+    for model, key in _PRIVATE_SOURCES:
+        source_id = getattr(event, key.key)
+        if source_id is not None and not await session.scalar(
+            select(model.id).where(
+                model.id == source_id,
+                model.family_id == event.family_id,
+                model.exclude_from_processing.is_(False),
+            )
+        ):
+            return True
+    return False
 
 
 def add_interval(d: datetime.date, n: int, unit: RecurrenceUnit) -> datetime.date | None:
@@ -607,7 +629,12 @@ async def create_event(
                 event.questionnaire_key = blind_if_strict(cipher, "questionnaire_key", raw_qk)
         content = await canonical_event_content(session, cipher, event, content)
         _encrypt_into(
-            cipher, event, content, raw_custom_metric=raw_cm, raw_questionnaire_key=raw_qk
+            cipher,
+            event,
+            content,
+            private=await effective_private(session, event),
+            raw_custom_metric=raw_cm,
+            raw_questionnaire_key=raw_qk,
         )
         session.add(event)
         await session.flush()
@@ -635,13 +662,14 @@ def _encrypt_into(
     event: CalendarEvent,
     content: EventContent,
     *,
+    private: bool,
     raw_custom_metric: str | None = None,
     raw_questionnaire_key: str | None = None,
 ) -> None:
+    """``private`` is the event's ``effective_private``, never its own flag alone."""
     cipher.assert_usable(for_write=True)
     if cipher.family_id != str(event.family_id):
         raise PermissionError("cipher belongs to another family")
-    priv = bool(event.exclude_from_processing)
     title_payload = content.title
     # An edit passes no names: decrypt_event left them readable on the event. Without them the
     # row would keep an index token that nothing can name.
@@ -654,18 +682,18 @@ def _encrypt_into(
             {"t": content.title, "cm": raw_custom_metric, "qk": raw_questionnaire_key}
         )
     event.title_ciphertext = cipher.encrypt_str(
-        title_payload, context=event.aad_context("title_ciphertext"), private=priv
+        title_payload, context=event.aad_context("title_ciphertext"), private=private
     )
     event.notes_ciphertext = (
         cipher.encrypt_str(
-            content.notes, context=event.aad_context("notes_ciphertext"), private=priv
+            content.notes, context=event.aad_context("notes_ciphertext"), private=private
         )
         if content.notes
         else None
     )
     event.location_ciphertext = (
         cipher.encrypt_str(
-            content.location, context=event.aad_context("location_ciphertext"), private=priv
+            content.location, context=event.aad_context("location_ciphertext"), private=private
         )
         if content.location
         else None
@@ -700,9 +728,9 @@ async def respell_reminder(
     content: EventContent,
     name: str,
 ) -> None:
-    """Give a reminder of a ``tno_v3`` family another spelling of its series name."""
+    """Give a public reminder of a ``tno_v3`` family another spelling of its series name."""
     event.custom_metric = blind_if_strict(cipher, "custom_metric", name)
-    _encrypt_into(cipher, event, content, raw_custom_metric=name)
+    _encrypt_into(cipher, event, content, private=False, raw_custom_metric=name)
     await session.flush()
     set_committed_value(event, "custom_metric", name)
 
@@ -950,6 +978,8 @@ async def resolve_event(
         session.add(next_event)
         await session.flush()
     if next_event is not None or event.supplement_id is not None:
+        # The next occurrence copies the flag and every link, so one answer serves both rows.
+        private = await effective_private(session, event)
         # Canonicalize linked reminders even when a legacy title is being carried forward.
         async with open_family_cipher(
             session, event.family_id, principal, reason="schedule next occurrence"
@@ -961,11 +991,21 @@ async def resolve_event(
             rqk = event.questionnaire_key if not is_blinded(event.questionnaire_key) else None
             if event.supplement_id is not None:
                 _encrypt_into(
-                    cipher, event, content, raw_custom_metric=rcm, raw_questionnaire_key=rqk
+                    cipher,
+                    event,
+                    content,
+                    private=private,
+                    raw_custom_metric=rcm,
+                    raw_questionnaire_key=rqk,
                 )
             if next_event is not None:
                 _encrypt_into(
-                    cipher, next_event, content, raw_custom_metric=rcm, raw_questionnaire_key=rqk
+                    cipher,
+                    next_event,
+                    content,
+                    private=private,
+                    raw_custom_metric=rcm,
+                    raw_questionnaire_key=rqk,
                 )
                 if cipher.strict_versioned:
                     if rcm is not None:

@@ -10,6 +10,10 @@ spawns the next occurrence **regardless of outcome** (a missed/cancelled
 occurrence still rolls the series forward). `POST …/events/{id}/resolve
 {status, scheduled_for}` is the one endpoint; `scheduled_for` is required and names the
 occurrence the person answered for. `missed` is a native-enum value.
+**Private events:** an event is private by its own flag or through a private source it is linked to.
+`effective_private` answers that for one event and `public_event_filters` for a list. Every write of
+an event's text passes the answer to `_encrypt_into`, which picks the key. The own flag stays as it
+is, so an event whose record becomes public again is public too.
 **Resolve under a lost response:** a resolve takes the row with `lock_event`
 (`SELECT … FOR UPDATE` + `populate_existing`, so the lock re-reads the row the request
 already loaded). A living reminder is one row that moves on, so only the named date decides:
