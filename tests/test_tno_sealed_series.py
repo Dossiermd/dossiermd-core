@@ -9,6 +9,7 @@ import datetime
 import io
 import json
 import time
+import uuid
 import zipfile
 from collections import Counter
 
@@ -28,14 +29,19 @@ from app.models.measurement import (
     MetricType,
 )
 from app.models.schedule import CalendarEvent, EventStatus
-from app.security.boundary import open_family_cipher
+from app.security.boundary import _fold_vault_batches_with_cipher, open_family_cipher
 from app.security.grant_context import EPOCH_STORE, with_vault_bundle
 from app.security.principal import Principal
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
 from app.services import measurement as svc
 from app.services.hubs.series import count_raw, read_buckets
 from app.services.measurement import ROLLUP_PAYLOAD_VERSION, mark_rollups_stale
-from app.services.schedule import _encrypt_into, decrypt_event, generate_due_reminders
+from app.services.schedule import (
+    _encrypt_into,
+    decrypt_event,
+    generate_due_reminders,
+    respell_reminder,
+)
 from app.tasks import InlineDispatcher
 from tests.compaction_helpers import compact_family
 from tests.hub_helpers import resolve_ctx
@@ -424,6 +430,61 @@ async def test_a_reminder_keeps_a_spelling_that_readings_have(fam):
     await fam.remind("ketones")
     await fam.batch(fam.reading("Ketones", 2.0, now), source="device")
     assert await fam.bell() == ["ketones"]
+
+
+@pytest.mark.asyncio
+async def test_a_reminder_takes_the_spelling_that_was_just_written(fam):
+    """An older series in yet another spelling is not the one the device goes on with."""
+    now = datetime.datetime.now(tz=datetime.UTC).isoformat()
+    await fam.batch(fam.reading("KETONES", 1.0), source="device")
+    await fam.remind("ketones")
+    async with _db.SessionLocal() as s:  # as when the reminder came before the first series
+        with with_vault_bundle(fam.bundle):
+            async with open_family_cipher(s, fam.fid, Principal.worker("t"), reason="t") as cipher:
+                event = await s.scalar(select(CalendarEvent))
+                await respell_reminder(s, cipher, event, decrypt_event(cipher, event), "ketones")
+        await s.commit()
+    await fam.batch(fam.reading("Ketones", 2.0, now), source="device")
+    assert await fam.bell() == []
+
+
+@pytest.mark.asyncio
+async def test_a_respelled_reminder_keeps_an_edit_saved_meanwhile(fam):
+    """A read loads its events, waits for the family's lock, and only then opens the readings
+    that were stored without keys."""
+    event = await fam.remind("ketones")
+    await fam.batch(fam.reading("Ketones", 1.0), keyed=False, source="device")
+    async with _db.SessionLocal() as s:
+        stale = await s.scalar(select(CalendarEvent))
+        await s.commit()  # sessions keep what they loaded
+        await fam.send(
+            "PATCH",
+            f"events/{event['id']}",
+            json={"title": "Edited"},
+            bundle=fam.keys(seed=False),
+        )
+        with with_vault_bundle(fam.bundle):
+            async with open_family_cipher(s, fam.fid, Principal.worker("t"), reason="t") as cipher:
+                await _fold_vault_batches_with_cipher(s, fam.fid, cipher)
+        await s.commit()
+        assert stale.id == uuid.UUID(event["id"])
+    [shown] = await fam.send("GET", "events")
+    assert (shown["custom_metric"], shown["title"]) == ("Ketones", "Edited")
+
+
+@pytest.mark.asyncio
+async def test_open_screens_hear_of_a_respelled_reminder(fam, monkeypatch):
+    heard = []
+
+    async def publish(_redis, _family_id, resource):
+        heard.append(resource)
+
+    monkeypatch.setattr("app.api.measurement.publish_change", publish)
+    await fam.remind("ketones")
+    await fam.batch(fam.reading("Water", 1.0), source="device")
+    assert heard == ["measurements"]
+    await fam.batch(fam.reading("Ketones", 1.0), source="device")
+    assert heard[1:] == ["measurements", "events", "notifications"]
 
 
 @pytest.mark.asyncio

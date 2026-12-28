@@ -397,6 +397,13 @@ async def publish_member_families(
             await publish_change(redis, fid, resource)
 
 
+async def _publish_respelled_reminders(session: AsyncSession, redis, family_id: uuid.UUID) -> None:
+    """After the commit: tell open calendars and bells when readings changed a reminder."""
+    if session.info.pop("reminders_respelled", False):
+        await publish_change(redis, family_id, "events")
+        await publish_change(redis, family_id, "notifications")
+
+
 def _out(
     measurement: Measurement,
     reading: MeasurementValue,
@@ -779,6 +786,7 @@ async def log_measurement(
     # Logging a reading can satisfy a measurement reminder for the day (decoupled
     # model — doneness is computed from readings), so refresh the bell.
     await publish_change(redis, family_id, "notifications")
+    await _publish_respelled_reminders(session, redis, family_id)
     await publish_member_families(session, redis, current.user_id, "measurements", skip=family_id)
     return _out(measurement, reading)
 
@@ -1151,6 +1159,7 @@ async def batch_log_measurements(
     await _bump_source(session, family_id, effective_source_id, len(out))
     await session.commit()
     await publish_change(redis, family_id, "measurements")
+    await _publish_respelled_reminders(session, redis, family_id)
     await publish_member_families(session, redis, current.user_id, "measurements", skip=family_id)
     if report_skipped_cloud or report_rejections:
         return MeasurementBatchOut(
@@ -3193,6 +3202,7 @@ async def commit_measurement_import(
 
     if result.created:
         await publish_change(redis, family_id, "measurements")
+    await _publish_respelled_reminders(session, redis, family_id)
     if result.mirrored:
         await publish_member_families(
             session, redis, current.user_id, "measurements", skip=family_id

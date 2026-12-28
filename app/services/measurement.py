@@ -472,26 +472,27 @@ async def respell_reminders(
     from app.security.tno_metadata import blind_if_strict
     from app.services.schedule import open_series_reminders, respell_reminder
 
-    names = {
-        (m.member_id, stored_custom_name(m)) for m in written if m.metric_type == MetricType.other
-    }
-    names = {(member_id, name) for member_id, name in names if name and not is_blinded(name)}
-    if not names:
+    newest: dict[tuple[uuid.UUID, str], str] = {}  # the last spelling of each series
+    for m in sorted(written, key=lambda m: _utc_us(m.measured_at)):
+        if m.metric_type == MetricType.other and (name := stored_custom_name(m)):
+            if not is_blinded(name):
+                newest[(m.member_id, _custom_key(name))] = name
+    if not newest:
         return
     await session.flush()
-    keys = {(member_id, _custom_key(name)) for member_id, name in names}
     stored: dict[uuid.UUID, set[str]] = {}
     for event, content, name in await open_series_reminders(
-        session, cipher, written[0].family_id, {member_id for member_id, _ in names}
+        session, cipher, written[0].family_id, {member_id for member_id, _ in newest}
     ):
         member_id = event.member_id
-        if (member_id, _custom_key(name)) in keys and (member_id, name) not in names:
-            if member_id not in stored:
-                found = await sealed_series_names(session, event.family_id, member_id, cipher)
-                stored[member_id] = set(found.values())
-            if (spelling := stored_spelling(stored[member_id], name)) != name:
-                await respell_reminder(session, cipher, event, content, spelling)
-                name = spelling
+        spelling = newest.get((member_id, _custom_key(name)), name)
+        if spelling != name and member_id not in stored:
+            found = await sealed_series_names(session, event.family_id, member_id, cipher)
+            stored[member_id] = set(found.values())
+        if spelling != name and name not in stored[member_id]:
+            await respell_reminder(session, cipher, event, content, spelling)
+            name = spelling
+            session.info["reminders_respelled"] = True  # the route tells open screens
         # The request may still compare the reminder with stored indexes, as the bell does.
         set_committed_value(event, "custom_metric", blind_if_strict(cipher, "custom_metric", name))
 

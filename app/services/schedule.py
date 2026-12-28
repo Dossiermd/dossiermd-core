@@ -734,7 +734,8 @@ async def open_series_reminders(
     are left out: an ordinary request doesn't carry the key that opens them."""
     events = list(
         await session.scalars(
-            select(CalendarEvent).where(
+            select(CalendarEvent)
+            .where(
                 CalendarEvent.family_id == family_id,
                 CalendarEvent.member_id.in_(member_ids),
                 CalendarEvent.metric_type == MetricType.other,
@@ -744,6 +745,8 @@ async def open_series_reminders(
                 # One whose source is public again can still be sealed as private.
                 func.substr(CalendarEvent.title_ciphertext, 2, 1) != bytes([SLOT_PRIVATE]),
             )
+            # The caller may seal them again: never from a copy loaded before it had the lock.
+            .execution_options(populate_existing=True)
         )
     )
 
