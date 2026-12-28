@@ -3163,9 +3163,12 @@ def _archive_dose(sup: dict[str, Any]) -> tuple[float | None, str | None]:
 def _archive_recorded_at(value: object) -> datetime.datetime:
     try:
         # An extreme offset can parse yet leave the UTC range ("0001-01-01T00:00+01:00").
-        return _utc(datetime.datetime.fromisoformat(str(value)))
+        recorded_at = _utc(datetime.datetime.fromisoformat(str(value)))
     except (ValueError, OverflowError) as exc:
         raise ValueError("Invalid recorded time in archive.") from exc
+    if recorded_at.year < 1900:  # as `AssessmentCreate.recorded_at`, which puts a row back
+        raise ValueError("Invalid recorded time in archive.")
+    return recorded_at
 
 
 def _archive_supply(

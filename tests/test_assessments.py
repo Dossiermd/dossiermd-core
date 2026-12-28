@@ -1500,7 +1500,7 @@ async def test_same_day_takes_keep_their_order_through_an_archive(client):
     assert await imported_scores("assess-archive-untimed@example.com", untimed) == [27, 9, 0]
 
 
-@pytest.mark.parametrize("value", ["0001-01-01T00:00+14:00", "yesterday"])
+@pytest.mark.parametrize("value", ["0001-01-01T00:00+14:00", "0001-01-01T00:00+00:00", "yesterday"])
 def test_an_archive_with_an_impossible_recorded_time_is_refused(value):
     with pytest.raises(ValueError, match="Invalid recorded time"):
         _archive_recorded_at(value)
