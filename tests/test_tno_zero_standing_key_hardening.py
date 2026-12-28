@@ -450,6 +450,7 @@ async def test_backup_refuses_missing_recovery_wrap_and_export_refuses_unencrypt
         await session.flush()
         with pytest.raises(ValueError, match="no keys to seal"):
             await store_artifact(session, job, b"plaintext-archive-bytes")
+        await session.refresh(job, ["artifact_bytes", "artifact_ref"])
         assert job.artifact_bytes is None and job.artifact_ref is None
 
     # connector_ingest must not contain the static public fallback key

@@ -192,7 +192,6 @@ async def test_historical_jobs_never_gain_execution_authority(
             requested_by=egress_actor.user_id,
             kind=kind,
             status=state,
-            artifact_bytes=b"PK\x03\x04 synthetic-old-ready-copy" if state == "ready" else None,
             viewer_context={
                 # A ready archive is released only when stamped with the current
                 # file policy (older ones answer 409; pinned in tests/test_file_egress.py).
@@ -208,6 +207,9 @@ async def test_historical_jobs_never_gain_execution_authority(
             else None,
         )
         session.add(job)
+        await session.flush()
+        if state == "ready":
+            await export_jobs.store_artifact(session, job, b"PK\x03\x04 synthetic-old-ready-copy")
         await session.commit()
         job_id = job.id
     if state == "ready":

@@ -217,11 +217,11 @@ async def _encrypt_tno_artifact(session: AsyncSession, job: ExportJob, data: byt
 def open_artifact(job: ExportJob, raw: bytes) -> bytes:
     """The plaintext of what :func:`load_artifact` returned, for download or import: opened with
     the keys of this request or worker ticket (428 when locked). A backup is stored as built."""
+    if job.kind == "backup":
+        return raw
     ctx = job.viewer_context if isinstance(job.viewer_context, dict) else {}
     wrapped_pub = ctx.get("_wrapped_artifact_dek_pub")
     wrapped_std = ctx.get("_wrapped_artifact_dek_std")
-    if not wrapped_pub and not wrapped_std:
-        return raw
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from cryptography.hazmat.primitives.kdf.hkdf import HKDF

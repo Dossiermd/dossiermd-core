@@ -168,7 +168,7 @@ def _master_key() -> bytes:
                 # Word for word the app's refusal (app/config.py degenerate_master_key_problem):
                 # under Compose this container is often the only one to report it, so it must
                 # also say that existing data moves with rewrap-master BEFORE the key is
-                # swapped, or a fresh key leaves every wrapped family key unreadable.
+                # swapped, or a fresh key leaves every sign-in and authenticator secret unreadable.
                 raise RuntimeError(
                     "DM_MASTER_KEY is a degenerate key (fewer than "
                     f"{_MIN_DISTINCT_KEY_BYTES} distinct byte values, e.g. all zeros) and "
