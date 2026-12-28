@@ -742,7 +742,8 @@ item says what does not work or is simplified and, where there is one, the worka
 - Health Connect is read when the app opens and by a periodic background job. There is no listener
   for changes, so a reading written in the background appears on the next run. A reading that an app
   writes late is picked up for up to a year back. If the phone did not sync for about 30 days, only
-  late readings of the last three days are. When you allow a further type of data after the first
+  late readings of the last three days are. A value that an app changes after more than three days
+  keeps its first value in DossierMD, except a day's total. When you allow a further type of data after the first
   sync, its history from before the last three days is not imported; use "Re-import" for it. A
   record deleted in Health Connect stays in DossierMD. A window with an extremely large number of
   records reports itself incomplete rather than dropping data.
