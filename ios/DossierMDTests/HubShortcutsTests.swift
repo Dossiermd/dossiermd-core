@@ -83,7 +83,7 @@ final class HubShortcutsTests: XCTestCase {
     }
 
     @MainActor func testStarsThatNeedTheKeyAreForgottenOnceAnswered() throws {
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"u@example.com","display_name":"Test","favorite_hubs":["r:record:0"]}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"u@example.com","display_name":"Test","units":[],"favorite_hubs":["r:record:0"]}"#.utf8))
         let session = Session(me: me, activeFamilyId: "f", selfMemberId: nil, flagResolution: .resolved)
         let favorites = HubShortcutFavorites()
         _ = favorites.sync(session)
