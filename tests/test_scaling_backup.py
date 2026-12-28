@@ -1092,7 +1092,7 @@ async def test_backup_zip_round_trip(
     from app.export.exporter import export_family
     from app.models.connection_code import ConnectionCode
     from app.models.schedule import CalendarEvent
-    from app.models.supplement import SupplementIntake, SupplementSpan
+    from app.models.supplement import SupplementCatalogItem, SupplementIntake, SupplementSpan
     from app.services.connection_codes import connection_code_hash
     from tests.connection_code_support import mint_for
     from tests.file_safety_helpers import read_stored_file
@@ -1137,6 +1137,15 @@ async def test_backup_zip_round_trip(
         json={"taken_on": "2026-09-07", "taken_at": "2026-09-07T07:00:00Z"},
     )
     assert logged.status_code == 201, logged.text
+    quick_add = await client.post(
+        f"/families/{unit_id}/supplement-catalog",
+        headers=_auth(token),
+        json={"name": "Harbour blend", "default_dose": 2, "default_unit": "capsule"},
+    )
+    assert quick_add.status_code == 201, quick_add.text
+    async with db.SessionLocal() as session:
+        session.add(SupplementCatalogItem(name="Common item", source="seed"))
+        await session.commit()
     async with db.SessionLocal() as session:
         before = await session.get(Supplement, uuid.UUID(ids["supplement_id"]))
         ciphertext_before = before.payload_ciphertext
@@ -1315,6 +1324,15 @@ async def test_backup_zip_round_trip(
         intake = await db_session.get(SupplementIntake, uuid.UUID(logged.json()["id"]))
         assert intake.supplement_id == sup.id and intake.member_id == sup.member_id
         assert intake.taken_on == datetime.date(2026, 9, 7)
+        # The family's own quick-add entry comes back; an item every family has does not travel.
+        [entry] = await db_session.scalars(select(SupplementCatalogItem))
+        assert (str(entry.id), str(entry.family_id)) == (quick_add.json()["id"], unit_id)
+        assert (entry.name, entry.default_dose, entry.default_unit, entry.source) == (
+            "Harbour blend",
+            2,
+            "capsule",
+            "custom",
+        )
         spans = (
             await db_session.scalars(
                 select(SupplementSpan).where(SupplementSpan.supplement_id == sup.id)

@@ -3090,3 +3090,149 @@ def test_readme_contents_counts_lab_panels():
         }
     )
     assert "- 4 measurements, 3 lab panels\n" in readme
+
+
+# --- An edited archive is refused, or loses only the values nobody could read ---------------
+
+
+async def _lab_and_workout_archive(client, email: str) -> tuple[str, str, str, bytes]:
+    token, unit, member = await _ctx(client, email)
+    h = _auth(token)
+    panel = await client.post(
+        f"/families/{unit}/lab-panels",
+        json={
+            "member_id": member,
+            "panel_type": "custom",
+            "panel_name": "Panel",
+            "collected_on": "2026-09-01",
+            "results": [{"analyte": "ferritin", "value": 41.5, "ref_low": 20, "ref_high": 200}],
+        },
+        headers=h,
+    )
+    assert panel.status_code == 201, panel.text
+    workout = await client.post(
+        f"/families/{unit}/workout-sessions",
+        json={
+            "member_id": member,
+            "performed_on": "2026-09-02",
+            "activity_type": "running",
+            "title": "River loop",
+            "duration_min": 42.5,
+        },
+        headers=h,
+    )
+    assert workout.status_code == 201, workout.text
+    archive = await client.get(
+        f"/families/{unit}/archive", headers=await proof_headers(client, h, unit)
+    )
+    assert archive.status_code == 200, archive.text
+    return token, unit, member, archive.content
+
+
+async def _import_file(client, token: str, unit: str, blob: bytes):
+    return await client.post(
+        f"/families/{unit}/archive/import",
+        files={"file": ("archive.zip", blob, "application/zip")},
+        headers=_auth(token),
+    )
+
+
+def _set_in(*path_and_value):
+    *path, key, value = path_and_value
+
+    def change(rows):
+        at = rows
+        for step in path:
+            at = at[step]
+        at[key] = value
+        return rows
+
+    return change
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("name", "change", "message"),
+    [
+        ("supplements", lambda rows: [*rows, "Zinnia"], "data/supplements.json, row 1 "),
+        ("measurements", lambda rows: {"Zinnia": rows}, "data/measurements.json is not a list"),
+        (
+            "supplements",
+            lambda rows: [{"id": "x", "spans": ["Zinnia"]}],
+            "data/supplements.json, row 1, spans, row 1 ",
+        ),
+        ("lab_panels", _set_in(0, "results", 0, "Zinnia"), "row 1, results, row 1 is not"),
+        ("lab_panels", _set_in(0, "results", 0, "value", "Zinnia"), "results, row 1: value is"),
+        ("lab_panels", _set_in(0, "results", 0, "ref_low", float("nan")), "row 1: ref_low is"),
+        ("lab_panels", _set_in(0, "results", 0, "analyte", "Zinnia x"), "row 1: analyte is"),
+        ("lab_panels", _set_in(0, "results", 0, "notes", "Zinnia" * 400), "row 1: notes is"),
+    ],
+)
+async def test_an_archive_with_a_malformed_row_is_refused_by_its_place(
+    client, caplog, name, change, message
+):
+    *_, blob = await _lab_and_workout_archive(client, "malformed-src@example.com")
+    token, unit, _ = await _ctx(client, "malformed-dst@example.com")
+    refused = await _import_file(client, token, unit, _rewrite_dataset(blob, name, change))
+    assert refused.status_code == 422, refused.text
+    assert message in refused.json()["detail"]
+    assert "Zinnia" not in refused.text and "Zinnia" not in caplog.text
+    members = (await client.get(f"/families/{unit}/members", headers=_auth(token))).json()
+    assert len(members) == 1
+
+
+@pytest.mark.asyncio
+async def test_unreadable_workout_values_are_left_out_and_counted(client):
+    *_, blob = await _lab_and_workout_archive(client, "workout-src@example.com")
+    token, unit, _ = await _ctx(client, "workout-dst@example.com")
+
+    def change(rows):
+        rows[0].update(
+            avg_hr="fast",
+            max_hr=171.5,
+            elapsed_seconds=2600,
+            duration_min=2000.5,
+            calories=float("inf"),
+            tz_offset_min=-300,
+            title="A long track file name " * 20,
+            notes={"text": "x"},
+            studio="s" * 2001,
+        )
+        return rows
+
+    imported = await _import_file(client, token, unit, _rewrite_dataset(blob, "workouts", change))
+    assert imported.status_code == 200, imported.text
+    assert imported.json()["counts"]["workout_values_dropped"] == 5
+    members = (await client.get(f"/families/{unit}/members", headers=_auth(token))).json()
+    listed = [
+        row
+        for m in members
+        for row in (
+            await client.get(
+                f"/families/{unit}/workout-sessions",
+                params={"member_id": m["id"]},
+                headers=_auth(token),
+            )
+        ).json()
+    ]
+    assert len(listed) == 1
+    kept = {
+        "title": "A long track file name " * 20,
+        "duration_min": 2000.5,
+        "elapsed_seconds": 2600,
+    }
+    dropped = dict.fromkeys(("avg_hr", "max_hr", "calories", "notes", "studio"))
+    want = {**kept, "tz_offset_min": -300, **dropped}
+    assert {k: listed[0][k] for k in want} == want
+
+
+def test_the_import_reads_every_workout_value_the_archive_carries():
+    from app.export import portable
+    from app.services.exercise import _INTERNAL_SESSION_KEYS, _SESSION_PAYLOAD_KEYS
+
+    read = {
+        *portable._WORKOUT_TEXT_KEYS,
+        *portable._WORKOUT_NUMBER_BOUNDS,
+        *portable._WORKOUT_INTEGER_BOUNDS,
+    }
+    assert read == set(_SESSION_PAYLOAD_KEYS) - set(_INTERNAL_SESSION_KEYS)

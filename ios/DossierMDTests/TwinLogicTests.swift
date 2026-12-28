@@ -7115,7 +7115,7 @@ extension TwinLogicTests {
             "duplicate_reminders_off",
             "record_document_links_dropped",
             "meal_photos_dropped_malware",
-            "record_explanations_skipped_no_file",
+            "workout_values_dropped",
         ]
         let text = importSummary(Dictionary(uniqueKeysWithValues: leftOut.map { ($0, 1) }))
         XCTAssertTrue(text.hasPrefix("Imported 0 items. Left out 1 impossible date and "), text)
