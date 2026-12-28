@@ -34,9 +34,9 @@ internal suspend fun sendReplayPuttingTimeRight(api: ApiService, queue: OfflineQ
     current: suspend () -> Boolean): Response<ResponseBody> {
     val answer = sendReplay(api, entry)
     val serverMs = futureReadingServerMs(answer)?.takeIf { current() } ?: return answer
-    // A time that can't be stored now (a locked key, a full disk) is tried again by a later drain.
+    // When it can't be stored the refusal stands: left waiting, the wrong time would be accepted once it is past.
     val corrected = try { queue.putTimeRight(entry.idempotencyKey, serverMs) } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
-    } catch (failure: Exception) { throw java.io.IOException("The corrected time could not be stored", failure) } ?: return answer
+    } catch (_: Exception) { null } ?: return answer
     answer.errorBody()?.close()
     return sendReplay(api, corrected)
 }
