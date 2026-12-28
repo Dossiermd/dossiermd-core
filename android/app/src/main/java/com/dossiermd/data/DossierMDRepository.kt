@@ -2575,7 +2575,6 @@ class DossierMDRepository(
         explicitKey: String? = null,
         observeSend: Boolean = false,
         awaitSync: Boolean = false,
-        sealedEntryId: String? = null,
         replaces: String? = null,
         attempt: suspend (captured: OfflineQueue.PendingWrite) -> Any,
     ): QuickLogOutcome {
@@ -2600,7 +2599,7 @@ class DossierMDRepository(
             throw kotlinx.coroutines.CancellationException("Capture scope changed")
         val entry = OfflineQueue.PendingWrite(idempotencyKey, kind, familyId, pathSuffix,
             identity?.frozenBodyJson ?: frozenBodyJson ?: gson.toJson(body), identity?.capturedAtEpochMs ?: queue?.retryClock?.wallMs() ?: System.currentTimeMillis(), method = method,
-            notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId, sealedEntryId = sealedEntryId)
+            notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId)
         fun current() = tokens.formEpoch.value == generation && offlineScope() == owner && offlineQueue() === queue && publication.active
         if (!current() || (owner != null && owner.second != familyId)) throw kotlinx.coroutines.CancellationException("Capture owner changed")
         if (queue == null) {
@@ -2849,24 +2848,18 @@ class DossierMDRepository(
         body: JournalEntryUpsert,
         idempotencyKey: String? = null,
         sealAuthorUserId: String? = null,
-        // The day's existing entry, when there is one: it is part of the sealed note's
-        // authenticated data, exactly as on the journal screen and in web `api.putJournalEntry`.
-        entryId: String? = null,
     ): QuickLogOutcome {
         val wireBody = if (!sealAuthorUserId.isNullOrBlank() && body.text.isNotEmpty() && body.encrypted_text.isNullOrBlank()) {
             val sealed = com.dossiermd.security.VaultCustody.encryptJournalText(
                 sealAuthorUserId,
                 body.entry_date,
                 body.text,
-                familyId = familyId,
-                entryId = entryId,
             ) ?: throw IOException(com.dossiermd.security.VaultCustody.JOURNAL_KEY_LOCKED)
             body.copy(text = "", encrypted_text = sealed)
         } else {
             body
         }
-        return quickLog(familyId, "journal_entry", "journal-entries", wireBody, method = "PUT", explicitKey = idempotencyKey,
-            sealedEntryId = entryId.takeUnless { wireBody.encrypted_text.isNullOrBlank() }) { captured ->
+        return quickLog(familyId, "journal_entry", "journal-entries", wireBody, method = "PUT", explicitKey = idempotencyKey) { captured ->
             api.upsertJournalEntry(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() }
         }
     }

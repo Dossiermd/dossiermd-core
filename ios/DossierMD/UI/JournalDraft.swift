@@ -289,22 +289,18 @@ struct JournalCapture: Equatable {
     }
 }
 
-/// A captured day's words, or nil while its sealed text cannot be opened here. It was sealed for the
-/// entry it replaces (`PendingWrite.sealedEntryId`), or for the person and day when none was saved.
+/// A captured day's words, or nil while its sealed text cannot be opened here.
 /// TWIN: Android ui/JournalScreen.kt `capturedJournalDraft`.
-func capturedJournalDraft(_ write: OfflineQueue.PendingWrite, _ userId: String, _ familyId: String, _ syncedId: String?) -> JournalDraft? {
+func capturedJournalDraft(_ write: OfflineQueue.PendingWrite, _ userId: String) -> JournalDraft? {
     guard let body = try? JSONDecoder().decode(JournalEntryUpsert.self, from: Data(write.bodyJson.utf8)) else { return nil }
-    return sentJournalDraft(body, userId, familyId, [write.sealedEntryId, syncedId])
+    return sentJournalDraft(body, userId)
 }
 
-/// The words of a sealed or plain whole-day body, tried against each entry it may be bound to.
-func sentJournalDraft(_ body: JournalEntryUpsert, _ userId: String, _ familyId: String, _ entryIds: [String?]) -> JournalDraft? {
+/// The words of a sealed or plain whole-day body.
+func sentJournalDraft(_ body: JournalEntryUpsert, _ userId: String) -> JournalDraft? {
     var words = body.text
     if words.isEmpty, let sealed = body.encrypted_text, !sealed.isBlank {
-        let bound = entryIds.compactMap { $0 }.filter { !$0.isBlank }.lazy.compactMap {
-            VaultCustody.decryptJournalText(authorUserId: userId, entryDateIso: body.entry_date, encryptedTextB64: sealed, familyId: familyId, entryId: $0)
-        }.first
-        guard let opened = bound ?? VaultCustody.decryptJournalText(authorUserId: userId, entryDateIso: body.entry_date, encryptedTextB64: sealed) else { return nil }
+        guard let opened = VaultCustody.decryptJournalText(authorUserId: userId, entryDateIso: body.entry_date, encryptedTextB64: sealed) else { return nil }
         words = opened
     }
     return JournalDraft(text: words, mood: body.mood, tags: body.tags, conditions: body.record_ids)

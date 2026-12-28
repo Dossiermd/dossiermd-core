@@ -84,7 +84,7 @@ class IntakeExportPolicyTest {
                 .setBody("""{"detail":"artifact_cleanup_deferred"}""")
         }
         try {
-            compose.renderScreen { BackgroundExports(repo, FAMILY_ID, true, {}) }
+            compose.renderScreen { BackgroundExports(repo, FAMILY_ID, "user-1", true, {}) }
             compose.awaitUiWithFrames { runCatching { compose.onNodeWithContentDescription("Delete export").assertExists() }.isSuccess }
             compose.onNodeWithContentDescription("Delete export").performClick()
             compose.awaitText("We couldn't delete this export yet; please try again shortly.")
@@ -132,7 +132,7 @@ class IntakeExportPolicyTest {
                     override suspend fun deleteExport(familyId: String, jobId: String) { awaitCancellation() }
                 })
             }
-            compose.renderScreen { BackgroundExports(repo, FAMILY_ID, true, {}) }
+            compose.renderScreen { BackgroundExports(repo, FAMILY_ID, "user-1", true, {}) }
             compose.awaitUiWithFrames { runCatching { compose.onNodeWithContentDescription("Delete export").assertExists() }.isSuccess }
             if (mode == "offline") OfflineState.markOffline(null)
             if (mode == "deadline") compose.mainClock.autoAdvance = false
@@ -228,7 +228,7 @@ class IntakeExportPolicyTest {
         val api = FakeApi().strict().on(base, Gson().toJson(listOf(imported)))
         try {
             val repo = api.repository()
-            compose.renderScreen { BackgroundExports(repo, FAMILY_ID, true, {}) }
+            compose.renderScreen { BackgroundExports(repo, FAMILY_ID, "user-1", true, {}) }
             compose.awaitText("Imported 2 items. Reminders are off for 1 copied medication or supplement, because this family already gets the same ones.")
             compose.onNodeWithText("Is this you?").assertIsEnabled()
             compose.onNodeWithContentDescription("Delete export").assertIsEnabled()

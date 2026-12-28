@@ -27,7 +27,12 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   lose private-source policy; recurrence inherits it. PAT document/lab lists also filter
   in SQL before caps/decryption.
   Private journals ride only as `readable_journal_member_ids` allows for the
-  principal the archive is built under (see "Architecture: daily journal"). The async
+  principal the archive is built under (see "Architecture: daily journal"). A `tno_v3`
+  author's sealed words are added by their own device after the download, plain or from a
+  finished job (`shared/TWINS.md`, "Journal words"): so the journal's two kinds of member are
+  written uncompressed (`stored`) with the entry's own `id`, and the clients wrap a protected
+  archive themselves and never send its passphrase. An import sends the plain ZIP with the words
+  taken out again (`archiveForImport`). The async
   **"Prepare archive"** job (`POST /families/{id}/exports`, `app/services/export_jobs.py`)
   is built under its REQUESTER's user principal, and `app/api/data.py` lists / downloads /
   deletes an archive job for its requester only (anyone else: 404 `export job not found`;

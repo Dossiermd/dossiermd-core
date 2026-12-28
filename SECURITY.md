@@ -239,9 +239,17 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
 - **Client-only diary prose (`0x04`, `VK_Journal`):** Claimed personal diary text is sealed on
   the client under `VK_Journal` with user- and date-bound AAD (`0x04`). The AAD stops a sealed
   text being moved to another author or day; it does not stop the server replaying an OLDER
-  sealed text for the same author and day, which the client cannot detect. The server rejects
+  sealed text for the same author and day, which the client cannot detect. The family and the entry
+  id are left out on purpose, because an import or a move changes both. The server rejects
   plaintext diary text for `tno_v3` accounts and never receives `VK_Journal`; 72-hour recovery
-  does not restore sealed diary prose.
+  does not restore sealed diary prose. In a portable archive the server includes the sealed text
+  only. The author's app opens it after the download and writes the words into the file on the
+  device, and it makes a passphrase-protected archive there too. For an import the app opens a
+  protected archive itself and takes the words out again before the upload, so neither the words
+  nor the passphrase reaches the server. An app can only do that for the ZIP as DossierMD wrote
+  it, so an app whose user's journal is sealed refuses an archive that another tool packed again.
+  A file sent straight to the API is not changed. The archive's offline viewer still comes from the server: a
+  compromised server could send a viewer that leaks what the opened file holds.
 - **Honest compromise boundaries:**
   - *Database / S3 / backup theft:* A dump holds no conventional password hash and no
     KMS-wrapped family DEK for `tno_v3` families. It does hold each login's OPAQUE record and

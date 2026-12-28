@@ -437,13 +437,13 @@ it("an unknown short span never becomes a short-sleep mood factor",async()=>{
  expect(screen.queryByText("A short night's sleep")).toBeNull();
 });
 
-describe("JournalPage unconditional 0x04 sealing & entry_id AAD", () => {
+describe("JournalPage unconditional 0x04 sealing", () => {
   afterEach(async () => {
     await clearVaultCustody();
     localStorage.clear();
   });
 
-  it("seals unconditionally with 0x04 entry_id AAD when VK_Journal is available", async () => {
+  it("seals an edited entry for its author and day, so it opens under any family and entry id", async () => {
     const vkJournal = new Uint8Array(32).fill(0x6b);
     await storeJournalKey("user-1", vkJournal, { persistReload: false });
     const existingEntry = entry(today(), "Previous prose");
@@ -468,26 +468,10 @@ describe("JournalPage unconditional 0x04 sealing & entry_id AAD", () => {
     expect(sentBody.text).toBe("");
     expect(sentBody.encrypted_text).toBeTruthy();
     expect(b64uDecode(sentBody.encrypted_text!)[0]).toBe(0x04);
-    expect(
-      await decryptJournalProse({
-        vkJournal,
-        encryptedTextB64: sentBody.encrypted_text!,
-        authorUserId: "user-1",
-        entryDateIso: today(),
-        familyId: "family-1",
-        entryId: existingEntry.id,
-      }),
-    ).toBe("Updated confidential prose");
-    await expect(
-      decryptJournalProse({
-        vkJournal,
-        encryptedTextB64: sentBody.encrypted_text!,
-        authorUserId: "user-1",
-        entryDateIso: today(),
-        familyId: "family-1",
-        entryId: "different-entry-id",
-      }),
-    ).rejects.toThrow();
+    const open = (entryDateIso: string) =>
+      decryptJournalProse({ vkJournal, encryptedTextB64: sentBody.encrypted_text!, authorUserId: "user-1", entryDateIso });
+    expect(await open(today())).toBe("Updated confidential prose");
+    await expect(open("2020-01-01")).rejects.toThrow();
   });
 
   it("refuses plaintext fallback when vault is locked in TNO mode", async () => {

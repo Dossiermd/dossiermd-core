@@ -77,6 +77,12 @@ def test_refused_passphrases(header):
         archive_crypto.passphrase_from_header(header)
 
 
+def test_opening_accepts_a_character_newer_than_this_unicode_version():
+    """An app on a newer device protects its archive itself; the import must still open it."""
+    header = quote("abcdefgh\u0378", safe="")
+    assert archive_crypto.passphrase_from_header(header, new=False) == "abcdefgh\u0378"
+
+
 @pytest.mark.parametrize("case", FIXTURE["sizes"], ids=lambda case: str(case["plain_bytes"]))
 def test_frame_boundaries(case, monkeypatch):
     """The page's tests build these files themselves and compare the same digests."""

@@ -111,7 +111,7 @@ class RecentAuthTransportTest {
                 }
             }
             val service=fake.repository().api
-            service.downloadArchive("family","archive-pass","receipt-sentinel").body()?.close()
+            service.downloadArchive("family","receipt-sentinel").body()?.close()
             service.downloadBackup("family","receipt-sentinel").body()?.close()
             service.requestExport("family",ExportRequest("archive"),"receipt-sentinel")
             service.downloadExportJob("family","job","receipt-sentinel").body()?.close()
