@@ -169,9 +169,10 @@ class Measurement(UUIDPrimaryKey, Timestamps, Base):
     )
     # This was a copy until then, when its original was deleted by someone who may not write to
     # this family, so it stays as the family's own reading (``leave_copies``). It is never mirrored
-    # out: that would bring the deleted reading back. A reading of the same moment that is stored
-    # later is listed instead of it (``listed_once``).
+    # out: that would bring the deleted reading back. ``left_from`` is the original's family, which
+    # may be erased since: ``listed_once`` still ranks the copy by it.
     left_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    left_from: Mapped[uuid.UUID | None] = mapped_column(default=None)
 
     @hybrid_property
     def copied(self) -> bool:

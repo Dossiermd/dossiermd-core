@@ -51,11 +51,7 @@ from app.services.measurement import (
     create_measurements_bulk,
     decrypt_measurement,
     derive_canonical,
-    listed_once,
     lock_rollup_families,
-    mark_rollups_stale,
-    retire_sealed_series,
-    same_phone_reading,
     stored_custom_name,
 )
 
@@ -301,53 +297,20 @@ async def undeletable_copies(
 
 async def leave_copies(session: AsyncSession, copy_ids: Iterable[uuid.UUID]) -> None:
     """The originals of these copies are about to be deleted, by someone who may not edit the
-    units the copies are in. Each becomes a reading of its own unit first, so it stays. Where the
-    unit has another reading of the same moment, that one is listed (``listed_once``)."""
-    ids = list(copy_ids)
-    if not ids:
-        return
-    listed = set(
-        await session.scalars(select(Measurement.id).where(Measurement.id.in_(ids), listed_once()))
-    )
-    original, other, other_original = (aliased(Measurement) for _ in range(3))
+    units the copies are in. Each becomes a reading of its own unit first, so it stays, and what
+    the unit lists does not change (``listed_once``)."""
+    original = aliased(Measurement)
     copies = await session.execute(
-        select(
-            Measurement,
-            original.written_by_user_id,
-            select(1)
-            .select_from(other)
-            .join(other_original, other_original.id == other.origin_id)
-            .where(same_phone_reading(other), other_original.family_id != original.family_id)
-            .correlate(Measurement, original)
-            .exists(),
-        )
+        select(Measurement, original.family_id, original.written_by_user_id)
         .join(original, original.id == Measurement.origin_id)
-        .where(Measurement.id.in_(ids))
+        .where(Measurement.id.in_(list(copy_ids)))
         .execution_options(populate_existing=True)
     )
-    for copy, writer, elsewhere in copies:
+    for copy, family_id, writer in copies:
         # The same login's later upload without keys still finds it (``find_keyless_duplicate``).
         copy.written_by_user_id = copy.written_by_user_id or writer
-        # A copy from a third unit is listed instead, as if it had been stored later.
-        copy.left_at = datetime.datetime.fromtimestamp(0, datetime.UTC) if elsewhere else func.now()
-        copy.origin_id = None
+        copy.origin_id, copy.left_from, copy.left_at = None, family_id, func.now()
     await session.flush()
-    replaced = (
-        await session.execute(
-            select(
-                Measurement.family_id,
-                Measurement.member_id,
-                Measurement.metric_type,
-                func.min(Measurement.measured_at),
-            )
-            .where(Measurement.id.in_(listed), ~listed_once())
-            .group_by(Measurement.family_id, Measurement.member_id, Measurement.metric_type)
-        )
-    ).all()
-    for family_id, member_id, metric_type, since in replaced:  # another reading is listed now
-        await retire_sealed_series(session, family_id, [(member_id, metric_type, since)])
-        await mark_rollups_stale(session, family_id, since=since.date())
-        session.info.setdefault("profile_mirror_families", set()).add(family_id)
 
 
 async def sibling_self_members(session: AsyncSession, member: FamilyMember) -> list[FamilyMember]:

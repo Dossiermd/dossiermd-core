@@ -17,7 +17,9 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute("ALTER TABLE measurements ADD COLUMN IF NOT EXISTS left_at TIMESTAMP WITH TIME ZONE")
+    op.execute("ALTER TABLE measurements ADD COLUMN IF NOT EXISTS left_from UUID")
 
 
 def downgrade() -> None:
+    op.execute("ALTER TABLE measurements DROP COLUMN IF EXISTS left_from")
     op.execute("ALTER TABLE measurements DROP COLUMN IF EXISTS left_at")

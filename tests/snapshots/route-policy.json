@@ -4650,7 +4650,6 @@
         "app.api.measurement.delete_measurement > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.measurement.publish_member_families",
         "app.audit.log.record_audit",
         "app.realtime.publish_change",
         "app.services.measurement.delete_chunk_reading",
@@ -4687,7 +4686,6 @@
       ],
       "direct_calls": [
         "app.api.measurement._require_member",
-        "app.api.measurement.publish_member_families",
         "app.audit.log.record_audit",
         "app.models.measurement.ObservationSource",
         "app.realtime.publish_change",

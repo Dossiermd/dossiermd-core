@@ -2022,24 +2022,6 @@ class MeasurementReadTooLarge(RuntimeError):
     422 ``raw_window_too_large``; summaries keep ``measurement_summary_too_large``)."""
 
 
-_PHONE_WRITERS = (ObservationSource.device, ObservationSource.health_app)
-
-
-def same_phone_reading(other: type[Measurement]) -> ColumnElement[bool]:
-    """``other`` is a phone or device reading of ``Measurement``'s series and moment."""
-    return and_(
-        other.family_id == Measurement.family_id,
-        other.member_id == Measurement.member_id,
-        other.metric_type == Measurement.metric_type,
-        other.measured_at == Measurement.measured_at,
-        other.source.in_(_PHONE_WRITERS),
-        other.source_app.is_not_distinct_from(Measurement.source_app),
-        other.custom_metric.is_not_distinct_from(Measurement.custom_metric),
-        # Every sealed name without an index of its own shares this one.
-        other.custom_metric.is_distinct_from("h1:v3blind"),
-    )
-
-
 def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
     """Leaves out a copy from another unit when this unit already lists the same phone or device
     reading. Every query that lists or counts ``Measurement`` rows for a person applies it.
@@ -2050,31 +2032,44 @@ def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
     listed again when the reading that hid it goes. A packed reading can't be seen here:
     readers compare ``writer_key``, and counts from plain columns include both.
 
-    A copy whose original was deleted (``left_at``) gives way to one stored after that. Beside
-    those already there it stays listed, unless one is from yet another unit (``leave_copies``).
+    A copy whose original was deleted (``left_at``) keeps its place, and gives way when its unit
+    sends the reading again.
 
     ``own_only`` leaves out only the copies that the unit's own reading hides."""
     other = aliased(Measurement)
     other_original = aliased(Measurement)
     original = aliased(Measurement)
+    writer = (ObservationSource.device, ObservationSource.health_app)
+    other_unit = func.coalesce(other_original.family_id, other.left_from)
+    unit = func.coalesce(
+        select(original.family_id)
+        .where(original.id == Measurement.origin_id)
+        .correlate(Measurement)
+        .scalar_subquery(),
+        Measurement.left_from,
+    )
     return or_(
         ~Measurement.copied,
-        Measurement.source.not_in(_PHONE_WRITERS),
+        Measurement.source.not_in(writer),
         ~select(1)
         .select_from(other)
         .outerjoin(other_original, other_original.id == other.origin_id)
         .where(
-            same_phone_reading(other),
+            other.family_id == Measurement.family_id,
+            other.member_id == Measurement.member_id,
+            other.metric_type == Measurement.metric_type,
+            other.measured_at == Measurement.measured_at,
+            other.source.in_(writer),
+            other.source_app.is_not_distinct_from(Measurement.source_app),
+            other.custom_metric.is_not_distinct_from(Measurement.custom_metric),
+            # Every sealed name without an index of its own shares this one.
+            other.custom_metric.is_distinct_from("h1:v3blind"),
             ~other.copied
             if own_only
             else or_(
                 ~other.copied,
-                other.created_at > Measurement.left_at,
-                other_original.family_id
-                < select(original.family_id)
-                .where(original.id == Measurement.origin_id)
-                .correlate(Measurement)
-                .scalar_subquery(),
+                other_unit < unit,
+                and_(other_unit == unit, other.created_at > Measurement.left_at),
             ),
         )
         .correlate(Measurement)

@@ -165,7 +165,7 @@ async def _a_minute_later(unit: str) -> None:
             select(Measurement).where(Measurement.family_id == uuid.UUID(unit))
         ):
             m.created_at -= datetime.timedelta(minutes=1)
-            if m.left_at and m.left_at.year > 1970:
+            if m.left_at:
                 m.left_at -= datetime.timedelta(minutes=1)
         await session.commit()
 
@@ -314,40 +314,22 @@ async def test_two_readings_of_one_moment_both_stay(client, both):
 
 
 @pytest.mark.parametrize("deleted", [0, 1])
-async def test_a_read_only_unit_lists_the_reading_that_is_left(client, deleted):
-    """``b`` has a copy from each of two units. The one whose original is deleted gives way."""
-    token, [(a, a_self), (b, b_self), (c, c_self)] = await _three_units(
+async def test_deleting_never_changes_what_a_read_only_unit_lists(client, deleted):
+    """``b`` has copies from two units and lists one unit's, also when their originals go."""
+    token, [(a, a_self), (b, _), (c, c_self)] = await _three_units(
         client, f"left-third-{deleted}@example.com"
     )
-    [from_a] = await _send(client, token, a, reading(a_self, value=60, overwrite=True))
-    [from_c] = await _send(client, token, c, reading(c_self, value=64, overwrite=True))
+    sent = []
+    for unit, member, values in ((a, a_self, (60, 62)), (c, c_self, (64, 66))):
+        rows = await _send(client, token, unit, *(reading(member, value=v) for v in values))
+        sent += [(unit, member, row["id"]) for row in rows]
+    listed = await _values(client, token, b)
+    assert listed in ([60, 62], [64, 66])
     await _role_in(b, Role.viewer)
-    unit, member, row = ((a, a_self, from_a), (c, c_self, from_c))[deleted]
-    await _delete_reading(client, token, unit, member, row["id"])
-    assert await _values(client, token, b) == [(64, 60)[deleted]]
-    assert await _stored(b) == 2  # someone who may not edit ``b`` deletes nothing there
-
-
-async def test_the_other_unit_is_told_when_it_lists_another_reading(client, monkeypatch):
-    published = []
-
-    async def publish(redis, family_id, resource):
-        published.append(str(family_id))
-
-    monkeypatch.setattr("app.api.measurement.publish_change", publish)
-    token, [(a, a_self), (b, _), (c, c_self)] = await _three_units(client, "left-told@example.com")
-    await _send(client, token, a, reading(a_self, value=60, overwrite=True))
-    await _send(client, token, c, reading(c_self, value=64, overwrite=True))
-    await _role_in(b, Role.viewer)
-    r = await client.get(f"/families/{b}/measurements", headers=_auth(token))
-    [shown] = [m["value"] for m in r.json()]
-    unit, member = (a, a_self) if shown == 60 else (c, c_self)
-    r = await client.get(f"/families/{unit}/measurements", headers=_auth(token))
-    [mine] = r.json()
-    published.clear()
-    await _delete_reading(client, token, unit, member, mine["id"])
-    assert await _values(client, token, b) == [124 - shown]
-    assert published.count(b) == 1
+    for gone in sent[deleted::2] + sent[1 - deleted :: 2]:
+        await _delete_reading(client, token, *gone)
+        assert await _values(client, token, b) == listed
+    assert await _stored(b) == 4  # someone who may not edit ``b`` deletes nothing there
 
 
 async def test_a_copy_left_gives_way_to_the_units_own_reading(client):
@@ -363,7 +345,7 @@ async def test_a_copy_left_gives_way_to_the_units_own_reading(client):
         columns = {
             c.key: getattr(left, c.key)
             for c in Measurement.__table__.columns
-            if c.key not in ("id", "left_at", "created_at", "updated_at")
+            if c.key not in ("id", "left_at", "left_from", "created_at", "updated_at")
         }
         session.add(Measurement(**columns))
         await session.commit()
@@ -391,8 +373,14 @@ async def test_someone_who_edits_both_units_deletes_the_copy_too(client):
     assert (await _stored(a), await _stored(b)) == (0, 0)
 
 
-async def test_an_overwrite_deletes_the_other_copy_where_the_caller_may_edit(client):
+async def test_an_overwrite_deletes_the_other_copy_where_the_caller_may_edit(client, monkeypatch):
     """Someone else's two readings of one moment become one, in both units."""
+    published = []
+
+    async def publish(redis, family_id, resource):
+        published.append(str(family_id))
+
+    monkeypatch.setattr("app.api.measurement.publish_change", publish)
     token, a, a_self, b = await _two_units(client, "left-other-two@example.com")
     url = f"/families/{a}/measurements"
     body = {
@@ -412,9 +400,11 @@ async def test_an_overwrite_deletes_the_other_copy_where_the_caller_may_edit(cli
         for unit in (a, b):
             session.add(Membership(user_id=user.id, family_id=uuid.UUID(unit), role=Role.member))
         await session.commit()
+    published.clear()
     r = await client.post(url, headers=_auth(partner), json=body | {"value": 75, "overwrite": True})
     assert r.status_code == 201, r.text
     assert (await _stored(a), await _stored(b)) == (1, 1)
+    assert published.count(b) == 1
 
 
 async def test_deleting_leaves_a_read_only_units_own_reading_as_listed(client):

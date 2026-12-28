@@ -771,8 +771,8 @@ item says what does not work or is simplified and, where there is one, the worka
   typed reading that you deleted and entered again is then listed there beside the old copy, so that
   day's sum is too high, and an old copy that a newer one hid is listed again if you delete the
   newer one. Delete the old copy in that unit. If you move out of such a unit with a copy of its
-  records, the old copies count as your own readings in the new unit and can be copied to your other
-  units.
+  records, or restore its backup, the old copies count as your own readings there and can be copied
+  to your other units.
 - A night or workout from a cloud connection stays deleted once you delete it, including after you
   reconnect. DossierMD keeps the night's date or the provider's workout ID, and nothing else from
   the entry, so it can skip that item. The encrypted backup carries this list; the portable archive

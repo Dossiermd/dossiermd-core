@@ -2003,7 +2003,6 @@ async def delete_measurement(
     await session.commit()
     for changed in (family_id, *mirror_keys):
         await publish_change(redis, changed, "measurements")
-    await publish_member_families(session, redis, current.user_id, "measurements", skip=family_id)
 
 
 @router.delete("/measurements", status_code=status.HTTP_204_NO_CONTENT)
@@ -2078,7 +2077,6 @@ async def bulk_delete_measurements(
     await session.commit()
     for changed in (family_id, *mirror_keys):
         await publish_change(redis, changed, "measurements")
-    await publish_member_families(session, redis, current.user_id, "measurements", skip=family_id)
 
 
 # --- Connected health sources + file import -------------------------------

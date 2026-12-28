@@ -197,8 +197,9 @@ BACKUP_TABLES: list[tuple[type[Any], frozenset[str], tuple[str, ...]]] = [
     # login account, and no users rows travel in a family backup — dumping it would insert a
     # dangling FK on restore, which Postgres enforces.
     (ImportRun, frozenset({"requested_by"}), ("staged_ciphertext",)),
-    # written_by_user_id links a login account, which no family backup carries.
-    (Measurement, frozenset({"written_by_user_id"}), ()),
+    # written_by_user_id links a login account, which no family backup carries. Restoring makes
+    # every copy the family's own reading, so left_at and left_from say nothing there.
+    (Measurement, frozenset({"written_by_user_id", "left_at", "left_from"}), ()),
     # Packed device time-series days — PRIMARY data (unlike the rollup cache below in
     # BACKUP_EXCLUDED_TABLES): after compaction the chunk is the only copy of those
     # readings. Ciphertext rides verbatim; ids are preserved so the id-bound AAD holds.
