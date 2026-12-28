@@ -214,19 +214,12 @@ final class ReminderPublication: @unchecked Sendable {
 
     func captureActionOwner(familyId: String, ownerStamp: String?) -> ReminderActionOwner {
         sessionLock.lock(); defer { sessionLock.unlock() }
-        let owner = currentOwner()
-        guard case .bound(let lease) = owner else { return owner }
-        let ownNotice = ownerStamp == lease.requestOwnerStamp ||
-            (firstOwner && ownerStamp != nil && lease.identity == tokens?.coldStartReminderIdentity)
-        guard familyId == lease.scope.familyId, ownNotice else { return .rejected }
-        return owner
-    }
-
-    /// Who the scheduled doses belong to now: the bound session, or the login a just-launched process
-    /// restored and has not bound yet.
-    func currentOwner() -> ReminderActionOwner {
-        sessionLock.lock(); defer { sessionLock.unlock() }
-        if let lease = capture() { return .bound(lease) }
+        if let lease = capture() {
+            let ownNotice = ownerStamp == lease.requestOwnerStamp ||
+                (firstOwner && ownerStamp != nil && lease.identity == tokens?.coldStartReminderIdentity)
+            guard familyId == lease.scope.familyId, ownNotice else { return .rejected }
+            return .bound(lease)
+        }
         guard coldStartEligible, retirement == nil, scope == nil,
               let identity = tokens?.reminderIdentity(), identity == tokens?.coldStartReminderIdentity else { return .rejected }
         return .unbound(identity: identity, teardownGeneration: teardownGeneration)
@@ -261,21 +254,31 @@ final class ReminderPublication: @unchecked Sendable {
         return tokens?.shownNotificationIds()
     }
 
-    func scheduledDoses(lease: ReminderLease) -> [String: ScheduledDose]? { scheduledDoses(owner: .bound(lease)) }
-
-    func scheduledDoses(owner: ReminderActionOwner) -> [String: ScheduledDose]? {
+    func scheduledDoses(lease: ReminderLease) -> [String: ScheduledDose]? {
         sessionLock.lock(); defer { sessionLock.unlock() }
-        guard isCurrent(owner) else { return nil }
+        guard isCurrent(lease) else { return nil }
         return tokens?.scheduledDoses()
     }
 
-    /// Take down dose notices that a dose logged on this phone and not sent yet covers. Their record stays, so the
-    /// feed does not post them again; [forget] ends that once a log turns out undone or refused.
-    func takeDown(_ ids: [String], lease: ReminderLease) { takeDown(ids, owner: .bound(lease)) }
-
-    func takeDown(_ ids: [String], owner: ReminderActionOwner) {
+    /// Take down dose notices that a dose logged on this phone and not sent yet covers. Their record
+    /// stays, so the feed does not post them again; [forget] ends that once a log turns out undone or refused.
+    func takeDown(_ ids: [String], lease: ReminderLease) {
         sessionLock.lock(); defer { sessionLock.unlock() }
-        guard !ids.isEmpty, isCurrent(owner), let tokens else { return }
+        guard !ids.isEmpty, isCurrent(lease), let tokens else { return }
+        markTakenDown(ids, tokens)
+    }
+
+    /// [takeDown] for a widget tap that finds no session bound: the tap launched the app, or the app is
+    /// locked. The recorded doses still belong to the tap's login, because every session end clears them.
+    func takeDownUnbound(where covered: (String, ScheduledDose) -> Bool) {
+        sessionLock.lock(); defer { sessionLock.unlock() }
+        guard scope == nil, let tokens else { return }
+        let ids = tokens.scheduledDoses().filter { covered($0.key, $0.value) }.map { $0.key }
+        if !ids.isEmpty { markTakenDown(ids, tokens) }
+    }
+
+    /// Under sessionLock.
+    private func markTakenDown(_ ids: [String], _ tokens: TokenStore) {
         delivery.remove(ids)
         var scheduled = tokens.scheduledDoses()
         for id in ids { scheduled[id]?.takenDown = true }

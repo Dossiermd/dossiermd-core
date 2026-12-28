@@ -869,6 +869,27 @@ final class WidgetRefreshTests: XCTestCase {
         XCTAssertEqual(reminder.body, "1 reminder due")
     }
 
+    /// A dose ticked on the widget launches the app. While the lock timeout still runs, that launch must
+    /// not lock the widget under the tap; once it is over, or on any doubt, it does.
+    func testALaunchKeepsARunningLockTimeout() {
+        func launched(_ deadline: AppLockDeadline?, hasSession: Bool = true) -> WidgetSnapshot {
+            WidgetSnapshotStore.write(cachedSnapshot())
+            WidgetSnapshotStore.setLockState(lockArmed: true, hasSession: hasSession, lockDeadline: deadline)
+            WidgetRefresh.setLockStateOnLaunch(lockArmed: true, hasTokens: false)
+            return WidgetSnapshotStore.read()
+        }
+        let now = widgetEpochMs(Date())
+        let running = appLockDeadline(.now(), timeoutMinutes: 5)
+        let kept = launched(running)
+        XCTAssertTrue(kept.canWrite(at: now))
+        XCTAssertEqual(kept.lockDeadline, running, "it still ends when it would have")
+        XCTAssertFalse(kept.canWrite(at: now + 6 * 60_000))
+        for locked in [launched(appLockDeadline(.now(), timeoutMinutes: 0)), launched(nil), launched(running, hasSession: false)] {
+            XCTAssertFalse(locked.canWrite(at: now))
+            XCTAssertNil(locked.lockDeadline)
+        }
+    }
+
     // MARK: - the widget-tap drain
 
     // TWIN: Android firstHeadlessRenderHonoursLegacyLocksBeforeMigration. The extension has

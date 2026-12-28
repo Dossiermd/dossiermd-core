@@ -318,18 +318,20 @@ enum Reminders {
     }
 
     /// A dose was just logged on this phone, in the app or on a widget. It may not reach the server for a
-    /// while, so its scheduled notice is taken down now. A widget tap can start the process, before any
-    /// session is bound: the doses are then the restored login's, for the family the widgets show.
+    /// while, so its scheduled notice is taken down now.
     static func doseLogged(_ repo: DossierMDRepository) async {
         let publication = repo.tokens.reminderPublication
-        let owner = publication.currentOwner()
-        let familyId: String
-        if case .bound(let lease) = owner { familyId = lease.scope.familyId } else { familyId = WidgetSnapshotStore.read().familyId }
-        let queued = await loggedHere(repo, familyId: familyId)
-        guard let scheduled = publication.scheduledDoses(owner: owner) else { return }
+        guard let lease = publication.capture() else {
+            let familyId = WidgetSnapshotStore.read().familyId
+            let queued = await loggedHere(repo, familyId: familyId)
+            publication.takeDownUnbound { doseCovered($0, $1, by: queued, familyId: familyId) }
+            return
+        }
+        let queued = await loggedHere(repo, familyId: lease.scope.familyId)
+        guard let scheduled = publication.scheduledDoses(lease: lease) else { return }
         publication.takeDown(scheduled.filter {
-            doseCovered($0.key, $0.value, by: queued, familyId: familyId)
-        }.map { $0.key }, owner: owner)
+            doseCovered($0.key, $0.value, by: queued, familyId: lease.scope.familyId)
+        }.map { $0.key }, lease: lease)
     }
 
     /// A dose was ticked on a widget. `LogDoseIntent` runs in this process, launching it when needed.

@@ -40,6 +40,20 @@ enum WidgetRefresh {
         WidgetSnapshotStore.setLockState(lockArmed: lockArmed, hasSession: hasSession, lockDueAtMs: lockDueAtMs, lockDeadline: lockDeadline, foregroundLease: foregroundLease)
         WidgetCenter.shared.reloadAllTimelines()
     }
+
+    /// The lock state a new process publishes. A lock timeout still running from before the process ended
+    /// keeps running: a dose ticked on a widget launches the app, and that must not be what locks the
+    /// widget and drops the tap (`LogDoseIntent`).
+    static func setLockStateOnLaunch(lockArmed: Bool, hasTokens: Bool) {
+        let before = WidgetSnapshotStore.read()
+        if lockArmed, before.lockArmed == true, let deadline = before.lockDeadline,
+           before.canWrite(at: widgetEpochMs(Date())) {
+            setLockState(lockArmed: true, hasSession: true, lockDeadline: deadline)
+        } else {
+            setLockState(lockArmed: lockArmed, hasSession: widgetSessionOnLaunch(lockArmed: lockArmed, hasTokens: hasTokens))
+        }
+    }
+
     /// How many rows a list widget draws, and how many points each sparkline gets.
     private static let rows = 6
     private static let vitalSeries = 4

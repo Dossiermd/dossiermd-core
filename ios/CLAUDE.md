@@ -42,7 +42,8 @@ families** (`.accessoryCircular`/`.accessoryRectangular`/`.accessoryInline`) cov
 *and* Apple Watch complications, so there is no separate watchOS target. Interactive taps are
 `AppIntent`s. The water tap runs in the EXTENSION, which cannot reach the repository; the dose tick
 (`LogDoseIntent`, a `LiveActivityIntent`) runs in the app's process, so that it can take the dose's
-waiting reminder down at once (`Reminders.widgetDoseTapped`). Both queue into
+waiting reminder down at once (`Reminders.widgetDoseTapped`). That can launch the app, so a launch keeps a
+lock timeout that is still running (`WidgetRefresh.setLockStateOnLaunch`). Both queue into
 `WidgetActionQueue` and the app sends them through the same wrappers on its next run (a tap is
 optimistic; the widget shows the bump immediately). `WidgetRefresh.clear()` fires on logout and
 duress, the twin of Android's `clearWidgets`.

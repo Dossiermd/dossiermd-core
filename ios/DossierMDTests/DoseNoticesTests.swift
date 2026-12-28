@@ -476,20 +476,28 @@ final class DoseNoticesTests: XCTestCase {
         }
     }
 
-    /// The tap itself launches the app: no session is bound yet, and none will be soon.
+    /// The tap itself launches the app: no session is bound yet, and none will be soon. With an app lock
+    /// the login can't even be read until the unlock.
     @MainActor
-    func testATapInAJustLaunchedAppTakesTheNoticeDown() async {
-        let f = fixture([item()])
-        await f.start().value
-        _ = tick()
-        let restarted = TokenStore(reminderDelivery: f.fake.delivery)
-        let api = ApiService(tokens: restarted, session: ReminderLifecycleURLProtocol.session())
-        let repo = DossierMDRepository(api: api, rawApi: api, tokens: restarted)
-        XCTAssertNil(restarted.reminderPublication.capture())
-        await Reminders.doseLogged(repo)
-        XCTAssertFalse(f.pendingIds.contains(first))
-        XCTAssertEqual(restarted.scheduledDoses()[first]?.takenDown, true)
-        XCTAssertEqual(f.pendingIds.count, 6)
+    func testATapInAJustLaunchedAppTakesTheNoticeDown() async throws {
+        for locked in [false, true] {
+            let f = fixture([item()])
+            if locked {
+                f.tokens.setMemoryTokens(f.tokens.accessToken(), f.tokens.refreshToken())
+                try f.tokens.enablePinLock(PinLock.seal("246810", Data("sealed.refresh.token".utf8)), PinLock.sealFillerDuress())
+            }
+            await f.start().value
+            _ = tick()
+            let restarted = TokenStore(reminderDelivery: f.fake.delivery)
+            let api = ApiService(tokens: restarted, session: ReminderLifecycleURLProtocol.session())
+            let repo = DossierMDRepository(api: api, rawApi: api, tokens: restarted)
+            XCTAssertNil(restarted.reminderPublication.capture())
+            await Reminders.doseLogged(repo)
+            XCTAssertFalse(f.pendingIds.contains(first))
+            XCTAssertEqual(restarted.scheduledDoses()[first]?.takenDown, true)
+            XCTAssertEqual(f.pendingIds.count, 6)
+            await f.close()
+        }
     }
 
     /// The system runs the intent in the app's process, where the launch has told it what to do.
