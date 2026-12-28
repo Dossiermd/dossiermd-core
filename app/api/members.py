@@ -86,6 +86,7 @@ from app.services import auth_links
 from app.services import records as records_service
 from app.services.api_key import lock_credential_user
 from app.services.erasure.cut import cut_person
+from app.services.family_live import publish_each, tree_families
 from app.services.family_tree import (
     DEFAULT_MAX_UNITS,
     assemble_connected_tree,
@@ -361,9 +362,10 @@ async def create_member(
         dispatcher=dispatcher,
     )
     # Commit then broadcast so other views/devices (people list, tree) refetch live.
+    trees = await tree_families(session, family_id)
     await commit_and_run_followups(session)
     await publish_change(redis, family_id, "members")
-    await publish_change(redis, family_id, "tree")
+    await publish_each(redis, trees, "tree")
     if rel is not None:
         await publish_change(redis, family_id, "relationships")
     if created_record:
@@ -558,9 +560,10 @@ async def update_member(
         family_id=family_id,
         resource=str(member.id),
     )
+    trees = await tree_families(session, family_id)
     await commit_and_run_followups(session)
     await publish_change(redis, family_id, "members")
-    await publish_change(redis, family_id, "tree")
+    await publish_each(redis, trees, "tree")
     if created_record:
         await publish_change(redis, family_id, "records")
     if silenced:
@@ -656,11 +659,12 @@ async def delete_member(
         family_id=family_id,
         resource=str(member_id),
     )
+    trees = await tree_families(session, family_id)
     await session.commit()
     await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
     await wake_erasure_safely(dispatcher)
     await publish_change(redis, family_id, "members")
-    await publish_change(redis, family_id, "tree")
+    await publish_each(redis, trees, "tree")
     return ErasureAcceptedOut(request_id=erasure.id)
 
 
@@ -954,8 +958,9 @@ async def create_relationship(
     rel = await _add_relationship(session, family_id, req, current)
     if reservation is not None:
         reservation.resource_id = rel.id
+    trees = await tree_families(session, family_id)
     await session.commit()
-    await publish_change(redis, family_id, "tree")
+    await publish_each(redis, trees, "tree")
     await publish_change(redis, family_id, "relationships")
     return rel
 
@@ -992,8 +997,9 @@ async def delete_relationship(
         family_id=family_id,
         resource=str(relationship_id),
     )
+    trees = await tree_families(session, family_id)
     await session.commit()
-    await publish_change(redis, family_id, "tree")
+    await publish_each(redis, trees, "tree")
     await publish_change(redis, family_id, "relationships")
 
 

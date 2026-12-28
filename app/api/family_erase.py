@@ -35,6 +35,7 @@ from app.services import auth_links
 from app.services.api_key import lock_credential_user
 from app.services.erasure.cut import MembershipChangedError, cut_family
 from app.services.erasure.preparation import prepare_erasure
+from app.services.family_live import connected_families, publish_each, tree_families
 from app.services.retry_errors import AUTH_RESPONSES
 from app.tasks import TaskDispatcher, wake_erasure_safely
 
@@ -173,9 +174,13 @@ async def erase(
                 raise HTTPException(status.HTTP_404_NOT_FOUND, "family not found") from exc
     except MembershipChangedError:
         raise HTTPException(409, "Your family access changed. Please try again.") from None
+    trees = await tree_families(session, family_id)
+    connected = await connected_families(session, family_id)
     await session.commit()
     await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
     await wake_erasure_safely(dispatcher)
+    await publish_each(redis, trees, "tree")
+    await publish_each(redis, connected, "connections")
     new_family_id = next(
         (r.new_family_id for r in result.reprovisioned if r.user_id == current.user.id), None
     )

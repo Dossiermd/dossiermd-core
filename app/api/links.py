@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime
 import uuid
+from collections.abc import Collection
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from sqlalchemy import or_, select
@@ -48,6 +49,7 @@ from app.services.connection_authority import (
     require_connection_side,
 )
 from app.services.exercise import create_routine
+from app.services.family_live import publish_each, tree_families
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.link_names import forget_link_names, open_link_name, seal_link_name, shown_name
@@ -57,16 +59,17 @@ from app.services.ratelimit import connection_admit
 router = APIRouter(tags=["links"])
 
 
-async def _publish_links(redis, conn: UnitConnection, *, notify: uuid.UUID | None = None) -> None:
-    """Tell both units' channels their links changed (live UI), and optionally
-    nudge `notify`'s notifications channel. Also refreshes `members`/`tree` so the
-    "Linked" badge and connected tree update live when a link is confirmed/removed."""
+async def _publish_links(
+    redis, conn: UnitConnection, *, notify: uuid.UUID, trees: Collection[uuid.UUID] = ()
+) -> None:
+    """Tell both units' channels their links changed (live UI), and
+    nudge `notify`'s notifications channel. Also refreshes `members` for the "Linked" badge,
+    and `tree` for every family in `trees` when a link is confirmed/removed."""
     for fid in (conn.requester_family_id, conn.addressee_family_id):
         await publish_change(redis, fid, "links")
         await publish_change(redis, fid, "members")
-        await publish_change(redis, fid, "tree")
-    if notify is not None:
-        await publish_change(redis, notify, "notifications")
+    await publish_each(redis, trees, "tree")
+    await publish_change(redis, notify, "notifications")
 
 
 async def _clear_link_notification(
@@ -396,8 +399,9 @@ async def confirm_link(
             )
         )
     [out] = await _links_out(session, [link], family_id, is_admin=True, work_done=True)
+    trees = await tree_families(session, family_id)
     await session.commit()
-    await _publish_links(redis, conn, notify=link.b_family_id)
+    await _publish_links(redis, conn, notify=link.b_family_id, trees=trees)
     await publish_change(redis, link.a_family_id, "notifications")
     return out
 
@@ -416,6 +420,7 @@ async def remove_link(
     conn, link = await _lock_link(session, link_id, family_id, current.user.id)
     if link.status not in ACTIVE_LINK_STATUSES:
         raise HTTPException(status.HTTP_409_CONFLICT, f"link is {link.status.value}")
+    trees = await tree_families(session, family_id)  # before the link is cut
     link.status = LinkStatus.removed
     forget_link_names(link)
     await record_audit(
@@ -429,7 +434,7 @@ async def remove_link(
     await _clear_link_notification(session, link.id, link.b_family_id)
     [out] = await _links_out(session, [link], family_id, is_admin=True, work_done=True)
     await session.commit()
-    await _publish_links(redis, conn, notify=link.b_family_id)
+    await _publish_links(redis, conn, notify=link.b_family_id, trees=trees)
     return out
 
 

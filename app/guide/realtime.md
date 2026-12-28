@@ -53,8 +53,16 @@ Two complementary mechanisms, each the right tool for its case:
 - **Cross-family changes (connections, links, tree, shares, emergency access).** Server rules:
   **commit, then publish** (a hint sent before commit lets the refetch read the old state), and
   target families come from DB rows (`conn.other_family(...)`, the share row, the grant) — never
-  from request input. A change that touches two families publishes to BOTH: disconnect
-  (`connections`, `links`, `tree`, `notifications`, `shares`, `break-glass` and `members` — the
+  from request input. A connected tree also shows people of families farther away, so a change to
+  people, relationships or links sends `tree` to every family the confirmed links reach
+  (`tree_families` in `app/services/family_live.py`, nearest first within the tree's budget).
+  Read those families BEFORE the commit: a query after it could fail and lose an answer that is
+  shown only once, and a cut link leaves nothing to follow. A deletion that keeps the person's
+  place sends it again when the worker has finished. Deleting a family also sends `connections`
+  to the families connected to it. Closing an account sends `shares` to every recipient of a
+  record it takes back.
+  A change that touches two families publishes to BOTH: disconnect
+  (`connections`, `links`, `notifications`, `shares`, `break-glass` and `members` — the
   last because it clears the other family's "linked" badge and may copy preserved people),
   record share revoke (the `shares`
   resource, to owner + recipient), the worker's `propagate_record_job` (`shares` to the record's
@@ -62,7 +70,8 @@ Two complementary mechanisms, each the right tool for its case:
   every break-glass grant/request/veto/release/reissue (`break-glass` to owner + grantee). Those
   views are keyed differently from the resource, so the web maps each resource to every view
   built from it — `REALTIME_FANOUT` in `web/src/lib/realtime.ts` (`links` → connected tree +
-  family history; `tree` → connected tree + hereditary risk; `shares` → family history + the
+  family history; `tree` → connected tree + hereditary risk + family history; `members` → each
+  person page; `shares` → family history + the
   sharing overview; `connections` → the sharing overview; `break-glass` → grants, requests,
   availability + the sharing overview). The bridge cancels any in-flight fetch THEN invalidates
   (`refreshQuery`), so a response requested before a revoke can't land as fresh, and after the

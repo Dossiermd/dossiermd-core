@@ -131,6 +131,7 @@ export function EditDetailsDialog({
       qc.invalidateQueries({ queryKey: ["measurements", familyId] });
       // Name/sex/birth/deceased/blood-type also show on the cross-family merged tree.
       qc.invalidateQueries({ queryKey: ["connected-tree", familyId] });
+      qc.invalidateQueries({ queryKey: ["hereditary-risk", familyId] });
       // A cause-of-death condition record may have been created — refresh records views.
       if (marksNewlyDeceased && cause.trim())
         qc.invalidateQueries({ queryKey: ["records", familyId] });

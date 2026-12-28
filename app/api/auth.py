@@ -62,6 +62,7 @@ from app.models.family import FamilyMember, Invitation, InvitationStatus, Member
 from app.models.passkey import WebauthnCredential
 from app.models.password_reset_hold import PasswordResetHold
 from app.models.schedule import Notification
+from app.models.share import SharedRecord
 from app.models.user import User
 from app.realtime import publish_change, publish_user_change
 from app.schemas import (
@@ -187,6 +188,7 @@ from app.services.factors import (
     consume_factor,
     pending_live,
 )
+from app.services.family_live import connected_families, publish_each, tree_families
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.invitations import (
     apply_acceptance,
@@ -1869,6 +1871,7 @@ async def _complete_invite_graduation(
     # the family they unlock must be durable first.
     user.email_verified_at = datetime.now(UTC)
     ev.consume(challenge)
+    trees = await tree_families(session, invitation.family_id)
     await ip.check_graduation_lease()
     async with _session_refusals(session):
         out, _ = await _issue_session(
@@ -1883,9 +1886,10 @@ async def _complete_invite_graduation(
     await dispatch_move_out_scans(session, prepared, dispatcher)
     await wake_erasure_safely(dispatcher)
     for fid in (invitation.family_id, outcome.new_family_id):
-        for resource in ("members", "tree", "connections", "links", "notifications"):
+        for resource in ("members", "connections", "links", "notifications"):
             with contextlib.suppress(Exception):  # realtime is best-effort
                 await publish_change(redis, fid, resource)
+    await publish_each(redis, trees | {outcome.new_family_id}, "tree")
     graduated = (
         BrowserInvitationGraduatedOut
         if isinstance(out, BrowserSessionOut)
@@ -3440,10 +3444,12 @@ async def close_account(
         owner_proof=req,
         passkey=reauth_passkey(req),
     )
-    revoked = 0
+    revoked: list[SharedRecord] = []
+    left: dict[uuid.UUID, list[Membership]] = {}
 
     async def prepare(by_family: dict[uuid.UUID, list[Membership]]) -> str:
-        nonlocal revoked
+        nonlocal revoked, left
+        left = by_family
         if membership_signature(by_family) != membership_proof:
             raise MembershipChangedError
         # erase_login holds the frozen family set and refreshed credential row.
@@ -3490,7 +3496,7 @@ async def close_account(
         if req.shared_data == "revoke":
             revoked = await revoke_shares_by_user(session, current.user.id, current.principal)
         return (
-            f"shared_data={req.shared_data}, revoked={revoked}, "
+            f"shared_data={req.shared_data}, revoked={len(revoked)}, "
             f"families_erased={len(sole_families)}"
         )
 
@@ -3519,13 +3525,28 @@ async def close_account(
                 "message": "Your families changed while closing. Please try again.",
             },
         ) from None
+    trees: set[uuid.UUID] = set()
+    connected: set[uuid.UUID] = set()
+    for family_id, memberships in left.items():
+        trees |= await tree_families(session, family_id)
+        if len(memberships) == 1:  # the family goes with its only login
+            connected |= await connected_families(session, family_id)
+    share_families = {fid for s in revoked for fid in (s.owner_family_id, s.recipient_family_id)}
     await session.commit()
     await auth_links.invalidate_auth_links(redis, email=link_email, credential_epoch=link_epoch)
     await wake_erasure_safely(dispatcher)
+    for resource, families in (
+        ("members", left),
+        ("memberships", left),
+        ("tree", trees),
+        ("connections", connected),
+        ("shares", share_families),
+    ):
+        await publish_each(redis, families, resource)
     return CloseAccountResponse(
         closed=True,
         shared_data=req.shared_data,
-        shares_revoked=revoked,
+        shares_revoked=len(revoked),
         families_erased=fams,
         request_id=parent.id,
     )

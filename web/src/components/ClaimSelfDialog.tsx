@@ -40,7 +40,7 @@ function ClaimSelfForm({ familyId, memberId, open, onOpenChange }: Props) {
     try {
       const target = await api.claimSelf(familyId, memberId, code.trim());
       if (!alive.current) return;
-      for (const key of ["members", "member", "tree", "connected-tree", "connections"]) void qc.invalidateQueries({ queryKey: [key, familyId] });
+      for (const key of ["members", "member", "tree", "connected-tree", "hereditary-risk", "connections"]) void qc.invalidateQueries({ queryKey: [key, familyId] });
       void refreshUser();
       setCode("");
       onOpenChange(false);

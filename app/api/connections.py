@@ -63,6 +63,7 @@ from app.services.connection_codes import (
     resolve_connection_code,
     revoke_connection_code,
 )
+from app.services.family_live import publish_each, tree_families
 from app.services.family_tree import (
     assemble_connected_tree,
     own_person,
@@ -680,6 +681,7 @@ async def revoke_connection(
             actor_user_id=current.user.id,
         )
 
+    trees = await tree_families(session, family_id)  # before the links are cut
     conn.status = ConnectionStatus.revoked
     # Sever the connection's identity links + clear their stale notifications so nothing
     # dangles on the dead connection (runs AFTER preserve, which needs the links intact).
@@ -725,11 +727,12 @@ async def revoke_connection(
     await _publish_both(redis, conn)
     # After commit, unconditionally: a disconnect changes BOTH units' links, members (severed
     # links clear each side's "Linked · X"; preserve also adds managed members to the revoking
-    # unit), connected tree, bell, shares and emergency access, and the other unit's open views
-    # must drop what they can no longer see.
+    # unit), bell, shares and emergency access, and the other unit's open views must drop what
+    # they can no longer see. The connected tree changes for every family linked to either.
     for fid in (conn.requester_family_id, conn.addressee_family_id):
-        for resource in ("links", "members", "tree", "notifications", "shares", "break-glass"):
+        for resource in ("links", "members", "notifications", "shares", "break-glass"):
             await publish_change(redis, fid, resource)
+    await publish_each(redis, trees | {conn.requester_family_id, conn.addressee_family_id}, "tree")
     if preserve:
         await publish_change(redis, family_id, "relationships")
     return revoked

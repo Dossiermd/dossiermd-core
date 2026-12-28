@@ -1899,7 +1899,7 @@ async def erasure_wake(ctx: dict[str, Any]) -> int:
     from app.services.erasure.engine import run_due_erasures
     from app.services.erasure.outbox import run_due_side_effects
 
-    done = await run_due_erasures()
+    done = await run_due_erasures(redis=ctx.get("redis"))
     await run_due_side_effects()
     return done
 
@@ -1907,7 +1907,7 @@ async def erasure_wake(ctx: dict[str, Any]) -> int:
 async def erasure_sweep(ctx: dict[str, Any]) -> int:
     from app.services.erasure.engine import run_due_erasures
 
-    return await run_due_erasures()
+    return await run_due_erasures(redis=ctx.get("redis"))
 
 
 async def deliver_security_notices_job(ctx: dict[str, Any]) -> int:

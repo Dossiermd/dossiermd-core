@@ -32,11 +32,12 @@ export const REALTIME_FANOUT: Readonly<Record<string, readonly string[]>> = {
   ],
   connections: ["shares-overview"],
   links: ["connected-tree", "family-history"],
-  tree: ["connected-tree", "hereditary-risk"],
+  // Who is related to whom decides whose conditions family history lists.
+  tree: ["connected-tree", "hereditary-risk", "family-history"],
   shares: ["family-history", "shares-overview"],
   // A measurement summary leaves out the adult blood pressure category for a minor, so it
-  // depends on the person's birth and death dates.
-  members: ["measurements"],
+  // depends on the person's birth and death dates. `member` is one person's own page.
+  members: ["measurements", "member"],
   "report-schedules": ["shares-overview"],
   "break-glass": ["break-glass-grants", "break-glass-requests", "break-glass-available", "shares-overview"],
 };
