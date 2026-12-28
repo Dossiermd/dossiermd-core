@@ -9,7 +9,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Literal
 
-from sqlalchemy import and_, case, func, or_
+from sqlalchemy import and_, case, func, inspect, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -564,6 +564,11 @@ def activate_key_unwrap_aggregation(session: AsyncSession) -> None:
     session.info.setdefault(_KEY_UNWRAP_BUFFER, {})
 
 
+def _rolled_back(row: AuditLog) -> bool:
+    """The row was added and its transaction or savepoint was undone; a committed row is not."""
+    return bool(inspect(row).transient)
+
+
 async def record_audit(
     session: AsyncSession,
     *,
@@ -584,7 +589,8 @@ async def record_audit(
     When a request has activated ``key_unwrap`` aggregation, repeated ``key_unwrap`` rows
     for the same ``(family, actor)`` are folded into a single row (count in the reason)
     instead of one row per boundary open. A committed row never changes: the off-database copy
-    may already hold it, so the next open starts a new row."""
+    may already hold it, so the next open starts a new row. A row lost to a rollback passes its
+    count on to the next one (``save_lost_key_unwraps`` at the latest)."""
     fields = sanitize_audit_fields(action, resource, reason, details=details)
     evidence = audit_request_context()
     sink_pending = get_settings().audit_sink_enabled
@@ -592,9 +598,9 @@ async def record_audit(
     if buf is not None and action is AuditAction.key_unwrap:
         # Aggregate onto one pending row per (family, actor) for this request. The row is
         # added to (and committed by) the request session; subsequent opens bump the
-        # count in place. A savepoint rollback can expunge the row while leaving its
-        # buffer entry behind, and a commit ends the row's transaction; the next open starts a
-        # fresh row and count in both cases.
+        # count in place. A commit ends the row's transaction, and the next open starts a
+        # fresh row and count. A rollback removes the row but not its buffer entry; the next
+        # open starts a fresh row that carries the lost count on.
         key = (family_id, actor_type, actor_id)
         increment = details.count if details is not None and details.count is not None else 1
         entry = buf.get(key)
@@ -603,6 +609,8 @@ async def record_audit(
             or entry[0] not in session
             or entry[3] is not session.sync_session.get_transaction()
         ):
+            if entry is not None and _rolled_back(entry[0]):
+                increment += entry[1]
             row: AuditLog = AuditLog(
                 actor_type=actor_type,
                 actor_id=actor_id,
@@ -655,27 +663,30 @@ async def record_audit(
     return row
 
 
-async def rollback_keeping_key_unwraps(session: AsyncSession) -> None:
-    """Roll the request back, but keep its log of the family keys it opened.
-
-    For a request that ends its transaction early, to hold no connection during a long wait.
-    Only the aggregated ``key_unwrap`` rows are written again, in a transaction of their own;
-    everything else the request staged is dropped."""
-    transaction = session.sync_session.get_transaction()
-    opened = [
-        (key, entry[1])
-        for key, entry in session.info.get(_KEY_UNWRAP_BUFFER, {}).items()
-        if entry[0] in session and entry[3] is transaction
-    ]
-    await session.rollback()
-    for (family_id, actor_type, actor_id), count in opened:
+async def save_lost_key_unwraps(session: AsyncSession) -> None:
+    """Write again, and commit, the ``key_unwrap`` counts whose row a rollback removed: the keys
+    were opened, whatever became of the request. Call it with no transaction open. It does
+    nothing, and starts no transaction, when no count was lost."""
+    buf = session.info.get(_KEY_UNWRAP_BUFFER, {})
+    lost = [key for key, entry in buf.items() if _rolled_back(entry[0])]
+    for family_id, actor_type, actor_id in lost:
         await record_audit(
             session,
             actor_type=actor_type,
             actor_id=actor_id,
             action=AuditAction.key_unwrap,
             family_id=family_id,
-            details=AuditDetails(count=count),
+            details=AuditDetails(count=0),  # record_audit carries the lost count on
         )
-    if opened:
+    if lost:
         await session.commit()
+
+
+async def rollback_keeping_key_unwraps(session: AsyncSession) -> None:
+    """Roll the request back, but keep its log of the family keys it opened, at once.
+
+    For a request that ends its transaction early, to hold no connection during a long wait.
+    Any other rollback needs no call: the end of the request saves the lost counts
+    (``app.db.request_session``)."""
+    await session.rollback()
+    await save_lost_key_unwraps(session)

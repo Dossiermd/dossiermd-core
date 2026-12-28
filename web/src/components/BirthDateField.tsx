@@ -31,6 +31,7 @@ const TODAY = today(); // TZ-safe device-local date (UTC toISOString rolled over
 export function BirthDateField({
   birthDate,
   birthYear,
+  deceased = false,
   onChange,
   required = false,
   hint,
@@ -39,6 +40,7 @@ export function BirthDateField({
 }: {
   birthDate: string;
   birthYear: string;
+  deceased?: boolean;
   onChange: (v: { birthDate: string; birthYear: string; unknown: boolean }) => void;
   required?: boolean;
   hint?: string;
@@ -56,15 +58,15 @@ export function BirthDateField({
   // only while the year is still that date's.
   const lastExactDate = useRef("");
   const problemId = useId();
-  // The free-text year box accepts any four digits; say so at once when it's in the future
-  // (the one check this field can make alone — the forms check the rest). Shown whenever no
+  // The free-text year box accepts any four digits; say so at once when it's in the future or
+  // too long ago for a living person (the forms check the rest). Shown whenever no
   // exact date backs the year, which is always the case in year mode.
   const yearProblem = birthDate
     ? null
     : lifeDatesProblem({
         birthDate: "",
         birthYear,
-        deceased: false,
+        deceased,
         deceasedOn: "",
         deceasedApproximate: false,
         today: today(),

@@ -839,6 +839,9 @@
         "app.services.erasure.login.erase_login",
         "app.services.family_erase.login_memberships",
         "app.services.family_erase.membership_signature",
+        "app.services.family_live.going_from",
+        "app.services.family_live.publish_each",
+        "app.services.family_live.publish_going",
         "app.services.sharing.revoke_shares_by_user",
         "app.services.units.has_surviving_owner",
         "app.tasks.wake_erasure_safely"
@@ -2441,10 +2444,13 @@
         "app.deps.get_current_user > app.db.get_session",
         "app.deps.require_locked_family_access > app.db.get_session",
         "app.deps.require_locked_family_admin > app.db.get_session",
-        "app.api.units.remove_membership > app.db.get_session"
+        "app.api.units.remove_membership > app.db.get_session",
+        "app.api.units.remove_membership > app.deps.get_redis"
       ],
       "direct_calls": [
         "app.api.units._family_memberships",
+        "app.realtime.publish_change",
+        "app.realtime.publish_user_change",
         "app.services.units.can_manage_membership",
         "app.services.units.detach_login",
         "app.services.units.has_surviving_owner"
@@ -2507,6 +2513,9 @@
         "app.services.auth_links.auth_credential_epoch",
         "app.services.auth_links.invalidate_changed_auth_links",
         "app.services.erasure.cut.cut_person",
+        "app.services.family_live.going_from",
+        "app.services.family_live.publish_each",
+        "app.services.family_live.publish_going",
         "app.services.inbound_mail.retention.lock_user_inbound_families",
         "app.services.integration_authority.family_actor_allowed",
         "app.services.members.get_member",
@@ -2708,6 +2717,8 @@
         "app.services.family_claim.finish",
         "app.services.family_claim.require_live_link",
         "app.services.family_claim.require_sole_family",
+        "app.services.family_live.going_from",
+        "app.services.family_live.publish_going",
         "app.tasks.wake_erasure_safely"
       ],
       "endpoint": "app.api.units.finish_family_claim",
@@ -2754,6 +2765,8 @@
         "app.services.auth_links.invalidate_changed_auth_links",
         "app.services.erasure.cut.cut_family",
         "app.services.erasure.preparation.prepare_erasure",
+        "app.services.family_live.going_from",
+        "app.services.family_live.publish_going",
         "app.tasks.wake_erasure_safely"
       ],
       "endpoint": "app.api.family_erase.erase",
@@ -2989,6 +3002,8 @@
         "app.services.breakglass.sever_emergency_access",
         "app.services.connection_authority.lock_connection_sides",
         "app.services.connection_authority.sever_connection_links",
+        "app.services.family_live.publish_each",
+        "app.services.family_live.tree_families",
         "app.services.sharing.revoke_outgoing_shares"
       ],
       "endpoint": "app.api.connections.revoke_connection",
@@ -3040,6 +3055,7 @@
         "app.models.schedule.Notification",
         "app.realtime.publish_change",
         "app.security.tno_metadata.open_tno_grant_cipher",
+        "app.services.family_live.tree_families",
         "app.services.link_names.open_link_name",
         "app.services.link_names.seal_link_name",
         "app.services.members.get_member",
@@ -3064,6 +3080,7 @@
         "app.api.links._lock_link",
         "app.api.links._publish_links",
         "app.audit.log.record_audit",
+        "app.services.family_live.tree_families",
         "app.services.link_names.forget_link_names",
         "app.services.ratelimit.connection_admit"
       ],
@@ -3179,6 +3196,8 @@
         "app.schemas.quota.quota_responses",
         "app.security.locks.acquire_family_crypto_lock",
         "app.security.tno_metadata.open_tno_grant_cipher",
+        "app.services.family_live.publish_each",
+        "app.services.family_live.tree_families",
         "app.services.idempotency.form_endpoint",
         "app.services.idempotency.reserve",
         "app.services.life_dates.life_date_errors",
@@ -3186,7 +3205,8 @@
         "app.services.quota.ensure_member_seat",
         "app.services.quota.get_family",
         "app.services.quota.lock_family",
-        "app.tasks.commit_and_run_followups"
+        "app.tasks.commit_and_run_followups",
+        "app.tasks.publish_propagated_families"
       ],
       "endpoint": "app.api.members.create_member",
       "middleware": 0,
@@ -3330,9 +3350,12 @@
         "app.security.tno_metadata.open_tno_grant_cipher",
         "app.security.tno_metadata.persist_and_mask_member_name",
         "app.services.claim_grants.revoke_claim_grants_after_age_change",
+        "app.services.family_live.publish_each",
+        "app.services.family_live.tree_families",
         "app.services.life_dates.life_date_errors",
         "app.services.schedule.silence_member_reminders",
-        "app.tasks.commit_and_run_followups"
+        "app.tasks.commit_and_run_followups",
+        "app.tasks.publish_propagated_families"
       ],
       "endpoint": "app.api.members.update_member",
       "middleware": 0,
@@ -3359,13 +3382,14 @@
         "app.audit.log.record_audit",
         "app.deps.require_family_admin",
         "app.deps.require_locked_family_access",
-        "app.realtime.publish_change",
         "app.schemas.ErasureAcceptedOut",
         "app.schemas.MemberDeleteRequest",
         "app.services.api_key.lock_credential_user",
         "app.services.auth_links.auth_credential_epoch",
         "app.services.auth_links.invalidate_changed_auth_links",
         "app.services.erasure.cut.cut_person",
+        "app.services.family_live.going_from",
+        "app.services.family_live.publish_going",
         "app.services.members.require_person_departure_authority",
         "app.tasks.wake_erasure_safely"
       ],
@@ -3535,6 +3559,8 @@
         "app.api.members._add_relationship",
         "app.realtime.publish_change",
         "app.security.locks.acquire_family_crypto_lock",
+        "app.services.family_live.publish_each",
+        "app.services.family_live.tree_families",
         "app.services.idempotency.form_endpoint",
         "app.services.idempotency.reserve"
       ],
@@ -3566,7 +3592,9 @@
       ],
       "direct_calls": [
         "app.audit.log.record_audit",
-        "app.realtime.publish_change"
+        "app.realtime.publish_change",
+        "app.services.family_live.publish_each",
+        "app.services.family_live.tree_families"
       ],
       "endpoint": "app.api.members.delete_relationship",
       "middleware": 0,
@@ -3672,6 +3700,7 @@
         "app.deps.get_current_user > app.db.get_session",
         "app.deps.require_family_member > app.db.get_session",
         "app.api.records.create_record > app.db.get_session",
+        "app.api.records.create_record > app.deps.get_redis",
         "app.api.records.create_record > app.deps.get_dispatcher"
       ],
       "direct_calls": [
@@ -3682,7 +3711,8 @@
         "app.services.records.create_record",
         "app.services.records.refuse_record_date",
         "app.services.search_index.invalidate",
-        "app.tasks.commit_and_run_followups"
+        "app.tasks.commit_and_run_followups",
+        "app.tasks.publish_propagated_families"
       ],
       "endpoint": "app.api.records.create_record",
       "middleware": 0,
@@ -4337,6 +4367,7 @@
         "decrypt: app.api.measurement.batch_log_measurements > app.api.measurement._refresh_replaced_mirrors > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher",
         "decrypt: app.api.measurement.batch_log_measurements > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.measurement.batch_log_measurements > app.services.measurement.overwrite_chunk_readings > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.measurement.batch_log_measurements > app.services.measurement.stored_already > app.security.boundary.open_family_cipher",
         "decrypt: app.api.measurement.batch_log_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope"
       ],
       "dependencies": [
@@ -4352,6 +4383,7 @@
         "app.api.measurement._bump_source",
         "app.api.measurement._held_copies",
         "app.api.measurement._keep_in_place",
+        "app.api.measurement._may_read_measurements",
         "app.api.measurement._out",
         "app.api.measurement._refresh_replaced_mirrors",
         "app.api.measurement.publish_member_families",
@@ -4383,6 +4415,7 @@
         "app.services.measurement.measurement_writer_source",
         "app.services.measurement.mirror_rollup_keys",
         "app.services.measurement.overwrite_chunk_readings",
+        "app.services.measurement.stored_already",
         "app.services.measurement.stored_custom_name",
         "app.services.measurement.stored_spelling",
         "app.services.profile_sync.copied_instants",
@@ -4957,7 +4990,6 @@
         "app.api.measurement._read_health_import",
         "app.api.measurement._require_member",
         "app.api.measurement.publish_member_families",
-        "app.audit.log.rollback_keeping_key_unwraps",
         "app.deps.require_family_member",
         "app.deps.require_locked_family_access",
         "app.models.measurement.ObservationSource",
@@ -5028,7 +5060,6 @@
         "app.api.measurement._read_health_import",
         "app.api.measurement._require_member",
         "app.audit.log.record_audit",
-        "app.audit.log.rollback_keeping_key_unwraps",
         "app.config.get_settings",
         "app.schemas.ImportLimits",
         "app.security.boundary.open_family_cipher",
@@ -5060,7 +5091,6 @@
         "app.api.measurement._import_dedup_refusal",
         "app.api.measurement.publish_member_families",
         "app.audit.log.record_audit",
-        "app.audit.log.rollback_keeping_key_unwraps",
         "app.deps.refresh_current_user",
         "app.deps.require_family_member",
         "app.deps.require_locked_family_access",
@@ -9571,10 +9601,12 @@
         "app.api.lab.get_biological_age > app.db.get_session"
       ],
       "direct_calls": [
+        "app.api.lab._now",
         "app.schemas.PhenoAgeContributorOut",
         "app.schemas.PhenoAgeOut",
         "app.services.lab.phenoage_for_member",
-        "app.services.members.get_member"
+        "app.services.members.get_member",
+        "app.services.supplement.account_day"
       ],
       "endpoint": "app.api.lab.get_biological_age",
       "middleware": 0,
@@ -10005,6 +10037,8 @@
         "app.realtime.publish_change",
         "app.security.boundary.open_family_cipher",
         "app.security.locks.acquire_family_crypto_lock",
+        "app.services.family_live.publish_each",
+        "app.services.family_live.tree_families",
         "app.services.feature_flags.PolicyAction",
         "app.services.feature_flags.PolicyActor",
         "app.services.feature_flags.require_target_policy",
@@ -10088,6 +10122,8 @@
         "app.realtime.publish_change",
         "app.security.boundary.open_family_cipher",
         "app.security.locks.acquire_family_crypto_lock",
+        "app.services.family_live.publish_each",
+        "app.services.family_live.tree_families",
         "app.services.feature_flags.PolicyAction",
         "app.services.feature_flags.PolicyActor",
         "app.services.feature_flags.require_target_policy",
@@ -13617,6 +13653,8 @@
         "app.services.erasure.guard.pending_login_erasure",
         "app.services.erasure.preparation.prepare_erasure",
         "app.services.family_erase.locked_login_memberships",
+        "app.services.family_live.going_from",
+        "app.services.family_live.publish_going",
         "app.services.inbound_mail.retention.lock_user_inbound_families",
         "app.services.moveout.dispatch_move_out_scans",
         "app.services.moveout.move_out_member",
@@ -13758,6 +13796,7 @@
         "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.api.measurement._refresh_replaced_mirrors > app.services.measurement.refresh_mirror_rollups > app.security.boundary.open_family_cipher",
         "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.services.measurement.overwrite_chunk_readings > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.services.measurement.stored_already > app.security.boundary.open_family_cipher",
         "decrypt: app.api.v1.measurements.batch_create_measurements > app.api.measurement.batch_log_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope"
       ],
       "dependencies": [

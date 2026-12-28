@@ -253,7 +253,7 @@ Twin: Android `data/DossierMDRepository.kt` / `security/VaultCustody.kt`, web `l
   `batchDevice` pass it): the server takes a keyless write only from a request that carries it.
   One exception, as on Android: overwrites of a custom series or a step total (`needsVaultKeysToReplace`) go up
   apart with `keyless: false`, and a 428 there holds them (`HealthSyncResult.heldForKeys`) and the
-  cursor until a sync that has the keys. Any other background write (sleep entries, health sources) goes keyless without the marker,
+  cursor until a sync that has the keys. "Re-import" sends every row that way, and so does the first sync after a sign-in, with `keep_stored`: the server leaves out what it has, so the person's corrections stay. A HealthKit query that failed (`healthReadResult`) also holds the cursor. Any other background write (sleep entries, health sources) goes keyless without the marker,
   is refused, and waits for a foreground sync.
 - **Journal prose.** `journalSealAuthor` is the one rule for which journal is sealed: the person's own,
   shared or not (only `UI/JournalShare.swift` sends its words readable, after a yes on this device);

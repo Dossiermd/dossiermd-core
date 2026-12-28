@@ -140,7 +140,7 @@ struct HealthKitSyncCard: View {
             Button {
                 vm.resyncHealth(session: session)
             } label: {
-                Text("Re-import (fix duplicated / missing readings)").frame(maxWidth: .infinity)
+                Text("Re-import the last year (fix missing readings)").frame(maxWidth: .infinity)
             }
             .disabled(vm.syncing || session.selfMemberId == nil)
             // Glucose only — the one reading whose value decays in minutes. Everything else keeps

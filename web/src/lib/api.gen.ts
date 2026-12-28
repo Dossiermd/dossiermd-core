@@ -17906,6 +17906,12 @@ export interface components {
          *     from device clock skew) must never block a whole device sync. See the batch endpoint.
          */
         MeasurementBatch: {
+            /**
+             * Keep Stored
+             * @description Leave out readings without `overwrite` that are already stored, whoever sent them, instead of adding them again. Needs the family's keys.
+             * @default false
+             */
+            keep_stored: boolean;
             /** Measurements */
             measurements: {
                 [key: string]: unknown;
@@ -17937,7 +17943,7 @@ export interface components {
             skipped_invalid: number;
             /**
              * Skipped Stored
-             * @description Overwrite rows left out because the reading is already stored and the request carried no family keys to replace it with.
+             * @description Rows left out because the reading is already stored, and either the batch asked to keep stored readings or an overwrite carried no family keys to replace it with.
              * @default 0
              */
             skipped_stored: number;
