@@ -1,7 +1,7 @@
 """when a 72-hour recovery last gave a device a family's keys
 
 Revision ID: 0032_recovery_released_at
-Revises: 0029_measurement_left_at
+Revises: 0031_drop_plain_share_links
 Create Date: 2026-12-28
 """
 
@@ -10,7 +10,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0032_recovery_released_at"
-down_revision = "0029_measurement_left_at"
+down_revision = "0031_drop_plain_share_links"
 branch_labels = None
 depends_on = None
 
