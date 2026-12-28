@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 vi.unmock("@/lib/api");
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it } from "vitest";
@@ -93,7 +93,7 @@ it("works while signed in: the rescue that ends this session clears it", async (
   open();
   await press();
   await screen.findByRole("status");
-  await waitFor(() => expect(hasSession()).toBe(false));
+  expect(hasSession()).toBe(false);
 });
 
 it.each([
@@ -107,10 +107,19 @@ it.each([
   open();
   await press();
   await screen.findByRole("status");
-  await waitFor(() => expect(me).toHaveBeenCalledTimes(1));
-  await Promise.resolve(me.mock.results[0].value).catch(() => {});
+  expect(me).toHaveBeenCalledTimes(1);
   expect(hasSession()).toBe(true);
 });
+
+it("shows the outcome when the session check takes too long", async () => {
+  await establishSession({ access_token: "slow-access", token_type: "bearer" });
+  vi.spyOn(api, "rescueAccount").mockResolvedValue({ outcome: "account_secured" });
+  vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise(() => {}));
+  open();
+  await press();
+  expect(screen.queryByText(/^Everyone has been signed out/)).toBeNull();
+  expect(await screen.findByText(/^Everyone has been signed out/, {}, { timeout: 8_000 })).toBeTruthy();
+}, 15_000);
 
 it("checks no session when nobody is signed in", async () => {
   vi.spyOn(api, "rescueAccount").mockResolvedValue({ outcome: "account_secured" });
@@ -118,7 +127,6 @@ it("checks no session when nobody is signed in", async () => {
   open();
   await press();
   await screen.findByRole("status");
-  await new Promise((resolve) => setTimeout(resolve, 0));
   expect(me).not.toHaveBeenCalled();
 });
 

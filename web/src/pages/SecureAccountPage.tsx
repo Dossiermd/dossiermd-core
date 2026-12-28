@@ -73,16 +73,19 @@ function SharesEnded({ ended }: { ended: SharesEnded }) {
   </>;
 }
 
+const SESSION_CHECK_MS = 5_000;
+
 /** The rescue ended every session of the rescued account, and this browser may be signed in to
  *  another one. Only the server knows: a refused read ends the session here, an answered one
- *  leaves it alone. */
+ *  leaves it alone. Waited for, so "Back to sign in" doesn't open the app on a dead session, but not for
+ *  long: the outcome matters more. */
 async function settleOwnSession() {
-  try {
+  const check = async () => {
     await bootstrapSession();
     if (browserSession.snapshot()) await api.me();
-  } catch {
-    // Refused: already signed out. Unreachable: the next request decides.
-  }
+  };
+  // Refused: already signed out. Unreachable or slow: the next request decides.
+  await Promise.race([check().catch(() => {}), new Promise((resolve) => setTimeout(resolve, SESSION_CHECK_MS))]);
 }
 
 /** Public landing of a mailed rescue link (`/secure-account#token=…`). The module entry took the
@@ -108,7 +111,7 @@ export function SecureAccountPage() {
       const result = await api.rescueAccount(token);
       clearRescueToken();
       // Only cancelling a reset leaves sessions alive.
-      if (!OUTCOME_TITLE[result.outcome]) void settleOwnSession();
+      if (!OUTCOME_TITLE[result.outcome]) await settleOwnSession();
       setSharesEnded(result.shares_ended ?? null);
       setOutcome(result.outcome);
     } catch (err) {

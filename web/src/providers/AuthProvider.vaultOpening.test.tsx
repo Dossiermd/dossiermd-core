@@ -197,17 +197,21 @@ describe("a sign-in that is still opening its keys", () => {
     }
   });
 
-  it.each(["code", "passkey"])("ends the session of a %s that is accepted after the person left", async (factor) => {
+  it.each(["code", "passkey", "passkey sign-in"])("ends the session of a %s that is accepted after the person left", async (factor) => {
     await atPasskeyStep();
     const leaving = new AbortController();
     let answer!: () => void;
     const held = () => new Promise<Response>((resolve) => { answer = () => resolve(json(access(1, `access-${server.current}`))); });
     server.extra.set("/auth/passkey-factor/complete", held);
     server.extra.set("/auth/2fa/verify", held);
+    server.extra.set("/auth/passkeys/login/begin", () => json({ handle: "h-1", options: {} }));
+    server.extra.set("/auth/passkeys/login/complete", held);
+    const warning = vi.spyOn(toast, "warning");
     vaultKeyReads = 0;
     let round!: Promise<unknown>;
     act(() => {
-      round = (factor === "passkey" ? auth.completePasskeyFactor!("ch-2", leaving.signal) : auth.completeTwofa("ch-2", "123456", undefined, leaving.signal)).catch((e: unknown) => e);
+      round = (factor === "passkey" ? auth.completePasskeyFactor!("ch-2", leaving.signal)
+        : factor === "passkey sign-in" ? auth.loginWithPasskey(undefined, leaving.signal) : auth.completeTwofa("ch-2", "123456", undefined, leaving.signal)).catch((e: unknown) => e);
     });
     await waitFor(() => expect(answer).toBeDefined());
     leaving.abort();
@@ -216,6 +220,9 @@ describe("a sign-in that is still opening its keys", () => {
     expect(await round).toBe(leaving.signal.reason);
     expect(browserSession.snapshot()).toBeNull();
     expect(vaultKeyReads).toBe(0);
+    // They were never signed in here, so nothing tells them they were signed out.
+    expect(warning).not.toHaveBeenCalled();
+    warning.mockRestore();
     expect(signedInAs()).toBe("none");
     expect(reads).toEqual([]);
   });
