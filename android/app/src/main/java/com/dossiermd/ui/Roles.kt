@@ -164,7 +164,7 @@ fun rememberRetryReady(refusal: ReportRefusal?): Boolean {
 fun ReportRefusalNotice(refusal: ReportRefusal, retryReady: Boolean, onRetry: (() -> Unit)?) {
     Text(refusal.message, color = MaterialTheme.colorScheme.error)
     if (refusal.retryAfterSeconds != null && onRetry != null) {
-        androidx.compose.material3.TextButton(enabled = retryReady, onClick = onRetry) {
+        com.dossiermd.ui.design.TextButton(enabled = retryReady, onClick = onRetry) {
             Text(REPORT_RETRY_LABEL)
         }
     }

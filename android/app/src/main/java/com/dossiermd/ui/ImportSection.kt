@@ -13,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +42,7 @@ import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RowTrail
 import com.dossiermd.ui.design.StatusTag
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Tone
 
 /**

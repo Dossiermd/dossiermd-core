@@ -20,6 +20,12 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -62,8 +68,22 @@ fun HubSubTabs(
             selectedRequester.bringIntoView()
         }
     }
+    val scroll = rememberScrollState()
     Row(
-        modifier.horizontalScroll(rememberScrollState()),
+        modifier
+            // The row fades out at the side that has more tabs, so a cut-off pill reads as "scroll".
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val fade = 28.dp.toPx()
+                if (scroll.canScrollForward) {
+                    drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - fade, size.width), blendMode = BlendMode.DstIn)
+                }
+                if (scroll.canScrollBackward) {
+                    drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, fade), blendMode = BlendMode.DstIn)
+                }
+            }
+            .horizontalScroll(scroll),
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         tabs.forEach { tab ->

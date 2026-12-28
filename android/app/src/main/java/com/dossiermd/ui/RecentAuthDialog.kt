@@ -22,7 +22,10 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.dossiermd.data.*
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.Dialog
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.formDialogProperties
 import com.dossiermd.ui.design.formDialogWidth
 import com.google.gson.JsonParser

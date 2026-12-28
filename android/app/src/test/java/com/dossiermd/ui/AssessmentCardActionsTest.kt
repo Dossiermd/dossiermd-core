@@ -157,7 +157,7 @@ class AssessmentCardActionsTest {
         api.on("$base/assessments", "[]")
 
         compose.onNodeWithText("History (1)").performScrollTo().performClick()
-        compose.onNodeWithText("tap to delete", substring = true).performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Delete assessment of", substring = true).performScrollTo().performClick()
         compose.awaitText("Delete assessment?")
         compose.onNodeWithText("Delete", substring = false).performClick()
 

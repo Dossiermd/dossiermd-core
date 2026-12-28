@@ -19,7 +19,7 @@ internal fun RegimenDisplayFeedback(hasLinkedRegimen: Boolean) {
     val read = LocalRegimenDisplayRead.current
     if (hasLinkedRegimen && read?.error == true) {
         MutedText("Couldn't load private reminder details.")
-        androidx.compose.material3.TextButton(onClick = read.retry) { androidx.compose.material3.Text("Retry") }
+        com.dossiermd.ui.design.TextButton(onClick = read.retry) { androidx.compose.material3.Text("Retry") }
     }
 }
 
@@ -46,7 +46,7 @@ internal fun RegimenDisplayOwner(repo: DossierMDRepository, session: Session, un
         if (denied) {
             ScreenColumn("Your health") {
                 MutedText("Access to this record was rejected. Retry before showing protected health data again.")
-                androidx.compose.material3.TextButton(onClick = { denied = false; retry++ }) { androidx.compose.material3.Text("Retry") }
+                com.dossiermd.ui.design.TextButton(onClick = { denied = false; retry++ }) { androidx.compose.material3.Text("Retry") }
             }
         } else key(retry) {
             RegimenDisplayContent(repo, session, unlocked, countsOnly, { error ->

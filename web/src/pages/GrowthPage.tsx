@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { PageHeader } from "@/components/PageHeader";
 import { LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/input";
@@ -20,6 +21,8 @@ import { measurementForComputation } from "@/lib/units";
 import { today } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
+
+const GROWTH_MAX_MONTHS = Math.max(...GROWTH_CHARTS.map((chart) => chart.maxMonths));
 
 /** Compact age (e.g. "6y" / "8m") — the reference's identity-chip suffix. Measured at death for
  *  someone who has died (`lib/age.ts`), and absent when that day or the birth isn't known. */
@@ -84,6 +87,12 @@ export function GrowthPage() {
   });
 
   const excluded = (measurements.data ?? []).filter((m) => ["weight", "height", "head_circumference", "bmi"].includes(m.metric_type) && !measurementForComputation(m)).length;
+  // Every curve ends at 20, so an adult with no reading from before then would get empty charts.
+  const adultOnly =
+    measurements.isSuccess &&
+    !!member?.birth_date &&
+    monthsBetween(member.birth_date, ageReferenceDay(member, today()) ?? today()) > GROWTH_MAX_MONTHS &&
+    GROWTH_CHARTS.every((chart) => growthPoints(chart, measurements.data, member.birth_date!).length === 0);
   if (!activeUnit) return <LoadingScreen />;
 
   return (
@@ -117,6 +126,11 @@ export function GrowthPage() {
         </p>
       ) : measurements.isLoading ? (
         <PageSkeleton kind="cards" rows={4} />
+      ) : adultOnly ? (
+        <p className="text-sm text-muted-foreground">
+          Growth curves stop at age 20, and there are no readings from before then to plot. Later
+          readings are on the <Link className="font-semibold text-primary hover:underline" to={`/measurements/${activeMember}`}>Measurements page</Link>.
+        </p>
       ) : (
         <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))]">
           {GROWTH_CHARTS.map((chart) => (
@@ -135,7 +149,7 @@ export function GrowthPage() {
       <p className="mt-6 text-xs text-muted-foreground">
         Percentiles are an approximate visualisation from a curated subset of the WHO (0–5y) and CDC
         (BMI 2–20y) growth standards — for tracking, not a clinical growth assessment. Discuss any
-        concern about growth with your pediatrician.
+        concern about growth with your paediatrician.
       </p>
     </div>
   );
@@ -180,6 +194,15 @@ function toPoints(
     .sort((a, b) => a.months - b.months);
 }
 
+/** The readings a chart can plot: those from the ages its curves cover. */
+function growthPoints(chart: GrowthChartDef, measurements: Measurement[], birthDate: string): Pt[] {
+  const raw =
+    chart.metric === "bmi"
+      ? bmiPoints(measurements, birthDate)
+      : toPoints(measurements, chart.source, birthDate);
+  return raw.filter((p) => p.months >= chart.minMonths && p.months <= chart.maxMonths);
+}
+
 function GrowthChartCard({
   chart,
   sex,
@@ -191,13 +214,7 @@ function GrowthChartCard({
   birthDate: string;
   measurements: Measurement[];
 }) {
-  const points = useMemo(() => {
-    const raw =
-      chart.metric === "bmi"
-        ? bmiPoints(measurements, birthDate)
-        : toPoints(measurements, chart.source, birthDate);
-    return raw.filter((p) => p.months >= chart.minMonths && p.months <= chart.maxMonths);
-  }, [chart, measurements, birthDate]);
+  const points = useMemo(() => growthPoints(chart, measurements, birthDate), [chart, measurements, birthDate]);
 
   const sources = chart.metric === "bmi"
     ? measurements.some((m) => m.metric_type === "bmi") ? ["bmi"] : ["weight", "height"]

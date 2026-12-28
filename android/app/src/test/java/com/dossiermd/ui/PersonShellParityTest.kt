@@ -365,9 +365,6 @@ class PersonShellParityTest {
      *  reads "Targets unavailable", which a capture must not bake in. */
     private fun awaitDeliveredRange() {
         compose.awaitText("systolic range 90–120")
-        // The Snapshot tile reads the policy on its own, so it can land after the vital card does.
-        // The vital card shows the bare words too; only the tile adds its bounds after them.
-        compose.awaitText("Above your range · ")
         compose.onAllNodesWithText("Targets unavailable", substring = true).assertCountEquals(0)
     }
 

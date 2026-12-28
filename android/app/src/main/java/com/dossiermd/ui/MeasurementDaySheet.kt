@@ -16,7 +16,10 @@ import com.dossiermd.data.AppGson
 import com.dossiermd.data.MeasurementCreate
 import com.dossiermd.data.QuickLogOutcome
 import com.dossiermd.data.offline.OfflineQueue
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.EntryPage
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 

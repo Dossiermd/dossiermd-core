@@ -249,7 +249,7 @@ class QuickLogRejectionTest {
         compose.onNodeWithText("Queued", substring = false).assertIsDisplayed()
         // Nothing to delete on the server yet, so the row offers no delete affordance.
         compose.onNode(hasText("Insulin rapid", substring = true) and hasClickAction()).assertDoesNotExist()
-        compose.onNodeWithText("tap to delete", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Delete", substring = true).assertDoesNotExist()
         compose.waitForIdle()
         compose.capture("doses-saved-offline")
     }
@@ -301,14 +301,14 @@ class QuickLogRejectionTest {
         val repo = api.repository(vault)
         compose.renderScreen { DosesSection(repo, FAMILY_ID, "mem-1", editable = true, memberName = "Robert Ellison") }
         compose.awaitText("Insulin rapid")
-        compose.onNode(hasText("Insulin rapid", substring = true) and hasClickAction()).performClick()
+        compose.onNode(hasContentDescription("Delete Insulin rapid", substring = true)).performClick()
         compose.awaitText("Delete this dose?")
         inDialog(hasText("Delete", substring = false) and hasClickAction()).performClick()
         compose.awaitText("Couldn't delete this dose.")
 
         // The confirmation stays, the row stays, and the user is told what happened.
         compose.shows("Delete this dose?")
-        compose.onNode(hasText("Insulin rapid", substring = true) and hasClickAction()).assertExists()
+        compose.onNode(hasText("Insulin rapid", substring = true)).assertExists()
         compose.captureDialog("dose-delete-failed")
 
         api.onMethod("$base/doses/d1", "DELETE", "{}", statusCode = 200)

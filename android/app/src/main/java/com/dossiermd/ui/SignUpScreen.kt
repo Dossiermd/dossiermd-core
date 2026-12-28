@@ -7,11 +7,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,7 +30,9 @@ import com.dossiermd.data.AccountAcceptanceRequest
 import com.dossiermd.data.AccountPolicyOut
 import com.dossiermd.data.ResendSignupRequest
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.DossierTextField
+import com.dossiermd.ui.design.TextButton
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 

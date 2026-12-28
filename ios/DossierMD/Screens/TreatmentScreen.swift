@@ -402,9 +402,9 @@ struct TreatmentScreen: View {
                     Button {
                         confirmDelete = c
                     } label: {
-                        Image(systemName: "xmark")
+                        Image(systemName: "trash")
                     }
-                    .accessibilityLabel("Remove \(c.regimen)")
+                    .accessibilityLabel("Delete \(c.regimen)")
                 }
             }
 

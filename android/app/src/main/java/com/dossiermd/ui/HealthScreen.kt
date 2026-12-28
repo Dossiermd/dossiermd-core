@@ -20,12 +20,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,6 +38,9 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.Session
 import com.dossiermd.health.SAMSUNG_HEALTH_PACKAGE
 import com.dossiermd.health.samsungHealthContributing
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.successColor
 import kotlinx.coroutines.launch
 
@@ -458,7 +458,7 @@ internal fun HealthConnectSourcesCard(vm: MainViewModel) {
     Column {
         activityAction.error?.let { WriteError(it) }
         RecordListBody(listOf(RecordSection("Apps feeding Health Connect", if (apps.isEmpty()) {
-            listOf(RecordRow("No apps synced yet", "Connect your health apps in Health Connect, then sync."))
+            listOf(RecordRow("No apps in this phone's last sync", "Connect your health apps in Health Connect, then sync."))
         } else apps.map { pkg ->
             RecordRow(healthConnectAppLabel(pkg), "Contributed data at your last sync")
         })))

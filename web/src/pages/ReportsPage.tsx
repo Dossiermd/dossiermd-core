@@ -578,9 +578,11 @@ export function ReportsPage() {
               showPrint={false}
             />
           ) : preview.isError ? (
-            <p className="text-sm text-destructive">Couldn't assemble the report preview.</p>
+            <p role="alert" className="text-sm text-destructive">Couldn't assemble the report preview.</p>
           ) : (
-            <p className="text-sm text-muted-foreground">Assembling the report…</p>
+            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Spinner className="size-4" /> Assembling the report…
+            </p>
           )}
         </div>
       </div>

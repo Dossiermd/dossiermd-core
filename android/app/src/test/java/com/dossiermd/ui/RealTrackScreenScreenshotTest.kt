@@ -437,7 +437,7 @@ class RealTrackScreenScreenshotTest {
             AssessmentsScreen(repo, testSession(), preselectMemberId = "mem-1")
         }
         compose.awaitText("PHQ-9 (depression)")
-        compose.onNodeWithText("Score bands & question trends", substring = true).performClick()
+        compose.onNodeWithText("Score chart & question trends", substring = true).performClick()
 
         // The instrument chart owns its own window and opens on 14 days anchored to the latest
         // sitting, so a quarterly instrument shows one point and says so. "All" is what a reader

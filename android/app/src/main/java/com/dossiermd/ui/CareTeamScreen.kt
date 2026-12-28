@@ -24,17 +24,14 @@ import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.MedicalServices
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -60,6 +57,7 @@ import com.dossiermd.data.MemberDto
 import com.dossiermd.data.RecordOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.CentredState
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ListDetailLayout
@@ -70,6 +68,8 @@ import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RowTrail
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.design.ConfirmDialog
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.design.isTwoPane
 import com.dossiermd.ui.theme.CardShape

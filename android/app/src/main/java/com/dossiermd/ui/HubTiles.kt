@@ -26,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +45,7 @@ import com.dossiermd.data.ResolvedWindow
 import com.dossiermd.data.SeriesData
 import com.dossiermd.data.StatData
 import com.dossiermd.data.TileResult
+import com.dossiermd.ui.design.TextButton
 import kotlin.math.abs
 
 /**

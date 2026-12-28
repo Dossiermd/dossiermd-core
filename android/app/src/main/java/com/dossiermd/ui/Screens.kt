@@ -41,21 +41,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -124,12 +123,15 @@ import com.dossiermd.health.SAMSUNG_HEALTH_PACKAGE
 import com.dossiermd.health.samsungHealthContributing
 import com.dossiermd.security.checkRecoveryPhrase
 import com.dossiermd.ui.design.AlertDialog
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.ListReadEmpty
 import com.dossiermd.ui.design.ListReadError
 import com.dossiermd.ui.design.ListReadLoading
 import com.dossiermd.ui.design.ListReadSkeletonSection
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.StatusTag
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.ControlShape
 import com.dossiermd.ui.theme.Motion
@@ -2041,6 +2043,16 @@ fun RowItem(
         }
     }
     if (showDivider) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/** The delete control at the end of a [RowItem] with no page of its own. The row itself takes no
+ *  tap, so a stray touch deletes nothing; [description] names the entry for a screen reader.
+ *  TWIN: ios/DossierMD/UI/Common.swift `RowDeleteButton`. */
+@Composable
+fun RowDeleteButton(description: String, enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled) {
+        Icon(Icons.Outlined.Delete, contentDescription = description, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 // TWIN: ios/DossierMD/Screens/AccountDialogs.swift (outcomeUnknown, changePasswordFailureMessage)

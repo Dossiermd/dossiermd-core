@@ -254,6 +254,7 @@ export function EpisodesPage() {
 
           <SectionCard label="Frequency (last 6 months)">
             {!complete ? <HistoryTotalsUnavailable /> : <>
+            <p className="mb-2 text-xs text-muted-foreground" aria-hidden>Episodes per month</p>
             <div className="flex items-end gap-2" aria-hidden>
               {monthly.map((m) => {
                 const max = Math.max(1, ...monthly.map((x) => x.count));
