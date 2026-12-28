@@ -227,6 +227,7 @@ async def portable_import(session, seed):
 async def prepare_assistant(session, seed, *, existing=False):
     from app.models.assistant import AssistantThread, AssistantThreadSubject
     from app.models.feature_flag import FeatureFlag
+    from app.rag.indexer import refresh_records
     from app.security.boundary import open_family_cipher
     from tests.crypto_route_cases import _actor
     from tests.crypto_write_cases import PRINCIPAL, _cell
@@ -237,6 +238,9 @@ async def prepare_assistant(session, seed, *, existing=False):
         flag.default_enabled = True
     else:
         session.add(FeatureFlag(key="assistant", default_enabled=True, rules={}))
+    # A question first indexes changed records, which freezes the family too. Done here, so the
+    # race's phases count the chat's own freezes alone.
+    await refresh_records(session, seed.family_id)
     if existing:
         from app.security.locks import acquire_family_crypto_lock
 

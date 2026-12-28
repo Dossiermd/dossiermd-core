@@ -48,8 +48,8 @@ from app.services import oauth_health
 from app.services.blob_codec import compress_blob, decompress_blob
 from app.services.documents import UploadedFile, load_document_blob, store_documents
 from app.services.inbound_mail.storage import decrypt_raw, put_raw
-from app.services.measurement_compaction import compact_family
 from app.services.report_schedule import RESEAL_REQUIRED_STATUS
+from tests.compaction_helpers import compact_family
 from tests.key_change_helpers import ChangedDevice, bundle_of, change_keys, new_keys
 from tests.outward_helpers import Device, device_member
 from tests.recovery_service import hsm  # noqa: F401
@@ -271,7 +271,6 @@ async def test_a_packed_series_keeps_its_name(client):
             stats = await compact_family(
                 session,
                 dev.fid,
-                mode="on",
                 now=datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=25),
             )
     assert stats.chunks_written == 1
