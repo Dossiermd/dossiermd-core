@@ -2,8 +2,7 @@ package com.dossiermd.data.offline
 
 import com.dossiermd.DevLog
 import com.dossiermd.data.AppGson
-import com.dossiermd.data.CareProviderOut
-import com.google.gson.reflect.TypeToken
+import com.google.gson.JsonParser
 import java.security.MessageDigest
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -302,21 +301,30 @@ class OfflineVault(
         store(userId, familyId, VaultDatasets.FOOD_ENTRIES, AppGson.toJson(edited), syncedAt)
     }
 
-    /** Moves with every care contact changed here. A list asked for before that may hold the old one,
-     *  so it is not stored. TWIN: iOS OfflineVault.careEdits. */
-    @Volatile internal var careEdits = 0L
-        private set
+    private val editCounts = ConcurrentHashMap<String, Long>()
 
-    /** Puts a care contact DossierMD has confirmed in the stored list, or takes it out ([row] null), so
-     *  the old number is gone even if the next refresh never lands. A list that can't be written is deleted. TWIN: iOS OfflineVault.editCareTeam. */
+    /** Moves with every change made here to the rows of [dataset]. A list asked for before that may
+     *  hold the old row, so it is not stored. TWIN: iOS OfflineVault.edits. */
+    internal fun edits(dataset: String): Long = editCounts[dataset] ?: 0L
+
+    /** Something here changed [dataset], and the answer did not say which rows. */
+    internal fun noteEdit(dataset: String) { editCounts.merge(dataset, 1L, Long::plus) }
+
+    /** Puts a care contact, record or medication DossierMD has confirmed in the stored list, or takes it
+     *  out ([row] null), so the old one is gone even if the next refresh never lands. A list that can't be
+     *  written is deleted. TWIN: iOS OfflineVault.editRows. */
     @Synchronized
-    internal fun editCareTeam(userId: String, familyId: String, id: String, row: CareProviderOut?) {
+    internal fun editRows(userId: String, familyId: String, dataset: String, id: String, row: Any?) {
         if (activeScope() != (userId to familyId)) return
-        careEdits++
-        val (json, syncedAt) = read(userId, familyId, VaultDatasets.CARE_PROVIDERS) ?: return
-        val rows = AppGson.fromJson(json, object : TypeToken<List<CareProviderOut>>() {}).filter { it.id != id } + listOfNotNull(row)
-        runCatching { store(userId, familyId, VaultDatasets.CARE_PROVIDERS, AppGson.toJson(rows), syncedAt) }
-            .onFailure { remove(userId, familyId, VaultDatasets.CARE_PROVIDERS) }
+        noteEdit(dataset)
+        val (json, syncedAt) = read(userId, familyId, dataset) ?: return
+        runCatching {
+            val copy = JsonParser.parseString(json)
+            val rows = if (dataset == VaultDatasets.RECORDS) copy.asJsonObject["rows"].asJsonArray else copy.asJsonArray
+            rows.removeAll { it.asJsonObject["id"].asString == id }
+            if (row != null) rows.add(AppGson.toJsonTree(row))
+            store(userId, familyId, dataset, AppGson.toJson(copy), syncedAt)
+        }.onFailure { remove(userId, familyId, dataset) }
     }
 
     /**

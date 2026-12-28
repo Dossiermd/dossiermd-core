@@ -109,7 +109,7 @@ class Fam:
     async def log(self, name, value=1.0, at=AT, **extra):
         return await self.send("POST", "measurements", json=self.reading(name, value, at, **extra))
 
-    async def remind(self, name, **extra):
+    async def remind(self, name, bundle=None, **extra):
         today = datetime.datetime.now(tz=datetime.UTC).date()
         return await self.send(
             "POST",
@@ -123,6 +123,7 @@ class Fam:
                 "custom_metric": name,
             }
             | extra,
+            bundle=bundle,
         )
 
     async def batch(self, *readings, keyed=True, source="manual"):
@@ -351,7 +352,7 @@ async def test_a_private_reminder_neither_blocks_a_typed_name_nor_lends_it_its_o
                 event = await s.scalar(select(CalendarEvent))
                 content = decrypt_event(cipher, event)
                 event.exclude_from_processing = True
-                _encrypt_into(cipher, event, content, raw_custom_metric="ketones")
+                _encrypt_into(cipher, event, content, private=True, raw_custom_metric="ketones")
         await s.commit()
     assert (await fam.log("Ketones", 1.0))["custom_metric"] == "Ketones"
 
@@ -370,7 +371,7 @@ async def test_a_reminder_linked_to_a_private_record_does_not_block_a_typed_name
         },
         **full,
     )
-    event = await fam.remind("ketones", record_id=record["id"])
+    event = await fam.remind("ketones", record_id=record["id"], bundle=full["bundle"])
     await fam.send("PATCH", f"events/{event['id']}", json={"title": "Measure it"}, **full)
     assert (await fam.log("Water", 1.0))["custom_metric"] == "Water"
 
