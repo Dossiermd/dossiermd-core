@@ -15347,6 +15347,8 @@ export interface components {
         };
         /** ImmunizationCreate */
         ImmunizationCreate: {
+            /** Brand */
+            brand?: string | null;
             /** Dose Number */
             dose_number?: number | null;
             /** Given On */
@@ -15369,6 +15371,8 @@ export interface components {
         };
         /** ImmunizationOut */
         ImmunizationOut: {
+            /** Brand */
+            brand?: string | null;
             /** Dose Number */
             dose_number?: number | null;
             /** Given On */

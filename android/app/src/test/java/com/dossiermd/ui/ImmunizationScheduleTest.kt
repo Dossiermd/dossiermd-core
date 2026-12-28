@@ -61,7 +61,7 @@ class ImmunizationScheduleTest {
         val o = r.asJsonObject
         ImmunizationOut(
             id = "r$i", member_id = "m1", vaccine_code = o["code"].asString,
-            dose_number = o["dose"].asInt, given_on = o["given_on"].stringOrNull(),
+            dose_number = o["dose"].asInt, given_on = o["given_on"].stringOrNull(), brand = o["brand"]?.asString,
         )
     }
 
@@ -76,15 +76,51 @@ class ImmunizationScheduleTest {
 
     @Test
     fun `the waits after the dose before match the shared fixture`() {
-        fun wait(o: JsonObject) = DoseWait(o["weeks"]?.asInt ?: 0, o["months"]?.asInt ?: 0)
+        fun wait(o: JsonObject) = DoseWait(o["weeks"]?.asInt ?: 0, o["months"]?.asInt ?: 0, o["overdue_after"]?.asInt)
         assertEquals(
             fixture.getAsJsonArray("intervals").map { it.asJsonObject }.map { row ->
                 listOf(row["code"].asString, row["dose"].asInt, wait(row),
                     row.getAsJsonObject("late")?.let {
-                        LateWait(wait(it), it["from_months"]?.asInt, it["previous_from_months"]?.asInt)
-                    }, row["min_months"]?.asInt)
+                        LateWait(wait(it), it["from_months"]?.asInt, it["previous_from_months"]?.asInt, it["first_from_months"]?.asInt)
+                    }, row["min_months"]?.asInt, row.getAsJsonObject("after_first")?.let(::wait))
             },
-            VACCINES.flatMap { v -> v.doses.filter { it.after != null }.map { listOf(v.code, it.dose, it.after, it.late, it.minMonths) } },
+            VACCINES.flatMap { v -> v.doses.filter { it.after != null }.map { listOf(v.code, it.dose, it.after, it.late, it.minMonths, it.afterFirst) } },
+        )
+    }
+
+    @Test
+    fun `the last month of each usual age range matches the shared fixture`() {
+        assertEquals(
+            fixture.getAsJsonArray("through_months").map { it.asJsonObject }
+                .map { Triple(it["code"].asString, it["dose"].asInt, it["months"].asInt) },
+            VACCINES.flatMap { v -> v.doses.filter { it.throughMonths != null }.map { Triple(v.code, it.dose, it.throughMonths) } },
+        )
+    }
+
+    @Test
+    fun `the brands and the dose one of them makes unnecessary match the shared fixture`() {
+        assertEquals(
+            fixture.getAsJsonArray("brands").map { it.asJsonObject }.map { row ->
+                val not = row.getAsJsonObject("not_after")
+                listOf(row["code"].asString, row.getAsJsonArray("brands").map { it.asString }, not["dose"].asInt to not["brand"].asString)
+            },
+            VACCINES.filter { it.brands.isNotEmpty() }.map { v ->
+                listOf(v.code, v.brands, v.doses.single { it.notAfterBrand != null }.let { it.dose to it.notAfterBrand })
+            },
+        )
+        assertEquals(fixture["no_brand"].asString, NO_BRAND)
+    }
+
+    @Test
+    fun `what finishes a series matches the shared fixture`() {
+        assertEquals(
+            fixture.getAsJsonArray("complete_when").map { it.asJsonObject }.map { row ->
+                row["code"].asString to CompletingDose(
+                    row["count"].asInt, DoseWait(row["gap_weeks"]?.asInt ?: 0, row["gap_months"]?.asInt ?: 0),
+                    row["from_months"]?.asInt, row["first_from_months"]?.asInt, row["first_before_months"]?.asInt,
+                )
+            },
+            VACCINES.flatMap { v -> v.completeWhen.map { v.code to it } },
         )
     }
 
@@ -155,7 +191,7 @@ class ImmunizationScheduleTest {
             assertEquals(
                 row["text"].asString,
                 doseDetails(dose("mmr", 1).copy(
-                    provider = row["provider"].stringOrNull(), lot = row["lot"].stringOrNull(), site = row["site"].stringOrNull(),
+                    brand = row["brand"]?.asString, provider = row["provider"].stringOrNull(), lot = row["lot"].stringOrNull(), site = row["site"].stringOrNull(),
                 )),
             )
         }

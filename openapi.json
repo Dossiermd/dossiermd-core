@@ -16459,6 +16459,18 @@
       },
       "ImmunizationCreate": {
         "properties": {
+          "brand": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
+          },
           "dose_number": {
             "anyOf": [
               {
@@ -16553,6 +16565,17 @@
       },
       "ImmunizationOut": {
         "properties": {
+          "brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
+          },
           "dose_number": {
             "anyOf": [
               {

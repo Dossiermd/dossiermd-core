@@ -7,10 +7,12 @@ import { formatDate } from "./utils";
 import {
   ADULT_AGE_MONTHS,
   ageInMonths,
+  NO_BRAND,
   doseDetails,
   doseDueOn,
   doseStatusLabel,
   doseTiming,
+  type DoseWait,
   HAD_IT_DATE_UNKNOWN,
   nextDose,
   nextDoseLine,
@@ -68,6 +70,9 @@ describe("vaccineName", () => {
 });
 
 /** The schedule on 27 December 2026 for someone born that many months before. */
+const shared = (r: { code: string; given_on: string | null; dose: number; brand?: string }) =>
+  ({ ...rec(r.code, r.given_on, r.dose), brand: r.brand });
+
 const atAge = (records: Immunization[], months: number | null) =>
   scheduleStatus(records, months == null ? null : new Date(Date.UTC(2026, 11 - months, 27)).toISOString().slice(0, 10), "2026-12-27");
 
@@ -79,24 +84,50 @@ describe("shared vectors", () => {
   });
 
   it("shares the wait after the dose before", () => {
+    const wait = ({ overdueAfter, ...w }: DoseWait = {}) => ({ ...w, ...(overdueAfter != null && { overdue_after: overdueAfter }) });
     const waits = VACCINES.flatMap((v) => v.doses.filter((d) => d.after != null).map((d) => ({
-      code: v.code, dose: d.dose, ...d.after,
+      code: v.code, dose: d.dose, ...wait(d.after),
       ...(d.minMonths != null && { min_months: d.minMonths }),
       ...(d.late && {
         late: {
-          ...d.late.after,
+          ...wait(d.late.after),
           ...(d.late.fromMonths != null && { from_months: d.late.fromMonths }),
           ...(d.late.previousFromMonths != null && { previous_from_months: d.late.previousFromMonths }),
+          ...(d.late.firstFromMonths != null && { first_from_months: d.late.firstFromMonths }),
         },
       }),
+      ...(d.afterFirst && { after_first: wait(d.afterFirst) }),
     })));
     expect(waits).toEqual(fixture.intervals);
     // Every later dose of a series has one.
     expect(waits).toHaveLength(VACCINES.reduce((n, v) => n + v.doses.length - 1, 0));
   });
 
+  it("shares the last month of each usual age range", () => {
+    expect(VACCINES.flatMap((v) => v.doses.filter((d) => d.throughMonths != null)
+      .map((d) => ({ code: v.code, dose: d.dose, months: d.throughMonths })))).toEqual(fixture.through_months);
+  });
+
+  it("shares the brands and the dose one of them makes unnecessary", () => {
+    expect(VACCINES.filter((v) => v.brands).map((v) => {
+      const dose = v.doses.find((d) => d.notAfterBrand);
+      return { code: v.code, brands: v.brands, not_after: { dose: dose?.dose, brand: dose?.notAfterBrand } };
+    })).toEqual(fixture.brands);
+    expect(NO_BRAND).toBe(fixture.no_brand);
+  });
+  it("shares what finishes a series", () => {
+    expect(VACCINES.flatMap((v) => (v.completeWhen ?? []).map((c) => ({
+      code: v.code, count: c.count,
+      ...(c.fromMonths != null && { from_months: c.fromMonths }),
+      ...(c.gap.weeks != null && { gap_weeks: c.gap.weeks }),
+      ...(c.gap.months != null && { gap_months: c.gap.months }),
+      ...(c.firstFromMonths != null && { first_from_months: c.firstFromMonths }),
+      ...(c.firstBeforeMonths != null && { first_before_months: c.firstBeforeMonths }),
+    })))).toEqual(fixture.complete_when);
+  });
+
   it.each(fixture.schedules)("$name", ({ birth_date, today, records, summary, expect: rows }) => {
-    const recs = records.map((r) => rec(r.code, r.given_on, r.dose));
+    const recs = records.map(shared);
     const schedule = scheduleStatus(recs, birth_date, today);
     expect(summarize(schedule, recs)).toEqual(summary);
     for (const row of rows) {
@@ -106,13 +137,13 @@ describe("shared vectors", () => {
   });
 
   it.each(fixture.due_dates)("due date: $name", ({ birth_date, today, records, code, dose, status, due_on }) => {
-    const schedule = scheduleStatus(records.map((r) => rec(r.code, r.given_on, r.dose)), birth_date, today);
+    const schedule = scheduleStatus(records.map(shared), birth_date, today);
     const s = schedule.find((x) => x.vaccine.code === code && x.dose.dose === dose)!;
     expect({ status: s.status, due_on: doseDueOn(s, birth_date) }).toEqual({ status, due_on });
   });
 
   it.each(fixture.next_doses)("next dose: $name", ({ birth_date, today, records, next }) => {
-    const s = nextDose(scheduleStatus(records.map((r) => rec(r.code, r.given_on, r.dose)), birth_date, today), birth_date);
+    const s = nextDose(scheduleStatus(records.map(shared), birth_date, today), birth_date);
     expect(s && { code: s.vaccine.code, dose: s.dose.dose }).toEqual(next);
   });
 

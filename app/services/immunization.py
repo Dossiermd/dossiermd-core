@@ -1,7 +1,7 @@
 """Immunisation records — Tier-1 details encrypted through the audited boundary.
 
 vaccine_code/dose_number/given_on are Tier-0 (so schedule adherence computes client-side); the
-lot/provider/site/notes ride a Tier-1 payload.
+brand/lot/provider/site/notes ride a Tier-1 payload.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from app.security.principal import Principal
 from app.security.tno_metadata import blind_if_strict, is_blinded
 from app.services.clinical_text import validate_new_clinical_fields
 
-PAYLOAD_FIELDS = ("lot", "provider", "site", "notes")
+PAYLOAD_FIELDS = ("brand", "lot", "provider", "site", "notes")
 
 
 async def create_immunization(

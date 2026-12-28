@@ -601,6 +601,7 @@ async def _seed(client, token, unit_id, self_id):
             "vaccine_code": "mmr",
             "dose_number": 2,
             "given_on": "2026-05-04",
+            "brand": "Rotarix",
             "lot": "LOT-42X",
             "provider": "City Clinic",
             "site": "left arm",
@@ -930,6 +931,7 @@ async def test_archive_round_trips_into_another_unit(client):
     assert len(imms) == 1
     assert imms[0]["vaccine_code"] == "mmr" and imms[0]["dose_number"] == 2
     assert imms[0]["given_on"] == "2026-05-04"
+    assert imms[0]["brand"] == "Rotarix"
     assert imms[0]["lot"] == "LOT-42X" and imms[0]["provider"] == "City Clinic"
 
     entries = (

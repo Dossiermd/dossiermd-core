@@ -40,6 +40,7 @@ import { useMemberRoute } from "@/lib/memberRoute";
 import {
   type DoseStatus,
   HAD_IT_DATE_UNKNOWN,
+  NO_BRAND,
   type ScheduleDose,
   VACCINES,
   doseDetails,
@@ -62,6 +63,7 @@ const STATUS_PILL: Record<DoseStatus, string> = {
   // adult is not a missed dose: neither is a colour of its own.
   date_unknown: "bg-muted text-muted-foreground",
   no_record: "bg-muted text-muted-foreground",
+  not_needed: "bg-muted text-muted-foreground",
   due: "bg-ochre-tint text-ochre",
   overdue: "bg-destructive/10 text-destructive",
   upcoming: "bg-muted text-muted-foreground",
@@ -74,6 +76,7 @@ const STATUS_ICON_TONE: Record<DoseStatus, Tone> = {
   given: "sage",
   date_unknown: "muted",
   no_record: "muted",
+  not_needed: "muted",
   due: "ochre",
   overdue: "clay",
   upcoming: "muted",
@@ -326,8 +329,8 @@ export function ImmunizationsPage() {
 
       {!deceased && <p className="mt-6 text-xs text-muted-foreground">
         The schedule shown is a general routine guide, not medical advice — vaccine timing varies by
-        country and individual circumstances. Follow your clinician and national immunisation
-        schedule.
+        country and individual circumstances, and some health conditions need more doses. Follow your
+        clinician and national immunisation schedule.
       </p>}
       </>
       )}
@@ -383,6 +386,7 @@ function MarkDoseDialog({
   familyId: string; memberId: string; open: boolean; onSaved: () => void;
 }) {
   const [givenOn, setGivenOn] = useState(today());
+  const [brand, setBrand] = useState("");
   const { user } = useAuth();
   const errorId = useId();
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -402,7 +406,7 @@ function MarkDoseDialog({
           onSubmit={(e) => {
             e.preventDefault();
             if (!noDate && !givenOn) return;
-            const body = { member_id: memberId, vaccine_code: s.vaccine.code, dose_number: s.dose.dose, given_on: noDate ? null : givenOn };
+            const body = { member_id: memberId, vaccine_code: s.vaccine.code, dose_number: s.dose.dose, given_on: noDate ? null : givenOn, brand: (!noDate && brand) || null };
             write.correct(body); void write.submit(body);
           }}
         >
@@ -427,6 +431,7 @@ function MarkDoseDialog({
                 />
               </Field>
             )}
+            {!noDate && <BrandField id="mark-brand" code={s.vaccine.code} value={brand} onChange={setBrand} />}
             <Button type="submit" className="w-full" disabled={!noDate && !givenOn}>
               Record dose
             </Button>
@@ -615,16 +620,18 @@ function ScheduleRow({
           {s.status !== "given" && (
             <WriteGate>
               <span className="flex items-center gap-0.5">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 px-2"
-                  onClick={onSchedule}
-                  aria-label={`Schedule ${s.vaccine.name}`}
-                  title="Book as a calendar event with a reminder"
-                >
-                  <CalendarPlus className="size-4" />
-                </Button>
+                {s.status !== "not_needed" && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2"
+                    onClick={onSchedule}
+                    aria-label={`Schedule ${s.vaccine.name}`}
+                    title="Book as a calendar event with a reminder"
+                  >
+                    <CalendarPlus className="size-4" />
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="ghost"
@@ -642,6 +649,20 @@ function ScheduleRow({
         </span>
       }
     />
+  );
+}
+
+/** The optional brand of a dose, for a vaccine whose brands need different doses. */
+function BrandField({ id, code, value, onChange }: { id: string; code: string; value: string; onChange: (brand: string) => void }) {
+  const brands = VACCINES.find((v) => v.code === code)?.brands;
+  if (!brands) return null;
+  return (
+    <Field label="Brand" htmlFor={id} hint="Optional. Some brands need fewer doses.">
+      <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{NO_BRAND}</option>
+        {brands.map((b) => <option key={b} value={b}>{b}</option>)}
+      </Select>
+    </Field>
   );
 }
 
@@ -663,6 +684,7 @@ function RecordDoseCard({
   const [givenOn, setGivenOn] = useState(today());
   const [provider, setProvider] = useState("");
   const [lot, setLot] = useState("");
+  const [brand, setBrand] = useState("");
   const [dateError, setDateError] = useState("");
   const [textErrors, setTextErrors] = useState<Partial<Record<(typeof IMMUNIZATION_TEXT_FIELDS)[number], string>>>({});
   const { user } = useAuth();
@@ -670,11 +692,11 @@ function RecordDoseCard({
   const write = useFormWrite<Parameters<typeof api.createImmunization>[1], Awaited<ReturnType<typeof api.createImmunization>>>({
     owner: { epoch: sessionEpoch(), userId: user?.id ?? "", familyId, subjectId: memberId, endpoint: "immunizations" },
     send: async (snapshot) => ({ outcome: "confirmed", result: await api.createImmunization(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }) }),
-    onAcknowledged: () => { onSaved(); toast.success("Dose recorded"); setProvider(""); setLot(""); },
+    onAcknowledged: () => { onSaved(); toast.success("Dose recorded"); setProvider(""); setLot(""); setBrand(""); },
   });
   const submit = () => {
     const body = { member_id: memberId, vaccine_code: code, dose_number: dose ? Number(dose) : null,
-      given_on: givenOn || null, provider: provider.trim() || null, lot: lot.trim() || null };
+      given_on: givenOn || null, brand: brand || null, provider: provider.trim() || null, lot: lot.trim() || null };
     // 16 KiB of UTF-8 per free-text field: refuse here, keep the draft, send nothing.
     const errors = clinicalTextFieldErrors(body as Record<string, unknown>, IMMUNIZATION_TEXT_FIELDS);
     setTextErrors(errors);
@@ -684,9 +706,9 @@ function RecordDoseCard({
     if (inFuture || Object.keys(errors).length > 0) return;
     write.correct(body); void write.submit(body);
   };
-  useEffect(() => { setProvider(""); setLot(""); setCode(VACCINES[0].code); setDose("1"); setGivenOn(today()); }, [familyId, memberId, user?.id]);
+  useEffect(() => { setProvider(""); setLot(""); setBrand(""); setCode(VACCINES[0].code); setDose("1"); setGivenOn(today()); }, [familyId, memberId, user?.id]);
   useEffect(() => {
-    const clear = () => { setProvider(""); setLot(""); setCode(VACCINES[0].code); setDose("1"); setGivenOn(today()); };
+    const clear = () => { setProvider(""); setLot(""); setBrand(""); setCode(VACCINES[0].code); setDose("1"); setGivenOn(today()); };
     window.addEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
     return () => window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
   }, []);
@@ -695,7 +717,7 @@ function RecordDoseCard({
     <SectionCard label="Record a dose">
       <fieldset disabled={write.editsLocked} aria-describedby={errorId} className="min-w-0 space-y-3">
         <Field label="Vaccine" htmlFor="im-vaccine">
-          <Select id="im-vaccine" value={code} onChange={(e) => setCode(e.target.value)}>
+          <Select id="im-vaccine" value={code} onChange={(e) => { setCode(e.target.value); setBrand(""); }}>
             {VACCINES.map((v) => (
               <option key={v.code} value={v.code}>
                 {v.name}
@@ -703,6 +725,7 @@ function RecordDoseCard({
             ))}
           </Select>
         </Field>
+        <BrandField id="im-brand" code={code} value={brand} onChange={setBrand} />
         <div className="grid grid-cols-2 gap-3">
           <Field label="Dose #" htmlFor="im-dose">
             <Input

@@ -194,12 +194,14 @@ item says what does not work or is simplified and, where there is one, the worka
   measurements, which would crowd it. It draws every card at once, which is slow for many
   thousands of items.
 - The vaccine schedule covers the routine childhood schedule only. Of the catch-up schedule it
-  models the shortest wait between two doses, so a late first dose moves the later ones, and the
-  last day a rotavirus series can start. It does not model changed dose counts, so it can still ask
-  for a dose that a late start makes unnecessary, and it names the third HPV dose needed after a
-  start at 15 or older without tracking it. A dose recorded without a date
-  counts as given on the first day it could have been, so the dose after it can read "Overdue"
-  early. A dose past its routine age reads "Not in the routine schedule". Without a full date of birth, rows read "Age not recorded".
+  models the shortest wait between two doses, so a late first dose moves the later ones, the last
+  day a rotavirus series can start, and the doses that a late start makes unnecessary. It asks for
+  the third rotavirus dose and the Hib dose at 6 months unless every dose so far is recorded with a
+  brand that does not need it (Rotarix, PedvaxHIB). Those rules are for a healthy
+  child: some health conditions need more doses, and the schedule does not know about them. A dose
+  given too early still counts as given. A dose recorded without a date never makes another one
+  unnecessary, and counts as given on the first day it could have been, so the dose after it can
+  read "Overdue" early. A dose past its routine age reads "Not in the routine schedule". Without a full date of birth, rows read "Age not recorded".
 - Genetic variants are private by default and are left out of reports, hereditary analysis, the
   assistant, sharing and search. They travel only in the owner's portable archive. There is no
   variant lookup, no link from a variant to the family tree and no DNA-file import; upload the raw

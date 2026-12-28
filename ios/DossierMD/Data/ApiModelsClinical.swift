@@ -627,6 +627,7 @@ struct ImmunizationOut: Codable, Hashable, Identifiable {
     var vaccine_code: String
     var dose_number: Int?
     var given_on: String? // YYYY-MM-DD
+    var brand: String?
     var lot: String?
     var provider: String?
     var site: String?
@@ -666,6 +667,7 @@ struct ImmunizationCreate: Codable, Hashable {
     var vaccine_code: String
     var dose_number: Int?
     var given_on: String?
+    var brand: String?
     var lot: String?
     var provider: String?
     var site: String?
