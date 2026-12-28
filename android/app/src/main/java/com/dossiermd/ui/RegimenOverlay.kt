@@ -92,7 +92,7 @@ fun isoDay(ms: Long): String = accountDay(ms).toString()
 
 /** Lanes for a chart showing [startMs]..[endMs]: what stands at noon of the first or last shown day is
  *  moved onto the edge when that noon lies past it, so a chart that ends on a morning reading still
- *  draws that day. */
+ *  draws that day. A logged dose or a change keeps its real time. */
 fun lanesInView(lanes: List<RegimenLane>, startMs: Long, endMs: Long): List<RegimenLane> {
     val first = isoDay(startMs)
     val last = isoDay(endMs)
@@ -104,7 +104,7 @@ fun lanesInView(lanes: List<RegimenLane>, startMs: Long, endMs: Long): List<Regi
     return lanes.map { lane ->
         lane.copy(
             spans = lane.spans.map { it.copy(start = at(it.start), end = it.end?.let(::at)) },
-            marks = lane.marks.map { it.copy(at = at(it.at)) },
+            marks = lane.marks.map { if (it.type == LaneMarkType.START || it.type == LaneMarkType.STOP) it.copy(at = at(it.at)) else it },
             days = lane.days?.map { it.copy(day = at(it.day)) },
         )
     }

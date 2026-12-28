@@ -125,7 +125,7 @@ export function isoDay(ms: number): string {
 
 /** Lanes for a chart showing [startMs, endMs]: what stands at noon of the first or last shown day is
  *  moved onto the edge when that noon lies past it, so a chart that ends on a morning reading still
- *  draws that day. */
+ *  draws that day. A logged dose or a change keeps its real time. */
 export function lanesInView(lanes: RegimenLane[], startMs: number, endMs: number): RegimenLane[] {
   const first = isoDay(startMs);
   const last = isoDay(endMs);
@@ -134,7 +134,7 @@ export function lanesInView(lanes: RegimenLane[], startMs: number, endMs: number
   return lanes.map((lane) => ({
     ...lane,
     spans: lane.spans.map((s) => ({ start: at(s.start), end: s.end == null ? null : at(s.end) })),
-    marks: lane.marks.map((m) => ({ ...m, at: at(m.at) })),
+    marks: lane.marks.map((m) => (m.type === "start" || m.type === "stop" ? { ...m, at: at(m.at) } : m)),
     days: lane.days && lane.days.map((d) => ({ ...d, day: at(d.day) })),
   }));
 }

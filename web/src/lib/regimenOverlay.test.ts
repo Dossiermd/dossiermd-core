@@ -54,6 +54,9 @@ describe("buildRegimenLanes", () => {
     // A chart that ends on this morning's reading still draws the day.
     const [shown] = lanesInView(lanes, dayCell("2026-06-20"), now);
     expect([shown.days?.[0].day, shown.marks[0].at, shown.spans[0].start]).toEqual([now, now, now]);
+    // A logged dose keeps its time: this evening's is not drawn at the morning edge.
+    const dose = { ...lanes[0], marks: [{ at: now + 5 * 3_600_000, type: "dose" as const, label: "insulin" }] };
+    expect(lanesInView([dose], dayCell("2026-06-20"), now)[0].marks).toEqual(dose.marks);
     expect(lanesInView(lanes, dayCell("2026-06-20"), now - 86_400_000)[0].days?.[0].day).toBe(dayCell("2026-07-20"));
   });
 

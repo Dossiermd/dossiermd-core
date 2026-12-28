@@ -191,15 +191,11 @@ function tzOffsetMs(utcMs: number, tz: string): number {
   const parts = formatter.formatToParts(new Date(utcMs));
   const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
   // hour12:false renders midnight as "24" in some ICU versions.
-  const asIfUtc = Date.UTC(
-    get("year"),
-    get("month") - 1,
-    get("day"),
-    get("hour") % 24,
-    get("minute"),
-    get("second"),
-  );
-  return asIfUtc - utcMs;
+  // Not Date.UTC, which reads the years 0 to 99 (a year being typed) as 1900 to 1999.
+  const asIfUtc = new Date(0);
+  asIfUtc.setUTCFullYear(get("year"), get("month") - 1, get("day"));
+  asIfUtc.setUTCHours(get("hour") % 24, get("minute"), get("second"));
+  return asIfUtc.getTime() - utcMs;
 }
 
 /**

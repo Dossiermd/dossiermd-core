@@ -7,7 +7,7 @@ import { bucketToPoint } from "./rollup";
 import { relativeDay } from "./schedule";
 import type { Measurement, MeasurementDaily } from "./types";
 import { dayCell, isoDay } from "./regimenOverlay";
-import { dayInRange, inRange } from "./timeRange";
+import { dayInRange, inRange, rangeBounds } from "./timeRange";
 import { civilNoonIso, clearUserFormatPreferences, formatDate, localDaysAgo, setUserTimeZone } from "./utils";
 
 /**
@@ -69,6 +69,12 @@ describe("account days", () => {
     expect(["2026-07-12", "2026-07-13", "2026-07-20", "2026-07-21"].filter((day) => dayInRange(day, { preset: "7d" })))
       .toEqual(["2026-07-20"]);
     expect(dayInRange("2026-07-14", { preset: "7d" })).toBe(true);
+  });
+
+  it("bounds a range whose year is still being typed", () => {
+    setUserTimeZone("America/Los_Angeles");
+    const { start } = rangeBounds({ preset: "custom", start: "0020-07-01", end: "2026-07-07" });
+    expect(new Date(start!).toISOString()).toMatch(/^0020-07-01T/);
   });
 
   it("matches nothing while a typed range is not a date", () => {

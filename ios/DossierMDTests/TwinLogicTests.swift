@@ -4222,6 +4222,10 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         // A chart that ends on this morning's reading still draws the day.
         let shown = try XCTUnwrap(lanesInView(lanes, dayCell("2026-06-20"), now).first)
         XCTAssertEqual([shown.days?.first?.day, shown.marks.first?.at, shown.spans.first?.start], [now, now, now])
+        // A logged dose keeps its time: this evening's is not drawn at the morning edge.
+        let marks = [LaneMark(at: now + 5 * 3_600_000, type: .dose, label: "insulin")]
+        let dose = RegimenLane(id: "d", label: "Insulin", kind: .doseLog, spans: [], marks: marks, days: nil, isPrivate: false, approximate: false)
+        XCTAssertEqual(lanesInView([dose], dayCell("2026-06-20"), now).first?.marks, marks)
         XCTAssertEqual(lanesInView(lanes, dayCell("2026-06-20"), now - 86_400_000).first?.days?.first?.day, dayCell("2026-07-20"))
     }
 

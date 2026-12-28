@@ -5546,6 +5546,9 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         // A chart that ends on this morning's reading still draws the day.
         val shown = com.dossiermd.ui.lanesInView(lanes, dayCell("2026-06-20"), now).single()
         assertEquals(listOf(now, now, now), listOf(shown.days!!.single().day, shown.marks.first().at, shown.spans.single().start))
+        // A logged dose keeps its time: this evening's is not drawn at the morning edge.
+        val dose = lanes.single().copy(marks = listOf(com.dossiermd.ui.LaneMark(now + 5 * 3_600_000, com.dossiermd.ui.LaneMarkType.DOSE, "insulin")))
+        assertEquals(dose.marks, com.dossiermd.ui.lanesInView(listOf(dose), dayCell("2026-06-20"), now).single().marks)
         assertEquals(dayCell("2026-07-20"), com.dossiermd.ui.lanesInView(lanes, dayCell("2026-06-20"), now - 86_400_000).single().days!!.single().day)
     }
 

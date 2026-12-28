@@ -108,7 +108,7 @@ func isoDay(_ ms: Int64) -> String {
 
 /// Lanes for a chart showing `startMs`...`endMs`: what stands at noon of the first or last shown day is
 /// moved onto the edge when that noon lies past it, so a chart that ends on a morning reading still
-/// draws that day.
+/// draws that day. A logged dose or a change keeps its real time.
 func lanesInView(_ lanes: [RegimenLane], _ startMs: Int64, _ endMs: Int64) -> [RegimenLane] {
     let first = isoDay(startMs)
     let last = isoDay(endMs)
@@ -121,7 +121,7 @@ func lanesInView(_ lanes: [RegimenLane], _ startMs: Int64, _ endMs: Int64) -> [R
         RegimenLane(
             id: lane.id, label: lane.label, kind: lane.kind,
             spans: lane.spans.map { LaneSpan(start: at($0.start), end: $0.end.map(at)) },
-            marks: lane.marks.map { LaneMark(at: at($0.at), type: $0.type, label: $0.label) },
+            marks: lane.marks.map { $0.type == .start || $0.type == .stop ? LaneMark(at: at($0.at), type: $0.type, label: $0.label) : $0 },
             days: lane.days?.map { LaneDay(day: at($0.day), level: $0.level) },
             isPrivate: lane.isPrivate, approximate: lane.approximate
         )
