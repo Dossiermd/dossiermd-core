@@ -6678,6 +6678,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals("New appointment", proposalKindLabel("new"))
         assertEquals("Changed appointment", proposalKindLabel("reschedule"))
         assertEquals("Cancelled appointment", proposalKindLabel("cancel"))
+        assertEquals("Cancelled repeating appointment", proposalKindLabel("cancel_series"))
         assertEquals("weird", proposalKindLabel("weird"))
         assertNull(homeInboxLine(0))
         assertEquals("1 forwarded email to file", homeInboxLine(1))
@@ -6759,6 +6760,8 @@ WORKOUT_SECONDS_VECTORS_V1_END */
             Triple("reschedule", false, listOf("add", "skip")),
             Triple("cancel", true, listOf("cancel", "skip")),
             Triple("cancel", false, listOf("skip")),
+            Triple("cancel_series", true, listOf("cancel_series", "cancel", "skip")),
+            Triple("cancel_series", false, listOf("skip")),
             Triple("weird", false, listOf("add", "skip")),
         )
         for ((kind, matched, expected) in actions) {
@@ -6770,6 +6773,8 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals("Add to calendar", proposalActionLabel("add", "reschedule", false))
         assertEquals("Update this event", proposalActionLabel("update", "reschedule", true))
         assertEquals("Cancel this event", proposalActionLabel("cancel", "cancel", true))
+        assertEquals("Cancel only this visit", proposalActionLabel("cancel", "cancel_series", true))
+        assertEquals("Cancel the whole series", proposalActionLabel("cancel_series", "cancel_series", true))
         assertEquals("Skip", proposalActionLabel("skip", "new", false))
         assertEquals("weird", proposalActionLabel("weird", "new", false))
     }

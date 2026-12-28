@@ -15869,7 +15869,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "add" | "update" | "cancel" | "skip";
+            action: "add" | "update" | "cancel" | "cancel_series" | "skip";
             /** Date */
             date?: string | null;
             /** Event Id */
@@ -16152,7 +16152,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "new" | "reschedule" | "cancel";
+            kind: "new" | "reschedule" | "cancel" | "cancel_series";
             /** Location */
             location?: string | null;
             /** Match Event Id */

@@ -43,7 +43,7 @@ from app.services.schedule import decrypt_event, public_event_filters
 
 logger = logging.getLogger("mm.inbound_mail.appointments")
 
-ProposalKind = Literal["new", "reschedule", "cancel"]
+ProposalKind = Literal["new", "reschedule", "cancel", "cancel_series"]
 _KINDS: dict[str, ProposalKind] = {"new": "new", "reschedule": "reschedule", "cancel": "cancel"}
 
 #: Cap on every free-text field of a proposal (title, clinician, location).
@@ -218,6 +218,18 @@ def _words(*values: str | None) -> set[str]:
     return out
 
 
+def _about_visit(proposal: Proposal, visit: CalendarEvent) -> Proposal:
+    """A cancelled series, shown with the date of the visit that is still open."""
+    return dataclasses.replace(
+        proposal,
+        date=visit.scheduled_for,
+        time=visit.scheduled_time,
+        end_time=None,
+        tz=visit.timezone,
+        match_event_id=visit.id,
+    )
+
+
 async def _match_one(
     session: AsyncSession,
     cipher: FamilyCipher,
@@ -233,17 +245,40 @@ async def _match_one(
         CalendarEvent.member_id == member_id,
         *public_event_filters(),
     )
-    # UID and fuzzy matches share the suggested-person/window scope.
-    candidates = select(CalendarEvent).where(
+    open_events = select(CalendarEvent).where(
         *in_scope,
         CalendarEvent.event_type == EventType.appointment,
         CalendarEvent.status == EventStatus.scheduled,
         # Filing refuses to change these: they follow a treatment course or a medication.
         CalendarEvent.treatment_cycle_id.is_(None),
         CalendarEvent.supplement_id.is_(None),
+    )
+    # UID and fuzzy matches share the suggested-person/window scope.
+    candidates = open_events.where(
         CalendarEvent.scheduled_for >= _shift_days(proposal.date, -MATCH_WINDOW_DAYS),
         CalendarEvent.scheduled_for <= _shift_days(proposal.date, MATCH_WINDOW_DAYS),
     )
+    if proposal.kind == "cancel_series":
+        # A series' rule starts at its first visit, so the date can't find the open one.
+        if proposal.uid_hash:
+            visit = await session.scalar(
+                open_events.where(
+                    CalendarEvent.external_uid_hash == proposal.uid_hash,
+                    CalendarEvent.recurrence_interval.is_not(None),
+                )
+                .order_by(CalendarEvent.scheduled_for)
+                .limit(1)
+            )
+            if visit is not None:
+                return _about_visit(proposal, visit)
+        # Not a series here, or one typed in by hand: only the visit on the email's date.
+        found = await _match_one(
+            session, cipher, family_id, member_id, dataclasses.replace(proposal, kind="cancel")
+        )
+        if found.match_event_id is None:
+            return proposal
+        visit = await session.get_one(CalendarEvent, found.match_event_id)
+        return found if visit.recurrence_interval is None else _about_visit(proposal, visit)
     cancelling = proposal.kind == "cancel"
     if cancelling:
         # Each visit of a series is its own event: only the one on the email's date is meant.
@@ -265,6 +300,21 @@ async def _match_one(
                 .limit(1)
             )
         ).scalar_one_or_none()
+        if by_uid is not None and proposal.kind == "new" and by_uid.scheduled_for != proposal.date:
+            # The last visit was cancelled and the series went on: this books that visit again.
+            previous = await session.scalar(
+                select(CalendarEvent.status)
+                .where(
+                    *in_scope,
+                    CalendarEvent.external_uid_hash == proposal.uid_hash,
+                    CalendarEvent.recurrence_interval.is_not(None),
+                    CalendarEvent.scheduled_for < by_uid.scheduled_for,
+                )
+                .order_by(CalendarEvent.scheduled_for.desc())
+                .limit(1)
+            )
+            if by_uid.recurrence_interval is not None and previous == EventStatus.cancelled:
+                return proposal
         if by_uid is not None:
             kind: ProposalKind = "reschedule" if proposal.kind == "new" else proposal.kind
             return dataclasses.replace(proposal, kind=kind, match_event_id=by_uid.id)

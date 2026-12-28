@@ -949,11 +949,13 @@ async def resolve_event(
     status: EventStatus,
     today: datetime.date,
     cipher: FamilyCipher | None = None,
+    ends_series: bool = False,
 ) -> CalendarEvent | None:
     """Resolve a scheduled event (attended/completed, cancelled, or missed). If it
     recurs, the next occurrence is created and returned regardless of outcome — a
     cancelled or missed occurrence still rolls the series forward. ``cipher`` is the
-    caller's open family cipher, reused for the next occurrence."""
+    caller's open family cipher, reused for the next occurrence. ``ends_series``: this was
+    the last one."""
     await acquire_family_crypto_lock(session, event.family_id, blocking=True)
     # Lock the row so concurrent resolves (a double-tap, or offline-replay + a manual tap)
     # serialize, and record whether THIS call is the first resolution. The next occurrence is
@@ -974,7 +976,7 @@ async def resolve_event(
     next_event: CalendarEvent | None = None
     # The series rolls forward unless an end condition is hit: count exhausted
     # (this was the last) or the next date would fall past recurrence_until.
-    next_date = next_occurrence_date(event) if first_resolution else None
+    next_date = next_occurrence_date(event) if first_resolution and not ends_series else None
     if next_date is not None:
         next_event = _next_occurrence(event, next_date)
     if next_event is not None and event.treatment_cycle_id is not None:

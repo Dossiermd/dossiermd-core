@@ -6,6 +6,7 @@ portable-archive round trip."""
 from __future__ import annotations
 
 import datetime
+import hashlib
 import uuid
 from email import message_from_bytes, policy
 
@@ -465,6 +466,44 @@ async def test_cancelling_one_visit_keeps_the_repeating_appointment(client, monk
     assert resp.json()["detail"] == OTHER_VISIT
     after = sorted(await _events(client, ctx), key=lambda e: e["scheduled_for"])
     assert [e["status"] for e in after] == ["cancelled", "scheduled"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["cancel_series", "cancel"])
+async def test_a_cancelled_series_ends_unless_only_its_visit_is_chosen(client, monkeypatch, action):
+    raw = ics_cancel(
+        sender=SENDER, uid=UID, dtstart="20250108T093000", extra=("RRULE:FREQ=WEEKLY;INTERVAL=4",)
+    )
+    ctx, msg = await _ready(client, monkeypatch, f"file-end-{action}@example.com", raw)
+    created = await client.post(
+        f"/families/{ctx.unit_id}/events",
+        json={
+            "member_id": ctx.self_id,
+            "scheduled_for": "2026-10-14",
+            "title": "Asthma review",
+            "recurrence_interval": 4,
+            "recurrence_unit": "week",
+        },
+        headers=auth(ctx.token),
+    )
+    event_id = created.json()["id"]
+    async with _db.SessionLocal() as session:
+        event = await session.get(CalendarEvent, uuid.UUID(event_id))
+        event.external_uid_hash = hashlib.sha256(UID.encode()).hexdigest()
+        await session.commit()
+
+    [proposal] = (await _detail(client, ctx, msg))["proposals"]
+    assert (proposal["kind"], proposal["date"]) == ("cancel_series", "2026-10-14")
+    assert proposal["match_event_id"] == event_id
+    chosen = {"proposal_id": proposal["proposal_id"], "action": action, "event_id": event_id}
+    resp = await _file(client, ctx, msg, appointments=[chosen])
+    assert resp.status_code == 200, resp.text
+    visits = sorted(await _events(client, ctx), key=lambda e: e["scheduled_for"])
+    after = [("2026-11-11", "scheduled")] if action == "cancel" else []
+    assert [(e["scheduled_for"], e["status"]) for e in visits] == [
+        ("2026-10-14", "cancelled"),
+        *after,
+    ]
 
 
 @pytest.mark.asyncio

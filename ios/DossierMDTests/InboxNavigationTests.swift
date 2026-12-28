@@ -333,6 +333,10 @@ final class InboxFilingScreenTests: XCTestCase {
         XCTAssertNil(add.appointments[0].event_id)
         let cancel = buildFileRequest(d, memberId: "m1", actions: ["p1": "cancel"])
         XCTAssertEqual(cancel.appointments[0].event_id, "event-1")
+        d.proposals[0].kind = "cancel_series"
+        let series = buildFileRequest(d, memberId: "m1")
+        XCTAssertEqual(series.appointments[0].action, "cancel_series")
+        XCTAssertEqual(series.appointments[0].event_id, "event-1")
         // A #private item stays private, whatever the toggle says.
         d.is_private = true
         XCTAssertEqual(buildFileRequest(d, memberId: "m1").private, true)

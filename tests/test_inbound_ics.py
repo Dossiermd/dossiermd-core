@@ -15,7 +15,7 @@ import pytest
 from icalendar.timezone import tzp
 
 from app.services.inbound_mail.constants import MAX_PROPOSALS
-from app.services.inbound_mail.ics import parse_ics
+from app.services.inbound_mail.ics import parse_ics, proposals_from_json, proposals_to_json
 
 
 def _cal(*events: str, method: str = "REQUEST") -> bytes:
@@ -100,6 +100,23 @@ def test_cancel_method_and_cancelled_status() -> None:
     )
     [c] = parse_ics(_cal(_event("DTSTART:20261014T093000Z")), "UTC", part_id="2")
     assert (a.kind, b.kind, c.kind) == ("cancel", "cancel", "new")
+
+
+@pytest.mark.parametrize(
+    ("lines", "method", "kind"),
+    [
+        (("RRULE:FREQ=WEEKLY",), "CANCEL", "cancel_series"),
+        (("RRULE:FREQ=WEEKLY", "STATUS:CANCELLED"), "REQUEST", "cancel_series"),
+        (("RECURRENCE-ID:20261014T093000Z",), "CANCEL", "cancel"),
+        (("RRULE:FREQ=WEEKLY", "RECURRENCE-ID:20261014T093000Z"), "CANCEL", "cancel"),
+        (("RRULE:FREQ=WEEKLY",), "REQUEST", "new"),
+    ],
+)
+def test_a_rule_without_one_visit_named_cancels_the_series(lines, method, kind) -> None:
+    cal = _cal(_event("DTSTART:20261014T093000Z", *lines), method=method)
+    [proposal] = parse_ics(cal, "UTC", part_id="2")
+    assert proposal.kind == kind
+    assert proposals_from_json(proposals_to_json([proposal]), "2") == [proposal]
 
 
 def test_title_location_clinician_and_uid_hash() -> None:

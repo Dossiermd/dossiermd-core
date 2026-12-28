@@ -76,6 +76,7 @@ func proposalKindLabel(_ kind: String) -> String {
     case "new": return "New appointment"
     case "reschedule": return "Changed appointment"
     case "cancel": return "Cancelled appointment"
+    case "cancel_series": return "Cancelled repeating appointment"
     default: return kind
     }
 }
@@ -148,6 +149,7 @@ func proposalActions(kind: String, matched: Bool) -> [String] {
     switch kind {
     case "reschedule": return matched ? ["update", "add", "skip"] : ["add", "skip"]
     case "cancel": return matched ? ["cancel", "skip"] : ["skip"]
+    case "cancel_series": return matched ? ["cancel_series", "cancel", "skip"] : ["skip"]
     default: return ["add", "skip"]
     }
 }
@@ -162,7 +164,8 @@ func proposalActionLabel(_ action: String, kind: String, matched: Bool) -> Strin
     switch action {
     case "add": return kind == "reschedule" && matched ? "Add as new" : "Add to calendar"
     case "update": return "Update this event"
-    case "cancel": return "Cancel this event"
+    case "cancel": return kind == "cancel_series" ? "Cancel only this visit" : "Cancel this event"
+    case "cancel_series": return "Cancel the whole series"
     case "skip": return "Skip"
     default: return action
     }

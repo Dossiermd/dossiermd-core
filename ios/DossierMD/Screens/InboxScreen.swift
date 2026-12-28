@@ -63,7 +63,7 @@ func buildFileRequest(
             let edit = privateItem ? nil : edits[p.proposal_id]
             return InboxFileAppointment(
                 proposal_id: p.proposal_id, action: action,
-                event_id: action == "update" || action == "cancel" ? p.match_event_id : nil,
+                event_id: ["update", "cancel", "cancel_series"].contains(action) ? p.match_event_id : nil,
                 date: edit?.scheduled_for, time: edit?.scheduled_time, title: edit?.title, location: edit?.location,
                 // An edited optional field inherits nothing: nil becomes explicit null.
                 clear: edit == nil ? [] : ["time", "location"]
@@ -864,7 +864,7 @@ private struct InboxItemContent: View {
                     .font(.subheadline)
                     .fontWeight(.semibold)
                 Spacer(minLength: 0)
-                if p.kind != "cancel" {
+                if !p.kind.hasPrefix("cancel") {
                     Button {
                         itemState.editing = p
                     } label: {

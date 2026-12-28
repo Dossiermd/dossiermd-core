@@ -64,7 +64,7 @@ class Suggestion:
 @dataclass
 class Proposal:
     proposal_id: str  # "ics:<part_id>:<n>" or "txt:<n>"
-    kind: Literal["new", "reschedule", "cancel"]
+    kind: Literal["new", "reschedule", "cancel", "cancel_series"]
     date: datetime.date
     time: str | None  # "HH:MM"
     end_time: str | None

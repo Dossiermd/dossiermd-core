@@ -12,7 +12,7 @@ import datetime
 import hashlib
 import re
 from itertools import islice
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import icalendar
@@ -150,13 +150,18 @@ def parse_ics(
             else:
                 continue
             status = str(event.get("STATUS", "") or "").strip().upper()
+            kind: Literal["new", "cancel", "cancel_series"] = "new"
+            if method == "CANCEL" or status == "CANCELLED":
+                # RECURRENCE-ID names one visit; the rule without it, the whole series.
+                series = "RRULE" in event and "RECURRENCE-ID" not in event
+                kind = "cancel_series" if series else "cancel"
             uid = str(event.get("UID", "") or "").strip()
             organizer = event.get("ORGANIZER")
             params = getattr(organizer, "params", None)
             proposals.append(
                 Proposal(
                     proposal_id=f"ics:{part_id}:{index}",
-                    kind="cancel" if method == "CANCEL" or status == "CANCELLED" else "new",
+                    kind=kind,
                     date=day,
                     time=time,
                     end_time=end_time,
@@ -222,7 +227,7 @@ def proposals_from_json(frame: object, part_id: str) -> list[Proposal]:
         number = index[len(prefix) :]
         if not re.fullmatch(r"(?:0|[1-9][0-9]*)", number) or int(number) >= MAX_PROPOSALS:
             raise ValueError
-        if item["kind"] not in ("new", "cancel"):
+        if item["kind"] not in ("new", "cancel", "cancel_series"):
             raise ValueError
         for key in ("time", "end_time"):
             if item[key] is not None and not (

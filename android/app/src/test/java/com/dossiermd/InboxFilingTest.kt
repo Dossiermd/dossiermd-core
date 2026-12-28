@@ -128,6 +128,10 @@ class InboxFilingTest {
         assertEquals(ProposalChoice("add"), defaultProposalChoice(proposal("c", "reschedule")))
         assertEquals(ProposalChoice("cancel", "ev-2"), defaultProposalChoice(proposal("d", "cancel", "ev-2")))
         assertEquals(ProposalChoice("skip"), defaultProposalChoice(proposal("e", "cancel")))
+        val series = proposal("f", "cancel_series", "ev-3")
+        assertEquals(ProposalChoice("cancel_series", "ev-3"), defaultProposalChoice(series))
+        assertEquals(ProposalChoice("cancel", "ev-3"), withAction(series, null, "cancel"))
+        assertEquals(ProposalChoice("skip"), withAction(series, null, "skip"))
     }
 
     @Test

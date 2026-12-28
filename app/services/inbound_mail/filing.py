@@ -120,6 +120,7 @@ OTHER_VISIT = (
     "Skip it here and check the calendar."
 )
 MOVED_AND_CANCELLED = "This email both changes and cancels one appointment. Skip one of the two."
+CANCELLING = frozenset({"cancel", "cancel_series"})
 NOTHING_TO_CHANGE = "Nothing to change"
 LISTED_TWICE = "That record is listed twice."
 NOT_FILED = "That file isn't being filed."
@@ -341,8 +342,8 @@ async def _apply_appointments(
         # the UID a series already has.
         if uid_hash and (action.action == "update" or target.external_uid_hash is None):
             target.external_uid_hash = uid_hash
-        if action.action == "cancel":
-            # As in the calendar: a repeating appointment goes on with its next visit.
+        if action.action in CANCELLING:
+            # As in the calendar: a repeating appointment goes on, unless the series is cancelled.
             await resolve_event(
                 session,
                 target,
@@ -350,6 +351,7 @@ async def _apply_appointments(
                 status=EventStatus.cancelled,
                 today=today,
                 cipher=cipher,
+                ends_series=action.action == "cancel_series",
             )
         else:  # update
             await update_reminder_timing(
@@ -451,7 +453,8 @@ async def file_item(
         session, family_id=family_id, explicit=req.private
     )
     updated, cancelled = (
-        {a.event_id for _p, a in wanted if a.action == kind} for kind in ("update", "cancel")
+        {a.event_id for _p, a in wanted if a.action in actions}
+        for actions in ({"update"}, CANCELLING)
     )
     # Applied to one row, the cancellation would hit the date it was just moved to.
     if (updated & cancelled) - {None}:
@@ -551,7 +554,7 @@ async def file_item(
     # Resolve every update/cancel before external writes. SQL rollback cannot undo
     # blob-store writes; a stale or cross-person target must write nothing.
     target_ids = {
-        action.event_id for _proposal, action in wanted if action.action in {"update", "cancel"}
+        action.event_id for _proposal, action in wanted if action.action in {"update", *CANCELLING}
     }
     targets = {}
     if target_ids:
@@ -591,9 +594,14 @@ async def file_item(
                 is_reminder_event(event) and event.recurrence_interval is not None
             ):
                 raise HTTPException(status.HTTP_409_CONFLICT, REMINDER_APPOINTMENT)
-        # Every visit of a series is its own row: only the visit the email names is cancelled.
+        # Every visit of a series is its own row: only the visit the email names is cancelled,
+        # unless the email cancels them all.
         for proposal, action in wanted:
-            if action.action == "cancel" and action.event_id is not None:
+            if (
+                action.action in CANCELLING
+                and proposal.kind != "cancel_series"
+                and action.event_id is not None
+            ):
                 event = targets[action.event_id]
                 if event.recurrence_interval is not None and event.scheduled_for != proposal.date:
                     raise HTTPException(status.HTTP_409_CONFLICT, OTHER_VISIT)

@@ -864,3 +864,74 @@ async def test_a_private_appointment_is_never_matched(client, monkeypatch):
     assert by_uid.match_event_id is None
     assert by_day.match_event_id is None
     assert decrypted == []
+
+
+async def _series(client, token, fid, eid, uid_hash) -> None:
+    import app.db as _db
+    from app.models.schedule import CalendarEvent
+
+    repeating = await client.patch(
+        f"/families/{fid}/events/{eid}",
+        json={"recurrence_interval": 4, "recurrence_unit": "week"},
+        headers=_auth(token),
+    )
+    assert repeating.status_code == 200, repeating.text
+    async with _db.SessionLocal() as session:
+        (await session.get(CalendarEvent, eid)).external_uid_hash = uid_hash
+        await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_series_matches_its_open_visit_on_any_date(client):
+    token, fid, self_id = await _ctx(client, "whole-series@example.com")
+    uid_hash = "b" * 64
+    eid = await _event(client, token, fid, self_id, "2026-10-14", "Physio", "Clinic", time="09:15")
+    by_hand = await _event(client, token, fid, self_id, "2026-12-01", "Dental check")
+    await _series(client, token, fid, eid, uid_hash)
+    await _series(client, token, fid, by_hand, None)
+    one_off = await _event(client, token, fid, self_id, "2026-12-09", "Eye test")
+    named, same_day, single, unknown = await _match(
+        fid,
+        self_id,
+        [
+            # The rule starts at the first visit, long ago.
+            _p("cancel_series", "2024-01-03", uid_hash=uid_hash),
+            _p("cancel_series", "2026-12-01"),
+            _p("cancel_series", "2026-12-09"),
+            _p("cancel_series", "2024-01-03", title="Physio"),
+        ],
+    )
+    assert (named.kind, named.match_event_id) == ("cancel_series", eid)
+    assert (named.date.isoformat(), named.time) == ("2026-10-14", "09:15")
+    assert (same_day.kind, same_day.match_event_id) == ("cancel_series", by_hand)
+    assert (single.kind, single.match_event_id) == ("cancel", one_off)
+    assert (unknown.kind, unknown.match_event_id) == ("cancel_series", None)
+
+
+@pytest.mark.asyncio
+async def test_a_rebooked_visit_is_added_and_the_next_visit_stays(client):
+    token, fid, self_id = await _ctx(client, "rebooked@example.com")
+    uid_hash = "c" * 64
+    eid = await _event(client, token, fid, self_id, "2026-10-14", "Physio", "Clinic")
+    await _series(client, token, fid, eid, uid_hash)
+
+    async def match(day: str) -> tuple[str, uuid.UUID | None]:
+        [found] = await _match(fid, self_id, [_p("new", day, uid_hash=uid_hash)])
+        return found.kind, found.match_event_id
+
+    async def resolve(event_id, day, status) -> uuid.UUID:
+        done = await client.post(
+            f"/families/{fid}/events/{event_id}/resolve",
+            json={"status": status, "scheduled_for": day},
+            headers=_auth(token),
+        )
+        assert done.status_code == 200, done.text
+        return uuid.UUID(done.json()["id"])
+
+    assert await match("2026-10-16") == ("reschedule", eid)  # its visit is still open
+    upcoming = await resolve(eid, "2026-10-14", "cancelled")
+    assert await match("2026-10-16") == ("new", None)
+    assert await match("2026-11-11") == ("reschedule", upcoming)
+    # An attended visit was not cancelled, so a new date is about the open one.
+    third = await resolve(upcoming, "2026-11-11", "completed")
+    assert await match("2026-12-10") == ("reschedule", third)

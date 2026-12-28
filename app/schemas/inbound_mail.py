@@ -124,7 +124,7 @@ class InboxPartOut(BaseModel):
 
 class InboxProposalOut(BaseModel):
     proposal_id: str
-    kind: Literal["new", "reschedule", "cancel"]
+    kind: Literal["new", "reschedule", "cancel", "cancel_series"]
     date: datetime.date
     time: str | None = None
     end_time: str | None = None
@@ -163,7 +163,7 @@ class InboxFilePart(BaseModel):
 
 class InboxFileAppointment(BaseModel):
     proposal_id: str
-    action: Literal["add", "update", "cancel", "skip"]
+    action: Literal["add", "update", "cancel", "cancel_series", "skip"]
     event_id: uuid.UUID | None = None
     date: datetime.date | None = None
     time: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")

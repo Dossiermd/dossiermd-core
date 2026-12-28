@@ -176,6 +176,7 @@ describe("inbox twin — labels (TWIN)", () => {
     ["new", "New appointment"],
     ["reschedule", "Changed appointment"],
     ["cancel", "Cancelled appointment"],
+    ["cancel_series", "Cancelled repeating appointment"],
     ["weird", "weird"],
   ];
   it.each(KIND)("proposal kind %s → %s", (kind, label) => {
@@ -283,6 +284,8 @@ describe("inbox twin — counts and proposal actions (TWIN)", () => {
     ["reschedule", false, ["add", "skip"], "add"],
     ["cancel", true, ["cancel", "skip"], "cancel"],
     ["cancel", false, ["skip"], "skip"],
+    ["cancel_series", true, ["cancel_series", "cancel", "skip"], "cancel_series"],
+    ["cancel_series", false, ["skip"], "skip"],
     ["weird", false, ["add", "skip"], "add"],
   ];
   it.each(ACTIONS)("%s (matched %s) → %j, default %s", (kind, matched, actions, dflt) => {
@@ -297,6 +300,8 @@ describe("inbox twin — counts and proposal actions (TWIN)", () => {
     ["add", "reschedule", false, "Add to calendar"],
     ["update", "reschedule", true, "Update this event"],
     ["cancel", "cancel", true, "Cancel this event"],
+    ["cancel", "cancel_series", true, "Cancel only this visit"],
+    ["cancel_series", "cancel_series", true, "Cancel the whole series"],
     ["skip", "new", false, "Skip"],
     ["weird", "new", false, "weird"],
   ];
@@ -613,7 +618,7 @@ describe("filing request (web-only)", () => {
     ]);
   });
 
-  it.each(["cancel", "skip"] as const)("omits a stale draft when the action becomes %s", (action) => {
+  it.each(["cancel", "cancel_series", "skip"] as const)("omits a stale draft when the action becomes %s", (action) => {
     const body = buildFileRequest({
       memberId: "m",
       keepEmail: false,
@@ -624,7 +629,7 @@ describe("filing request (web-only)", () => {
       },
     });
     expect(body.appointments).toEqual([
-      { proposal_id: "p", action, event_id: action === "cancel" ? "evt" : null },
+      { proposal_id: "p", action, event_id: action === "skip" ? null : "evt" },
     ]);
     expect(nothingToFile(body)).toBe(action === "skip");
   });

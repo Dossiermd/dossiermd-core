@@ -17667,6 +17667,7 @@
               "add",
               "update",
               "cancel",
+              "cancel_series",
               "skip"
             ],
             "title": "Action",
@@ -18515,7 +18516,8 @@
             "enum": [
               "new",
               "reschedule",
-              "cancel"
+              "cancel",
+              "cancel_series"
             ],
             "title": "Kind",
             "type": "string"

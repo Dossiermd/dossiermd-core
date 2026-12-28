@@ -21,7 +21,7 @@ export type InboxItemDetail = Schemas["InboxItemDetailOut"] & { parts: InboxPart
 export type InboxProposal = Schemas["InboxProposalOut"];
 export type InboxCounts = Schemas["InboxCountsOut"];
 export type InboxSection = "ready" | "held" | "failed" | "paused" | "processing";
-export type ProposalAction = "add" | "update" | "cancel" | "skip";
+export type ProposalAction = "add" | "update" | "cancel" | "cancel_series" | "skip";
 
 const DAY_MS = 86_400_000;
 
@@ -114,6 +114,8 @@ export function proposalKindLabel(kind: string): string {
       return "Changed appointment";
     case "cancel":
       return "Cancelled appointment";
+    case "cancel_series":
+      return "Cancelled repeating appointment";
     default:
       return kind;
   }
@@ -177,6 +179,7 @@ export function inboxNotificationTitle(kind: string): string | null {
 export function proposalActions(kind: string, matched: boolean): ProposalAction[] {
   if (kind === "reschedule") return matched ? ["update", "add", "skip"] : ["add", "skip"];
   if (kind === "cancel") return matched ? ["cancel", "skip"] : ["skip"];
+  if (kind === "cancel_series") return matched ? ["cancel_series", "cancel", "skip"] : ["skip"];
   return ["add", "skip"];
 }
 
@@ -193,7 +196,9 @@ export function proposalActionLabel(action: string, kind: string, matched: boole
     case "update":
       return "Update this event";
     case "cancel":
-      return "Cancel this event";
+      return kind === "cancel_series" ? "Cancel only this visit" : "Cancel this event";
+    case "cancel_series":
+      return "Cancel the whole series";
     case "skip":
       return "Skip";
     default:
@@ -562,7 +567,7 @@ export function buildFileRequest(input: {
       return {
         proposal_id,
         action: c.action,
-        event_id: c.action === "update" || c.action === "cancel" ? (c.event_id ?? null) : null,
+        event_id: c.action === "add" || c.action === "skip" ? null : (c.event_id ?? null),
         ...(c.draft && (c.action === "add" || c.action === "update")
           ? {
               date: c.draft.scheduled_for,
