@@ -54,7 +54,7 @@ class ClinicalDiaryRedesignTest {
     /** The author's own words, sealed as the app saves them. */
     private fun sealedEntry(id: String, date: LocalDate, text: String, mood: Int, tags: List<String> = emptyList()) =
         JournalEntryOut(id, "mem-1", date.toString(), "", mood, tags,
-            encrypted_text = VaultCustody.encryptJournalText("user-1", date.toString(), text), author_user_id = "user-1")
+            encrypted_text = VaultCustody.encryptJournalText("user-1", date.toString(), text, FAMILY_ID, "mem-1"), author_user_id = "user-1")
     private fun member(user: String? = "user-1", visibility: String = "private", delay: Long = 0) {
         api.on("$base/members", """[{"id":"mem-1","display_name":"Maya Ellison","user_id":${user?.let { "\"$it\"" } ?: "null"},"journal_visibility":"$visibility"}]""", bodyDelayMs=delay)
     }

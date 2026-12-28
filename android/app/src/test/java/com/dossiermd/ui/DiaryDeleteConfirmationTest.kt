@@ -30,7 +30,7 @@ class DiaryDeleteConfirmationTest {
         sealedEntry("survivor", "2026-09-06", "Other synthetic entry", 3),
     ) }
     private fun sealedEntry(id: String, date: String, text: String, mood: Int) = JournalEntryOut(id, "mem-1", date, "", mood,
-        encrypted_text = VaultCustody.encryptJournalText("user-1", date, text), author_user_id = "user-1")
+        encrypted_text = VaultCustody.encryptJournalText("user-1", date, text, FAMILY_ID, "mem-1"), author_user_id = "user-1")
     private val episodes = listOf(
         EpisodeOut("selected", "mem-1", "2026-09-07T08:00:00Z", "2026-09-07T09:00:00Z", "migraine", 4, "Selected synthetic episode"),
         EpisodeOut("survivor", "mem-1", "2026-09-06T08:00:00Z", "2026-09-06T09:00:00Z", "headache", 2, "Other synthetic episode"),
