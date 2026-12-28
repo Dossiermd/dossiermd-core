@@ -1786,7 +1786,7 @@ async def test_a_back_dated_new_item_ignores_a_course_that_has_ended(client):
         assert supp.started_on == spoken
 
 
-async def _dose_day(client, monkeypatch, email: str, slots: list[dict]):
+async def _dose_day(client, monkeypatch, email: str, slots: list[dict], **pattern):
     """An item with ``slots`` today, all of whose reminders have fallen due. Returns the item's
     path, the headers, its reminder events by clock time and a reader of the times still listed."""
     import app.db as _db
@@ -1798,11 +1798,13 @@ async def _dose_day(client, monkeypatch, email: str, slots: list[dict]):
     now = datetime.datetime.combine(day, datetime.time(21), tzinfo=datetime.UTC)
     monkeypatch.setattr("app.api.schedule._today", lambda: day)
     monkeypatch.setattr("app.api.schedule._now", lambda: now)
-    schedule = {"pattern": "daily", "slots": slots, "remind": True, "tz": "UTC"}
+    schedule = {"pattern": "daily", "slots": slots, "remind": True, "tz": "UTC", **pattern}
     body = await _create(
         client, unit, h, {"member_id": me, "name": "Metformin", "schedule": schedule}
     )
-    events = {e.scheduled_time: str(e.id) for e in await _events(body["id"])}
+    events = {
+        e.scheduled_time: str(e.id) for e in await _events(body["id"]) if e.scheduled_for == day
+    }
     async with _db.SessionLocal() as session:
         for clock, event_id in events.items():
             due = datetime.datetime.combine(day, datetime.time.fromisoformat(clock), datetime.UTC)
@@ -1925,3 +1927,68 @@ async def test_a_dose_that_names_its_reminder_covers_that_one_once(client, monke
     await log(reminder_time="20:00")
     assert await listed() == []
     await log(reminder_time="11:11")
+    r = await client.get(f"{base}/supplements", headers=h)
+    assert r.json()[0]["answered_times"] == ["20:00"]
+
+
+@pytest.mark.asyncio
+async def test_a_dose_for_another_days_reminder_does_not_cover_todays(client, monkeypatch):
+    base, sid, h, _, listed = await _dose_day(
+        client, monkeypatch, "dose-other-day@example.com", [{"time": "08:00"}, {"time": "20:00"}]
+    )
+    day = datetime.date.today()
+    yesterday = (day - datetime.timedelta(days=1)).isoformat()
+    r = await client.post(
+        f"{base}/supplements/{sid}/log",
+        json={"taken_on": day.isoformat(), "reminder_time": "20:00", "reminder_on": yesterday},
+        headers=h,
+    )
+    assert r.status_code == 201, r.text
+    assert await listed() == ["20:00"]
+
+
+@pytest.mark.asyncio
+async def test_a_dose_on_a_cycle_covers_todays_reminder_not_another_on_days(client, monkeypatch):
+    """A cycle keeps one event per on-day, all at the same clock time."""
+    base, sid, h, events, listed = await _dose_day(
+        client,
+        monkeypatch,
+        "dose-cycle@example.com",
+        [{"time": "08:00"}, {"time": "20:00"}],
+        pattern="cycle",
+        cycle_on=21,
+        cycle_off=7,
+    )
+    day = datetime.date.today().isoformat()
+    r = await client.post(
+        f"{base}/supplements/{sid}/log",
+        json={"taken_on": day, "reminder_time": "20:00", "reminder_on": day},
+        headers=h,
+    )
+    assert r.status_code == 201, r.text
+    assert await listed() == ["08:00"]
+    import app.db as _db
+    from app.models.supplement import SupplementIntake
+
+    async with _db.SessionLocal() as session:
+        intake = await session.get(SupplementIntake, uuid.UUID(r.json()["id"]))
+        assert str(intake.reminder_event_id) == events["20:00"]
+
+
+@pytest.mark.asyncio
+async def test_a_schedule_edit_keeps_which_reminder_a_dose_answered(client, monkeypatch):
+    slots = [{"time": "08:00"}, {"time": "14:00"}, {"time": "20:00"}]
+    base, sid, h, _, _ = await _dose_day(client, monkeypatch, "dose-edit@example.com", slots)
+    day = datetime.date.today().isoformat()
+    r = await client.post(
+        f"{base}/supplements/{sid}/log",
+        json={"taken_on": day, "reminder_time": "14:00", "reminder_on": day},
+        headers=h,
+    )
+    assert r.status_code == 201, r.text
+    schedule = {"pattern": "daily", "slots": [*slots[:2], {"time": "21:00"}], "tz": "UTC"}
+    edited = await _patch(
+        client, base.rsplit("/", 1)[1], h, sid, {"schedule": {**schedule, "remind": True}}
+    )
+    assert edited["reminder_times"] == ["08:00", "14:00", "21:00"]
+    assert edited["answered_times"] == ["14:00"]

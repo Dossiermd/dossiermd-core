@@ -46,8 +46,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** One timed dose. Saved in the app's private preferences, so it carries an opaque item id and no
  *  name, dose or person. [day] is the dose's date in the schedule's own zone [tz], and [dosesLeft]
- *  how many more doses logged that day cover this one ([doseCover]); 0 marks a dose's second look
- *  or one a logged dose seems to cover: both read the feed but never post the offline notice. */
+ *  how many more doses logged that day cover this one ([doseCover]); 0 marks a dose's second look,
+ *  which reads the feed again but never posts the offline notice. */
 data class DoseSlot(val atMs: Long, val supplementId: String, val day: String, val tz: String, val dosesLeft: Int)
 
 /** The server lists a dose on a five-minute tick, once its schedule is saved and its day has begun. A
@@ -59,21 +59,22 @@ private const val SECOND_LOOK_MS = 6 * 60 * 1000L
 private const val DOSE_LATE_MS = 2 * 60 * 60 * 1000L
 
 /** How many more doses logged on [day] would make the reminder at [time] unnecessary, with [logged]
- *  recorded already; 0 or less when it is covered. Doses use up the day's earliest reminders, after
- *  any slots that have none.
+ *  recorded already; 0 or less when it is covered. [answered]: the times of the reminders some of
+ *  those were logged from, each covering its own. The rest use up the day's earliest, after any
+ *  slots that have none.
  *  TWIN: server `covered_dose_reminders` (app/services/supplement.py), iOS Notify/DoseNotices.swift. */
-internal fun doseCover(item: SupplementOut, day: String, time: String?, logged: Int): Int {
+internal fun doseCover(item: SupplementOut, day: String, time: String?, logged: Int, answered: List<String> = emptyList()): Int {
     val schedule = scheduleOf(item, day)
     val target = if (isDoseDay(schedule, day)) maxOf(1, schedule.slots.size) else 1
     val times = item.reminder_times.distinct().sorted()
-    val index = times.indexOf(time)
-    if (logged >= target || index < 0) return target - logged
-    return index + 1 + maxOf(0, target - times.size) - logged
+    if (logged >= target || time !in times) return target - logged
+    if (time in answered) return 0
+    return (times - answered.toSet()).indexOf(time) + 1 + maxOf(0, target - times.size) - (logged - answered.size)
 }
 
 /** Every timed dose in the 24 hours after [now], earliest first, by the server's own rules: an
  *  active item with reminders on and a zoned schedule, for a living person, inside its course, on a
- *  dose day whose target is not met yet. The times are the item's live reminders, not its
+ *  dose day, and not covered by a logged dose. The times are the item's live reminders, not its
  *  schedule's slots: one moved or deleted in the calendar changes only the reminder. */
 fun upcomingDoseSlots(supplements: List<SupplementOut>, livingMemberIds: Set<String>, now: Instant): List<DoseSlot> =
     supplements.flatMap { item ->
@@ -87,11 +88,10 @@ fun upcomingDoseSlots(supplements: List<SupplementOut>, livingMemberIds: Set<Str
             val schedule = scheduleOf(item, day)
             if (item.started_on?.let { day < it } == true || item.ended_on?.let { day > it } == true ||
                 !isDoseDay(schedule, day)) return@day emptyList()
-            val logged = if (date == today) item.doses_today else 0
-            if (logged >= schedule.slots.size) return@day emptyList()
             item.reminder_times.flatMap { time ->
-                // Covered by the day's count, but the server knows which reminder a dose answered: it is asked.
-                val left = maxOf(0, doseCover(item, day, time, logged))
+                val left = if (date == today) doseCover(item, day, time, item.doses_today, item.answered_times)
+                    else doseCover(item, day, time, 0)
+                if (left <= 0) return@flatMap emptyList()
                 val at = doseDueAt(day, time, zone).toEpochMilli()
                 listOf(DoseSlot(at, item.id, day, zone, left), DoseSlot(at + SECOND_LOOK_MS, item.id, day, zone, 0))
             }.filter { it.atMs > now.toEpochMilli() && it.atMs <= now.toEpochMilli() + WAKE_MAX_AHEAD_MS }
@@ -115,7 +115,7 @@ fun coveredByQueue(
             val at = body.taken_at?.let(::feedInstant) ?: Instant.ofEpochMilli(it.capturedAtEpochMs)
             body.takeIf { _ -> (body.taken_on ?: todayIn(slot.tz, at)) == slot.day }
         }.getOrNull()
-    }.map { it.reminder_time }
+    }.map { body -> body.reminder_time?.takeIf { body.reminder_on in listOf(null, slot.day) } }
     if (time != null && time in answers) return true
     return answers.count { it == null || time == null || it < time } >= slot.dosesLeft
 }

@@ -420,7 +420,7 @@ class SupplementActionReceiverTest {
         val filed = runBlockingWithTimeout { repo.offlineQueue()!!.snapshot() }
             .map { com.google.gson.Gson().fromJson(it.bodyJson, com.dossiermd.data.SupplementIntakeCreate::class.java) }
         assertEquals(listOf(days[0], days[1], null), filed.map { it.taken_on })
-        assertEquals("the reminder it answers, only on its own day", listOf("08:00", "08:00", null), filed.map { it.reminder_time })
+        assertEquals("the reminder it answers", days.map { "08:00" to it }, filed.map { it.reminder_time to it.reminder_on })
         assertEquals("yesterday's time is not known", listOf(false, true, true), filed.map { it.taken_at != null })
     }
 

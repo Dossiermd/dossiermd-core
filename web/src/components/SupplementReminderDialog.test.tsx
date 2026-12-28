@@ -104,13 +104,10 @@ it("files a dose answered after midnight on the day its reminder was for", async
     .toEqual({ taken_on: "2026-06-22", dose: "250 mg", taken_at: "2026-06-22T18:13:00.000Z" });
   expect(await answer("2026-06-23", false)).toEqual({ taken_at: now });
   expect(await answer("2026-06-22", false, null)).toEqual({ taken_at: now });
-  // It names the reminder it answers, unless the dose is filed on another day than the reminder's.
-  const zone = "Asia/Kathmandu";
-  expect(await answer("2026-06-22", false, zone, undefined, [], "23:59")).toEqual({ taken_on: "2026-06-22", reminder_time: "23:59" });
-  expect(await answer("2026-06-23", false, zone, undefined, [], "23:59")).toEqual({ taken_at: now, reminder_time: "23:59" });
-  expect(await answer("2026-06-23", true, zone, "00:01", [], "23:59")).toMatchObject({ reminder_time: "23:59" });
-  expect(await answer("2026-06-23", true, zone, "23:30", ["2026-06-21"], "23:59")).not.toHaveProperty("reminder_time");
-  expect(await answer("2026-06-24", false, zone, undefined, [], "23:59")).not.toHaveProperty("reminder_time");
+  // It names the reminder it answers and that reminder's day.
+  const named = { reminder_time: "23:59", reminder_on: "2026-06-22" };
+  expect(await answer("2026-06-22", false, "Asia/Kathmandu", undefined, [], "23:59")).toEqual({ taken_on: "2026-06-22", ...named });
+  expect(await answer("2026-06-22", true, "Asia/Kathmandu", undefined, [], "23:59")).toMatchObject(named);
 });
 
 it("logs 'as prescribed' after the adjusted time was emptied", async () => {
