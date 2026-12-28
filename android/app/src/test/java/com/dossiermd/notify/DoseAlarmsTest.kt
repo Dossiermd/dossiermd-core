@@ -85,8 +85,29 @@ class DoseSlotsTest {
 
     @Test fun `a day whose target is met drops out and tomorrow stays`() {
         assertEquals(listOf("2026-10-20T08:00:00Z"), times(dose("08:00", "20:00").copy(doses_today = 2)))
-        // One of two taken: the server still reminds, so the alarm does too.
+        // One of two taken: the server still reminds of the evening, so the alarm does too.
         assertEquals(1, upcomingDoseSlots(listOf(dose("08:00", "20:00").copy(doses_today = 1)), living, now).first().dosesLeft)
+    }
+
+    @Test fun `each logged dose covers the day's earliest reminder`() {
+        val early = Instant.parse("2026-10-19T06:00:00Z")
+        fun today(item: SupplementOut) = times(item, early).filter { it.startsWith("2026-10-19") }
+        assertEquals(listOf("2026-10-19T20:00:00Z"), today(dose("08:00", "20:00").copy(doses_today = 1)))
+        assertEquals("the evening one was answered early", listOf("2026-10-19T08:00:00Z"),
+            today(dose("08:00", "20:00").copy(doses_today = 1, answered_times = listOf("20:00"))))
+        val thrice = dose("08:00", "14:00", "20:00")
+        assertEquals(listOf(1, 0, 2), thrice.reminder_times.map { doseCover(thrice, "2026-10-19", it, 1, listOf("14:00")) })
+        assertEquals(listOf(0, 0, 1), thrice.reminder_times.map { doseCover(thrice, "2026-10-19", it, 2, listOf("14:00")) })
+        fun covers(item: SupplementOut, logged: Int) = item.reminder_times.map { doseCover(item, "2026-10-19", it, logged) }
+        val twice = dose("08:00", "20:00")
+        assertEquals(listOf(1, 2), covers(twice, 0))
+        assertEquals(listOf(0, 1), covers(twice, 1))
+        assertEquals(listOf(0, 0), covers(twice, 2))
+        val untimed = twice.copy(schedule = twice.schedule!!.copy(slots = listOf(DoseSlotDto(null), DoseSlotDto("20:00"))),
+            reminder_times = listOf("20:00"))
+        assertEquals("the slot without a time comes first", listOf(1), covers(untimed, 1))
+        val elsewhere = dose("08:00").let { it.copy(schedule = it.schedule!!.copy(pattern = "weekdays", weekdays = listOf(4))) }
+        assertEquals("a reminder moved to a day without doses asks for one", listOf(1), covers(elsewhere, 0))
     }
 
     @Test fun `queued doses cover a day only once enough are logged, that day, for that item`() {
@@ -101,6 +122,13 @@ class DoseSlotsTest {
             coveredByQueue(slot, listOf(one, one.copy(bodyJson = "{\"taken_at\":\"2026-10-18T23:59:00Z\"}"))))
         assertTrue("the schedule's own day", coveredByQueue(slot.copy(day = "2026-10-20", tz = "Pacific/Auckland"), listOf(one, one)))
         assertFalse("refused", coveredByQueue(slot, listOf(one, one.copy(failureStatus = 404))))
+        // A dose logged from a reminder covers that one, and no earlier one.
+        val noon = one.copy(bodyJson = "{\"reminder_time\":\"12:00\"}")
+        assertTrue(coveredByQueue(slot, listOf(noon), "12:00"))
+        assertFalse(coveredByQueue(slot.copy(dosesLeft = 1), listOf(noon), "08:00"))
+        assertTrue(coveredByQueue(slot, listOf(noon, one), "20:00"))
+        val yesterdays = one.copy(bodyJson = "{\"reminder_time\":\"12:00\",\"reminder_on\":\"2026-10-18\"}")
+        assertFalse("filed today, for yesterday's reminder", coveredByQueue(slot, listOf(yesterdays), "12:00"))
     }
 
     @Test fun `the reminder dialog files a late dose on its own day`() {
@@ -420,6 +448,30 @@ class DoseAlarmsTest {
             f.runLive()
             assertEquals(setOf("n-$FAMILY_ID".hashCode()), f.shadeIds())
         }
+    }
+
+    @Test fun oneOfTwoDosesInTheQueueHoldsBackOnlyTheEarlierReminder() = runTest {
+        ReminderPollFixture().use { f ->
+            f.clock = Clock.fixed(evening, ZoneOffset.UTC)
+            f.regimen = listOf(dose("08:00", "20:00")); f.doseTime = "08:00"
+            f.repo.offlineQueue()!!.enqueue(queuedDose("sup-1", evening.toEpochMilli() - 60_000))
+            f.runLive()
+            assertEquals(emptySet<Int>(), f.shadeIds())
+        }
+    }
+
+    @Test fun offlineADoseLoggedBeforeTheMorningOneGetsNoMorningNotice() = runTest {
+        val morning = Instant.parse("2026-10-19T08:00:00Z")
+        for ((at, shown) in listOf(morning to emptySet(), evening to setOf(DOSE_FALLBACK_NOTIF_ID)))
+            ReminderPollFixture().use { f ->
+                f.clock = Clock.fixed(morning.minusSeconds(3600), ZoneOffset.UTC)
+                f.regimen = listOf(dose("08:00", "20:00")); f.feedEmpty = true
+                f.runLive()
+                f.offline = true
+                f.repo.offlineQueue()!!.enqueue(queuedDose("sup-1", morning.toEpochMilli() - 60_000))
+                f.fireAt(at)
+                assertEquals("$at", shown, f.shadeIds())
+            }
     }
 
     @Test fun anAlarmLeavesTheOpeningAppsSessionReadAlone() = runTest {

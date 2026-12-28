@@ -28,7 +28,7 @@ from app.deps import (
 )
 from app.models.family import FamilyMember
 from app.models.integration import Integration
-from app.realtime import publish_change
+from app.realtime import publish_change, publish_respelled_reminders
 from app.schemas import (
     IntegrationOut,
     OAuthAuthorizeOut,
@@ -321,6 +321,7 @@ async def oauth_complete(
     await session.commit()
     for resource in oauth_health.sync_resources(integration, created):
         await publish_change(redis, family_id, resource)
+    await publish_respelled_reminders(session, redis, family_id)
     names = await family_names(session, family_id, {integration.member_id}, work_done=True)
     return _out(integration, names.get(integration.member_id))
 
@@ -365,6 +366,7 @@ async def sync_now(
     await session.commit()
     for resource in oauth_health.sync_resources(integration, created):
         await publish_change(redis, family_id, resource)
+    await publish_respelled_reminders(session, redis, family_id)
     names = await family_names(session, family_id, {integration.member_id}, work_done=True)
     return _out(integration, names.get(integration.member_id))
 

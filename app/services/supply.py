@@ -1295,7 +1295,7 @@ async def find_supply_alerts(
     ).all()
     if not candidates:
         return []
-    schedules, _, _ = await regimen_schedules(session, [s for s, _ in candidates], now.date())
+    schedules, _, _, _ = await regimen_schedules(session, [s for s, _ in candidates], now.date())
     owner_zone: str | None = None
     owner_read = False
     zone_of: dict[uuid.UUID, str | None] = {}
