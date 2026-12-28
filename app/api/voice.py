@@ -52,7 +52,7 @@ from app.models.family import FamilyMember
 from app.models.measurement import MetricType, ObservationSource
 from app.models.nutrition import FoodEntrySource, Meal
 from app.models.supplement import Supplement
-from app.realtime import publish_change
+from app.realtime import publish_change, publish_respelled_reminders
 from app.schemas import (
     Nutrients,
     ParserErrorOut,
@@ -1057,6 +1057,7 @@ async def apply_voice_intent(
         reservation.resource_id = out.created_id or uuid.uuid4()
     await session.commit()
     await publish_change(redis, family_id, out.resource)
+    await publish_respelled_reminders(session, redis, family_id)
     return out
 
 
@@ -1129,6 +1130,7 @@ async def apply_voice_batch(
     await session.commit()
     for resource in dict.fromkeys(r.resource for r in results):
         await publish_change(redis, family_id, resource)
+    await publish_respelled_reminders(session, redis, family_id)
     return VoiceApplyBatchOut(results=results)
 
 

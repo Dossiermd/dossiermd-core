@@ -41,6 +41,11 @@ describe("collapseNotifications", () => {
     expect(out[0].count).toBe(2);
   });
 
+  it("keeps a day's doses at different times apart", () => {
+    const out = collapseNotifications([suppl({ id: "n1", scheduled_time: "08:00" }), suppl({ id: "n2", scheduled_time: "20:00" })]);
+    expect(out.map((n) => n.id)).toEqual(["n1", "n2"]);
+  });
+
   it("does not collapse rows on different days", () => {
     const items: ReminderNotification[] = [
       suppl({ id: "n1", due_on: "2026-07-29" }),

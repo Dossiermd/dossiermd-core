@@ -44389,6 +44389,30 @@
             ],
             "title": "Dose"
           },
+          "reminder_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminder On"
+          },
+          "reminder_time": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminder Time"
+          },
           "source": {
             "default": "manual",
             "maxLength": 4096,
@@ -44509,6 +44533,13 @@
                 "type": "null"
               }
             ]
+          },
+          "answered_times": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Answered Times",
+            "type": "array"
           },
           "brand": {
             "anyOf": [
@@ -99393,6 +99424,30 @@
                   }
                 ],
                 "title": "Dose"
+              },
+              "reminder_on": {
+                "anyOf": [
+                  {
+                    "format": "date",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reminder On"
+              },
+              "reminder_time": {
+                "anyOf": [
+                  {
+                    "maxLength": 4096,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reminder Time"
               },
               "source": {
                 "default": "manual",
