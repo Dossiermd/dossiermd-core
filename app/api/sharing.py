@@ -39,6 +39,7 @@ from app.security.tno_metadata import (
     hydrate_member_names_with_cipher,
     open_tno_grant_cipher,
 )
+from app.services.connection_authority import connection_of
 from app.services.link_revoke import link_revoke_rights, may_revoke_link
 from app.services.report_sections import REVIEW_REQUIRED_STATUS, link_review_required
 from app.services.sharing import (
@@ -302,8 +303,7 @@ async def shares_overview(
         (
             await session.execute(
                 select(UnitConnection).where(
-                    (UnitConnection.requester_family_id == family_id)
-                    | (UnitConnection.addressee_family_id == family_id),
+                    connection_of(family_id),
                     UnitConnection.status.in_(
                         [ConnectionStatus.accepted, ConnectionStatus.pending]
                     ),
