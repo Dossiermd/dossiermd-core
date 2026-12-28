@@ -550,6 +550,51 @@ async def test_reactivation_rearms_reminders(client):
 
 
 @pytest.mark.asyncio
+async def test_moving_a_schedule_to_another_zone_moves_its_reminders(client):
+    token, unit, me = await _ctx(client, "sched-move@example.com")
+    h = _auth(token)
+    schedule = {
+        "pattern": "daily",
+        "slots": [{"time": "18:00"}],
+        "remind": True,
+        "tz": "Australia/Sydney",
+    }
+    row = await _create(client, unit, h, {"member_id": me, "name": "Statin", "schedule": schedule})
+    out = await _patch(
+        client, unit, h, row["id"], {"schedule": {**row["schedule"], "tz": "Europe/London"}}
+    )
+    assert out["schedule"] == {**row["schedule"], "tz": "Europe/London"}
+    events = await _events(row["id"])
+    assert [(ev.scheduled_time, ev.timezone) for ev in events] == [("18:00", "Europe/London")]
+
+
+@pytest.mark.asyncio
+async def test_a_weekly_row_without_a_start_date_is_sent_with_its_weekday(client):
+    """Every reader gets the day the item was added, so none has to guess the weekday."""
+    import app.db as _db
+
+    token, unit, me = await _ctx(client, "sched-undated@example.com")
+    async with _db.SessionLocal() as session:
+        supp = Supplement(
+            family_id=uuid.UUID(unit),
+            member_id=uuid.UUID(me),
+            kind="supplement",
+            active=True,
+            frequency="weekly",
+            started_on=None,
+            schedule=None,
+            payload_ciphertext=b"",
+            created_at=datetime.datetime(2026, 9, 8, 12, tzinfo=datetime.UTC),  # a Tuesday
+        )
+        session.add(supp)
+        await session.commit()
+        sid = str(supp.id)
+    listed = (await client.get(f"/families/{unit}/supplements", headers=_auth(token))).json()
+    row = next(s for s in listed if s["id"] == sid)
+    assert (row["schedule"]["weekdays"], row["schedule"]["anchor_date"]) == ([1], "2026-09-08")
+
+
+@pytest.mark.asyncio
 async def test_list_exposes_schedule_for_legacy_rows(client):
     import app.db as _db
 
