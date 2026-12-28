@@ -3286,6 +3286,8 @@ class ReportTriggerPack(BaseModel):
     disclaimer: str
     findings: list[ReportTriggerFinding] = Field(default_factory=list)
     change_label: str | None = None  # ITS: the change analysed (e.g. "Sertraline 50→100 mg")
+    # Metrics ("steps", "other:mood") left out: too many readings to open in one read.
+    features_unavailable: list[str] = Field(default_factory=list)
 
 
 class ReportFoodItem(BaseModel):
@@ -5337,6 +5339,8 @@ class TriggerAnalysisOut(BaseModel):
     attacks_needed: int
     window_days: int
     findings: list[TriggerFindingOut] = []
+    # Metrics ("steps", "other:mood") left out: too many readings to open in one read.
+    features_unavailable: list[str] = Field(default_factory=list)
     # ITS only: the change point analysed + a short label (e.g. "Sertraline 50→100 mg").
     change_at: datetime.date | None = None
     change_label: str | None = None

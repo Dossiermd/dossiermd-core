@@ -36042,6 +36042,13 @@
             "title": "Disclaimer",
             "type": "string"
           },
+          "features_unavailable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Features Unavailable",
+            "type": "array"
+          },
           "findings": {
             "items": {
               "$ref": "#/components/schemas/ReportTriggerFinding"
@@ -46867,6 +46874,13 @@
               }
             ],
             "title": "Change Label"
+          },
+          "features_unavailable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Features Unavailable",
+            "type": "array"
           },
           "findings": {
             "default": [],

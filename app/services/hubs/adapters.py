@@ -147,8 +147,11 @@ async def carbs(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
 
 async def charge_trigger_inputs(
     ctx: ResolveContext, pack: ConditionPack, start: datetime.date, end: datetime.date
-) -> None:
-    """Match compute_triggers' inputs; count before any decrypt, including packed samples."""
+) -> set[str]:
+    """Match compute_triggers' inputs; count before any decrypt, including packed samples.
+    Returns the metrics with too many readings to open: they are not charged, and the analysis
+    must leave them out."""
+    too_dense: set[str] = set()
     start_dt, after = day_bounds(start, end, ctx.tz)
     end_dt = after - datetime.timedelta(microseconds=1)
     sources = {f.source for f in pack.features}
@@ -177,12 +180,13 @@ async def charge_trigger_inputs(
         if feature.source == SRC_MEASUREMENT and feature.metric:
             metric, custom = measurement_spec(feature.metric)
             n = await count_raw(ctx, metric, custom, start_dt, end_dt)
-            ctx.budget.charge(n)
             # Conservative preflight: the canonical reader refuses above the tighter of the
-            # interactive raw ceiling and the chunk-explosion cap, so a window between
-            # 100,000 and the explode cap is "too much data" here, never an internal error.
+            # interactive raw ceiling and the chunk-explosion cap.
             if n > min(RAW_READING_CAP, get_settings().measurement_explode_cap):
-                raise TileError("unavailable", "too_much_data")
+                too_dense.add(feature.metric)
+            else:
+                ctx.budget.charge(n)
+    return too_dense
 
 
 async def triggers(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
@@ -194,7 +198,7 @@ async def triggers(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
     # The in-app endpoint and compute_triggers both use the reader's inclusive days.
     first, after = day_bounds(start, today, ctx.tz)
     used = Win(first, after - datetime.timedelta(microseconds=1))
-    await charge_trigger_inputs(ctx, pack, start, today)
+    too_dense = await charge_trigger_inputs(ctx, pack, start, today)
     result = await compute_triggers(
         ctx.session,
         ctx.family_id,
@@ -205,6 +209,7 @@ async def triggers(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
         end=today,
         exclude_private=ctx.mode == "egress",
         zone=ctx.tz,
+        too_dense=too_dense,
     )
     if ctx.mode == "egress":
         result["change_label"] = None  # med_change derives this label from episode notes.
