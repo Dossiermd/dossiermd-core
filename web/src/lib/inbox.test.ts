@@ -279,7 +279,7 @@ describe("inbox twin — counts and proposal actions (TWIN)", () => {
   // [kind, matched, actions, default]
   const ACTIONS: [string, boolean, string[], string][] = [
     ["new", false, ["add", "skip"], "add"],
-    ["new", true, ["add", "skip"], "add"],
+    ["new", true, ["add", "update", "skip"], "add"],
     ["reschedule", true, ["update", "add", "skip"], "update"],
     ["reschedule", false, ["add", "skip"], "add"],
     ["cancel", true, ["cancel", "skip"], "cancel"],

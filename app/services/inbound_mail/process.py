@@ -199,9 +199,20 @@ def _proposal_out(p: Proposal) -> InboxProposalOut:
 
 
 def _prefer_ics_proposals(proposals: list[Proposal]) -> list[Proposal]:
-    """Keep ICS provenance when text describes the same wall-clock appointment."""
+    """Keep ICS provenance when text describes the same wall-clock appointment, and one
+    proposal for an invite that is in the email twice (inline and as a file)."""
     ics_slots = {(p.date, p.time) for p in proposals if p.source == "ics"}
-    return [p for p in proposals if p.source != "text" or (p.date, p.time) not in ics_slots]
+    seen: set[tuple[object, ...]] = set()
+    out: list[Proposal] = []
+    for p in proposals:
+        if p.source == "text" and (p.date, p.time) in ics_slots:
+            continue
+        same = (p.uid_hash, p.kind, p.date, p.time)
+        if p.uid_hash and same in seen:
+            continue
+        seen.add(same)
+        out.append(p)
+    return out
 
 
 def _structural_summary(split: SplitResult) -> InboundSummary:

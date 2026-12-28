@@ -165,8 +165,9 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
      and title/location overlap; both paths are scoped to the suggested person and ±60 days.
      An invite with an `RRULE` and no `RECURRENCE-ID` cancels the whole series (`cancel_series`).
      Its date is the first visit's, so it matches the open visit by UID on any date and shows
-     that visit's date. A new date under a UID whose last visit was cancelled is a rebooked visit:
-     it is proposed as new and the open visit stays.
+     that visit's date. A new date under a UID whose last visit was cancelled is most likely a
+     rebooked visit: it is proposed as new, and the open visit is offered as the one to update.
+     An invite that is in the email twice (inline and as a file) is one proposal.
      Matching reads appointments, so it happens when the owner opens the item, never in the
      worker (`load_matched_summary`); filing changes only the `event_id` the request names.
   6. The regex lab extractor counts hint values only.
@@ -192,9 +193,12 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
     A cancel goes through `resolve_event`, as in the calendar, so a repeating appointment goes on
     with its next visit. It applies only to the visit on the email's date: `match_events` proposes
     no other visit of a series, and filing one is a 409 (`OTHER_VISIT`) with nothing filed.
-    When the email cancels the series, `cancel_series` cancels the open visit and books no next
-    one, and `cancel` still cancels only that visit.
-    A filing that updates and cancels the same event is a 422 (`MOVED_AND_CANCELLED`).
+    When the email cancels the series, `cancel_series` cancels the open visit, books no next one
+    and cancels the coming visits with the same UID that were added one by one. An open visit
+    whose day has passed may have taken place, so it only stops repeating and stays to be marked.
+    `cancel` still cancels only the visit shown.
+    A filing with two different changes for the same event is a 422 (`TWO_CHANGES`), and
+    cancelling one that is no longer scheduled is a 409 (`ALREADY_MARKED`).
   - **Records**:
     - Contract: `InboxFileRequest` gains `new_appointments`, `claims`, `expenses` and `medications`
       (≤ `MAX_FILED_RECORDS` = 10 each), whose entries nest the canonical create/update schemas (a

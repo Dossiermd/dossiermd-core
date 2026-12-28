@@ -292,6 +292,10 @@ def test_concordant_text_proposals_yield_to_ics(ics_time, text_time, text_day, c
     kept = inbound_process._prefer_ics_proposals([text, ics])
     assert kept == ([ics] if concordant else [text, ics])
     assert kept[-1] is ics  # Preserve the complete proposal, including UID/provenance.
+    # The same invite inline and as a file is one proposal.
+    assert inbound_process._prefer_ics_proposals([ics, replace(ics, proposal_id="ics:3:0")]) == [
+        ics
+    ]
 
 
 @pytest.mark.asyncio

@@ -6004,7 +6004,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual(inboxAttentionCount(nil), 0)
         let actions: [(String, Bool, [String])] = [
             ("new", false, ["add", "skip"]),
-            ("new", true, ["add", "skip"]),
+            ("new", true, ["add", "update", "skip"]),
             ("reschedule", true, ["update", "add", "skip"]),
             ("reschedule", false, ["add", "skip"]),
             ("cancel", true, ["cancel", "skip"]),

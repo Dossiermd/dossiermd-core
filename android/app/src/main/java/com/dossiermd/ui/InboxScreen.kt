@@ -500,7 +500,7 @@ private fun InboxItemForm(
     }
 
     editing?.let { p ->
-        val current = choices[p.proposal_id] ?: defaultProposalChoice(p)
+        val current = currentChoice(p, choices[p.proposal_id])
         AddEventDialog(
             // Empty list hides the person chips: the event goes to the "File to" person.
             members = emptyList(),
@@ -647,7 +647,7 @@ private fun ReadyItem(
         SectionCard("Appointments") {
             if (keepPrivate) MutedText(PRIVATE_PROPOSALS_NOTE)
             d.proposals.forEach { p ->
-                val savedChoice = choices[p.proposal_id] ?: defaultProposalChoice(p)
+                val savedChoice = currentChoice(p, choices[p.proposal_id])
                 val choice = if (keepPrivate) savedChoice.copy(action = "skip", eventId = null) else savedChoice
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(proposalKindLabel(p.kind), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)

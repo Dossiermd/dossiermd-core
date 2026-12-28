@@ -150,6 +150,8 @@ func proposalActions(kind: String, matched: Bool) -> [String] {
     case "reschedule": return matched ? ["update", "add", "skip"] : ["add", "skip"]
     case "cancel": return matched ? ["cancel", "skip"] : ["skip"]
     case "cancel_series": return matched ? ["cancel_series", "cancel", "skip"] : ["skip"]
+    // A new date for a series whose last visit was cancelled: a rebooked visit, or the open one moved.
+    case "new": return matched ? ["add", "update", "skip"] : ["add", "skip"]
     default: return ["add", "skip"]
     }
 }
@@ -157,6 +159,13 @@ func proposalActions(kind: String, matched: Bool) -> [String] {
 /// What a proposal starts on. A cancellation with nothing to cancel is skipped.
 func defaultProposalAction(kind: String, matched: Bool) -> String {
     proposalActions(kind: kind, matched: matched)[0]
+}
+
+/// What a proposal will do now: the user's choice while the proposal still offers it, else the
+/// default. The server matches again on every read.
+func currentProposalAction(_ p: InboxProposalOut, _ chosen: String?) -> String {
+    let offered = proposalActions(kind: p.kind, matched: p.match_event_id != nil)
+    return chosen.flatMap { offered.contains($0) ? $0 : nil } ?? offered[0]
 }
 
 /// An action's chip label; an unknown action reads raw.

@@ -58,8 +58,7 @@ func buildFileRequest(
                                  password: on && password?.isEmpty == false ? password : nil)
         },
         appointments: d.proposals.map { p in
-            let action = privateItem ? "skip" : (actions[p.proposal_id]
-                ?? defaultProposalAction(kind: p.kind, matched: p.match_event_id != nil))
+            let action = privateItem ? "skip" : currentProposalAction(p, actions[p.proposal_id])
             let edit = privateItem ? nil : edits[p.proposal_id]
             return InboxFileAppointment(
                 proposal_id: p.proposal_id, action: action,
@@ -884,7 +883,7 @@ private struct InboxItemContent: View {
                 options: proposalActions(kind: p.kind, matched: matched).map {
                     ($0, proposalActionLabel($0, kind: p.kind, matched: matched))
                 },
-                selected: keepPrivate ? "skip" : (itemState.actions[p.proposal_id] ?? defaultProposalAction(kind: p.kind, matched: matched))
+                selected: keepPrivate ? "skip" : currentProposalAction(p, itemState.actions[p.proposal_id])
             ) { itemState.actions[p.proposal_id] = $0 }
         }
         .padding(.vertical, 4)

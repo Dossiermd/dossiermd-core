@@ -180,7 +180,8 @@ export function proposalActions(kind: string, matched: boolean): ProposalAction[
   if (kind === "reschedule") return matched ? ["update", "add", "skip"] : ["add", "skip"];
   if (kind === "cancel") return matched ? ["cancel", "skip"] : ["skip"];
   if (kind === "cancel_series") return matched ? ["cancel_series", "cancel", "skip"] : ["skip"];
-  return ["add", "skip"];
+  // A new date for a series whose last visit was cancelled: a rebooked visit, or the open one moved.
+  return kind === "new" && matched ? ["add", "update", "skip"] : ["add", "skip"];
 }
 
 /** TWIN */

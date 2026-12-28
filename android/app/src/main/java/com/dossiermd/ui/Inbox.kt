@@ -154,6 +154,8 @@ fun proposalActions(kind: String, matched: Boolean): List<String> = when (kind) 
     "reschedule" -> if (matched) listOf("update", "add", "skip") else listOf("add", "skip")
     "cancel" -> if (matched) listOf("cancel", "skip") else listOf("skip")
     "cancel_series" -> if (matched) listOf("cancel_series", "cancel", "skip") else listOf("skip")
+    // A new date for a series whose last visit was cancelled: a rebooked visit, or the open one moved.
+    "new" -> if (matched) listOf("add", "update", "skip") else listOf("add", "skip")
     else -> listOf("add", "skip")
 }
 
@@ -335,11 +337,12 @@ data class ProposalChoice(
 /** The actions that change the matched event. */
 private val EVENT_ACTIONS = setOf("update", "cancel", "cancel_series")
 
-/** The choice before the user touches a proposal: the twin's default action; only
- *  [EVENT_ACTIONS] target the matched event. */
-fun defaultProposalChoice(p: InboxProposalOut): ProposalChoice {
-    val action = defaultProposalAction(p.kind, p.match_event_id != null)
-    return ProposalChoice(action, if (action in EVENT_ACTIONS) p.match_event_id else null)
+/** What a proposal will do now: the user's choice while the proposal still offers it, else the
+ *  default. The server matches again on every read, so the event is always the one on screen. Only
+ *  [EVENT_ACTIONS] target it. */
+fun currentChoice(p: InboxProposalOut, chosen: ProposalChoice?): ProposalChoice {
+    val offered = proposalActions(p.kind, p.match_event_id != null)
+    return withAction(p, chosen, chosen?.action?.takeIf { it in offered } ?: offered.first())
 }
 
 /** Switch a proposal's action, keeping any edits; only [EVENT_ACTIONS] target the matched event. */
@@ -497,7 +500,7 @@ fun buildFileRequest(
         `private` = keepPrivate,
         parts = fileParts,
         appointments = proposals.map { p ->
-            val c = if (keepPrivate) ProposalChoice("skip") else choices[p.proposal_id] ?: defaultProposalChoice(p)
+            val c = if (keepPrivate) ProposalChoice("skip") else currentChoice(p, choices[p.proposal_id])
             InboxFileAppointment(
                 proposal_id = p.proposal_id,
                 action = c.action,

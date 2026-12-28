@@ -6755,7 +6755,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         // (kind, matched) → actions, default
         val actions = listOf(
             Triple("new", false, listOf("add", "skip")),
-            Triple("new", true, listOf("add", "skip")),
+            Triple("new", true, listOf("add", "update", "skip")),
             Triple("reschedule", true, listOf("update", "add", "skip")),
             Triple("reschedule", false, listOf("add", "skip")),
             Triple("cancel", true, listOf("cancel", "skip")),

@@ -261,15 +261,21 @@ async def _match_one(
     if proposal.kind == "cancel_series":
         # A series' rule starts at its first visit, so the date can't find the open one.
         if proposal.uid_hash:
-            visit = await session.scalar(
-                open_events.where(
-                    CalendarEvent.external_uid_hash == proposal.uid_hash,
-                    CalendarEvent.recurrence_interval.is_not(None),
+            today = datetime.datetime.now(datetime.UTC).date()
+            visits = [
+                event
+                for event in await session.scalars(
+                    open_events.where(
+                        CalendarEvent.external_uid_hash == proposal.uid_hash
+                    ).order_by(CalendarEvent.scheduled_for)
                 )
-                .order_by(CalendarEvent.scheduled_for)
-                .limit(1)
-            )
-            if visit is not None:
+                if event.recurrence_interval is not None or event.scheduled_for >= today
+            ]
+            if visits:
+                # The repeating one ends the series; visits added one by one have none.
+                visit = next((e for e in visits if e.recurrence_interval is not None), visits[0])
+                if len(visits) == 1 and visit.recurrence_interval is None:
+                    proposal = dataclasses.replace(proposal, kind="cancel")
                 return _about_visit(proposal, visit)
         # Not a series here, or one typed in by hand: only the visit on the email's date.
         found = await _match_one(
@@ -289,19 +295,19 @@ async def _match_one(
             )
         )
     if proposal.uid_hash:
-        by_uid = (
-            await session.execute(
-                candidates.where(CalendarEvent.external_uid_hash == proposal.uid_hash)
-                # Several events can share a UID: the one on the email's date, else the newest.
-                .order_by(
-                    (CalendarEvent.scheduled_for == proposal.date).desc(),
-                    CalendarEvent.created_at.desc(),
+        # Several events can share a UID: the one nearest the email's date, then the newest.
+        by_uid = min(
+            await session.scalars(
+                candidates.where(CalendarEvent.external_uid_hash == proposal.uid_hash).order_by(
+                    CalendarEvent.created_at.desc()
                 )
-                .limit(1)
-            )
-        ).scalar_one_or_none()
+            ),
+            key=lambda event: abs((event.scheduled_for - proposal.date).days),
+            default=None,
+        )
         if by_uid is not None and proposal.kind == "new" and by_uid.scheduled_for != proposal.date:
-            # The last visit was cancelled and the series went on: this books that visit again.
+            # The last visit was cancelled and the series went on, so this most likely books that
+            # visit again. It is proposed as new; changing the open visit is the other choice.
             previous = await session.scalar(
                 select(CalendarEvent.status)
                 .where(
@@ -314,7 +320,7 @@ async def _match_one(
                 .limit(1)
             )
             if by_uid.recurrence_interval is not None and previous == EventStatus.cancelled:
-                return proposal
+                return dataclasses.replace(proposal, match_event_id=by_uid.id)
         if by_uid is not None:
             kind: ProposalKind = "reschedule" if proposal.kind == "new" else proposal.kind
             return dataclasses.replace(proposal, kind=kind, match_event_id=by_uid.id)
