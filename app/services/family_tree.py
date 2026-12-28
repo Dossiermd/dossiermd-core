@@ -111,7 +111,30 @@ async def assemble_connected_tree(
     without_connection: uuid.UUID | None = None,
 ) -> AssembledTree:
     """``load_first`` is the household the budget may never cut when it is reachable at the
-    level being read; ``without_connection`` walks as if that connection were already gone."""
+    level being read; ``without_connection`` walks as if that connection were already gone.
+
+    Another household's people whose deletion is waiting are left out with their relationships
+    and links, as if they were gone already; so is a household being deleted."""
+    kept_person = or_(
+        FamilyMember.family_id == root_family_id, FamilyMember.erasure_requested_at.is_(None)
+    )
+    leaving_person = (
+        select(FamilyMember.id)
+        .where(
+            FamilyMember.id.in_((MemberLink.a_member_id, MemberLink.b_member_id)),
+            ~kept_person,
+        )
+        .exists()
+    )
+    leaving_family = (
+        select(Family.id)
+        .where(
+            Family.id.in_((MemberLink.a_family_id, MemberLink.b_family_id)),
+            Family.id != root_family_id,
+            Family.erasure_requested_at.is_not(None),
+        )
+        .exists()
+    )
     units: dict[uuid.UUID, str] = {}
     members: dict[uuid.UUID, FamilyMember] = {}
     relationships: list[MemberRelationship] = []
@@ -129,7 +152,9 @@ async def assemble_connected_tree(
             if family is not None:
                 units[fam] = family.name
             for m in (
-                await session.execute(select(FamilyMember).where(FamilyMember.family_id == fam))
+                await session.execute(
+                    select(FamilyMember).where(FamilyMember.family_id == fam, kept_person)
+                )
             ).scalars():
                 members[m.id] = m
             for r in (
@@ -146,6 +171,8 @@ async def assemble_connected_tree(
                         select(MemberLink).where(
                             MemberLink.status == LinkStatus.confirmed,
                             or_(MemberLink.a_family_id == fam, MemberLink.b_family_id == fam),
+                            ~leaving_person,
+                            ~leaving_family,
                         )
                     )
                 ).scalars()

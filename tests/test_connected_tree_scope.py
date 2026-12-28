@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import contextlib
+import datetime
 import uuid
 from types import SimpleNamespace
 
@@ -110,7 +111,7 @@ async def _walk(session, root: tuple[uuid.UUID, uuid.UUID], **kwargs):
     session.expunge_all()
     with _statements(session) as seen:
         tree = await assemble_connected_tree(session, root[0], root[1], **kwargs)
-    member_loads = [s for s in seen if "FROM family_members" in s]
+    member_loads = [s for s in seen if s.startswith("SELECT family_members.")]
     return tree, seen, member_loads
 
 
@@ -380,6 +381,48 @@ async def test_transitive_household_is_trimmed_to_blood_relatives(client):
     _assert_edges_closed(tree)
     for leaked in (s.a_unit, s.a_name, "AnnsPartner"):
         assert leaked not in resp.text, leaked
+
+
+async def _ask_to_delete(model, row_id: str) -> None:
+    async with db.SessionLocal() as session:
+        row = await session.get(model, uuid.UUID(row_id))
+        row.erasure_requested_at = datetime.datetime.now(datetime.UTC)
+        await session.commit()
+
+
+async def test_another_household_does_not_see_a_person_being_deleted(client):
+    s = await _three_households(client, "leaving")
+    before = (await _tree(client, s.a_token, s.a_unit)).json()
+    assert {"BobStepmum", "CarlCousin"} <= _names(before)
+    await _ask_to_delete(FamilyMember, s.stepmum)
+    await _ask_to_delete(FamilyMember, s.cousin)
+
+    answer = await _tree(client, s.a_token, s.a_unit)
+    assert s.stepmum not in answer.text and s.cousin not in answer.text
+    tree = answer.json()
+    assert _names(tree) == _names(before) - {"BobStepmum", "CarlCousin"}
+    _assert_edges_closed(tree)
+
+
+async def test_a_linked_person_being_deleted_takes_the_link_with_them(client):
+    """Ann's own record of her father stays; Bob's row, and whoever only it led to, goes."""
+    s = await _three_households(client, "leaving-link")
+    await _ask_to_delete(FamilyMember, s.bob)
+
+    answer = await _tree(client, s.a_token, s.a_unit)
+    assert s.bob not in answer.text and s.b_unit not in answer.text
+    assert _names(answer.json()) == {s.ann_name, "AnnDad", "AnnsPartner"}
+    dad = _node_with(answer.json(), s.a_unit, s.dad)
+    assert [r["family_id"] for r in dad["representations"]] == [s.a_unit]
+
+
+async def test_a_household_being_deleted_is_not_shown(client):
+    s = await _three_households(client, "leaving-home")
+    await _ask_to_delete(Family, s.b_unit)
+
+    answer = await _tree(client, s.a_token, s.a_unit)
+    assert s.b_unit not in answer.text and "bob-leaving-home" not in answer.text
+    assert _names(answer.json()) == {s.ann_name, "AnnDad", "AnnsPartner"}
 
 
 async def test_max_degree_cannot_widen_what_a_farther_household_shows(client):
