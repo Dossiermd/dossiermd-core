@@ -571,8 +571,20 @@ class FamilyKeyChangeTest {
             }
         }
         assertEquals(second, VaultUnlockPrompt.familyId)
+    }
+
+    /** A refused read whose own key read got no answer asks for the password, though no password may
+     *  help: the check then finds out that an owner still has to share the key. */
+    @Test fun aPromptRaisedWithoutAnAnswerIsCheckedAgain() {
+        signedIn()
+        VaultUnlockPrompt.raise(second, 1)
+        fake.on("auth/vault-keys", gson.toJson(waiting(second)))
+        runBlocking { checkMissingFamilyKeys(repo, second) }
+        assertEquals(FamilyKeyBlock.WAITING, VaultUnlockPrompt.blockOf(second))
+        assertNull(VaultUnlockPrompt.familyId)
+        assertFalse(VaultUnlockPrompt.open)
+        // The page says so now: nothing more to ask.
         val asked = fake.requests.count { it == "GET auth/vault-keys" }
-        // The need is on screen now: nothing more to ask.
         runBlocking { checkMissingFamilyKeys(repo, second) }
         assertEquals(asked, fake.requests.count { it == "GET auth/vault-keys" })
     }

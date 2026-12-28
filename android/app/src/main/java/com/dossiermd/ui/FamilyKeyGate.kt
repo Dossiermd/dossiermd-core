@@ -55,12 +55,15 @@ internal fun familyKeyGated(route: String, familyId: String): Boolean =
     route !in OPEN_ROUTES && familyKeyBlock(familyId) != null
 
 /**
- * Ask the server why this phone holds no key for [familyId], until it answers: a page's own refusal
- * doesn't say, so without this nothing would ask for the password. TWIN: iOS `checkMissingFamilyKeys`.
+ * Ask the server why this phone lacks the current key for [familyId], until it answers: a page's own
+ * refusal doesn't say, so without this nothing would ask for the password, and a prompt whose own
+ * key read failed would ask for one that opens nothing. TWIN: iOS `checkMissingFamilyKeys`.
  */
 internal suspend fun checkMissingFamilyKeys(repo: DossierMDRepository, familyId: String) {
     var wait = OfflinePolicy.RECOVERY_RETRY_INITIAL_MS
-    while (VaultCustody.heldKeyEpoch(familyId) == null && !VaultUnlockPrompt.knows(familyId, 1)) {
+    while (true) {
+        val needed = VaultUnlockPrompt.needed(familyId) ?: if (VaultUnlockPrompt.blockOf(familyId) == null) 1 else return
+        if ((VaultCustody.heldKeyEpoch(familyId) ?: 0) >= needed) return
         // Read-safe: until there is an answer each page keeps its own load error.
         if (boundedRead { repo.checkFamilyKeys(familyId) }.isSuccess) return
         delay(wait)

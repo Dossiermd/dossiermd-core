@@ -30,15 +30,19 @@ func familyKeyGated(_ route: String, _ familyId: String) -> Bool {
     !familyKeyOpenRoutes.contains(parseRoute(route).0) && familyKeyBlock(familyId) != nil
 }
 
-/// Ask the server why this phone holds no key for `familyId`, until it answers: a page's own refusal
-/// doesn't say, so without this nothing would ask for the password. TWIN: Android `checkMissingFamilyKeys`.
+/// Ask the server why this phone lacks the current key for `familyId`, until it answers: a page's own
+/// refusal doesn't say, so without this nothing would ask for the password, and a prompt whose own
+/// key read failed would ask for one that opens nothing. TWIN: Android `checkMissingFamilyKeys`.
 @MainActor
 func checkMissingFamilyKeys(_ repo: DossierMDRepository, _ familyId: String) async {
     var wait = OfflinePolicy.recoveryRetryInitial
-    while !Task.isCancelled, VaultCustody.heldKeyEpoch(familyId) == nil,
-          !VaultUnlockPrompt.shared.knows(familyId, epoch: 1) {
+    let prompt = VaultUnlockPrompt.shared
+    while !Task.isCancelled {
+        let needed = prompt.needed(familyId) ?? (prompt.blockOf(familyId) == nil ? 1 : 0)
+        if (VaultCustody.heldKeyEpoch(familyId) ?? 0) >= needed { return }
         // Until there is an answer each page keeps its own load error.
-        if case .loaded = await boundedRead({ try await repo.checkFamilyKeys(familyId) }) { return }
+        let answer = await boundedRead { try await repo.checkFamilyKeys(familyId) }
+        if case .loaded = answer { return }
         try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
         wait = min(wait * 2, OfflinePolicy.recoveryRetryMax)
     }

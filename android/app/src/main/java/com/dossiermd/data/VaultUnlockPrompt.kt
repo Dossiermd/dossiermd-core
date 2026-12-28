@@ -38,6 +38,9 @@ object VaultUnlockPrompt {
     fun knows(family: String, epoch: Int): Boolean =
         maxOf(waiting[id(family)] ?: 0, blocked[id(family)]?.second ?: 0) >= epoch
 
+    /** The key epoch [family]'s prompt waits for, or null when nothing is asked for it. */
+    fun needed(family: String): Int? = waiting[id(family)]
+
     private fun id(family: String) = family.lowercase(Locale.ROOT)
 
     /** [asked] = the person wants to try, also a copy that did not open before. [quietly] = the

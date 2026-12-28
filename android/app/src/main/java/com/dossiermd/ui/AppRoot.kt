@@ -1655,16 +1655,17 @@ private fun MainShellContent(
         val offlineQueue = remember(vm.repo, state.session.activeFamilyId, state.session.me.id) { vm.repo.offlineQueue() }
         ShellOfflineBanner(offlineQueue, retrying = vm.recovering, onRetry = vm::reloadSession)
         FamilyKeyBanners(vm.repo, state.session, onSecurity = route == Dest.Security.route) { nav.navigate(Dest.Security.route) }
-        LaunchedEffect(state.session.me.id, state.session.activeFamilyId, OfflineState.offline, vm.locked) {
+        val neededEpoch = com.dossiermd.data.VaultUnlockPrompt.needed(state.session.activeFamilyId)
+        LaunchedEffect(state.session.me.id, state.session.activeFamilyId, OfflineState.offline, vm.locked, neededEpoch) {
             if (!OfflineState.offline && !vm.locked) checkMissingFamilyKeys(vm.repo, state.session.activeFamilyId)
         }
         val needsKeys = com.dossiermd.data.VaultUnlockPrompt.knows(state.session.activeFamilyId, 1)
-        LaunchedEffect(state.session.selfLocked, state.session.activeFamilyId, needsKeys) {
+        val heldEpoch = com.dossiermd.security.VaultCustody.heldKeyEpoch(state.session.activeFamilyId)
+        LaunchedEffect(state.session.selfLocked, state.session.activeFamilyId, needsKeys, heldEpoch, OfflineState.offline, vm.locked) {
             // Read-safe: until a reload answers, the app goes on without knowing the login's own person.
             // Six tries: a refusal the held key can't answer (a wrong device clock) would never end.
             var wait = com.dossiermd.data.offline.OfflinePolicy.RECOVERY_RETRY_INITIAL_MS
-            if (state.session.selfLocked && !needsKeys &&
-                com.dossiermd.security.VaultCustody.heldKeyEpoch(state.session.activeFamilyId) != null) repeat(6) {
+            if (state.session.selfLocked && !needsKeys && heldEpoch != null && !OfflineState.offline && !vm.locked) repeat(6) {
                 vm.reloadSession()
                 kotlinx.coroutines.delay(wait)
                 wait = (wait * 2).coerceAtMost(com.dossiermd.data.offline.OfflinePolicy.RECOVERY_RETRY_MAX_MS)

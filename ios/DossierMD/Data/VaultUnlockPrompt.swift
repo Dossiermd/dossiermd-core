@@ -50,6 +50,9 @@ final class VaultUnlockPrompt: ObservableObject, @unchecked Sendable {
     /// The need for `family`'s keys of `epoch` is on screen already: asking the server again adds nothing.
     func knows(_ family: String, epoch: Int) -> Bool { lock.withLock { state.knows(family.lowercased(), epoch) } }
 
+    /// The key epoch `family`'s prompt waits for, or nil when nothing is asked for it.
+    func needed(_ family: String) -> Int? { lock.withLock { state.needed(family.lowercased()) } }
+
     /// `asked` = the person wants to try, also a copy that did not open before. `quietly` = the
     /// banner only: after a restart nothing says whether that copy opens.
     func raise(_ family: String, neededEpoch: Int, asked: Bool = false, quietly: Bool = false) {

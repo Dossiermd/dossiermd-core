@@ -506,8 +506,21 @@ final class FamilyKeyChangeTests: XCTestCase {
         RecoveryURLProtocol.route("/auth/vault-keys", .init(body: try json(try withUnreadableFamily(1))))
         try await wait("the prompt") { VaultUnlockPrompt.shared.familyId == second }
         await check.value
+    }
+
+    /// A refused read whose own key read got no answer asks for the password, though no password may
+    /// help: the check then finds out that an owner still has to share the key.
+    @MainActor func testAPromptRaisedWithoutAnAnswerIsCheckedAgain() async throws {
+        try signIn()
+        let prompt = VaultUnlockPrompt.shared, repo = fixture.repository
+        prompt.raise(second, neededEpoch: 1)
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(body: try json(try waiting(second))))
+        await checkMissingFamilyKeys(repo, second)
+        XCTAssertEqual(prompt.blockOf(second), .waiting)
+        XCTAssertNil(prompt.familyId)
+        XCTAssertFalse(prompt.open)
+        // The page says so now: nothing more to ask.
         let asked = RecoveryURLProtocol.count("/auth/vault-keys")
-        // The need is on screen now: nothing more to ask.
         await checkMissingFamilyKeys(repo, second)
         XCTAssertEqual(RecoveryURLProtocol.count("/auth/vault-keys"), asked)
     }

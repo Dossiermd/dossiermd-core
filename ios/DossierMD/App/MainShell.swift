@@ -319,14 +319,14 @@ struct MainShell: View {
             }
         }
         .task(id: "\(session.me.id)|\(session.activeFamilyId)") { await vm.repo.showPrivateOmitted(session) }
-        .task(id: "\(session.me.id)|\(session.activeFamilyId)|\(offlineState.offline)|\(vm.locked)") {
+        .task(id: "\(session.me.id)|\(session.activeFamilyId)|\(offlineState.offline)|\(vm.locked)|\(keyPrompt.needed(session.activeFamilyId) ?? 0)") {
             if !offlineState.offline, !vm.locked { await checkMissingFamilyKeys(vm.repo, session.activeFamilyId) }
         }
-        .task(id: "\(session.selfLocked)|\(session.activeFamilyId)|\(keyPrompt.knows(session.activeFamilyId, epoch: 1))") {
+        .task(id: "\(session.selfLocked)|\(session.activeFamilyId)|\(keyPrompt.knows(session.activeFamilyId, epoch: 1))|\(VaultCustody.heldKeyEpoch(session.activeFamilyId) ?? 0)|\(offlineState.offline)|\(vm.locked)") {
             // Until a reload answers, the app goes on without knowing the login's own person.
             // Six tries: a refusal the held key can't answer (a wrong device clock) would never end.
             var wait = OfflinePolicy.recoveryRetryInitial
-            guard session.selfLocked, !keyPrompt.knows(session.activeFamilyId, epoch: 1),
+            guard session.selfLocked, !offlineState.offline, !vm.locked, !keyPrompt.knows(session.activeFamilyId, epoch: 1),
                   VaultCustody.heldKeyEpoch(session.activeFamilyId) != nil else { return }
             for _ in 0..<6 where !Task.isCancelled {
                 vm.reloadSession()
