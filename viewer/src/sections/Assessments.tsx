@@ -248,8 +248,10 @@ function groupRows(rows: AssessmentRow[]): Group[] {
  * midday UTC on `taken_on` — the same convention a day bucket uses, and the one that can't
  * slide onto the neighbouring calendar day.
  */
-function toPoints(rows: AssessmentRow[]): BucketPoint[] {
+export function toPoints(rows: AssessmentRow[]): BucketPoint[] {
+  // Newest first, also within a day: turned round before the sort, which leaves a day's order alone.
   return [...rows]
+    .reverse()
     .sort((a, b) => a.taken_on.localeCompare(b.taken_on))
     .map((row) => ({
       id: row.id,

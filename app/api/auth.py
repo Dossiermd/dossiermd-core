@@ -62,6 +62,7 @@ from app.models.family import FamilyMember, Invitation, InvitationStatus, Member
 from app.models.passkey import WebauthnCredential
 from app.models.password_reset_hold import PasswordResetHold
 from app.models.schedule import Notification
+from app.models.share import SharedRecord
 from app.models.user import User
 from app.realtime import publish_change, publish_user_change
 from app.schemas import (
@@ -84,6 +85,7 @@ from app.schemas import (
     RecoveryCodesReplacedError,
     RefreshRequest,
     RequestResetRequest,
+    ResetHoldCancelOut,
     ResetHoldCancelRequest,
     SigninLinkExchangeRequest,
     SigninLinkRequest,
@@ -187,6 +189,7 @@ from app.services.factors import (
     consume_factor,
     pending_live,
 )
+from app.services.family_live import KINSHIP, going_from, publish_each, publish_going
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.invitations import (
     apply_acceptance,
@@ -1869,6 +1872,7 @@ async def _complete_invite_graduation(
     # the family they unlock must be durable first.
     user.email_verified_at = datetime.now(UTC)
     ev.consume(challenge)
+    going = await going_from(session, invitation.family_id)
     await ip.check_graduation_lease()
     async with _session_refusals(session):
         out, _ = await _issue_session(
@@ -1883,9 +1887,11 @@ async def _complete_invite_graduation(
     await dispatch_move_out_scans(session, prepared, dispatcher)
     await wake_erasure_safely(dispatcher)
     for fid in (invitation.family_id, outcome.new_family_id):
-        for resource in ("members", "tree", "connections", "links", "notifications"):
+        for resource in ("connections", "notifications"):
             with contextlib.suppress(Exception):  # realtime is best-effort
                 await publish_change(redis, fid, resource)
+    await publish_going(redis, going)
+    await publish_each(redis, [outcome.new_family_id], "members", "links", *KINSHIP)
     graduated = (
         BrowserInvitationGraduatedOut
         if isinstance(out, BrowserSessionOut)
@@ -3018,11 +3024,7 @@ RESET_HOLD_PASSKEY_TOO_NEW = {
 }
 
 
-@router.delete(
-    "/reset-hold",
-    status_code=status.HTTP_204_NO_CONTENT,
-    responses={204: {"description": "No password reset is waiting."}},
-)
+@router.delete("/reset-hold", response_model=ResetHoldCancelOut)
 async def cancel_reset_hold(
     request: Request,
     req: Annotated[ResetHoldCancelRequest | None, Body()] = None,
@@ -3030,7 +3032,7 @@ async def cancel_reset_hold(
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
     redis_degraded: bool = Depends(get_redis_degraded),
-) -> None:
+) -> ResetHoldCancelOut:
     """Cancel a waiting password reset. The password hasn't changed, and nothing else does.
 
     A session alone is not enough, or a passkey an attacker added
@@ -3080,6 +3082,7 @@ async def cancel_reset_hold(
     # ``cancel_hold`` queues, in this transaction, the durable end of each recovery-service
     # hold it lets go of. Commit the cancel FIRST: a recovery-service outage must never roll
     # it back, or the requester could still release at hour 72 (the rescue link does the same).
+    keys_released = reset_hold.recovery_released(user)
     cancelled = await reset_hold.cancel_hold(
         session, current.user_id, reason=reset_hold.CANCELLED_BY_OWNER
     )
@@ -3097,6 +3100,7 @@ async def cancel_reset_hold(
     if cancelled:
         with contextlib.suppress(Exception):  # realtime is best-effort
             await publish_user_change(redis, current.user_id, "profile")
+    return ResetHoldCancelOut(keys_released=keys_released)
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -3440,10 +3444,12 @@ async def close_account(
         owner_proof=req,
         passkey=reauth_passkey(req),
     )
-    revoked = 0
+    revoked: list[SharedRecord] = []
+    left: dict[uuid.UUID, list[Membership]] = {}
 
     async def prepare(by_family: dict[uuid.UUID, list[Membership]]) -> str:
-        nonlocal revoked
+        nonlocal revoked, left
+        left = by_family
         if membership_signature(by_family) != membership_proof:
             raise MembershipChangedError
         # erase_login holds the frozen family set and refreshed credential row.
@@ -3490,7 +3496,7 @@ async def close_account(
         if req.shared_data == "revoke":
             revoked = await revoke_shares_by_user(session, current.user.id, current.principal)
         return (
-            f"shared_data={req.shared_data}, revoked={revoked}, "
+            f"shared_data={req.shared_data}, revoked={len(revoked)}, "
             f"families_erased={len(sole_families)}"
         )
 
@@ -3519,13 +3525,18 @@ async def close_account(
                 "message": "Your families changed while closing. Please try again.",
             },
         ) from None
+    going = await going_from(session, *left)
+    share_families = {fid for s in revoked for fid in (s.owner_family_id, s.recipient_family_id)}
     await session.commit()
     await auth_links.invalidate_auth_links(redis, email=link_email, credential_epoch=link_epoch)
     await wake_erasure_safely(dispatcher)
+    await publish_each(redis, left, "memberships")
+    await publish_going(redis, going)
+    await publish_each(redis, share_families, "shares")
     return CloseAccountResponse(
         closed=True,
         shared_data=req.shared_data,
-        shares_revoked=revoked,
+        shares_revoked=len(revoked),
         families_erased=fams,
         request_id=parent.id,
     )

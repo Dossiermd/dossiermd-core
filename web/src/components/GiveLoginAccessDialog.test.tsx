@@ -64,14 +64,14 @@ function stubClipboard(writeText: ReturnType<typeof vi.fn>) {
 }
 
 function openDialog() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}
-    >
+    <QueryClientProvider client={client}>
       <GiveLoginAccessDialog familyId="fam_1" member={member} />
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: /give login access/i }));
+  return client;
 }
 
 function submit() {
@@ -107,6 +107,16 @@ describe("GiveLoginAccessDialog", () => {
       "Invite Alex Doe to set up their own login. Email isn't set up here, so you'll get a link to share with them.",
     )).toBeTruthy();
     expect(screen.queryByText(/We'll email/)).toBeNull();
+  });
+
+  it("refreshes the pending invitations once the invite exists", async () => {
+    vi.mocked(api.inviteMember).mockResolvedValue(invitation());
+    const client = openDialog();
+    client.setQueryData(["invitations", "fam_1"], []);
+    submit();
+
+    await screen.findByText(LINK());
+    expect(client.getQueryState(["invitations", "fam_1"])?.isInvalidated).toBe(true);
   });
 
   it("never says it emailed when the send failed — it says to share the link", async () => {

@@ -360,6 +360,21 @@ class PasskeyRegisterBeginRequest(OwnerProofRequest):
         return self
 
 
+class KeysReleasedOut(BaseModel):
+    family_id: uuid.UUID
+    released_at: datetime.datetime
+    # This login can open all of the family's keys, as the key change needs. One that came back
+    # through a 72-hour recovery has no private keys.
+    can_change: bool
+
+
+class ResetHoldCancelOut(BaseModel):
+    """``keys_released``: a 72-hour recovery had already given its device the family keys, so
+    this cancel stopped only the reset they were for."""
+
+    keys_released: bool
+
+
 class ResetHoldCancelRequest(OwnerProofRequest):
     """Cancelling a held reset needs a proof older than the hold: the
     current password, or a passkey added before the reset was requested."""
@@ -573,8 +588,9 @@ class RescueSharesEndedOut(BaseModel):
 
 
 class AccountRescueOut(BaseModel):
-    outcome: Literal["email_restored", "account_secured", "reset_cancelled"]
-    # Absent for ``reset_cancelled``: that link only cancels a waiting reset.
+    outcome: Literal["email_restored", "account_secured", "reset_cancelled", "keys_released"]
+    # ``keys_released``: a reset was cancelled, but its recovery had already released the keys.
+    # Absent for these two: that link only cancels a waiting reset.
     shares_ended: RescueSharesEndedOut | None = None
 
 
@@ -1020,6 +1036,9 @@ class MeResponse(BaseModel):
     # Families the caller owns whose recovery phrase nobody holds: until an owner makes a new one
     # (``POST /units/{id}/recovery-phrase``) no phrase can reset a forgotten password there.
     recovery_phrase_needed: list[uuid.UUID] = []
+    # Families the caller owns whose current keys a 72-hour recovery gave to a device: until an
+    # owner changes the keys (``POST /families/{id}/key-change``) that device can keep a copy.
+    keys_released: list[KeysReleasedOut] = []
     # Whether this instance really sends email (SMTP configured) rather than printing it to the
     # console. Lets a client say "we'll email" only where that is true, instead of hedging.
     email_configured: bool = True
@@ -4829,6 +4848,11 @@ class MeasurementBatch(BaseModel):
     # Optional registered HealthDataSource this batch came from (the mobile
     # companion passes the source it registered); its sync stats are bumped.
     source_id: uuid.UUID | None = None
+    keep_stored: bool = Field(
+        default=False,
+        description="Leave out readings without `overwrite` that are already stored, whoever sent "
+        "them, instead of adding them again. Needs the family's keys.",
+    )
     # Empty only with a source: a sync that brought no readings (a phone that shares only
     # sleep) still records itself against it.
     measurements: list[dict[str, Any]] = Field(max_length=2000)
@@ -4857,8 +4881,8 @@ class MeasurementBatchOut(BaseModel):
     skipped_stored: int = Field(
         default=0,
         ge=0,
-        description="Overwrite rows left out because the reading is already stored and the "
-        "request carried no family keys to replace it with.",
+        description="Rows left out because the reading is already stored, and either the batch "
+        "asked to keep stored readings or an overwrite carried no family keys to replace it with.",
     )
     rejected: list[MeasurementBatchRejectionOut] = Field(default_factory=list)
 

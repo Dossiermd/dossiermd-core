@@ -1,7 +1,7 @@
 import { vi } from "vitest";
 vi.unmock("@/lib/api");
-vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
-vi.mock("@/lib/featureFlags", () => ({ useFeatureFlags: () => () => false, useOperatorFlag: () => () => false }));
+vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), warning: vi.fn() }) }));
+vi.mock("@/lib/featureFlags", () => ({ useFeatureFlags: () => () => false, useOperatorFlag: () => () => false, useOperatorFlagOff: () => false }));
 vi.mock("@simplewebauthn/browser", () => ({ startAuthentication: vi.fn(), startRegistration: vi.fn() }));
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -13,13 +13,13 @@ import { startAuthentication } from "@simplewebauthn/browser";
 import { afterEach, describe, expect, it } from "vitest";
 import { api, ApiError, clearTokens, hasSession } from "@/lib/api";
 import { establishSession } from "@/lib/browserSession.apiTestSupport";
-import { formatDateTime } from "@/lib/utils";
-import { RECOVERY_ESCROW_COPY, withRelease } from "@/lib/recoveryEscrow";
+import { formatDate, formatDateTime } from "@/lib/utils";
+import { keysReleasedNotice, RECOVERY_ESCROW_COPY, withRelease } from "@/lib/recoveryEscrow";
 import type { Me } from "@/lib/types";
 import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
 import { demoUnit } from "../../.storybook/withApp";
-import { DevicesCard, EmailCard, PasskeysCard, RecoveryPhraseCard, ResetHoldBanner, SecurityActivityCard, TwoFactorCard } from "./SecurityCards";
+import { DevicesCard, EmailCard, PasskeysCard, KeysReleasedNotice, RecoveryPhraseCard, ResetHoldBanner, SecurityActivityCard, TwoFactorCard } from "./SecurityCards";
 import { proofOf } from "@/test/passwordProof";
 
 vi.mock("@/lib/opaqueAccount", async (original) =>
@@ -53,7 +53,7 @@ describe("the reset hold banner", () => {
   });
 
   it("states when the reset lands in account format, and cancels with the password", async () => {
-    const cancel = vi.spyOn(api, "cancelResetHold").mockResolvedValue(undefined);
+    const cancel = vi.spyOn(api, "cancelResetHold").mockResolvedValue({ keys_released: false });
     const auth = mount(<ResetHoldBanner />, { reset_hold_release_at: at });
     expect(screen.getByText(`A password reset is waiting. It takes effect on ${formatDateTime(at)}. If this wasn't you, cancel it.`)).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Cancel reset" }));
@@ -67,7 +67,7 @@ describe("the reset hold banner", () => {
   });
 
   it("names a waiting 72-hour recovery and cancels it the same way", async () => {
-    const cancel = vi.spyOn(api, "cancelResetHold").mockResolvedValue(undefined);
+    const cancel = vi.spyOn(api, "cancelResetHold").mockResolvedValue({ keys_released: false });
     mount(<ResetHoldBanner />, { reset_hold_release_at: at, reset_hold_kind: "recovery" });
     expect(screen.getByText(withRelease(RECOVERY_ESCROW_COPY.banner_recovery, formatDateTime(at)))).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Cancel reset" })).toBeNull();
@@ -84,10 +84,30 @@ describe("the reset hold banner", () => {
     expect(screen.getByRole("button", { name: "Cancel recovery" })).toBeTruthy();
   });
 
+  it("says the keys were already released, even when the page still showed the wait", async () => {
+    vi.spyOn(api, "cancelResetHold").mockResolvedValue({ keys_released: true });
+    const view = mount(<ResetHoldBanner />, { reset_hold_release_at: at, reset_hold_kind: "recovery" });
+    view.refreshUser.mockImplementation(async () => { view.user = { ...view.user, reset_hold_release_at: null, reset_hold_kind: null }; });
+    await userEvent.click(screen.getByRole("button", { name: "Cancel recovery" }));
+    await userEvent.type(await screen.findByLabelText("Current password"), "current password");
+    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(view.refreshUser).toHaveBeenCalled());
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.warning).toHaveBeenCalledWith(RECOVERY_ESCROW_COPY.cancelled_keys_released);
+  });
+
+  it("tells the owner of released keys for as long as /me does", () => {
+    mount(<KeysReleasedNotice />, { units: [demoUnit], keys_released: [{ family_id: demoUnit.id, released_at: at, can_change: true }] });
+    expect(screen.getByRole("status").textContent).toBe(keysReleasedNotice(formatDate(at), demoUnit.name, true, true, false));
+    cleanup();
+    mount(<KeysReleasedNotice />);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it("cancels with a passkey assertion and no password", async () => {
     const begin = vi.spyOn(api, "stepUpPasskeyBegin").mockResolvedValue({ handle: "h1", options: {} } as never);
     vi.mocked(startAuthentication).mockResolvedValue({ id: "cred" } as never);
-    const cancel = vi.spyOn(api, "cancelResetHold").mockResolvedValue(undefined);
+    const cancel = vi.spyOn(api, "cancelResetHold").mockResolvedValue({ keys_released: false });
     mount(<ResetHoldBanner />, { reset_hold_release_at: at });
     await userEvent.click(screen.getByRole("button", { name: "Cancel reset" }));
     await userEvent.click(await screen.findByRole("button", { name: "Use a passkey" }));

@@ -57,7 +57,8 @@
   "E01: Integer birth/death year validation from profile or ISO calendar year.": {
     "web/src/lib/lifeDates.ts": {
       "birthYearProblem": ["Number ( birthYear )", "Number ( birthYear )", "Number ( today . slice ( 0 , 4 ) )"],
-      "lifeDatesProblem": ["Number ( v . today . slice ( 0 , 4 ) )"],
+      "birthYearProblem.oldest": ["Number ( today . slice ( 0 , 4 ) )"],
+      "lifeDatesProblem": ["Number ( v . today . slice ( 0 , 4 ) )", "Number ( born )", "Number ( v . today . slice ( 0 , 4 ) )"],
       "lifeDatesProblem.beforeBirth": ["Number ( v . birthDate . slice ( 0 , 4 ) )"],
       "lifeDatesProblem.birthYear": ["Number ( v . birthYear )"],
       "lifeDatesProblem.deathYear": ["Number ( v . deceasedOn . slice ( 0 , 4 ) )"]

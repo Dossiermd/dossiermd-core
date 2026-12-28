@@ -11,8 +11,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dashboard
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ListReadError
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +29,9 @@ import com.dossiermd.data.Session
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
+import com.dossiermd.ui.design.WriteError
 
 /**
  * The per-person hub list: the person's hubs — template hubs the server matched to
@@ -74,7 +75,7 @@ fun HubsScreen(
             }
             if (offline) MutedText(HubCopy.OFFLINE)
         }
-        writes.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        writes.error?.let { WriteError(it) }
         val noHubsYet = hubEmptyListMessage(name, editable, builder)
         ListState(
             if (retryPending) null else hubs,
@@ -326,7 +327,7 @@ fun ConditionHubRedirect(
     LaunchedEffect(target?.id) { target?.let { onResolved(it.id) } }
     ScreenColumn("Condition hub") {
         when {
-            retryPending || records == null -> CenteredLoader()
+            retryPending || records == null -> SectionLoading()
             records?.isFailure == true || hubs?.isFailure == true -> ListReadError(
                 title = "Couldn't load this hub",
                 description = "Nothing has been lost — try reading it again.",
@@ -335,9 +336,9 @@ fun ConditionHubRedirect(
                 onRetry = { if (!retryPending) { retryPending = true; retry++ } },
             )
             record == null -> MutedText("That record wasn't found.")
-            hubs == null -> CenteredLoader()
+            hubs == null -> SectionLoading()
             target == null -> MutedText("No hub is available for this condition yet.")
-            else -> CenteredLoader()
+            else -> SectionLoading()
         }
     }
 }

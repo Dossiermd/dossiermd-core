@@ -40,7 +40,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
@@ -84,6 +83,8 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.OutlinedTextField
+import com.dossiermd.ui.design.SectionLoading
 
 // ===========================================================================
 // Menstrual-cycle labels + analytics.
@@ -854,7 +855,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     ScreenColumn("Cycle", eyebrow = "Track · Cycle") {
 
         if (memberId == null) {
-            ListState(membersState, empty = "Add a person to start tracking.", onRetry = { membersRetry++ }) { CenteredLoader() }
+            ListState(membersState, empty = "Add a person to start tracking.", onRetry = { membersRetry++ }) { SectionLoading() }
             return@ScreenColumn
         }
 
@@ -866,7 +867,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
         // below either way; it is the ANSWER that is withheld, not the ability to record one.
         val logsFailure = logsState?.exceptionOrNull()
         when {
-            logsState == null -> CenteredLoader()
+            logsState == null -> SectionLoading()
             logsFailure != null -> SectionCard {
                 SectionReadError(
                     "Your cycle history could not be loaded, so the current day, phase and " +
@@ -894,7 +895,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                     onRetry = { refresh++ },
                 )
             }
-            else -> CenteredLoader()
+            else -> SectionLoading()
         }
 
         if (editable) {
@@ -1611,7 +1612,7 @@ private fun DayEditorCard(
             if (dayFailed) {
                 MutedText("Couldn't load this day, so it can't be saved yet.")
                 TextButton(onClick = onRetryDay) { Text("Load this day again") }
-            } else CenteredLoader()
+            } else SectionLoading()
         }
         current?.let(::unreadableNote)?.let { Announced(it) }
 
@@ -2115,7 +2116,7 @@ private fun CycleSettingsCard(write: FormWriteState, pref: CyclePreferenceOut?, 
                 value = cycle,
                 onValueChange = { cycle = it.filter(Char::isDigit) },
                 label = { Text("Cycle (days)") },
-                placeholder = { Text("28") },
+                placeholder = { Text("e.g. 28") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f),
@@ -2125,7 +2126,7 @@ private fun CycleSettingsCard(write: FormWriteState, pref: CyclePreferenceOut?, 
                 value = period,
                 onValueChange = { period = it.filter(Char::isDigit) },
                 label = { Text("Period (days)") },
-                placeholder = { Text("5") },
+                placeholder = { Text("e.g. 5") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f),

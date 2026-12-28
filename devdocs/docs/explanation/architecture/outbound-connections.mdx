@@ -125,7 +125,7 @@ The map puts the server on the left, inside a dashed boundary, and each destinat
 <Details>
 <Detail part="icd10" title="ICD-10-CM code file">
 
-When the worker starts on a server that has never imported ICD-10-CM, it queues one import from `DM_ICD10_CODES_URL`, which defaults to the current release zip on the CMS website, so the condition picker can search the full code set. It is tried once: a failed download is recorded on the operator console's Data sources page and is not retried. The daily release check also queues it if it has never run, in case the first start raced the database migrations. A newer release is never imported by itself.
+When the worker starts on a server that has never imported ICD-10-CM, it queues one import from `DM_ICD10_CODES_URL`, which defaults to the current release zip on the CMS website, so the condition picker can search the full code set. It is tried once: a failed download is recorded on the operator console's Data sources page and is not retried. An import that stopped part-way, because the worker was shut down, is queued again once it has made no progress for six hours. The daily release check also queues it if it has never run, in case the first start raced the database migrations. A newer release is never imported by itself.
 
 <Facts>
 

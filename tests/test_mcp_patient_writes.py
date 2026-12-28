@@ -20,7 +20,9 @@ from sqlalchemy import delete, func, select, update
 import app.db as db
 import app.mcp.writes as core_writes
 from app.main import app
+from app.mcp.registry import ToolRefused
 from app.mcp.shape import FENCE_END, FENCE_START
+from app.models.audit import ActorType, AuditAction, AuditLog
 from app.models.family import Membership, Role
 from app.models.idempotency import IdempotencyKey
 from app.models.measurement import Measurement
@@ -665,6 +667,46 @@ async def test_log_dose_private_med_refused(client, store, connector_on):
     assert inactive["would_fail"] is True and inactive["code"] == "medication_inactive"
     assert await _count(SupplementIntake, fid) == 0
     assert await _count(SupplementIntake, other_fid) == 0
+
+
+async def test_a_refused_tool_keeps_its_key_use_log_under_the_owners_name(
+    client, store, connector_on, monkeypatch
+):
+    """The refusal rolls the tool's savepoint back, after the person's name was opened."""
+    session_token, fid, member_id, raw = await _writer(client, "mcp-writes-refused@example.com")
+    medication = await add_supplement(
+        client, session_token, fid, member_id, "Daily", kind="medication"
+    )
+    args = {
+        "member_id": str(member_id),
+        "medication_id": str(medication),
+        "idempotency_key": "dose-entry-000003",
+    }
+    preview = await _preview(client, raw, "log_dose", args)
+
+    async def refuse(*_: Any) -> None:
+        raise ToolRefused("temporarily_unavailable")
+
+    monkeypatch.setattr("app.mcp_patient.writes._reserve", refuse)
+
+    async def key_uses() -> list[Any]:
+        async with db.SessionLocal() as session:
+            rows = await session.execute(
+                select(AuditLog.id, AuditLog.actor_type, AuditLog.actor_id).where(
+                    AuditLog.family_id == fid, AuditLog.action == AuditAction.key_unwrap
+                )
+            )
+            return list(rows)
+
+    before = await key_uses()
+    refused = await _confirm(client, raw, "log_dose", args, preview["preview_token"])
+    assert refused["_is_error"] is True, refused
+    async with db.SessionLocal() as session:
+        owner = await session.scalar(
+            select(User.id).where(User.email == "mcp-writes-refused@example.com")
+        )
+    kept = [row for row in await key_uses() if row not in before]
+    assert [(row.actor_type, row.actor_id) for row in kept] == [(ActorType.user, str(owner))]
 
 
 async def test_log_dose_taken_on_uses_schedule_day(client, store, connector_on):

@@ -1519,7 +1519,7 @@ async def test_oura_all_collections_page_and_hr_chunks_have_utc_bounds():
     for collection in ["daily_activity", "daily_spo2", "sleep", "daily_readiness", "vO2_max"]:
         pages = [r for r in requests if r.url.path.endswith("/" + collection)]
         assert len(pages) == 2
-        assert all(r.url.params["end_date"] == "2026-10-01" for r in pages)
+        assert all(r.url.params["end_date"] == "2026-10-02" for r in pages)
     hr = [r for r in requests if r.url.path.endswith("/heartrate")]
     assert len(hr) == 6
     windows = [(r.url.params["start_datetime"], r.url.params["end_datetime"]) for r in hr[::2]]
@@ -2061,7 +2061,8 @@ def test_polar_six_series_preserve_identity_time_and_units():
         ("skin_temperature", 33.5, "°C"),
         ("temperature_deviation", -0.3, "°C"),
     ]
-    assert skin[0].measured_at == datetime.datetime(2026, 10, 2, tzinfo=datetime.UTC)
+    # On its own day in the Americas too, where midnight UTC is the evening before.
+    assert {s.measured_at for s in skin} == {day_stamp(datetime.date(2026, 10, 2))}
 
 
 def test_polar_body_temperature_official_naive_utc_example():
@@ -2315,6 +2316,25 @@ def assert_activity_requests(calls, paths, point_calls):
     assert len(calls) == len(point_calls) + 2
 
 
+async def test_polar_skin_temperature_keeps_only_the_days_of_the_sync():
+    """Without dates Polar answers with 28 nights: an older one would come back once deleted."""
+
+    def handler(request):
+        if not request.url.path.endswith("/skintemperature"):
+            return httpx.Response(204)
+        nights = ["2026-01-08", "2026-01-29", "2026-02-02"]
+        return httpx.Response(
+            200, json=[{"sleep_date": d, "deviation_from_baseline_celsius": 0.1} for d in nights]
+        )
+
+    until = datetime.datetime(2026, 2, 1, 19, tzinfo=datetime.UTC)  # 2 February in Auckland
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        since = until - datetime.timedelta(days=3)
+        result = await oh.fetch_readings(client, "polar", "AT", since, until)
+    days = [s.measured_at.date().isoformat() for s in result.samples]
+    assert days == ["2026-01-29", "2026-02-02"]
+
+
 @pytest.mark.parametrize("empty_status", [200, 204])
 async def test_polar_empty_reads_are_complete_and_bounded(empty_status):
     calls = []
@@ -2340,10 +2360,13 @@ async def test_polar_empty_reads_are_complete_and_bounded(empty_status):
     assert len(point_calls) == 12  # 3 inclusive chunks for each of the 4 point endpoints
     for path in paths:
         endpoint_calls = [r for r in point_calls if r.url.path == path]
-        assert [(r.url.params["from"], r.url.params["to"]) for r in endpoint_calls] == [
+        last = ("2026-02-26", "2026-02-26")
+        if path.endswith("skintemperature"):
+            last = (None, None)  # Polar's own last 28 days: today where the person is
+        assert [(r.url.params.get("from"), r.url.params.get("to")) for r in endpoint_calls] == [
             ("2026-01-01", "2026-01-28"),
             ("2026-01-29", "2026-02-25"),
-            ("2026-02-26", "2026-02-26"),
+            last,
         ]
     assert_activity_requests(calls, paths, point_calls)
 

@@ -1192,8 +1192,8 @@ class ApiService: @unchecked Sendable {
     }
 
     // The body proves it's you (password, or a passkey older than the reset).
-    func cancelResetHold(_ body: ResetHoldCancelRequest) async throws {
-        try await requestVoid("DELETE", "auth/reset-hold", body: body)
+    func cancelResetHold(_ body: ResetHoldCancelRequest) async throws -> ResetHoldCancelOut {
+        try await request("DELETE", "auth/reset-hold", body: body)
     }
 
     func securityActivity(limit: Int? = nil, before: String? = nil) async throws -> [SecurityActivityOut] {
@@ -2027,15 +2027,6 @@ class ApiService: @unchecked Sendable {
             ("custom_metric", customMetric), ("start", window.start), ("end", window.end), ("tz", window.tz),
             ("bands", bands), ("threshold_unit", threshold_unit),
             ("hist_bins", String(histBins)), ("agp_slots", String(agpSlots)),
-        ])
-    }
-
-    /// Delete all of a member's readings from one source (e.g. "health_app") — for a clean
-    /// re-import after the de-duplicated sync fix. `sourceId` scopes the wipe to ONE
-    /// registered source so a re-import never also deletes FILE imports.
-    func deleteMeasurementsBySource(_ familyId: String, memberId: String, source: String, sourceId: String? = nil) async throws {
-        try await requestVoid("DELETE", "families/\(p(familyId))/measurements", query: [
-            ("member_id", memberId), ("source", source), ("source_id", sourceId),
         ])
     }
 

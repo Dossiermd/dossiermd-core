@@ -1,9 +1,9 @@
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { deliverFixtureArchive, resetArchive } from "~/test/archive";
-import { THEO } from "~/test/fixtures";
+import { FIXTURES, THEO } from "~/test/fixtures";
 import { renderSection, showMember } from "~/test/render";
-import { Assessments } from "./Assessments";
+import { Assessments, toPoints } from "./Assessments";
 
 beforeEach(() => {
   resetArchive();
@@ -52,6 +52,13 @@ describe("assessments", () => {
     expect(screen.getByText("PHQ9 score over time")).toBeTruthy();
     // Named from the archive's own key, not mangled by the custom-metric humaniser.
     expect(screen.queryByText("Phq 9")).toBeNull();
+  });
+
+  it("ends the chart on the last recorded of two sittings from one day", () => {
+    const [sitting] = FIXTURES.assessments;
+    // The archive lists the newest first, also within a day.
+    const rows = [20, 5].map((score, i) => ({ ...sitting, id: `same-day-${i}`, score }));
+    expect(toPoints(rows).map((p) => p.value)).toEqual([5, 20]);
   });
 
   it("says so plainly when the archive holds none", () => {

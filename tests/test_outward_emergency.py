@@ -22,7 +22,7 @@ from sqlalchemy import select
 from app import db
 from app.models.audit import AuditAction, AuditLog
 from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
-from app.models.family import Membership, Role
+from app.models.family import Family, Membership, Role
 from app.models.family_key import FamilyKey
 from app.models.outward import (
     BLOB_DELETED,
@@ -854,6 +854,22 @@ async def test_a_grant_waiting_for_keys_is_pending_only_for_its_creator(client, 
     other = await owner.dev.get(path)
     assert other.status_code == 200, other.text
     assert other.json()["emergency"] == []
+
+
+async def test_no_copy_is_made_for_a_family_being_deleted(client, hsm):
+    owner, contact = await _pair(client)
+    gid = await owner.grant()
+    pending = f"/families/{owner.dev.fid}/outward/pending"
+    prepare = f"/families/{owner.dev.fid}/breakglass/grants/{gid}/snapshot/prepare"
+    assert [g["grant_id"] for g in (await owner.dev.get(pending)).json()["emergency"]] == [gid]
+    async with db.SessionLocal() as session:
+        family = await session.get(Family, uuid.UUID(str(contact.fid)))
+        family.erasure_requested_at = datetime.datetime.now(datetime.UTC)
+        await session.commit()
+    assert (await owner.dev.get(pending)).json()["emergency"] == []
+    refused = await owner.dev.post(prepare)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "grant_not_active"
 
 
 async def test_the_recovery_service_refuses_a_share_framed_for_another_owner(client, hsm):

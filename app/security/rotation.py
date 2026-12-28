@@ -141,7 +141,7 @@ _MAX_DAMAGED_DAYS = 50
 
 # The 128-byte key bundle sealed to one member's public key (capsule, nonce, tag), and the same
 # bundle under a recovery phrase (version, salt, nonce, tag).
-_MEMBER_WRAP_LEN = XWING_CT_LEN + 12 + 128 + 16
+MEMBER_WRAP_LEN = XWING_CT_LEN + 12 + 128 + 16
 _RECOVERY_WRAP_LEN = 1 + 16 + 12 + 128 + 16
 
 
@@ -1202,7 +1202,7 @@ async def check_tno_key_change(
         if member_wraps[user_id][0] != hashlib.sha256(kem).digest():
             raise KeyChangeRefused("members_changed", "a member's public key has changed")
     for user_id, (_, wrapped_vk, signature) in member_wraps.items():
-        if len(wrapped_vk) != _MEMBER_WRAP_LEN:
+        if len(wrapped_vk) != MEMBER_WRAP_LEN:
             raise KeyChangeRefused("invalid", "member_wraps holds a malformed key copy")
         aad = f"fmk:v3:{family_id}:{user_id}:{new_epoch}".encode("ascii")
         check(signature, b"dm-fmk-sig-v3|" + aad + b"|" + wrapped_vk, "member key signature")
@@ -1398,6 +1398,7 @@ async def rotate_tno_family_keys(
         key_row.recovery_holder_user_id = actor_id
         key_row.recovery_phrase_disclosed = False
         key_row.rotation_recommended_at = None
+        key_row.recovery_released_at = None
 
         await session.flush()
         invalidate_family_ciphers(session, family_id)
