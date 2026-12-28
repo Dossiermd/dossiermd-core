@@ -12,12 +12,12 @@ import uuid
 from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 import app.db as db
 from app.models.breakglass import BreakGlassGrant
 from app.models.erasure import ErasureRequest
-from app.models.family import Family, FamilyMember
+from app.models.family import Family, FamilyMember, Membership, Role
 from app.models.report import ProfileShareLink
 from app.models.schedule import Notification
 from app.services.erasure.engine import run_due_erasures
@@ -137,6 +137,19 @@ async def test_a_family_being_deleted_gets_no_emergency_access(client):
 
 
 @pytest.mark.usefixtures("patient_hsm")
+async def test_access_to_a_person_being_deleted_can_only_be_switched_off(client):
+    owner, family, person, _grantee, _other, connection = await _setup(client, "subject")
+    grant = await _grant(client, owner, family, person, connection, delay_hours=24)
+    url = f"/families/{family}/break-glass-grants/{grant}"
+    await _ask_to_delete(FamilyMember, person)
+    for change in ({"active": True}, {"link_expires_days": 30}):
+        refused = await client.patch(url, json=change, headers=_auth(owner))
+        assert refused.status_code == 404, refused.text
+    off = await client.patch(url, json={"active": False}, headers=_auth(owner))
+    assert off.status_code == 200, off.text
+
+
+@pytest.mark.usefixtures("patient_hsm")
 async def test_deleting_a_family_ends_the_emergency_access_it_was_given(client, monkeypatch):
     """The sweep takes the grant and its request, so it must end the released report first:
     without them it would open like an ordinary report link."""
@@ -172,17 +185,34 @@ async def test_deleting_a_family_ends_the_emergency_access_it_was_given(client, 
 
 
 @pytest.mark.usefixtures("patient_hsm")
-@pytest.mark.parametrize("going", ["family", "person"])
+@pytest.mark.parametrize("going", ["family", "person", "own family", "role"])
 async def test_a_deletion_accepted_during_the_proof_stops_a_new_grant(client, monkeypatch, going):
     """The sign-in proof waits on Redis with no lock held; the deletion lands there."""
-    owner, family, person, _grantee, other, connection = await _setup(client, f"race-{going}")
+    owner, family, person, _grantee, other, connection = await _setup(
+        client, f"race-{going.split()[0]}{len(going)}"
+    )
     from app.api import breakglass
 
     proof = breakglass.require_sharing_auth
 
     async def deleted_meanwhile(*args, **kwargs):
         await proof(*args, **kwargs)
-        await _ask_to_delete(*((Family, other) if going == "family" else (FamilyMember, person)))
+        if going == "role":
+            async with db.SessionLocal() as session:
+                await session.execute(
+                    update(Membership)
+                    .where(Membership.family_id == uuid.UUID(family))
+                    .values(role=Role.member)
+                )
+                await session.commit()
+        else:
+            await _ask_to_delete(
+                *{
+                    "family": (Family, other),
+                    "person": (FamilyMember, person),
+                    "own family": (Family, family),
+                }[going]
+            )
 
     monkeypatch.setattr(breakglass, "require_sharing_auth", deleted_meanwhile)
     refused = await client.post(

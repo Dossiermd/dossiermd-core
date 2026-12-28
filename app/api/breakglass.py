@@ -74,7 +74,12 @@ from app.services.breakglass import (
     revoke_grant_links,
     veto_request,
 )
-from app.services.connection_authority import ACTING_FAMILY, connection_of, require_connection_side
+from app.services.connection_authority import (
+    ACTING_FAMILY,
+    connection_of,
+    require_bridge_admin,
+    require_connection_side,
+)
 from app.services.erasure.guard import pending_erasure_predicate
 from app.services.members import (
     family_names,
@@ -499,8 +504,10 @@ async def create_grant(
     ):
         raise HTTPException(status.HTTP_403_FORBIDDEN, PRIVATE_SUBJECT_ONLY)
     await require_sharing_auth(request, current, session, redis, family_id)
-    # A disconnect or a deletion of either side waits for these locks or has finished: look again.
+    # A disconnect or a deletion of either side waits for these locks or has finished, and the
+    # caller may have lost their role: look again.
     await lock_source_egress_families(session, family_id=family_id, sources=())
+    await require_bridge_admin(session, current.user_id, family_id)
     await get_member(session, family_id, req.member_id, named=False)
     conn = await _connection(session, family_id, req.connection_id)
     if conn is None or conn.status != ConnectionStatus.accepted:
@@ -632,15 +639,17 @@ async def update_grant(
     # person and the new terms again (their request history renders the live grant). Switching
     # it off is still allowed.
     edits = {k for k, v in changes.items() if v is not None} - {"active"}
-    connection_ended = (
-        conn.status != ConnectionStatus.accepted
-        or await _connection(session, family_id, conn.id) is None
-    )
-    if connection_ended and (changes.get("active") or edits):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "this connection has ended — emergency access can only be switched off",
-        )
+    if changes.get("active") or edits:
+        await require_bridge_admin(session, current.user_id, family_id)
+        if (
+            conn.status != ConnectionStatus.accepted
+            or await _connection(session, family_id, conn.id) is None
+        ):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "this connection has ended — emergency access can only be switched off",
+            )
+        await get_member(session, family_id, grant.member_id, named=False)  # not being deleted
     if req.emergency_keys is not None:
         await _require_break_glass(session, current.user_id, family_id)
         if grant.created_by_user_id != current.user_id:

@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.backup.archive import BACKUP_TABLES
 from app.extensions import erasure_participants
 from app.models import Base
+from app.models.breakglass import BreakGlassGrant
 from app.models.connection import UnitConnection
 from app.models.family import Family, FamilyMember
 from app.models.member_link import MemberLink
@@ -380,13 +381,16 @@ async def erase_bridge_rows(session: AsyncSession, family_id: uuid.UUID) -> dict
 async def _end_emergency_access(session: AsyncSession, family_id: uuid.UUID) -> None:
     """End the emergency access between this family and every other, as a disconnect does. The
     grants and requests go with the connection, and a released report link that outlived its
-    request would open like an ordinary one. Takes every family's lock, in the usual order."""
+    request would open like an ordinary one. Takes the lock of each of those families, in the
+    usual order."""
     from app.services.breakglass import sever_emergency_access
 
     others = {
         fid
         for sides in await session.execute(
-            select(UnitConnection.requester_family_id, UnitConnection.addressee_family_id).where(
+            select(UnitConnection.requester_family_id, UnitConnection.addressee_family_id)
+            .join(BreakGlassGrant, BreakGlassGrant.connection_id == UnitConnection.id)
+            .where(
                 or_(
                     UnitConnection.requester_family_id == family_id,
                     UnitConnection.addressee_family_id == family_id,
@@ -395,7 +399,7 @@ async def _end_emergency_access(session: AsyncSession, family_id: uuid.UUID) -> 
         )
         for fid in sides
     } - {family_id}
-    # No connection is added to a family that is being deleted, so the list can't grow.
+    # No emergency access is given to or by a family that is being deleted, so the list can't grow.
     await acquire_family_crypto_locks(session, {family_id, *others})
     for other in sorted(others, key=str):
         await sever_emergency_access(

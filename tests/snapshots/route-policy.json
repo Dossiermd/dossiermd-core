@@ -6842,6 +6842,7 @@
         "app.services.breakglass.end_links_beyond_terms",
         "app.services.breakglass.lock_grant",
         "app.services.breakglass.retire_grant_snapshot",
+        "app.services.connection_authority.require_bridge_admin",
         "app.services.members.family_names",
         "app.services.members.get_member",
         "app.services.private_egress.lock_source_egress_families",
@@ -6877,7 +6878,9 @@
         "app.services.breakglass.retire_grant_requests",
         "app.services.breakglass.retire_grant_snapshot",
         "app.services.breakglass.revoke_grant_links",
+        "app.services.connection_authority.require_bridge_admin",
         "app.services.members.family_names",
+        "app.services.members.get_member",
         "app.services.recent_auth.recent_auth_required",
         "app.services.recent_auth.require_sharing_auth"
       ],
