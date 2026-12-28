@@ -958,6 +958,9 @@ async def test_a_cancelled_series_matches_its_open_visit_on_any_date(client):
         ("new", None),
         ("cancel", only),
     ]
+    # An old cancellation read again does not reach the visit that was booked instead.
+    [old] = await _match(fid, self_id, [_p("cancel", past, uid_hash=single)])
+    assert old.match_event_id != only
     # A past one-off visit on the first day of the series is not offered.
     await add("2024-03-06", None)
     assert await match("2024-03-06", title="Physio") == ("cancel_series", "2024-03-06", None)

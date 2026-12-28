@@ -529,21 +529,24 @@ async def test_a_cancelled_series_ends_unless_only_its_visit_is_chosen(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("days", "action", "visits"),
+    ("days", "moved_from", "action", "visits"),
     [
-        (20, "add", [("cancelled", True), ("cancelled", False), ("scheduled", False)]),
-        # The visit two days after the series is right already, so it is skipped.
-        (16, "skip", [("cancelled", True), ("scheduled", False)]),
+        (20, 5, "add", [("cancelled", True), ("cancelled", False), ("scheduled", False)]),
+        # The visit two days after the series is right already, or its move is not wanted.
+        (16, 5, "skip", [("cancelled", True), ("scheduled", False)]),
+        (20, 16, "skip", [("cancelled", True), ("scheduled", False)]),
     ],
 )
-async def test_a_visit_the_email_keeps_stays(client, monkeypatch, days, action, visits):
-    kept = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=days)
+async def test_a_visit_the_email_keeps_stays(client, monkeypatch, days, moved_from, action, visits):
+    now = datetime.datetime.now(datetime.UTC)
+    kept = now + datetime.timedelta(days=days)
+    named = now + datetime.timedelta(days=moved_from)
     raw = ics_request(
         sender=SENDER,
         uid=UID,
         dtstart=f"{kept:%Y%m%d}T093000",
         extra=(
-            "RECURRENCE-ID;TZID=Europe/London:20250205T093000",
+            f"RECURRENCE-ID;TZID=Europe/London:{named:%Y%m%d}T093000",
             "END:VEVENT",
             "BEGIN:VEVENT",
             f"UID:{UID}",
@@ -553,7 +556,7 @@ async def test_a_visit_the_email_keeps_stays(client, monkeypatch, days, action, 
         ),
     )
     ctx, msg, chosen = await _series_cancelled_by_email(
-        client, monkeypatch, f"file-kept-{action}@example.com", 14, raw
+        client, monkeypatch, f"file-kept-{action}{days}@example.com", 14, raw
     )
     first = (await _detail(client, ctx, msg))["proposals"][0]
     added = {"proposal_id": first["proposal_id"]}

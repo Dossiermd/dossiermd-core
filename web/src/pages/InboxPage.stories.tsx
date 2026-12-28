@@ -145,6 +145,10 @@ export const CancelledSeries: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const choice = await canvas.findByRole("combobox", { name: "Cancelled repeating appointment" });
+    // The harness has no network, so the item starts private and offers only "Skip".
+    const keepPrivate = canvas.getByLabelText("Keep private");
+    await waitFor(() => expect(keepPrivate).toBeEnabled());
+    await userEvent.click(keepPrivate);
     await expect(choice).toHaveDisplayValue("Cancel the whole series");
     await expect(within(choice).getAllByRole("option").map((o) => o.textContent)).toEqual([
       "Cancel the whole series",

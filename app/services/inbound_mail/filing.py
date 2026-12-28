@@ -852,7 +852,13 @@ async def file_item(
             uid_hashes=summary.proposal_uid_hashes,
             targets=targets,
             # The email's other visits have their own choice, also when it was "skip".
-            kept={p.date for p in summary.proposals if p.kind != "cancel_series"},
+            kept={
+                day
+                for p in summary.proposals
+                if p.kind != "cancel_series"
+                for day in (p.date, summary.proposal_visits_on.get(p.proposal_id))
+                if day is not None
+            },
             link_doc_id=link_doc_id,
             principal=principal,
             today=today,

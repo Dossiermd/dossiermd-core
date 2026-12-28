@@ -316,6 +316,7 @@ async def _match_one(
             or_(
                 CalendarEvent.status == EventStatus.scheduled,
                 CalendarEvent.recurrence_interval.is_not(None),
+                CalendarEvent.scheduled_for == proposal.date,
             )
         )
         one_of_several = proposal.visit_on is not None or (
