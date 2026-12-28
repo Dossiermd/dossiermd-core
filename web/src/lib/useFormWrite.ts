@@ -192,6 +192,8 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
   /** Which definite refusals leave the input editable under the same key. Default: a 422 or a
    * `LocalWriteRefusal`; an upload passes `isDefiniteRefusal` (nothing was stored). */
   correctable?: (failure: unknown) => boolean;
+  /** Which refusals prove that nothing is stored under this key, a lost attempt included. */
+  provesUnsaved?: (failure: unknown) => boolean;
   onAcknowledged?: (ack: WriteAck<R>, snapshot: WriteSnapshot<B, O>) => void | Promise<void>;
   /** Opt-in (default off: the attempt ends with the mount). The unresolved attempt shown at
    * unmount parks — exactly as at a person switch, a send still on the wire as unknown — in an
@@ -347,7 +349,7 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       // The server reads its receipt before it checks the date, so a moved event also proves that
       // nothing was stored under this key.
       const moved = isEventMoved(failure);
-      if (unsaved || moved) s.uncertain = false;
+      if (unsaved || moved || latest.current.provesUnsaved?.(failure)) s.uncertain = false;
       const correctable = status === 422 || proofNeeded || quota || unsaved || failure instanceof LocalWriteRefusal || !!latest.current.correctable?.(failure);
       s.correctable = correctable && !s.uncertain;
       const guidance = spent ? latest.current.reviewCopy?.spent ?? SPENT : s.uncertain ? UNKNOWN : status === 422

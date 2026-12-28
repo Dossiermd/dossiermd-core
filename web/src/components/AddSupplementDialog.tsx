@@ -696,12 +696,12 @@ export function pendingRefusal(
 /** The typed timing refusal in a form write's 422 detail, one object per failure (so the
  *  editor focuses the refused slot once), until the person chooses or edits it away. `refused`
  *  stays true for that failure even then: Retry would resend the refused bytes, so it is hidden. */
-function useTimingRefusal(write: { fieldErrors: unknown; failureRevision: number }, schedule: DoseSchedule) {
-  const [resolved, setResolved] = useState(-1);
-  const { fieldErrors, failureRevision } = write;
+function useTimingRefusal(write: { fieldErrors: unknown }, schedule: DoseSchedule) {
+  const [resolved, setResolved] = useState<ScheduleTimingRefusal | null>(null);
+  const { fieldErrors } = write;
   const raw = useMemo(() => scheduleTimingRefusal(fieldErrors), [fieldErrors]);
-  const refusal = pendingRefusal(resolved === failureRevision ? null : raw, schedule);
-  return { refusal, refused: raw != null, resolve: () => setResolved(failureRevision) };
+  const refusal = pendingRefusal(resolved === raw ? null : raw, schedule);
+  return { refusal, refused: raw != null, resolve: () => setResolved(raw) };
 }
 
 /** Build the create body from the collected fields — the API's body and a draft host's alike.
@@ -1432,6 +1432,9 @@ function EditSupplementDialog({
   }, []);
   // The attempt that went unanswered at least once: a later refusal doesn't prove it saved nothing.
   const unanswered = useRef<string | null>(null);
+  // The server reads its receipt for the key before it checks the edit, and the body goes out again
+  // unchanged, so a 422 of its own means that no earlier attempt was stored.
+  const provesUnsaved = (failure: unknown) => failure instanceof ApiError && failure.isApiResponse && failure.status === 422;
   const write = useFormWrite<{ payload: SupplementWriteBody & SupplementUpdateBody }, unknown>({
     owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId, subjectId: memberId, endpoint: `supplements/${supplement.id}` },
     send: async ({ owner, body: sent, key }) => {
@@ -1442,6 +1445,7 @@ function EditSupplementDialog({
         };
       } catch (failure) {
         if (createOutcomeUnknown(failure)) unanswered.current = key;
+        else if (provesUnsaved(failure)) unanswered.current = null;
         // The dialog went with its page while this was on the wire: nobody is left to show the
         // error, so say it here (never to whoever signed in since).
         if (!mounted.current && owner.epoch === sessionEpoch()) {
@@ -1456,6 +1460,7 @@ function EditSupplementDialog({
     },
     reviewCopy: { spent: "This save can't be sent again.", expired: "This save is too old to send again." },
     correctable: (failure) => failure instanceof ApiError && failure.isApiResponse && failure.status < 500,
+    provesUnsaved,
     failureMessage: (failure) => refusalMessage(failure) ?? (failure instanceof ApiError && failure.isApiResponse ? failure.message : null),
     onAcknowledged: () => {
       toast.success("Updated");

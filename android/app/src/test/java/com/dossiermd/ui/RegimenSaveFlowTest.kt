@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
@@ -377,6 +378,35 @@ class RegimenSaveFlowTest {
         awaitEditClosed()
         // The edit may be saved, so the list is read again.
         compose.waitUntil(10_000) { listReads() > reads }
+    }
+
+    /** The first Save's answer is lost; Retry gets DossierMD's own refusal. */
+    private fun loseThenRefuse(status: Int, body: String) {
+        var n = 0
+        api.onMethodResponse(itemPath, "PATCH") {
+            if (n++ == 0) MockResponse().setResponseCode(504).setHeader("Content-Type", "text/html").setBody("<html>Gateway Timeout</html>")
+            else MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body)
+        }
+        render()
+        openEdit()
+        saveEdit(1)
+        retryEdit(2)
+    }
+
+    private fun nameField() = compose.onNode(hasText("Name", substring = false) and hasText("Test medicine") and hasAnyAncestor(isDialog()))
+
+    @Test fun aRetryRefusedForTheEditItselfSaysWhyAndUnlocksTheForm() {
+        loseThenRefuse(422, """{"detail":{"code":"something_else","message":"Something else"}}""")
+        compose.awaitText("Something else")
+        nameField().assertIsEnabled()
+        assertEquals(0, compose.countOf("Retry"))
+    }
+
+    @Test fun aRetryThatCanNotBeReplayedSaysHowToSeeWhatWasSaved() {
+        loseThenRefuse(409, """{"detail":"Your family access changed. Please try again."}""")
+        compose.awaitText(REGIMEN_EDIT_SPENT)
+        nameField().assertIsNotEnabled()
+        assertEquals(0, compose.countOf("Retry"))
     }
 
     @Test fun aRefusedEditStoredNothingSoItsResendIsANewAttempt() {

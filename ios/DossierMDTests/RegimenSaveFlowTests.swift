@@ -327,6 +327,35 @@ final class RegimenSaveFlowTests: XCTestCase {
         XCTAssertNil(submit.sentEdit, "leaving ends the attempt")
     }
 
+    /// The first Save's answer is lost; Retry gets DossierMD's own refusal.
+    private func loseThenRefuse(_ status: Int, _ body: String) async -> RegimenSubmitState {
+        var sent = 0
+        AuthStubURLProtocol.respond { request in
+            guard request.httpMethod == "PATCH" else { return .init(status: 200, contentType: "application/json", body: Self.saved) }
+            sent += 1
+            return sent == 1 ? .init(status: 504, contentType: "text/html", body: "<html>Gateway Timeout</html>")
+                : .init(status: status, contentType: "application/json", body: body)
+        }
+        let submit = RegimenSubmitState()
+        await saveEdit(submit, editDraft)
+        XCTAssertNotNil(submit.lostEdit)
+        await saveEdit(submit, editDraft)
+        return submit
+    }
+
+    func testARetryRefusedForTheEditItselfSaysWhyAndUnlocksTheForm() async throws {
+        let submit = await loseThenRefuse(422, #"{"detail":{"code":"something_else","message":"Something else"}}"#)
+        XCTAssertNil(submit.lostEdit)
+        XCTAssertFalse(submit.editSpent)
+        XCTAssertEqual(submit.error, "Something else")
+    }
+
+    func testARetryThatCanNotBeReplayedEndsRetry() async throws {
+        let submit = await loseThenRefuse(409, #"{"detail":"Your family access changed. Please try again."}"#)
+        XCTAssertNotNil(submit.lostEdit, "the first send may be stored")
+        XCTAssertTrue(submit.editSpent)
+    }
+
     func testARefusedEditStoredNothingSoItsResendIsANewAttempt() async throws {
         var refused = false
         AuthStubURLProtocol.respond { request in

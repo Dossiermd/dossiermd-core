@@ -949,6 +949,8 @@ enum RegimenSubmitIntent: Equatable {
     @Published private(set) var sentEdit: (key: String, update: SupplementUpdate)?
     /// The Save whose answer was lost, once nothing is on the wire.
     var lostEdit: SupplementUpdate? { busy ? nil : sentEdit?.update }
+    /// The server refused to replay it (the item is gone, or access changed): Retry can't help.
+    @Published private(set) var editSpent = false
     /// More days on a finished course start it again, beside an active entry of the same name: the
     /// review waiting for the person's answer, with the edit it stopped.
     @Published private(set) var editReview: RegimenDuplicateReviewDetail?
@@ -981,8 +983,10 @@ enum RegimenSubmitIntent: Equatable {
                 if mine == generation {
                     editReview = item.flatMap { duplicateReview(error, memberId: $0.member_id, kind: $0.kind) }
                     // DossierMD's own refusal stored nothing, but says nothing about an earlier send whose
-                    // answer was lost. The review does: the server reads its receipt first.
-                    if isDuplicateRefusal(error) || (!lost && !keyedOutcomeUnknown(error)) { sentEdit = nil }
+                    // answer was lost. The review and a 422 do: the server reads its receipt first.
+                    if isDuplicateRefusal(error) || OfflinePolicy.isApiRejection(error, statusCodes: [422])
+                        || (!lost && !keyedOutcomeUnknown(error)) { sentEdit = nil }
+                    editSpent = sentEdit != nil && OfflinePolicy.isApiRejection(error, statusCodes: [404, 409])
                 }
                 throw error
             }
@@ -1211,10 +1215,10 @@ struct EditSupplementDialog: View {
             valid: valid,
             busy: submitState.busy,
             // A typed timing refusal also targets its slot below.
-            error: lost == nil ? submitState.error : KEYED_WRITE_UNKNOWN,
+            error: lost == nil ? submitState.error : submitState.editSpent ? REGIMEN_EDIT_SPENT : KEYED_WRITE_UNKNOWN,
             editsLocked: submitState.sentEdit != nil,
             unresolved: lost != nil,
-            onRetry: lost.map { edit -> () -> Void in { retry(edit) } },
+            onRetry: (submitState.editSpent ? nil : lost).map { edit -> () -> Void in { retry(edit) } },
             failureRevision: submitState.failureRevision,
             onDismiss: {
                 guard !submitState.busy else { return }

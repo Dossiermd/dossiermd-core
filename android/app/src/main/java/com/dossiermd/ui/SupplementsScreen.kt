@@ -3311,6 +3311,10 @@ internal fun RegimenEditor(
     var sentEdit by key(repo, session.me.id, fid, scope, "edit", supplement.id) {
         remember { mutableStateOf<Pair<String, String>?>(null) }
     }
+    // The server refused to replay it (the item is gone, or access changed): Retry can't help.
+    var editSpent by key(repo, session.me.id, fid, scope, "edit-spent", supplement.id) {
+        remember { mutableStateOf(false) }
+    }
     // More days on a finished course start it again, beside an active entry of the same name.
     var editReview by key(repo, session.me.id, fid, scope, "edit-review", supplement.id) {
         remember { mutableStateOf<Pair<String, com.dossiermd.data.RegimenDuplicateReviewDetail>?>(null) }
@@ -3332,8 +3336,10 @@ internal fun RegimenEditor(
                     scheduleTimingRefusal(failure)?.let { editRefusal = it }
                     duplicateReview(failure, supplement.member_id, supplement.kind)?.let { editReview = sent to it }
                     // DossierMD's own refusal stored nothing, but says nothing about an earlier send
-                    // whose answer was lost. The review does: the server reads its receipt first.
-                    if (isDuplicateRefusal(failure) || (!lost && !keyedOutcomeUnknown(failure))) sentEdit = null
+                    // whose answer was lost. The review and a 422 do: the server reads its receipt first.
+                    if (isDuplicateRefusal(failure) || OfflinePolicy.isApiRejection(failure, setOf(422)) ||
+                        (!lost && !keyedOutcomeUnknown(failure))) sentEdit = null
+                    editSpent = sentEdit != null && OfflinePolicy.isApiRejection(failure, setOf(404, 409))
                     throw failure
                 }
                 sentEdit = null
@@ -3345,8 +3351,9 @@ internal fun RegimenEditor(
         supplement = supplement,
         owner = personOf(supplement.member_id),
         busy = editWrite.busy,
-        error = if (lostEdit != null) KEYED_WRITE_UNKNOWN else editWrite.error,
-        onRetry = lostEdit?.let { (_, sent) -> { saveEdit(sent) } },
+        error = if (lostEdit == null) editWrite.error else if (editSpent) REGIMEN_EDIT_SPENT else KEYED_WRITE_UNKNOWN,
+        unresolved = lostEdit != null,
+        onRetry = lostEdit?.takeUnless { editSpent }?.let { (_, sent) -> { saveEdit(sent) } },
         // Left without an answer: the edit may be saved, so the host reads the list again.
         onDismiss = { if (!editWrite.busy) { if (lostEdit != null) onSaved() else onDismiss() } },
         timingRefusal = editRefusal.takeIf { lostEdit == null },
@@ -3389,7 +3396,9 @@ internal fun EditSupplementDialog(
     onDismiss: () -> Unit,
     onSave: (RequestBody) -> Unit,
     error: String? = null,
-    /** Set while the last Save may be stored: it is sent again as it was, and the fields stay so. */
+    /** The last Save may be stored: the fields stay as it was sent, and leaving asks first. */
+    unresolved: Boolean = false,
+    /** Sends that Save again as it was. */
     onRetry: (() -> Unit)? = null,
     /** The server's typed timing refusal for this item's last Save. */
     timingRefusal: ScheduleTimingRefusal? = null,
@@ -3398,10 +3407,10 @@ internal fun EditSupplementDialog(
 ) {
     val noun = if (supplement.kind == "medication") "medication" else "supplement"
     val draftMode = onDraft != null
-    val locked = busy || onRetry != null
+    val locked = busy || unresolved
     var confirmDiscard by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
-    FormLeaveConfirmation(confirmLeave && onRetry != null, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
+    FormLeaveConfirmation(confirmLeave && unresolved, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
     var name by remember { mutableStateOf(supplement.name) }
     var brand by remember { mutableStateOf(supplement.brand.orEmpty()) }
     val openedDose = remember { doseDraft(supplement.dose, supplement.dose_unit, unknown = true) }
@@ -3455,7 +3464,7 @@ internal fun EditSupplementDialog(
         keepPrivate != supplement.exclude_from_processing || supply != openedSupply
     val requestDismiss = {
         if (!busy) {
-            if (onRetry != null) confirmLeave = true else if (dirty) confirmDiscard = true else onDismiss()
+            if (unresolved) confirmLeave = true else if (dirty) confirmDiscard = true else onDismiss()
         }
     }
     if (confirmDiscard) {

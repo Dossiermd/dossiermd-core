@@ -253,3 +253,6 @@ private fun DoseUnitPicker(
         }
     }
 }
+
+/** A lost edit that the server refuses to replay. TWIN: web AddSupplementDialog edit `reviewCopy` / iOS UI/RegimenCreation.swift. */
+internal const val REGIMEN_EDIT_SPENT = "This save can't be sent again. To see what was saved, close this form and open it again."

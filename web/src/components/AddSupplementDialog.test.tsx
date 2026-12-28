@@ -887,11 +887,11 @@ describe("the edit's Idempotency-Key", () => {
     await waitFor(() => expect(state.updateSupplement).toHaveBeenCalledTimes(calls));
     await waitFor(() => expect(save().disabled).toBe(false));
   };
-  function renderEditDialog(open = true, onOpenChange: (o: boolean) => void = () => {}) {
+  function renderEditDialog(open = true, onOpenChange: (o: boolean) => void = () => {}, patch: Partial<Supplement> = {}) {
     const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
     const ui = (o: boolean) => (
       <QueryClientProvider client={queryClient}>
-        <AddSupplementDialog familyId="family-1" memberId="person-1" supplement={supplement({})} hideTrigger
+        <AddSupplementDialog familyId="family-1" memberId="person-1" supplement={supplement(patch)} hideTrigger
           open={o} onOpenChange={onOpenChange} />
       </QueryClientProvider>
     );
@@ -936,6 +936,33 @@ describe("the edit's Idempotency-Key", () => {
     await waitFor(() => expect(state.updateSupplement).toHaveBeenCalledTimes(2));
     await waitFor(() => expect((screen.getByRole("button", { name: "Retry" }) as HTMLButtonElement).disabled).toBe(false));
     expect(screen.getByLabelText("Dose").matches(":disabled")).toBe(true);
+  });
+
+  it("a Retry refused for the edit itself says why and unlocks the form", async () => {
+    const user = userEvent.setup();
+    state.updateSupplement.mockRejectedValueOnce(new Error("response lost"))
+      .mockRejectedValueOnce(new ApiError(422, "The end date is before the start date.", undefined, true)).mockResolvedValue({});
+    renderEditDialog();
+    await loseSave(user);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(/The end date is before the start date\./)).toBeTruthy();
+    expect(screen.getByLabelText("Dose").matches(":disabled")).toBe(false);
+    await user.click(save());
+    await waitFor(() => expect(state.updateSupplement).toHaveBeenCalledTimes(3));
+  });
+
+  it("offers the timing choices again after the dialog reopens", async () => {
+    const user = userEvent.setup();
+    const detail = { code: "schedule_label_time_conflict", message: "Check timing.", slot_index: 0, label: "night", time: "08:00", default_time: "21:00" };
+    state.updateSupplement.mockImplementation(() => Promise.reject(new ApiError(422, "Check timing.", { ...detail }, true)));
+    const schedule = { pattern: "daily", every: 1, weekdays: [], month_day: null, cycle_on: null, cycle_off: null, anchor_date: "2026-08-01",
+      slots: [{ time: "08:00", label: "night" }], remind: false, tz: "Europe/London" };
+    const { reopen } = renderEditDialog(true, () => {}, { schedule } as unknown as Partial<Supplement>);
+    await user.click(save());
+    await user.click(await screen.findByRole("button", { name: "Use 21:00" }));
+    reopen();
+    await user.click(save());
+    expect(await screen.findByRole("button", { name: "Use 21:00" })).toBeTruthy();
   });
 
   it("leaving after a lost answer asks first", async () => {
