@@ -4834,6 +4834,11 @@ class MeasurementBatch(BaseModel):
     # Optional registered HealthDataSource this batch came from (the mobile
     # companion passes the source it registered); its sync stats are bumped.
     source_id: uuid.UUID | None = None
+    keep_stored: bool = Field(
+        default=False,
+        description="Leave out readings without `overwrite` that are already stored, whoever sent "
+        "them, instead of adding them again. Needs the family's keys.",
+    )
     # Empty only with a source: a sync that brought no readings (a phone that shares only
     # sleep) still records itself against it.
     measurements: list[dict[str, Any]] = Field(max_length=2000)
@@ -4862,8 +4867,8 @@ class MeasurementBatchOut(BaseModel):
     skipped_stored: int = Field(
         default=0,
         ge=0,
-        description="Overwrite rows left out because the reading is already stored and the "
-        "request carried no family keys to replace it with.",
+        description="Rows left out because the reading is already stored, and either the batch "
+        "asked to keep stored readings or an overwrite carried no family keys to replace it with.",
     )
     rejected: list[MeasurementBatchRejectionOut] = Field(default_factory=list)
 

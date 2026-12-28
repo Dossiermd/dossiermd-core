@@ -104,7 +104,8 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
   only, bound to `kid || ts || SHA256(Bearer) || method || path` and checked against
   `FamilyKey.key_epoch`. `DK_Private` (`0x02`) and one-way ingest seeds are sent only on demand
   when the server responds with a typed `HTTP 428` retry code. Background phone uploads use the
-  write-only ingest path with no key bundle attached, except rows that replace a stored one (below).
+  write-only ingest path with no key bundle attached, except rows that replace a stored one
+  (below) and the first full year after a sign-in, whose `keep_stored` needs the keys to tell what is stored.
   A keyless write can only add: without a usable
   grant for that family an `overwrite` never deletes or replaces a stored reading. A reading
   already stored at the same person, metric, instant (for a day's running total, day) and writer is
