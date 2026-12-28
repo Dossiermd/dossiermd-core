@@ -792,6 +792,8 @@ struct ImportRunListOut: Codable, Hashable {
 struct MeasurementBatch: Codable, Hashable {
     @DefaultEmptyString var source: String = "health_app"
     var source_id: String?
+    /// Leave out what is already stored, whoever sent it, instead of adding it again. Needs the family's keys.
+    @DefaultFalse var keep_stored: Bool = false
     var measurements: [MeasurementCreate]
 }
 

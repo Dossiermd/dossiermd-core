@@ -2,6 +2,7 @@ package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.dossiermd.data.HealthSyncResult
 import com.dossiermd.ui.theme.ThemeMode
 import java.time.Instant
 import org.junit.*
@@ -132,5 +133,14 @@ class HealthSyncHeroTest {
         assertEquals("1 sleep session", healthSyncFigure(result(0, 1)))
         assertEquals("42 readings and 3 sleep sessions (1 sleep session did not upload)", healthSyncFigure(result(42, 3, failed = 1)))
         assertTrue(healthSyncHasFigure(result(0, 1)))
+    }
+
+    /** Twin: iOS HealthSyncFigureTests. */
+    @Test fun aReimportThatMissedSomethingSaysSo() {
+        assertEquals("Re-imported 42 readings.", healthReimportMessage(HealthSyncResult(count = 42, incremental = false)))
+        assertEquals(
+            "Re-imported 42 readings (1 sleep session did not upload). Re-import again to get the rest.",
+            healthReimportMessage(HealthSyncResult(count = 42, incremental = false, sleepFailed = 1, complete = false)),
+        )
     }
 }

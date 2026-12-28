@@ -261,8 +261,9 @@ private fun SetupSignOut(vm: MainViewModel) {
     TextButton(onClick = { if (queued.needsSignOutConfirm) confirm = true else vm.logout() }) { Text("Sign out") }
 }
 
-/** Blank is fine; otherwise a whole year from 1850 to [thisYear]. */
-internal fun birthYearOk(text: String, thisYear: Int): Boolean = text.isBlank() || text.toIntOrNull() in 1850..thisYear
+/** Blank is fine; otherwise a whole year from 120 years ago (the server's limit for a living person) to
+ *  [thisYear]. Twins: web lib/lifeDates.ts `birthYearProblem`, iOS Screens/Onboarding.swift. */
+internal fun birthYearOk(text: String, thisYear: Int): Boolean = text.isBlank() || text.toIntOrNull() in thisYear - 120..thisYear
 
 @Composable
 private fun AboutYouPage(vm: MainViewModel, session: Session, self: MemberDto?, onBack: (() -> Unit)?, onDone: () -> Unit) {

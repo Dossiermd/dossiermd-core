@@ -96,17 +96,25 @@ async def _add_co_member(client, owner_token, unit_id, email="co@example.com", *
 
 
 async def committed_rows():
-    """Snapshot every installed table, including credentials, effects and encrypted data."""
+    """Snapshot every installed table, including credentials, effects and encrypted data. Only the
+    log of opened family keys is left out: a refused request keeps it."""
     from sqlalchemy import inspect, select
 
     from app import db
     from app.models import Base
+    from app.models.audit import AuditAction, AuditLog
+
+    def rows_of(name):
+        rows = select(Base.metadata.tables[name])
+        if name == AuditLog.__tablename__:
+            rows = rows.where(AuditLog.action != AuditAction.key_unwrap)
+        return rows
 
     async with db.SessionLocal() as session:
         connection = await session.connection()
         names = await connection.run_sync(lambda conn: inspect(conn).get_table_names())
         return {
-            name: (await session.execute(select(Base.metadata.tables[name]))).all()
+            name: (await session.execute(rows_of(name))).all()
             for name in sorted(names)
             if name in Base.metadata.tables
         }

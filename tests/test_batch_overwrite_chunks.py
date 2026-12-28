@@ -558,6 +558,13 @@ async def test_a_token_that_may_only_write_learns_nothing_about_a_mirrored_value
         assert response.status_code == 201, response.text
         return response.json()[0]["id"] if endpoint == "batch" else response.json()["id"]
 
+    if endpoint == "batch":
+        keep = {"source": "device", "keep_stored": True}
+        keep["measurements"] = [_item(member_id, day) | {"overwrite": False}]
+        path = "/api/v1/measurements/batch"
+        response = await client.post(path, headers=_auth(raw), json=keep)
+        assert response.status_code == (201 if read else 403)
+        assert not read or response.json() == []
     ids = [await send(), await send()]
     if read:
         assert ids == [mirror_id, mirror_id]

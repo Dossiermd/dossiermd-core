@@ -265,6 +265,7 @@ export function AddMemberDialog({
       qc.invalidateQueries({ queryKey: ["members", familyId] });
       qc.invalidateQueries({ queryKey: ["tree", familyId] });
       qc.invalidateQueries({ queryKey: ["connected-tree", familyId] });
+      qc.invalidateQueries({ queryKey: ["hereditary-risk", familyId] });
       qc.invalidateQueries({ queryKey: ["relationships", familyId] });
       // A cause-of-death condition record may have been created — refresh records views.
       if (snapshot.body.cause_of_death) qc.invalidateQueries({ queryKey: ["records", familyId] });
@@ -447,6 +448,7 @@ export function AddMemberDialog({
                 key={entry}
                 birthDate={birthDate}
                 birthYear={birthYear}
+                deceased={deceased}
                 allowUnknown
                 unknown={birthUnknown}
                 onChange={(v) => {
@@ -538,7 +540,7 @@ export function AddMemberDialog({
               </label>
             )}
 
-            {/* BirthDateField already announces a future birth year inline (it does whenever
+            {/* BirthDateField already announces a wrong birth year inline (it does whenever
                 no exact date backs the year) — don't say it twice. */}
             <FormError
               message={

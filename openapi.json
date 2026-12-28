@@ -23735,6 +23735,12 @@
       "MeasurementBatch": {
         "description": "Bulk ingest \u2014 the seam for device/wearable/health-platform sync.\n\n``measurements`` are RAW dicts (not pre-validated ``MeasurementCreate``) so the\nendpoint can validate each reading individually and **skip** the bad ones rather than\nrejecting the entire sync with a 422 \u2014 a single odd reading (e.g. a future timestamp\nfrom device clock skew) must never block a whole device sync. See the batch endpoint.",
         "properties": {
+          "keep_stored": {
+            "default": false,
+            "description": "Leave out readings without `overwrite` that are already stored, whoever sent them, instead of adding them again. Needs the family's keys.",
+            "title": "Keep Stored",
+            "type": "boolean"
+          },
           "measurements": {
             "items": {
               "additionalProperties": true,
@@ -23798,7 +23804,7 @@
           },
           "skipped_stored": {
             "default": 0,
-            "description": "Overwrite rows left out because the reading is already stored and the request carried no family keys to replace it with.",
+            "description": "Rows left out because the reading is already stored, and either the batch asked to keep stored readings or an overwrite carried no family keys to replace it with.",
             "minimum": 0.0,
             "title": "Skipped Stored",
             "type": "integer"
@@ -98536,6 +98542,12 @@
           "MeasurementBatch": {
             "description": "Bulk ingest \u2014 the seam for device/wearable/health-platform sync.\n\n``measurements`` are RAW dicts (not pre-validated ``MeasurementCreate``) so the\nendpoint can validate each reading individually and **skip** the bad ones rather than\nrejecting the entire sync with a 422 \u2014 a single odd reading (e.g. a future timestamp\nfrom device clock skew) must never block a whole device sync. See the batch endpoint.",
             "properties": {
+              "keep_stored": {
+                "default": false,
+                "description": "Leave out readings without `overwrite` that are already stored, whoever sent them, instead of adding them again. Needs the family's keys.",
+                "title": "Keep Stored",
+                "type": "boolean"
+              },
               "measurements": {
                 "items": {
                   "additionalProperties": true,
@@ -98599,7 +98611,7 @@
               },
               "skipped_stored": {
                 "default": 0,
-                "description": "Overwrite rows left out because the reading is already stored and the request carried no family keys to replace it with.",
+                "description": "Rows left out because the reading is already stored, and either the batch asked to keep stored readings or an overwrite carried no family keys to replace it with.",
                 "minimum": 0.0,
                 "title": "Skipped Stored",
                 "type": "integer"

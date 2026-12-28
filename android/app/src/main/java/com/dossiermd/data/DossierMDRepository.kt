@@ -154,6 +154,8 @@ data class HealthSyncResult(
      *  holds none right now ([needsVaultKeysToReplace]). Not offered, so not in [submitted]; they
      *  hold the cursor, and the next sync that has the keys sends them. */
     val heldForKeys: Int = 0,
+    /** False when a part could not be read, or did not reach the server and still can. */
+    val complete: Boolean = true,
 )
 
 /**
@@ -3287,36 +3289,19 @@ class DossierMDRepository(
      *  the batch endpoint (stamped with our registered source). [HealthSyncResult.incremental]
      *  is true when we'd synced before, so a zero count means "no NEW data" rather
      *  than "Health Connect is empty". */
-    /** Clear all previously-synced Health Connect readings + reset the cursor, then sync
-     *  afresh — so inflated/duplicated history (from before the de-dup fix) is replaced with
-     *  correct de-duplicated daily totals. */
+    /** Send the last year again ("Re-import"), each reading in place of the one already stored. Nothing is
+     *  deleted first: readings the phone no longer holds, or that are older than a year, stay. One run only:
+     *  if it is cut short, the person asks again. A later sync that finished it would undo their corrections. */
     suspend fun resyncHealthFromScratch(session: Session): HealthSyncResult =
-        tokens.duringLogin { healthSyncLock.withLock { resyncHealthFromScratchNow(session) } }
+        tokens.duringLogin { healthSyncLock.withLock { syncHealthNow(session, reimport = true) } }
 
-    private suspend fun resyncHealthFromScratchNow(session: Session): HealthSyncResult {
-        val memberId = session.selfMemberId ?: error("no personal record to sync into")
-        // Scope the wipe to the registered Health Connect source so FILE imports (which also carry
-        // source='health_app' but a different/absent source_id) are NOT destroyed by "Re-import".
-        // A source we could not resolve therefore aborts: a null id is an UNSCOPED wipe.
-        val hcSourceId = ensureSource(session.activeFamilyId, memberId)
-        // The wipe is the precondition of the re-post, so its failure aborts before the cursor is
-        // cleared. The first sync below sends unique non-CGM rows with overwrite=false and the
-        // server dedups only overwrite rows, so re-posting over readings that were never deleted
-        // duplicates them. Over `rawApi`, like that sync's batch: through `api` the known-offline short-circuit
-        // failed the delete while the batch still went out.
-        rawApi.deleteMeasurementsBySource(session.activeFamilyId, memberId, "health_app", hcSourceId)
-        tokens.clearLastSync()
-        return syncHealthNow(session)
-    }
-
-    /** One sync at a time: the app and its background worker, both on a first sync, would store the same year twice,
-     *  and a sync that ends during a re-import would set the cursor again and leave the wiped year behind. */
+    /** One sync at a time: the app and its background worker, both on a first sync, would store the same year twice. */
     private val healthSyncLock = kotlinx.coroutines.sync.Mutex()
 
     suspend fun syncHealth(session: Session): HealthSyncResult =
         tokens.duringLogin { healthSyncLock.withLock { syncHealthNow(session) } }
 
-    private suspend fun syncHealthNow(session: Session): HealthSyncResult {
+    private suspend fun syncHealthNow(session: Session, reimport: Boolean = false): HealthSyncResult {
         val memberId = session.selfMemberId ?: error("no personal record to sync into")
         val familyId = session.activeFamilyId
         val sourceId = ensureSource(familyId, memberId)
@@ -3324,17 +3309,18 @@ class DossierMDRepository(
         // First sync (or after a reset): look back a full year so existing history is
         // pulled, not just data created since install. Then incremental from the cursor.
         val lastSyncIso = tokens.lastSync()
-        val cursor = lastSyncIso?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        val cursor = lastSyncIso?.takeUnless { reimport }?.let { runCatching { Instant.parse(it) }.getOrNull() }
         val incremental = cursor != null
-        // True when a previous FIRST sync began sending and never reached the cursor advance —
-        // i.e. an unknown prefix of the window is already on the server. See the `overwrite` note.
-        val firstSyncResumed = !incremental && tokens.healthFirstSyncStarted()
+        // The first sync after a sign-in. Part of the year may be stored already: by an earlier login or
+        // another app, from an archive, or by a first sync that was cut short. Nobody asked to replace
+        // it, so it stays as it is, corrections included, and only what is missing is added.
+        val keepStored = !incremental && !reimport
         // Overlap the incremental window by a few days. Health Connect source apps (watches,
         // Fitbit, Oura, OMRON, Google Fit…) commonly write readings LATER but stamped with an
         // EARLIER time — a pure time-cursor at `since` never sees those back-dated inserts, so
         // they're lost forever ("no new readings" while data keeps arriving). Re-reading a short
         // window each sync — with `overwrite` so re-reads replace rather than duplicate — catches
-        // them. The full first pull inserts directly, except CGM may already exist from another path.
+        // them.
         val since = if (cursor != null) {
             minOf(cursor, until.minus(BACKFILL_LOOKBACK_DAYS, ChronoUnit.DAYS))
         } else {
@@ -3354,7 +3340,11 @@ class DossierMDRepository(
             try {
                 val receipt = rawApi.batchDevice(
                     familyId,
-                    MeasurementBatch(source_id = sourceId, measurements = chunk),
+                    MeasurementBatch(
+                        source_id = sourceId,
+                        keep_stored = keepStored && backgroundWrite == null,
+                        measurements = chunk,
+                    ),
                     backgroundWrite = backgroundWrite,
                 )
                 accepted += receipt.measurements.size
@@ -3387,6 +3377,11 @@ class DossierMDRepository(
         // now: the rows stay on the phone and hold the cursor, so the next sync that has the
         // keys sends them. Any other failure fails the sync, as above.
         suspend fun sendKeyed(atLeast: Int) {
+            // Once refused, the rest would be too: a full year has many.
+            if (heldForKeys > 0) {
+                heldForKeys += keyedRows.size
+                keyedRows.clear()
+            }
             // A replacement goes after the reading it replaces, which may still wait above.
             if (keyedRows.size >= atLeast) sendKeyless(1)
             while (keyedRows.size >= atLeast) {
@@ -3400,19 +3395,11 @@ class DossierMDRepository(
                 keyedRows.subList(0, chunk.size).clear()
             }
         }
-        // The newest reading so far of each series and writer. Parts come in time order, so a later
-        // reading at or before it may correct one that was already sent.
-        val newest = mutableMapOf<Triple<String, String?, String?>, Instant>()
         // Each part is sent as it is read: a year of heart rate does not fit in memory.
         val readComplete = health.readSamples(since, until, grantedPermissions) { part ->
             // Collapse only exact duplicates. Identical values from different writers stay apart
             // so the server can drop the cloud-covered one and keep the other.
             val samples = part.distinct()
-            // Every row here has source=health_app. Include the persisted source_app identity so
-            // a different writer at the same timestamp never triggers a correction overwrite.
-            fun series(s: com.dossiermd.health.HcSample) = Triple(s.metricType, s.customMetric, s.originApp?.take(120))
-            val duplicateKeys = samples.groupingBy { series(it) to it.measuredAt }
-                .eachCount().filterValues { it > 1 }.keys
             val rows = samples.map {
                 MeasurementCreate(
                     member_id = memberId,
@@ -3427,28 +3414,16 @@ class DossierMDRepository(
                     // per-reading provenance. Null for aggregated daily totals (no single origin).
                     source_app = it.originApp?.take(120),
                     total_day = it.totalDay?.toString(),
-                    // `incremental` alone was wrong for a RESUMED first sync. The first pull is
-                    // the largest (a full year, 50+ chunks of 2,000) and the most likely to be cut
-                    // short; the single cursor advance happens after the whole loop, so a 502 at
-                    // chunk 12 left no watermark and the automatic retry re-POSTed chunks 1-11 with
-                    // overwrite=false — and nothing else dedups (no unique constraint on
-                    // member/metric/measured_at). Cumulative metrics then read double.
-                    //
-                    // Unique non-CGM readings keep the fast insert path on a clean first run.
-                    // Same-writer corrections overwrite only AFTER server validation, including
-                    // across chunks. Incremental/resumed/CGM retries still request overwrite:
-                    // the server replaces only the same phone writer (health_app and device count as
-                    // one source family, keyed by source_app), preserving other apps' and manual
-                    // readings at the same timestamp.
-                    overwrite = incremental || firstSyncResumed || (it.metricType == "blood_glucose" && it.isCgm) ||
-                        (series(it) to it.measuredAt) in duplicateKeys ||
-                        newest[series(it)]?.let { last -> it.measuredAt <= last } == true,
+                    // The server replaces only the same phone writer (health_app and device count as one
+                    // source family, keyed by source_app), so other apps' and manual readings at the
+                    // same time stay. A day's total grows, so every sync replaces it.
+                    overwrite = !keepStored || it.totalDay != null,
                 )
             }
-            samples.forEach { newest.merge(series(it), it.measuredAt, ::maxOf) }
-            if (!incremental && found == 0) tokens.setHealthFirstSyncStarted(true)
             found += rows.size
-            rows.forEach { (if (needsVaultKeysToReplace(it)) keyedRows else keylessRows) += it }
+            // A full year goes up with the keys: without them the server does not find a reading
+            // that came from an archive or another app, and would store it twice.
+            rows.forEach { (if (!incremental || needsVaultKeysToReplace(it)) keyedRows else keylessRows) += it }
             sendKeyless(HEALTH_BATCH)
             sendKeyed(HEALTH_BATCH)
         }
@@ -3644,9 +3619,6 @@ class DossierMDRepository(
                 }
             }
             tokens.setLastSync(DateTimeFormatter.ISO_INSTANT.format(until))
-            // The cursor now covers this window, so a later run is incremental by definition and
-            // the resume flag has done its job.
-            tokens.setHealthFirstSyncStarted(false)
         }
         return HealthSyncResult(
             count = accepted,
@@ -3659,6 +3631,7 @@ class DossierMDRepository(
             skippedCloud = skippedCloud + readingsSkippedCloud,
             skippedStored = skippedStored,
             heldForKeys = heldForKeys,
+            complete = readComplete && unsent == 0 && heldForKeys == 0,
         )
     }
 
@@ -3736,16 +3709,12 @@ class DossierMDRepository(
     /** Reuse this device's registered Health Connect source, or create one once. Over `rawApi`
      *  for the reason the batch upload is: the sync runs headless.
      *
-     *  A failed lookup aborts: read as "no source yet" it registered a SECOND one. Adopting a source
-     *  the server already holds with no cursor (after a logout wiped it) marks the first sync as
-     *  resumed, so it posts overwrite=true — the server dedups only overwrite rows, and a year of
-     *  readings already under that source was otherwise stored twice. A fresh source keeps the fast
-     *  insert path. Twin: iOS DossierMDRepository.swift `ensureSource` (same adopt → resume-flag rule). */
+     *  A failed lookup aborts: read as "no source yet" it registered a SECOND one.
+     *  Twin: iOS DossierMDRepository.swift `ensureSource`. */
     private suspend fun ensureSource(familyId: String, memberId: String): String {
         tokens.healthSourceId()?.let { return it }
         val existing = rawApi.healthSources(familyId, memberId)
             .firstOrNull { it.kind == "google_health" }
-        if (existing != null && tokens.lastSync() == null) tokens.setHealthFirstSyncStarted(true)
         val id = existing?.id ?: rawApi.registerHealthSource(
             familyId,
             HealthSourceCreate(
