@@ -240,6 +240,50 @@ class VaultSyncDatasetsTest {
         assertEquals(setOf("gone"), vault.refusedPeople.of("user-1", FAMILY_ID).keys)
     }
 
+    @Test fun aLaterChangeReplacesAReadStillUnderWay() {
+        vault.setActiveScope("user-1", FAMILY_ID)
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        fun list(name: String) = """[{"id":"s","member_id":"m1","kind":"medication","name":"$name"}]"""
+        api.onMethodResponse("$base/supplements", "GET") {
+            val answer = okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json")
+            if (reads.incrementAndGet() == 1) answer.setBody(list("Before")).setHeadersDelay(1, java.util.concurrent.TimeUnit.SECONDS)
+            else answer.setBody(list("After"))
+        }
+        val repo = api.repository(vault)
+        repo.refreshVaultDataset(VaultDatasets.SUPPLEMENTS)
+        val until = System.currentTimeMillis() + 5_000
+        while (reads.get() == 0 && System.currentTimeMillis() < until) Thread.sleep(10)
+        repo.refreshVaultDataset(VaultDatasets.SUPPLEMENTS)
+        Thread.sleep(1_500)
+        assertEquals(listOf("After"), stored<com.dossiermd.data.SupplementOut>(VaultDatasets.SUPPLEMENTS).map { it.name })
+        assertEquals(2, reads.get())
+    }
+
+    // TWIN: iOS VaultSyncTests.testThePerPersonCopiesOfSomeoneWhoLeftAreDeleted.
+    @Test fun thePerPersonCopiesOfSomeoneWhoLeftAreDeleted() = runBlocking {
+        vault.setActiveScope("user-1", FAMILY_ID)
+        fun save(dataset: String, json: String) = vault.write("user-1", FAMILY_ID, dataset, json)
+        save(VaultDatasets.MEMBERS, """[{"id":"m1"},{"id":"gone"}]""")
+        val summary = com.dossiermd.data.offline.SUMMARY_SNAPSHOT_PREFIX
+        fun copies(person: String) = listOf(VaultDatasets.hubList(person), VaultDatasets.hubLayout("$person-hub"), VaultDatasets.hubData("$person-hub", "90d"),
+            VaultDatasets.hubLayout("$person-old"), VaultDatasets.hubData("$person-old", "30d"), VaultDatasets.hubAccess(person), summary + person)
+        for (person in listOf("m1", "gone", "earlier")) {
+            for (name in copies(person)) save(name, """{"member_id":"$person"}""")
+            save(VaultDatasets.hubList(person), """[{"id":"$person-hub","member_id":"$person"}]""")
+        }
+        save(VaultDatasets.journalDraft("gone", "2026-12-01"), "{}")
+        val noHubs = testSession(featureFlags = TEST_FEATURE_FLAGS + ("condition_hubs" to false))
+        // While the saved copies can't be opened, nothing tells whose they are: none is deleted.
+        temp.root.walk().first { it.name == VaultDatasets.MEMBERS + ".bin" }.writeText("x")
+        VaultSync.refresh(api.service(), vault, noHubs)
+        for (name in copies("gone")) assertTrue(name, vault.hasSnapshot("user-1", FAMILY_ID, name))
+        VaultSync.refresh(api.service(), vault, noHubs)
+        // "earlier" is in neither roster: they left before the last sweep.
+        for (name in copies("gone") + copies("earlier")) assertFalse(name, vault.hasSnapshot("user-1", FAMILY_ID, name))
+        for (name in copies("m1")) assertTrue(name, vault.hasSnapshot("user-1", FAMILY_ID, name))
+        assertTrue(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.journalDraft("gone", "2026-12-01")))
+    }
+
     // TWIN: iOS VaultSyncTests.testADamagedListOfRefusalsKeepsTheRosterJustRead.
     @Test fun aDamagedListOfRefusalsKeepsTheRosterJustRead() = runBlocking {
         vault.setActiveScope("user-1", FAMILY_ID)
@@ -257,7 +301,7 @@ class VaultSyncDatasetsTest {
         vault.setActiveScope("user-1", FAMILY_ID)
         vault.write("user-1", FAMILY_ID, VaultDatasets.CARE_PROVIDERS, "[${contact("555-0123")}]")
         api.onMethodResponse("$base/care-providers", "GET") {
-            vault.editCareTeam("user-1", FAMILY_ID, "cp-1", gson.fromJson(contact("555-0199"), com.dossiermd.data.CareProviderOut::class.java))
+            vault.editRows("user-1", FAMILY_ID, VaultDatasets.CARE_PROVIDERS, "cp-1", gson.fromJson(contact("555-0199"), com.dossiermd.data.CareProviderOut::class.java))
             okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody("[${contact("555-0123")}]")
         }
         VaultSync.refresh(api.service(), vault, testSession(featureFlags = TEST_FEATURE_FLAGS + ("care_team" to true)))

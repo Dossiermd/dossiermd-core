@@ -66,7 +66,7 @@ const documents = [
   doc("d2", "Other condition letter", ["rec-alex-2021"]),
 ];
 
-const renderCard = (member: Member, docs = documents) => (
+const renderCard = (member: Member, docs = documents, rows = records, whole = true) => (
   <QueryClientProvider client={new QueryClient()}>
     <MemoryRouter>
       <PersonDocumentsCard
@@ -74,7 +74,8 @@ const renderCard = (member: Member, docs = documents) => (
         member={member}
         documents={docs}
         collections={[]}
-        records={records}
+        records={rows}
+        recordsWhole={whole}
       />
     </MemoryRouter>
   </QueryClientProvider>
@@ -105,5 +106,17 @@ describe("PersonDocumentsCard condition chips", () => {
     expect(shared.presets[shared.presets.length - 1]).toEqual([]);
     expect(screen.getByRole("button", { name: "Sam-only condition" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: options[0].label })).toBeNull();
+  });
+
+  // None picked means everything is shared.
+  it("keeps a picked condition until a whole read of the records drops it", () => {
+    const { rerender } = render(renderCard(alex));
+    fireEvent.click(screen.getByRole("button", { name: documentConditionOptions(records, [alex], alex.id)[0].label }));
+    rerender(renderCard(alex, documents, [], false));
+    expect(shared.presets[shared.presets.length - 1]).toEqual(["rec-alex-2020"]);
+    // Still there to clear by hand.
+    expect(screen.getByRole("button", { name: "All" })).toBeTruthy();
+    rerender(renderCard(alex, documents, []));
+    expect(shared.presets[shared.presets.length - 1]).toEqual([]);
   });
 });
