@@ -115,21 +115,20 @@ final class OfflineFallbackDeadlineTests: XCTestCase {
         XCTAssertTrue(OfflineState.shared.offline)
     }
 
-    // TWIN: Android OfflineVaultDomainReadTest.aLongListOfRecordsOnASlowLinkIsNotOffline.
-    @MainActor func testALongListOfRecordsOnASlowLinkIsNotOffline() async throws {
+    // TWIN: Android OfflineVaultDomainReadTest.aConnectionLostBetweenPagesOfRecordsServesTheWholeCopy.
+    @MainActor func testAConnectionLostBetweenPagesOfRecordsServesTheWholeCopy() async throws {
         defer { RepoStubURLProtocol.reset() }
-        vault.write("user-1", "family-1", VaultDatasets.RECORDS, #"{"complete":true,"rows":[]}"#)
+        vault.write("user-1", "family-1", VaultDatasets.RECORDS, #"{"complete":true,"rows":[{"id":"saved","member_id":"m1","record_type":"allergy","title":"Peanuts"}]}"#)
         RepoStubURLProtocol.respond { request in
-            Thread.sleep(forTimeInterval: 1.3)
             let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            let from = query.first { $0.name == "offset" }?.value.flatMap(Int.init) ?? 0
-            let rows = (from..<max(from, min(from + ALL_RECORDS_PAGE, 4_500))).map { #"{"id":"r\#($0)","member_id":"m1","record_type":"note","title":"Note"}"# }
+            guard query.first(where: { $0.name == "offset" })?.value ?? "0" == "0" else { return .init(status: 502, contentType: "text/html", body: "") }
+            let rows = (0..<ALL_RECORDS_PAGE).map { #"{"id":"r\#($0)","member_id":"m1","record_type":"note","title":"Note"}"# }
             return .init(status: 200, contentType: "application/json", body: "[\(rows.joined(separator: ","))]")
         }
-        let api = OfflineFallbackApi(tokens: TokenStore(), session: RepoStubURLProtocol.session(), vault: vault, attemptDeadline: 3)
+        let api = OfflineFallbackApi(tokens: TokenStore(), session: RepoStubURLProtocol.session(), vault: vault)
         let records = try await api.allRecords("family-1", memberId: "m1")
-        XCTAssertEqual(records.count, 4_500)
-        XCTAssertFalse(OfflineState.shared.offline)
+        XCTAssertEqual(records.map(\.id), ["saved"])
+        XCTAssertTrue(OfflineState.shared.offline)
     }
 
     // MARK: - An answer is automatic evidence, not an authoritative return online

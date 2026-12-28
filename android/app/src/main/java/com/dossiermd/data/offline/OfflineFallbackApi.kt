@@ -48,7 +48,6 @@ import com.dossiermd.ui.readFailure
 import com.dossiermd.ui.savedCopyFailure
 import kotlinx.coroutines.currentCoroutineContext
 import com.dossiermd.ui.OfflineState
-import com.dossiermd.ui.collectAllRecords
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -305,32 +304,19 @@ class OfflineFallbackApi(
 
     private fun savedRecords(json: String): RecordsSnapshot = gson.fromJson(json, RecordsSnapshot::class.java)
 
-    /** Every record of one person: every page live, or a saved copy that holds them all. Only the first
-     *  page can be answered from the copy; each later one has its own deadline, because a long list on a
-     *  slow link is not offline. */
+    /** Every record of one person: every page live, or a saved copy that holds them all. One attempt covers
+     *  every page: when a later one is late or lost, the whole copy answers inside the screen's own deadline. */
     suspend fun allRecords(familyId: String, memberId: String): List<RecordOut> {
-        var live = false
-        var saved = false
-        return collectAllRecords(
-            ALL_RECORDS_PAGE,
-            leftOutAnswers = { com.dossiermd.ui.PrivateOmitted.answers("records", memberId) },
-            enough = { saved },
-        ) { limit, offset ->
-            if (offset > 0) return@collectAllRecords records(familyId, memberId, limit, offset)
-            var complete = false
-            fallback(
-                familyId, VaultDatasets.RECORDS, object : TypeToken<List<RecordOut>>() {},
-                filter = { list ->
-                    if (!complete) throw IncompleteSavedCopyException()
-                    list.filter { it.member_id == memberId }
-                },
-                decode = { json -> savedRecords(json).also { complete = it.complete }.rows },
-                onCached = { _, _ -> saved = true },
-                // Read again after live pages, it is never spliced in from the copy.
-                allowCached = !live,
-                memberId = memberId,
-            ) { delegate.records(familyId, memberId, limit, offset) }.also { live = true }
-        }
+        var complete = false
+        return fallback(
+            familyId, VaultDatasets.RECORDS, object : TypeToken<List<RecordOut>>() {},
+            filter = { list ->
+                if (!complete) throw IncompleteSavedCopyException()
+                list.filter { it.member_id == memberId }
+            },
+            decode = { json -> savedRecords(json).also { complete = it.complete }.rows },
+            memberId = memberId,
+        ) { com.dossiermd.ui.allRecordPages(delegate, familyId, memberId) }
     }
 
     override suspend fun careProviders(
@@ -351,17 +337,17 @@ class OfflineFallbackApi(
         delegate.createCareProvider(familyId, body, idempotencyKey).also { careTeamChanged(familyId, it.id, it) }
 
     override suspend fun updateCareProvider(familyId: String, providerId: String, body: CareProviderCreate): CareProviderOut =
-        orGone(familyId, providerId) { delegate.updateCareProvider(familyId, providerId, body) }.also { careTeamChanged(familyId, providerId, it) }
+        delegate.updateCareProvider(familyId, providerId, body).also { careTeamChanged(familyId, providerId, it) }
 
-    override suspend fun deleteCareProvider(familyId: String, providerId: String) =
-        orGone(familyId, providerId) { delegate.deleteCareProvider(familyId, providerId) }.also { careTeamChanged(familyId, providerId, null) }
-
-    /** Already gone: the answer to an earlier delete was lost, or the contact was deleted elsewhere. */
-    private suspend fun <T> orGone(familyId: String, providerId: String, write: suspend () -> T): T = try {
-        write()
-    } catch (error: HttpException) {
-        if (OfflinePolicy.isApiRejection(error, setOf(404))) careTeamChanged(familyId, providerId, null)
-        throw error
+    override suspend fun deleteCareProvider(familyId: String, providerId: String) {
+        try {
+            delegate.deleteCareProvider(familyId, providerId)
+        } catch (error: HttpException) {
+            // Already gone: the answer to an earlier delete was lost, or it was deleted elsewhere.
+            if (OfflinePolicy.isApiRejection(error, setOf(404))) careTeamChanged(familyId, providerId, null)
+            throw error
+        }
+        careTeamChanged(familyId, providerId, null)
     }
 
     /** An old phone number is worse than none: the saved copy takes a confirmed change at once, then is

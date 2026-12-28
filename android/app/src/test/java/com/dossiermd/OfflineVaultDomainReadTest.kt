@@ -557,17 +557,17 @@ class OfflineVaultDomainReadTest {
         assertTrue(blocked.delete())
     }
 
-    // TWIN: iOS OfflineFallbackDeadlineTests.testALongListOfRecordsOnASlowLinkIsNotOffline.
-    @Test fun aLongListOfRecordsOnASlowLinkIsNotOffline() = kotlinx.coroutines.test.runTest {
+    // TWIN: iOS OfflineFallbackDeadlineTests.testAConnectionLostBetweenPagesOfRecordsServesTheWholeCopy.
+    @Test fun aConnectionLostBetweenPagesOfRecordsServesTheWholeCopy() = runBlocking {
         vault.setActiveScope("u", "f")
-        seed(VaultDatasets.RECORDS, """{"complete":true,"rows":[]}""")
-        val slow = object : ApiService by deadApi() {
+        seed(VaultDatasets.RECORDS, """{"complete":true,"rows":[{"id":"saved","member_id":"m1","record_type":"allergy","title":"Peanuts"}]}""")
+        val lost = object : ApiService by deadApi() {
             override suspend fun records(familyId: String, memberId: String?, limit: Int?, offset: Int?): List<RecordOut> {
-                kotlinx.coroutines.delay(5_000)
-                return (offset!! until minOf(offset + limit!!, 4_500)).map { RecordOut(id = "r$it", member_id = "m1", record_type = "note", title = "Note") }
+                if (offset != 0) throw IOException("Synthetic lost connection")
+                return (0 until limit!!).map { RecordOut(id = "r$it", member_id = "m1", record_type = "note", title = "Note") }
             }
         }
-        assertEquals(4_500, OfflineFallbackApi(slow, vault).allRecords("f", "m1").size)
-        assertFalse(OfflineState.offline)
+        assertEquals(listOf("saved"), OfflineFallbackApi(lost, vault).allRecords("f", "m1").map { it.id })
+        assertTrue(OfflineState.offline)
     }
 }
