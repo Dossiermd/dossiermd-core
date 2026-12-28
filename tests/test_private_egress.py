@@ -212,7 +212,7 @@ def test_purpose_and_inherited_privacy_are_not_writable_contract_fields():
     from pathlib import Path
 
     schemas = json.loads(Path("openapi.json").read_text())["components"]["schemas"]
-    for name in ("HubCreate", "HubUpdate", "HubDataRequest", "ReportShareCreate"):
+    for name in ("HubCreate", "HubUpdate", "HubDataRequest", "ReportLinkPrepare"):
         assert "purpose" not in schemas[name]["properties"]
         assert "inherited_private" not in schemas[name]["properties"]
     for name in ("HubOut", "HubSummaryOut"):

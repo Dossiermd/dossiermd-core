@@ -59,29 +59,17 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
 
-// Drives the collection's "Share" flow end-to-end: open the mint-a-link dialog from the header,
-// fill the recipient email, and create the link. createCollectionShareLink is a mocked mutation
-// (resolves echoing the body), so the mutation's onSuccess runs and swaps the form for the
-// "Link created" confirmation — which we assert via its "Create another" button.
+// Opens the collection's "Share" dialog from the header: it names the files the link will hold and
+// lets the password be turned off. The link itself is sealed on the device (ShareLinkDialog.test.tsx).
 export const Interactive: Story = {
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const body = within(document.body);
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: "Share Chest CT" }));
+    const dialog = within(await within(document.body).findByRole("dialog"));
 
-    // 1) Open the share dialog from the collection header (Radix → portal on document.body).
-    await userEvent.click(await canvas.findByRole("button", { name: "Share Chest CT" }));
-    const dialog = await body.findByRole("dialog");
-
-    // 2) Fill the (optional) recipient email and confirm it stuck.
-    const email = await within(dialog).findByLabelText(/Email to recipient/i);
-    await userEvent.type(email, "doctor@clinic.example");
-    expect(email).toHaveValue("doctor@clinic.example");
-
-    // 3) Create the link.
-    await userEvent.click(within(dialog).getByRole("button", { name: /Create link/i }));
-
-    // 4) The success state replaces the form: the "Create another" affordance appears.
-    const createAnother = await body.findByRole("button", { name: /Create another/i });
-    expect(createAnother).toBeInTheDocument();
+    expect(dialog.getByTestId("sealed-collection-files")).toBeInTheDocument();
+    const password = dialog.getByRole("switch");
+    expect(password).toBeChecked();
+    await userEvent.click(password);
+    expect(password).not.toBeChecked();
   },
 };

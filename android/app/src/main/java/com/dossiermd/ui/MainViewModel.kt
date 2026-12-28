@@ -659,7 +659,7 @@ class MainViewModel(
             }
         }
         restoreJob = viewModelScope.launch { restore() }
-        viewModelScope.launch(Dispatchers.IO) { LocalPhi.clearImports(getApplication()) }
+        viewModelScope.launch(Dispatchers.IO) { LocalPhi.clearLeftBehind(getApplication()) }
         clearOldFiles()
         viewModelScope.launch {
             themeMode = runCatching { repo.tokens.themeMode()?.let { ThemeMode.valueOf(it) } }

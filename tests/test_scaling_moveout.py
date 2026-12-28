@@ -269,12 +269,16 @@ async def test_member_moves_out_with_their_data_and_a_connection(client, *, mail
                 )
             )
         )
-    unavailable = await client.get(f"/connections/{bridge['id']}/links", headers=_auth(owner_token))
+    unavailable = await client.get(
+        f"/families/{unit_id}/connections/{bridge['id']}/links", headers=_auth(owner_token)
+    )
     assert unavailable.status_code == 409
     accepted = await client.post(f"/connections/{bridge['id']}/accept", headers=_auth(owner_token))
     assert accepted.status_code == 200, accepted.text
     confirmed = await client.post(
-        f"/links/{link.id}/confirm", headers=_auth(owner_token), json={"member_id": teen_member_id}
+        f"/families/{unit_id}/links/{link.id}/confirm",
+        headers=_auth(owner_token),
+        json={"member_id": teen_member_id},
     )
     assert confirmed.status_code == 200, confirmed.text
     owner_id = (await client.get("/me", headers=_auth(owner_token))).json()["id"]
@@ -1286,6 +1290,7 @@ async def test_pending_bridge_has_no_tree_or_sharing_authority(client, frozen_ap
             proposer_user_id=uid,
             proposer_member_id=uuid.UUID(relative),
             suggested_member_id=uuid.UUID(bm),
+            proposer_member_name="Synthetic sibling",
         )
         grant = BreakGlassGrant(
             family_id=uuid.UUID(af), member_id=uuid.UUID(am), connection_id=conn.id
@@ -1325,13 +1330,17 @@ async def test_pending_bridge_has_no_tree_or_sharing_authority(client, frozen_ap
         tree = await assemble_connected_tree(session, uuid.UUID(af), uuid.UUID(am))
         assert uuid.UUID(bf) not in {member.family_id for member in tree.members.values()}
         assert not list(await session.scalars(select(SharedRecord)))
-    assert (await client.get(f"/connections/{conn.id}/links", headers=_auth(a))).status_code == 409
+    assert (
+        await client.get(f"/families/{af}/connections/{conn.id}/links", headers=_auth(a))
+    ).status_code == 409
     assert (
         await client.post(f"/connections/{conn.id}/accept", headers=_auth(b))
     ).status_code == 200
     assert await propagated() == 0
     assert (
-        await client.post(f"/links/{link.id}/confirm", headers=_auth(b), json={"member_id": bm})
+        await client.post(
+            f"/families/{bf}/links/{link.id}/confirm", headers=_auth(b), json={"member_id": bm}
+        )
     ).status_code == 200
     assert await propagated() == 1
 

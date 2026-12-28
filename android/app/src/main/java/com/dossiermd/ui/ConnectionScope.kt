@@ -22,14 +22,14 @@ internal enum class ConnectionScopeStage { CONNECT, LINK }
  *  tests/fixtures/connection_scope_v1.json. It says what the server exposes: never soften or broaden it. */
 internal fun connectionScopeText(stage: ConnectionScopeStage, otherFamilyName: String? = null): String {
     if (stage == ConnectionScopeStage.CONNECT) {
-        return "Connecting shares no health records. Once the request is accepted, owners and admins in " +
-            "each family can see the other family's list of people — names, sex, birth year, whether " +
-            "they have died, and who holds the account — so relatives can be matched. Either family can " +
-            "disconnect later, but what has already been seen can't be taken back."
+        return "Connecting shares no health records. Neither family sees the other's people until one of them offers " +
+            "to link a person: the other family then sees that person's name and birth year before it answers. " +
+            "Either family can disconnect later, but what has already been seen can't be taken back."
     }
     val family = otherFamilyName ?: "their family"
-    return "While your families are linked, your family tree shows everyone in $family — names, sex, " +
-        "birth year, whether they've died and how they're related — and everyone with access to " +
+    return "While your families are linked, your family tree shows everyone in $family — sex, birth year, " +
+        "whether they've died, how they're related, and their names unless only their own family can " +
+        "read them — and everyone with access to " +
         "$family sees everyone in yours. From families linked only through them, you see just the " +
         "close blood relatives of people in your family, and families that $family is linked with, " +
         "now or later, see the people in yours who are their close blood relatives. After linking, a " +

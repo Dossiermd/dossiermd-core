@@ -58,6 +58,13 @@ describe("CaregiverCard function screens", () => {
     expect(screen.getByText("Screen A")).toBeTruthy();
   });
 
+  it("shows the last recorded of two results from one day (the list is newest-first)", () => {
+    renderCard([], [{ key: "screen_a", short_name: "Screen A", category: "function" }],
+      [{ ...taken("screen_a"), interpretation: "At risk" }, taken("screen_a")]);
+    expect(screen.getByText(/At risk/)).toBeTruthy();
+    expect(screen.queryByText(/Fine/)).toBeNull();
+  });
+
   it("shows no row for an instrument the catalog does not return", () => {
     renderCard([], [], [taken("screen_a")]);
     expect(screen.queryByText("Screen A")).toBeNull();

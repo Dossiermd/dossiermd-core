@@ -11,7 +11,7 @@ import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { RealtimeBridge } from "@/components/RealtimeBridge";
 import { LoadingScreen } from "@/components/ui/feedback";
 import { FeatureFlagProvider, RequireFlag } from "@/lib/featureFlags";
-import { clearQueriesOnSessionBoundary, createQueryClient } from "@/lib/queryClient";
+import { clearQueriesOnSessionBoundary, createQueryClient, rereadWhenPrivateKeyArrives } from "@/lib/queryClient";
 import { AcceptInvitePage } from "@/pages/AcceptInvitePage";
 import { HomePage } from "@/pages/HomePage";
 import { HelpCenter } from "@/pages/HelpCenter";
@@ -109,6 +109,7 @@ const UsersPage = lazyPage(() => import("@/pages/UsersPage").then((m) => m.Users
 const queryClient = createQueryClient();
 // For the page's lifetime, like the client: nothing cached under one session survives into the next.
 clearQueriesOnSessionBoundary(queryClient);
+rereadWhenPrivateKeyArrives(queryClient);
 
 export function PublicOnly({ children, allowSignedIn = false }: { children: React.ReactNode; allowSignedIn?: boolean }) {
   const { user, loading } = useAuth();

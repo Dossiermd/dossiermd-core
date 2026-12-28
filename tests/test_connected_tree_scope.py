@@ -244,17 +244,27 @@ async def _connect(client, a_token, a_unit, b_token, b_unit) -> str:
     return conn.json()["id"]
 
 
+async def _own_family(client, token) -> str:
+    return (await client.get("/me", headers=_auth(token))).json()["units"][0]["id"]
+
+
 async def _propose(client, conn_id, a_token, a_member) -> str:
+    fid = await _own_family(client, a_token)
     link = await client.post(
-        f"/connections/{conn_id}/links", json={"member_id": a_member}, headers=_auth(a_token)
+        f"/families/{fid}/connections/{conn_id}/links",
+        json={"member_id": a_member},
+        headers=_auth(a_token),
     )
     assert link.status_code == 201, link.text
     return link.json()["id"]
 
 
 async def _confirm(client, link_id, b_token, b_member) -> None:
+    fid = await _own_family(client, b_token)
     confirm = await client.post(
-        f"/links/{link_id}/confirm", json={"member_id": b_member}, headers=_auth(b_token)
+        f"/families/{fid}/links/{link_id}/confirm",
+        json={"member_id": b_member},
+        headers=_auth(b_token),
     )
     assert confirm.status_code == 200, confirm.text
 
@@ -404,7 +414,9 @@ async def test_transitive_scope_follows_link_confirmation_and_removal(client):
         assert absent not in resp.text, absent
 
     # The B–C link is removed: C's people leave A's tree again.
-    removed = await client.post(f"/links/{s.bc_link}/remove", headers=_auth(s.b_token))
+    removed = await client.post(
+        f"/families/{s.b_unit}/links/{s.bc_link}/remove", headers=_auth(s.b_token)
+    )
     assert removed.status_code == 200, removed.text
     resp = await _tree(client, s.a_token, s.a_unit)
     for absent in (s.c_unit, s.c_name, "CarlCousin", "CarlWife", "Lodger"):

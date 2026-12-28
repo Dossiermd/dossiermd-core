@@ -624,7 +624,7 @@ async def test_days_with_a_reading_in_no_named_series_are_not_certified(fam, mon
         fam.reading("Ketones", 2.0, "2026-06-05T10:00:00Z"), keyed=False, source="device"
     )
 
-    async def no_fold(*args):
+    async def no_fold(*args, **options):
         return 0
 
     monkeypatch.setattr("app.security.boundary._fold_vault_batches_with_cipher", no_fold)

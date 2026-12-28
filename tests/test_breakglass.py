@@ -155,7 +155,7 @@ async def test_veto_blocks_release(client):
         )
     ).json()
     assert outgoing[0]["status"] == "vetoed"
-    assert outgoing[0]["url"] is None
+    assert outgoing[0]["emergency"] is None
 
 
 @pytest.mark.asyncio
@@ -281,7 +281,7 @@ async def test_deactivating_grant_cancels_pending_request(client):
         )
     ).json()
     assert outgoing[0]["status"] == "cancelled"
-    assert outgoing[0]["url"] is None
+    assert outgoing[0]["emergency"] is None
 
 
 @pytest.mark.asyncio
@@ -605,7 +605,7 @@ async def test_owner_side_switch_off_stops_the_release(client):
         f"/connections/{conn_id}/break-glass?family_id={grantee_fid}", headers=_auth(grantee_tok)
     )
     assert poll.status_code == 200, poll.text
-    assert (poll.json()[0]["status"], poll.json()[0]["url"]) == ("cancelled", None)
+    assert (poll.json()[0]["status"], poll.json()[0]["emergency"]) == ("cancelled", None)
     again = await client.post(
         f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
         json={"member_id": owner_self},

@@ -1,13 +1,12 @@
 import { useFeatureQuery } from "@/lib/useFeatureQuery";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, LayoutDashboard, Pencil, Share2, Printer } from "lucide-react";
+import { ArrowLeft, LayoutDashboard, Pencil, Printer } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { HubEditor } from "@/components/hubs/HubEditor";
 import { HubLifecycleActions } from "@/components/hubs/HubLifecycleActions";
 import { FavoriteHubButton } from "@/components/FavoriteHubButton";
-import { ReportShareDialog } from "@/components/ReportShareDialog";
 import { PageHeader } from "@/components/PageHeader";
 import { TimeRangeChips } from "@/components/TimeRangeChips";
 import { WriteGate } from "@/components/WriteGate";
@@ -164,21 +163,6 @@ export function HubPage() {
         actions={
           <div className="flex flex-wrap items-center gap-1.5">
             <FavoriteHubButton hubId={h.id} />
-            {flag("reports") && member && !editing && !h.inherited_private && (
-              <WriteGate>
-                <ReportShareDialog
-                  familyId={familyId}
-                  member={member}
-                  hub={{ id: h.id, title: h.title, tiles: h.tiles, window: hubWindow, savedWindow: h.default_window }}
-                  trigger={
-                    <Button variant="outline">
-                      <Share2 className="mr-2 size-4" /> {HubCopy.share}
-                    </Button>
-                  }
-                />
-              </WriteGate>
-            )}
-
             {flag("reports") && !editing && !h.inherited_private && (
               <Button
                 variant="outline"

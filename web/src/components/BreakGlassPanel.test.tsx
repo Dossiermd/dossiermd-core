@@ -19,6 +19,17 @@ import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
+// A release opens only through the URL this device builds with its key (lib/outwardFlows). Here
+// each release's token stands for that URL.
+const EMERGENCY = "https://app.example/report#token=";
+vi.mock("@/lib/outwardFlows", async (original) => ({
+  ...(await original<typeof import("@/lib/outwardFlows")>()),
+  emergencyReleaseUrl: async (p: { release: { token: string } }) => `https://app.example/report#token=${p.release.token}`,
+  contactSafetyCode: async () => ({ code: "98765 43210 98765 43210 98765 43210", keySha256: "ab".repeat(32) }),
+  ownSafetyCode: async () => "11111 22222 33333 44444 55555 66666",
+}));
+const sealedRelease = (token: string) =>
+  ({ token }) as unknown as NonNullable<Schemas["BreakGlassRequestOut"]["emergency"]>;
 
 let qc: QueryClient | null = null;
 afterEach(() => { cleanup(); qc?.clear(); qc = null; vi.restoreAllMocks(); vi.mocked(toast.error).mockClear(); });
@@ -197,19 +208,19 @@ describe("editing a grant with a released link", () => {
 // A link this screen holds may be dead (another admin replaced it, or it expired): the row that
 // holds it offers a new one. TWIN: Android BreakGlassNewLinkTest.kt, iOS BreakGlassNewLinkTests.swift.
 describe("a released link this screen still holds", () => {
-  const OLD = "https://app.example/report#token=old";
-  const FRESH = "https://app.example/report#token=fresh";
+  const OLD = `${EMERGENCY}old`;
+  const FRESH = `${EMERGENCY}fresh`;
   const held: Schemas["BreakGlassRequestOut"] = {
     id: "req-1", grant_id: "grant-1", member_id: "mem_self", member_name: "Jane Doe", requester_family_name: "Doe family",
     sections: [], include_private: false, status: "released", veto_deadline: "2026-12-05T08:00:00Z",
-    released_at: "2026-12-05T08:00:00Z", created_at: "2026-12-04T08:00:00Z", url: OLD,
+    released_at: "2026-12-05T08:00:00Z", created_at: "2026-12-04T08:00:00Z", emergency: sealedRelease("old"),
   };
   function stub(...requests: Schemas["BreakGlassRequestOut"][]) {
     vi.spyOn(api, "listBreakGlassGrants").mockResolvedValue([]);
     vi.spyOn(api, "listAvailableBreakGlass").mockResolvedValue([grantAboutMe]);
     return vi.spyOn(api, "listBreakGlassOutgoing").mockResolvedValue(requests);
   }
-  const href = () => screen.getByRole("link", { name: "Open report" }).getAttribute("href");
+  const href = () => screen.queryByRole("link", { name: "Open report" })?.getAttribute("href");
   async function replace() {
     fireEvent.click(await screen.findByRole("button", { name: BREAK_GLASS_NEW_LINK }));
     const dialog = await screen.findByRole("dialog", { name: BREAK_GLASS_REPLACE_TITLE });
@@ -218,7 +229,7 @@ describe("a released link this screen still holds", () => {
 
   it("is replaced only once confirmed, without a new releasing read", async () => {
     const list = stub(held);
-    const reissue = vi.spyOn(api, "reissueBreakGlass").mockResolvedValue({ ...held, url: FRESH });
+    const reissue = vi.spyOn(api, "reissueBreakGlass").mockResolvedValue({ ...held, emergency: sealedRelease("fresh") });
     mount(panel());
     fireEvent.click(await screen.findByRole("button", { name: BREAK_GLASS_NEW_LINK }));
     fireEvent.click(await screen.findByRole("button", { name: BREAK_GLASS_REPLACE_CANCEL }));
@@ -236,7 +247,7 @@ describe("a released link this screen still holds", () => {
   it("stays when the server refuses a new one, and a new request is offered", async () => {
     stub(held);
     vi.spyOn(api, "reissueBreakGlass").mockRejectedValue(new ApiError(404, "This report is unavailable."));
-    const request = vi.spyOn(api, "requestBreakGlass").mockResolvedValue({ ...held, id: "req-2", status: "pending", url: null });
+    const request = vi.spyOn(api, "requestBreakGlass").mockResolvedValue({ ...held, id: "req-2", status: "pending", emergency: null });
     mount(panel());
     await replace();
     expect((await screen.findByRole("alert")).textContent).toBe(BREAK_GLASS_NOT_REPLACED);
@@ -263,7 +274,7 @@ describe("a released link this screen still holds", () => {
   });
 
   it("is not hidden by a newer request that is still waiting", async () => {
-    stub({ ...held, id: "req-2", status: "pending", released_at: null, url: null, veto_deadline: "2099-01-01T00:00:00Z" }, held);
+    stub({ ...held, id: "req-2", status: "pending", released_at: null, emergency: null, veto_deadline: "2099-01-01T00:00:00Z" }, held);
     mount(panel());
     expect(await screen.findByText(/Pending until/)).toBeTruthy();
     expect(await screen.findByText(/24h delay/)).toBeTruthy();
@@ -273,7 +284,7 @@ describe("a released link this screen still holds", () => {
   });
 
   it("is not hidden by a newer release whose link went to another screen", async () => {
-    stub({ ...held, id: "req-2", url: null }, held);
+    stub({ ...held, id: "req-2", emergency: null }, held);
     mount(panel());
     expect(await screen.findByText(/one-time link was already issued/)).toBeTruthy();
     expect(href()).toBe(OLD);
@@ -295,12 +306,12 @@ describe("opening the same connection from another family", () => {
     const released: Schemas["BreakGlassRequestOut"] = {
       id: "req-1", created_at: "2026-09-24T08:00:00Z", grant_id: "grant-1", include_private: false, member_id: "mem_self",
       member_name: "Jane Doe", status: "released", released_at: "2026-09-24T09:00:00Z", veto_deadline: "2026-09-24T09:00:00Z",
-      url: "https://example.test/report#token=one-time",
+      emergency: sealedRelease("one-time"),
     };
     vi.spyOn(api, "listBreakGlassGrants").mockResolvedValue([]);
     const available = vi.spyOn(api, "listAvailableBreakGlass").mockResolvedValue([grantAboutMe]);
     const outgoing = vi.spyOn(api, "listBreakGlassOutgoing").mockImplementation(async (family) => family === "fam_demo" ? [released] : []);
-    const request = vi.spyOn(api, "requestBreakGlass").mockResolvedValue({ ...released, status: "pending", url: null });
+    const request = vi.spyOn(api, "requestBreakGlass").mockResolvedValue({ ...released, status: "pending", emergency: null });
     function Switcher() {
       const [family, setFamily] = useState("fam_demo");
       return <><button type="button" onClick={() => setFamily("fam_other")}>Switch</button>

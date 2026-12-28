@@ -43,7 +43,7 @@ async def test_a_failed_fold_still_serves_the_read(client, monkeypatch, caplog):
     real_fold = _boundary._fold_vault_batches_with_cipher
     calls = []
 
-    async def failing_fold(session, family_id, cipher):
+    async def failing_fold(session, family_id, cipher, **options):
         # Do the real work (rows rewritten, batches deleted), then fail as a whole.
         await real_fold(session, family_id, cipher)
         await session.execute(delete(VaultBatch).where(VaultBatch.family_id == family_id))

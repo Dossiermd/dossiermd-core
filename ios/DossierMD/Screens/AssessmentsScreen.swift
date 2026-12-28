@@ -320,6 +320,8 @@ struct AssessmentsScreen: View {
                                         flags: latest.flags.map { ($0.question_id, $0.label, $0.advice) },
                                         anyCrisis: latest.flags.contains { $0.crisis },
                                         bandSeverity: latest.band_severity,
+                                        category: def.category,
+                                        advice: severeAdvice(def, latest.score),
                                         crisis: crisis
                                     )
                                 }
@@ -519,7 +521,8 @@ private struct InstrumentChart: View {
     let rows: [AssessmentOut]
 
     var body: some View {
-        let sorted = rows.sorted { $0.taken_on < $1.taken_on }
+        // Reversed first (rows are newest-first), so two takes of one day stay in order too.
+        let sorted = rows.reversed().sorted { $0.taken_on < $1.taken_on }
         if sorted.count >= 2 {
             let pts = sorted.map { a in
                 MeasurementOut(
@@ -861,7 +864,7 @@ struct PerQuestionTrend: View {
 
     var body: some View {
         if rows.count >= 2 {
-            let oldestFirst = rows.sorted { $0.taken_on < $1.taken_on }
+            let oldestFirst = rows.reversed().sorted { $0.taken_on < $1.taken_on }
             Button(expanded ? "Hide per-question trend" : "Per-question trend") {
                 expanded.toggle()
             }
@@ -1238,7 +1241,7 @@ struct TakeAssessmentDialog: View {
                         }
                         // The warning belongs beside the answer that caused it, including before
                         // the remaining questions are answered (twin of Android and web).
-                        itemCallout(fired.filter { $0.question_id == q.id })
+                        itemCallout(fired.filter { $0.question_id == q.id }, category: def.category)
                     }
 
                     HStack {
@@ -1254,13 +1257,14 @@ struct TakeAssessmentDialog: View {
                             )
                         }
                     }
-                    // A severe total still brings up where to get help, unless a crisis answer
-                    // already shows it above.
+                    // A severe total still brings up where to get help, where that fits, unless a
+                    // crisis answer already shows it above.
                     if !fired.contains(where: \.crisis) {
                         AssessmentFlagCallout(
                             flags: [],
                             anyCrisis: false,
                             bandSeverity: band?.severity,
+                            category: def.category,
                             crisis: crisis
                         )
                     }
@@ -1278,16 +1282,20 @@ struct TakeAssessmentDialog: View {
             }
         }
         // The warning appears without moving focus, so VoiceOver has to be told.
-        .onChange(of: riskAnnouncement(fired: fired, bandSeverity: band?.severity)) { _, text in
+        .onChange(of: riskAnnouncement(
+            fired: fired, bandSeverity: band?.severity, category: def.category,
+            advice: complete ? band?.advice : nil
+        )) { _, text in
             if !text.isEmpty { announce(text) }
         }
     }
 
-    private func itemCallout(_ flags: [QuestionnaireItemFlagOut]) -> AssessmentFlagCallout {
+    private func itemCallout(_ flags: [QuestionnaireItemFlagOut], category: String) -> AssessmentFlagCallout {
         AssessmentFlagCallout(
             flags: flags.map { ($0.question_id, $0.label, $0.advice) },
             anyCrisis: flags.contains { $0.crisis },
             bandSeverity: nil,
+            category: category,
             crisis: crisis
         )
     }
@@ -1410,6 +1418,7 @@ private struct ScopedAssessmentsPersonSection: View {
                         MutedText("No assessments yet — record a PHQ-9, GAD-7, fall-risk check, and more.")
                     } else {
                         ForEach(latest) { a in
+                            let def = catalog.first { $0.key == a.questionnaire_key }
                             RowItem(
                                 title: "\(shortName[a.questionnaire_key] ?? a.questionnaire_key)  \(a.score)/\(a.max_score)",
                                 subtitle: fmtDate(a.taken_on),
@@ -1418,6 +1427,14 @@ private struct ScopedAssessmentsPersonSection: View {
                                         SeverityBadge(severity: severity, label: a.interpretation ?? "")
                                     }
                                 }
+                            )
+                            AssessmentFlagCallout(
+                                flags: a.flags.map { ($0.question_id, $0.label, $0.advice) },
+                                anyCrisis: a.flags.contains { $0.crisis },
+                                bandSeverity: a.band_severity,
+                                category: def?.category,
+                                advice: severeAdvice(def, a.score),
+                                crisis: crisis
                             )
                         }
                         MedicalDisclaimer(

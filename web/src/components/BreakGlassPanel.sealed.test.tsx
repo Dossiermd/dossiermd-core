@@ -27,7 +27,6 @@ import { toast } from "sonner";
 import { UnitContext } from "@/providers/UnitProvider";
 
 const flows = vi.hoisted(() => ({
-  sealed: true,
   emergencyReleaseUrl: null as null | ((p: unknown) => Promise<string | null>),
   rekeyEmergencyGrant: null as null | ((p: unknown) => Promise<unknown>),
   prepareEmergencySnapshot: null as null | ((...a: unknown[]) => Promise<unknown>),
@@ -36,7 +35,6 @@ const flows = vi.hoisted(() => ({
   ownSafetyCode: null as null | ((...a: unknown[]) => Promise<unknown>),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
-vi.mock("@/lib/useOutwardRefresh", () => ({ useSealsOutward: () => flows.sealed }));
 vi.mock("@/lib/outwardFlows", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/outwardFlows")>()),
   emergencyReleaseUrl: (p: unknown) => flows.emergencyReleaseUrl!(p),
@@ -60,7 +58,6 @@ afterEach(() => {
 const OWN_CODE = "11111 22222 33333 44444 55555 66666";
 const CONTACT_CODE = "98765 43210 98765 43210 98765 43210";
 beforeEach(() => {
-  flows.sealed = true;
   flows.emergencyReleaseUrl = null;
   flows.rekeyEmergencyGrant = null;
   flows.prepareEmergencySnapshot = null;
@@ -127,20 +124,36 @@ describe("the contact opens a released sealed copy", () => {
     });
   });
 
-  it("never links a server-supplied URL for a sealed release, only the one built here", async () => {
+  it("links the URL built on this device", async () => {
     vi.spyOn(api, "listBreakGlassGrants").mockResolvedValue([]);
     vi.spyOn(api, "listAvailableBreakGlass").mockResolvedValue([grant]);
-    vi.spyOn(api, "listBreakGlassOutgoing").mockResolvedValue([{ ...released, url: "https://evil.example/report#token=t" }]);
+    vi.spyOn(api, "listBreakGlassOutgoing").mockResolvedValue([released]);
     flows.emergencyReleaseUrl = async () => "https://app.example/report#token=t&k=KEY";
     mount(panel());
     const link = await screen.findByRole("link", { name: "Open report" });
     expect(link.getAttribute("href")).toBe("https://app.example/report#token=t&k=KEY");
   });
 
-  it("offers no link at all when the device builds none, even if the server sent one", async () => {
+  it("keeps the link when the list is read again without the release", async () => {
     vi.spyOn(api, "listBreakGlassGrants").mockResolvedValue([]);
     vi.spyOn(api, "listAvailableBreakGlass").mockResolvedValue([grant]);
-    vi.spyOn(api, "listBreakGlassOutgoing").mockResolvedValue([{ ...released, url: "https://evil.example/report#token=t" }]);
+    // The server hands the release over once: every later read says `emergency: null`.
+    const list = vi.spyOn(api, "listBreakGlassOutgoing").mockResolvedValueOnce([released]).mockResolvedValue([{ ...released, emergency: null }]);
+    flows.emergencyReleaseUrl = async () => "https://app.example/report#token=t&k=KEY";
+    mount(panel());
+    await screen.findByRole("link", { name: "Open report" });
+    await act(async () => {
+      await qc!.refetchQueries({ queryKey: ["break-glass-outgoing"] });
+      await new Promise((done) => setTimeout(done, 0)); // the row renders a tick after the read
+    });
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("link", { name: "Open report" }).getAttribute("href")).toBe("https://app.example/report#token=t&k=KEY");
+  });
+
+  it("offers no link at all when the device builds none", async () => {
+    vi.spyOn(api, "listBreakGlassGrants").mockResolvedValue([]);
+    vi.spyOn(api, "listAvailableBreakGlass").mockResolvedValue([grant]);
+    vi.spyOn(api, "listBreakGlassOutgoing").mockResolvedValue([released]);
     flows.emergencyReleaseUrl = async () => null;
     mount(panel());
     expect(await screen.findByText(emergencyNoneContact("Smith family"))).toBeTruthy();
@@ -392,18 +405,6 @@ describe("safety codes", () => {
     expect(own.textContent).toContain(OWN_CODE);
     expect(own.textContent).toContain(SAFETY_CODE_OWN_HINT);
     expect((await screen.findByTestId("safety-code-contact")).textContent).toContain(CONTACT_CODE);
-  });
-
-  it("shows no code for a family whose keys the server holds", async () => {
-    flows.sealed = false;
-    const own = vi.fn(async () => OWN_CODE);
-    flows.ownSafetyCode = own;
-    stubOwner(grant);
-    mount(panel());
-    expect(await screen.findByText(/Grandpa Smith/)).toBeTruthy();
-    expect(screen.queryByTestId("safety-code-own")).toBeNull();
-    expect(screen.queryByTestId("safety-code-contact")).toBeNull();
-    expect(own).not.toHaveBeenCalled();
   });
 });
 
