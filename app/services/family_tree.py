@@ -273,11 +273,13 @@ def visible_logical_ids(tree: AssembledTree) -> set[uuid.UUID]:
     The blood-relative ceiling is ``DEFAULT_MAX_DEGREE`` whatever ``max_degree`` the
     request asked for, so a client can't widen this boundary.
 
-    Another household's record of someone it is deleting shows nobody."""
-    shown = {lid for lid, d in tree.degrees.items() if d <= DEFAULT_MAX_DEGREE}
+    Someone another household is deleting is shown only where the root household or a directly
+    linked one keeps its own record of them, never through a farther household's."""
+    leaving = {tree.logical_of[mid] for mid in tree.leaving}
+    shown = {lid for lid, d in tree.degrees.items() if d <= DEFAULT_MAX_DEGREE} - leaving
     shown.update(
         tree.logical_of[mid]
         for mid, m in tree.members.items()
         if m.family_id in tree.direct_units and mid not in tree.leaving
     )
-    return shown & group_representations(tree).keys()
+    return shown

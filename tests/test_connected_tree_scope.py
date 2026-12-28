@@ -406,7 +406,7 @@ async def test_another_household_does_not_see_a_person_being_deleted(client):
 
 async def test_a_linked_person_being_deleted_keeps_their_place(client):
     """Bob may stay as a placeholder, so his household still shows around Ann's own record of
-    him, but his own row and what it records do not."""
+    him, but his household's record of him does not."""
     s = await _three_households(client, "leaving-link")
     before = (await _tree(client, s.a_token, s.a_unit)).json()
     await _ask_to_delete(FamilyMember, s.bob)
@@ -440,6 +440,14 @@ async def test_a_farther_household_does_not_show_whom_a_linked_one_is_deleting(c
 
     names = _names((await _tree(client, s.a_token, s.a_unit)).json())
     assert names == {s.ann_name, "AnnDad", "AnnsPartner", "BobBrother"}
+
+
+async def test_a_farther_household_never_names_a_relative_being_deleted(client):
+    """Bob's brother is Ann's uncle, and Carl's household records him too."""
+    s = await _three_households(client, "leaving-uncle")
+    await _ask_to_delete(FamilyMember, s.brother)
+    names = _names((await _tree(client, s.a_token, s.a_unit)).json())
+    assert "BobBrother" not in names and s.carl_name not in names
 
 
 async def test_a_household_being_deleted_is_not_shown(client):

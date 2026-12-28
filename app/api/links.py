@@ -28,7 +28,7 @@ from app.deps import (
 from app.models.audit import ActorType, AuditAction
 from app.models.connection import ConnectionStatus, UnitConnection
 from app.models.exercise import WorkoutRoutine
-from app.models.family import FamilyMember, Role
+from app.models.family import Family, FamilyMember, Role
 from app.models.member_link import ACTIVE_LINK_STATUSES, LinkStatus, MemberLink
 from app.models.schedule import Notification
 from app.realtime import publish_change
@@ -150,8 +150,11 @@ async def _links_out(
         for m in await session.scalars(
             select(FamilyMember).where(
                 FamilyMember.id.in_(other_ids),
-                # Their family asked for this person to be deleted.
+                # Their family asked for this person, or for itself, to be deleted.
                 FamilyMember.erasure_requested_at.is_(None),
+                FamilyMember.family_id.in_(
+                    select(Family.id).where(Family.erasure_requested_at.is_(None))
+                ),
             )
         )
     }
