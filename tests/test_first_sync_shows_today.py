@@ -18,9 +18,12 @@ from app.models.measurement import Measurement, MetricType
 from app.services import connector_ingest
 from app.services.health_import import DayFigure, ImportedSample, day_stamp
 from app.services.measurement import get_rollup_state
+from app.worker.main import settle_day_figures_job
 from tests.connector_policy_support import configured_connectors  # noqa: F401
 from tests.device_transport import holding_keys
 from tests.quota_cases import legacy_create_unit
+from tests.recent_auth_cases import proof_headers
+from tests.test_archive_birth_date import _import_archive
 from tests.test_connector_ingest import put
 from tests.test_connector_ingest import rows as listed
 from tests.test_oauth_sync import _auth, _creator_user_id, _make_integration, _register
@@ -31,6 +34,8 @@ DAY = datetime.date(2026, 11, 18)
 AT = day_stamp(DAY)
 AUCKLAND = datetime.datetime(2026, 11, 18, 8, tzinfo=ZoneInfo("Pacific/Auckland"))
 BERLIN = datetime.datetime(2026, 11, 18, 8, tzinfo=ZoneInfo("Europe/Berlin"))
+
+PHONE_AT = datetime.datetime(2026, 11, 17, 12, tzinfo=datetime.UTC)
 
 
 def _clock(monkeypatch, at: datetime.datetime) -> None:
@@ -43,6 +48,10 @@ def _hrv(value: float) -> DayFigure:
 
 def _skin(value: float) -> DayFigure:
     return DayFigure(MetricType.other, value, None, "°C", AT, "temperature_deviation", None)
+
+
+async def _settle() -> int:
+    return await settle_day_figures_job({})
 
 
 def _at(row: Measurement) -> datetime.datetime:
@@ -72,9 +81,13 @@ async def test_a_morning_sync_stores_today_then_moves_it_to_its_stamp(
     counts = await _pull(integ_id, figures, keys())
     assert (counts.created, counts.updated, counts.unchanged) == (0, 0, 2)
 
+    _clock(monkeypatch, AT - datetime.timedelta(seconds=1))
+    assert await _settle() == 0
     _clock(monkeypatch, AT)
     counts = await _pull(integ_id, figures)
     assert (counts.created, counts.unchanged) == (0, 2)
+    assert await _settle() == 2
+    assert await _settle() == 0
     moved = await _rows(reg["family_id"])
     assert {m.id for m in moved} == {m.id for m in stored}
     assert [(_at(m), m.total_day) for m in moved] == [(AT, None)] * 2
@@ -140,6 +153,7 @@ async def test_a_figure_the_person_moved_stays_where_they_put_it(client, monkeyp
     for now in (AUCKLAND + datetime.timedelta(hours=1), AT):
         _clock(monkeypatch, now)
         assert (await put(integration_id, [_hrv(41)])).created == 0
+        assert await _settle() == 0
         async with _appdb.SessionLocal() as session:
             (row,) = (await session.scalars(select(Measurement))).all()
         assert (str(row.id), _at(row)) == (reading["id"], put_at)
@@ -159,6 +173,7 @@ async def test_a_note_written_before_the_move_survives_it(client, monkeypatch):
 
     _clock(monkeypatch, AT)
     assert (await put(integration_id, [_hrv(44)])).updated == 1
+    assert await _settle() == 1
     (after,) = await listed(client, token, unit)
     assert (after["value"], after["notes"]) == (44, "bad night")
     assert after["measured_at"].startswith("2026-11-18T10:00:00")
@@ -183,9 +198,64 @@ async def test_the_copy_in_another_family_moves_with_it(client, monkeypatch):
         assert [_at(m) for m in before] == [AUCKLAND] * 2
 
     _clock(monkeypatch, AT)
-    with holding_keys(unit):
-        await put(integration_id, [_hrv(41)])
+    assert await _settle() == 2
     async with _appdb.SessionLocal() as session:
         after = (await session.scalars(select(Measurement))).all()
         assert {m.id for m in after} == {m.id for m in before}
         assert [(_at(m), m.total_day) for m in after] == [(AT, None)] * 2
+
+
+async def test_a_disconnected_wearables_figure_still_moves(client, monkeypatch):
+    token, unit, _, integration_id = await _connected(client, "today-disconnected@example.com")
+    _clock(monkeypatch, AUCKLAND)
+    await put(integration_id, [_hrv(41)])
+    gone = await client.delete(
+        f"/families/{unit}/integrations/{integration_id}", headers=_auth(token)
+    )
+    assert gone.status_code in (200, 204), gone.text
+
+    _clock(monkeypatch, AT)
+    assert await _settle() == 1
+    (after,) = await _rows(uuid.UUID(unit))
+    assert (_at(after), after.total_day) == (AT, None)
+
+
+async def test_an_imported_figure_moves_and_a_phones_day_total_stays(client, monkeypatch):
+    token, unit, member, integration_id = await _connected(client, "today-archived@example.com")
+    _clock(monkeypatch, AUCKLAND)
+    await put(integration_id, [_hrv(41)])
+    phone = [
+        {"metric_type": "steps", "unit": "steps", "source": "health_app"},
+        {"metric_type": "screen_time", "unit": "min", "source": "device"},
+    ]
+    sent = await client.post(
+        f"/families/{unit}/measurements/batch",
+        headers=_auth(token),
+        json={
+            "source": "device",
+            "measurements": [
+                {
+                    **total,
+                    "member_id": member,
+                    "value": 90,
+                    "measured_at": PHONE_AT.isoformat(),
+                    "total_day": PHONE_AT.date().isoformat(),
+                    "overwrite": True,
+                }
+                for total in phone
+            ],
+        },
+    )
+    assert sent.status_code in (200, 201), sent.text
+    archive = await client.get(
+        f"/families/{unit}/archive", headers=await proof_headers(client, _auth(token), unit)
+    )
+    assert archive.status_code == 200, archive.text
+    _, target = await _import_archive(client, "today-imported@example.com", archive.content)
+
+    _clock(monkeypatch, AT)
+    assert await _settle() == 2  # the figure and its imported copy
+    after = {m.metric_type: m for m in await _rows(uuid.UUID(target))}
+    assert (_at(after[MetricType.hrv]), after[MetricType.hrv].total_day) == (AT, None)
+    for metric in (MetricType.steps, MetricType.screen_time):
+        assert (_at(after[metric]), after[metric].total_day) == (PHONE_AT, PHONE_AT.date())
