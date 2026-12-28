@@ -257,7 +257,10 @@ export function registerSessionBoundaryCases(realm: "user" | "admin") {
       await c.openTabs(2); const held = await c.control.holdNextRecordHeaders();
       await c.pages[0].evaluate(path => {
         const link = document.querySelector<HTMLAnchorElement>(`a[href="${path}"]`);
-        if (!link) throw new Error("Missing real domain navigation"); link.click();
+        if (!link) throw new Error("Missing real domain navigation");
+        // Home read the same records just now. Past the 15 s they stay fresh, this page reads them again.
+        const now = Date.now; Date.now = () => now() + 16_000;
+        link.click();
       }, realm === "user" ? "/history" : "/users");
       await held.waitCommitted(); await c.signOut(c.pages[1]);
       const before = await c.control.readSafeState(); await held.releaseHeaders();
