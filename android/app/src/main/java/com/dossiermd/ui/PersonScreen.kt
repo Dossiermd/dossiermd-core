@@ -29,20 +29,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -88,6 +86,10 @@ import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.*
 import com.dossiermd.ui.design.AlertDialog
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.readableWhenDisabled
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.activityBandFill
@@ -137,6 +139,7 @@ fun PersonScreen(
     // (calling [onBack]) instead of the profile's own Back.
     contextBackLabel: String? = null,
     onSelectPerson: (String) -> Unit = {},
+    onBackToPeople: () -> Unit = onBack,
     onSpeakEntry: (String) -> Unit = {},
     onOpenMetric: ((String, String) -> Unit)? = null,
     onOpenTimeline: ((String) -> Unit)? = null,
@@ -161,6 +164,20 @@ fun PersonScreen(
         var documentAuthorizationFailure by remember { mutableStateOf<Pair<Throwable, Long>?>(null) }
         var documentAuthorizationGeneration by remember { mutableStateOf(0) }
         val rejection = documentAuthorizationFailure
+        // DossierMD's own answer outranks whatever is on screen or saved. TWIN: iOS PersonScreen.notFound ↔ web PersonPage.
+        val refused = repo.refusedPeople()?.collectAsState()?.value?.get(session.me.id to fid)?.containsKey(memberId) == true
+        var notFound by remember { mutableStateOf(false) }
+        // Out here because the page is replaced as soon as the person is deleted.
+        var deletionRequestId by remember { mutableStateOf<String?>(null) }
+        deletionRequestId?.let { requestId ->
+            ErasureStatusDialog(
+                requestId,
+                pendingTitle = "This person is being deleted",
+                completedTitle = "This person has been deleted",
+                load = repo.api::erasureRequest,
+                onDismiss = { deletionRequestId = null; onBack() },
+            )
+        }
         if (rejection != null) {
             ScreenColumn(
                 "Person",
@@ -172,6 +189,17 @@ fun PersonScreen(
                     error = rejection.first,
                     attemptedAt = rejection.second,
                     onRetry = { documentAuthorizationFailure = null },
+                )
+            }
+        } else if (refused || notFound) {
+            // Asked again on every visit: they may have been let back in.
+            val again by load(refused) { repo.api.member(fid, memberId) }
+            LaunchedEffect(again) { if (again?.isSuccess == true) notFound = false }
+            ScreenColumn("Person") {
+                ListReadEmpty(
+                    "Person not found",
+                    "They may have been removed, or belong to another family.",
+                    secondary = "Back to people" to onBackToPeople,
                 )
             }
         } else {
@@ -207,7 +235,6 @@ fun PersonScreen(
     var claimSelfOpen by remember { mutableStateOf(false) }
     var moveOutOpen by remember { mutableStateOf(false) }
     var leaveOpen by remember { mutableStateOf(false) }
-    var deletionRequestId by remember { mutableStateOf<String?>(null) }
     var intakeWizardOpen by remember { mutableStateOf(false) }
     var intakeDraftRevision by remember { mutableStateOf(0) }
     var intakeLinkOpen by remember { mutableStateOf(false) }
@@ -220,6 +247,7 @@ fun PersonScreen(
     var relRefresh by remember { mutableStateOf(0) }
     val observedMember by load(memberId to memberRefresh) { withReadObservation { repo.api.member(fid, memberId) } }
     val member = observedMember?.map { it.value }
+    LaunchedEffect(member) { if (OfflinePolicy.isPersonRefusal(member?.exceptionOrNull())) notFound = true }
     val members by load(fid to relRefresh) { repo.api.members(fid) }
 
     val m = member?.getOrNull()
@@ -435,7 +463,6 @@ fun PersonScreen(
                     // The regimen screen opens its own add form when it sees this key
                     // (ConsumeQuickAdd("medication") in SupplementsScreen).
                     onAddMedication = { PendingAdd.target = "medication"; onOpenMedications(memberId) },
-                    onLogReading = { onLogReading(memberId) },
                     onOpenMetric = { metric -> onOpenMetric?.invoke(memberId, metric) ?: onOpenMeasurements(memberId) },
                     onOpenLabs = { onOpenLabs(memberId) },
                     labsEnabled = session.flag("labs"),
@@ -593,7 +620,7 @@ fun PersonScreen(
                 },
                 confirmButton = { Button(
                     enabled = !removeBusy && removePassword.isNotBlank() && (!removeTotpOn || removeCode.isNotBlank()),
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = com.dossiermd.ui.theme.toneTint(com.dossiermd.ui.theme.Tone.CLAY), contentColor = MaterialTheme.colorScheme.onSurface),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = com.dossiermd.ui.theme.toneTint(com.dossiermd.ui.theme.Tone.CLAY), contentColor = MaterialTheme.colorScheme.onSurface).readableWhenDisabled(),
                     onClick = {
                     memberWrite.run("Couldn't remove this person.", write = {
                         try {
@@ -621,16 +648,6 @@ fun PersonScreen(
                         deadlineMs = removeReauth.writeDeadlineMs)
                     },
                 ) { Text(if (memberWrite.busy) "Remove person…" else "Remove person") } },
-            )
-        }
-
-        deletionRequestId?.let { requestId ->
-            ErasureStatusDialog(
-                requestId,
-                pendingTitle = "This person is being deleted",
-                completedTitle = "This person has been deleted",
-                load = repo.api::erasureRequest,
-                onDismiss = { deletionRequestId = null; onBack() },
             )
         }
 
@@ -857,7 +874,6 @@ private fun PersonHealthSections(
     onOpenNutrition: () -> Unit,
     onOpenExercise: () -> Unit,
     onOpenMeasurements: () -> Unit,
-    onLogReading: () -> Unit,
     onOpenLabs: () -> Unit,
     labsEnabled: Boolean,
     // The person's Growth screen, when reachable (a known child's BMI note links there).
@@ -938,11 +954,13 @@ private fun PersonHealthSections(
     } else {
         null
     }
-    val records = if (docs || allRecords?.exceptionOrNull() is com.dossiermd.data.offline.IncompleteSavedCopyException) {
-        featureLoad(session, emptyList(), memberId to recRefresh) { repo.api.records(fid, memberId) }.value
+    val recordsRead = if (docs || allRecords?.exceptionOrNull() is com.dossiermd.data.offline.IncompleteSavedCopyException) {
+        featureLoad(session, emptyList(), memberId to recRefresh) { readRecordsOrSaved(repo.api, fid, memberId) }.value
     } else {
-        allRecords?.map { it.value }
+        allRecords?.map { RecordsRead(it.value, complete = true, live = it.observation.failure == null) }
     }
+    val records = recordsRead?.map { it.rows }
+    val recordsIncomplete = recordsRead?.getOrNull()?.complete == false
     val contacts = if (profile) {
         featureLoad(session, listOf("care_team"), memberId to contactRefresh) {
             withReadObservation { repo.api.careProviderHistory(fid, memberId) }
@@ -1064,11 +1082,12 @@ private fun PersonHealthSections(
             } else {
                 MutedText("General clinical history.")
             }
-            ListState(records, empty = "No records recorded.", onRetry = { recRefresh++ }) { list ->
+            ListState(records, empty = if (recordsIncomplete) EMERGENCY_INCOMPLETE else "No records recorded.", onRetry = { recRefresh++ }) { list ->
                 val general = list.filter { it.record_type !in dedicatedTypes || it.ended_on != null }
                 if (general.isEmpty()) {
-                    MutedText("No records yet.")
+                    MutedText(if (recordsIncomplete) EMERGENCY_INCOMPLETE else "No records yet.")
                 } else {
+                    if (recordsIncomplete) MutedText(EMERGENCY_INCOMPLETE)
                     general.sortedByDescending { recordSortKey(it) }.forEach { r ->
                         RecordRow(r, onClick = if (editable) ({ editRecord = r }) else null, onUnderstand = understand?.let { { it(com.dossiermd.data.SourceRef(r.id, com.dossiermd.data.SourceKind.record)) } })
                         // The hub the server linked to this condition (templates match server-side).
@@ -1110,13 +1129,14 @@ private fun PersonHealthSections(
             }
             // A failed read here used to say "None recorded." about ALLERGIES — the one empty state
             // in the app that can get someone hurt, and the one that must never be guessed.
-            val none = noAllergiesText(memberId)
+            val none = noAllergiesText(memberId, complete = !recordsIncomplete)
             ListState(records, empty = none, onRetry = { recRefresh++ }) { list ->
                 val allergies = list.filter { it.record_type in listOf("allergy", "intolerance") && it.ended_on == null }
                     .sortedByDescending { allergySeverityRank(it.details?.get("severity")) }
                 if (allergies.isEmpty()) {
                     MutedText(none)
                 } else {
+                    if (recordsIncomplete) MutedText(EMERGENCY_INCOMPLETE)
                     allergies.forEach { r ->
                         UnderstandRecordAction(understand?.let { { it(com.dossiermd.data.SourceRef(r.id, com.dossiermd.data.SourceKind.record)) } })
                         val sev = r.details?.get("severity")
@@ -1154,7 +1174,8 @@ private fun PersonHealthSections(
             repo = repo,
             fid = fid,
             memberId = memberId,
-            records = records,
+            // A copy that may lack an incident is an unread one here, never "None".
+            records = if (recordsIncomplete) Result.failure(com.dossiermd.data.offline.IncompleteSavedCopyException()) else records,
             medications = medications,
             onRetryRecords = { recRefresh++ },
             onRetryMedications = { medsRefresh++ },
@@ -1228,11 +1249,20 @@ private fun PersonHealthSections(
 
     if (vitals) {
     measurements?.getOrNull()?.takeIf { it.isNotEmpty() }?.let {
-        SectionCard("Snapshot") {
-            MutedText("Most recent metrics — tap to open the full chart.")
+        // The metrics the cards at the top of this tab show already.
+        val shownAbove = remember(it, panels, metricRanges, me, measurementDays, labsEnabled) {
+            personVitalStories(it, if (labsEnabled) panels?.getOrNull() else null, metricRanges?.getOrNull(), me, measurementDays)
+                .map { story -> story.key }.toSet()
+        }
+        // A favourite stays: its star is the only way to take it off on this page.
+        val others = it.filter { m ->
+            measurementComputationKey(m) !in shownAbove || isMetricFavorite(metricRanges?.getOrNull(), m.metric_type, m.custom_metric)
+        }
+        if (others.isNotEmpty()) SectionCard("More readings") {
+            MutedText("Tap one to open its chart.")
             WriteError(favoriteWrite.error)
             MeasurementSparklines(
-                it,
+                others,
                 me = me,
                 repo = repo,
                 familyId = fid,
@@ -1251,17 +1281,11 @@ private fun PersonHealthSections(
         BodyCompositionCard(it, sex, minor, onOpenGrowth)
     }
 
-    ExpandSection("Measurements", defaultOpen = true) {
+    // Closed at first: it draws the metrics above once more. Logging is the bar at the bottom.
+    ExpandSection("Charts and recent readings") {
         SectionCard("Measurements") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (editable) {
-                    OutlinedButton(onClick = onLogReading, modifier = Modifier.weight(1f)) {
-                        Text("Log a reading")
-                    }
-                }
-                OutlinedButton(onClick = onOpenMeasurements, modifier = Modifier.weight(1f)) {
-                    Text("Open")
-                }
+            OutlinedButton(onClick = onOpenMeasurements, modifier = Modifier.fillMaxWidth()) {
+                Text("Open all measurements")
             }
             ListState(measurements, empty = "No measurements yet.", onRetry = { measRefresh++ }) {
                 MeasurementsBody(
@@ -1539,9 +1563,7 @@ private fun PersonHealthSections(
     val recordList = records?.getOrNull().orEmpty()
     // Twin: web PersonDocumentsCard — the library's own labels, this person only.
     val conditions = documentConditionOptions(recordList, mapOf(memberId to memberName), memberId)
-    // Only a landed read may drop a pick: this also limits what is shared with a doctor.
-    val effectiveConditions =
-        if (records?.isSuccess == true) validConditionSelection(docConditionIds, conditions) else docConditionIds
+    val effectiveConditions = keptConditionSelection(docConditionIds, recordsRead, conditions)
     if (docs) {
     SectionCard("Documents") {
         // Read-safe: the card says which half failed and claims none only from both.
@@ -2106,9 +2128,8 @@ internal fun MeasurementsBody(
             // indistinguishable here too (the Measurements screen's `recentReadingLine`),
             // with the same unknown-provenance rule as the recent list and data table.
             subtitle = recentReadingLine(m) +
-                (if(measurementForComputation(m) == null) " · Unit needs review — excluded from calculations" else "") +
-                (if (editable) " · tap to delete" else ""),
-            onClick = if (editable) ({ onDeleteReading(m) }) else null,
+                (if(measurementForComputation(m) == null) " · Unit needs review — excluded from calculations" else ""),
+            trailing = if (editable) ({ RowDeleteButton("Delete ${m.display()} of ${fmtInstant(measuredMillis(m.measured_at))}") { onDeleteReading(m) } }) else null,
             below = m.document_id?.let { id -> { ReadingDocumentLink(session, id, documents[id], onOpenDocument) } },
         )
     }
@@ -3911,10 +3932,11 @@ internal fun DosesBody(
                 fmtDate(d.taken_at),
                 d.source.takeIf { it.isNotBlank() && it != "manual" },
                 d.notes,
-            ).joinToString(" · ") + if (onDelete != null && tag == null) " · tap to delete" else "",
-            onClick = if (tag != null) null else onDelete?.let { del -> { del(d) } },
-            trailing = if (tag == null) null else {
-                { StatusTag(tag.first, tag.second) }
+            ).joinToString(" · "),
+            trailing = when {
+                tag != null -> ({ StatusTag(tag.first, tag.second) })
+                onDelete != null -> ({ RowDeleteButton("Delete ${d.name.ifBlank { "dose" }} of ${fmtDate(d.taken_at)}") { onDelete(d) } })
+                else -> null
             },
         )
     }

@@ -8,6 +8,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.dossiermd.data.*
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Space
 import com.dossiermd.ui.theme.Tone
 import java.time.LocalDate

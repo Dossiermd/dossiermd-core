@@ -91,6 +91,54 @@ import XCTest
         XCTAssertFalse(has(host, "Add a person to get started."))
     }
 
+    // MARK: Allergies
+
+    private func allergies() throws -> DecimalFormHost<AnyView> {
+        let session = try session()
+        return DecimalFormHost(AnyView(AllergiesScreen(repo: fixture.repository, session: session, preselectMemberId: "member-1")
+            .environment(\.currentFeatureSession, { session })))
+    }
+
+    func testAllergiesNeverReportAFailedReadAsNoneKnown() async throws {
+        RecoveryURLProtocol.route("/records", refused)
+        let host = try allergies()
+        defer { host.close() }
+        try await host.waitFor { self.has(host, self.unread("this person's allergies")) }
+        XCTAssertFalse(has(host, "No known allergies"))
+        RecoveryURLProtocol.route("/records", empty)
+        try await host.activate("Try again")
+        try await host.waitFor { self.has(host, "No known allergies or intolerances") }
+    }
+
+    /// A saved copy that stopped at its size limit has lost its oldest rows: it is shown, and proves no absence.
+    /// TWIN: Android AllRecordsScreensTest.
+    func testAllergiesAndMeNeverSayNoneFromACopyThatMayBeIncomplete() async throws {
+        RecoveryURLProtocol.route("/records", .init(status: 503, body: "{}"))
+        fixture.vault.setActiveScope("user-1", "family-1")
+        func save(_ type: String, ended: String = "null") {
+            let row = #"{"id":"r","member_id":"member-1","record_type":"\#(type)","title":"Penicillin","ended_on":\#(ended)}"#
+            fixture.vault.write("user-1", "family-1", VaultDatasets.RECORDS, #"{"rows":[\#(row)],"complete":false}"#)
+        }
+        save("visit")
+        let none = try allergies()
+        defer { none.close() }
+        try await none.waitFor { self.has(none, EMERGENCY_INCOMPLETE) }
+        XCTAssertFalse(has(none, "No known allergies"))
+        save("allergy", ended: #""2020-01-01""#)
+        let past = try allergies()
+        defer { past.close() }
+        try await past.waitFor { self.has(past, "Penicillin") && self.has(past, EMERGENCY_INCOMPLETE) }
+        XCTAssertFalse(has(past, "None active."))
+        save("allergy")
+        let some = try allergies()
+        defer { some.close() }
+        try await some.waitFor { self.has(some, EMERGENCY_INCOMPLETE) && self.has(some, "Penicillin") }
+        let profile = try me()
+        defer { profile.close() }
+        try await profile.waitFor { self.has(profile, EMERGENCY_INCOMPLETE) && self.has(profile, "Penicillin") }
+        XCTAssertFalse(has(profile, "None recorded."))
+    }
+
     // MARK: Cycle
 
     private let period = RecoveryURLProtocol.Reply(body: #"[{"id":"c1","member_id":"member-1","logged_on":"\#(dayFromNow(-5))","flow":"medium"}]"#)
@@ -309,8 +357,18 @@ import XCTest
         let picked: Set<String> = ["condition-1"]
         XCTAssertEqual(keptConditionSelection(picked, records: .failed("no"), []), picked)
         XCTAssertEqual(keptConditionSelection(picked, records: .loading, []), picked)
-        // A landed read that no longer offers the condition drops it.
-        XCTAssertEqual(keptConditionSelection(picked, records: .loaded([]), []), [])
+        // A saved copy can be older than the condition; a live read that no longer offers it drops it.
+        func read(_ live: Bool) -> LoadState<RecordsRead> {
+            let observation = ReadObservation()
+            if !live { observation.record(failure: ReadFailure(kind: .connection), syncedAt: 1) }
+            return .loaded(RecordsRead(rows: [], complete: true, observation: observation))
+        }
+        XCTAssertEqual(keptConditionSelection(picked, records: read(false), []), picked)
+        XCTAssertEqual(keptConditionSelection(picked, records: read(true), []), [])
+        // Nor does a read that left the private entries out: the condition can be one of them.
+        let leftOut = ReadObservation()
+        leftOut.recordPrivateLeftOut()
+        XCTAssertEqual(keptConditionSelection(picked, records: .loaded(RecordsRead(rows: [], complete: true, observation: leftOut)), []), picked)
     }
 
     /// The targets editor saves the whole record, so it never opens on defaults over an unread goal.

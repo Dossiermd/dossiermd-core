@@ -74,7 +74,7 @@ class RegimenPresentationTest {
         assertEquals(2, rows.size)
         assertTrue(rows.first().taken)
         assertEquals("Taken", rows.first().status)
-        assertEquals("Due", rows.last().status)
+        assertEquals("1 of 2 doses due", rows.last().status)
         assertTrue(rows.last().subtitle.contains("Reminders"))
         assertFalse(rows.last().status.contains("Missed"))
     }

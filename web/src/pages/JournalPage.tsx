@@ -42,6 +42,7 @@ import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { DividedList, ListRow, SectionCard, Segmented } from "@/components/ui/section";
 import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
+import { personRecordsQuery, recordRows } from "@/lib/allRecords";
 import { api, ApiError, sessionEpoch, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
 import { eventTimeLabel, eventTimezone } from "@/lib/eventActions";
 import { clinicalTextError } from "@/lib/clinicalText";
@@ -145,8 +146,7 @@ export function JournalPage() {
   // The person's records — used both to offer conditions to link and to resolve a linked
   // record id back to its (decrypted) title for display/filtering.
   const records = useFeatureQuery([], {
-    queryKey: ["records", familyId, activeMember],
-    queryFn: ({ signal }) => api.listRecords(familyId, { member_id: activeMember }, signal),
+    ...personRecordsQuery(familyId, activeMember), select: recordRows,
     enabled: !!familyId && !!activeMember,
   });
   const recordsById = useMemo(

@@ -356,7 +356,7 @@ import XCTest
         let retired = VaultRefreshGuard()
         retired.cancel()
         vault.wipeAll()
-        let wrote = await VaultSync.refreshFood(api: repo.rawApi, vault: vault, uid: "u", fid: "f", epoch: retired)
+        let wrote = await VaultSync.refreshDataset(api: repo.rawApi, vault: vault, uid: "u", fid: "f", dataset: VaultDatasets.FOOD_ENTRIES, epoch: retired)
         XCTAssertFalse(wrote)
         XCTAssertNil(vault.read("u", "f", VaultDatasets.FOOD_ENTRIES))
     }

@@ -199,7 +199,8 @@ struct RouteView: View {
                     let ask = "Give me a health summary"
                         .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
                     navigate("assistant?member=\(id)&ask=\(ask)")
-                }
+                },
+                onBackToPeople: { goTop(Dest.People.route) }
             )
         case "calendar":
             CalendarScreen(
@@ -476,6 +477,7 @@ struct RouteView: View {
                     onOpenHub: { navigate(hubRoute($0)) },
                     onOpenAllergies: { navigate("allergies/\($0)") },
                     onOpenGrowth: { navigate("growth/\($0)") },
+                    onBackToPeople: { goTop(Dest.People.route) },
                     historySubjectId: query["subject"].flatMap { $0.isEmpty ? nil : $0 } ?? session.selfMemberId
                 )
             } else {

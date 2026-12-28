@@ -92,7 +92,7 @@ struct CareTeamScreen: View {
             await MainActor.run { if !Task.isCancelled { providersMore = HistoryContinuationState(window) } }
             return window.items
         }
-        .loadTask(id: fid, session: session, flags: [], into: $records) { try await repo.api.records(fid) }
+        .loadTask(id: fid, session: session, flags: [], into: $records) { try await readRecordsOrSaved(repo.api, fid).rows }
         // TWIN: web separate create/edit instances / Android owner-only CreateFormMemory.
         .background {
             ProviderDialog(

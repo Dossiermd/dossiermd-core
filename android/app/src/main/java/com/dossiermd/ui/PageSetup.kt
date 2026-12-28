@@ -3,13 +3,13 @@ package com.dossiermd.ui
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.dossiermd.data.Session
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.TextButton
 
 /** True while a page's first-run setup prompt should be offered: the caller can edit and the
  *  onboarding step is unstarted. Screens whose empty state is a single [BlurredPreview] can pass

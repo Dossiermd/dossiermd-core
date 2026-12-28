@@ -1,9 +1,9 @@
 package com.dossiermd.ui
 
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import com.dossiermd.data.Session
+import com.dossiermd.ui.design.Button
 
 // TWIN: web components/home/RecoveryPhrasePromptCard.tsx ↔ iOS Screens/RecoveryPhrasePromptCard.swift.
 const val RECOVERY_PROMPT_TITLE = "Make a new recovery phrase"

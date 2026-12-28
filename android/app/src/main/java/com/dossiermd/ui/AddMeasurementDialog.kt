@@ -35,6 +35,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.contentDescription
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -687,19 +690,21 @@ private fun ManualReadingPage(
                         horizontalArrangement = Arrangement.Center,
                     ) {
                         ManualBpValue(
-                            prettyMetric(metric, customMetric),
+                            "Value",
                             value,
                             !editsLocked,
                             onValueChange,
-                            Modifier.weight(1f),
+                            // As wide as the number, so the unit stands beside it.
+                            Modifier.weight(1f, fill = false).width(heroValueWidth(value)),
                             valueFocus,
                             fieldError?.takeIf { it.field == "value" }?.message ?: error,
+                            name = prettyMetric(metric, customMetric),
                         )
-                        Text(
+                        if (unit.isNotBlank()) Text(
                             unit,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 4.dp, bottom = 7.dp),
+                            modifier = Modifier.padding(start = 6.dp, bottom = 7.dp),
                         )
                     }
                     ManualBpStepper(
@@ -709,6 +714,7 @@ private fun ManualReadingPage(
                         onValueChange,
                         Modifier.fillMaxWidth(),
                         allowNegative = metric == "other",
+                        showLabel = false,
                     )
                     if (repo != null && familyId != null) {
                         // The draft's own value against the delivered policy of this
@@ -822,13 +828,15 @@ private fun ManualBpValue(
     modifier: Modifier = Modifier,
     focus: FocusRequester? = null,
     fieldError: String? = null,
+    /** What a screen reader calls the field, when the metric is already named above it. */
+    name: String = label,
 ) {
     DecimalField(value = value, label = label, enabled = enabled, modifier = modifier,
         placeholder = "Tap to enter",
         hero = true, showHint = false,
         onChange = { raw, _ -> onValueChange(raw) },
         fieldModifier = Modifier.then(if (focus == null) Modifier else Modifier.focusRequester(focus)).semantics {
-            contentDescription = "$label value"
+            contentDescription = "$name value"
             if (fieldError != null) error(fieldError) else stateDescription = DECIMAL_HINT
         })
 }
@@ -841,6 +849,8 @@ private fun ManualBpStepper(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     allowNegative: Boolean = false,
+    /** Off where one metric is being logged: its name is already above the value. */
+    showLabel: Boolean = true,
 ) {
     val canDecrease = enabled && (allowNegative || (parseNumber(value) ?: 0.0) > 0.0)
     Surface(
@@ -859,7 +869,7 @@ private fun ManualBpStepper(
                 onClick = { onValueChange(steppedValue(value, -1L, allowNegative)) },
                 modifier = Modifier.semantics { contentDescription = "Decrease $label" },
             ) { Text("−") }
-            Text(label.lowercase(), style = MaterialTheme.typography.labelMedium)
+            if (showLabel) Text(label.lowercase(), style = MaterialTheme.typography.labelMedium)
             IconButton(
                 enabled = enabled,
                 onClick = { onValueChange(steppedValue(value, 1L, allowNegative)) },

@@ -43,16 +43,22 @@ enum VaultSync {
         return FoodSnapshot(rows: rows, start: start, end: end, fetched_at: now)
     }
 
-    /// Reads the food diary again after a write that is not a capture (a delete, several foods at once,
-    /// voice). False when it could not be read or stored. TWIN: Android VaultSync.refreshDataset.
-    static func refreshFood(api: ApiService, vault: OfflineVault, uid: String, fid: String, epoch: VaultRefreshGuard) async -> Bool {
+    /// Reads the food diary or the care team again after a write that is not a capture (a delete,
+    /// several foods at once, voice, any care team change). False when it could not be read or stored.
+    /// TWIN: Android VaultSync.refreshDataset.
+    static func refreshDataset(api: ApiService, vault: OfflineVault, uid: String, fid: String, dataset: String, epoch: VaultRefreshGuard) async -> Bool {
+        let careEdits = vault.careEdits
+        let answers = PrivateOmitted.shared.answers(resourceOf(dataset))
         // Read-safe: a failed read leaves the previous copy, and the caller tries again.
         guard let data = try? await OfflinePolicy.withDeadline(fetchDeadline, {
-            try JSONEncoder().encode(try await fetchFoodSnapshot(api, fid))
+            dataset == VaultDatasets.CARE_PROVIDERS
+                ? try JSONEncoder().encode(try await api.careProviderHistory(fid).completeOrThrow())
+                : try JSONEncoder().encode(try await fetchFoodSnapshot(api, fid))
         }), let json = String(data: data, encoding: .utf8) else { return false }
+        let omitted = PrivateOmitted.shared.answers(resourceOf(dataset)) != answers
         var stored = false
-        epoch.publish { stored = vault.write(uid, fid, VaultDatasets.FOOD_ENTRIES, json) }
-        if stored { await reconcileCaptures(vault, uid, fid, VaultDatasets.FOOD_ENTRIES, json) }
+        epoch.publish { stored = writeCopy(vault, uid, fid, dataset, json, omitted: omitted, careEdits: careEdits) }
+        if stored { await reconcileCaptures(vault, uid, fid, dataset, json) }
         return stored
     }
 
@@ -119,9 +125,10 @@ enum VaultSync {
         publish { vault.setActiveScope(uid, fid) }
         showPrivateOmitted(vault, uid, fid)
 
-        func put<T: Encodable>(_ dataset: String, _ fetch: @escaping @Sendable () async throws -> T) async {
+        func put<T: Encodable>(_ dataset: String, before: () -> Void = {}, _ fetch: @escaping @Sendable () async throws -> T) async {
             if let queueOwner, !vault.publishForQueue(queueOwner, uid, fid, {}) { return }
             let answers = PrivateOmitted.shared.answers(resourceOf(dataset))
+            let careEdits = vault.careEdits
             // Encoded inside the bounded work, so only Data crosses the deadline race; an expired
             // read is nil here and leaves the previous file untouched.
             guard !Task.isCancelled, publication?.active != false, epoch?.active != false,
@@ -134,7 +141,8 @@ enum VaultSync {
             // `write` re-checks the scope under the vault's lock before it asks for the key: no
             // dataset file, and no fresh Keychain key minted to seal one, for a signed-out account.
             publish {
-                let write = { if writeCopy(vault, uid, fid, dataset, json, omitted: omitted) { written += 1 } }
+                before()
+                let write = { if writeCopy(vault, uid, fid, dataset, json, omitted: omitted, careEdits: careEdits) { written += 1 } }
                 // TWIN: Android VaultSync.put. Keep all non-ME publications alive during a save.
                 if dataset == VaultDatasets.ME, let mePublication { mePublication.publish(write) } else { write() }
             }
@@ -143,12 +151,24 @@ enum VaultSync {
         await put(VaultDatasets.ME) { try await api.me() }
         await put(VaultDatasets.FEATURE_FLAGS) { try await api.featureFlags(fid) }
         var roster: [MemberDto] = []
-        await put(VaultDatasets.MEMBERS) {
+        let asked = vault.refusedPeople.epoch
+        // Before the roster is stored: a damaged list of refusals takes every older copy with it.
+        await put(VaultDatasets.MEMBERS, before: { vault.refusedPeople.answered(uid, fid, roster.map(\.id), asked: asked) }) {
             let people = try await api.members(fid)
             roster = people
             return people
         }
-        await put(VaultDatasets.RECORDS) { try await api.records(fid) }
+        await put(VaultDatasets.RECORDS) { try await fetchRecordsSnapshot(api, fid) }
+        // `session` holds a live answer about features (`DossierMDRepository.refreshVaultNow`): off means off.
+        if session.flag("care_team") {
+            await put(VaultDatasets.CARE_PROVIDERS) { try await api.careProviderHistory(fid).completeOrThrow() }
+        } else {
+            publish {
+                vault.exclusively {
+                    if vault.activeScope()?.user == uid, vault.activeScope()?.family == fid { vault.remove(uid, fid, VaultDatasets.CARE_PROVIDERS) }
+                }
+            }
+        }
         // Full stack incl. inactive; the fallback re-applies each caller's filters.
         await put(VaultDatasets.SUPPLEMENTS) { try await api.supplements(fid, includeInactive: true) }
         await put(VaultDatasets.SUPPLEMENT_INTAKES) { try await fetchIntakeSnapshot(api, fid) }
@@ -262,9 +282,11 @@ enum VaultSync {
     @discardableResult
     static func writeCopy(
         _ vault: OfflineVault, _ uid: String, _ fid: String, _ dataset: String, _ json: String,
-        omitted: Bool, resource: String? = nil
+        omitted: Bool, resource: String? = nil, careEdits: Int64? = nil
     ) -> Bool {
         vault.exclusively {
+            // Asked for before a contact was changed here: the stored list has the change, this one may not.
+            if dataset == VaultDatasets.CARE_PROVIDERS, let careEdits, careEdits != vault.careEdits { return true }
             let before = copiesWithoutPrivate(vault, uid, fid)
             var after = before
             after[dataset] = omitted ? resource ?? resourceOf(dataset) : nil

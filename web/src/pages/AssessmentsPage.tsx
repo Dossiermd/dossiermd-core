@@ -125,7 +125,7 @@ function InstrumentSection({
           member_id: a.member_id,
           metric_type: "other" as const,
           custom_metric: def.short_name,
-          unit: "score",
+          unit: null,
           measured_at: civilNoonIso(a.taken_on),
           value: a.score,
           value2: null,

@@ -5,10 +5,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.TextButton
 
 /** Keep the selected entity and confirmation until its own DELETE is acknowledged. */
 @Composable

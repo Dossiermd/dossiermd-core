@@ -104,7 +104,7 @@ function StandaloneLayout({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-1.5">
             <ThemeToggle />
             <Link to="/login" className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}>
-              Log in
+              Sign in
             </Link>
             {signupOpen && (
               <Link to="/register" className={cn(buttonVariants({ size: "sm" }))}>

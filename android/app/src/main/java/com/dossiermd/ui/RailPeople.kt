@@ -44,7 +44,6 @@ internal fun railPeople(
                 urgentCopy != null || overdue -> Tone.CLAY
                 dueToday || bpSignal?.elevated == true -> Tone.OCHRE
                 bpSignal != null -> Tone.SAGE
-                signals != null -> Tone.MUTED
                 else -> null
             },
             statusLabel = when {
@@ -52,7 +51,15 @@ internal fun railPeople(
                 overdue -> "something overdue"
                 dueToday -> "something due today"
                 bpSignal != null -> bpSignal.headline
-                signals != null -> "Blood pressure status unknown"
+                else -> null
+            },
+            statusWord = when {
+                urgentCopy != null -> "Urgent"
+                overdue -> "Overdue"
+                dueToday -> "Due today"
+                bpSignal?.headline == HOME_BP_ABOVE_HEADLINE -> "BP above"
+                bpSignal?.headline == HOME_BP_BELOW_HEADLINE -> "BP below"
+                bpSignal != null -> "BP in range"
                 else -> null
             },
         )

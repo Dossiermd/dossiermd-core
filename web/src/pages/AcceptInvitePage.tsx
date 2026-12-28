@@ -492,7 +492,7 @@ export function AcceptInvitePage() {
     ? data.invited_name && data.family_name
       ? `${data.family_name} has been keeping ${data.invited_name}’s health record. Confirm your inbox to move it into an account of your own.`
       : "Confirm your inbox to move your health record into an account of your own."
-    : existing || choice === "login" ? `Log in as ${data.email} to join.`
+    : existing || choice === "login" ? `Sign in as ${data.email} to join.`
       : data.invited_name ? `Set a password for ${data.invited_name} (${data.email}).`
       : `Create your private login for ${data.email}.`;
 

@@ -202,7 +202,7 @@ export const articles: HelpArticle[] = [
       <>
         <p>
           Two separate things control access to your data: your <strong>password</strong> (how you
-          log in day to day) and your <strong>recovery phrase</strong> (a separate way to recover
+          sign in day to day) and your <strong>recovery phrase</strong> (a separate way to recover
           your family's encryption key).
         </p>
         <h2>Your recovery phrase</h2>

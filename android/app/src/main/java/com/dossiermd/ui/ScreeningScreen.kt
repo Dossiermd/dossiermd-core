@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.FormDialog
 import androidx.compose.runtime.Composable
@@ -27,6 +26,7 @@ import com.dossiermd.ui.design.RecordListBody
 import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RowTrail
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Tone
 
 /**

@@ -68,11 +68,11 @@ class CaptureRangeRedesignTest {
     @Test fun editedValueUpdatesTheDeliveredComparisonWithoutSavingOrRefetching() {
         personalPolicy(); render(); setValue("96")
         compose.awaitText("Personal target 60–80 kg")
-        compose.onNodeWithText("Reading: 96 kg · Above your range").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Reading: 96 kg · Above your range", substring = true).performScrollTo().assertIsDisplayed()
         compose.capture("manual-reading-live-range")
         setValue("72")
-        compose.awaitText("Reading: 72 kg · Within your range")
-        compose.onNodeWithText("Reading: 96 kg · Above your range").assertDoesNotExist()
+        compose.awaitText("Within your range")
+        compose.onNodeWithContentDescription("Reading: 96 kg · Above your range", substring = true).assertDoesNotExist()
         val reads = api.requestUrls.filter { it.substringBefore('?').endsWith("/measurements/summary") }
         assertEquals(1, reads.size)
         val url = reads.single().toHttpUrl()
@@ -87,7 +87,7 @@ class CaptureRangeRedesignTest {
     @Test fun darkLargeComparisonAndSaveRemainReachable() {
         personalPolicy(); render(true); setValue("96")
         compose.awaitText("Personal target 60–80 kg")
-        compose.onNodeWithText("Reading: 96 kg · Above your range").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Reading: 96 kg · Above your range", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Save reading").assertIsDisplayed().assertIsEnabled()
         compose.capture("manual-reading-live-range-dark-large")
     }
@@ -191,7 +191,7 @@ class CaptureRangeRedesignTest {
         // A favourite keeps its star: the range PUT never carries `favorite`.
         assertFalse(body.has("favorite"))
         // The capture line re-reads its policy and now compares with the person's own range.
-        compose.awaitText("Reading: 9.5 mmol/L · Above your range")
+        compose.awaitText("Above your range")
         compose.onAllNodesWithText(RangeCopy.NO_RANGE_YET).assertCountEquals(0)
         assertEquals(2, summaryReads())
         compose.onNodeWithContentDescription("Blood glucose value").assertTextContains("9.5")
@@ -218,12 +218,12 @@ class CaptureRangeRedesignTest {
         compose.awaitText("Reference range · Blood glucose")
         personal = testDelivered("mmol/L", 3.9, 7.8, label = "Personal target")
         compose.onNodeWithText("Save").performClick()
-        compose.awaitText("Reading: 9.5 mmol/L · Above your range")
+        compose.awaitText("Above your range")
         val verdictRegion = compose.onNode(polite and hasAnyDescendant(hasText(CAPTURE_LABELS.getValue("high")))).fetchSemanticsNode().id
         assertEquals(offerRegion, verdictRegion)
         // The reference strip names the typed value, so it stays OUTSIDE the live region: typing
         // must not be announced keystroke by keystroke.
-        compose.onAllNodes(polite and hasAnyDescendant(hasText("Reading: 9.5 mmol/L · Above your range"))).assertCountEquals(0)
+        compose.onAllNodes(polite and hasAnyDescendant(hasContentDescription("Reading: 9.5 mmol/L · Above your range", substring = true))).assertCountEquals(0)
     }
 
     // The blood-pressure line (ManualBpBandContext) keeps the same rule: the offer and the band's
@@ -268,7 +268,7 @@ class CaptureRangeRedesignTest {
 
     @Test fun aPersonalBoundShowsTheVerdictAndNoOffer() {
         personalPolicy(); renderCreate("weight"); setValue("96")
-        compose.awaitText("Reading: 96 kg · Above your range")
+        compose.awaitText("Above your range")
         compose.onAllNodesWithText(RangeCopy.NO_RANGE_YET).assertCountEquals(0)
         compose.onAllNodesWithContentDescription("Choose a range for Weight").assertCountEquals(0)
     }

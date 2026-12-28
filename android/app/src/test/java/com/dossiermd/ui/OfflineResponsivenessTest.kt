@@ -87,7 +87,7 @@ class OfflineResponsivenessTest {
         // "Nothing new to show" over a 90-day copy of record. (Home drew the latest blood pressure;
         // Today's figure from the same vaulted readings is its day-so-far glucose tile.)
         val vm = offlineViewModel {
-            vault.write("user-1", FAMILY_ID, VaultDatasets.RECORDS, "[]")
+            vault.write("user-1", FAMILY_ID, VaultDatasets.RECORDS, """{"rows":[],"complete":true}""")
             vault.write(
                 "user-1", FAMILY_ID, VaultDatasets.MEASUREMENTS,
                 """[{"id":"bp1","member_id":"mem-1","metric_type":"blood_pressure","unit":"mmHg",
@@ -236,7 +236,7 @@ class OfflineResponsivenessTest {
     }
 
     @Test fun familyHistoryDoesNotStartRawRequestsWhileKnownOffline() {
-        vault.write("user-1", FAMILY_ID, VaultDatasets.RECORDS, "[]")
+        vault.write("user-1", FAMILY_ID, VaultDatasets.RECORDS, """{"rows":[],"complete":true}""")
         val repo = api.repository(vault)
 
         compose.renderScreen { FamilyHistoryScreen(repo, testSession()) }

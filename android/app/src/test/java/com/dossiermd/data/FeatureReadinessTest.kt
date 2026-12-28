@@ -84,7 +84,7 @@ class FeatureReadinessTest {
         v.write(me.id, "B", VaultDatasets.ME, gson.toJson(me.copy(units = listOf(a, a.copy(id = "B", is_personal = false)))))
         v.write(me.id, "B", VaultDatasets.MEMBERS, """[{"id":"B-self","display_name":"Saved B","is_self":true}]""")
         if (flags != null) v.write(me.id, "B", VaultDatasets.FEATURE_FLAGS, flags)
-        v.write(me.id, "B", VaultDatasets.RECORDS, "[]")
+        v.write(me.id, "B", VaultDatasets.RECORDS, """{"rows":[],"complete":true}""")
         v.queue(me.id).enqueueNow(OfflineQueue.PendingWrite("queued-flag-test", "measurement", "B", "measurements", "{}", 1L))
         return v
     }

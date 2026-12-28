@@ -13,8 +13,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.DossierScreen
 import com.dossiermd.ui.design.LocalScreenTrailing
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.ScreenHeader
 
 /** Successful lifetime-empty state, centered when space permits and scrollable at enlarged text. */

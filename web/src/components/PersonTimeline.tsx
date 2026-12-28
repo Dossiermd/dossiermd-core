@@ -21,6 +21,7 @@ import { EventDetailDialog } from "@/components/EventDetailDialog";
 import { RecordDetailDialog } from "@/components/RecordDetailDialog";
 import { Dot, IconTile, SectionCard, type Tone } from "@/components/ui/section";
 import { Link } from "react-router-dom";
+import { personRecordsQuery, recordRows } from "@/lib/allRecords";
 import { api } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import {
@@ -148,8 +149,7 @@ export function PersonTimeline({
   const { status } = useFeatureFlagState();
 
   const records = useFeatureQuery([], {
-    queryKey: ["records", familyId, memberId],
-    queryFn: ({ signal }) => api.listRecords(familyId, { member_id: memberId }, signal),
+    ...personRecordsQuery(familyId, memberId), select: recordRows,
     enabled: !!familyId && !!memberId,
   });
   const events = useQuery({
