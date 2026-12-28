@@ -129,3 +129,30 @@ it("a synced workout says it can't be restored and offers no Undo", async () => 
   const removed = await screen.findByText("Workout removed — a synced workout can't be restored");
   expect(removed.closest("li")?.querySelector("button[data-action]")).toBeNull();
 });
+
+it("Undo brings a phone workout back with its distance, calories and ID", async () => {
+  const totals = {total_distance_m: 1500, calories: 420, external_id: "hc-1"};
+  const synced = {...demoWorkouts[0], has_route: false, source: "health_app", ...totals};
+  vi.spyOn(api, "listMembers").mockResolvedValue(demoMembers);
+  vi.spyOn(api, "listWorkouts").mockResolvedValue(historyPageOf([synced]));
+  vi.spyOn(api, "searchExerciseCatalog").mockResolvedValue({ items: [], scope: "full" as const });
+  vi.spyOn(api, "getWorkoutGoal").mockResolvedValue(null as never);
+  vi.spyOn(api, "listRoutines").mockResolvedValue([]);
+  vi.spyOn(api, "listConnections").mockResolvedValue([]);
+  vi.spyOn(api, "listPlans").mockResolvedValue([]);
+  vi.spyOn(api, "listEvents").mockResolvedValue([]);
+  vi.spyOn(api, "listMeasurements").mockResolvedValue([]);
+  vi.spyOn(api, "deleteWorkout").mockResolvedValue(undefined as never);
+  const log = vi.spyOn(api, "logWorkout").mockReset().mockResolvedValue({} as never);
+  const qc = new QueryClient({defaultOptions: {queries: {retry: false}}});
+  render(<QueryClientProvider client={qc}><MemoryRouter><ExercisePage /><Toaster /></MemoryRouter></QueryClientProvider>);
+
+  fireEvent.click((await screen.findAllByRole("button", {name: "Delete workout"}))[0]);
+  fireEvent.click(await screen.findByRole("button", {name: "Delete"}));
+  // Sonner keeps the earlier tests' toasts, whose Undo belongs to a page that is gone.
+  await waitFor(() => {
+    for (const undo of screen.getAllByRole("button", {name: "Undo"})) fireEvent.click(undo);
+    expect(log).toHaveBeenCalled();
+  });
+  expect(log.mock.calls[0][1]).toMatchObject({distance_m: 1500, calories: 420, external_id: "hc-1"});
+});

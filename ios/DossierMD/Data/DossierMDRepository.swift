@@ -1344,17 +1344,20 @@ final class DossierMDRepository: @unchecked Sendable {
         guard let owner = tokens.refreshOwner(), let reservation = try tokens.reserveReauthentication(owner) else { return false }
         defer { tokens.releaseEnding(reservation) }
         let publication = withSweepState { vaultPublication }
-        var retained = vault == nil
-        var retainedStamp: OfflineVault.ScopeStamp?
-        if let vault {
+        func retain() throws -> Bool {
+            guard let vault else { return true }
+            var retained = false
             let stamp = vault.scopeStamp()
             _ = try vault.withReservedScope(stamp, active: { reservation.active }) {
                 retained = try vault.retainForReauthentication(expected: stamp, leaveUnkept: leaveUnkept)
-                if retained { retainedStamp = vault.scopeStamp() }
             }
+            return retained
         }
-        guard retained, reservation.active else { return false }
-        guard endReservedVaultSession(reservation, stamp: retainedStamp, publication: publication, {}) else { return false }
+        guard try retain(), reservation.active else { return false }
+        guard endReservedVaultSession(reservation, stamp: nil, publication: publication, {}) else { return false }
+        // A background write that was already on its way can have made the scope active again. Its guard
+        // is retired now, so holding once more is final. TWIN: Android beginReauthentication.
+        if vault?.activeScope() != nil { guard try retain() else { return false } }
         return tokens.finishEnding(reservation)
     }
 

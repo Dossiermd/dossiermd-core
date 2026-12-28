@@ -1036,3 +1036,76 @@ async def test_archive_import_bad_vendor_totals_keep_surrounding_workouts(client
     ):
         got = by_id[identity]
         assert (got["total_distance_m"], got["elevation_gain_m"], got["moving_seconds"]) == expected
+
+
+def _phone_workout(member_id: str, **extra) -> dict:
+    return {
+        "member_id": member_id,
+        "performed_on": "2024-01-02",
+        "activity_type": "swimming",
+        "started_at": "2024-01-02T08:00:00Z",
+        "ended_at": "2024-01-02T09:00:00Z",
+        "duration_min": 60,
+        "source": "health_app",
+        "distance_m": 1500.0,
+        "calories": 420.5,
+        "external_id": "hc-1",
+    } | extra
+
+
+async def test_phone_workout_keeps_its_totals_and_is_stored_once(client):
+    token, unit, member = await _ctx(client, "phone-totals@example.com")
+    url, headers = f"/families/{unit}/workout-sessions", _auth(token)
+    made = await client.post(url, headers=headers, json=_phone_workout(member))
+    assert made.status_code == 201, made.text
+    totals = ("total_distance_m", "calories", "external_id")
+    assert [made.json()[k] for k in totals] == [1500.0, 420.5, "hc-1"]
+
+    again = await client.post(url, headers=headers, json=_phone_workout(member))
+    assert again.status_code == 409
+    assert again.json()["detail"] == "this workout is already stored"
+
+    # An edit knows nothing of the totals and must not clear them.
+    edit = {"member_id": member, "performed_on": "2024-01-02", "title": "Lengths"}
+    edited = await client.put(f"{url}/{made.json()['id']}", headers=headers, json=edit)
+    assert edited.status_code == 200, edited.text
+    assert [edited.json()[k] for k in totals] == [1500.0, 420.5, "hc-1"]
+
+    archive = (
+        await client.get(
+            f"/families/{unit}/archive", headers=await proof_headers(client, headers, unit)
+        )
+    ).content
+    t2, u2, _ = await _ctx(client, "phone-totals2@example.com")
+    imported = await client.post(
+        f"/families/{u2}/archive/import",
+        files={"file": ("archive.zip", archive, "application/zip")},
+        headers=_auth(t2),
+    )
+    assert imported.status_code == 200, imported.text
+    back = (await client.get(f"/families/{u2}/workout-sessions", headers=_auth(t2))).json()[0]
+    assert [back[k] for k in totals] == [1500.0, 420.5, "hc-1"]
+
+    # A track is measured, so its distance wins.
+    routed = _phone_workout(member, external_id="hc-2", route=_ROUTE)
+    with_route = (await client.post(url, headers=headers, json=routed)).json()
+    assert with_route["total_distance_m"] == pytest.approx(200, abs=2)
+
+    # A single fix measures nothing.
+    treadmill = _phone_workout(member, external_id="hc-3", route=_ROUTE[:1])
+    one_fix = (await client.post(url, headers=headers, json=treadmill)).json()
+    assert one_fix["total_distance_m"] == 1500.0
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{"source": "manual"}, {"distance_m": -1}, {"distance_m": 1_000_001}, {"external_id": ""}],
+)
+async def test_workout_totals_are_refused_outside_the_phone_sync(client, extra):
+    token, unit, member = await _ctx(client, "phone-totals-bad@example.com")
+    r = await client.post(
+        f"/families/{unit}/workout-sessions",
+        headers=_auth(token),
+        json=_phone_workout(member, **extra),
+    )
+    assert r.status_code == 422, r.text
