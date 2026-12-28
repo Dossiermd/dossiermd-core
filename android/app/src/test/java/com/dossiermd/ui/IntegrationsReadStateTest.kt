@@ -839,7 +839,6 @@ class IntegrationsReadStateTest {
         awaitSignedOut(vm)
         runBlocking {
             repo.tokens.setHealthSourceId("src-1")
-            repo.tokens.setHealthFirstSyncStarted(false)
             if (cursor) repo.tokens.setLastSync(Instant.now().minus(Duration.ofDays(1)).toString())
             else repo.tokens.clearLastSync()
             repo.tokens.setBgWifiOnly(false)

@@ -1,3 +1,4 @@
+import HealthKit
 import XCTest
 @testable import DossierMD
 
@@ -8,12 +9,12 @@ import XCTest
 ///   behind it, a night that failed a week ago was never re-read. A night DossierMD REFUSED is
 ///   reported but cannot hold it (it would re-read an ever-growing window for good).
 /// - A failed dedup read is not "no nights on the server": sleep is skipped and the cursor held.
-/// - A FIRST sync that was cut short re-sends with `overwrite`, or its retry duplicates every chunk
-///   the first attempt committed (the server dedups only `overwrite` rows).
+/// - A FIRST sync goes up with the family's keys and `keep_stored`: the server leaves out what it has.
+/// - A health store that could not be read is not "no readings": the cursor stays.
 /// - A failed read of the existing cycle days aborts the import instead of overwriting the user's
 ///   own symptoms, notes and "Keep private" flag.
 /// - Re-import deletes nothing and sends the year with `overwrite` and the keys.
-/// - A failed source lookup registers nothing, and a first sync into an ADOPTED source dedups.
+/// - A failed source lookup registers nothing.
 /// - A cycle import that found days never reads as "no data": nothing saved throws, a partial save
 ///   reports found and imported.
 final class HealthSyncCursorTests: XCTestCase {
@@ -42,7 +43,6 @@ final class HealthSyncCursorTests: XCTestCase {
         try! tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer"))
         // A registered Apple Health source, so the sync goes straight to the upload.
         tokens.setHealthSourceId("source-1")
-        UserDefaults.standard.removeObject(forKey: "health_first_sync_started")
         health = FakeHealthStore()
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session())
         repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, health: health)
@@ -50,7 +50,6 @@ final class HealthSyncCursorTests: XCTestCase {
 
     override func tearDown() {
         tokens?.clear()
-        UserDefaults.standard.removeObject(forKey: "health_first_sync_started")
         RepoStubURLProtocol.reset()
     }
 
@@ -529,57 +528,112 @@ final class HealthSyncCursorTests: XCTestCase {
         }.flatMap { $0 }
     }
 
-    /// A first sync cut short after the server may have committed some of it: the retry re-sends with
-    /// `overwrite`, so the committed rows are replaced rather than duplicated. A clean first sync still
-    /// takes the fast insert path.
-    func testARetriedFirstSyncDoesNotDuplicateChunks() async throws {
-        health.samples = [Self.reading]
-        RepoStubURLProtocol.respond(Self.server(batch: 502))
-        do {
-            _ = try await repo.syncHealth(session())
-            XCTFail("a failed batch must fail the sync")
-        } catch {}
-        XCTAssertEqual(overwriteFlags(), [false], "a clean first sync inserts without per-row dedup")
-        XCTAssertNil(tokens.lastSync())
+    /// Part of the year may be on the server already: from an earlier login, an archive, or a first try
+    /// that was cut short. The server leaves out what it has, for which it needs the family's keys, and
+    /// replaces nothing. A day's total grows, so that one is replaced.
+    func testAFirstSyncAddsOnlyWhatTheServerDoesNotHave() async throws {
+        let steps = HcSample(metricType: "steps", value: 900, unit: "steps",
+                             measuredAt: Date().addingTimeInterval(-86_400), totalDay: "2026-09-20")
+        health.samples = [Self.reading, steps]
+        for status in [502, 200] {
+            RepoStubURLProtocol.reset()
+            RepoStubURLProtocol.respond(Self.server(batch: status))
+            let result = try? await repo.syncHealth(session())
+            XCTAssertEqual(result != nil, status == 200)
+            XCTAssertEqual(overwriteFlags(), [false, true])
+            XCTAssertEqual(try keepStoredFlags(), [true])
+            XCTAssertEqual(sentBatches().map(\.marked), [false])
+            XCTAssertEqual(tokens.lastSync() != nil, status == 200)
+        }
 
         RepoStubURLProtocol.reset()
         RepoStubURLProtocol.respond(Self.server())
         _ = try await repo.syncHealth(session())
-
-        XCTAssertEqual(overwriteFlags(), [true], "the retried first sync re-inserted rows the server may already hold")
-        XCTAssertNotNil(tokens.lastSync())
-
-        // The cursor landed, so the resume flag is spent: the next first sync (after a reset) is a
-        // clean one again and takes the fast insert path.
-        tokens.clearLastSync()
-        RepoStubURLProtocol.reset()
-        RepoStubURLProtocol.respond(Self.server())
-        _ = try await repo.syncHealth(session())
-        XCTAssertEqual(overwriteFlags(), [false], "the resume flag outlived the sync it was for")
+        XCTAssertEqual(Set(try keepStoredFlags()), [false], "later syncs replace")
+        XCTAssertEqual(Set(overwriteFlags()), [true])
     }
 
-    /// The background observer sent a finger-stick reading before any windowed sync ran. The first
-    /// sync reads it again, and only an `overwrite` row at the same time and writer replaces it.
-    func testAFirstSyncReplacesTheGlucoseTheObserverAlreadySent() async throws {
+    func testAFirstSyncWithoutTheKeysWaitsForThem() async throws {
+        health.samples = [Self.reading]
+        RepoStubURLProtocol.respond { request in
+            if request.url?.path.hasSuffix("/measurements/batch") == true {
+                return Self.json(428, #"{"detail":{"code":"vault_locked","family_id":"family-1"}}"#)
+            }
+            return Self.server()(request)
+        }
+        let held = try await repo.syncHealth(session())
+        XCTAssertEqual(held.heldForKeys, 1)
+        XCTAssertFalse(held.complete)
+        XCTAssertNil(tokens.lastSync())
+
+        RepoStubURLProtocol.respond(Self.server())
+        let sent = try await repo.syncHealth(session())
+        XCTAssertTrue(sent.complete)
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    private func keepStoredFlags() throws -> [Bool] {
+        try RepoStubURLProtocol.requests(pathSuffix: "/measurements/batch").map {
+            try JSONDecoder().decode(MeasurementBatch.self, from: XCTUnwrap($0.body)).keep_stored
+        }
+    }
+
+    /// The phone locked during the read. What was read goes up; the next sync reads the window again.
+    func testAFailedReadOfTheHealthStoreKeepsTheCursor() async throws {
+        let cursor = "2026-09-01T00:00:00Z"
+        tokens.setLastSync(cursor)
+        health.samples = [Self.reading]
+        health.complete = false
+        RepoStubURLProtocol.respond(Self.server())
+        for reimport in [false, true] {
+            let result = try await repo.syncHealth(session(), reimport: reimport)
+            XCTAssertFalse(result.complete)
+            XCTAssertEqual(tokens.lastSync(), cursor)
+        }
+        XCTAssertEqual(batches(), 2)
+
+        health.complete = true
+        health.sleepFailure = HKError(.errorDatabaseInaccessible)
+        do {
+            _ = try await repo.syncHealth(session())
+            XCTFail("nights that could not be read are not \"no nights\"")
+        } catch {}
+        XCTAssertEqual(tokens.lastSync(), cursor)
+
+        health.sleepFailure = nil
+        let read = try await repo.syncHealth(session())
+        XCTAssertTrue(read.complete)
+        XCTAssertNotEqual(tokens.lastSync(), cursor)
+    }
+
+    /// HealthKit does not say which types were refused, so a type without access still counts as read.
+    func testOnlyARealFailureOfAHealthKitQueryCountsAsOne() throws {
+        for code in [HKError.Code.errorNoData, .errorAuthorizationDenied, .errorAuthorizationNotDetermined,
+                     .errorHealthDataUnavailable, .errorHealthDataRestricted] {
+            XCTAssertEqual(try healthReadResult([Int]?.none, HKError(code)).get(), [])
+        }
+        XCTAssertEqual(try healthReadResult([1], nil).get(), [1])
+        XCTAssertThrowsError(try healthReadResult([Int]?.none, HKError(.errorDatabaseInaccessible)).get())
+        XCTAssertThrowsError(try healthReadResult([Int]?.none, URLError(.unknown)).get())
+    }
+
+    /// The background observer sent a finger-stick reading before any windowed sync ran. The server
+    /// recognises it in the first sync only by the same time and writer.
+    func testAFirstSyncSendsAnObservedGlucoseWithTheSameTimeAndWriter() async throws {
         let fingerstick = HcSample(metricType: "blood_glucose", value: 5.6, unit: "mmol/L",
                                    measuredAt: Date().addingTimeInterval(-86_400), originApp: "Apple Health")
         let observed = DossierMDRepository.buildHealthDrafts(samples: [fingerstick], memberId: "member-1", overwrite: true)
         RepoStubURLProtocol.respond(Self.server())
-        _ = try await repo.ingestHealthKitReadings("family-1", "member-1", observed)
-        XCTAssertNil(tokens.lastSync())
-
-        RepoStubURLProtocol.reset()
-        RepoStubURLProtocol.respond(Self.server())
-        health.samples = [fingerstick, Self.reading]
+        health.samples = [fingerstick]
         _ = try await repo.syncHealth(session())
 
-        XCTAssertEqual(overwriteFlags(), [true, false], "glucose is replaced; other metrics still insert")
         let body = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/measurements/batch").first?.body)
         let sent = try JSONDecoder().decode(MeasurementBatch.self, from: body)
-        XCTAssertEqual(sent.measurements.first, observed.first)
+        XCTAssertEqual(sent.measurements.map(\.measured_at), observed.map(\.measured_at))
+        XCTAssertEqual(sent.measurements.map(\.source_app), observed.map(\.source_app))
     }
 
-    func testIncrementalAndResumedSyncsKeepEachWriterAndRequestOverwrite() async throws {
+    func testEverySyncKeepsEachWriter() async throws {
         var a = Self.reading
         a.originApp = "vendor.a"
         var b = Self.reading
@@ -587,11 +641,7 @@ final class HealthSyncCursorTests: XCTestCase {
         health.samples = [a, b]
         for incremental in [true, false] {
             tokens.clearLastSync()
-            if incremental {
-                tokens.setLastSync("2026-09-01T00:00:00Z")
-            } else {
-                UserDefaults.standard.set(true, forKey: "health_first_sync_started")
-            }
+            if incremental { tokens.setLastSync("2026-09-01T00:00:00Z") }
             RepoStubURLProtocol.reset()
             RepoStubURLProtocol.respond(Self.server())
 
@@ -604,7 +654,7 @@ final class HealthSyncCursorTests: XCTestCase {
                 }
             XCTAssertEqual(bodies.count, 1)
             XCTAssertEqual(bodies.first?.measurements.compactMap(\.source_app), ["vendor.a", "vendor.b"])
-            XCTAssertEqual(overwriteFlags(), [true, true])
+            XCTAssertEqual(overwriteFlags(), [incremental, incremental])
             XCTAssertEqual(result.incremental, incremental)
             XCTAssertNotNil(tokens.lastSync())
         }
@@ -723,9 +773,8 @@ final class HealthSyncCursorTests: XCTestCase {
 
     // MARK: - source lookup
 
-    /// A cleared store (a re-login) adopts the source the server already has: its readings are on the
-    /// server, so the first sync dedups instead of inserting a second copy of the year.
-    func testAFirstSyncIntoAnExistingSourceDedups() async throws {
+    /// A cleared store (a re-login) adopts the source the server already has.
+    func testAFirstSyncAdoptsTheSourceTheServerHas() async throws {
         health.samples = [Self.reading]
         tokens.clearHealthSourceId()
         let serve = Self.server()
@@ -740,9 +789,6 @@ final class HealthSyncCursorTests: XCTestCase {
 
         XCTAssertEqual(registrations(), 0, "a second source was registered beside the existing one")
         XCTAssertEqual(tokens.healthSourceId(), "source-9")
-        XCTAssertEqual(overwriteFlags(), [true], "a first sync into an existing source inserted without dedup")
-        // Nobody asked for a re-import: with the keys this upload would undo the person's corrections.
-        XCTAssertEqual(sentBatches().map(\.marked), [true])
     }
 
     /// The source list could not be read: that is not "no source yet". Nothing is registered and
@@ -793,7 +839,6 @@ final class HealthSyncCursorTests: XCTestCase {
 
         XCTAssertEqual(batches(), 1)
         XCTAssertNil(tokens.lastSync())
-        XCTAssertFalse(UserDefaults.standard.bool(forKey: "health_first_sync_started"))
     }
 
     /// Nor are the first person's nights sent on the next login's credentials.
@@ -964,12 +1009,17 @@ private final class PostCounter { var count = 0 }
 /// The device health store, as the sync reads it.
 private final class FakeHealthStore: HealthSyncing {
     var samples: [HcSample] = []
+    var complete = true
+    var sleepFailure: Error?
     var sleep: [HcSleepSession] = []
     var cycle: [HcCycleDay] = []
 
     func hasAllPermissions() async -> Bool { true }
     func hasCyclePermissions() async -> Bool { true }
-    func readSamples(since: Date, until: Date) async throws -> [HcSample] { samples }
-    func readSleepSessions(since: Date, until: Date) async throws -> [HcSleepSession] { sleep }
+    func readSamples(since: Date, until: Date) async throws -> (samples: [HcSample], complete: Bool) { (samples, complete) }
+    func readSleepSessions(since: Date, until: Date) async throws -> [HcSleepSession] {
+        if let sleepFailure { throw sleepFailure }
+        return sleep
+    }
     func readCycleDays(since: Date, until: Date) async throws -> [HcCycleDay] { cycle }
 }

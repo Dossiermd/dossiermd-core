@@ -81,14 +81,13 @@ final class DeviceOriginTests: XCTestCase {
         XCTAssertTrue(drafts.allSatisfy { !$0.overwrite })
     }
 
-    func testSameWriterCorrectionsStillOverwriteOnACleanFirstSync() {
+    func testSameWriterCorrectionsReachTheServer() {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
         let a = HcSample(metricType: "weight", value: 70, unit: "kg", measuredAt: start, originApp: "vendor.a")
         let correction = HcSample(metricType: "weight", value: 71, unit: "kg", measuredAt: start, originApp: "vendor.a")
         let b = HcSample(metricType: "weight", value: 72, unit: "kg", measuredAt: start, originApp: "vendor.b")
         let drafts = DossierMDRepository.buildHealthDrafts(samples: [a, a, correction, b], memberId: "m", overwrite: false)
         XCTAssertEqual(drafts.map(\.value), [70, 71, 72])
-        XCTAssertEqual(drafts.map(\.overwrite), [true, true, false])
     }
 
     func testCorrectionIdentityUsesTheCappedOriginPersistedByTheServer() {
@@ -100,7 +99,6 @@ final class DeviceOriginTests: XCTestCase {
         ]
         let drafts = DossierMDRepository.buildHealthDrafts(samples: rows, memberId: "m", overwrite: false)
         XCTAssertEqual(drafts.compactMap(\.source_app), [prefix, prefix])
-        XCTAssertTrue(drafts.allSatisfy(\.overwrite))
     }
 
     func testNilAndEmptyOriginsRemainDifferentWriters() {

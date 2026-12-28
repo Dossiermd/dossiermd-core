@@ -60,7 +60,6 @@ class HeadlessWriterRawApiTest {
         repo = api.repository(vault)
         runBlocking {
             repo.tokens.clearLastSync()
-            repo.tokens.setHealthFirstSyncStarted(false)
             repo.tokens.clearHealthSourceId()
         }
         api.onMethod(

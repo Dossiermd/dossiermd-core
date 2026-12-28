@@ -681,7 +681,8 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   "Re-import" (`resyncHealthFromScratch`) sends every row that way: without
   keys the server would miss readings from an archive and store them twice. It deletes nothing. If it is
   cut short, the person asks again: a later sync that finished it would undo corrections.
-  Any other full year (a new sign-in, a resumed first sync) goes keyless, or it would undo the person's corrections.
+  The first sync after a sign-in sends the whole year with keys too, but with `keep_stored`, so that the server
+  leaves out what it has and the person's corrections stay. Only day totals replace there.
 - **A phone's total for a day** covers the whole local day and names it (`total_day`), so a fuller
   one replaces it. It is stamped at local noon, before noon at the sync's time (`dayTotalStamp`, twin iOS).
 - **A wrong password is found on the device.** The server answers every OPAQUE start alike; the
