@@ -1773,6 +1773,8 @@ data class ImportRunListOut(
 data class MeasurementBatch(
     val source: String = "health_app",
     val source_id: String? = null,
+    /** Leave out what is already stored, whoever sent it, instead of adding it again. Needs the family's keys. */
+    val keep_stored: Boolean = false,
     val measurements: List<MeasurementCreate>,
 )
 
@@ -3587,6 +3589,10 @@ data class WorkoutSessionCreate(
     val exercises: List<WorkoutExerciseDto> = emptyList(),
     val route: List<RoutePoint>? = null,
     val source_app: String? = null,
+    // Create only, and only from the health store (source "health_app").
+    val distance_m: Double? = null,
+    val calories: Double? = null,
+    val external_id: String? = null,
 )
 
 /** One GPS fix on a cardio route (Tier-1). t = epoch seconds; ele metres; hr/cad optional. */

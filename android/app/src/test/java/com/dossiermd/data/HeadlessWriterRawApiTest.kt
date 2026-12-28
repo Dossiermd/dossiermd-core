@@ -60,7 +60,6 @@ class HeadlessWriterRawApiTest {
         repo = api.repository(vault)
         runBlocking {
             repo.tokens.clearLastSync()
-            repo.tokens.setHealthFirstSyncStarted(false)
             repo.tokens.clearHealthSourceId()
         }
         api.onMethod(
@@ -122,59 +121,6 @@ class HeadlessWriterRawApiTest {
             api.requests.contains("POST families/$FAMILY_ID/measurements/batch"),
         )
         assertEquals("src-9", runBlocking { repo.tokens.healthSourceId() })
-    }
-
-    /**
-     * "Re-import" is a wipe then a first sync, and that first sync sends every reading with
-     * `overwrite=false` — the server dedups only rows flagged overwrite. Its batch goes over `rawApi`,
-     * so the wipe must too: through the known-offline wrapper the DELETE failed without leaving the
-     * device, the failure was swallowed, and a year of readings was stored a second time on top of
-     * the rows that were never deleted.
-     */
-    @Test fun aReImportInAProcessLeftOfflineDeletesTheOldReadingsBeforeItResendsThem() {
-        OfflineState.markOffline(null)
-
-        runBlocking { repo.resyncHealthFromScratch(testSession()) }
-
-        val sent = api.requests.toList()
-        val delete = sent.indexOf("DELETE families/$FAMILY_ID/measurements")
-        val batch = sent.indexOf("POST families/$FAMILY_ID/measurements/batch")
-        assertTrue("the old readings must be deleted over the network (requests: $sent)", delete >= 0)
-        assertTrue("the readings must be re-sent after the delete, not before (requests: $sent)", batch > delete)
-        assertTrue(
-            "the wipe must stay scoped to this device's source, never every health_app reading",
-            api.requestUrls.any { "/measurements?" in it && "source_id=src-9" in it },
-        )
-    }
-
-    /** The wipe is the precondition of the re-post, not a best effort: unconfirmed, sending a first
-     *  sync would duplicate everything still on the server. So nothing is sent and the cursor stays. */
-    @Test fun aReImportWhoseDeleteFailsSendsNoReadingsAndKeepsTheCursor() {
-        runBlocking { repo.tokens.setLastSync("2026-09-01T00:00:00Z") }
-        api.onMethod("families/$FAMILY_ID/measurements", "DELETE", """{"detail":"unavailable"}""", 503)
-
-        val result = runCatching { runBlocking { repo.resyncHealthFromScratch(testSession()) } }
-
-        assertTrue("the failed delete must reach the caller, got $result", result.isFailure)
-        assertFalse(
-            "no reading may be re-sent over rows that were never deleted (requests: ${api.requests})",
-            api.requests.contains("POST families/$FAMILY_ID/measurements/batch"),
-        )
-        assertEquals("2026-09-01T00:00:00Z", runBlocking { repo.tokens.lastSync() })
-    }
-
-    /** Without this device's source id the DELETE is unscoped, and the server then wipes every
-     *  health_app reading — file imports included, which "Re-import" never re-sends. */
-    @Test fun aReImportThatCannotResolveItsSourceDeletesNothing() {
-        api.onMethod("families/$FAMILY_ID/health-sources", "POST", """{"detail":"unavailable"}""", 503)
-
-        val result = runCatching { runBlocking { repo.resyncHealthFromScratch(testSession()) } }
-
-        assertTrue("the failed source lookup must reach the caller, got $result", result.isFailure)
-        assertFalse(
-            "an unscoped delete wipes file imports too (requests: ${api.requests})",
-            api.requests.contains("DELETE families/$FAMILY_ID/measurements"),
-        )
     }
 
     /**

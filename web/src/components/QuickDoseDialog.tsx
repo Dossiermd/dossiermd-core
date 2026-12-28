@@ -1,4 +1,5 @@
 import { useAuth } from "@/providers/AuthProvider";
+import { DeceasedNotice } from "@/components/DeceasedNotice";
 import { FormWriteError } from "@/components/FormWriteError";
 import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { useFormWrite } from "@/lib/useFormWrite";
@@ -302,6 +303,7 @@ export function QuickDoseDialog({
           </DialogHeader>
           <fieldset disabled={log.editsLocked} aria-describedby={logErrorId} className="mt-4 space-y-4">
             <MemberSelect id="qd-member" members={members} value={memberId} onChange={changePerson} />
+            <DeceasedNotice person={members.find((m) => m.id === memberId)} />
 
             <PrivateOmittedLine resources={["supplements"]} memberId={memberId} familyId={familyId} />
             {list.isPending ? (

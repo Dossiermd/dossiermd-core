@@ -42,6 +42,7 @@ import com.dossiermd.notify.ReminderScope
 import com.dossiermd.notify.ReminderRetirement
 import com.dossiermd.notify.resumeReminderPolling
 import com.dossiermd.notify.Reminders
+import com.dossiermd.ui.design.plural
 import com.dossiermd.ui.design.UndoQueue
 import com.dossiermd.ui.theme.ThemeMode
 import kotlinx.coroutines.CancellationException
@@ -2977,9 +2978,9 @@ class MainViewModel(
                 } else {
                     // Web's toast reads "Document uploaded & encrypted — checking it now".
                     message = if (docs.any { it.scan_status == "pending" }) {
-                        "Uploaded ${docs.size} file(s) — checking it now"
+                        "Uploaded ${plural(docs.size, "file")} — checking it now"
                     } else {
-                        "Uploaded ${docs.size} file(s)."
+                        "Uploaded ${plural(docs.size, "file")}."
                     }
                     UploadOutcome.Success(docs.size)
                 }
@@ -3037,7 +3038,7 @@ class MainViewModel(
                 if (study == null) {
                     uploadTimedOut().also { message = it.message }
                 } else {
-                    message = "Uploaded \"${study.name}\" — ${study.document_count} file(s)."
+                    message = "Uploaded \"${study.name}\" — ${plural(study.document_count, "file")}."
                     UploadOutcome.Success(study.document_count)
                 }
             },
@@ -3697,8 +3698,7 @@ class MainViewModel(
                 "Health Connect → Browse data, then sync here again."
     }
 
-    /** Clear previously-synced Health Connect readings + re-import de-duplicated daily
-     *  totals (fixes inflated steps/calories from before the de-dup fix). */
+    /** Send the last year from Health Connect again, each reading in place of the stored one. */
     fun resyncHealth(
         session: Session,
         integrationsOwner: IntegrationsUiOwner? = null,
@@ -3715,7 +3715,7 @@ class MainViewModel(
                 return@launch
             }
             result
-                .onSuccess { r -> recordHealthSync(session, r.count, false, nights = r.sleepImported); syncMessage = "Re-imported ${healthSyncFigure(r)}, de-duplicated." }
+                .onSuccess { r -> recordHealthSync(session, r.count, false, nights = r.sleepImported); syncMessage = healthReimportMessage(r) }
                 .onFailure { syncMessage = friendlyWriteError(it, "Re-import failed.") }
             syncing = false
         }

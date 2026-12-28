@@ -653,3 +653,29 @@ async def record_audit(
     )
     session.add(row)
     return row
+
+
+async def rollback_keeping_key_unwraps(session: AsyncSession) -> None:
+    """Roll the request back, but keep its log of the family keys it opened.
+
+    For a request that ends its transaction early, to hold no connection during a long wait.
+    Only the aggregated ``key_unwrap`` rows are written again, in a transaction of their own;
+    everything else the request staged is dropped."""
+    transaction = session.sync_session.get_transaction()
+    opened = [
+        (key, entry[1])
+        for key, entry in session.info.get(_KEY_UNWRAP_BUFFER, {}).items()
+        if entry[0] in session and entry[3] is transaction
+    ]
+    await session.rollback()
+    for (family_id, actor_type, actor_id), count in opened:
+        await record_audit(
+            session,
+            actor_type=actor_type,
+            actor_id=actor_id,
+            action=AuditAction.key_unwrap,
+            family_id=family_id,
+            details=AuditDetails(count=count),
+        )
+    if opened:
+        await session.commit()

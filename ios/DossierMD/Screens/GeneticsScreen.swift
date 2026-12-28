@@ -421,7 +421,7 @@ private struct VariantDialog: View {
                         DateField("Tested on (optional)", value: testedOn) { testedOn = $0 }
                         MultilineField("Notes (optional)", text: $notes)
                         ToggleRow(
-                            label: "Allow processing (off = Tier-2, recommended)",
+                            label: "Allow processing (off = kept private, recommended)",
                             checked: allowProcessing
                         ) { allowProcessing = $0 }
                     }

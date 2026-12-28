@@ -23735,6 +23735,12 @@
       "MeasurementBatch": {
         "description": "Bulk ingest \u2014 the seam for device/wearable/health-platform sync.\n\n``measurements`` are RAW dicts (not pre-validated ``MeasurementCreate``) so the\nendpoint can validate each reading individually and **skip** the bad ones rather than\nrejecting the entire sync with a 422 \u2014 a single odd reading (e.g. a future timestamp\nfrom device clock skew) must never block a whole device sync. See the batch endpoint.",
         "properties": {
+          "keep_stored": {
+            "default": false,
+            "description": "Leave out readings without `overwrite` that are already stored, whoever sent them, instead of adding them again. Needs the family's keys.",
+            "title": "Keep Stored",
+            "type": "boolean"
+          },
           "measurements": {
             "items": {
               "additionalProperties": true,
@@ -23798,7 +23804,7 @@
           },
           "skipped_stored": {
             "default": 0,
-            "description": "Overwrite rows left out because the reading is already stored and the request carried no family keys to replace it with.",
+            "description": "Rows left out because the reading is already stored, and either the batch asked to keep stored readings or an overwrite carried no family keys to replace it with.",
             "minimum": 0.0,
             "title": "Skipped Stored",
             "type": "integer"
@@ -50494,6 +50500,19 @@
             "title": "Activity Type",
             "type": "string"
           },
+          "calories": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calories"
+          },
           "class_name": {
             "anyOf": [
               {
@@ -50505,6 +50524,19 @@
               }
             ],
             "title": "Class Name"
+          },
+          "distance_m": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance M"
           },
           "duration_min": {
             "anyOf": [
@@ -50538,6 +50570,19 @@
             "maxItems": 100,
             "title": "Exercises",
             "type": "array"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
           },
           "instructor": {
             "anyOf": [
@@ -50935,6 +50980,176 @@
           "status"
         ],
         "title": "WorkoutSessionOut",
+        "type": "object"
+      },
+      "WorkoutSessionUpdate": {
+        "properties": {
+          "activity_type": {
+            "default": "strength_training",
+            "maxLength": 4096,
+            "title": "Activity Type",
+            "type": "string"
+          },
+          "class_name": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Name"
+          },
+          "duration_min": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Min"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "exercises": {
+            "items": {
+              "$ref": "#/components/schemas/WorkoutExerciseIn"
+            },
+            "maxItems": 100,
+            "title": "Exercises",
+            "type": "array"
+          },
+          "instructor": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructor"
+          },
+          "member_id": {
+            "format": "uuid",
+            "title": "Member Id",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "performed_on": {
+            "format": "date",
+            "title": "Performed On",
+            "type": "string"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RoutePoint"
+                },
+                "maxItems": 100000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route"
+          },
+          "source": {
+            "default": "manual",
+            "maxLength": 4096,
+            "title": "Source",
+            "type": "string"
+          },
+          "source_app": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source App"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "default": "completed",
+            "maxLength": 4096,
+            "title": "Status",
+            "type": "string"
+          },
+          "studio": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studio"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "member_id",
+          "performed_on"
+        ],
+        "title": "WorkoutSessionUpdate",
         "type": "object"
       },
       "WorkoutSetIn": {
@@ -93222,7 +93437,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/WorkoutSessionCreate"
+                "$ref": "#/components/schemas/WorkoutSessionUpdate"
               }
             }
           },
@@ -98327,6 +98542,12 @@
           "MeasurementBatch": {
             "description": "Bulk ingest \u2014 the seam for device/wearable/health-platform sync.\n\n``measurements`` are RAW dicts (not pre-validated ``MeasurementCreate``) so the\nendpoint can validate each reading individually and **skip** the bad ones rather than\nrejecting the entire sync with a 422 \u2014 a single odd reading (e.g. a future timestamp\nfrom device clock skew) must never block a whole device sync. See the batch endpoint.",
             "properties": {
+              "keep_stored": {
+                "default": false,
+                "description": "Leave out readings without `overwrite` that are already stored, whoever sent them, instead of adding them again. Needs the family's keys.",
+                "title": "Keep Stored",
+                "type": "boolean"
+              },
               "measurements": {
                 "items": {
                   "additionalProperties": true,
@@ -98390,7 +98611,7 @@
               },
               "skipped_stored": {
                 "default": 0,
-                "description": "Overwrite rows left out because the reading is already stored and the request carried no family keys to replace it with.",
+                "description": "Rows left out because the reading is already stored, and either the batch asked to keep stored readings or an overwrite carried no family keys to replace it with.",
                 "minimum": 0.0,
                 "title": "Skipped Stored",
                 "type": "integer"

@@ -5,10 +5,12 @@ operator console's Data sources card, so the condition picker offered only the c
 concepts — the full code set is searched from `medical_codes`, which only an import fills.
 The worker now queues that import on startup, and from the daily catalog check in case
 startup raced the migrations. Once only: every import path writes the `icd10` status row
-first, so any row means it was already tried (an offline server keeps its one error)."""
+first, so any row means it was already tried (an offline server keeps its one error), except a first import that a
+stopped worker left ``running``."""
 
 from __future__ import annotations
 
+import datetime
 import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -67,6 +69,39 @@ async def test_any_icd10_status_row_means_it_was_already_tried(worker, status):
     await worker.on_startup({"redis": redis})
     await worker.catalog_release_check({"redis": redis})
     assert _code_imports(redis) == []
+
+
+@pytest.mark.parametrize(
+    ("status", "quiet_hours", "imported_before", "queued"),
+    [
+        ("running", 7, False, True),
+        ("running", 5, False, False),
+        ("running", 7, True, False),  # a later import: an operator's click, never automatic
+        ("error", 7, False, False),
+        ("ok", 7, True, False),
+    ],
+)
+async def test_only_an_abandoned_first_import_is_queued_again(
+    worker, status, quiet_hours, imported_before, queued
+):
+    """A worker stopped part-way through left the row ``running`` and blocked every retry."""
+    import app.db as _appdb
+
+    now = datetime.datetime.now(datetime.UTC)
+    async with _appdb.SessionLocal() as session:
+        session.add(
+            CodeSourceStatus(
+                source="icd10",
+                status=status,
+                running_progress=4000,
+                last_import_at=now - datetime.timedelta(days=30) if imported_before else None,
+                updated_at=now - datetime.timedelta(hours=quiet_hours),
+            )
+        )
+        await session.commit()
+    redis = _redis()
+    await worker.catalog_release_check({"redis": redis})
+    assert len(_code_imports(redis)) == int(queued)
 
 
 async def test_a_blank_codes_url_turns_it_off(worker, monkeypatch):

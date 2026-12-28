@@ -2669,8 +2669,8 @@ final class MainViewModel: ObservableObject {
             }
             // Web's toast reads "Document uploaded & encrypted — checking it now".
             message = docs.contains { $0.scan_status == "pending" }
-                ? "Uploaded \(docs.count) file(s) — checking it now"
-                : "Uploaded \(docs.count) file(s)."
+                ? "Uploaded \(docs.count) file\(docs.count == 1 ? "" : "s") — checking it now"
+                : "Uploaded \(docs.count) file\(docs.count == 1 ? "" : "s")."
             return .Success(count: docs.count)
         } catch {
             if error is CancellationError {
@@ -2723,7 +2723,7 @@ final class MainViewModel: ObservableObject {
                 message = Self.unconfirmedWriteMessage
                 return uploadTimedOut()
             }
-            message = "Uploaded \"\(collection.name)\" — \(collection.document_count) file(s)."
+            message = "Uploaded \"\(collection.name)\" — \(collection.document_count) file\(collection.document_count == 1 ? "" : "s")."
             return .Success(count: collection.document_count)
         } catch {
             if error is CancellationError {
@@ -2997,7 +2997,7 @@ final class MainViewModel: ObservableObject {
         }
     }
 
-    /// Clear previously-synced HealthKit readings + re-import de-duplicated daily totals.
+    /// Send the last year from HealthKit again, each reading in place of the stored one.
     func resyncHealth(session: Session) {
         if syncing { return }
         syncing = true
@@ -3007,7 +3007,7 @@ final class MainViewModel: ObservableObject {
             do {
                 let r = try await repo.resyncHealthFromScratch(session)
                 if Task.isCancelled { return }
-                syncMessage = "Re-imported \(healthSyncFigure(r)), de-duplicated."
+                syncMessage = healthReimportMessage(r)
             } catch {
                 if Task.isCancelled { return }
                 syncMessage = friendlyWriteError(error, "Re-import failed.")
@@ -3123,6 +3123,11 @@ func healthSyncFigure(_ result: HealthSyncResult) -> String {
         clauses.append("\(result.heldForKeys) waiting until your encryption keys are unlocked")
     }
     return clauses.isEmpty ? synced : "\(synced) (\(clauses.joined(separator: "; ")))"
+}
+
+/// What a "Re-import" says. No later sync finishes one that missed something. Twin: Android `healthReimportMessage`.
+func healthReimportMessage(_ result: HealthSyncResult) -> String {
+    "Re-imported \(healthSyncFigure(result))." + (result.complete ? "" : " Re-import again to get the rest.")
 }
 
 /// True when a sync has something for ``healthSyncFigure(_:)`` to report. Keyed on the reading

@@ -475,13 +475,6 @@ final class TokenRefreshOwnershipTests: XCTestCase {
         XCTAssertEqual(tokens.sealedRefresh(), other)
     }
 
-    /// T114: the HealthKit first-sync marker is session state (Android's dataStore.clear() drops it),
-    /// so the next account's first sync must not take the resume path.
-    func testClearDropsTheFirstSyncFlag() {
-        UserDefaults.standard.set(true, forKey: "health_first_sync_started")
-        tokens.clear()
-        XCTAssertNil(UserDefaults.standard.object(forKey: "health_first_sync_started"))
-    }
 }
 
 /// An async gate a test opens by hand; waiting on it ignores cancellation, like a POST on the wire.
