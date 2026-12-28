@@ -2027,23 +2027,35 @@ async def test_reminders_turned_on_again_keep_which_one_a_dose_answered(client, 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("while_off", [False, True])
+@pytest.mark.parametrize(
+    ("before", "taken", "after", "answered"),
+    [
+        (["08:00", "20:00"], "20:00", ["08:00", "21:00"], "21:00"),
+        # The first time, not the nearest one, or the untaken dose would lose its reminder.
+        (["08:00", "12:00"], "08:00", ["05:00", "09:00"], "05:00"),
+    ],
+)
 async def test_a_dose_keeps_its_reminder_when_the_time_changes_while_reminders_are_off(
-    client, monkeypatch
+    client, monkeypatch, before, taken, after, answered, while_off
 ):
     base, sid, h, _, _ = await _dose_day(
-        client, monkeypatch, "dose-retime@example.com", [{"time": "08:00"}, {"time": "20:00"}]
+        client,
+        monkeypatch,
+        f"dose-retime{taken[:2]}{while_off}@example.com",
+        [{"time": t} for t in before],
     )
     unit = base.rsplit("/", 1)[1]
-    r = await client.post(
-        f"{base}/supplements/{sid}/log", json={"reminder_time": "20:00"}, headers=h
-    )
+    r = await client.post(f"{base}/supplements/{sid}/log", json={"reminder_time": taken}, headers=h)
     assert r.status_code == 201, r.text
     schedule = (await client.get(f"{base}/supplements", headers=h)).json()[0]["schedule"]
     await _patch(client, unit, h, sid, {"schedule": {**schedule, "remind": False}})
-    later = [{"time": "08:00"}, {"time": "21:00"}]
-    back = await _patch(client, unit, h, sid, {"schedule": {**schedule, "slots": later}})
-    assert back["reminder_times"] == ["08:00", "21:00"]
-    assert back["answered_times"] == ["21:00"]
+    schedule["slots"] = [{"time": t} for t in after]
+    if while_off:
+        await _patch(client, unit, h, sid, {"schedule": {**schedule, "remind": False}})
+    back = await _patch(client, unit, h, sid, {"schedule": schedule})
+    assert back["reminder_times"] == after
+    assert back["answered_times"] == [answered]
 
 
 @pytest.mark.asyncio

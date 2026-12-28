@@ -1181,6 +1181,18 @@ async def clear_reminders(session: AsyncSession, supp: Supplement) -> None:
     await session.flush()
 
 
+def _slot_times(schedule: DoseSchedule) -> list[str]:
+    return sorted({slot.time for slot in schedule.slots if slot.time})
+
+
+def _retimed(old: Sequence[str | None], new: Sequence[str]) -> dict[str | None, str]:
+    """Which new time each changed one became, in the order of the day. Empty when an edit also
+    added or removed times, as nothing then says which is which."""
+    was = [t for t in old if t not in new]
+    now = [t for t in new if t not in old]
+    return dict(zip(was, now, strict=True)) if len(was) == len(now) else {}
+
+
 async def set_reminders(
     session: AsyncSession,
     *,
@@ -1191,6 +1203,7 @@ async def set_reminders(
     principal: Principal,
     today: datetime.date,
     until: datetime.date | None = None,
+    previous_times: Sequence[str] = (),
     cipher: FamilyCipher | None = None,
 ) -> None:
     """Replace this supplement's reminders with the recurring events its schedule asks for
@@ -1198,7 +1211,9 @@ async def set_reminders(
     slot), each carrying the schedule's timezone so its clock time means that zone's wall
     clock. ``today`` is the first day a reminder may land on (see ``_reminder_start``).
     ``until`` stops the recurrence on that date — a finite course doesn't nudge forever, and
-    a cycle phase whose first day falls after it is never armed at all."""
+    a cycle phase whose first day falls after it is never armed at all.
+    ``previous_times`` are the schedule's times before this edit, for when no reminder is left
+    to say what they were."""
     from app.security.locks import acquire_family_crypto_lock
 
     await acquire_family_crypto_lock(session, supp.family_id, blocking=True)
@@ -1263,15 +1278,13 @@ async def set_reminders(
     # They answer the new reminder at the same time, or the one that time was changed to, so an edit
     # doesn't ask for them again.
     new_times = sorted({ev.scheduled_time for ev in created_events if ev.scheduled_time})
-    was = [t for t in old_times if t not in new_times]
-    now = [t for t in new_times if t not in old_times]
-    retimed = dict(zip(was, now, strict=True)) if len(was) == len(now) else {}
+    retimed = _retimed(old_times or previous_times, new_times)
     if new_times and not old_times:
-        # Reminders were off, so only the answered times are known: each is the nearest new one.
-        retimed = {
-            t: min(new_times, key=lambda n: abs(_minutes(n) - _minutes(t)))
-            for t in {clock for _, clock in answers if _is_clock_time(clock)}
-        }
+        # Reminders were off, and one moved in the calendar was at none of the schedule's times:
+        # it is the nearest new one.
+        for t in {clock for _, clock in answers if _is_clock_time(clock)}:
+            if t not in previous_times:
+                retimed[t] = min(new_times, key=lambda n: abs(_minutes(n) - _minutes(t)))
     moved: set[tuple[uuid.UUID, datetime.date | None]] = set()
     for intake, old_clock in answers:
         clock = old_clock if old_clock in new_times else retimed.get(old_clock)
@@ -1791,11 +1804,22 @@ async def update_supplement(
             principal=principal,
             today=_reminder_start(schedule, supp.started_on, today),
             until=until,
+            previous_times=_slot_times(current_schedule),
             cipher=cipher,
         )
     elif schedule_changed:
-        # Reminders turned off, or the item is inactive: nothing left to nudge for.
+        # Reminders turned off, or the item is inactive: nothing left to nudge for. A logged dose
+        # still follows its time, for when they come back.
         await clear_reminders(session, supp)
+        retimed = _retimed(_slot_times(current_schedule), _slot_times(schedule))
+        for intake in await session.scalars(
+            select(SupplementIntake).where(
+                SupplementIntake.supplement_id == supp.id,
+                SupplementIntake.reminder_time.in_([t for t in retimed if t]),
+                SupplementIntake.taken_on >= today - datetime.timedelta(days=1),
+            )
+        ):
+            intake.reminder_time = retimed[intake.reminder_time]
     previous_update = (
         previous_update.replace(tzinfo=datetime.UTC)
         if previous_update.tzinfo is None
