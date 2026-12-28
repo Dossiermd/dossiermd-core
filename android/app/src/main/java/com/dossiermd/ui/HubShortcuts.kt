@@ -70,9 +70,9 @@ internal data class HubFavoriteSnapshot(val hubs: List<HubSummaryOut>, val alias
 internal const val HUB_STAR_NEEDS_KEY =
     "This shortcut can't be changed here, because this device doesn't have the key for private entries."
 
-/** Whether a star that needs the private key may stand for a hub of this condition. */
-internal fun mayStandForHubOf(needKey: Set<String>, recordId: String?): Boolean =
-    recordId != null && needKey.any { it == recordId || it.startsWith("r:$recordId:") }
+/** The stars that may stand for any hub of this condition: until one is told, its hub is unknown. */
+internal fun starsOfCondition(ids: Collection<String>, recordId: String?): List<String> =
+    if (recordId == null) emptyList() else ids.filter { it == recordId || it.startsWith("r:$recordId:") }
 
 /** A5 redirects a customised virtual ID to its UUID. Ordinary stale IDs remain omitted.
  * Identity mappings replace older redirects after Revert; legacy pins use the first server hub. */
@@ -229,30 +229,37 @@ internal fun FavoriteHubButton(
     LaunchedEffect(session.me.id, session.activeFamilyId, session.me.favorite_hubs) { HubShortcutFavorites.sync(session) }
     val mappings = HubShortcutFavorites.aliases(session)
     val aliases = mappings.filterValues { it == recordId }.keys.toList()
-    val unresolvedLegacyPin = legacyRecordId != null && legacyRecordId in ids && mappings[legacyRecordId] == null
+    val needKey = HubShortcutFavorites.needKey(session)
+    val unresolved = starsOfCondition(ids, legacyRecordId).filter { it != recordId && mappings[it] == null && it !in needKey }
     var retry by remember(repo, session.me.id, session.activeFamilyId, recordId) { mutableIntStateOf(0) }
     val aliasRead by key(repo, session.me.id, session.activeFamilyId, recordId) {
-        load(listOf(legacyRecordId, memberId, ids, retry, OfflineState.offline, "hub-pin-alias")) {
-            if (unresolvedLegacyPin && memberId != null && legacyRecordId != null) {
+        load(listOf(legacyRecordId, memberId, ids, unresolved, retry, OfflineState.offline, "hub-pin-alias")) {
+            if (unresolved.isEmpty() || memberId == null) emptyList() else {
                 val epoch = HubLauncherShortcuts.sessionEpoch()
                 val list = repo.api.memberHubs(session.activeFamilyId, memberId)
-                val resolved = resolveHubFavorites(repo.api, session.activeFamilyId, listOf(legacyRecordId), list)
+                val resolved = resolveHubFavorites(repo.api, session.activeFamilyId, unresolved, list)
                 coroutineContext.ensureActive()
-                HubShortcutFavorites.rememberAliases(resolved.aliases, session, epoch, resolved.needKey, listOf(legacyRecordId))
+                HubShortcutFavorites.rememberAliases(resolved.aliases, session, epoch, resolved.needKey, unresolved)
+                unresolved
             }
-            true
         }
     }
     val favorite = recordId in ids || ids.any { it in aliases }
     // Unstarring removes only the ids known to be this hub, so it never needs the key.
-    val needsKey = !favorite && mayStandForHubOf(HubShortcutFavorites.needKey(session), legacyRecordId)
+    val needsKey = !favorite && starsOfCondition(needKey, legacyRecordId).isNotEmpty()
+    // A star that was asked for and is still unresolved was removed: it holds nothing back.
+    val waiting = !aliasRead?.getOrNull().orEmpty().containsAll(unresolved)
+    val failed = waiting && aliasRead?.isFailure == true
     var toldNeedsKey by remember(repo, session.me.id, session.activeFamilyId, recordId) { mutableStateOf(false) }
-    val label = if (needsKey) HUB_STAR_NEEDS_KEY else if (favorite) "Remove from shortcuts" else "Add to shortcuts"
+    val label = if (failed) "Try again to load shortcuts" else if (needsKey) HUB_STAR_NEEDS_KEY else if (favorite) "Remove from shortcuts" else "Add to shortcuts"
     val write = rememberFormWrite(listOf(repo, session.me.id, session.activeFamilyId, recordId))
     Column {
-        IconToggleButton(checked = favorite, enabled = !write.busy && !HubShortcutFavorites.busy && !OfflineState.offline && !unresolvedLegacyPin,
+        IconToggleButton(checked = favorite, enabled = !write.busy && !HubShortcutFavorites.busy && !OfflineState.offline && (!waiting || failed),
             onCheckedChange = {
-                if (OfflineState.offline || unresolvedLegacyPin) return@IconToggleButton
+                if (OfflineState.offline || waiting) {
+                    if (failed) retry++
+                    return@IconToggleButton
+                }
                 if (needsKey) {
                     toldNeedsKey = true
                     HubShortcutsRefresh.bump() // The key may have arrived since the stars were read.
@@ -275,10 +282,6 @@ internal fun FavoriteHubButton(
         if (needsKey && toldNeedsKey) AlertDialog(onDismissRequest = { toldNeedsKey = false },
             confirmButton = { TextButton(onClick = { toldNeedsKey = false }) { Text("Close") } },
             text = { Text(HUB_STAR_NEEDS_KEY) })
-        if (aliasRead?.isFailure == true && unresolvedLegacyPin) {
-            MutedText("Couldn't load this shortcut's hub.")
-            TextButton(onClick = { retry++ }) { Text("Try again") }
-        }
     }
 }
 

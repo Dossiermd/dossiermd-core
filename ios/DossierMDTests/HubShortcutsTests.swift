@@ -76,11 +76,24 @@ final class HubShortcutsTests: XCTestCase {
         XCTAssertEqual(["r:private:0"], toggledFavoriteHubs(ids, "uuid", aliases: ["r:record:0"]))
     }
 
-    func testAStarThatNeedsTheKeyMayStandOnlyForAHubOfItsCondition() {
-        XCTAssertTrue(mayStandForHubOf(["r:record:1"], "record"))
-        XCTAssertTrue(mayStandForHubOf(["record"], "record"))
-        XCTAssertFalse(mayStandForHubOf(["r:record-2:0", "uuid"], "record"))
-        XCTAssertFalse(mayStandForHubOf(["r:record:0"], nil))
+    func testAStarMayStandOnlyForAHubOfItsCondition() {
+        let ids = ["r:record:1", "record", "r:record-2:0", "uuid"]
+        XCTAssertEqual(["r:record:1", "record"], starsOfCondition(ids, "record"))
+        XCTAssertEqual([], starsOfCondition(ids, nil))
+    }
+
+    @MainActor func testStarsThatNeedTheKeyAreForgottenOnceAnswered() throws {
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u","email":"u@example.com","display_name":"Test","favorite_hubs":["r:record:0"]}"#.utf8))
+        let session = Session(me: me, activeFamilyId: "f", selfMemberId: nil, flagResolution: .resolved)
+        let favorites = HubShortcutFavorites()
+        _ = favorites.sync(session)
+        let epoch = HubLauncherShortcuts.sessionEpoch()
+        favorites.rememberAliases(["r:record:0": "uuid"], session, epoch: epoch)
+        favorites.rememberAliases([:], session, epoch: epoch, needKey: ["r:record:0"], asked: ["r:record:0"])
+        XCTAssertEqual(["r:record:0"], favorites.needKey(session))
+        XCTAssertTrue(favorites.aliases(session).isEmpty)
+        favorites.rememberAliases([:], session, epoch: epoch, asked: ["r:record:0"])
+        XCTAssertTrue(favorites.needKey(session).isEmpty)
     }
 
     func testAnyOtherRefusalOfAPinStillFailsTheWholeResolution() async throws {

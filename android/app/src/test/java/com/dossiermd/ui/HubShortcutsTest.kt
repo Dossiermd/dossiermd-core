@@ -75,11 +75,10 @@ class HubShortcutsTest {
         }
     }
 
-    @Test fun aStarThatNeedsTheKeyMayStandOnlyForAHubOfItsCondition() {
-        assertTrue(mayStandForHubOf(setOf("r:record:1"), "record"))
-        assertTrue(mayStandForHubOf(setOf("record"), "record"))
-        assertFalse(mayStandForHubOf(setOf("r:record-2:0", "uuid"), "record"))
-        assertFalse(mayStandForHubOf(setOf("r:record:0"), null))
+    @Test fun aStarMayStandOnlyForAHubOfItsCondition() {
+        val ids = listOf("r:record:1", "record", "r:record-2:0", "uuid")
+        assertEquals(listOf("r:record:1", "record"), starsOfCondition(ids, "record"))
+        assertEquals(emptyList<String>(), starsOfCondition(ids, null))
     }
 
     @Test fun toggleAddsAtTheEndAndDeduplicates() {
