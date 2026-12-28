@@ -15,5 +15,5 @@ export function adoptZoneLabel(accountTz: string): string {
 /** The dose schedule editor's line under that switch: it moves the whole family's reminders.
  *  TWIN: Android ui/Inbox.kt ↔ iOS UI/Inbox.swift. */
 export function adoptZoneHint(accountTz: string): string {
-  return `Everyone's reminders for this will come at these times in ${zoneCity(accountTz)}.`;
+  return `Everyone's reminders for this will come at these times in ${zoneCity(accountTz)}. After you save, check which of today's doses are marked as taken.`;
 }

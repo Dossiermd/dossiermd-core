@@ -117,7 +117,8 @@ fun adoptZoneLabel(accountTz: String): String = "Use ${zoneCity(accountTz)} time
 /** The dose schedule editor's line under that switch: it moves the whole family's reminders.
  *  TWIN: web/src/lib/zoneNote.ts ↔ iOS UI/Inbox.swift. */
 fun adoptZoneHint(accountTz: String): String =
-    "Everyone's reminders for this will come at these times in ${zoneCity(accountTz)}."
+    "Everyone's reminders for this will come at these times in ${zoneCity(accountTz)}. " +
+        "After you save, check which of today's doses are marked as taken."
 
 /** The "N forwarded emails to file" line; null when nothing is waiting. */
 fun homeInboxLine(n: Int): String? = when {

@@ -20,7 +20,6 @@ import unicodedata
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Literal
-from zoneinfo import ZoneInfo
 
 from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException, status
@@ -66,7 +65,6 @@ from app.services.catalogue_budget import (
 )
 from app.services.dose_schedule import (
     AVAILABILITY_HORIZON_DAYS,
-    SLOT_LABELS,
     adherence_availability,
     derived_frequency,
     effective_schedule,
@@ -1157,80 +1155,24 @@ async def open_span(
     return span
 
 
-def _slot_clock(slot: DoseSlot) -> datetime.time:
-    """When a dose time is meant: its time, else its label's usual one, else midday."""
-    label = SLOT_LABELS.get(slot.label or "")
-    return datetime.time.fromisoformat(slot.time or (label[1] if label else "12:00"))
-
-
-async def _refile_recent_doses(
-    session: AsyncSession,
-    supp: Supplement,
-    old: DoseSchedule,
-    new: DoseSchedule,
-    now: datetime.datetime,
-) -> list[tuple[SupplementIntake, str | None]]:
-    """After a move to another time zone, move the doses filed since yesterday along with the
-    dose time each one answered: to the new schedule's dose time closest to that moment. So
-    08:00 on Monday in Auckland (Sunday 13:00 in Los Angeles) becomes Sunday's 08:00 there, and
-    22:00 in Zurich (midnight in Dubai) stays that evening's 22:00. Nothing just taken is asked
-    for again at once, and no reminder is skipped for a dose taken long before it.
-
-    The dose time comes from the reminder a dose names, else each dose uses up its day's earliest,
-    as in ``covered_dose_reminders``. A dose on a day without one stays, and so does one that would
-    land after the course's end. One may land before the item's start, or in a pause: that day
-    expects nothing, but the first day still asks for its own dose. Older days were scored in the
-    old zone and stay.
-
-    Returns each moved dose with the time of the reminder it now answers, for ``set_reminders``."""
-    if not old.tz or not new.tz or old.tz == new.tz:
-        return []
-    old_zone, new_zone = ZoneInfo(old.tz), ZoneInfo(new.tz)
-    one_day = datetime.timedelta(days=1)
-    since = local_today(old.tz, now) - one_day
-    by_day: dict[datetime.date, list[tuple[SupplementIntake, str | None]]] = {}
-    for intake, clock in await session.execute(
-        select(SupplementIntake, CalendarEvent.scheduled_time)
-        .outerjoin(CalendarEvent, SupplementIntake.reminder_event_id == CalendarEvent.id)
-        .where(
+async def _pull_back_future_doses(
+    session: AsyncSession, supp: Supplement, today: datetime.date
+) -> None:
+    """After a move west, a dose already taken can be dated tomorrow: file it on ``today``, so
+    tomorrow's reminder still comes. Every other dose keeps its date. Which dose time it stands
+    for in the new zone can't be known, so the editor asks the person to check today's doses."""
+    ahead = await session.scalars(
+        select(SupplementIntake).where(
             SupplementIntake.supplement_id == supp.id,
             SupplementIntake.family_id == supp.family_id,
-            SupplementIntake.taken_on >= since,
+            SupplementIntake.taken_on > today,
         )
-        .order_by(func.coalesce(SupplementIntake.taken_at, SupplementIntake.created_at))
-    ):
-        by_day.setdefault(intake.taken_on, []).append((intake, clock))
-    refiled: list[tuple[SupplementIntake, str | None]] = []
-    for day, doses in by_day.items():
-        if not expected_doses(old, day):
-            continue
-        free = sorted(old.slots, key=lambda s: (s.time is not None, s.time or ""))
-        # The doses that name a reminder take its time first; the rest share what is left.
-        for intake, clock in sorted(doses, key=lambda dose: dose[1] is None):
-            slot = next((s for s in free if s.time == clock), None) if clock else None
-            slot = slot or (free[0] if free else None)
-            if slot is None:
-                continue  # more doses than the day asks for
-            free.remove(slot)
-            meant = datetime.datetime.combine(day, _slot_clock(slot), old_zone)
-            there = meant.astimezone(new_zone).replace(tzinfo=None)
-            near = [there.date() + n * one_day for n in (0, -1, 1)]
-            times = [
-                (datetime.datetime.combine(on, _slot_clock(s)), s.time)
-                for on in near
-                if expected_doses(new, on)
-                for s in new.slots
-            ]
-            if not times:
-                continue
-            at, answers = min(times, key=lambda t: abs(t[0] - there))
-            if supp.ended_on is not None and at.date() > supp.ended_on:
-                continue
-            intake.taken_on = at.date()
-            intake.reminder_event_id = intake.reminder_on = None
-            refiled.append((intake, answers))
+    )
+    for intake in ahead:
+        intake.taken_on = today
+        # A reminder has one dose a day, and today's may already have its own.
+        intake.reminder_event_id = intake.reminder_on = None
     await session.flush()
-    return refiled
 
 
 async def clear_reminders(session: AsyncSession, supp: Supplement) -> None:
@@ -1263,15 +1205,13 @@ async def set_reminders(
     today: datetime.date,
     until: datetime.date | None = None,
     cipher: FamilyCipher | None = None,
-    refiled: Sequence[tuple[SupplementIntake, str | None]] = (),
 ) -> None:
     """Replace this supplement's reminders with the recurring events its schedule asks for
     (``dose_schedule.reminder_event_specs``: one per timed slot, a cycle one per on-day per
     slot), each carrying the schedule's timezone so its clock time means that zone's wall
     clock. ``today`` is the first day a reminder may land on (see ``_reminder_start``).
     ``until`` stops the recurrence on that date — a finite course doesn't nudge forever, and
-    a cycle phase whose first day falls after it is never armed at all. ``refiled``
-    (``_refile_recent_doses``) are doses to name for the new reminder at the given time."""
+    a cycle phase whose first day falls after it is never armed at all."""
     from app.security.locks import acquire_family_crypto_lock
 
     await acquire_family_crypto_lock(session, supp.family_id, blocking=True)
@@ -1339,14 +1279,6 @@ async def set_reminders(
         if same and (intake.reminder_on is None or (same[0].id, intake.reminder_on) not in moved):
             moved.add((same[0].id, intake.reminder_on))
             intake.reminder_event_id = same[0].id
-    for intake, answers_at in refiled:
-        same = [
-            ev for ev in created_events if ev.scheduled_time and ev.scheduled_time == answers_at
-        ]
-        same.sort(key=lambda ev: ev.scheduled_for != intake.taken_on)
-        if same and (same[0].id, intake.taken_on) not in moved:
-            moved.add((same[0].id, intake.taken_on))
-            intake.reminder_event_id, intake.reminder_on = same[0].id, intake.taken_on
     if supp.exclude_from_processing and created_events:
         async with family_cipher_scope(
             session,
@@ -1699,11 +1631,8 @@ async def update_supplement(
         and supp.ended_on < begins
     ):
         raise RegimenDatesReversed
-    refiled = (
-        await _refile_recent_doses(session, supp, current_schedule, new_schedule, now)
-        if new_schedule is not None
-        else []
-    )
+    if new_schedule is not None and new_schedule.tz and new_schedule.tz != current_schedule.tz:
+        await _pull_back_future_doses(session, supp, local_today(new_schedule.tz, now))
     # Reminders are rebuilt only when something they depend on changed: the schedule, a
     # reactivation, a start bound, or a course end date (`recurrence_until`).
     schedule = new_schedule or current_schedule
@@ -1863,7 +1792,6 @@ async def update_supplement(
             today=_reminder_start(schedule, supp.started_on, today),
             until=until,
             cipher=cipher,
-            refiled=refiled,
         )
     elif schedule_changed:
         # Reminders turned off, or the item is inactive: nothing left to nudge for.

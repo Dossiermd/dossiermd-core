@@ -198,6 +198,6 @@
   "adopt_zone": {
     "zone": "America/Los_Angeles",
     "label": "Use Los Angeles time",
-    "hint": "Everyone's reminders for this will come at these times in Los Angeles."
+    "hint": "Everyone's reminders for this will come at these times in Los Angeles. After you save, check which of today's doses are marked as taken."
   }
 }
