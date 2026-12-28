@@ -9,9 +9,10 @@ import { toast } from "sonner";
 import { api, ApiError, sessionIdentity, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
 import { DataExportPage } from "./DataExportPage";
 import unlockPage from "../../../shared/dossiermd-unlock.html?raw";
-
-vi.mock("@/lib/opaqueAccount", async (original) =>
-  (await import("@/test/passwordProof")).withoutExchange(await original()));
+import { passwordHashAccount } from "@/test/accountMode";
+import { beforeEach as beforeEachAccountMode } from "vitest";
+// These suites describe a password-hash account: the form sends its password as before.
+beforeEachAccountMode(() => { passwordHashAccount(); });
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 const owner = vi.hoisted(() => ({ id: "family", role: "member" }));
 vi.mock("@/providers/UnitProvider", () => ({ useUnit: () => ({ activeUnit: owner }) }));
@@ -22,6 +23,8 @@ vi.mock("@/providers/AuthProvider", async (importOriginal) => ({
 vi.mock("@/lib/featureFlags", () => ({ useOperatorFlag: () => () => true }));
 vi.mock("@/components/EraseFamilyDialog", () => ({ EraseFamilyCard: () => null }));
 vi.mock("@/components/ClaimSelfDialog", () => ({ ClaimSelfDialog: () => null }));
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); owner.id = "family"; owner.role = "member"; });
 function mount() { vi.spyOn(api, "unitUsage").mockResolvedValue({ archive_import_enabled: true } as never); vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false }); render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><DataExportPage /></MemoryRouter></QueryClientProvider>); }
 it("does not reuse family's A import capability when B is selected", async () => {
