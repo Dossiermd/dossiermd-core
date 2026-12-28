@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import type { TakeOwnerProof } from "@/lib/ownerAdmission";
 
 /**
  * The re-auth forms without the password exchange, for tests of what surrounds it. Use it as
@@ -14,12 +15,22 @@ export const proofOf = (password: string) => ({ opaque_ceremony_id: "ceremony", 
 /** The finish of a password change, as the stand-in sends it. */
 export const changeOf = (current: string, next: string) => ({ ke3: `proves ${current}`, opaque_record: `record of ${next}` });
 
+/** What each proof's start carried of a mailed sign-in code, newest last. */
+export const admittedWith: ReturnType<TakeOwnerProof>[] = [];
+const started = (admission?: TakeOwnerProof) => { admittedWith.push(admission?.()); };
+
 export const withoutExchange = (actual: object) => ({
   ...actual,
-  passwordProofFields: async (field: string, password: string, _account: unknown, opts?: { omit?: boolean }) =>
-    ({ ...(opts?.omit ? {} : { [field]: "" }), ...proofOf(password) }),
-  opaqueEmailChangeFields: async ({ newEmail, password }: { newEmail: string; password: string }) =>
-    ({ current_password: "", opaque_rebind: `record under ${newEmail}`, ...proofOf(password) }),
-  changeOpaquePassword: async (p: { currentPassword: string; newPassword: string; secondFactor?: SecondFactor }) =>
-    api.opaqueChangePasswordFinish({ ...changeOf(p.currentPassword, p.newPassword), ...await p.secondFactor?.() } as never),
+  passwordProofFields: async (field: string, password: string, _account: unknown, opts?: { omit?: boolean; admission?: TakeOwnerProof }) => {
+    started(opts?.admission);
+    return { ...(opts?.omit ? {} : { [field]: "" }), ...proofOf(password) };
+  },
+  opaqueEmailChangeFields: async ({ newEmail, password, admission }: { newEmail: string; password: string; admission?: TakeOwnerProof }) => {
+    started(admission);
+    return { current_password: "", opaque_rebind: `record under ${newEmail}`, ...proofOf(password) };
+  },
+  changeOpaquePassword: async (p: { currentPassword: string; newPassword: string; secondFactor?: SecondFactor; admission?: TakeOwnerProof }) => {
+    started(p.admission);
+    return api.opaqueChangePasswordFinish({ ...changeOf(p.currentPassword, p.newPassword), ...await p.secondFactor?.() } as never);
+  },
 });

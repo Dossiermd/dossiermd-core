@@ -2706,7 +2706,7 @@ async def opaque_invitation_finish(
     )
 
 
-class OpaqueProofStartIn(BaseModel):
+class OpaqueProofStartIn(OwnerAdmissionRequest):
     model_config = ConfigDict(extra="forbid")
 
     ke1: str = Field(max_length=200)  # base64url of 98B KE1
@@ -2725,14 +2725,25 @@ class OpaqueProofStartOut(BaseModel):
 
 
 async def _charged_proof_start(
-    redis: Any, current: CurrentUser, request: Request, ke1: str, *, purpose: Any, prefix: str
+    redis: Any,
+    current: CurrentUser,
+    request: Request,
+    req: OpaqueProofStartIn | OpaqueChangePasswordStartIn,
+    *,
+    purpose: Any,
+    prefix: str,
 ) -> tuple[str, str]:
     """Open a current-credential proof and charge the account's failure budget for it now.
     ``KE2`` lets the caller test one password guess offline whether or not it ever sends
-    ``KE3``, so the charge cannot wait for the final message; a valid ``KE3`` clears it."""
-    reservation = await admit_authenticated(redis, current, request, purpose)
+    ``KE3``, so the charge cannot wait for the final message; a valid ``KE3`` clears it.
+
+    A mailed code's grant is spent here, because this step is the one that waits. It admits
+    this one proof, charged like any other; the request that carries the ``KE3`` needs no
+    admission of its own (``admit_authenticated``, ``charged_at_start``)."""
+    _decode_b64_exact(req.ke1, 98, "ke1")  # a malformed request spends no grant
+    reservation = await admit_authenticated(redis, current, request, purpose, owner_proof=req)
     try:
-        ceremony_id, ke2 = await start_credential_proof(redis, current.user, ke1, prefix=prefix)
+        ceremony_id, ke2 = await start_credential_proof(redis, current.user, req.ke1, prefix=prefix)
     except BaseException:
         with contextlib.suppress(Exception):
             await auth_finish(redis, reservation, outcome="cancelled")
@@ -2761,7 +2772,7 @@ async def opaque_reauth_start(
         else None
     )
     ceremony_id, ke2 = await _charged_proof_start(
-        redis, current, request, req.ke1, purpose="reauth", prefix="reauth"
+        redis, current, request, req, purpose="reauth", prefix="reauth"
     )
     if blinded is None:
         return OpaqueProofStartOut(ceremony_id=ceremony_id, ke2=ke2)
@@ -2819,7 +2830,7 @@ async def opaque_reauth_finish(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-class OpaqueChangePasswordStartIn(BaseModel):
+class OpaqueChangePasswordStartIn(OwnerAdmissionRequest):
     model_config = ConfigDict(extra="forbid")
 
     ke1: str = Field(max_length=200)  # proof of the CURRENT password
@@ -2877,7 +2888,7 @@ async def opaque_change_password_start(
         raise HTTPException(status.HTTP_409_CONFLICT, OPAQUE_NOT_ENROLLED)
     next_version = current.user.opaque_cred_version + 1
     ceremony_id, ke2 = await _charged_proof_start(
-        redis, current, request, req.ke1, purpose="credential_change", prefix="pwchange"
+        redis, current, request, req, purpose="credential_change", prefix="pwchange"
     )
     evaluation = await get_khs_client().evaluate_oprf(
         user_ref=str(current.user_id), cred_version=next_version, blinded_element=blinded

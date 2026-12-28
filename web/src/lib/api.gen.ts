@@ -19807,10 +19807,14 @@ export interface components {
         };
         /** OpaqueChangePasswordStartIn */
         OpaqueChangePasswordStartIn: {
+            /** Attempt Grant */
+            attempt_grant?: string | null;
             /** Blinded Element */
             blinded_element: string;
             /** Ke1 */
             ke1: string;
+            /** Preauth Nonce */
+            preauth_nonce?: string | null;
         };
         /** OpaqueChangePasswordStartOut */
         OpaqueChangePasswordStartOut: {
@@ -19932,10 +19936,14 @@ export interface components {
         };
         /** OpaqueProofStartIn */
         OpaqueProofStartIn: {
+            /** Attempt Grant */
+            attempt_grant?: string | null;
             /** Blinded Element */
             blinded_element?: string | null;
             /** Ke1 */
             ke1: string;
+            /** Preauth Nonce */
+            preauth_nonce?: string | null;
         };
         /** OpaqueProofStartOut */
         OpaqueProofStartOut: {
