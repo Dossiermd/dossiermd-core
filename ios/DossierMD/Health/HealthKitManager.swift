@@ -202,7 +202,8 @@ final class HealthKitManager: HealthSyncing {
                     failed = true
                     break
                 }
-                try await emit(rows.map { s in
+                // Sorted again: a CGM reading moved to its minute may now belong before a fingerstick.
+                try await emit(rows.map { s -> HcSample in
                     let app = s.sourceRevision.source.bundleIdentifier
                     let cgm = m.type == .bloodGlucose && isCgmGlucoseOrigin(app)
                     return HcSample(
@@ -210,7 +211,6 @@ final class HealthKitManager: HealthSyncing {
                         measuredAt: cgm ? Self.glucoseMinute(s.startDate) : s.startDate,
                         customMetric: m.custom, originApp: healthConnectOriginLabel(app), isCgm: cgm
                     )
-                // A CGM reading moved to its minute may now belong before a fingerstick.
                 }.sorted { $0.measuredAt < $1.measuredAt })
             }
         }
