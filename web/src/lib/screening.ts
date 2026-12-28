@@ -256,7 +256,9 @@ export function screeningPlan(
     const mine = events.filter((e) => e.screening_key === def.key);
     const doneDates = mine
       .filter((e) => e.status === "completed")
-      .map((e) => e.completed_on ?? e.scheduled_for)
+      // The planned day, or the day it was marked attended if that came first: marking a past
+      // screening attended later does not make it recent.
+      .map((e) => (e.completed_on && e.completed_on < e.scheduled_for ? e.completed_on : e.scheduled_for))
       .sort();
     const lastDone = doneDates.length ? doneDates[doneDates.length - 1] : null;
     if (member.is_deceased) {

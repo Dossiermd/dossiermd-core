@@ -204,4 +204,10 @@ describe("screeningPlan", () => {
       expect(generic.find((p) => p.def.key === "eye_test")!.state).not.toBe("scheduled");
     });
   });
+
+  it.each(fixture.last_done)("planned $scheduled_for, marked attended $completed_on: done $last_done", (row) => {
+    const { last_done, ...dates } = row;
+    const plan = screeningPlan(woman52, [ev({ screening_key: "eye_test", status: "completed", ...dates })], [], TODAY);
+    expect(get(plan, "eye_test").lastDone).toBe(last_done);
+  });
 });

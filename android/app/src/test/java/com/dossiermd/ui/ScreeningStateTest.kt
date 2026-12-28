@@ -81,9 +81,10 @@ class ScreeningStateTest {
 
     @Test fun `only the screening chosen on an event counts, never its title`() {
         // Same vectors as web screening.test.ts ↔ iOS ImmunizationScheduleTests ↔ tests/test_screening_key.py.
-        val rows = JsonParser.parseString(
+        val fixture = JsonParser.parseString(
             javaClass.getResource("/screening_events_v1.json")!!.readText(),
-        ).asJsonObject.getAsJsonArray("events").map { it.asJsonObject }
+        ).asJsonObject
+        val rows = fixture.getAsJsonArray("events").map { it.asJsonObject }
         assertTrue(rows.isNotEmpty())
         for (row in rows) {
             val title = row["title"].asString
@@ -94,6 +95,15 @@ class ScreeningStateTest {
             )
             val counted = screeningPlan(adult(), listOf(event), emptyList(), today).filter { it.lastDone != null }
             assertEquals(title, row.getAsJsonArray("counts_for").map { it.asString }, counted.map { it.def.key })
+        }
+        for (row in fixture.getAsJsonArray("last_done").map { it.asJsonObject }) {
+            val event = EventOut(
+                id = "e1", member_id = "m1", event_type = "screening", title = "", screening_key = "eye_test",
+                scheduled_for = row["scheduled_for"].asString, status = "completed",
+                completed_on = row["completed_on"].takeUnless { it.isJsonNull }?.asString,
+            )
+            val done = screeningPlan(adult(), listOf(event), emptyList(), today).first { it.def.key == "eye_test" }.lastDone
+            assertEquals(row["last_done"].asString, done)
         }
     }
 

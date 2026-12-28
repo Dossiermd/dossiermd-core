@@ -174,7 +174,9 @@ fun screeningPlan(
         val mine = events.filter { it.screening_key == def.key }
         val doneDates = mine
             .filter { it.status == "completed" }
-            .map { it.completed_on ?: it.scheduled_for }
+            // The planned day, or the day it was marked attended if that came first: marking a past
+            // screening attended later does not make it recent.
+            .map { minOf(it.completed_on ?: it.scheduled_for, it.scheduled_for) }
             .sorted()
         val lastDone = doneDates.lastOrNull()
         if (member.is_deceased) {

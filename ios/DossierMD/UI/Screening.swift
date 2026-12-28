@@ -191,7 +191,9 @@ func screeningPlan(
         let mine = events.filter { $0.screening_key == def.key }
         let doneDates = mine
             .filter { $0.status == "completed" }
-            .map { $0.completed_on ?? $0.scheduled_for }
+            // The planned day, or the day it was marked attended if that came first: marking a past
+            // screening attended later does not make it recent.
+            .map { min($0.completed_on ?? $0.scheduled_for, $0.scheduled_for) }
             .sorted()
         let lastDone = doneDates.last
         if member.is_deceased {
