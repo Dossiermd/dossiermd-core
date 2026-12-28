@@ -42,7 +42,7 @@ async def test_requests_are_refused_at_once_while_the_job_holds_the_family(
         # because the job waits for these answers.
         async with asyncio.timeout(5):
             during.append(await dev.get(records))
-        await rotate(session, *rest, **kwargs)
+        return await rotate(session, *rest, **kwargs)
 
     monkeypatch.setattr(key_change, "rotate_tno_family_keys", rotate_with_visitors)
     response = await dev.post(_path(dev), await _body(dev, args))
