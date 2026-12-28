@@ -388,7 +388,8 @@ export interface BucketPoint extends Measurement {
  * midday or hour can fall outside the slice it summarises (Kathmandu's first UTC day starts at
  * 18:15Z), and a chart that keeps only in-window points would drop it. Whole buckets never move.
  * A day's total stands on its own date, or two UTC days would be added into one account day; only
- * what the window's last day already holds of the next UTC day joins it.
+ * what the window's last day already holds of the next UTC day joins it. So east of UTC the hours of
+ * the date before the window stay with that date, outside the chart.
  */
 export function bucketToPoint(d: MeasurementDaily, cumulative = false, within?: InstantWindow): BucketPoint | null {
   if (d.count <= 0 || d.unavailable_reason || d.mixed_units) return null;

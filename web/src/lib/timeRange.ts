@@ -56,11 +56,11 @@ export function inRange(ms: number, sel: TimeRangeSel, now: number = Date.now())
   return (start == null || ms >= start) && ms <= end;
 }
 
-/** Is a whole day (a night, a collection date) within the selected range? Twins: `inRange` in Android and iOS TimeRange. */
+/** Is a whole day (a night, a collection date) within the selected range? A preset of N days is N dates, today included. */
 export function dayInRange(day: string, sel: TimeRangeSel): boolean {
   const days = TIME_RANGE_PRESETS.find((x) => x.key === sel.preset)?.days;
   if (days == null) return inRange(dayStartMs(day), sel);
-  return day >= localDaysAgo(days) && day <= today();
+  return day > localDaysAgo(days) && day <= today();
 }
 
 /** The presets a page may auto-fit to, narrowest first. 7D is deliberately absent: auto-fit

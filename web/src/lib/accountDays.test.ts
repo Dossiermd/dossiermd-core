@@ -67,7 +67,8 @@ describe("account days", () => {
     expect(["2026-06-30", "2026-07-01", "2026-07-07", "2026-07-08"].filter((day) => dayInRange(day, range)))
       .toEqual(["2026-07-01", "2026-07-07"]);
     expect(["2026-07-12", "2026-07-13", "2026-07-20", "2026-07-21"].filter((day) => dayInRange(day, { preset: "7d" })))
-      .toEqual(["2026-07-13", "2026-07-20"]);
+      .toEqual(["2026-07-20"]);
+    expect(dayInRange("2026-07-14", { preset: "7d" })).toBe(true);
   });
 
   it("matches nothing while a typed range is not a date", () => {
