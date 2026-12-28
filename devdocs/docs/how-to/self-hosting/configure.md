@@ -238,7 +238,7 @@ Existing families keep the limits they were created with.
 | Setting | What it turns on |
 | --- | --- |
 | `DM_ARCHIVE_IMPORT_ENABLED` | People can import a portable archive from the app. Off by default. The `import-archive` command works either way. |
-| `DM_MEASUREMENT_COMPACTION` | `on` packs device readings older than `DM_MEASUREMENT_COMPACT_AFTER_DAYS` (30) into encrypted day chunks, which saves a lot of space for wearable and CGM history. `.env.example` sets `on`. Use `shadow` for one night first on an existing large installation. |
+| `DM_MEASUREMENT_COMPACTION` | `on` packs device readings older than `DM_MEASUREMENT_COMPACT_AFTER_DAYS` (30) into encrypted day chunks, which saves a lot of space for wearable and CGM history. `.env.example` sets `on`. |
 | `DM_WITHINGS_CLIENT_ID`, `DM_OURA_CLIENT_ID` and the other connector pairs | Each health-device connection stays off until you register an app with that vendor and set its client id and secret. |
 
 Features inside the apps, such as the assistant, Email in or the hub builder, are switched on and

@@ -204,7 +204,7 @@ data.
        async with SessionLocal() as session:
            a, b = (await session.scalars(select(MedicalRecord).limit(2))).all()
            keys = await _operator_tno_bundle(
-               session, a.family_id, os.environ["RECOVERY_PHRASE"], what="this check"
+               session, a.family_id, os.environ["RECOVERY_PHRASE"], to="run this check"
            )
            with with_vault_bundle(keys):
                async with open_family_cipher(
@@ -259,8 +259,7 @@ showed. An access token, a connector and most background jobs are given the stan
 while the family's own export still includes it, with its flag
 ([the rule every egress path follows](../explanation/security/data-tiers.md#the-rule-every-egress-path-follows)).
 
-On this stack you can check the second half. `python -m app.cli reindex` has no way to take a key,
-so it cannot open a family, and the worker indexes one only with a
+On this stack you can check the second half. The worker indexes a family only with a
 ticket that a document-parsing job leaves for it. The
 [security claims index](../reference/security-claims.md) names the tests that pin the indexing rule.
 

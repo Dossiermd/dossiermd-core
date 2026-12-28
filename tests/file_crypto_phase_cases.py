@@ -127,6 +127,7 @@ async def run_queued_parse_job(harness, monkeypatch):
             kind=KIND_PARSE_DOCUMENT,
             payload={"document_id": str(seed.resource_id)},
         )
+        job_id = job.id
         await setup.commit()
         seen_unwraps = await _unwrap_ids(setup, seed, ai_queue.DOCUMENT_PARSER_PRINCIPAL)
     sessions, probes = [], []
@@ -191,7 +192,7 @@ async def run_queued_parse_job(harness, monkeypatch):
     monkeypatch.setattr(documents, "vision_ocr_available", lambda: False)
     monkeypatch.setattr(extract_llm, "llm_second_read_enabled", lambda: False)
     redis = Redis()
-    assert await process_next_ai_job(factory, redis=redis, job_id=job.id, immediate=True)
+    assert await process_next_ai_job(factory, redis=redis, job_id=job_id, immediate=True)
     assert len(redis.events) == 1
     assert len(redis.jobs) == 1
     assert redis.jobs[0][0:2] == ("reindex_family_job", str(seed.family_id))

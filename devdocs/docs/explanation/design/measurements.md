@@ -109,7 +109,8 @@ of the conversion logic are listed in the
 ## Compaction: packing old device history
 
 High-rate device data would mean one encrypted row, and one decryption, per reading for ever.
-**Compaction** packs it. A nightly job, `compact_measurements`, takes device and health-app
+**Compaction** packs it. During a chart read,
+[`pack_on_read`](gh:app/services/measurement_compaction.py#pack_on_read) takes device and health-app
 readings older than a watermark and packs each series-day into one immutable
 [`MeasurementChunk`](gh:app/models/measurement.py#MeasurementChunk): one chunk per person, metric, custom name,
 unit, source, originating app and UTC day. The chunk is a delta-encoded, zstd-compressed sample document
@@ -118,8 +119,8 @@ family key and bound to its own id through associated data. The packed rows are 
 cuts storage for wearable and glucose-monitor history by roughly 50 to 100 times, and the
 decryption work on reads by about 100 times.
 
-Compaction is **off by default**. An operator sets `DM_MEASUREMENT_COMPACTION` to `off`, `shadow`
-(pack, verify and roll back, keeping only the audit trail) or `on`. The watermark is
+Compaction is **off by default**. An operator sets `DM_MEASUREMENT_COMPACTION` to `on`.
+The watermark is
 `DM_MEASUREMENT_COMPACT_AFTER_DAYS`, 30 days by default. The scope is narrow on purpose:
 
 - only device and health-app sources are packed, so manual entries stay editable rows;
@@ -141,13 +142,12 @@ key rotation, and the portable archive unpacks them into ordinary readings. The 
 the same per-family lock as key rotation, so the two never interleave. The decision is
 [ADR-0026](/adr/0026-measurement-compaction).
 
-The compactor decrypts and re-encrypts, so it needs the family's key. The nightly job has none
-for a [zero-standing-key family](../security/encryption-model.md#zero-standing-key-families), so
-[`pack_on_read`](gh:app/services/measurement_compaction.py#pack_on_read) packs that family's days
-with the keys of a chart read, `GET /measurements/daily`, from a login that may write to the
+The compactor decrypts and re-encrypts, so it needs the family's key, and the server
+[holds none](../security/encryption-model.md#zero-standing-key-families). So it packs a family's
+days with the keys of a chart read, `GET /measurements/daily`, from a login that may write to the
 family. Each such read packs for about one second, oldest days first, and at most one read a minute
 does so. A long history is therefore packed over many visits, and a family that opens no wide chart
-keeps its old readings as ordinary rows. `shadow` mode does nothing for these families.
+keeps its old readings as ordinary rows.
 
 ## Rollups: hour and day buckets for wide charts
 
@@ -168,8 +168,7 @@ exactly. A 90-day view reads about 2,160 hour buckets, each with the true extrem
 Buckets are maintained synchronously. Every write that changes readings re-aggregates the
 affected days inside its own encryption boundary (`_refresh_rollups`), and the computation reads
 the merged rows-and-chunks view, so a bucket always matches the data. Buckets are a derived cache:
-they are left out of backups and archives, and they can be rebuilt with
-`python -m app.cli backfill-rollups`.
+they are left out of backups and archives, and chart reads rebuild them with the keys of the read.
 
 ### Coverage: never draw a confident empty chart
 

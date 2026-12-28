@@ -174,9 +174,6 @@
   "DM_MEASUREMENT_COMPACT_AFTER_DAYS": {
     "type": "int"
   },
-  "DM_MEASUREMENT_COMPACT_MAX_GROUPS": {
-    "type": "int"
-  },
   "DM_MEASUREMENT_EXPLODE_CAP": {
     "type": "int"
   },
@@ -190,12 +187,6 @@
     "type": "int"
   },
   "DM_HUB_DECRYPT_BUDGET": {
-    "type": "int"
-  },
-  "DM_ROLLUP_BACKFILL_MAX_FAMILIES": {
-    "type": "int"
-  },
-  "DM_ROLLUP_BACKFILL_PACE_MS": {
     "type": "int"
   },
   "DM_SEARCH_CACHE_TTL_SECONDS": {
