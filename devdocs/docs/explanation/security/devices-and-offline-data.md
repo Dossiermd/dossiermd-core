@@ -83,15 +83,18 @@ so another app can show them. All of these are cleared when the session ends and
 PIN ([`LocalPhi`](gh:android/app/src/main/java/com/dossiermd/ui/WorkoutDraft.kt#LocalPhi),
 [`LocalPHI.swift`](gh:ios/DossierMD/Data/LocalPHI.swift)). On iOS a document opened from the app
 is also deleted when its preview closes and when the app locks. On Android another app may still be
-reading the file, so files older than an hour are deleted when the app locks and when it starts. For
-a downloaded archive or backup the hour starts again each time you save or share it.
+reading the file, so files older than an hour are deleted when the app locks, when it starts and by a
+background job every few hours ([`OldFilesWorker.kt`](gh:android/app/src/main/java/com/dossiermd/notify/OldFilesWorker.kt)).
+While the app is still running in the background, that job leaves the files only its own screens use,
+such as a photo waiting to be uploaded. For a downloaded archive or backup the hour starts again each
+time you save or share it.
 
 ### The snapshot
 
 The snapshot covers what a person might need at a pharmacy counter or in a clinic basement: people,
 records, medications and supplements with recent intakes and doses, measurements (the server's
-default 90-day window, downsampled), calendar events, sleep, notifications, the food diary for the last
-30 days and the condition-hub views last opened. On Android it also holds recent entries from the daily trackers (journal, cycle,
+default 90-day window, downsampled), calendar events, sleep, notifications, the care team with its
+emergency contacts, the food diary for the last 30 days and the condition-hub views last opened. On Android it also holds recent entries from the daily trackers (journal, cycle,
 check-ins and others); the iOS snapshot does not yet
 ([`VaultSync.kt`](gh:android/app/src/main/java/com/dossiermd/data/offline/VaultSync.kt),
 [`VaultSync.swift`](gh:ios/DossierMD/Data/Offline/VaultSync.swift)). Documents, photos, workouts
@@ -102,6 +105,18 @@ The food diary (meal names, amounts and nutrients, for everyone in the family) i
 days it covers. Offline, those days show their entries and totals, with food still waiting to be
 sent added once. Any other day says that its food could not be loaded, never that nothing was
 logged.
+
+Records are saved whole, up to 10,000 of them or 8 MB. Beyond that the newest are saved and the copy
+is marked incomplete, so no screen reads an absence from it.
+
+When DossierMD says that a person is gone or that this login may not see them, the phone stops
+showing them, whatever it has saved. Losing the connection or restarting the app does not bring them
+back; only a new answer from DossierMD does. The list of these people is one more encrypted file in
+the snapshot. If it cannot be written, the saved copies are deleted, and if it cannot be read, none
+of them is shown
+([`RefusedPeople.kt`](gh:android/app/src/main/java/com/dossiermd/data/offline/RefusedPeople.kt),
+[`RefusedPeople.swift`](gh:ios/DossierMD/Data/Offline/RefusedPeople.swift)). A network that answers in
+DossierMD's place, such as a Wi-Fi sign-in page, does not count.
 
 The snapshot never expires. An old copy beats no copy at a pharmacy counter, so the app always
 shows its age instead of discarding it.

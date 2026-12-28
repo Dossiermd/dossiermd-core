@@ -105,7 +105,7 @@ struct MedicalHistoryScreen: View {
     @State private var membersState: LoadState<[MemberDto]> = .loading
     // Preferred coding vocabulary for the record dialog's coded-concept autocomplete.
     @State private var taxonomyState: LoadState<String> = .loading
-    @State private var recordsState: LoadState<[RecordOut]> = .loading
+    @State private var recordsState: LoadState<RecordsRead> = .loading
     @State private var eventsState: LoadState<[EventOut]> = .loading
     @State private var labsState: LoadState<[LabPanelOut]> = .loading
     /// Where the paged lab and episode histories stopped; "Load more" advances each.
@@ -128,7 +128,7 @@ struct MedicalHistoryScreen: View {
     // memberId is nil, so this is safe to compute unconditionally.
     private var timeline: [HistoryItem] {
         var items: [HistoryItem] = []
-        for r in recordsState.value ?? [] {
+        for r in recordsState.value?.rows ?? [] {
             items.append(HistoryItem(date: recordSortKey(r), title: r.title, kind: prettyType(r.record_type), dateLabel: recordDateLabel(r)))
         }
         for e in eventsState.value ?? [] {
@@ -190,7 +190,7 @@ struct MedicalHistoryScreen: View {
     /// Ordering is clinical rather than purely chronological — active first (newest first), then
     /// resolved (newest first). TWIN: web `MedicalHistoryPage.tsx` `ConditionsSummary`.
     private var conditions: [RecordOut] {
-        (recordsState.value ?? [])
+        (recordsState.value?.rows ?? [])
             .filter { $0.record_type == "condition" }
             .sorted { a, b in
                 let ra = a.ended_on != nil ? 1 : 0
@@ -216,7 +216,7 @@ struct MedicalHistoryScreen: View {
     /// `MedicalHistoryScreen.kt` (`timelineFailed`), web `PersonTimeline`.
     private var historySources: [(name: String, landed: Bool, failed: Bool, loading: Bool)] {
         [
-            ("records", recordsState.value != nil, recordsState.error != nil, recordsState.isLoading),
+            ("records", recordsState.value?.complete == true, recordsState.error != nil, recordsState.isLoading),
             ("events", eventsState.value != nil, eventsState.error != nil, eventsState.isLoading),
             ("lab results", labsState.value != nil, labsState.error != nil, labsState.isLoading),
             ("immunisations", immsState.value != nil, immsState.error != nil, immsState.isLoading),
@@ -232,7 +232,7 @@ struct MedicalHistoryScreen: View {
     // First-run setup is keyed on RECORDS being empty (not the whole timeline) and, when shown,
     // takes over the view (hiding the timeline) — parity with the web MedicalHistoryPage.
     private var recEmpty: Bool {
-        if case .loaded(let recs) = recordsState { return recs.isEmpty }
+        if case .loaded(let read) = recordsState { return read.complete && read.rows.isEmpty }
         return false
     }
 
@@ -271,6 +271,7 @@ struct MedicalHistoryScreen: View {
                     icon: "heart"
                 )
             } else {
+                if recordsState.value?.complete == false { MutedText(EMERGENCY_INCOMPLETE) }
                 // Pinned first — a person with no diagnoses recorded (a small history, or a
                 // brand-new one) gets no card at all rather than an empty one.
                 if !conditions.isEmpty {
@@ -360,8 +361,10 @@ struct MedicalHistoryScreen: View {
         // Every source id carries `refresh`: Try again (and a new record) must re-read the source
         // that failed, not only records.
         .loadTask(id: "\(fid)|\(memberId ?? "")|\(refresh)|rec", session: session, flags: [], into: $recordsState) {
-            guard let memberId = self.memberId else { return [] }
-            return try await repo.api.records(fid, memberId: memberId)
+            guard let memberId = self.memberId else {
+                return RecordsRead(rows: [], complete: true, observation: ReadObservation())
+            }
+            return try await readRecordsOrSaved(repo.api, fid, memberId: memberId)
         }
         .loadTask(id: "\(fid)|\(memberId ?? "")|\(refresh)|evt", into: $eventsState) {
             // A history timeline shows past appointments/tests going back years, so it needs an

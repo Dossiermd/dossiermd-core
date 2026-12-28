@@ -158,6 +158,26 @@ class LocalPhiTest {
         }
     }
 
+    /** The background job runs while a screen may wait behind another app: what only that screen reads stays. */
+    @Test
+    fun the_background_job_keeps_the_running_apps_own_files_but_not_shared_ones() {
+        val hoursAgo = System.currentTimeMillis() - 2 * LocalPhi.OPENED_FILE_MS
+        fun plant(dir: String, name: String) =
+            File(LocalPhi.cacheDir(app, dir), name).apply { writeText("PHI"); assertTrue(setLastModified(hoursAgo)) }
+        val id = java.util.UUID.randomUUID()
+        val shared = plant("docs", "$id.pdf")
+        val own = listOf(plant("docs", "scan_1.jpg"), plant("previews", "preview-1.tmp"),
+            plant("exports", "${LocalPhi.IMPORT_PREFIX}$id.partial"))
+
+        LocalPhi.clearOldFiles(app, keepOwnSince = hoursAgo - 1000)
+        assertFalse(shared.exists())
+        own.forEach { assertTrue("${it.name} may still be needed", it.exists()) }
+
+        // Written before this process started, so no screen has them.
+        LocalPhi.clearOldFiles(app, keepOwnSince = hoursAgo + 1000)
+        own.forEach { assertFalse("${it.name} was left behind", it.exists()) }
+    }
+
     /** A killed app can leave an opened archive behind. */
     @Test
     fun an_import_left_behind_is_cleared_whatever_its_age() {

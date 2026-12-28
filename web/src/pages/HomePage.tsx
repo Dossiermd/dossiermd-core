@@ -20,6 +20,7 @@ import { MemberAvatar } from "@/components/MemberAvatar";
 import { AllClear, SignalList, SignalsUnavailable } from "@/components/SignalList";
 import { LoadError, LoadingScreen, Spinner } from "@/components/ui/feedback";
 import { IconTile, Segmented } from "@/components/ui/section";
+import { personRecordsQuery, recordRows } from "@/lib/allRecords";
 import { api } from "@/lib/api";
 import { ALLERGY_SEVERITY, allergySeverityRank } from "@/lib/allergies";
 import { humanAuditAction } from "@/lib/auditLabels";
@@ -117,8 +118,7 @@ function HomeContent() {
   const coverage = useMemo(() => (input ? signalCoverage(input, day) : null), [input, day]);
 
   const allergies = useFeatureQuery([], {
-    queryKey: ["records", familyId, me?.id, "allergy"],
-    queryFn: ({ signal }) => api.listRecords(familyId!, { member_id: me!.id }, signal),
+    ...personRecordsQuery(familyId!, me?.id ?? ""), select: recordRows,
     enabled: !!familyId && !!me,
   });
   const audit = useQuery({
