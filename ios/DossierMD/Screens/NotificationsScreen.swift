@@ -174,6 +174,8 @@ struct NotificationsScreen: View {
                                 kindLabel(n.kind),
                                 n.member_name,
                                 fmtDate(n.due_on ?? n.scheduled_for),
+                                // Two doses of one day are two rows (twins: web bell, Android notificationSubtitle).
+                                n.scheduled_time.map { fmtTime($0) },
                                 n.read ? nil : "• unread",
                             ].compactMap { $0 }.joined(separator: " · ")
                         }()

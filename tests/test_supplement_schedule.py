@@ -1992,3 +1992,26 @@ async def test_a_schedule_edit_keeps_which_reminder_a_dose_answered(client, monk
     )
     assert edited["reminder_times"] == ["08:00", "14:00", "21:00"]
     assert edited["answered_times"] == ["14:00"]
+
+
+@pytest.mark.asyncio
+async def test_a_reminder_moved_later_the_same_day_asks_for_a_new_dose(client, monkeypatch):
+    base, sid, h, events, _ = await _dose_day(
+        client, monkeypatch, "dose-moved@example.com", [{"time": "08:00"}, {"time": "20:00"}]
+    )
+    day = datetime.date.today().isoformat()
+    r = await client.post(
+        f"{base}/supplements/{sid}/log",
+        json={"taken_on": day, "reminder_time": "08:00", "reminder_on": day},
+        headers=h,
+    )
+    assert r.status_code == 201, r.text
+    url = f"{base}/events/{events['08:00']}"
+    r = await client.patch(url, json={"scheduled_time": "14:00"}, headers=h)
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"{url}/resolve", json={"status": "completed", "scheduled_for": day}, headers=h
+    )
+    assert r.status_code == 200, r.text
+    r = await client.get(f"{base}/supplement-intakes", params={"supplement_id": sid}, headers=h)
+    assert len(r.json()) == 2

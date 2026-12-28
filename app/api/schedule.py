@@ -14,7 +14,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
-from sqlalchemy import ColumnElement, and_, delete, not_, or_, select
+from sqlalchemy import ColumnElement, and_, delete, not_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -602,6 +602,22 @@ async def update_calendar_event(
                 raise HTTPException(
                     status.HTTP_409_CONFLICT, "This treatment already has a scheduled reminder."
                 )
+    new_day = data.get("scheduled_for", event.scheduled_for)
+    new_time = data.get("scheduled_time", event.scheduled_time)
+    if event.supplement_id is not None and (
+        reopening or (new_day, new_time) != (event.scheduled_for, event.scheduled_time)
+    ):
+        # Put back on (or moved within) a day it already has a dose for, the reminder asks for a
+        # new one. The earlier dose stays, no longer tied to it.
+        await session.execute(
+            update(SupplementIntake)
+            .where(
+                SupplementIntake.family_id == family_id,
+                SupplementIntake.reminder_event_id == event.id,
+                SupplementIntake.reminder_on == new_day,
+            )
+            .values(reminder_event_id=None, reminder_on=None)
+        )
     new_type = data.get("event_type", event.event_type)
     type_changes = new_type != event.event_type
     notifications_changed = await update_reminder_timing(
@@ -819,14 +835,6 @@ async def _resolve(
     is_supplement = event.event_type == EventType.supplement and event.supplement_id is not None
     if is_living:
         if is_supplement and new_status == EventStatus.completed:
-            if is_open and earlier_dose is not None and earlier_dose.source == "reminder":
-                # An edit put the reminder back on (or reopened) a date it already logged, so
-                # this is a new dose. The earlier one stays, no longer tied to the reminder. One
-                # logged from the notice leaves the reminder open: it is the dose this completes.
-                earlier_dose.reminder_event_id = None
-                earlier_dose.reminder_on = None
-                await session.flush()
-                earlier_dose = None
             # A late answer adds nothing to a day whose doses are all recorded, wherever they
             # were logged. While one is still unrecorded it is taken at its word: a dose logged
             # from the medication names no slot, so it can't be matched to this one.
