@@ -144,7 +144,10 @@ describe("entries for the right person", () => {
     fireEvent.change(screen.getByLabelText(/^Notes/), { target: { value: "Woke twice" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
-    fireEvent.click(await screen.findByRole("button", { name: "Close" }));
+    // Its own Cancel asks before it closes, like the corner button and Escape.
+    await screen.findByRole("button", { name: "Retry" });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     fireEvent.click(screen.getByRole("button", { name: "Open sleep" }));

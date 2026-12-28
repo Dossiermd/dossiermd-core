@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 
 // TWIN: Android ui/ClaimGrantDialog.kt ↔ web ClaimGrantDialog.tsx / lib/invites.ts.
@@ -132,14 +133,23 @@ struct ClaimGrantDialog: View {
             var retain = false
             defer { if !retain { password = ""; code = "" }; busy = false }
             do {
-                // The admission proof rides both sends: the 428 precedes every credential check.
+                // With no sharing receipt the server asks for one before it looks at the password, so a
+                // mailed code waits for the send that counts. TWIN: web/Android ClaimGrantDialog.
                 let grant = try await reauth.send(repo.api, familyId: familyId) { proof in
                     var sending = request
                     sending.passkey_handle = proof?.handle
                     sending.passkey_assertion = proof?.assertion
+                    let admitted = OSAllocatedUnfairLock(initialState: true)
+                    let again = sending
                     return try await ownerCode.perform(repo, sending) { body in
                         try await sharing.runSharing(repo) { stepUp in
-                            try await repo.api.createClaimGrant(familyId, memberId, body, stepUpToken: stepUp)
+                            if stepUp == nil, body.attempt_grant != nil {
+                                var asking = again
+                                asking.current_password = ""
+                                return try await repo.api.createClaimGrant(familyId, memberId, asking, stepUpToken: nil)
+                            }
+                            let first = admitted.withLock { (unspent: inout Bool) -> Bool in defer { unspent = false }; return unspent }
+                            return try await repo.api.createClaimGrant(familyId, memberId, first ? body : again, stepUpToken: stepUp)
                         }
                     }
                 }

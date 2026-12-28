@@ -141,9 +141,8 @@ function EraseFamilyDialog({
 
   const erase = useMutation({
     mutationFn: async () => {
-      const proof = await passkey.reauth("password", password);
+      const proof = await passkey.reauth("password", password, owner.take);
       return api.eraseFamily(unit.id, {
-        ...owner.take(),
         totp_code: twofa.data?.enabled ? totpCode || undefined : undefined,
         confirm: typed,
         ...proof,

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.unmock("@/lib/api");
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { establishSession } from "@/lib/browserSession.apiTestSupport";
 import { createRetryCases, normalizeWriteBody } from "@/test/createRetryCases";
@@ -29,6 +29,14 @@ afterEach(async () => {
   expect(settled.filter((r) => r.status === "rejected" && String(r.reason).includes("Unmatched fixture")).map((r) => r.status === "rejected" ? String(r.reason) : "")).toEqual([]);
 });
 
+// Dialogs that may close at once over a lost answer, and why.
+const CLOSES_AT_ONCE = new Set([
+  // Uploads a photo for an estimate: the diary holds nothing yet, and Retry is there on reopening.
+  "web:web/src/components/AddFoodDialog.tsx:EstimateTab:uploadMealPhoto:1",
+  // The page keeps the attempt, and reopening shows it with its Retry.
+  "web:web/src/pages/ReportsPage.tsx:ScheduleDialog:createReportSchedule:1",
+]);
+
 for (const site of createRetryCases) it(`${site.group}/${site.id} recovers the committed original`, async () => {
   await site.mount();
   await site.fill();
@@ -39,6 +47,13 @@ for (const site of createRetryCases) it(`${site.group}/${site.id} recovers the c
   expect((await screen.findByRole("alert")).textContent).toContain("We couldn't confirm whether this was saved. Your details are still here.");
   expect((within(screen.getByRole("alert").parentElement!).getByRole("button", { name: "Retry" }) as HTMLButtonElement).disabled).toBe(false);
   expect(site.submittedDraft()).toEqual(draft);
+  const form = screen.queryAllByRole("dialog").pop();
+  if (form && !CLOSES_AT_ONCE.has(site.id)) {
+    fireEvent.keyDown(form, { key: "Escape" });
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Leave form" })).toBeNull());
+    expect(site.submittedDraft()).toEqual(draft);
+  }
   await site.changeLiveContext();
   await site.retry();
   expect(site.wire()).toHaveLength(2);

@@ -97,6 +97,7 @@ class SupplyAttemptRetentionTest {
         compose.onNodeWithText(SUPPLY_COPY.refill_button).performClick()
         compose.awaitText(KEYED_WRITE_UNKNOWN)
         compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Leave form").performClick()
     }
 
     private fun switchTo(from: String, to: String) {
