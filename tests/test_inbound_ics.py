@@ -141,6 +141,11 @@ def test_the_visit_named_in_utc_is_dated_where_the_event_is() -> None:
     )
     [proposal] = parse_ics(_cal(event), "Europe/London", part_id="2")
     assert proposal.visit_on == proposal.date
+    # No account zone: both follow the offset of the forwarded email.
+    in_utc = _event("DTSTART:20261015T000000Z", "RECURRENCE-ID:20261015T000000Z")
+    sent = datetime.datetime.fromisoformat("2026-10-01T09:00:00-05:00")
+    [proposal] = parse_ics(_cal(in_utc), None, part_id="2", forwarded_at=sent)
+    assert (str(proposal.date), str(proposal.visit_on)) == ("2026-10-14", "2026-10-14")
 
 
 @pytest.mark.parametrize("value", ["P1D", "garbage", ""])

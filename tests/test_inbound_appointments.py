@@ -417,10 +417,18 @@ async def _event(client, token, fid, member_id, day, title, location=None, time=
 
 
 def _p(
-    kind, day, *, title=None, location=None, clinician=None, uid_hash=None, visit_on=None
+    kind,
+    day,
+    *,
+    title=None,
+    location=None,
+    clinician=None,
+    uid_hash=None,
+    visit_on=None,
+    pid="txt:0",
 ) -> Proposal:
     return Proposal(
-        proposal_id="txt:0",
+        proposal_id=pid,
         kind=kind,
         date=dt.date.fromisoformat(day),
         time="10:40",
@@ -931,7 +939,7 @@ async def test_a_cancelled_series_matches_its_open_visit_on_any_date(client):
     # The email names the open visit and the series: one choice.
     both = [
         _p("cancel", later, uid_hash=series),
-        _p("cancel_series", "2024-01-03", uid_hash=series),
+        _p("cancel_series", "2024-01-03", uid_hash=series, pid="ics:2:0"),
     ]
     assert [(p.kind, p.match_event_id) for p in await _match(fid, self_id, both)] == [
         ("cancel_series", repeating)
@@ -942,6 +950,17 @@ async def test_a_cancelled_series_matches_its_open_visit_on_any_date(client):
         ("new", None),
         ("cancel_series", repeating),
     ]
+    both = [
+        _p("new", soon, uid_hash=single, visit_on=later),
+        _p("cancel_series", "2024-01-03", uid_hash=single, pid="ics:2:0"),
+    ]
+    assert [(p.kind, p.match_event_id) for p in await _match(fid, self_id, both)] == [
+        ("new", None),
+        ("cancel", only),
+    ]
+    # A past one-off visit on the first day of the series is not offered.
+    await add("2024-03-06", None)
+    assert await match("2024-03-06", title="Physio") == ("cancel_series", "2024-03-06", None)
 
 
 @pytest.mark.asyncio
@@ -973,7 +992,9 @@ async def test_a_rebooked_visit_is_added_and_the_next_visit_stays(client):
     assert await match("2026-10-16") == ("reschedule", upcoming)  # names no visit
     rebooked = await _event(client, token, fid, self_id, "2026-10-16", "Physio", "Clinic")
     await _series(client, token, fid, rebooked, uid_hash, repeats=False)
-    assert await match("2026-10-17", october) == ("reschedule", rebooked)
+    # Another one-off visit is not moved away by default.
+    assert await match("2026-10-17", october) == ("new", rebooked)
+    assert await match("2026-10-17") == ("reschedule", rebooked)
     # The visit nearest the new date, not the one added last.
     assert await match("2026-11-12") == ("reschedule", upcoming)
     # Cancelling a later visit does not reach the rebooked one.

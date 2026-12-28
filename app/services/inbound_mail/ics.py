@@ -94,13 +94,15 @@ def _localise(
     return dt.astimezone(fallback_zone), fallback_tz
 
 
-def _visit_on(prop: Any, zone: ZoneInfo) -> datetime.date | None:
+def _visit_on(
+    prop: Any, zone: ZoneInfo, event_zone: datetime.tzinfo | None
+) -> datetime.date | None:
     """The date RECURRENCE-ID names, in the zone of the event's own date; None if unreadable."""
     try:
         named = prop.dt
         if isinstance(named, datetime.datetime):
             named = _with_zone(named, prop.params.get("TZID"), zone)
-            return (named if named.tzinfo is None else named.astimezone(zone)).date()
+            return (named if named.tzinfo is None else named.astimezone(event_zone or zone)).date()
         return named if isinstance(named, datetime.date) else None
     except Exception:  # noqa: BLE001 - hostile value; the event itself still counts
         return None
@@ -140,6 +142,7 @@ def parse_ics(
             time: str | None = None
             end_time: str | None = None
             tz: str | None = None
+            event_zone: datetime.tzinfo | None = None
             if isinstance(start, datetime.datetime):
                 start = _with_zone(start, start_prop.params.get("TZID"), zone)
                 local, tz = _localise(
@@ -147,14 +150,16 @@ def parse_ics(
                 )
                 day = local.date()
                 time = local.strftime("%H:%M")
+                event_zone = _zone(tz) or local.tzinfo
                 end_prop = event.get("DTEND")
                 if end_prop is not None:
                     end = end_prop.dt
                     if isinstance(end, datetime.datetime):
                         end = _with_zone(end, end_prop.params.get("TZID"), zone)
                         # The proposal carries one zone; compare/format its end in that zone too.
-                        tz_zone = _zone(tz) or local.tzinfo or zone
-                        end_local = end if end.tzinfo is None else end.astimezone(tz_zone)
+                        end_local = (
+                            end if end.tzinfo is None else end.astimezone(event_zone or zone)
+                        )
                         if end_local.date() == day:
                             end_time = end_local.strftime("%H:%M")
             elif isinstance(start, datetime.date):
@@ -162,7 +167,7 @@ def parse_ics(
             else:
                 continue
             visit_prop = event.get("RECURRENCE-ID")
-            visit_on = _visit_on(visit_prop, _zone(tz) or zone)
+            visit_on = _visit_on(visit_prop, zone, event_zone)
             status = str(event.get("STATUS", "") or "").strip().upper()
             kind: Literal["new", "cancel", "cancel_series"] = "new"
             if method == "CANCEL" or status == "CANCELLED":

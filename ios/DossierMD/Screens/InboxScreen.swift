@@ -575,8 +575,8 @@ private struct InboxItemContent: View {
                 onSave: { body, _ in
                     guard detail.value?.status == "ready", !missing else { return }
                     itemState.edits[p.proposal_id] = body
-                    if (itemState.actions[p.proposal_id] ?? "skip") == "skip" {
-                        itemState.actions[p.proposal_id] = defaultProposalAction(kind: p.kind, matched: p.match_event_id != nil)
+                    if itemState.actions[p.proposal_id] == "skip" {
+                        itemState.actions[p.proposal_id] = nil  // back to the default
                     }
                     itemState.editing = nil
                 },
@@ -1103,9 +1103,6 @@ private struct InboxItemContent: View {
         for p in fileableParts(d.parts, isPrivate: d.is_private) {
             itemState.included[p.part_id] = true
             itemState.partTypes[p.part_id] = p.suggested_type ?? "letter"
-        }
-        for p in d.proposals {
-            itemState.actions[p.proposal_id] = defaultProposalAction(kind: p.kind, matched: p.match_event_id != nil)
         }
     }
 

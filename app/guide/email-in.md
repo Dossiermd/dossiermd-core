@@ -198,7 +198,7 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
     no other visit of a series, and filing one is a 409 (`OTHER_VISIT`) with nothing filed.
     When the email cancels the series, `cancel_series` cancels the open visit, books no next one
     and cancels the coming visits with the same UID that were added one by one, except on
-    a day the same email books. An open visit
+    a day the same email names by itself. An open visit
     whose day has passed may have taken place, so it only stops repeating and stays to be marked.
     `cancel` still cancels only the visit shown.
     A filing with two different changes for the same event is a 422 (`TWO_CHANGES`), and

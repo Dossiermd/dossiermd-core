@@ -294,9 +294,7 @@ async def _match_one(
         if found.match_event_id is None:
             return proposal
         visit = await session.get_one(CalendarEvent, found.match_event_id)
-        if visit.recurrence_interval is None:
-            return found
-        # The date alone may be another series' visit, and this would end that one.
+        # The date alone may be another appointment's, and one that is over may have taken place.
         content = decrypt_event(cipher, visit)
         same_title = (proposal.title or "").strip().casefold() == content.title.strip().casefold()
         same_words = _words(proposal.title, proposal.location, proposal.clinician) & _words(
@@ -304,7 +302,9 @@ async def _match_one(
         )
         if visit.external_uid_hash is not None or not (same_title or same_words):
             return proposal
-        return _about_visit(proposal, visit)
+        if visit.recurrence_interval is not None:
+            return _about_visit(proposal, visit)
+        return found if visit.scheduled_for >= today else proposal
     cancelling = proposal.kind == "cancel"
     if cancelling:
         # Each visit of a series is its own event: only the one on the email's date is meant.
@@ -312,9 +312,15 @@ async def _match_one(
         on_date = CalendarEvent.scheduled_for.in_(
             {proposal.date, proposal.visit_on or proposal.date}
         )
+        several = same_uid.where(
+            or_(
+                CalendarEvent.status == EventStatus.scheduled,
+                CalendarEvent.recurrence_interval.is_not(None),
+            )
+        )
         one_of_several = proposal.visit_on is not None or (
             proposal.uid_hash is not None
-            and len((await session.scalars(same_uid.limit(2))).all()) > 1
+            and len((await session.scalars(several.limit(2))).all()) > 1
         )
         candidates = candidates.where(
             on_date if one_of_several else or_(CalendarEvent.recurrence_interval.is_(None), on_date)
@@ -337,7 +343,6 @@ async def _match_one(
         if (
             by_uid is not None
             and proposal.kind == "new"
-            and by_uid.recurrence_interval is not None
             and by_uid.scheduled_for not in (proposal.date, proposal.visit_on)
             and proposal.visit_on is not None
             and await session.scalar(
@@ -345,7 +350,7 @@ async def _match_one(
             )
         ):
             # The visit it names is here but no longer open, so it books that visit again. It is
-            # proposed as new; changing the open visit is the other choice.
+            # proposed as new; changing the nearest open visit is the other choice.
             return dataclasses.replace(proposal, match_event_id=by_uid.id)
         if by_uid is not None:
             kind: ProposalKind = "reschedule" if proposal.kind == "new" else proposal.kind
@@ -396,11 +401,12 @@ async def match_events(
     ]
     # The email may also name the visit that ends the series. Cancelling it is the same choice,
     # and a visit that is kept or moved is added beside it.
-    ending = {p.match_event_id for p in matched if p.kind == "cancel_series" and p.match_event_id}
-    return [
-        p
-        if p.kind == "cancel_series" or p.match_event_id not in ending
-        else dataclasses.replace(p, kind="new", match_event_id=None)
-        for p in matched
-        if p.kind != "cancel" or p.match_event_id not in ending
-    ]
+    series = {p.proposal_id for p in proposals if p.kind == "cancel_series"}
+    ending = {p.match_event_id for p in matched if p.proposal_id in series and p.match_event_id}
+    out: list[Proposal] = []
+    for p in matched:
+        if p.proposal_id in series or p.match_event_id not in ending:
+            out.append(p)
+        elif p.kind != "cancel":
+            out.append(dataclasses.replace(p, kind="new", match_event_id=None))
+    return out

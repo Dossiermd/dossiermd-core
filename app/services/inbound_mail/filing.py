@@ -305,7 +305,7 @@ async def _other_visits(
 ) -> list[CalendarEvent]:
     """The coming visits of ``target``'s series that were added one by one (a rebooked visit is).
     One that is private, that this filing names or adds itself, or that is on a day the email
-    keeps, is left alone."""
+    names by itself, is left alone."""
     if target.external_uid_hash is None:
         return []
     return list(
@@ -851,8 +851,8 @@ async def file_item(
             wanted=wanted,
             uid_hashes=summary.proposal_uid_hashes,
             targets=targets,
-            # The days the email books, also when that part was skipped.
-            kept={p.date for p in summary.proposals if p.kind == "new"},
+            # The email's other visits have their own choice, also when it was "skip".
+            kept={p.date for p in summary.proposals if p.kind != "cancel_series"},
             link_doc_id=link_doc_id,
             principal=principal,
             today=today,
