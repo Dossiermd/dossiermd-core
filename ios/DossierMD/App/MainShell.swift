@@ -124,7 +124,7 @@ struct MainShell: View {
     /// someone shared from another family: nothing can be added for them here.
     /// Intimacy stays self-only. Twin: web QuickActions, android AppRoot quick-add targets.
     private var quickAddSubject: String? {
-        guard let members = selectableMembers else { return session.defaultPersonId }
+        guard let members = selectableMembers else { return activePerson.memberId ?? session.defaultPersonId }
         return quickAddPerson(members, activeId: activePerson.memberId, selfId: session.defaultPersonId)?.id
     }
     private var voiceAvailable: Bool {

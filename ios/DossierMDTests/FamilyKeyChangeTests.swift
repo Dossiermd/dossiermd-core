@@ -659,6 +659,10 @@ final class FamilyKeyChangeTests: XCTestCase {
         // shared from another family is open.
         chosen.memberId = "member-3"
         XCTAssertEqual(session.defaultPersonId, "member-2")
+        // Once the server has said that the login has no person of its own, the choice is over.
+        var known = session
+        known.selfUnknown = false
+        XCTAssertNil(known.defaultPersonId)
     }
 
     /// The keys changed while the app was closed: it opens, and a read with the new keys names the person.

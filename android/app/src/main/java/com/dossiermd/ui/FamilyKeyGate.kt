@@ -71,7 +71,7 @@ internal fun selfPending(route: String, session: Session): Boolean =
     route !in OPEN_ROUTES && nobodyKnown(session)
 
 /** The login's own person, or the one chosen in their place: who a new entry falls back to. */
-internal val Session.defaultPersonId: String? get() = selfMemberId ?: ActivePerson.standInId
+internal val Session.defaultPersonId: String? get() = selfMemberId ?: ActivePerson.standInId.takeIf { selfUnknown }
 
 /** In place of a page while [selfPending]: the password, when the family's key needs it. Then the
  *  shell reads the session again by itself; when that takes too long, it can be asked for. Offline

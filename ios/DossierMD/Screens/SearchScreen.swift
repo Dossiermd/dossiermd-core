@@ -13,7 +13,7 @@ struct SearchScreen: View {
     let repo: DossierMDRepository
     let session: Session
     let selfId: String?
-    /// Who a quick entry is for: never someone shared from another family.
+    /// Who a quick entry is for: never someone shared from another family. Without anybody none is offered.
     var addFor: String? = nil
     let gotoTargets: [SearchJumpTarget]
     let onOpenPerson: (String) -> Void
@@ -39,7 +39,7 @@ private struct SearchContent: View {
     let repo: DossierMDRepository
     let session: Session
     let selfId: String?
-    /// Who a quick entry is for: never someone shared from another family.
+    /// Who a quick entry is for: never someone shared from another family. Without anybody none is offered.
     var addFor: String? = nil
     let gotoTargets: [SearchJumpTarget]
     let onOpenPerson: (String) -> Void
@@ -71,7 +71,7 @@ private struct SearchContent: View {
         // the target screen via PendingAdd); the rest just navigate. Mirrors the web palette's
         // actions. A reading is for the header's active person, not always the signed-in user
         // — like "Log a dose" below and the ＋ sheet. Twin: android SearchScreen.
-        let subject = addFor ?? ActivePerson.shared.memberId ?? selfId
+        let subject = addFor
         let quickActions: [QuickActionItem] = [
             QuickActionItem(
                 label: "Log a reading", icon: "waveform.path.ecg", tone: .TEAL,
@@ -164,7 +164,7 @@ private struct SearchContent: View {
             // Quick actions. Create flows (addKey set) are hidden for read-only viewers.
             let qas = quickActions
                 .filter { $0.flag == nil || session.flag($0.flag!) }
-                .filter { $0.addKey == nil || canEdit(session) }
+                .filter { $0.addKey == nil || (canEdit(session) && addFor != nil) }
                 .filter { ql.isEmpty || $0.label.lowercased().contains(ql) }
             if !qas.isEmpty {
                 SectionLabel("Quick actions")
@@ -234,7 +234,7 @@ private struct SearchContent: View {
                 repo: repo,
                 session: session,
                 // The header's active person (MainShell keeps it valid for this family).
-                defaultMemberId: addFor ?? ActivePerson.shared.memberId ?? selfId,
+                defaultMemberId: addFor,
                 onDismiss: { doseOpen = false },
                 onAddNew: { kind, memberId in
                     // That page opens with its add dialog (PendingAdd, consumed by SupplementsScreen).

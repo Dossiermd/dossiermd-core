@@ -68,6 +68,8 @@ class ChoosePersonTest {
             ActivePerson.memberId = "mem-3"
             Assert.assertEquals("mem-2", session.defaultPersonId)
             Assert.assertEquals("mem-1", session.copy(selfMemberId = "mem-1").defaultPersonId)
+            // Once the server has said that the login has no person of its own, the choice is over.
+            Assert.assertNull(session.copy(selfUnknown = false).defaultPersonId)
         }
     }
 

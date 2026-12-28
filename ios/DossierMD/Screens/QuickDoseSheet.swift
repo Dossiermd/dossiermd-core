@@ -185,7 +185,7 @@ struct QuickDoseSheet: View {
         // The chosen person — kept while the roster loads, else the login's own, else the first
         // person once it shows the choice isn't in this family.
         let subject: String? = {
-            if let memberId, memberList.isEmpty || memberList.contains(where: { $0.id == memberId }) {
+            if let memberId, members.value == nil || memberList.contains(where: { $0.id == memberId }) {
                 return memberId
             }
             return quickAddPerson(memberList, activeId: memberId, selfId: session.defaultPersonId)?.id

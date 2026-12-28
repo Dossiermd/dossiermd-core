@@ -47,7 +47,7 @@ let SELF_PENDING_TITLE = "Loading your records"
 
 extension Session {
     /// The login's own person, or the one chosen in their place: who a new entry falls back to.
-    @MainActor var defaultPersonId: String? { selfMemberId ?? ActivePerson.shared.standInId }
+    @MainActor var defaultPersonId: String? { selfMemberId ?? (selfUnknown ? ActivePerson.shared.standInId : nil) }
 }
 
 /// In place of a page while `selfPending`: the password, when the family's key needs it. Then the
