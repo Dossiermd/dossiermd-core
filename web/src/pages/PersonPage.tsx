@@ -1242,13 +1242,8 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
               </ProfileSection>
             )}
 
-            <CollapsedSection
-              id="assessments"
-              title="Assessments"
-              summary="Standardised questionnaires & score trends"
-              anchored={isAnchored("assessments")}
-              className="lg:col-span-2"
-            >
+            {/* Open, so a questionnaire's warning is never behind a closed section. */}
+            <CollapsedSection id="assessments" title="Assessments" defaultOpen anchored={isAnchored("assessments")} className="lg:col-span-2">
               <AssessmentsCard familyId={activeUnit.id} member={m} />
             </CollapsedSection>
 

@@ -264,7 +264,7 @@ describe("person section disclosure", () => {
     expect(within(region).getByText(content, { exact: false })).toBe(body);
   });
 
-  it.each(["Records", "Allergies", "Measurements", "Medications"])("lets %s collapse and opens it from the section nav", async (title) => {
+  it.each(["Records", "Allergies", "Measurements", "Medications", "Assessments"])("lets %s collapse and opens it from the section nav", async (title) => {
     page();
     const region = await screen.findByRole("region", { name: title });
     const toggle = within(region).getByRole("button", { name: title });
