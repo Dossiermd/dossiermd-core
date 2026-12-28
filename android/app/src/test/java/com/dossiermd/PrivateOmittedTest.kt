@@ -120,6 +120,7 @@ class PrivateOmittedTest {
         assertEquals(recovery + 1, OfflineState.recoveryVersion)
         assertTrue("paging still knows the page was short", PrivateOmitted.pageLeftOut(fid, "events", 0))
         assertTrue(PrivateOmitted.has(listOf("records"), ana))
+        assertTrue(PrivateOmitted.has(listOf("events"), ana))
         PrivateOmitted.answered(this, PrivateOmitted.begin(this))
         assertFalse(PrivateOmitted.has(listOf("records", "events"), ana))
         PrivateOmitted.closed(this)

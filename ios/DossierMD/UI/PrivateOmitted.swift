@@ -92,11 +92,14 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
         let (changed, late) = lock.withLock { () -> (Bool, Bool) in
             if omitted, let read = omittedRead(key) { answers[read, default: 0] += 1 }
             if omitted, let sentAt, sentAt != keyArrivals {
-                // Sent without the key that has arrived since. Reading the lists again drops this
-                // answer, and every other one still on its way.
+                // Sent without the key that has arrived since. It counts until the open lists have
+                // been read again, which is asked for once.
                 lateReads.insert(key)
-                if rereadFor == keyArrivals { return (false, false) }
                 old.insert(key)
+                if rereadFor == keyArrivals {
+                    settle()
+                    return (true, false)
+                }
                 rereadFor = keyArrivals
                 startRound()
                 return (true, true)

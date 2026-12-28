@@ -138,6 +138,7 @@ import XCTest
         try await waitForSweep(after: recovery)
         XCTAssertTrue(omitted.pageLeftOut(fid, "events", offset: 0), "paging still knows the page was short")
         XCTAssertTrue(omitted.has(["records"], ana))
+        XCTAssertTrue(omitted.has(["events"], ana))
         omitted.answered(list, omitted.begin(list))
         XCTAssertFalse(omitted.has(["records", "events"], ana))
     }

@@ -744,6 +744,28 @@ it("reads the lists again when the private key arrives, and keeps the note while
   clearPrivateOmitted();
 });
 
+it("forgets the note of a page that closes before its list is read again", async () => {
+  await appClient(false);
+  const stop = rereadWhenPrivateKeyArrives(client);
+  let reads = 0;
+  const page = new QueryObserver(client, { queryKey: ["records", "f1"], queryFn: async ({ signal }) => {
+    reads += 1;
+    if (reads > 1) return new Promise<string[]>((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
+    notePrivateOmitted("/families/f1/records", true);
+    return ["shared"];
+  } });
+  const end = page.subscribe(() => {});
+  await waitFor(() => expect(page.getCurrentResult().data).toEqual(["shared"]));
+  privateKeyArrived("f1");
+  await waitFor(() => expect(reads).toBe(2));
+  expect(hasPrivateOmitted(["records"], null, "f1")).toBe(true);
+  end();
+  await waitFor(() => expect(hasPrivateOmitted(["records"], null, "f1")).toBe(false));
+  expect(client.getQueryData(["records", "f1"])).toBeUndefined();
+  stop();
+  clearPrivateOmitted();
+});
+
 it("reads a list again that a switched-off part of the page shares", async () => {
   await appClient(false);
   const stop = rereadWhenPrivateKeyArrives(client);

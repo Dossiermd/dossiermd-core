@@ -106,12 +106,11 @@ object PrivateOmitted {
         val key = path.substring(families) + hubId?.let { "#$it" }.orEmpty()
         if (omitted) omittedRead(key)?.let { answers.merge(it, 1, Int::plus) }
         if (omitted && sentAt != arrivals) {
-            // Sent without the key that has arrived since. Reading the lists again drops this
-            // answer, and every other one still on its way.
+            // Sent without the key that has arrived since. It counts until the open lists have
+            // been read again, which is asked for once.
             lateReads += key
-            if (rereadFor == arrivals) return
             old = old + key
-            readAgain()
+            if (rereadFor == arrivals) settle() else readAgain()
             return
         }
         lateReads -= key

@@ -124,8 +124,9 @@ export function clearQueriesOnSessionBoundary(client: QueryClient): () => void {
   };
 }
 
-/** Written by the app itself and never fetched: dropping one loses what it holds. */
-const APP_WRITTEN = ["import-staging", "hub-data-access"];
+/** Two that the app writes itself and never fetches, and the open conversation, whose fetch would
+ *  replace an answer still being written. */
+const KEPT_AS_IS = ["import-staging", "hub-data-access", "assistant-thread"];
 
 /**
  * When a family's private key arrives, read again what was read without it. Lists on screen keep
@@ -137,7 +138,7 @@ const APP_WRITTEN = ["import-staging", "hub-data-access"];
  * Wire it to a fresh client. Returns the unsubscribe.
  */
 export function rereadWhenPrivateKeyArrives(client: QueryClient): () => void {
-  const lists = (query: Query) => refetchOnReconnect(query) && !APP_WRITTEN.includes(String(query.queryKey[0]));
+  const lists = (query: Query) => refetchOnReconnect(query) && !KEPT_AS_IS.includes(String(query.queryKey[0]));
   const cache = client.getQueryCache();
   let short = new Set<Query>();
   let settled = true;
@@ -162,6 +163,10 @@ export function rereadWhenPrivateKeyArrives(client: QueryClient): () => void {
   };
   const changes = cache.subscribe((event) => {
     if (settled || !short.has(event.query)) return;
+    // Not at once: the next page may be about to show the same list.
+    if (event.type === "observerRemoved") setTimeout(() => {
+      if (short.has(event.query) && event.query.getObserversCount() === 0) cache.remove(event.query);
+    });
     // A write the app makes itself, such as a saved day, leaves the rest of the list short.
     const read = event.type === "updated" && event.action.type === "success" && !event.action.manual;
     if (read || event.type === "removed") {
