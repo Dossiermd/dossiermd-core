@@ -29,7 +29,7 @@ from collections.abc import Sequence
 from typing import Any, Literal
 
 from cryptography.exceptions import InvalidTag
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -227,10 +227,15 @@ async def _match_one(
 ) -> Proposal:
     if member_id is None:
         return proposal
-    # UID and fuzzy matches share the suggested-person/window scope.
-    candidates = select(CalendarEvent).where(
+    # Automated processing never reads, nor proposes changes to, a private event.
+    in_scope = (
         CalendarEvent.family_id == family_id,
         CalendarEvent.member_id == member_id,
+        *public_event_filters(),
+    )
+    # UID and fuzzy matches share the suggested-person/window scope.
+    candidates = select(CalendarEvent).where(
+        *in_scope,
         CalendarEvent.event_type == EventType.appointment,
         CalendarEvent.status == EventStatus.scheduled,
         # Filing refuses to change these: they follow a treatment course or a medication.
@@ -238,20 +243,39 @@ async def _match_one(
         CalendarEvent.supplement_id.is_(None),
         CalendarEvent.scheduled_for >= _shift_days(proposal.date, -MATCH_WINDOW_DAYS),
         CalendarEvent.scheduled_for <= _shift_days(proposal.date, MATCH_WINDOW_DAYS),
-        # Automated processing never reads, nor proposes changes to, a private event.
-        *public_event_filters(),
     )
+    cancelling = proposal.kind == "cancel"
+    if cancelling:
+        # Each visit of a series is its own event: only the one on the email's date is meant.
+        candidates = candidates.where(
+            or_(
+                CalendarEvent.recurrence_interval.is_(None),
+                CalendarEvent.scheduled_for == proposal.date,
+            )
+        )
     if proposal.uid_hash:
         by_uid = (
             await session.execute(
                 candidates.where(CalendarEvent.external_uid_hash == proposal.uid_hash)
-                .order_by(CalendarEvent.created_at.desc())
+                # Several events can share a UID: the one on the email's date, else the newest.
+                .order_by(
+                    (CalendarEvent.scheduled_for == proposal.date).desc(),
+                    CalendarEvent.created_at.desc(),
+                )
                 .limit(1)
             )
         ).scalar_one_or_none()
         if by_uid is not None:
             kind: ProposalKind = "reschedule" if proposal.kind == "new" else proposal.kind
             return dataclasses.replace(proposal, kind=kind, match_event_id=by_uid.id)
+        # The UID names an event that is out of reach (another visit of its series, or one already
+        # cancelled): no look-alike may be cancelled in its place.
+        if cancelling and await session.scalar(
+            select(CalendarEvent.id)
+            .where(*in_scope, CalendarEvent.external_uid_hash == proposal.uid_hash)
+            .limit(1)
+        ):
+            return proposal
     if proposal.kind == "new":
         return proposal
     rows = (await session.execute(candidates)).scalars()
