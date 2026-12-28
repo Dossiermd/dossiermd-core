@@ -3894,7 +3894,7 @@ def rollup_stats(payload: dict) -> dict:
     are returned and named, because they are different
     statistics and conflating them is how a "spread" number silently changes meaning:
     ``sd`` is the POPULATION SD of the bucket's readings (the bucket IS the population),
-    ``sd_sample`` is the sample SD the clients' ``analyzeSeries`` computes. ``None`` for
+    ``sd_sample`` is the sample SD the measurement summary reports. ``None`` for
     a single reading.
     """
 

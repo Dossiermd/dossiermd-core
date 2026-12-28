@@ -51,14 +51,16 @@ internal fun testGeneralRange(metric: String): ResolvedRangeOut? = when (metric)
  * server-resolved range — so screen tests read what the server would deliver. A summary carries no
  * figures of its own unless [totals] gives a cumulative series' daily totals (by metric and the
  * requested window's span in hours); every other scope answers complete, with the policy only.
+ * [readings] adds the reading-level figures the server would work out from those of them inside the scope.
  * This is the ONE stub for the summary route: register it once per FakeApi (a second call replaces
  * the first), and a screen test with no opinion about ranges passes `{ _, _ -> null }`.
  */
 internal fun FakeApi.onSummaryPolicies(
     familyId: String,
     totals: (metric: String, spanHours: Long) -> com.dossiermd.data.DailyTotalsSummaryOut? = { _, _ -> null },
+    readings: List<MeasurementOut> = emptyList(),
     policy: (memberId: String?, metric: String) -> ResolvedRangeOut?,
-) = onMethodResponse("families/$familyId/measurements/summary", "GET") { request -> summaryPolicyResponse(request, totals, policy) }
+) = onMethodResponse("families/$familyId/measurements/summary", "GET") { request -> summaryPolicyResponse(request, totals, readings, policy) }
 
 /** Every `GET …/measurements/summary` fails (503): no policy is delivered, so no range status can be shown. */
 internal fun FakeApi.onSummaryUnavailable(familyId: String) =
@@ -70,6 +72,7 @@ internal fun FakeApi.onSummaryUnavailable(familyId: String) =
 internal fun summaryPolicyResponse(
     request: okhttp3.mockwebserver.RecordedRequest,
     totals: (metric: String, spanHours: Long) -> com.dossiermd.data.DailyTotalsSummaryOut? = { _, _ -> null },
+    readings: List<MeasurementOut> = emptyList(),
     policy: (memberId: String?, metric: String) -> ResolvedRangeOut?,
 ): okhttp3.mockwebserver.MockResponse {
     val url = request.requestUrl!!
@@ -86,10 +89,62 @@ internal fun summaryPolicyResponse(
         window_end_exclusive = end, tz = url.queryParameter("tz") ?: "UTC",
         complete = true, policy_version = 1, canonical_version = 1, resolved_range = policy(member, metric),
         n = daily?.days_logged ?: 0, daily_totals = daily,
-    )
+    ).withFiguresOf(readings.filter { r ->
+        val at = java.time.OffsetDateTime.parse(r.measured_at).toInstant()
+        r.metric_type == metric && r.member_id == member &&
+            (start == null || at >= java.time.OffsetDateTime.parse(start).toInstant()) &&
+            (end == null || at < java.time.OffsetDateTime.parse(end).toInstant())
+    })
     return okhttp3.mockwebserver.MockResponse().setResponseCode(200)
         .setHeader("Content-Type", "application/json")
         .setBody(com.google.gson.Gson().toJson(listOf(summary)))
+}
+
+/** The figures the server would send for [rows], every one of them: averages, spread, shares of the range already on
+ *  this summary, trend and (blood pressure) the diastolic half. No distribution or time-of-day pattern. */
+private fun SeriesSummaryOut.withFiguresOf(rows: List<MeasurementOut>): SeriesSummaryOut {
+    if (rows.isEmpty()) return this
+    val sorted = rows.sortedBy { java.time.OffsetDateTime.parse(it.measured_at).toInstant() }
+    fun quantile(v: List<Double>, q: Double): Double {
+        val at = (v.size - 1) * q
+        return v[at.toInt()] + (at - at.toInt()) * (v[minOf(at.toInt() + 1, v.size - 1)] - v[at.toInt()])
+    }
+    fun trend(v: List<Double>) = if (v.size < 2) null else (v.size / 2).let { half ->
+        com.dossiermd.data.SummaryTrendOut("per_reading", v.drop(half).average() - v.take(half).average(), v.size - half, half)
+    }
+    fun squares(v: List<Double>) = v.sumOf { (it - v.average()) * (it - v.average()) }
+    val values = sorted.map { it.value }
+    val ordered = values.sorted()
+    val second = sorted.mapNotNull { it.value2 }
+    val paired = metric_type == "blood_pressure"
+    val judged = if (paired) sorted.filter { it.value2 != null } else sorted
+    val band = resolved_range
+    fun over(v: Double?, edge: Double?) = v != null && edge != null && v > edge
+    fun under(v: Double?, edge: Double?) = v != null && edge != null && v < edge
+    val above = judged.count { over(it.value, band?.high) || over(it.value2, band?.value2_high) }
+    val below = judged.count { !(over(it.value, band?.high) || over(it.value2, band?.value2_high)) &&
+        (under(it.value, band?.low) || under(it.value2, band?.value2_low)) }
+    fun share(count: Int) = count * 100.0 / judged.size
+    val ranged = band != null && judged.isNotEmpty() && band.low != null && band.high != null
+    val calm = judged.count { it.value < 130 && it.value2!! < 80 }
+    return copy(
+        n = rows.size, n_total = rows.size, analytics_count = rows.size,
+        analytics_tier = if (rows.size < 2) "hidden" else if (rows.size < 5) "sparse" else "full",
+        mean = values.average(), min = ordered.first(), max = ordered.last(), first = values.first(), last = values.last(),
+        median = quantile(ordered, 0.5), p25 = quantile(ordered, 0.25), p75 = quantile(ordered, 0.75),
+        sd = if (rows.size < 2) null else kotlin.math.sqrt(squares(values) / (rows.size - 1)),
+        sd_population = kotlin.math.sqrt(squares(values) / rows.size),
+        latest = sorted.last().let { com.dossiermd.data.LatestReadingOut(it.id, it.measured_at, it.value, it.value2) },
+        range_method = "per_reading", trend = trend(values),
+        percentages = if (!ranged) null else com.dossiermd.data.RangePercentagesOut(
+            above = share(above), below = share(below), within = share(judged.size - above - below),
+            denominator = judged.size.toDouble(), denominator_unit = "readings"),
+        value2 = if (second.isEmpty()) null else com.dossiermd.data.PairedSummary(
+            n = second.size, mean = second.average(), min = second.min(), max = second.max(),
+            first = second.first(), last = second.last(), trend = trend(second), range_method = "per_reading"),
+        bp_below_stage1 = if (!paired || judged.isEmpty()) null else com.dossiermd.data.BpBelowStage1Out(judged.size, calm, share(calm)),
+        verdicts = if (paired && judged.size >= 5) listOf(com.dossiermd.data.MeasurementVerdictOut(basis = "window_mean")) else emptyList(),
+    )
 }
 
 /**
@@ -138,3 +193,20 @@ internal fun testPolicyFor(range: ResolvedRangeOut?, reading: MeasurementOut): S
         window_start = w.start, window_end_exclusive = w.end, tz = "UTC", complete = true,
         policy_version = 1, canonical_version = 1, resolved_range = range))
 }
+
+/** One of the server's own answers, from the contract fixture every client decodes. */
+internal fun contractSummary(name: String): SeriesSummaryOut {
+    val file = generateSequence(java.io.File(".").absoluteFile) { it.parentFile }
+        .map { java.io.File(it, "tests/fixtures/measurement_summary_contract_v1.json") }.first { it.isFile }
+    val cases = com.google.gson.JsonParser.parseString(file.readText()).asJsonObject.getAsJsonObject("cases")
+    return com.google.gson.Gson().fromJson(cases.getAsJsonObject(name), SeriesSummaryOut::class.java)
+}
+
+/** Answer every summary request with [summary], moved to exactly the scope that was asked for. */
+internal fun FakeApi.onSummaryRead(familyId: String, summary: (okhttp3.HttpUrl) -> SeriesSummaryOut) =
+    onMethodResponse("families/$familyId/measurements/summary", "GET") { request ->
+        val url = request.requestUrl!!
+        okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody(com.google.gson.Gson().toJson(listOf(
+            summary(url).copy(member_id = url.queryParameter("member_id"), tz = url.queryParameter("tz") ?: "UTC",
+                window_start = url.queryParameter("start"), window_end_exclusive = url.queryParameter("end")))))
+    }

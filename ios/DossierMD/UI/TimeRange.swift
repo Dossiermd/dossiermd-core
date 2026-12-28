@@ -165,17 +165,6 @@ func measurementContains(_ value: String, _ win: MeasurementWindow) -> Bool {
     inMeasurementWindow(value, win.start, win.end)
 }
 
-/// Adapt the hub's inclusive instant, independently of civil-day resolution. TWIN: backend inclusive_instant_successor.
-/// Nil for a stamp it can't read, so a caller fails its read rather than trapping.
-func measurementExclusiveEnd(_ inclusive: String) -> String? {
-    guard let at = measurementInstant(inclusive) else { return nil }
-    let micros = Int64((at.timeIntervalSince1970 * 1_000_000).rounded()) + 1
-    let seconds = micros / 1_000_000 - (micros % 1_000_000 < 0 ? 1 : 0)
-    let fraction = micros - seconds * 1_000_000
-    let base = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: Double(seconds)))
-    return fraction == 0 ? base : String(base.dropLast()) + String(format: ".%06dZ", Int(fraction))
-}
-
 func clampMeasurementWindow(_ win: MeasurementWindow, maxDays: Int) -> MeasurementWindow {
     let floor = minusDays(win.endDate, Int64(maxDays - 1))
     return win.startDate >= floor ? win : measurementDates(floor, win.endDate, TimeZone(identifier: win.tz)!)

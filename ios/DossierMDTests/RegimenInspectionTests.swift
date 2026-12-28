@@ -45,6 +45,22 @@ import UIKit
         XCTAssertTrue(description.contains("Remove the 08:02 dose")); XCTAssertTrue(description.contains("2.5 mg · entry 1 of 2"))
         XCTAssertTrue(description.contains("Sam Rivera")); XCTAssertTrue(description.contains("Example medicine"))
     }
+    // TWIN: Android RegimenInspectionTest / web SupplementsPage.test.tsx "C dated inspection".
+    func testHistoryLinesKeepTheRecordedAmount() {
+        let previous = DateFormatPrefs.timeZone; let previousStyle = DateFormatPrefs.timeStyle
+        DateFormatPrefs.timeZone = "Europe/London"; DateFormatPrefs.timeStyle = "h24"
+        defer { DateFormatPrefs.timeZone = previous; DateFormatPrefs.timeStyle = previousStyle }
+        func dose(_ at: String?, _ amount: String?) -> SupplementIntakeOut {
+            SupplementIntakeOut(id: "i", supplement_id: "regimen", member_id: "person", taken_on: "2026-09-06", taken_at: at, dose: amount)
+        }
+        let morning = dose("2026-09-06T07:02:00Z", "2.5 mg")
+        let evening = dose("2026-09-06T19:00:00Z", nil)
+        XCTAssertEqual(intakeHistoryDetail([evening, morning]), "08:02 · 2.5 mg, 20:00")
+        XCTAssertEqual(intakeHistoryDetail([morning, dose(nil, nil)]), "time not recorded, 08:02 · 2.5 mg")
+        XCTAssertEqual(intakeHistoryDetail([dose(nil, "1000 IU (half dose)")]), "time not recorded · 1000 IU (half dose)")
+        XCTAssertEqual(intakeHistoryDetail([dose(nil, nil), dose(nil, " ")]), "2 doses")
+        XCTAssertEqual(intakeHistoryDetail([dose(nil, nil)]), "1 dose")
+    }
     func testHostedSheetAtLargestTextIncreasedContrastAndReducedMotion() {
         var row = SupplementOut(id: "regimen", member_id: "person", name: "Example medicine")
         row.frequency = "daily"; row.started_on = "2026-09-01"

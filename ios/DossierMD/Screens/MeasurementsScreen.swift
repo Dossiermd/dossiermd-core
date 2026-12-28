@@ -71,24 +71,6 @@ private struct TileLines {
     var raw: [MeasurementOut]? = nil
 }
 
-/// The summary load's answer — the active series' true reading count (`summaryCountFor`), tagged
-/// with the (member, refresh, window, series) it was asked for, so another window's count never
-/// reaches the chart. Twin: android `SummaryCount`.
-private struct SummaryCount {
-    let key: String
-    let n: Int?
-    var excluded: Int = 0
-    var unavailableReason: String? = nil
-}
-
-/// The ACTIVE series' true reading count from a `/measurements/summary` answer: the row
-/// for `metric` — and, for a custom series, `custom` — or nil when the window holds none of it (no
-/// count rather than 0, so the chart keeps its payload's). Twin: android `summaryCountFor`, web
-/// MeasurementsPage `activeSummary`.
-func summaryCountFor(_ rows: [SeriesSummaryOut], _ metric: String, _ custom: String?) -> Int? {
-    rows.first { $0.metric_type == metric && (custom == nil || $0.custom_metric == custom) }?.n
-}
-
 /// The count the Measurements screen hands its chart as the window's TRUE reading count:
 /// the summary's `n` only when it answered for the window on screen (`current`), and only for a raw,
 /// un-promoted, non-cumulative chart — a bucket is not a reading, a promoted window is every reading
@@ -244,15 +226,9 @@ struct MeasurementsScreen: View {
     // The active series' newest readings of ALL time — where its latest reading is (auto-fit, the
     // empty-window jump) and, when short of its limit, its exact total (the sparse nudge).
     @State private var probe: LoadState<SeriesProbe> = .loading
-    // The TRUE reading count of a raw (≤14-day) chart's window, from /measurements/summary — the
-    // member fetch sends maxPoints 1000, so its payload can be a sample.
-    @State private var rawSummary: LoadState<SummaryCount> = .loading
-    // The window's complete label summary — the SERVER-RESOLVED band (no local resolution).
+    // The window's complete summary: every statistic below the chart, the true reading count and the
+    // SERVER-RESOLVED band (no local resolution, nothing worked out from the chart's points).
     @State private var policyState: LoadState<ScopedSummaryState> = .loading
-    // Reading-level analytics (distribution, median/IQR, time-of-day, time-in-range) are RAW-only
-    // too — bounded to the last `rawAnalyticsDays` days of the window (glucose: `rawTirDays`)
-    // when the chart is bucketed.
-    @State private var analyticsRaw: LoadState<[MeasurementOut]> = .loading
     @State private var workouts: LoadState<[WorkoutSessionOut]> = .loading
 
     @StateObject private var actions = ActionWrites()
@@ -386,7 +362,6 @@ struct MeasurementsScreen: View {
         // MeasurementsPage onRangeChange wiring.
         // (No tuple destructuring — result-builder bodies only take simple `let`s.)
         let requestedWindow = measurementFetchBounds(windowSel)
-        let winStart = requestedWindow.calendarDays == nil ? nil : requestedWindow.startDate
         let winEnd = requestedWindow.endDate
         let bucketWindow = clampMeasurementWindow(requestedWindow, maxDays: bucketMaxDays)
         let measurementKey = "\(requestedWindow.start)|\(requestedWindow.end)|\(requestedWindow.tz)"
@@ -522,67 +497,12 @@ struct MeasurementsScreen: View {
         // A note dated after the newest reading still draws — up to the end of the window
         // fetched, so a future-dated note never stretches the axis.
         let annotationsUntil = notesUntilMs(chartDomain.endMs, winEnd)
-        // The TRUE reading count behind a raw-by-design (≤14-day) chart, whose member fetch sends
-        // maxPoints 1000 — summarised over exactly that fetch's start/end and series.
-        // Never on the coverage fallback (a ≤366-day summary would decrypt the window a second time)
-        // and never for a promoted window (never decimated): both have wantGrain != .raw. Offline the
-        // summary isn't vaulted, so it fails and the chart keeps its payload count. The answer
-        // carries its key, so another window's count never reaches the chart.
-        // Twin: android MeasurementsScreen, web MeasurementsPage `readingCount`.
-        let summaryKey = "\(memberId)|\(refresh)|\(measurementKey)|\(activeKey)|\(computationUnit ?? "")"
-        // Until the member fetch lands, the active series is a placeholder — don't summarise it.
-        let readingsReady = measurements.value != nil
-        let readingCount = chartReadingCount(
-            rawSummary.value?.n,
-            current: rawSummary.value?.key == summaryKey,
-            grain: chartGrain,
-            promoted: promotedRaw != nil,
-            cumulative: cumulative
-        )
         let chartBands: [ChartBand] = chartGrain == .raw ? []
             : buckets.compactMap { bucketToBand($0, cumulative: cumulative, within: bucketWindow) }
-        // The buckets' TRUE extremes (min of mins, max of maxes) — the "daily range" figure,
-        // which the mean line's own min/max would understate.
-        let bucketExtent: (Double, Double)? = {
-            if chartGrain == .raw { return nil }
-            guard let lo = buckets.compactMap({ $0.min }).min(),
-                  let hi = buckets.compactMap({ $0.max }).max() else { return nil }
-            return (lo, hi)
-        }()
-        // The window's exact mean OF READINGS — a mean of the bucket means would weight a day
-        // holding 2 readings the same as a day holding 288.
-        let bucketMean: Double? = chartGrain == .raw ? nil : bucketWeightedMean(buckets)
-        // Recent readings + analytics are RAW call sites at every window (see UI/Rollup.swift).
+        // Recent readings are a RAW call site at every window (see UI/Rollup.swift).
         let recent = (recentReadings.value ?? [])
             .filter { seriesKey($0) == activeKey && ($0.metric_type != "other" || ($0.unit ?? "") == computationUnit) }
             .sorted { $0.measured_at < $1.measured_at }
-        // Bounded RAW window for the analytics panel — full resolution (no decimation), because a
-        // distribution or a time-in-range computed over sampled/aggregated values is a lie.
-        // Glucose gets the wider TIR window (its time-in-range integrates between readings).
-        let analyticsDays = activeMetric == "blood_glucose" ? rawTirDays : rawAnalyticsDays
-        let analyticsWindow = clampMeasurementWindow(requestedWindow, maxDays: analyticsDays)
-        let analyticsStart = analyticsWindow.startDate
-        let analyticsStartIso = analyticsWindow.start
-        // Twin of web `analyticsNarrowed`: the bounded window only needs saying when it covers
-        // LESS than the chart (a 30-day window's analytics already cover all of it).
-        let analyticsNarrowed = analyticsStart != winStart
-        let analyticsOriginals = (promotedRaw ?? analyticsRaw.value ?? [])
-            .filter { seriesKey($0) == activeKey && ($0.metric_type != "other" || ($0.unit ?? "") == computationUnit) }
-            .sorted { $0.measured_at < $1.measured_at }
-        let rawAnalytics = analyticsOriginals.compactMap { measurementForDisplay($0,computationUnit) }
-        // The panel gets RAW readings whenever there are any; only a window whose last
-        // `analyticsDays` days are empty falls back to the (gated, relabelled) bucket series. A
-        // promoted chart is raw, so its analytics cover its WHOLE window, with no note.
-        let analyticsPoints = !analyticsOriginals.isEmpty ? rawAnalytics : (chartGrain == .raw ? [] : series)
-        let analyticsGrain: Grain = (chartGrain == .raw || !analyticsOriginals.isEmpty) ? .raw : chartGrain
-        let analyticsNote: String? = (chartGrain != .raw && analyticsGrain == .raw && analyticsNarrowed)
-            ? "Analytics cover the last \(analyticsDays) days of readings — reading-level " +
-                "statistics can't be derived from the summarised history the chart above uses."
-            : nil
-        // The panel's own tier from the same inputs: below two readings the screen
-        // drops the panel AND its disclaimer — no stray surroundings. Never tiered when bucketed.
-        let panelHidden = analyticsGrain == .raw &&
-            analyticsTier(analyticsTierCount(analyzeSeries(analyticsPoints, cumulative), readingCount)) == .hidden
         // The all-time probe, read only once it answered for THIS person + series: its
         // newest row places the series in time; its row count is the exact all-time total only
         // when it came back short of its limit AND from the server.
@@ -606,17 +526,30 @@ struct MeasurementsScreen: View {
         let newestOutside = newestMs.map { requestedWindow.calendarDays != nil && $0 < Int64(requestedWindow.startInstant.timeIntervalSince1970 * 1000) } ?? false
         let unit = computationUnit
         let `override` = findRangeOverride(overrides, activeMetric, activeCustom)
-        // ONE complete label summary for the exact selected window carries the band
-        // (personal → eligible condition → general, resolved on the server). TWIN: web
+        // ONE complete summary for the exact selected window carries every statistic below the chart and
+        // the band (personal → eligible condition → general, resolved on the server). TWIN: web
         // MeasurementsPage `pageScope` ↔ Android MeasurementsScreen `policyScope`.
-        let policyScope = summaryScope(memberId, activeMetric, activeCustom, isOther ? computationUnit : nil, requestedWindow)
+        let policyScope = summaryScope(memberId, activeMetric, activeCustom, isOther ? computationUnit : nil, requestedWindow,
+                                       agpSlots: activeMetric == "blood_glucose" ? SUMMARY_AGP_SLOTS : 0)
         let policyKey = summaryScopeKey(fid, policyScope)
-        let policy: SummaryState = policyState.value.flatMap { $0.key == policyKey ? $0.state : nil } ?? .unavailable(SUMMARY_UNAVAILABLE)
-        let policyRange: ResolvedRangeOut? = { if case .ready(let delivered) = policy { return delivered.resolved_range }; return nil }()
+        let policyRead = scopedSummary(policyState, policyKey)
+        let policy: SummaryState = policyRead ?? .unavailable(SUMMARY_UNAVAILABLE)
+        let summary: SeriesSummaryOut? = { if case .ready(let delivered) = policy { return delivered }; return nil }()
+        // The TRUE reading count behind a raw-by-design (≤14-day) chart, whose member fetch sends
+        // maxPoints 1000: the window's own summary counts every reading.
+        // Twin: android MeasurementsScreen, web MeasurementsPage `readingCount`.
+        let readingCount = chartReadingCount(
+            wantGrain == .raw ? summary?.n : nil,
+            current: policyRead != nil,
+            grain: chartGrain,
+            promoted: promotedRaw != nil,
+            cumulative: cumulative
+        )
+        let policyRange = summary?.resolved_range
         // What the server SUGGESTS where no range is set (canonical unit, as received); nil otherwise.
-        let policySuggestion: ResolvedRangeOut? = { if case .ready(let delivered) = policy { return delivered.suggested_range }; return nil }()
+        let policySuggestion = summary?.suggested_range
         // Whether a ready summary arrived at all: only without one does the range editor fall back to the built-in band.
-        let policyDelivered: Bool = { if case .ready = policy { return true }; return false }()
+        let policyDelivered = summary != nil
         let resolved = effectiveRange(policyRange, activeMetric, unit)
         let eff = drawableBand(resolved)
         let personal = resolved?.label == "Personal target"
@@ -727,20 +660,6 @@ struct MeasurementsScreen: View {
                     )
                 }
 
-                let excluded = rawSummary.value?.key == summaryKey ? rawSummary.value?.excluded ?? 0 : 0
-                let bucketExcluded = buckets.reduce(0) { $0 + $1.excluded_unconvertible }
-                if max(excluded, bucketExcluded) > 0 {
-                    MutedText("\(max(excluded, bucketExcluded)) excluded from calculations — Unit needs review.")
-                }
-                if rawSummary.value?.key == summaryKey && rawSummary.value?.unavailableReason != nil {
-                    MutedText("Measurement summary unavailable.")
-                }
-                if rawSummary.error != nil {
-                    PollReadError(message: "Could not load measurement statistics.", checking: false) {
-                        retryRead { refresh += 1 }
-                    }
-                }
-
                 if isOther && customUnits.count > 1 {
                     ChipRow(options:customUnits.map { ($0,$0.isEmpty ? "Unitless" : $0) },selected:computationUnit ?? "") { chosenCustomUnit=$0 }
                 }
@@ -790,60 +709,38 @@ struct MeasurementsScreen: View {
                 }
 
                 // Per-metric analytics below the chart: glucose gets its richer card, every other
-                // metric a bespoke/generic stats panel. Both read the RAW window resolved above —
-                // never the chart's buckets, whose means would quietly redefine every statistic.
-                if let note=measurementExclusionNote((promotedRaw ?? analyticsRaw.value ?? []).filter { seriesKey($0) == activeKey }) { MutedText(note) }
-                if !analyticsOriginals.isEmpty && rawAnalytics.isEmpty { MutedText("Measurement summary unavailable — no eligible readings.") }
-                let bucketUnavailable = analyticsGrain != .raw && buckets.contains { $0.unavailable_reason != nil || ($0.count > 0 && bucketToPoint($0, cumulative: cumulative) == nil) }
-                if bucketUnavailable { MutedText("Measurement summary unavailable.") }
-                if analyticsRaw.error != nil {
-                    PollReadError(message: "Could not load measurement statistics.", checking: false) {
-                        retryRead { refresh += 1 }
-                    }
-                } else if !series.isEmpty && rawSummary.error == nil && rawSummary.value?.unavailableReason == nil && !bucketUnavailable {
-                    if activeMetric == "blood_glucose" {
-                        // Pinned to RAW: time-weighted time-in-range integrates BETWEEN readings.
-                        if analyticsGrain == .raw {
-                            GlucoseAnalyticsCard(points: (promotedRaw ?? analyticsRaw.value ?? []).filter { seriesKey($0) == activeKey }, unit: accountGlucoseUnit(session.me), windowNote: analyticsNote)
-                        } else {
-                            MutedText(
-                                "Time in range, GMI and CV need individual readings — there are " +
-                                    "none in the last \(analyticsDays) days of this window."
-                            )
-                        }
-                    } else if !panelHidden {
+                // metric a bespoke/generic stats panel. Both show only the server's complete summary of
+                // this window, which an offline copy may have saved; without one they say so.
+                if !series.isEmpty || chartHasExclusions {
+                    let retrySummary = { retryRead { refresh += 1 } }
+                    if policyRead == nil {
+                        MutedText("Loading reading-level statistics…")
+                    } else if activeMetric == "blood_glucose" {
+                        GlucoseAnalyticsCard(summaryState: policy, unit: accountGlucoseUnit(session.me), onRetry: retrySummary)
+                    } else {
                         MetricAnalyticsPanel(
-                            series: analyticsPoints,
+                            summaryState: policy,
                             metric: activeMetric,
                             customMetric: activeCustom,
                             unit: unit,
-                            low: eff.low,
-                            high: eff.high,
                             cumulative: cumulative,
                             sex: (memberSex == "male" || memberSex == "female") ? memberSex : nil,
                             ageYears: memberAge,
-                            grain: analyticsGrain,
-                            bucketExtent: bucketExtent,
-                            bucketMean: bucketMean,
-                            windowNote: analyticsNote,
-                            // The diastolic band, so BP's range bar and diastolic histogram judge
-                            // it too. Declared last on the panel, so passed last here.
-                            low2: eff.value2Low,
-                            high2: eff.value2High,
-                            // The chart's true count: a raw chart's points ARE the panel's
-                            // (analyticsPoints = series), so the panel says "4032 readings" beside
-                            // the chart's "n = 4032 (showing 1000)", never the payload's 1000.
-                            //Nil off a raw chart. Declared after high2.
-                            readingCount: readingCount,
                             onOpenGrowth: growthOpener,
-                            minor: minorIfRead(activeMemberDto)
+                            minor: minorIfRead(activeMemberDto),
+                            onRetry: retrySummary
                         )
-                        MedicalDisclaimer(
-                            "Categories and reference ranges (e.g. blood-pressure or BMI " +
-                                "classifications) are general guidance, not a diagnosis. Talk to " +
-                                "a healthcare professional about any reading."
-                        )
+                        // Only beside figures: an unavailable summary has no categories to qualify.
+                        if case .figures = analyticsPanelContent(policy, unit) {
+                            MedicalDisclaimer(
+                                "Categories and reference ranges (e.g. blood-pressure or BMI " +
+                                    "classifications) are general guidance, not a diagnosis. Talk to " +
+                                    "a healthcare professional about any reading."
+                            )
+                        }
                     }
+                }
+                if !series.isEmpty {
                     let since = LocalDate.now().minusDays(90).description
                     ActivityBreakdownCard(
                         sessions: (workouts.value ?? []).filter { $0.performed_on >= since }
@@ -1059,32 +956,6 @@ struct MeasurementsScreen: View {
         }
         .loadTask(id: policyKey + "|policy|\(refresh)", into: $policyState) {
             ScopedSummaryState(key: policyKey, state: await vm.repo.measurementSummaryState(fid, policyScope))
-        }
-        // The raw window's true count — see `summaryKey`. `readingsReady` is in the id so
-        // the summary runs once the member fetch has named the active series.
-        .loadTask(id: ("\(summaryKey)|\(readingsReady)|sum") + "|\(displayZone().identifier)", into: $rawSummary) {
-            guard wantGrain == .raw, readingsReady else { return SummaryCount(key: summaryKey, n: nil) }
-            let rows = try await vm.repo.api.measurementsSummary(
-                fid, memberId: memberId, metricType: activeMetric, customMetric: activeCustom,
-                start: fetchStartIso, end: endIso, tz: requestedWindow.tz
-            )
-            let active = rows.first { $0.metric_type == activeMetric && (activeCustom == nil || ($0.custom_metric == activeCustom && ($0.unit ?? "") == computationUnit)) }
-            return SummaryCount(key: summaryKey, n: active?.n, excluded: active?.excluded_unconvertible ?? 0, unavailableReason: active?.unavailable_reason)
-        }
-        // Bounded RAW window for the analytics panel + the glucose card — FULL resolution (no
-        // `maxPoints`): a distribution, a median or a time-in-range computed over a decimated
-        // series is a lie, and min/max decimation deliberately over-samples the extremes.
-        .loadTask(
-            id: ("\(memberId)|\(refresh)|\(measurementKey)|\(activeKey)|\(chartGrain.rawValue)|an") + "|\(displayZone().identifier)",
-            into: $analyticsRaw
-        ) {
-            // A raw chart already IS the reading-level series — no second request for it. A refused
-            // raw-grain window is never re-asked raw: its analytics window is that window.
-            if chartGrain == .raw || (rawRefused && spanGrain == .raw) { return [] }
-            return try await vm.repo.api.measurements(
-                fid, memberId: memberId, metricType: activeMetric, customMetric: activeCustom,
-                start: analyticsStartIso, end: endIso, tz: requestedWindow.tz
-            )
         }
         .loadTask(id: "\(memberId)|\(refresh)|w", into: $workouts) {
             try await vm.repo.api.workoutSessionHistory(
