@@ -53,6 +53,16 @@ it("explains the page for someone who died on an unknown day", async () => {
   expect(await screen.findByText(/Growth curves stop at age 20/)).toBeTruthy();
 });
 
+it("plots BMI from childhood weights and heights when a scale logged one in adulthood", async () => {
+  const at = { measured_at: "1990-06-01T09:00:00Z" };
+  mount([
+    weight({ ...at, value: 32, canonical_value: 32 }),
+    weight({ ...at, metric_type: "height", value: 138, unit: "cm", canonical_value: 138, canonical_unit: "cm" }),
+    weight({ measured_at: "2026-05-01T09:00:00Z", metric_type: "bmi", value: 24, unit: "kg/m²", canonical_value: 24, canonical_unit: "kg/m²" }),
+  ]);
+  expect(await screen.findByText(/16\.8 kg\/m²/)).toBeTruthy();
+});
+
 it("keeps the charts when a childhood reading needs its unit reviewed", async () => {
   mount([weight({ measured_at: "1982-01-01T09:00:00Z", canonical_status: "needs_review" as never })]);
   expect(await screen.findByText(/1 excluded from calculations/)).toBeTruthy();

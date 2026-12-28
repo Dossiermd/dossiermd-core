@@ -24,6 +24,14 @@ final class GrowthCurvesTests: XCTestCase {
         XCTAssertFalse(pastGrowthCurves("1980-01-01", nil, [unreadable]))
     }
 
+    func testABmiLoggedAsAnAdultDoesNotHideTheOnesFromChildhoodWeightsAndHeights() {
+        let childhood = [weight("1990-06-01"), testReading("height", "cm", 138, at: "1990-06-01T09:00:00Z")]
+        let scale = ["2026-05-01", "1981-01-01"].map { testReading("bmi", "kg/m²", 24, at: "\($0)T09:00:00Z") }
+        let readings = growthReadings("1980-01-01", childhood + scale)
+        XCTAssertEqual(readings.map(\.metric_type), ["weight", "height"])
+        XCTAssertFalse(pastGrowthCurves("1980-01-01", nil, readings))
+    }
+
     func testAnUnknownBirthDateOrUnloadedReadingsKeepTheCharts() {
         XCTAssertFalse(pastGrowthCurves(nil, nil, []))
         XCTAssertFalse(pastGrowthCurves("1980-01-01", nil, nil))

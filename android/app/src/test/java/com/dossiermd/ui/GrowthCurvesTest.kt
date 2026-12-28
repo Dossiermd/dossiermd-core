@@ -1,6 +1,7 @@
 package com.dossiermd.ui
 
 import com.dossiermd.data.MeasurementOut
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -31,6 +32,16 @@ class GrowthCurvesTest {
     fun aChildhoodReadingWhoseUnitNeedsReviewKeepsTheChartsThatSaySo() {
         val unreadable = weight("1982-01-01").copy(unit = "stone?", canonical_value = null, canonical_unit = null, canonical_status = "review")
         assertFalse(pastGrowthCurves("1980-01-01", null, listOf(unreadable)))
+    }
+
+    @Test
+    fun aBmiLoggedAsAnAdultDoesNotHideTheOnesFromChildhoodWeightsAndHeights() {
+        val childhood = listOf(weight("1990-06-01"), weight("1990-06-01").copy(
+            metric_type = "height", value = 138.0, unit = "cm", canonical_value = 138.0, canonical_unit = "cm"))
+        val scale = weight("2026-05-01").copy(metric_type = "bmi", value = 24.0, unit = "kg/m²", canonical_value = 24.0, canonical_unit = "kg/m²")
+        val readings = growthReadings("1980-01-01", childhood + scale + scale.copy(measured_at = "1981-01-01T09:00:00Z"))
+        assertEquals(childhood, readings)
+        assertFalse(pastGrowthCurves("1980-01-01", null, readings))
     }
 
     @Test

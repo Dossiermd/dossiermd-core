@@ -24,9 +24,22 @@ import { useUnit } from "@/providers/UnitProvider";
 
 const GROWTH_METRICS = ["weight", "height", "head_circumference", "bmi"];
 
+/** The readings the curves can use: from before age 20, and for BMI from age 2, so that a BMI logged
+ *  outside those ages does not stand in for the ones that weights and heights give.
+ *  TWIN: Android / iOS `growthReadings`. */
+function growthReadings(birth: string, readings: Measurement[]): Measurement[] {
+  const birthday = (age: number) => `${Number.parseInt(birth, 10) + age}${birth.slice(4, 10)}`;
+  const [two, twenty] = [birthday(2), birthday(20)];
+  return readings.filter((m) => {
+    const day = m.measured_at.slice(0, 10);
+    return day <= twenty && (m.metric_type !== "bmi" || day >= two);
+  });
+}
+
 /** Every curve ends at 20, so an adult with nothing from before then to plot would get empty
  *  charts. A reading from before then whose unit needs review keeps them: the page says so.
  *  Someone who died on an unknown day counts as an adult 20 years after their birth.
+ *  `readings` are those of `growthReadings`.
  *  TWIN: Android / iOS `pastGrowthCurves`. */
 function pastGrowthCurves(person: LifeDates, readings: Measurement[]): boolean {
   const birth = person.birth_date;
@@ -34,7 +47,7 @@ function pastGrowthCurves(person: LifeDates, readings: Measurement[]): boolean {
     !!birth &&
     monthsBetween(birth, ageReferenceDay(person, today()) ?? today()) >= 240 &&
     GROWTH_CHARTS.every((chart) => growthPoints(chart, readings, birth).length === 0) &&
-    !readings.some((m) => !!m.measured_at && !measurementForComputation(m) && monthsBetween(birth, m.measured_at.slice(0, 10)) <= 240)
+    readings.every((m) => measurementForComputation(m))
   );
 }
 
@@ -106,8 +119,13 @@ export function GrowthPage() {
     enabled: !!familyId && !!activeMember,
   });
 
-  const excluded = (measurements.data ?? []).filter((m) => !measurementForComputation(m)).length;
-  const adultOnly = measurements.isSuccess && !!member && pastGrowthCurves(member, measurements.data);
+  const birthDate = member?.birth_date;
+  const readings = useMemo(
+    () => (birthDate ? growthReadings(birthDate, measurements.data ?? []) : []),
+    [birthDate, measurements.data],
+  );
+  const excluded = readings.filter((m) => !measurementForComputation(m)).length;
+  const adultOnly = measurements.isSuccess && !!member && pastGrowthCurves(member, readings);
   if (!activeUnit) return <LoadingScreen />;
 
   return (
@@ -154,7 +172,7 @@ export function GrowthPage() {
               chart={chart}
               sex={activeSex}
               birthDate={member.birth_date!}
-              measurements={measurements.data ?? []}
+              measurements={readings}
             />
           ))}
         </div>

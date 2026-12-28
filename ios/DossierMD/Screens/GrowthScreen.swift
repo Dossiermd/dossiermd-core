@@ -260,7 +260,8 @@ struct GrowthScreen: View {
                           onRetry: { membersRetry += 1 }) { _ in CenteredLoader() }
             } else {
                 let dob = member?.birth_date
-                let adultOnly = pastGrowthCurves(dob, member?.is_deceased == true ? member?.deceased_on : nil, measState.value)
+                let readings = measState.value.map { growthReadings(dob, $0) }
+                let adultOnly = pastGrowthCurves(dob, member?.is_deceased == true ? member?.deceased_on : nil, readings)
                 if !adultOnly {
                     MutedText("Reference")
                     ChipRow(
@@ -286,13 +287,13 @@ struct GrowthScreen: View {
                         "Growth curves stop at age 20, and there are no readings from before then to plot. " +
                             "Later readings are in Measurements."
                     )
-                } else if let measurements = measState.value {
+                } else if let readings {
                     ForEach(GROWTH_CHARTS, id: \.metric) { chart in
                         GrowthChartCard(
                             chart: chart,
                             sex: activeSex,
                             birthDate: dob!,
-                            measurements: measurements
+                            measurements: readings
                         )
                     }
 
@@ -343,18 +344,29 @@ private func growthPoints(_ chart: GrowthChartDef, _ birthDate: String, _ measur
     return raw.filter { $0.months >= chart.minMonths && $0.months <= chart.maxMonths }
 }
 
+/// The readings the curves can use: from before age 20, and for BMI from age 2, so that a BMI logged
+/// outside those ages does not stand in for the ones that weights and heights give.
+/// TWIN: Android / web GrowthPage `growthReadings`.
+func growthReadings(_ birthDate: String?, _ measurements: [MeasurementOut]) -> [MeasurementOut] {
+    guard let birthDate, let year = Int(birthDate.prefix(4)) else { return [] }
+    let two = "\(year + 2)\(birthDate.dropFirst(4))"
+    let twenty = "\(year + 20)\(birthDate.dropFirst(4))"
+    return measurements.filter {
+        let day = String($0.measured_at.prefix(10))
+        return day <= twenty && ($0.metric_type != "bmi" || day >= two)
+    }
+}
+
 /// Every curve ends at 20, so an adult with nothing from before then to plot would get empty
 /// charts. A reading from before then whose unit needs review keeps them: its chart says so.
 /// Someone who died on an unknown day counts as an adult 20 years after their birth. False until
-/// the readings (`measurements`) have loaded.
+/// the readings (`measurements`, those of `growthReadings`) have loaded.
 /// TWIN: Android / web GrowthPage `pastGrowthCurves`.
 func pastGrowthCurves(_ birthDate: String?, _ deceasedOn: String?, _ measurements: [MeasurementOut]?) -> Bool {
     guard let birthDate, let measurements,
           monthsBetween(birthDate, String((deceasedOn ?? LocalDate.now().description).prefix(10))) >= 240 else { return false }
     return GROWTH_CHARTS.allSatisfy { growthPoints($0, birthDate, measurements).isEmpty } &&
-        !measurements.contains {
-            measurementForComputation($0) == nil && monthsBetween(birthDate, String($0.measured_at.prefix(10))) <= 240
-        }
+        measurements.allSatisfy { measurementForComputation($0) != nil }
 }
 
 private struct GrowthChartCard: View {

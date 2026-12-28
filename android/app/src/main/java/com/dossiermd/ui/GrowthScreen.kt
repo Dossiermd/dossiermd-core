@@ -259,13 +259,16 @@ fun GrowthScreen(
             }
         }
     }
-    // Read-safe: the chart is drawn only from a landed read.
-    val measurements = (measState?.getOrNull()) ?: emptyList()
+    val measurements = remember(member?.birth_date, measState) {
+        // Read-safe: the chart is drawn only from a landed read.
+        growthReadings(member?.birth_date, (measState?.getOrNull()) ?: emptyList())
+    }
 
     ScreenColumn("Growth charts", eyebrow = "Track · Life stages") {
         var selectedMetric by remember(memberId) { mutableStateOf("weight") }
-        val adultOnly = measState?.isSuccess == true && member != null &&
+        val adultOnly = measState?.isSuccess == true && member != null && remember(member, measurements) {
             pastGrowthCurves(member.birth_date, member.deceased_on.takeIf { member.is_deceased }, measurements)
+        }
         if (!adultOnly) ChipRow(GROWTH_CHARTS.map { it.metric to when (it.metric) {
             "weight" -> "Weight"; "height" -> "Height"; "head" -> "Head"; else -> "BMI"
         } }, selectedMetric) { selectedMetric = it }
@@ -340,14 +343,28 @@ private fun growthPoints(chart: GrowthChartDef, birthDate: String, measurements:
     return raw.filter { it.months >= chart.minMonths && it.months <= chart.maxMonths }
 }
 
+/** The readings the curves can use: from before age 20, and for BMI from age 2, so that a BMI logged
+ *  outside those ages does not stand in for the ones that weights and heights give.
+ *  TWIN: iOS / web GrowthPage `growthReadings`. */
+internal fun growthReadings(birthDate: String?, measurements: List<MeasurementOut>): List<MeasurementOut> {
+    val year = birthDate?.take(4)?.toIntOrNull() ?: return emptyList()
+    val two = "${year + 2}${birthDate.substring(4)}"
+    val twenty = "${year + 20}${birthDate.substring(4)}"
+    return measurements.filter {
+        val day = it.measured_at.take(10)
+        day <= twenty && (it.metric_type != "bmi" || day >= two)
+    }
+}
+
 /** Every curve ends at 20, so an adult with nothing from before then to plot would get empty charts.
  *  A reading from before then whose unit needs review keeps them: its chart says so.
  *  Someone who died on an unknown day counts as an adult 20 years after their birth.
+ *  `measurements` are those of `growthReadings`.
  *  TWIN: iOS / web GrowthPage `pastGrowthCurves`. */
 internal fun pastGrowthCurves(birthDate: String?, deceasedOn: String?, measurements: List<MeasurementOut>): Boolean =
     birthDate != null && monthsBetween(birthDate, (deceasedOn ?: todayDate().toString()).take(10)) >= 240 &&
         GROWTH_CHARTS.all { growthPoints(it, birthDate, measurements).isEmpty() } &&
-        measurements.none { measurementForComputation(it) == null && monthsBetween(birthDate, it.measured_at.take(10)) <= 240 }
+        measurements.all { measurementForComputation(it) != null }
 
 /** TWIN: iOS GrowthScreen.swift / web GrowthPage source-specific newest-original gate. */
 internal fun growthLatestUsable(metric: String, source: String, measurements: List<MeasurementOut>): Boolean {
