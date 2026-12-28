@@ -18,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -27,7 +26,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -49,8 +47,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.LocalOnCover
 import com.dossiermd.ui.design.DossierTextField
+import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.readableWhenDisabled
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.CardShape
 import com.dossiermd.ui.theme.ControlShape
@@ -114,9 +115,9 @@ internal fun AuthButton(label: String, enabled: Boolean, modifier: Modifier = Mo
     }
 
 @Composable
-internal fun authButtonColors() = if (!LocalOnCover.current) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColors(
+internal fun authButtonColors() = if (!LocalOnCover.current) ButtonDefaults.buttonColors().readableWhenDisabled() else ButtonDefaults.buttonColors(
     containerColor = Cover.cream, contentColor = Cover.ink,
-    disabledContainerColor = Cover.cream.copy(alpha = 0.16f), disabledContentColor = Cover.cream.copy(alpha = 0.6f),
+    disabledContainerColor = Cover.cream.copy(alpha = 0.16f), disabledContentColor = Cover.cream.copy(alpha = 0.8f),
 )
 
 /** Send the app to the background, keeping the screen as it is. */

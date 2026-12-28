@@ -40,15 +40,12 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import com.dossiermd.ui.design.ListReadError
@@ -79,6 +76,9 @@ import com.dossiermd.data.MetricRangeOut
 import com.dossiermd.data.MetricRangeUpsert
 import com.dossiermd.data.ResolvedRangeOut
 import com.dossiermd.data.Session
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.Space
 import com.dossiermd.ui.theme.toneColor
@@ -882,21 +882,30 @@ private fun MeasurementsContent(
                     .sortedByDescending { it.at }
                 matches.take(noteVisible).forEach { a ->
                     val deletion = rememberFormWrite(listOf(repo, fid, memberId, a.id, "delete-note"))
+                    var confirmDelete by remember(a.id) { mutableStateOf(false) }
                     RowItem(
                         title = a.note,
-                        subtitle = fmtDate(a.at) + if (editable) " · tap to delete" else "",
-                        onClick = if (!editable || deletion.busy) {
-                            null
-                        } else {
-                            {
-                                deletion.run("Could not delete chart note. Try again.",
-                                    write = { repo.api.deleteAnnotation(fid, a.id) },
-                                    onSuccess = { refresh++ })
-                            }
+                        subtitle = fmtDate(a.at),
+                        trailing = if (!editable) null else {
+                            { RowDeleteButton("Delete note of ${fmtDate(a.at)}") { confirmDelete = true } }
                         },
                     )
-                    if (deletion.busy) MutedText("Deleting note…")
-                    deletion.error?.let { Text(if (it == VIEW_ONLY_MESSAGE) it else "Could not delete chart note. Try again.", color = MaterialTheme.colorScheme.error) }
+                    if (confirmDelete) {
+                        ConfirmDialog(
+                            title = "Delete chart note?",
+                            body = "This removes the note from the chart. This can't be undone.",
+                            confirmLabel = "Delete",
+                            destructive = true,
+                            busy = deletion.busy,
+                            error = deletion.error?.let { if (it == VIEW_ONLY_MESSAGE) it else "Could not delete chart note. Try again." },
+                            onDismiss = { confirmDelete = false; deletion.clear() },
+                            onConfirm = {
+                                deletion.run("Could not delete chart note. Try again.",
+                                    write = { repo.api.deleteAnnotation(fid, a.id) },
+                                    onSuccess = { confirmDelete = false; refresh++ })
+                            },
+                        )
+                    }
                 }
                 if (matches.size > noteVisible) {
                     TextButton(onClick = { noteVisible += 50 }, modifier = Modifier.fillMaxWidth()) {
@@ -1166,7 +1175,10 @@ fun MeasurementSparklines(
                         tile.label,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        // Two lines, always: "Resting heart rate" does not fit one, and tiles stay level.
+                        minLines = 2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     if (onToggleFavorite != null) {

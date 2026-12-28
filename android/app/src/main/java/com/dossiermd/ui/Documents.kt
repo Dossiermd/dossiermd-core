@@ -84,16 +84,13 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Vaccines
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
@@ -112,7 +109,10 @@ import com.dossiermd.data.Session
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.ResponseBody.Companion.toResponseBody
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.CentredState
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Motion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -187,7 +187,7 @@ fun documentKind(document: DocumentOut): DocumentKind = when {
     document.document_type == "lab_report" -> DocumentKind("Lab", Tone.SAGE)
     document.document_type == "letter" -> DocumentKind("Letter", Tone.STEEL)
     document.document_type == "email" -> DocumentKind("Email", Tone.STEEL)
-    document.document_type == "imaging" && document.isDicom() -> DocumentKind("DICOM", Tone.PLUM)
+    document.document_type == "imaging" && document.isDicom() -> DocumentKind("Scan", Tone.PLUM)
     document.document_type == "imaging" -> DocumentKind("Imaging", Tone.PLUM)
     document.content_type.substringBefore(';').lowercase().startsWith("image/") -> DocumentKind("Photo", Tone.TEAL)
     document.document_type == "sleep_study" -> DocumentKind("Sleep", Tone.PLUM)
@@ -199,14 +199,14 @@ fun documentKind(document: DocumentOut): DocumentKind = when {
 }
 
 fun collectionKind(collection: CollectionOut): DocumentKind =
-    if (collection.document_type == "imaging") DocumentKind("DICOM", Tone.PLUM)
+    if (collection.document_type == "imaging") DocumentKind("Scan", Tone.PLUM)
     else DocumentKind("Series", Tone.MUTED)
 
 fun fileKindLabel(contentType: String): String = when (contentType.substringBefore(';').trim().lowercase()) {
     "application/pdf" -> "PDF"
     "image/jpeg", "image/jpg" -> "JPG"
     "image/png" -> "PNG"
-    "application/dicom", "application/dicom+json" -> "DICOM"
+    "application/dicom", "application/dicom+json" -> "Scan"
     "application/xml", "text/xml", "application/hl7-v3+xml" -> "XML"
     "application/zip", "application/x-zip-compressed" -> "ZIP"
     else -> "File"
@@ -732,8 +732,8 @@ private fun DocumentsContent(
                 // cannot show it — above 1.3× font scale ScreenHeader drops its trailing slot,
                 // and one affordance must always be reachable.
                 if (session.flag("lab_extraction") && LocalDensity.current.fontScale <= 1.3f) {
-                    IconButton(onClick = onOpenExtract) {
-                        Icon(Icons.Outlined.Science, contentDescription = "Review extracted readings")
+                    TextButton(onClick = onOpenExtract, modifier = Modifier.semantics { contentDescription = "Review extracted readings" }) {
+                        Text("Review")
                     }
                 }
                 IconButton(onClick = { filtersOpen = !filtersOpen }) {

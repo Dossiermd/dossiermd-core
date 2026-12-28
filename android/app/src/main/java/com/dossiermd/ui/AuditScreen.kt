@@ -32,7 +32,9 @@ import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.LazyCardRow
 import com.dossiermd.ui.design.ListDetailLayout
 import com.dossiermd.ui.design.ListReadError
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.StatusTag
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.isTwoPane
 import com.dossiermd.ui.theme.CardShape
 import com.dossiermd.ui.theme.Tone

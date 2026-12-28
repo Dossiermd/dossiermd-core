@@ -19,11 +19,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.SystemUpdate
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +51,8 @@ import com.dossiermd.data.UPDATE_REQUIRED_OPEN_STORE_ANDROID
 import com.dossiermd.data.UPDATE_REQUIRED_STILL
 import com.dossiermd.data.UPDATE_REQUIRED_TITLE
 import com.dossiermd.data.UPDATE_REQUIRED_VIEW_OFFLINE
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.TextButton
 import kotlinx.coroutines.launch
 
 /** The Play listing of THIS app, built from its own package name, never from anything a server

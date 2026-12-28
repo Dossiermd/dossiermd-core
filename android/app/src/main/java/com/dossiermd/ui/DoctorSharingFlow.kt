@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -19,7 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -44,8 +42,10 @@ import com.dossiermd.data.OutwardShares
 import com.dossiermd.data.ReportLinkPrepare
 import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.SectionReadError
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.sectionReadError
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch

@@ -2,7 +2,6 @@ package com.dossiermd.ui
 
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -10,6 +9,7 @@ import androidx.compose.ui.semantics.semantics
 import com.dossiermd.data.MetricRangeOut
 import com.dossiermd.data.MetricRangeUpsert
 import com.dossiermd.data.ResolvedRangeOut
+import com.dossiermd.ui.design.TextButton
 
 /**
  * User-owned reference ranges: ranges are the person's own choice. The product only SUGGESTS (a

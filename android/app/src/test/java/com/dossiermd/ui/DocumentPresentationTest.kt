@@ -45,11 +45,11 @@ class DocumentPresentationTest {
     fun `kind and file labels use only recorded metadata`() {
         assertEquals(DocumentKind("Lab", Tone.SAGE), documentKind(document("lab", type = "lab_report")))
         assertEquals(DocumentKind("Letter", Tone.STEEL), documentKind(document("letter", type = "letter")))
-        assertEquals(DocumentKind("DICOM", Tone.PLUM), documentKind(document("dicom", type = "imaging", contentType = "application/dicom")))
+        assertEquals(DocumentKind("Scan", Tone.PLUM), documentKind(document("dicom", type = "imaging", contentType = "application/dicom")))
         assertEquals(DocumentKind("Photo", Tone.TEAL), documentKind(document("photo", contentType = "image/jpeg")))
         assertEquals(DocumentKind("Other", Tone.MUTED), documentKind(document("unknown")))
         assertEquals(
-            DocumentKind("DICOM", Tone.PLUM),
+            DocumentKind("Scan", Tone.PLUM),
             collectionKind(CollectionOut("series", "member-1", "Chest X-ray", "imaging")),
         )
         assertEquals("PDF", fileKindLabel("application/pdf; charset=binary"))

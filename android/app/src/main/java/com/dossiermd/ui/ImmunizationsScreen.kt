@@ -20,12 +20,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Vaccines
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,6 +46,7 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.ImmunizationCreate
 import com.dossiermd.data.ImmunizationOut
 import com.dossiermd.data.Session
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ListReadError
 import com.dossiermd.ui.design.ListReadLoading
 import com.dossiermd.ui.design.StatusTag
@@ -57,6 +56,7 @@ import com.dossiermd.ui.theme.tabular
 import com.dossiermd.ui.theme.toneTint
 import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RowTrail
+import com.dossiermd.ui.design.TextButton
 
 // ===========================================================================
 // Vaccine catalog + recommended schedule + due/overdue logic.

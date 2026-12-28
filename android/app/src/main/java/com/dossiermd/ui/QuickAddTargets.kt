@@ -59,7 +59,7 @@ internal fun quickAddTargets(
         // it opens the add form for the selected person rather than asking who it is for.
         if (medications) add(
             AddTarget(
-                "Medication", "Added to the regimen",
+                "Medication", "Prescribed or over the counter",
                 route({ "medications/$it" }, Dest.Medications.route), "medication",
             ),
         )
@@ -75,7 +75,7 @@ internal fun quickAddTargets(
         }
         if (supplements) add(
             AddTarget(
-                "Supplement", "Added to the regimen",
+                "Supplement", "Vitamins, minerals and other supplements",
                 route({ "supplements/$it" }, Dest.Supplements.route), "supplement",
             ),
         )

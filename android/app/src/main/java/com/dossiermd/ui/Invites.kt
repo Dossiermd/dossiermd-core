@@ -5,12 +5,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.InvitationOut
+import com.dossiermd.ui.design.TextButton
 
 /** TWIN: web/src/lib/invites.ts ↔ iOS UI/Invites.swift. Sending is not proof of receipt. */
 fun inviteDeliveryMessage(delivery: String?, name: String?, email: String): String {

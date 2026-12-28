@@ -1,12 +1,12 @@
 package com.dossiermd.ui
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async

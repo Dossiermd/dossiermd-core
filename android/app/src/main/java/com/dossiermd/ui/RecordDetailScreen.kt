@@ -1,7 +1,6 @@
 package com.dossiermd.ui
 
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -10,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.Session
+import com.dossiermd.ui.design.TextButton
 
 /** One record's canonical READ view, reachable from a document or study for every role
  *  (route `record/{recordId}`; no hub or extra flag). Content comes from the single-record read

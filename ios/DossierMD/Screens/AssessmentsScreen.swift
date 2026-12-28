@@ -526,7 +526,7 @@ private struct InstrumentChart: View {
                     id: a.id,
                     member_id: a.member_id,
                     metric_type: "other",
-                    unit: "score",
+                    unit: nil,
                     measured_at: "\(a.taken_on)T12:00:00",
                     value: Double(a.score),
                     value2: nil,
@@ -945,15 +945,16 @@ private struct AssessmentRow: View {
 
     var body: some View {
         let subtitle = ([fmtDate(a.taken_on)] + (a.notes.map { [$0] } ?? []))
-            .joined(separator: " · ") +
-            (onDelete != nil ? " · tap to delete" : "")
+            .joined(separator: " · ")
         RowItem(
             title: "\(a.score)/\(a.max_score)",
             subtitle: subtitle,
-            onClick: onDelete,
             trailing: {
                 if let severity = a.severity {
                     SeverityBadge(severity: severity, label: a.interpretation ?? "")
+                }
+                if let onDelete {
+                    RowDeleteButton(description: "Delete assessment of \(fmtDate(a.taken_on))", action: onDelete)
                 }
             }
         )

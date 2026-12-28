@@ -73,7 +73,7 @@ export const articles: HelpArticle[] = [
     category: "settings-account",
     title: "Members, logins and invites",
     summary:
-      "Invite people to log in to your family, understand managed people versus logins, and read your seat and storage limits.",
+      "Invite people to sign in to your family, understand managed people versus logins, and read your seat and storage limits.",
     keywords: [
       "invite",
       "login",
@@ -98,7 +98,7 @@ export const articles: HelpArticle[] = [
           the family.
         </p>
 
-        <h2>Invite someone to log in</h2>
+        <h2>Invite someone to sign in</h2>
         <Steps>
           {[
             <p>

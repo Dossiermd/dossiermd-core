@@ -215,7 +215,7 @@ export const articles: HelpArticle[] = [
         </p>
         <h2>Handing a managed person their record</h2>
         <p>
-          A managed person — someone who has never logged in, like a child turning 18 — can't do
+          A managed person — someone who has never signed in, like a child turning 18 — can't do
           this themselves. Instead, an owner or admin opens their page and uses{" "}
           <strong>"Hand their record over"</strong>. We'll email them an invite to set up their own
           account. The invite screen tells you whether the email was sent; you can also copy the link to share.

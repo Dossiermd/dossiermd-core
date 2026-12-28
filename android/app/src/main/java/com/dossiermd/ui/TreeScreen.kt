@@ -24,15 +24,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.material3.TextButton
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
 import com.dossiermd.ui.design.DossierScreen
@@ -78,6 +75,9 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.Session
 import com.dossiermd.data.TreeNode
 import com.dossiermd.data.TreeResponse
+import com.dossiermd.ui.design.Button
+import com.dossiermd.ui.design.OutlinedButton
+import com.dossiermd.ui.design.TextButton
 
 /**
  * Family tree — a generational **DAG graph** (like the web) and an accessible

@@ -336,7 +336,7 @@ private fun AllergiesPersonContent(
             // ONE add control, pinned where the drawings put it, instead of a text link that
             // sits below however many allergies the person has.
             footer = if (editable) ({
-                androidx.compose.material3.Button(
+                com.dossiermd.ui.design.Button(
                     onClick = { addOpen = true },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -399,7 +399,7 @@ private fun AllergiesPersonContent(
                     intro = "Allergy or intolerance details.",
                     onBack = onBack,
                     footer = if (editable) ({
-                        androidx.compose.material3.Button(
+                        com.dossiermd.ui.design.Button(
                             onClick = { edit = record },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),

@@ -23,6 +23,14 @@ describe("people chips read each name once", () => {
     expect(screen.getByRole("menuitem", { name: "Sam Lopez" })).toBeTruthy();
   });
 
+  it("with a group glyph, not initials, on Everyone", () => {
+    const everyone = { ...people[0], id: "", display_name: "Everyone" };
+    mount(<MemberChip members={[everyone, people[0]]} familyId="f1" value="" onChange={vi.fn()} />);
+    const chip = screen.getByRole("button", { name: "Switch person" });
+    expect(chip.textContent).toBe("Everyone");
+    expect(chip.querySelector(".lucide-users")).toBeTruthy();
+  });
+
   it("on a chip that cannot switch", () => {
     mount(<MemberChip members={people.slice(0, 1)} familyId="f1" value="m0" onChange={vi.fn()} />);
     expect(screen.getByText("Alex")).toBeTruthy();

@@ -50,6 +50,7 @@ export function AddRecordDialog({
   defaultTitle,
   allowedTypes = GENERIC_RECORD_TYPES,
   trigger,
+  primary,
   onCreated,
   open: controlledOpen,
   onOpenChange,
@@ -69,6 +70,8 @@ export function AddRecordDialog({
   allowedTypes?: RecordType[];
   /** Replaces the default "Add record" button (e.g. a first-run setup CTA). */
   trigger?: ReactNode;
+  /** The page's main action: the default trigger is filled instead of outlined. */
+  primary?: boolean;
   /** Fired after a record is created (with the new record) — e.g. to navigate to its hub. */
   onCreated?: (record: MedicalRecord) => void;
   /** Controlled open + no trigger — a host flow (family-history capture) owns the open state. */
@@ -193,7 +196,7 @@ export function AddRecordDialog({
       {!hideTrigger && (
         <DialogTrigger asChild>
           {trigger ?? (
-            <Button variant="outline" size="sm">
+            <Button variant={primary ? "default" : "outline"} size="sm">
               <FilePlus /> <PhoneShortLabel short="Add" rest="record" />
             </Button>
           )}

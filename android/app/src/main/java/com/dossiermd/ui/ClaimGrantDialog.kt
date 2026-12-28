@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.*
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.TextButton
 import org.json.JSONObject
 
 // TWIN: web ClaimGrantDialog.tsx / lib/invites.ts ↔ iOS ClaimGrantDialog.swift.

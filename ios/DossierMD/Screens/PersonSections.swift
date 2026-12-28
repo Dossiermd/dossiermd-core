@@ -1558,9 +1558,12 @@ private struct MeasurementsBody: View {
                     // Date AND time in the account's zone and format — two same-day readings were
                     // indistinguishable here too. The Measurements screen's row line.
                     subtitle: recentReadingLine(m) + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : "")
-                        + (readingStatus(m, current).map { " · " + measurementRowStatus(m.metric_type, rangeVerdictText($0)) } ?? "")
-                        + (editable ? " · tap to delete" : ""),
-                    onClick: editable ? { onDeleteReading(m) } : nil
+                        + (readingStatus(m, current).map { " · " + measurementRowStatus(m.metric_type, rangeVerdictText($0)) } ?? ""),
+                    trailing: {
+                        if editable {
+                            RowDeleteButton(description: "Delete \(m.display()) of \(fmtInstant(measuredMillis(m.measured_at)))") { onDeleteReading(m) }
+                        }
+                    }
                 )
                 .below {
                     if let id = m.document_id {
@@ -1780,10 +1783,14 @@ struct DosesBody: View {
                     fmtDate(d.taken_at),
                     d.source == "manual" ? nil : d.source,
                     d.notes,
-                ].compactMap { $0 }.joined(separator: " · ") +
-                    (onDelete != nil && !d.id.hasPrefix("pending:") ? " · tap to delete" : ""),
-                onClick: d.id.hasPrefix("pending:") ? nil : onDelete.map { del in { del(d) } },
-                trailing: { if d.id.hasPrefix("pending:") { Text("Pending") } }
+                ].compactMap { $0 }.joined(separator: " · "),
+                trailing: {
+                    if d.id.hasPrefix("pending:") {
+                        Text("Pending")
+                    } else if let onDelete {
+                        RowDeleteButton(description: "Delete \(d.name.isEmpty ? "dose" : d.name) of \(fmtDate(d.taken_at))") { onDelete(d) }
+                    }
+                }
             )
         }
     }

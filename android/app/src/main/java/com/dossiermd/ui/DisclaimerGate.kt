@@ -12,7 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.TextButton
 
 /** Mandatory account-wide acknowledgement; twin of web/components/DisclaimerGate.tsx.
  * Full clinical wording is intentionally retained. Only the server receipt closes the gate.

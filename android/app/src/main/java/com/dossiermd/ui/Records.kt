@@ -316,7 +316,7 @@ fun RecordCodingChoice(enabled: Boolean, onChooseCode: (() -> Unit)?, onSaveFree
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(RecordCopy.CODING_CHOICE_REQUIRED, style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        onChooseCode?.let { androidx.compose.material3.TextButton(enabled = enabled, onClick = it) { Text(RecordCopy.CHOOSE_CODE) } }
-        androidx.compose.material3.TextButton(enabled = enabled, onClick = onSaveFreeText) { Text(RecordCopy.SAVE_FREE_TEXT) }
+        onChooseCode?.let { com.dossiermd.ui.design.TextButton(enabled = enabled, onClick = it) { Text(RecordCopy.CHOOSE_CODE) } }
+        com.dossiermd.ui.design.TextButton(enabled = enabled, onClick = onSaveFreeText) { Text(RecordCopy.SAVE_FREE_TEXT) }
     }
 }

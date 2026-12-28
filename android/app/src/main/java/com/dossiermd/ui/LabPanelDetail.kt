@@ -16,7 +16,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.*
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.DropdownMenu
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.theme.CardShape
 import com.dossiermd.ui.theme.tabular
 
