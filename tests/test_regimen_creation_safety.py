@@ -353,12 +353,12 @@ async def test_an_item_turned_private_takes_its_copy_out_of_the_catalogue(creati
         assert added.status_code == 201, added.text
         if name == "Lisinopril":
             item = added.json()["id"]
-    hidden = await case.client.patch(
-        f"{case.url}/{item}",
-        json={"exclude_from_processing": True, "name": "Lisinopril 10"},
-        headers=case.auth("turned-private"),
-    )
-    assert hidden.status_code == 200, hidden.text
+    # Renamed first: the copy still has the name the item was added under.
+    for n, change in enumerate(({"name": "Lisinopril 10"}, {"exclude_from_processing": True})):
+        edited = await case.client.patch(
+            f"{case.url}/{item}", json=change, headers=case.auth(f"turned-private-{n}")
+        )
+        assert edited.status_code == 200, edited.text
     assert [row["name"] for row in await _own_catalogue(case)] == ["Metformin"]
 
 

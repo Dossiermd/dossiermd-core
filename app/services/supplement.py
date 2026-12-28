@@ -24,7 +24,7 @@ from typing import Any, Literal
 from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
@@ -1678,14 +1678,21 @@ async def update_supplement(
             renamed = "name" in payload_changes and payload_changes["name"] != current.get("name")
             if privacy_changed and supp.exclude_from_processing:
                 # Nor does the family's own catalogue, which is not encrypted, keep its copy.
-                names = {current.get("name"), payload_changes.get("name")} - {None}
-                await session.execute(
-                    delete(SupplementCatalogItem).where(
+                # The copy has the name the item was added under, which may since have changed.
+                added_as = (current.get("_creation_request") or {}).get("name")
+                names = {
+                    normalize_regimen_name(n)
+                    for n in (added_as, current.get("name"), payload_changes.get("name"))
+                    if n
+                }
+                for copy in await session.scalars(
+                    select(SupplementCatalogItem).where(
                         SupplementCatalogItem.family_id == supp.family_id,
                         SupplementCatalogItem.kind == supp.kind,
-                        SupplementCatalogItem.name.in_(names),
                     )
-                )
+                ):
+                    if normalize_regimen_name(copy.name) in names:
+                        await session.delete(copy)
             current.update(payload_changes)
             for k in cleared:
                 current.pop(k, None)
