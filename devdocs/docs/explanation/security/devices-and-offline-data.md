@@ -83,8 +83,11 @@ so another app can show them. All of these are cleared when the session ends and
 PIN ([`LocalPhi`](gh:android/app/src/main/java/com/dossiermd/ui/WorkoutDraft.kt#LocalPhi),
 [`LocalPHI.swift`](gh:ios/DossierMD/Data/LocalPHI.swift)). On iOS a document opened from the app
 is also deleted when its preview closes and when the app locks. On Android another app may still be
-reading the file, so files older than an hour are deleted when the app locks and when it starts. For
-a downloaded archive or backup the hour starts again each time you save or share it.
+reading the file, so files older than an hour are deleted when the app locks, when it starts and by a
+background job every few hours ([`OldFilesWorker.kt`](gh:android/app/src/main/java/com/dossiermd/notify/OldFilesWorker.kt)).
+While the app is still running in the background, that job leaves the files only its own screens use,
+such as a photo waiting to be uploaded. For a downloaded archive or backup the hour starts again each
+time you save or share it.
 A photo or scan that you take for an upload is deleted as soon as the form has no more use for it
 ([`CapturedFiles.kt`](gh:android/app/src/main/java/com/dossiermd/ui/CapturedFiles.kt)).
 

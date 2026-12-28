@@ -67,7 +67,7 @@ class CapturedFilesTest {
         }
         api.onMethodResponse("$base/food-estimate", "POST") { request ->
             estimated.add(request.body.readUtf8())
-            if (estimateStatus != 200) json("""{"detail":"image_unreadable"}""", estimateStatus) else
+            if (estimateStatus != 200) json("""{"detail":"${if (estimateStatus == 422) "image_unreadable" else "photo estimation is unavailable"}"}""", estimateStatus) else
             json("""{"items":[{"name":"Fictional porridge","serving_unit":"g","quantity":1,"nutrients":{"calories":320},"source":"photo_estimate","confidence":0.8}],"ai_disclosure":"Check these fictional estimates."}""")
         }
     }
@@ -153,6 +153,29 @@ class CapturedFilesTest {
         val body = JsonParser.parseString(estimated.last()).asJsonObject
         assertEquals("Fictional porridge", body["description"].asString)
         assertTrue(body["meal_photo_id"]?.isJsonNull ?: true)
+    }
+
+    /** The AI service may only be busy, so the photo stays for another try, until a description is typed. */
+    @Test fun aFailedEstimateKeepsThePhotoButUsesTextTypedAfterIt() {
+        photoId = "photo-1"
+        estimateStatus = 503
+        showEstimate()
+        fun estimate(count: Int) {
+            compose.onNodeWithText("Estimate", substring = false).performClick()
+            await { estimated.size == count }
+            compose.settleFakeApi()
+        }
+        fun sent() = JsonParser.parseString(estimated.last()).asJsonObject
+        estimate(1)
+        estimate(2)
+        assertEquals("photo-1", sent()["meal_photo_id"].asString)
+
+        compose.onNode(hasText("Describe your meal", substring = false) and hasSetTextAction()).performTextReplacement("Fictional porridge")
+        estimate(3)
+        assertEquals("Fictional porridge", sent()["description"].asString)
+        assertTrue(sent()["meal_photo_id"]?.isJsonNull ?: true)
+        assertEquals("photo-1", photoId)
+        assertEquals(emptyList<String>(), deleted.toList())
     }
 
     @Test fun startingOverDropsThePhotoAsWell() {

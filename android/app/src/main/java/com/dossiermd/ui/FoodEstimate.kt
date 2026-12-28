@@ -119,8 +119,13 @@ internal fun EstimateTab(
     // Held so granting consent can re-run the request that triggered the 409.
     var retryAfterConsent by remember { mutableStateOf(false) }
 
+    // The description when the photo's estimate failed. Text typed after that is used instead of the photo,
+    // because every failure message offers it as the way on.
+    var textAtFailure by remember { mutableStateOf<String?>(null) }
+
     /** Web and iOS delete it too. A failure is silent: the server removes an unused photo within a day or so. */
     fun discardPhoto() {
+        textAtFailure = null
         val id = photoId ?: return
         onDiscardPhoto()
         if (id == sentPhotoId.value) return
@@ -131,6 +136,9 @@ internal fun EstimateTab(
     }
 
     fun estimate() {
+        val text = description.trim()
+        // The server takes one of the two, and the photo wins. TWIN: iOS requestEstimate.
+        val photo = photoId.takeUnless { textAtFailure != null && text.isNotEmpty() && text != textAtFailure }
         scope.launch {
             busy = true
             message = null
@@ -139,9 +147,8 @@ internal fun EstimateTab(
                     familyId,
                     FoodEstimateRequest(
                         member_id = memberId,
-                        // The server takes one of the two, and the photo wins. TWIN: iOS requestEstimate.
-                        description = if (photoId == null) description.trim().ifBlank { null } else null,
-                        meal_photo_id = photoId,
+                        description = if (photo == null) text.ifBlank { null } else null,
+                        meal_photo_id = photo,
                     ),
                 )
             }
@@ -153,10 +160,11 @@ internal fun EstimateTab(
                     rows.addAll(out.items.map { EstimateRow(it) })
                     if (out.items.isEmpty()) {
                         message = "We couldn't pick anything out of that — try naming the foods."
-                        discardPhoto() // or it would win over the text again
+                        if (photo != null) discardPhoto() // it holds no food, so the text is next
                     }
                 },
                 onFailure = { e ->
+                    if (photo != null) textAtFailure = text
                     val http = e as? retrofit2.HttpException
                     // Read-safe: an error body, not a read; blank falls back to the general message.
                     val body = runCatching { http?.response()?.errorBody()?.string() }.getOrNull().orEmpty()
@@ -164,8 +172,7 @@ internal fun EstimateTab(
                         consentOpen = true
                     } else {
                         message = estimateErrorMessage(http?.code(), body)
-                        // Both ask for a description instead, and the photo would win over it again.
-                        if (http?.code() == 422 || message == PHOTO_UNAVAILABLE) discardPhoto()
+                        if (photo != null && http?.code() == 422) discardPhoto() // unreadable, so of no use
                     }
                 },
             )

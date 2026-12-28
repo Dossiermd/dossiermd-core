@@ -106,6 +106,10 @@ object LocalPhi {
      *  with the attachment), so a lock can't delete every file. */
     const val OPENED_FILE_MS = 60 * 60 * 1000L
 
+    /** Before any file this process wrote: [cacheDir] is the only way to write one, except for a scan, and
+     *  the start clean-up runs before a form can scan. */
+    val startedAt = System.currentTimeMillis()
+
     /** An archive opened for an import. */
     const val IMPORT_PREFIX = "import-"
 
@@ -113,22 +117,32 @@ object LocalPhi {
     const val PHOTO_PREFIX = "photo_"
 
     /** No other app reads imports, photos and scans, so those that a killed app left behind go at the next
-     *  start, whatever their age. */
-    fun clearLeftBehind(context: Context) {
-        cacheDir(context, "exports").listFiles { file -> file.name.startsWith(IMPORT_PREFIX) }?.forEach { it.delete() }
-        cacheDir(context, "docs").listFiles { file -> file.name.startsWith(PHOTO_PREFIX) }?.forEach { it.delete() }
-        cacheDir(context, SCANS_DIR).listFiles()?.forEach { it.delete() }
+     *  start, whatever their age. A second window starts the view model again while a form of this process
+     *  still needs its own. */
+    fun clearLeftBehind(context: Context, before: Long = startedAt) {
+        fun clear(dir: String, prefix: String) = cacheDir(context, dir)
+            .listFiles { file -> file.name.startsWith(prefix) && file.lastModified() < before }?.forEach { it.delete() }
+        clear("exports", IMPORT_PREFIX)
+        clear("docs", PHOTO_PREFIX)
+        clear(SCANS_DIR, "")
     }
 
-    /** Delete the cached decrypted files older than [OPENED_FILE_MS], at an app lock and when the app
-     *  starts. A date over an hour ahead counts as old too: the clock was changed.
-     *  iOS deletes its opened originals at once, because its share sheet closes with the lock. */
-    fun clearOldFiles(context: Context) {
+    /** Delete the cached decrypted files older than [OPENED_FILE_MS], at an app lock, when the app
+     *  starts and every few hours while it isn't used ([com.dossiermd.notify.OldFilesWorker]). A date
+     *  over an hour ahead counts as old too: the clock was changed.
+     *  iOS deletes its opened originals at once, because its share sheet closes with the lock.
+     *
+     *  A screen left in the background may still need its own files (a photo waiting for Upload, an open
+     *  preview), so the background job passes [startedAt]: those written since then stay. */
+    fun clearOldFiles(context: Context, keepOwnSince: Long = Long.MAX_VALUE) {
         for (name in CACHE_DIR_NAMES) {
             java.io.File(context.cacheDir, name).listFiles()?.forEach { file ->
                 // One step with the lock: a new download can be renamed over an old file.
                 synchronized(publicationLock) {
-                    if (kotlin.math.abs(System.currentTimeMillis() - file.lastModified()) > OPENED_FILE_MS) {
+                    val modified = file.lastModified()
+                    if (kotlin.math.abs(System.currentTimeMillis() - modified) > OPENED_FILE_MS &&
+                        (modified < keepOwnSince || isSafeFileName(file.name))
+                    ) {
                         file.deleteRecursively()
                     }
                 }
