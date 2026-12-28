@@ -4380,7 +4380,7 @@ async function sealVoiceJournalAction(
   const author = seal?.sealAuthorUserId?.trim() || null;
   const ownMemberId = seal?.sealMemberId;
   const ownJournal = ownMemberId === undefined || action.member_id == null || action.member_id === ownMemberId;
-  if (!author || !ownJournal || !(await mustSealOwnJournal(author))) return action;
+  if (!author || !ownJournal || !mustSealOwnJournal(author)) return action;
   const memberId = action.member_id ?? ownMemberId;
   if (!memberId) throw journalKeyLockedError();
 
