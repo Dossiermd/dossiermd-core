@@ -534,13 +534,18 @@ final class DoseNoticesTests: XCTestCase {
     /// Logged offline late in the evening and refused after midnight: yesterday's dose is still open.
     @MainActor
     func testALateDoseRefusedAfterMidnightRemindsAgain() async throws {
-        let late = "dose:s:2026-12-22:23:59"
         // How many doses the server has for that day, and whether the refused log leaves one open.
-        for (times, sent, open) in [(["23:59"], 0, true), (["23:59"], 1, false),
-                                    (["08:00", "23:59"], 1, true), (["08:00", "23:59"], 2, false)] {
+        // In the last one, that dose was logged from the later reminder.
+        for (times, time, sent, open) in [
+            (["23:59"], "23:59", 0, true), (["23:59"], "23:59", 1, false),
+            (["08:00", "23:59"], "23:59", 1, true), (["08:00", "23:59"], "23:59", 2, false),
+            (["23:30", "23:59"], "23:30", 1, true),
+        ] {
+            let late = "dose:s:2026-12-22:\(time)"
             let f = fixture([item(times: times)])
             f.clock = Self.at("2026-12-22T12:00:00Z")
-            f.regimen?.supplements = [item(times: times, today: times.count - 1)]
+            f.regimen?.supplements = [item(times: times, today: times.count - 1,
+                                               extra: ["answered_times": times.filter { $0 != time }])]
             await f.start().value
             let queue = try XCTUnwrap(f.repo.offlineQueue())
             let log = queuedDose(#"{"taken_at":"2026-12-22T22:30:00Z"}"#)
@@ -549,7 +554,7 @@ final class DoseNoticesTests: XCTestCase {
             XCTAssertFalse(f.pendingIds.contains(late))
             f.clock = Self.at("2026-12-22T23:05:00Z") // 00:05 on the 23rd in Zurich
             f.regimen?.supplements = [item(times: times)]
-            f.notes = [row("n1", "2026-12-22", "23:59")]
+            f.notes = [row("n1", "2026-12-22", time)]
             f.earlierDoses = times.count - 1
             await f.start().value
             XCTAssertTrue(f.deliveredIds.isEmpty, "the log is still waiting")
@@ -559,7 +564,7 @@ final class DoseNoticesTests: XCTestCase {
             XCTAssertTrue(f.deliveredIds.isEmpty, "that day could not be read, so nothing is known yet")
             f.earlierDoses = sent
             await f.start().value
-            XCTAssertEqual(f.deliveredIds, open ? ["n1"] : [], "\(times), \(sent) on the server")
+            XCTAssertEqual(f.deliveredIds, open ? ["n1"] : [], "\(time) of \(times), \(sent) on the server")
             XCTAssertEqual(Set(f.askedDays), ["2026-12-22"])
             await f.close()
         }

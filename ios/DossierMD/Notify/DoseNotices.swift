@@ -77,14 +77,19 @@ func doseReminderTitle(_ item: SupplementOut, named: Bool = true) -> String {
     return item.kind == "supplement" ? "Supplement reminder" : "Medication reminder"
 }
 
+/// How many doses `day` asks for. A reminder moved to a day without doses still asks for one.
+func doseTarget(_ item: SupplementOut, day: String) -> Int {
+    let schedule = scheduleOf(item, day)
+    return isDoseDay(schedule, day) ? max(1, schedule.slots.count) : 1
+}
+
 /// How many more doses logged on `day` would make the reminder at `time` unnecessary, with `logged`
 /// recorded already; 0 or less when it is covered. `answered`: the times of the reminders some of
 /// those were logged from, each covering its own. The rest use up the day's earliest, after any slots
-/// that have none. A reminder moved to a day without doses still asks for one.
+/// that have none.
 /// TWIN: server `covered_dose_reminders` (app/services/supplement.py), Android notify/DoseAlarms.kt.
 func doseCover(_ item: SupplementOut, day: String, time: String, logged: Int, answered: [String] = []) -> Int {
-    let schedule = scheduleOf(item, day)
-    let target = isDoseDay(schedule, day) ? max(1, schedule.slots.count) : 1
+    let target = doseTarget(item, day: day)
     let times = Set(item.reminder_times).sorted()
     guard logged < target, times.contains(time) else { return target - logged }
     guard let index = times.filter({ !answered.contains($0) }).firstIndex(of: time) else { return 0 }
