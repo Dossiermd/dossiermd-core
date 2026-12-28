@@ -243,6 +243,10 @@ _POLICY_FIELDS = {
         "vitamin_b12_ug "
         "folate_ug iron_mg calcium_mg magnesium_mg zinc_mg id created_at updated_at"
     ),
+    "supplement_catalog_items": (
+        "family_id?=families.id kind name default_dose? default_unit? form? category? source "
+        "external_id? unii? id created_at updated_at"
+    ),
     "meal_photos": (
         "family_id=families.id member_id=family_members.id logged_on meal image_content_type "
         "image_ciphertext? image_storage_backend image_storage_ref? image_size_bytes id created_at "
