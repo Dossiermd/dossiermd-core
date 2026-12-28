@@ -35,6 +35,7 @@ final class RecoveryEscrowTests: XCTestCase {
         try testRefusals()
         try testPendingReleaseAt()
         try testStartOffered()
+        try testReleasedNotice()
         try testBanner()
         try testGrantUnseal()
         try testBundleUnseal()
