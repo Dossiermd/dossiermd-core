@@ -91,6 +91,45 @@ import XCTest
         XCTAssertFalse(has(host, "Add a person to get started."))
     }
 
+    // MARK: Allergies
+
+    private func allergies() throws -> DecimalFormHost<AnyView> {
+        let session = try session()
+        return DecimalFormHost(AnyView(AllergiesScreen(repo: fixture.repository, session: session, preselectMemberId: "member-1")
+            .environment(\.currentFeatureSession, { session })))
+    }
+
+    func testAllergiesNeverReportAFailedReadAsNoneKnown() async throws {
+        RecoveryURLProtocol.route("/records", refused)
+        let host = try allergies()
+        defer { host.close() }
+        try await host.waitFor { self.has(host, self.unread("this person's allergies")) }
+        XCTAssertFalse(has(host, "No known allergies"))
+        RecoveryURLProtocol.route("/records", empty)
+        try await host.activate("Try again")
+        try await host.waitFor { self.has(host, "No known allergies or intolerances") }
+    }
+
+    /// A saved copy at the server's cap may have lost its oldest rows: it is shown, and proves no absence.
+    /// TWIN: Android AllRecordsScreensTest.
+    func testAllergiesNeverSayNoneFromACopyThatMayBeIncomplete() async throws {
+        RecoveryURLProtocol.route("/records", .init(status: 503, body: "{}"))
+        fixture.vault.setActiveScope("user-1", "family-1")
+        func save(_ type: String) {
+            let rows = (0..<ALL_RECORDS_PAGE).map { #"{"id":"r\#($0)","member_id":"member-1","record_type":"\#($0 == 0 ? type : "visit")","title":"Penicillin"}"# }
+            fixture.vault.write("user-1", "family-1", VaultDatasets.RECORDS, "[\(rows.joined(separator: ","))]")
+        }
+        save("visit")
+        let none = try allergies()
+        defer { none.close() }
+        try await none.waitFor { self.has(none, EMERGENCY_INCOMPLETE) }
+        XCTAssertFalse(has(none, "No known allergies"))
+        save("allergy")
+        let some = try allergies()
+        defer { some.close() }
+        try await some.waitFor { self.has(some, EMERGENCY_INCOMPLETE) && self.has(some, "Penicillin") }
+    }
+
     // MARK: Cycle
 
     private let period = RecoveryURLProtocol.Reply(body: #"[{"id":"c1","member_id":"member-1","logged_on":"\#(dayFromNow(-5))","flow":"medium"}]"#)

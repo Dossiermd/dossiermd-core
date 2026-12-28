@@ -938,8 +938,9 @@ private fun PersonHealthSections(
     } else {
         null
     }
-    val records = if (docs || allRecords?.exceptionOrNull() is com.dossiermd.data.offline.IncompleteSavedCopyException) {
-        featureLoad(session, emptyList(), memberId to recRefresh) { repo.api.records(fid, memberId) }.value
+    val recordsIncomplete = allRecords?.exceptionOrNull() is com.dossiermd.data.offline.IncompleteSavedCopyException
+    val records = if (docs || recordsIncomplete) {
+        featureLoad(session, emptyList(), memberId to recRefresh) { readRecordsOrSaved(repo.api, fid, memberId).rows }.value
     } else {
         allRecords?.map { it.value }
     }
@@ -1064,10 +1065,10 @@ private fun PersonHealthSections(
             } else {
                 MutedText("General clinical history.")
             }
-            ListState(records, empty = "No records recorded.", onRetry = { recRefresh++ }) { list ->
+            ListState(records, empty = if (recordsIncomplete) EMERGENCY_INCOMPLETE else "No records recorded.", onRetry = { recRefresh++ }) { list ->
                 val general = list.filter { it.record_type !in dedicatedTypes || it.ended_on != null }
                 if (general.isEmpty()) {
-                    MutedText("No records yet.")
+                    MutedText(if (recordsIncomplete) EMERGENCY_INCOMPLETE else "No records yet.")
                 } else {
                     general.sortedByDescending { recordSortKey(it) }.forEach { r ->
                         RecordRow(r, onClick = if (editable) ({ editRecord = r }) else null, onUnderstand = understand?.let { { it(com.dossiermd.data.SourceRef(r.id, com.dossiermd.data.SourceKind.record)) } })
@@ -1110,7 +1111,7 @@ private fun PersonHealthSections(
             }
             // A failed read here used to say "None recorded." about ALLERGIES — the one empty state
             // in the app that can get someone hurt, and the one that must never be guessed.
-            val none = noAllergiesText(memberId)
+            val none = noAllergiesText(memberId, complete = !recordsIncomplete)
             ListState(records, empty = none, onRetry = { recRefresh++ }) { list ->
                 val allergies = list.filter { it.record_type in listOf("allergy", "intolerance") && it.ended_on == null }
                     .sortedByDescending { allergySeverityRank(it.details?.get("severity")) }

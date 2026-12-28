@@ -334,7 +334,7 @@ struct DocumentsScreen: View {
         }
         // Scoped to the addressed person, so chips never offer another person's conditions.
         .loadTask(id: "\(fid)|\(memberId)|\(upload.message ?? "")|\(recordsRetry)", session: session, flags: [], into: $records) {
-            try await vm.repo.api.records(fid, memberId: memberId.isEmpty ? nil : memberId)
+            try await readRecordsOrSaved(vm.repo.api, fid, memberId: memberId.isEmpty ? nil : memberId).rows
         }
         // Re-load after an upload finishes (its message changes) or a filter changes.
         .loadTask(id: "\(documentsKey)|\(upload.message ?? "")|\(memberId)", session: session, flags: ["documents"], into: $collections) {
@@ -504,7 +504,7 @@ struct CollectionDetailScreen: View {
         // re-reads the collection, in place, so the rows and an open dialog keep their list.
         .loadTask(id: "\(fid)|\(c?.member_id ?? "")|\(ownerRetry)", session: session, flags: [], into: $ownerRecords) {
             guard let owner = c?.member_id else { return [] }
-            return try await repo.api.records(fid, memberId: owner)
+            return try await readRecordsOrSaved(repo.api, fid, memberId: owner).rows
         }
         .loadTask(id: fid, into: $collectionMembers) { try await repo.api.members(fid) }
         .sheet(isPresented: $linkOpen) {
@@ -701,7 +701,7 @@ struct DocumentDetailScreen: View {
         .scanPolling(session.flag("documents") && d?.scan_status == "pending" && d?.file_available != false, scope: "\(session.featureReadKey)|\(documentId)") {
             await scanRefresh($doc, session: session, flags: ["documents"], currentSession: currentSession) { try await repo.api.document(fid, documentId) }
         }
-        .loadTask(id: "\(fid)|\(recordsRetry)", session: session, flags: [], into: $records) { try await repo.api.records(fid) }
+        .loadTask(id: "\(fid)|\(recordsRetry)", session: session, flags: [], into: $records) { try await readRecordsOrSaved(repo.api, fid).rows }
         .loadTask(id: fid, into: $members) { try await repo.api.members(fid) }
     }
 }

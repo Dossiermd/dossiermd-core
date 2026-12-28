@@ -14,7 +14,7 @@ import { AllergiesPage } from "./AllergiesPage";
 const decorate = (records: typeof demoRecords): Decorator => {
   const base = withApp((qc) => {
     qc.setQueryData(["members", "fam_demo"], demoMembers);
-    qc.setQueryData(["records", "fam_demo"], records);
+    qc.setQueryData(["records", "fam_demo", "complete", "all"], records);
   });
   return (Story, ctx) =>
     base(

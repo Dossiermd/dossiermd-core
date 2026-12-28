@@ -372,7 +372,7 @@ private struct DoctorSharingFlowBody: View {
         }
         .loadTask(id: "\(fid)|\(memberId ?? "")|\(hubOnly)", into: $records) {
             guard let memberId, !hubOnly else { return [] }
-            return try await owned { try await repo.api.records(fid, memberId: memberId) }
+            return try await owned { try await repo.api.allRecords(fid, memberId: memberId) }
         }
         .loadTask(id: "\(fid)|\(memberId ?? "")|\(linksRefresh)|\(sharingRefresh.version)", into: $links) {
             guard let memberId else { return [] }

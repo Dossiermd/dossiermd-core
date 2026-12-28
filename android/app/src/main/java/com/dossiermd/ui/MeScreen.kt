@@ -179,7 +179,7 @@ private fun MeScreenContent(
     val suppRefresh = SupplementsRefresh.version
     val meds by load(listOf(fid, meId, medsEnabled, readRefresh, suppRefresh)) { if(medsEnabled) repo.api.supplements(fid, meId, kind = "medication") else emptyList() }
     val supps by load(listOf(fid, meId, suppsEnabled, readRefresh, suppRefresh)) { if(suppsEnabled) repo.api.supplements(fid, meId, kind = "supplement") else emptyList() }
-    val records by featureLoad(session, emptyList(), Triple(fid, meId, readRefresh)) { repo.api.records(fid, meId) }
+    val records by featureLoad(session, emptyList(), Triple(fid, meId, readRefresh)) { readPersonRecords(repo.api, fid, meId) }
     val events by load(Triple(fid, meId, readRefresh)) { repo.api.events(fid, meId) }
     val summaryReadings by load(listOf(fid, meId, today, displayZone().id)) { loadMeSummaryReadings(repo, fid, meId, today) }
     val sleepEntries by load(Triple(meId, today, sleepEnabled)) {

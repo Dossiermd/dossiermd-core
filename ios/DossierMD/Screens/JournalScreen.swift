@@ -340,7 +340,7 @@ struct JournalScreen: View {
         }
         .loadTask(id: "rec|\(fid)|\(memberId ?? "")|\(refresh)", session: session, flags: [], into: $recordsState) {
             guard let m = memberId else { return [] }
-            return try await repo.api.records(fid, memberId: m)
+            return try await readRecordsOrSaved(repo.api, fid, memberId: m).rows
         }
         // The same window the journal itself loads — writing an entry doesn't change a
         // night, so this one isn't tied to `refresh`.

@@ -61,7 +61,7 @@ internal fun RecordsScreen(
     val fid = session.activeFamilyId
     var retry by remember { mutableStateOf(0) }
     val records by featureLoad(session, emptyList(), listOf(fid, memberId, retry)) {
-        memberId?.let { repo.api.records(fid, it, null, null) } ?: throw java.io.IOException("No person selected")
+        memberId?.let { readPersonRecords(repo.api, fid, it) } ?: throw java.io.IOException("No person selected")
     }
     // SupplementsRefresh (a quick-add dose, a realtime supplements change) re-reads behind the
     // strip, as the person page's Meds tab does, so "Current medicines" never lags a change.

@@ -182,7 +182,7 @@ fun NewHubDialog(
     // TWIN: iOS NewHubDialog / web NewHubDialog only load options for an active form.
     val loadOptions = visible || writes.snapshot != null
     val templates by load(listOf(familyId, "hub-templates", templateRetry, loadOptions)) { if (loadOptions) repo.api.hubTemplates(familyId) else emptyList() }
-    val records by featureLoad(session, emptyList(), listOf(familyId, memberId, "hub-conditions", loadOptions)) { if (loadOptions) repo.api.records(familyId, memberId) else emptyList() }
+    val records by featureLoad(session, emptyList(), listOf(familyId, memberId, "hub-conditions", loadOptions)) { if (loadOptions) readRecordsOrSaved(repo.api, familyId, memberId).rows else emptyList() }
     // Read-safe: an optional link to a condition.
     val conditions = records?.getOrNull().orEmpty().filter { it.record_type == "condition" && it.ended_on == null }
     var title by memory.state("title") { "" }
@@ -310,7 +310,7 @@ fun ConditionHubRedirect(
     var retryPending by remember { mutableStateOf(false) }
     val recordsOwner = rememberFeatureReadOwner(session, emptyList(), recordId)
     val records by key(fid, recordId) { featureLoad(session, emptyList(), listOf(fid, recordId, retry)) {
-        if (OfflineState.offline) repo.api.records(fid) else readFamilyRecords(repo, fid, recordsOwner)
+        if (OfflineState.offline) readPersonRecords(repo.api, fid, null) else readFamilyRecords(repo, fid, recordsOwner)
     } }
     val record = records?.getOrNull()?.firstOrNull { it.id == recordId }
     val hubs by key(fid, record?.member_id) { load(listOf(fid, record?.member_id, retry, "redirect-hubs")) {

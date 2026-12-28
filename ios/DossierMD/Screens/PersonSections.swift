@@ -146,6 +146,7 @@ struct PersonHealthSections: View {
 
     @State private var personRecords: LoadState<RecordsRead> = .loading
     private var records: LoadState<[RecordOut]> { personRecords.map(\.rows) }
+    private var recordsIncomplete: Bool { personRecords.value?.complete == false }
     @State private var personReadings: LoadState<PersonReadings> = .loading
     private var measurements: LoadState<[MeasurementOut]> { personReadings.map { $0.readings } }
     private var measurementDays: [MeasurementDailyOut]? { personReadings.value?.days }
@@ -555,10 +556,10 @@ struct PersonHealthSections: View {
             } else {
                 MutedText("General clinical history.")
             }
-            ListState(state: records, empty: "No records recorded.", onRetry: { recRefresh += 1 }) { list in
+            ListState(state: records, empty: recordsIncomplete ? EMERGENCY_INCOMPLETE : "No records recorded.", onRetry: { recRefresh += 1 }) { list in
                 let general = list.filter { !dedicatedTypes.contains($0.record_type) || $0.ended_on != nil }
                 if general.isEmpty {
-                    MutedText("No records yet.")
+                    MutedText(recordsIncomplete ? EMERGENCY_INCOMPLETE : "No records yet.")
                 } else {
                     ForEach(general.sorted { recordSortKey($0) > recordSortKey($1) }) { r in
                         RecordRow(r: r, repo: repo, explanationSession: explanationSession, onClick: editable ? { editRecord = r } : nil)
@@ -592,12 +593,12 @@ struct PersonHealthSections: View {
                 }
                 .buttonStyle(.bordered)
             }
-            ListState(state: records, empty: noAllergiesText(memberId), onRetry: { recRefresh += 1 }) { list in
+            ListState(state: records, empty: noAllergiesText(memberId, complete: !recordsIncomplete), onRetry: { recRefresh += 1 }) { list in
                 let allergies = list
                     .filter { ["allergy", "intolerance"].contains($0.record_type) && $0.ended_on == nil }
                     .sorted { allergySeverityRank($0.details?["severity"]) > allergySeverityRank($1.details?["severity"]) }
                 if allergies.isEmpty {
-                    MutedText(noAllergiesText(memberId))
+                    MutedText(noAllergiesText(memberId, complete: !recordsIncomplete))
                 } else {
                     ForEach(allergies) { r in
                         RecordExplanationButton(repo: repo, session: explanationSession, source: SourceRef(id: r.id, kind: .record))
@@ -624,15 +625,14 @@ struct PersonHealthSections: View {
         let observations = [profile.observation, personRecords.value?.observation, observedMedications.value?.observation, contacts.value?.observation]
         let saved = observations.compactMap { $0 }.filter { $0.failure != nil }.map(\.syncedAt)
         let oldest = saved.contains { $0 == nil } ? nil : saved.compactMap { $0 }.min()
-        let incomplete = personRecords.value?.complete == false
         return buildEmergencyCard(
             person: profile.person,
-            records: incomplete ? .failed(EMERGENCY_INCOMPLETE) : records,
+            records: recordsIncomplete ? .failed(EMERGENCY_INCOMPLETE) : records,
             medications: medications,
             contacts: contactsRead,
             format: EmergencyFormat(date: { fmtDate($0) }, time: { fmtTime($0) }, today: today()),
             savedCopy: saved.isEmpty ? nil : EmergencySavedCopy(at: oldest.map { fmtInstant($0) }),
-            recordsIncomplete: incomplete,
+            recordsIncomplete: recordsIncomplete,
             // What the shown rows were read with, or what a read since then said.
             privateLeftOut: observations.contains { $0?.privateLeftOut == true }
                 || privateOmitted.has(["records", "supplements"], memberId)

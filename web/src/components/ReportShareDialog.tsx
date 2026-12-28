@@ -37,6 +37,7 @@ import { Field } from "@/components/ui/label";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Switch } from "@/components/ui/switch";
 import { useAuthRetry } from "@/lib/useAuthRetry";
+import { personRecordsQuery, recordRows } from "@/lib/allRecords";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionIdentity } from "@/lib/api";
 import { ReportReview, reviewRefusalOfError, useReportReview } from "@/components/ReportReview";
 import { REPORT_REVIEW_COPY, type ReportReviewState, type ReviewScope } from "@/lib/reportReview";
@@ -329,8 +330,7 @@ export function ReportShareDialog({
     enabled: open && !!person,
   });
   const records = useFeatureQuery([], {
-    queryKey: ["records", familyId, person?.id ?? ""],
-    queryFn: ({ signal }) => api.listRecords(familyId, { member_id: person!.id }, signal),
+    ...personRecordsQuery(familyId, person?.id ?? ""), select: recordRows,
     // Read as soon as the person is known (not only on the Sections step): the condition chips are
     // ready when that step opens, and the record read keeps its core authority on open.
     enabled: open && !hub && !!person,

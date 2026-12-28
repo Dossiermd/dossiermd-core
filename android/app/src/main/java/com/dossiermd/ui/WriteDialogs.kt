@@ -780,7 +780,7 @@ internal fun AddRecordDialog(
             if (!holdsConditions) emptyList()
             else if (session.activeFamilyId != familyId) throw kotlinx.coroutines.CancellationException("Record catalogue owner changed")
             else recordDialogRead(onReadFailure) {
-                repo.api.records(familyId, memberId).filter { it.record_type == "condition" }
+                readRecordsOrSaved(repo.api, familyId, memberId).rows.filter { it.record_type == "condition" }
             }
         }
     }

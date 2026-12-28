@@ -404,7 +404,7 @@ fun JournalScreen(
     // The person's records — linkable conditions + name resolution for linked ids.
     var recordsRetry by remember { mutableStateOf(0) }
     val recordsState by androidx.compose.runtime.key(fid, memberId, mayRead) { featureLoad(session, emptyList(), listOf(fid, memberId, refresh, recordsRetry, mayRead)) {
-        if (memberId == null || !mayRead) emptyList<RecordOut>() else repo.api.records(fid, memberId)
+        if (memberId == null || !mayRead) emptyList<RecordOut>() else readRecordsOrSaved(repo.api, fid, memberId).rows
     } }
     // Read-safe: the picker shows its own failure; saved links stay.
     val records = (recordsState?.getOrNull()) ?: emptyList()

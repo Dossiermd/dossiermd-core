@@ -192,7 +192,7 @@ private struct MeScreenContent: View {
         }
         .loadTask(id: "\(meId)|rec|\(readRefresh)", session: session, flags: [], into: $records) {
             guard !meId.isEmpty else { return [] }
-            return try await repo.api.records(fid, memberId: meId)
+            return try await repo.api.allRecords(fid, memberId: meId)
         }
         .loadTask(id: "\(fid)|\(hubFavorites.favorites(session))|\(session.flag("condition_hubs"))|\(recordsRefresh.version)|\(hubsRefresh.layout)|\(shortcutsRefresh.version)", into: $hubRecords) {
             guard session.flag("condition_hubs"), !hubFavorites.favorites(session).isEmpty else { return [] }

@@ -1,0 +1,107 @@
+package com.dossiermd.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.dossiermd.data.ApiService
+import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.MemberDto
+import com.dossiermd.data.RecordOut
+import com.dossiermd.data.offline.ALL_RECORDS_PAGE
+import com.dossiermd.data.offline.IncompleteSavedCopyException
+import com.google.gson.Gson
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** A screen that lists records reads past the server's 2,000-row cap, and states no absence from a
+ *  saved copy that may have lost its oldest rows. TWIN: iOS FailedReadEmptyStateTests. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], application = android.app.Application::class)
+class AllRecordsScreensTest {
+    @get:Rule val compose = createComposeRule()
+
+    private lateinit var api: FakeApi
+    private val base = "families/$FAMILY_ID"
+    private val allergy = record("old", "allergy", "Penicillin")
+
+    private fun record(id: String, type: String, title: String) =
+        Gson().fromJson("""{"id":"$id","member_id":"mem-1","record_type":"$type","title":"$title"}""", RecordOut::class.java)
+
+    @Before fun setup() {
+        ActivePerson.memberId = null
+        OfflineState.markOnline()
+        api = FakeApi().withEmptyAssessments()
+        api.on("$base/members", Gson().toJson(listOf(MemberDto("mem-1", "Maya Ellison", is_self = true))))
+        api.on("$base/usage", "{}")
+    }
+
+    @After fun teardown() {
+        api.stop()
+        ActivePerson.memberId = null
+    }
+
+    private fun answering(read: (limit: Int?, offset: Int?) -> List<RecordOut>): DossierMDRepository {
+        val repo = api.repository()
+        repo.rebindApi(object : ApiService by repo.rawApi {
+            override suspend fun records(familyId: String, memberId: String?, limit: Int?, offset: Int?) = read(limit, offset)
+        })
+        return repo
+    }
+
+    /** The server's answer: at most 2,000 rows unless a later page is asked for. */
+    private fun server(rows: List<RecordOut>) = answering { limit, offset -> rows.drop(offset ?: 0).take(limit ?: ALL_RECORDS_PAGE) }
+
+    /** Offline, with a copy at the cap: only a read that doesn't ask for every record has it. */
+    private fun cappedCopy(rows: List<RecordOut>) = answering { limit, _ ->
+        if (limit == ALL_RECORDS_PAGE) throw IncompleteSavedCopyException() else rows
+    }
+
+    private fun show(repo: DossierMDRepository, screen: @Composable (DossierMDRepository) -> Unit) =
+        compose.renderScreen { screen(repo) }
+
+    private fun absent(text: String) = compose.onNodeWithText(text, substring = true).assertDoesNotExist()
+
+    @Test fun allergiesShowOneOlderThanTheNewest2000Records() {
+        show(server(List(2_100) { record("v$it", "visit", "Visit $it") } + allergy)) { AllergiesScreen(it, testSession()) }
+        compose.awaitText("Penicillin")
+        absent("No known allergies")
+        absent(EMERGENCY_INCOMPLETE)
+    }
+
+    @Test fun allergiesNeverSayNoneFromACopyThatMayBeIncomplete() {
+        show(cappedCopy(listOf(record("v", "visit", "Visit")))) { AllergiesScreen(it, testSession()) }
+        compose.awaitText(EMERGENCY_INCOMPLETE)
+        absent("No known allergies")
+    }
+
+    @Test fun allergiesStillShowWhatACopyThatMayBeIncompleteHolds() {
+        show(cappedCopy(listOf(allergy))) { AllergiesScreen(it, testSession()) }
+        compose.awaitText("Penicillin")
+        compose.awaitText(EMERGENCY_INCOMPLETE)
+    }
+
+    @Test fun historyNeverSaysNoneFromACopyThatMayBeIncomplete() {
+        for (path in listOf("events", "immunizations", "episodes", "lab-panels")) api.on("$base/$path", "[]")
+        show(cappedCopy(emptyList())) { MedicalHistoryScreen(testViewModel(it), testSession()) }
+        compose.awaitText(EMERGENCY_INCOMPLETE)
+        compose.waitForIdle()
+        absent("No dated history yet")
+        absent("Add a condition or diagnosis")
+    }
+
+    @Test fun theProfileNeverSaysNoneFromACopyThatMayBeIncomplete() {
+        api.on("$base/members/mem-1", Gson().toJson(MemberDto("mem-1", "Maya Ellison", is_self = true)))
+        show(cappedCopy(listOf(record("v", "visit", "Visit")))) { PersonScreen(testViewModel(it), testSession(), "mem-1", {}) }
+        compose.awaitText("Profile")
+        compose.onNodeWithText("Profile").performClick()
+        compose.awaitText(EMERGENCY_INCOMPLETE)
+        absent("None recorded.")
+    }
+}

@@ -604,7 +604,7 @@ private fun DocumentsContent(
     // Scoped to the addressed person, so chips never offer another person's conditions.
     var recordsRetry by remember(fid) { mutableStateOf(0) }
     val records by key(fid, memberId) { featureLoad(session, emptyList(), listOf(fid, memberId, uploadState.message, recordsRetry)) {
-        documentsOwnedRequest({ onAuthorizationError(it) }) { repo.api.records(fid, memberId.ifBlank { null }) }
+        documentsOwnedRequest({ onAuthorizationError(it) }) { readRecordsOrSaved(repo.api, fid, memberId.ifBlank { null }).rows }
     } }
     // A filter changes the query identity and clears old-person/query data synchronously.
     // Upload/delete/link receipts and explicit retries retain the last settled slice while reading.
@@ -1216,7 +1216,7 @@ private fun ScopedCollectionDetailScreen(
     var ownerRefresh by remember(fid, collectionId) { mutableStateOf(0) }
     val ownerRecords by key(fid, c?.member_id) {
         featureLoad(session, emptyList(), listOf(fid, c?.member_id, ownerRefresh), identity = listOf(fid, c?.member_id)) {
-            c?.member_id?.let { owner -> documentsOwnedRequest(onReadFailure) { repo.api.records(fid, owner) } }.orEmpty()
+            c?.member_id?.let { owner -> documentsOwnedRequest(onReadFailure) { readRecordsOrSaved(repo.api, fid, owner).rows } }.orEmpty()
         }
     }
     val missing = (detail?.exceptionOrNull() as? retrofit2.HttpException)?.code() == 404
@@ -1394,7 +1394,7 @@ private fun ScopedDocumentDetailScreen(
     } }
     var recordsRetry by remember(fid, documentId) { mutableStateOf(0) }
     val records by key(fid) { featureLoad(session, emptyList(), listOf(fid, recordsRetry), identity = fid) {
-        documentsOwnedRequest(onReadFailure) { repo.api.records(fid) }
+        documentsOwnedRequest(onReadFailure) { readRecordsOrSaved(repo.api, fid, null).rows }
     } }
     val members by key(fid) { featureLoad(session, emptyList(),fid) {
         documentsOwnedRequest(onReadFailure) { repo.api.members(fid) }
