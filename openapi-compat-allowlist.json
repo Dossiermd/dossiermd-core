@@ -293,6 +293,36 @@
       "added": "2026-12-23"
     },
     {
+      "change": "operation-removed GET /connections/{connection_id}/links",
+      "reason": "Linking people never worked for families that hold their own keys, which is every new family. The routes now name the family the caller acts for. A released phone app gets an error on its linking screen until it is updated; it could not finish a link before either.",
+      "added": "2026-12-27"
+    },
+    {
+      "change": "operation-removed POST /connections/{connection_id}/links",
+      "reason": "Linking people never worked for families that hold their own keys, which is every new family. The routes now name the family the caller acts for. A released phone app gets an error on its linking screen until it is updated; it could not finish a link before either.",
+      "added": "2026-12-27"
+    },
+    {
+      "change": "operation-removed POST /links/{link_id}/confirm",
+      "reason": "Linking people never worked for families that hold their own keys, which is every new family. The routes now name the family the caller acts for. A released phone app gets an error on its linking screen until it is updated; it could not finish a link before either.",
+      "added": "2026-12-27"
+    },
+    {
+      "change": "operation-removed POST /links/{link_id}/remove",
+      "reason": "Linking people never worked for families that hold their own keys, which is every new family. The routes now name the family the caller acts for. A released phone app gets an error on its linking screen until it is updated; it could not finish a link before either.",
+      "added": "2026-12-27"
+    },
+    {
+      "change": "operation-removed GET /connections/{connection_id}/candidate-members",
+      "reason": "The list of the other family's people is gone: the server can't read it, and the other family now says who a person is. Released phone apps showed it with blank names.",
+      "added": "2026-12-27"
+    },
+    {
+      "change": "response-nullable GET /families/{family_id}/tree/connected 200 nodes[].display_name",
+      "reason": "A relative in another family whose name the server can't read now comes back without one, and the apps say whose relative it is. Before, the name was an empty text, shown as a blank.",
+      "added": "2026-12-27"
+    },
+    {
       "change": "operation-removed POST /auth/change-password",
       "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
       "added": "2026-12-24"
@@ -385,6 +415,166 @@
     {
       "change": "response-status-removed DELETE /auth/reset-hold 204",
       "reason": "The answer is now a 200 that says whether a recovery's keys had already gone out. Every released app ignored the empty 204 and accepts any 2xx.",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "operation-removed POST /capabilities/document/content",
+      "reason": "It served only a link whose copy the server made, and no server can make one any more. The recipient's page ships with its server and reads the sealed copy.",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "operation-removed POST /capabilities/report/content",
+      "reason": "It served only a link whose copy the server made, and no server can make one any more. The recipient's page ships with its server and reads the sealed copy.",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "operation-removed POST /families/{family_id}/collections/{collection_id}/share-links",
+      "reason": "Every link is sealed on the device (ADR-0061). The server already refused this route (409 sealed_mint_required) and every released app uses the prepare and activate routes.",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "operation-removed POST /families/{family_id}/documents/{document_id}/share-links",
+      "reason": "Every link is sealed on the device (ADR-0061). The server already refused this route (409 sealed_mint_required) and every released app uses the prepare and activate routes.",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "operation-removed POST /families/{family_id}/members/{member_id}/report-links",
+      "reason": "Every link is sealed on the device (ADR-0061). The server already refused this route (409 sealed_mint_required) and every released app uses the prepare and activate routes.",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "operation-removed POST /families/{family_id}/report-schedules/{schedule_id}/password",
+      "reason": "A schedule's password is made on the device (ADR-0061). The server already refused this route, and every released app sends the sealed keys with PATCH.",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed GET /connections/{connection_id}/break-glass 200 [].url",
+      "reason": "Always null: the device builds the address of an emergency link, which carries a key the server never sees (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed GET /families/{family_id}/break-glass-requests 200 [].url",
+      "reason": "Always null: the device builds the address of an emergency link, which carries a key the server never sees (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed GET /families/{family_id}/collections/{collection_id}/share-links 200 [].emailed",
+      "reason": "Always empty: the activate route answers the link once, to the device that sealed it (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed GET /families/{family_id}/collections/{collection_id}/share-links 200 [].password",
+      "reason": "Always empty: the activate route answers the link once, to the device that sealed it (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed GET /families/{family_id}/collections/{collection_id}/share-links 200 [].token",
+      "reason": "Always empty: the activate route answers the link once, to the device that sealed it (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed GET /families/{family_id}/collections/{collection_id}/share-links 200 [].url",
+      "reason": "Always empty: the activate route answers the link once, to the device that sealed it (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed GET /families/{family_id}/documents/{document_id}/share-links 200 [].emailed",
+      "reason": "Always empty: the activate route answers the link once, to the device that sealed it (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed GET /families/{family_id}/documents/{document_id}/share-links 200 [].password",
+      "reason": "Always empty: the activate route answers the link once, to the device that sealed it (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed GET /families/{family_id}/documents/{document_id}/share-links 200 [].token",
+      "reason": "Always empty: the activate route answers the link once, to the device that sealed it (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed GET /families/{family_id}/documents/{document_id}/share-links 200 [].url",
+      "reason": "Always empty: the activate route answers the link once, to the device that sealed it (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed GET /families/{family_id}/members/{member_id}/report-links 200 [].emailed",
+      "reason": "Always empty: the activate route answers the link once, to the device that sealed it (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed GET /families/{family_id}/members/{member_id}/report-links 200 [].password",
+      "reason": "Always empty: the activate route answers the link once, to the device that sealed it (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed GET /families/{family_id}/members/{member_id}/report-links 200 [].token",
+      "reason": "Always empty: the activate route answers the link once, to the device that sealed it (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed GET /families/{family_id}/members/{member_id}/report-links 200 [].url",
+      "reason": "Always empty: the activate route answers the link once, to the device that sealed it (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed GET /families/{family_id}/report-schedules 200 [].sealed",
+      "reason": "A constant: every schedule is sealed on the device (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed PATCH /families/{family_id}/report-schedules/{schedule_id} 200 sealed",
+      "reason": "A constant: every schedule is sealed on the device (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed POST /capabilities/document/meta 200 content_type",
+      "reason": "The server does not know a shared file's name or type, so this was always null. The sealed copy carries them. The page that reads it ships with its server.",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed POST /capabilities/document/meta 200 display_name",
+      "reason": "The server does not know a shared file's name or type, so this was always null. The sealed copy carries them. The page that reads it ships with its server.",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed POST /capabilities/document/meta 200 filename",
+      "reason": "The server does not know a shared file's name or type, so this was always null. The sealed copy carries them. The page that reads it ships with its server.",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed POST /capabilities/document/meta 200 sealed",
+      "reason": "A constant: every link is sealed on the device (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed POST /capabilities/report/meta 200 sealed",
+      "reason": "A constant: every link is sealed on the device (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed POST /connections/{connection_id}/break-glass 201 url",
+      "reason": "Always null: the device builds the address of an emergency link, which carries a key the server never sees (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed POST /connections/{connection_id}/break-glass/{request_id}/reissue 200 url",
+      "reason": "Always null: the device builds the address of an emergency link, which carries a key the server never sees (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed POST /families/{family_id}/break-glass-requests/{request_id}/veto 200 url",
+      "reason": "Always null: the device builds the address of an emergency link, which carries a key the server never sees (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed POST /families/{family_id}/report-schedules 201 password",
+      "reason": "Always null: a schedule's password is made on the device (ADR-0061).",
+      "added": "2026-12-28"
+    },
+    {
+      "change": "response-field-removed POST /families/{family_id}/report-schedules 201 sealed",
+      "reason": "A constant: every schedule is sealed on the device (ADR-0061).",
       "added": "2026-12-28"
     }
   ]

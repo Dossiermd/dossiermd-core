@@ -4,32 +4,15 @@ import XCTest
 /// The doctor-sharing presets and copy. TWIN: Android ui/DoctorSharingPresetTest.kt (same
 /// vectors) ↔ web lib/doctorSharing.ts; copy pinned by tests/fixtures/doctor_sharing_v1.json.
 final class DoctorSharingPresetTests: XCTestCase {
-    private func hub(_ id: String = "r:condition-a:0", member: String = "mem-1", window: String) throws -> HubOut {
-        try JSONDecoder().decode(HubOut.self, from: Data(
-            #"{"id":"\#(id)","member_id":"\#(member)","title":"Hub-only review","default_window":{"preset":"\#(window)"}}"#.utf8))
-    }
-
-    func testDocumentAndHubPresetsPreserveTheirExactScope() throws {
+    func testDocumentPresetPreservesItsExactScope() {
         let documents = documentDoctorSharingPreset(memberId: "mem-1", conditionIds: ["condition-b", "condition-a"])
         XCTAssertEqual(DoctorSharingPreset(memberId: "mem-1", sections: ["documents"],
-            conditionIds: ["condition-a", "condition-b"], windowDays: nil, hubRef: nil), documents)
-        let h = try hub(window: "90d")
-        XCTAssertEqual(DoctorSharingPreset(memberId: "mem-1", sections: [], conditionIds: [], windowDays: nil, hubRef: h.id),
-            hubDoctorSharingPreset(hub: h, window: TimeRangeSel(preset: "90d")))
-        XCTAssertEqual(30, hubDoctorSharingPreset(hub: h, window: TimeRangeSel(preset: "30d")).windowDays)
-        // All as the hub's own default is the default-null window, never a fresh section default.
-        XCTAssertNil(hubDoctorSharingPreset(hub: try hub(window: "all"), window: TimeRangeSel(preset: "all")).windowDays)
+            conditionIds: ["condition-a", "condition-b"], windowDays: nil), documents)
     }
 
     func testAnUnfilteredDocumentShareIsStillDocumentsOnly() {
-        XCTAssertEqual(DoctorSharingPreset(memberId: "mem-1", sections: ["documents"], conditionIds: [], windowDays: nil, hubRef: nil),
+        XCTAssertEqual(DoctorSharingPreset(memberId: "mem-1", sections: ["documents"], conditionIds: [], windowDays: nil),
             documentDoctorSharingPreset(memberId: "mem-1", conditionIds: []))
-    }
-
-    func testAHubShareOnAnotherWindowThanItsDefaultSendsThatWindow() throws {
-        let h = try hub("hub-1", member: "mem-2", window: "all")
-        XCTAssertEqual(DoctorSharingPreset(memberId: "mem-2", sections: [], conditionIds: [], windowDays: 90, hubRef: "hub-1"),
-            hubDoctorSharingPreset(hub: h, window: TimeRangeSel(preset: "90d")))
     }
 
     func testCopyAndAccessKindsMatchTheFixture() throws {
@@ -44,10 +27,9 @@ final class DoctorSharingPresetTests: XCTestCase {
             "NO_PERSON": DoctorSharingCopy.NO_PERSON, "CONTINUE": DoctorSharingCopy.CONTINUE, "BACK": DoctorSharingCopy.BACK,
             "CONTINUE_TO_DELIVERY": DoctorSharingCopy.CONTINUE_TO_DELIVERY, "DELIVERY_HEADING": DoctorSharingCopy.DELIVERY_HEADING,
             "DELIVERY_LINK": DoctorSharingCopy.DELIVERY_LINK, "DELIVERY_PRINT": DoctorSharingCopy.DELIVERY_PRINT,
-            "DELIVERY_EMAIL": DoctorSharingCopy.DELIVERY_EMAIL, "CREATE_LINK": DoctorSharingCopy.CREATE_LINK,
-            "SEND_LINK": DoctorSharingCopy.SEND_LINK, "PRINT_ACTION": DoctorSharingCopy.PRINT_ACTION,
-            "EMAIL_LINK_ONLY": DoctorSharingCopy.EMAIL_LINK_ONLY, "EMAIL_UNCONFIRMED": DoctorSharingCopy.EMAIL_UNCONFIRMED,
-            "SUMMARY_HEADING": DoctorSharingCopy.SUMMARY_HEADING, "SUMMARY_SEND_TO": DoctorSharingCopy.SUMMARY_SEND_TO,
+            "CREATE_LINK": DoctorSharingCopy.CREATE_LINK,
+            "PRINT_ACTION": DoctorSharingCopy.PRINT_ACTION,
+            "SUMMARY_HEADING": DoctorSharingCopy.SUMMARY_HEADING,
             "SUMMARY_PERSON": DoctorSharingCopy.SUMMARY_PERSON, "SUMMARY_EXPIRES": DoctorSharingCopy.SUMMARY_EXPIRES,
             "SUMMARY_PROTECTION": DoctorSharingCopy.SUMMARY_PROTECTION, "PROTECTION_PASSWORD": DoctorSharingCopy.PROTECTION_PASSWORD,
             "PROTECTION_NONE": DoctorSharingCopy.PROTECTION_NONE, "PRINT_SCOPE_UNSUPPORTED": DoctorSharingCopy.PRINT_SCOPE_UNSUPPORTED,
@@ -71,8 +53,8 @@ final class DoctorSharingPresetTests: XCTestCase {
         nextEpoch.sessionEpoch += 1
         XCTAssertNotEqual(owner, doctorFlowOwner(nextEpoch, preset))
         XCTAssertNotEqual(owner, doctorFlowOwner(base, nil))
-        XCTAssertNotEqual(doctorFlowOwner(base, DoctorSharingPreset(memberId: "mem-1", sections: nil, windowDays: nil, hubRef: nil)),
-                          doctorFlowOwner(base, DoctorSharingPreset(memberId: "mem-1", sections: [], windowDays: nil, hubRef: nil)))
+        XCTAssertNotEqual(doctorFlowOwner(base, DoctorSharingPreset(memberId: "mem-1", sections: nil, windowDays: nil)),
+                          doctorFlowOwner(base, DoctorSharingPreset(memberId: "mem-1", sections: [], windowDays: nil)))
     }
 
     /// Review: the mint has no Idempotency-Key replay, so an answer that may have minted
@@ -94,20 +76,9 @@ final class DoctorSharingPresetTests: XCTestCase {
                                created: false, canRetry: true, mintUnconfirmed: unconfirmed)
         }
         XCTAssertTrue(ready(false, .link))
-        XCTAssertTrue(ready(false, .email))
         XCTAssertFalse(ready(true, .link))
-        XCTAssertFalse(ready(true, .email))
         XCTAssertFalse(ready(false, .print))
         XCTAssertFalse(doctorFinalEnabled(finishable: NATIVE_RENDERER_COMPLETE, delivery: .link, busy: false,
                                           retryReady: true, created: false, canRetry: true, mintUnconfirmed: false))
-    }
-
-    /// Review nit: the sent address is trimmed by the fixture set, like the validator —
-    /// `trimmingCharacters(in: .whitespaces)` kept a leading U+FEFF.
-    func testTheEmailedAddressIsTrimmedByTheRecipientTwin() {
-        XCTAssertEqual(doctorRecipient(.email, "\u{FEFF} doctor@example.test\u{3000}"), "doctor@example.test")
-        XCTAssertNil(doctorRecipient(.email, "\u{FEFF} \u{00A0}"))
-        XCTAssertNil(doctorRecipient(.link, "doctor@example.test"))
-        XCTAssertNil(reportRecipientError("\u{FEFF}doctor@example.test", required: true))
     }
 }

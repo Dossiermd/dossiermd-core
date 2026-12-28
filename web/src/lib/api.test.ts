@@ -1,4 +1,4 @@
-import { JOURNAL_UNREADABLE_COPY } from "@/lib/journal";
+import { JOURNAL_ELSEWHERE_COPY, JOURNAL_UNREADABLE_COPY } from "@/lib/journal";
 import {setUserMeasurementPrefs, setUserTimeZone, userMeasurementPrefs} from "@/lib/utils";
 import { establishSession as saveTokens, browserReply, storedSession, testBrowserSession } from "@/lib/browserSession.apiTestSupport";
 import { access } from "@/lib/browserSession.fixtures";
@@ -401,20 +401,18 @@ describe("request(): method, path, headers, body", () => {
     }
   });
 
-  it("unlocks public share metadata through the password header without sending a session token", async () => {
-    const meta = { filename: "original.pdf", display_name: "Sleep test results" };
+  it("reads public share metadata with the handle in a header and no session token", async () => {
+    const meta = { protected: true };
     fetchMock.mockResolvedValue(resp(200, meta));
-    expect(await api.getShareMeta(HANDLE, "ABC-DEF-GHJ")).toEqual(meta);
+    expect(await api.getShareMeta(HANDLE)).toEqual(meta);
     const [url, init] = lastCall();
     // A POST to a fixed path; the handle rides a header, never the URL.
     expect(url).toBe(`${BASE}/capabilities/document/meta`);
     expect(init.method).toBe("POST");
     const headers = new Headers(init.headers);
     expect(headers.get("X-Capability-Handle")).toBe(HANDLE);
-    expect(headers.get("X-Share-Password")).toBe("ABC-DEF-GHJ");
+    expect(headers.has("X-Share-Password")).toBe(false);
     expect(headers.has("authorization")).toBe(false);
-    await api.getShareMeta(HANDLE);
-    expect(new Headers(lastCall()[1].headers).has("X-Share-Password")).toBe(false);
   });
 
   it("resends a hub create's Idempotency-Key after an unanswered response", async () => {
@@ -860,7 +858,7 @@ describe("request(): 401 refresh-and-retry", () => {
   it("does NOT clear the session on a 401 from an unauthenticated call", async () => {
     // A public gate (auth:false) 401 must not log the user out.
     fetchMock.mockResolvedValueOnce(resp(401, { detail: "password_required" }));
-    await expect(api.getSharedReport(HANDLE)).rejects.toMatchObject({ status: 401 });
+    await expect(api.getSharedReportMeta(HANDLE)).rejects.toMatchObject({ status: 401 });
     expect(hasSession()).toBe(true);
   });
 });
@@ -1028,7 +1026,7 @@ describe("Idempotency-Key on creates", () => {
     ["createTreatmentCycle", () => api.createTreatmentCycle("fam", { member_id: "m1" }, opts)],
     ["createLabPanel", () => api.createLabPanel("fam", { member_id: "m1" }, opts)],
     ["inviteMember", () => api.inviteMember("fam", { email: "a@b.c" }, opts)],
-    ["createReportSchedule", () => api.createReportSchedule("fam", { template_id: "t1", recipient_email: "recipient@example.com", cadence: "weekly", shows_password: true }, opts)],
+    ["createReportSchedule", () => api.createReportSchedule("fam", { template_id: "t1", recipient_email: "recipient@example.com", cadence: "weekly" }, opts)],
   ];
 
   it.each(cases)("%s sends the key", async (_name, call) => {
@@ -2693,7 +2691,7 @@ describe("TNO minimal X-Vault-Grant retry and voice journal sealing", () => {
     it("leaves as the day's WHOLE sealed prose, never as journal_text", async () => {
       await setupUnlockedFamily();
       await storeJournalKey(userId, new Uint8Array(32).fill(0x7a));
-      const before = await encryptClientJournalText(userId, day, "Written this morning.");
+      const before = await encryptClientJournalText(userId, day, "Written this morning.", { familyId, memberId });
       fetchMock
         .mockResolvedValueOnce(resp(200, [{ id: "entry-1", member_id: memberId, entry_date: day, text: "", encrypted_text: before, author_user_id: userId, mood: 3, tags: [], record_ids: [] }]))
         .mockResolvedValueOnce(resp(200, { results: [], idempotent_replay: false }));
@@ -2717,13 +2715,33 @@ describe("TNO minimal X-Vault-Grant retry and voice journal sealing", () => {
     it("is refused, with nothing sent, when the day's sealed prose cannot be opened here", async () => {
       await setupUnlockedFamily();
       await storeJournalKey(userId, new Uint8Array(32).fill(0x7a));
-      const foreign = await encryptClientJournalText(userId, day, "Sealed elsewhere.");
+      const foreign = await encryptClientJournalText(userId, day, "Sealed elsewhere.", { familyId, memberId });
       await clearVaultCustody(); // the journal key is gone; the server pin still marks custody
       fetchMock.mockResolvedValueOnce(resp(200, [{ id: "entry-1", member_id: memberId, entry_date: day, text: "", encrypted_text: foreign, author_user_id: userId, mood: null, tags: [], record_ids: [] }]));
       await expect(api.applyVoiceBatch(familyId, { actions: [journalAction] }, "idem-voice-2", seal))
         .rejects.toMatchObject({ status: 428, nothingSent: true, message: "Unlock your vault before saving private diary notes." });
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect((fetchMock.mock.calls[0][1] as RequestInit).method ?? "GET").toBe("GET");
+    });
+
+    it("is refused, with nothing sent, when the day holds words sealed for another journal", async () => {
+      await setupUnlockedFamily();
+      await storeJournalKey(userId, new Uint8Array(32).fill(0x7a));
+      const row = async (place: { familyId: string; memberId: string }) => ({
+        id: "entry-1", member_id: memberId, entry_date: day, text: "", author_user_id: userId, mood: null, tags: [], record_ids: [],
+        encrypted_text: await encryptClientJournalText(userId, day, "Mine.", place),
+        sealed_elsewhere: false, // the server does not decide this
+      });
+      const otherFamily = await row({ familyId: userId, memberId });
+      const otherPerson = await row({ familyId, memberId: userId });
+      const here = await row({ familyId, memberId });
+      fetchMock.mockResolvedValueOnce(resp(200, [otherFamily, otherPerson, here]));
+      expect((await api.listJournalEntries(familyId, memberId)).map((e) => [e.text, e.sealed_elsewhere]))
+        .toEqual([["Mine.", true], ["Mine.", true], ["Mine.", false]]);
+      fetchMock.mockResolvedValueOnce(resp(200, [otherFamily]));
+      await expect(api.applyVoiceBatch(familyId, { actions: [journalAction] }, "idem-voice-6", seal))
+        .rejects.toMatchObject({ nothingSent: true, message: JOURNAL_ELSEWHERE_COPY.dictated });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
     it("is refused, with nothing sent, when the day's saved entry can't be opened", async () => {

@@ -28,13 +28,9 @@ from app.api.auth_email import _require_enabled, verify_email_link_action
 from app.api.public import (
     _INTAKE_MAX_BYTES,
     _read_body_capped,
-    document_content_action,
-    document_meta_action,
     intake_catalog_action,
     intake_meta_action,
     intake_submit_action,
-    report_content_action,
-    report_meta_action,
     share_used_notice,
 )
 from app.api.units import INVITE_RESPONSES, accept_invitation_action, invitation_preview
@@ -48,7 +44,6 @@ from app.models.outward import OutwardBlob
 from app.models.user import User
 from app.schemas import (
     AttemptGrantOut,
-    CapabilityDocumentContentRequest,
     CapabilityEmptyRequest,
     CapabilityInvitationAcceptRequest,
     CapabilityOpenOut,
@@ -61,7 +56,6 @@ from app.schemas import (
     IntakePublicSubmitResult,
     IntakeShareMeta,
     InvitationLookup,
-    ReportOut,
     ReportShareMeta,
     ShareLinkMeta,
     UnitOut,
@@ -499,45 +493,20 @@ async def report_meta(
     link = await _report(session, reference)
     if link is None:
         raise caps.capability_unavailable()
-    sealed = None
-    if link.sealing is not None:
-        blob = await session.get(OutwardBlob, link.blob_id) if link.blob_id else None
-        if not outward.blob_servable(blob, link.family_id) or not await outward.manifest_eligible(
-            session, blob
-        ):
-            raise caps.capability_unavailable()
-        sealed = outward.sealed_meta_fields(
-            auth_salt=link.auth_salt, blob=blob, family_id=link.family_id
-        )
-    return await report_meta_action(redis, link, sealed=sealed)
-
-
-@router.post("/report/content", response_model=ReportOut, responses=CAPABILITY_RESPONSES)
-async def report_content(
-    body: CapabilityEmptyRequest,
-    x_capability_handle: CapabilityHandle = None,
-    x_share_password: SharePassword = None,
-    session: AsyncSession = Depends(get_session),
-    redis: Any = Depends(get_redis),
-) -> Response:
-    reference = await _reference(redis, x_capability_handle, "report")
-    # Before the lookup: a per-link budget keyed on the stored hash, never the raw token.
-    await rate_limit(redis, f"reportgate:{reference.authority_hash}", limit=60, window_seconds=60)
-    link = await peek_active_report_by_reference(
-        session, link_id=_record_id(reference), token_hash=reference.authority_hash
-    )
-    if link is None or link.sealing is not None:
-        # A sealed copy is ciphertext only: POST /capabilities/report/sealed.
+    blob = await session.get(OutwardBlob, link.blob_id) if link.blob_id else None
+    if (
+        blob is None
+        or not outward.blob_servable(blob, link.family_id)
+        or not await outward.manifest_eligible(session, blob)
+    ):
         raise caps.capability_unavailable()
-    return await _uniform(
-        report_content_action(
-            session,
-            redis,
-            link,
-            password=x_share_password,
-            reload=lambda: _report(session, reference),
-        )
+    await rate_limit(redis, f"reportmeta:{link.id}", limit=60, window_seconds=60)
+    meta = ReportShareMeta(
+        requires_password=link.auth_verifier is not None,
+        expires_at=link.expires_at,
+        **outward.sealed_meta_fields(auth_salt=link.auth_salt, blob=blob, family_id=link.family_id),
     )
+    return JSONResponse(content=jsonable_encoder(meta), headers=dict(outward.NO_STORE))
 
 
 _SEALED_RESPONSES: dict[int | str, dict[str, Any]] = {
@@ -590,11 +559,11 @@ async def report_sealed(
     peek = await peek_active_report_by_reference(
         session, link_id=_record_id(reference), token_hash=reference.authority_hash
     )
-    if peek is None or peek.sealing is None:
+    if peek is None:
         raise caps.capability_unavailable()
     async with capability_work(session, family_id=peek.family_id):
         link = await _report(session, reference)
-        if link is None or link.sealing is None or link.blob_id is None:
+        if link is None or link.blob_id is None:
             raise caps.capability_unavailable()
         await rate_limit(redis, f"reportview:{link.id}", limit=60, window_seconds=60)
         blob = await session.get(OutwardBlob, link.blob_id, populate_existing=True)
@@ -647,85 +616,14 @@ async def _document(session: AsyncSession, reference: CapabilityReference):  # t
 async def document_meta(
     body: CapabilityEmptyRequest,
     x_capability_handle: CapabilityHandle = None,
-    x_share_password: SharePassword = None,
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
 ) -> Response:
-    """Protected names stay hidden until the password is presented."""
+    """Never a file name: that rides inside the sealed copy."""
     reference = await _reference(redis, x_capability_handle, "document")
     link = await _document(session, reference)
     if link is None:
         raise caps.capability_unavailable()
-    if link.sealing is not None:
-        return await _sealed_document_meta(session, redis, link)
-    return await _uniform(
-        document_meta_action(
-            session,
-            redis,
-            link,
-            password=x_share_password,
-            reload=lambda: _document(session, reference),
-        )
-    )
-
-
-@router.post(
-    "/document/content",
-    responses={
-        **CAPABILITY_RESPONSES,
-        200: {
-            "description": "The file bytes (safe inline types) or a collection ZIP.",
-            "content": {"application/octet-stream": {}},
-        },
-    },
-    response_class=Response,
-)
-async def document_content(
-    req: CapabilityDocumentContentRequest,
-    x_capability_handle: CapabilityHandle = None,
-    x_share_password: SharePassword = None,
-    session: AsyncSession = Depends(get_session),
-    redis: Any = Depends(get_redis),
-) -> Response:
-    """Bytes for a revocable blob URL; never a token-bearing src/href."""
-    reference = await _reference(redis, x_capability_handle, "document")
-    # Before the lookup: a per-link budget keyed on the stored hash, never the raw token.
-    await rate_limit(redis, f"docgate:{reference.authority_hash}", limit=60, window_seconds=60)
-    link = await peek_active_by_reference(
-        session, link_id=_record_id(reference), token_hash=reference.authority_hash
-    )
-    if link is None or link.sealing is not None:
-        # A sealed copy is ciphertext only: POST /capabilities/document/sealed.
-        raise caps.capability_unavailable()
-    return await _uniform(
-        document_content_action(
-            session,
-            redis,
-            link,
-            password=x_share_password,
-            download=req.download,
-            reload=lambda: _document(session, reference),
-        )
-    )
-
-
-async def _document_blobs(session: AsyncSession, link: Any) -> list[OutwardBlob]:
-    return list(
-        await session.scalars(
-            select(OutwardBlob)
-            .where(
-                OutwardBlob.family_id == link.family_id,
-                OutwardBlob.owner_id == link.id,
-                OutwardBlob.purpose == outward.PURPOSE_DOCUMENT,
-            )
-            .order_by(OutwardBlob.position.asc())
-            .execution_options(populate_existing=True)
-        )
-    )
-
-
-async def _sealed_document_meta(session: AsyncSession, redis: Any, link: Any) -> Response:
-    """A sealed document link's meta: never a file name (that rides inside the copy)."""
     await rate_limit(redis, f"docmeta:{link.id}", limit=60, window_seconds=60)
     blobs = await _document_blobs(session, link)
     live = [b for b in blobs if outward.blob_servable(b, link.family_id)]
@@ -746,6 +644,21 @@ async def _sealed_document_meta(session: AsyncSession, redis: Any, link: Any) ->
     return JSONResponse(content=jsonable_encoder(meta), headers=dict(outward.NO_STORE))
 
 
+async def _document_blobs(session: AsyncSession, link: Any) -> list[OutwardBlob]:
+    return list(
+        await session.scalars(
+            select(OutwardBlob)
+            .where(
+                OutwardBlob.family_id == link.family_id,
+                OutwardBlob.owner_id == link.id,
+                OutwardBlob.purpose == outward.PURPOSE_DOCUMENT,
+            )
+            .order_by(OutwardBlob.position.asc())
+            .execution_options(populate_existing=True)
+        )
+    )
+
+
 @router.post("/document/sealed", response_class=Response, responses=_SEALED_RESPONSES)
 async def document_sealed(
     req: CapabilitySealedDocumentRequest,
@@ -762,11 +675,11 @@ async def document_sealed(
     peek = await peek_active_by_reference(
         session, link_id=_record_id(reference), token_hash=reference.authority_hash
     )
-    if peek is None or peek.sealing is None:
+    if peek is None:
         raise caps.capability_unavailable()
     async with capability_work(session, family_id=peek.family_id):
         link = await _document(session, reference)
-        if link is None or link.sealing is None:
+        if link is None:
             raise caps.capability_unavailable()
         await rate_limit(redis, f"docview:{link.id}", limit=60, window_seconds=60)
         blobs = await _document_blobs(session, link)

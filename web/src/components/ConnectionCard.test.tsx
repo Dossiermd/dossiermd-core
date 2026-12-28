@@ -55,8 +55,7 @@ afterEach(() => {
 
 /**
  * Accepting a connection was one inline click with no
- * statement of what the other family would then see (their owners/admins get this family's
- * list of people). The accept path must disclose the scope first and only act on confirm.
+ * statement of what the other family could then see. The accept path must disclose the scope first and only act on confirm.
  */
 describe("ConnectionCard accept", () => {
   it("accept asks first: shows the connect scope and sends nothing until confirmed", async () => {
@@ -67,7 +66,7 @@ describe("ConnectionCard accept", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Connect with Smith family?")).toBeTruthy();
     expect(
-      within(dialog).getByText(/can see the other family['’]s list of people/i),
+      within(dialog).getByText(/^Connecting shares no health records\. Neither family sees the other's people until/),
     ).toBeTruthy();
     expect(api.acceptConnection).not.toHaveBeenCalled();
 

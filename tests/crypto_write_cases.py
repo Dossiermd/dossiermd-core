@@ -584,6 +584,34 @@ async def write_journal_edit(session, seed):
     return [_cell(row, payload)]
 
 
+async def write_journal_words(session, seed):
+    from app.models.journal import JournalEntry
+    from app.security.locks import acquire_family_crypto_lock
+    from app.services.journal import JournalWords, journal_day_revision, swap_journal_words
+
+    base = _base(seed)
+    author = uuid4()
+    # As the route does: the lock first, so a key rotation can't move the revision in between.
+    await acquire_family_crypto_lock(session, base["family_id"], blocking=True)
+    saved = await journal_day_revision(session, base["family_id"], base["member_id"], DAY)
+    words = JournalWords(seed.rows["journal"], saved, None, "sealed-by-the-author")
+    kept = await swap_journal_words(session, **base, author_id=author, words=[words])
+    assert kept == []
+    row = await session.get(JournalEntry, seed.rows["journal"])
+    return [
+        _cell(
+            row,
+            {
+                "mood": 4,
+                "text": "",
+                "factors": ["walk"],
+                "encrypted_text": words.encrypted_text,
+                "author_user_id": str(author),
+            },
+        )
+    ]
+
+
 async def write_newborn(session, seed):
     from app.services.newborn import create_newborn_log
 
@@ -1692,6 +1720,12 @@ WRITE_CASES = (
         "journal-edit",
         ("app.services.journal.upsert_journal_entry",),
         write_journal_edit,
+        prepare_journal,
+    ),
+    WriteCase(
+        "journal-words",
+        ("app.services.journal.swap_journal_words",),
+        write_journal_words,
         prepare_journal,
     ),
     WriteCase("newborn", ("app.services.newborn.create_newborn_log",), write_newborn),

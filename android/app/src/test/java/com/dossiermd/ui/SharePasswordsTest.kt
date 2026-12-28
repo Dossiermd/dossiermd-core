@@ -5,7 +5,6 @@ import android.content.Context
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.ReportScheduleCreate
-import com.dossiermd.data.ReportScheduleCreated
 import com.dossiermd.data.ReportScheduleOut
 import com.google.gson.GsonBuilder
 import org.junit.Assert.*
@@ -47,9 +46,9 @@ class SharePasswordsTest {
 
     @Test fun linkCopySitesMarkTheClipSensitive() {
         val ui = java.io.File("src/main/java/com/dossiermd/ui")
-        assertTrue(java.io.File(ui, "ShareLinkForm.kt").readText().contains("copyShareLink(context, \"Link\", url)"))
+        assertTrue(java.io.File(ui, "ShareLinkForm.kt").readText().contains("copyShareLink(context, \"Link\", link.url)"))
         assertTrue(java.io.File(ui, "PersonScreen.kt").readText()
-            .contains("copy(\"report link\", url, \"Link copied\", sensitive = true)"))
+            .contains("copy(\"report link\", link.url, \"Link copied\", sensitive = true)"))
     }
 
     @Test fun secretDisplaysCannotOfferAnUnmarkedSelectionClipboardRoute() {
@@ -97,35 +96,15 @@ class SharePasswordsTest {
         assertEquals("example-password", clipboard.primaryClip!!.getItemAt(0).text.toString())
     }
 
-    @Test fun createdScheduleDecodesAndEncodesFlatScheduleWithNullablePassword() {
-        val gson = GsonBuilder().serializeNulls().create()
-        val json = """{"id":"s1","template_id":"t1","member_id":"m1","template_name":"Report","recipient_email":"recipient@example.test","cadence":"weekly","active":true,"password_set":false,"next_run_at":"2026-10-11T00:30:00Z","created_at":"2026-10-01","last_status":"Set a password to resume sending this schedule.","password":null}"""
-        val created = gson.fromJson(json, ReportScheduleCreated::class.java)
-        assertNull(created.password)
-        assertEquals(false, created.schedule.password_set)
-        assertFalse(gson.toJsonTree(created).asJsonObject["password_set"].asBoolean)
-        assertEquals(gson.fromJson(json, ReportScheduleOut::class.java), created.schedule)
-        val encoded = gson.toJsonTree(created).asJsonObject
-        assertFalse(encoded.has("schedule"))
-        assertEquals("s1", encoded["id"].asString)
-        assertTrue(encoded["password"].isJsonNull)
-        assertEquals("secret", gson.fromJson(json.replace("\"password\":null", "\"password\":\"secret\""), ReportScheduleCreated::class.java).password)
-        assertFalse(ReportScheduleCreate("t1", "recipient@example.test", "weekly").shows_password)
-    }
-
     @Test fun schedulePasswordMetadataDistinguishesTrueFalseAndOlderServers() {
         val gson = GsonBuilder().serializeNulls().create()
-        val old = """{"id":"s1","template_id":"t1","member_id":"m1","template_name":"Report","recipient_email":"recipient@example.test","cadence":"weekly","active":true,"next_run_at":"2026-10-11T00:30:00Z","created_at":"2026-10-01","password":null}"""
+        val old = """{"id":"s1","template_id":"t1","member_id":"m1","template_name":"Report","recipient_email":"recipient@example.test","cadence":"weekly","active":true,"next_run_at":"2026-10-11T00:30:00Z","created_at":"2026-10-01"}"""
         for (passwordSet in listOf(true, false, null)) {
             val json = if (passwordSet == null) old else old.dropLast(1) + ""","password_set":$passwordSet}"""
             val schedule = gson.fromJson(json, ReportScheduleOut::class.java)
             assertEquals(passwordSet, schedule.password_set)
             assertEquals(passwordSet == false, reportSchedulePaused(true, passwordSet))
             assertTrue(reportSchedulePaused(false, passwordSet))
-            val created = gson.fromJson(json, ReportScheduleCreated::class.java)
-            assertEquals(schedule, created.schedule)
-            assertNull(created.password)
-            assertEquals(created, gson.fromJson(gson.toJson(created), ReportScheduleCreated::class.java))
         }
     }
 

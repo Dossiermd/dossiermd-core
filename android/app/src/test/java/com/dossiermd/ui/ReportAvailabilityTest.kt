@@ -2,8 +2,6 @@ package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import com.dossiermd.data.HubOut
-import com.dossiermd.data.HubWindow
 import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -115,7 +113,7 @@ class ReportAvailabilityTest {
 
     // --- PersonScreen → physician dialog ------------------------------------------------------
     // A native mint is held behind the review (row 3), so a refusal now reaches
-    // these dialogs through their real reads; neither ever shows a credential or mints.
+    // this dialog through its real reads; it never shows a credential or mints.
 
     @Test fun personReportRefusalIsShownAndNothingMinted404() = personRefusal(404, null)
     @Test fun personReportRefusalIsShownAndNothingMinted410() = personRefusal(410, null)
@@ -126,7 +124,7 @@ class ReportAvailabilityTest {
         api.on(base, """{"id":"mem-1","display_name":"Robert","is_self":true}""")
             .on("families/$FAMILY_ID/members", """[{"id":"mem-1","display_name":"Robert","is_self":true}]""")
             .onMethodResponse("$base/report-links", "GET") { refusal(status, code) }
-            .onMethod("$base/report-links", "POST", CREATED)
+            .onMethod("$base/report-links/prepare", "POST", PREPARED)
         val repo = api.repository()
         val session = testSession()
         val vm = compose.loggedInTestViewModel(repo, session)
@@ -140,7 +138,7 @@ class ReportAvailabilityTest {
             compose.awaitText(reportAvailabilityMessage(status, code, false)!!)
             compose.onAllNodesWithText(DoctorSharingCopy.CREATE_LINK).assertCountEquals(0)
             assertCredentialsGone()
-            assertEquals("no mint", 0, api.requests.count { it == "POST $base/report-links" })
+            assertEquals("no mint", 0, api.requests.count { it == "POST $base/report-links/prepare" })
             assertEquals("access", runSessionIo { repo.tokens.accessToken() })
             assertEquals("refresh", runSessionIo { repo.tokens.refreshToken() })
             assertTrue("session survives a report refusal", vm.auth is AuthState.LoggedIn)
@@ -149,37 +147,9 @@ class ReportAvailabilityTest {
         }
     }
 
-    // --- HubShareDialog ------------------------------------------------------------------------
-
-    @Test fun hubShareRefusalIsShownAndNothingMinted404() = hubRefusal(404, null)
-    @Test fun hubShareRefusalIsShownAndNothingMinted410() = hubRefusal(410, null)
-    @Test fun hubShareRefusalIsShownAndNothingMintedReplay503() = hubRefusal(503, "restore_replay_pending")
-    @Test fun hubShareRefusalIsShownAndNothingMintedBusy503() = hubRefusal(503, "restore_gate_busy")
-
-    // HubShareDialog delegates to DoctorSharingFlow, which resolves the hub and reads its
-    // share preview itself; a refused share-preview read shows the refusal and mints nothing.
-    private fun hubRefusal(status: Int, code: String?) {
-        val hub = HubOut(
-            id = "hub-1", member_id = "mem-1", title = "Health", version = 1,
-            default_window = HubWindow(preset = "90d"), inherited_private = false,
-        )
-        api.on("families/$FAMILY_ID/hubs/hub-1", com.google.gson.Gson().toJson(hub))
-            .on("families/$FAMILY_ID/members", """[{"id":"mem-1","display_name":"Robert","is_self":true}]""")
-            .onMethodResponse("families/$FAMILY_ID/hubs/hub-1/share-preview", "GET") { refusal(status, code) }
-            .onMethod("$base/report-links", "POST", CREATED)
-        val repo = api.repository()
-        compose.renderScreen { HubShareDialog(repo, testSession(), hub, TimeRangeSel(preset = "90d"), {}) }
-        compose.awaitText(reportAvailabilityMessage(status, code, false)!!)
-        assertCredentialsGone()
-        compose.onAllNodes(hasText(ReportReviewCopy.REVIEW_ACTION) and isEnabled()).assertCountEquals(0)
-        assertEquals("no mint", 0, api.requests.count { it == "POST $base/report-links" })
-        assertEquals("no review", 0, api.requests.count { it == "POST $base/report-preview" })
-    }
-
     private fun assertCredentialsGone() {
-        compose.onAllNodesWithText(PASSWORD, substring = true).assertCountEquals(0)
-        compose.onAllNodesWithText(URL, substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("Tap to copy link").assertCountEquals(0)
+        compose.onAllNodesWithText("Tap to copy password").assertCountEquals(0)
         compose.onAllNodesWithText("Share", substring = false).assertCountEquals(0)
     }
 
@@ -192,9 +162,7 @@ class ReportAvailabilityTest {
     }
 
     private companion object {
-        const val URL = "https://example.test/report/tok-secret"
-        const val PASSWORD = "pw-secret-123"
-        const val CREATED =
-            """{"id":"link","url":"$URL","password":"$PASSWORD","password_protected":true,"expires_at":"2026-12-01","created_at":"2026-10-11"}"""
+        const val PREPARED =
+            """{"purpose":"report","member_id":"mem-1","link_id":"link","blob_id":"blob","as_of":"2026-10-11","expires_at":"2026-12-01"}"""
     }
 }

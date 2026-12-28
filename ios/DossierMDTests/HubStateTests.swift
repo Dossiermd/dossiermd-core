@@ -150,24 +150,6 @@ final class HubStateTests: XCTestCase {
         XCTAssertEqual(TimeRangeSel(preset: "90d"), rangeSelOf(nil))
     }
 
-    func test_share_window_days_use_null_for_the_hubs_own_default_window() {
-        let today = "2026-09-28"
-        let ninety = HubWindow(preset: "90d")
-        // Nil = the hub's default window (incl. All) — the server resolves it.
-        XCTAssertNil(shareWindowDays(TimeRangeSel(preset: "90d"), ninety, today: today))
-        XCTAssertNil(shareWindowDays(TimeRangeSel(preset: "all"), HubWindow(preset: "all"), today: today))
-        // Any other window is sent as days, inside the report link's 7…365 bound.
-        XCTAssertEqual(7, shareWindowDays(TimeRangeSel(preset: "7d"), ninety, today: today))
-        XCTAssertEqual(365, shareWindowDays(TimeRangeSel(preset: "1y"), ninety, today: today))
-        XCTAssertEqual(365, shareWindowDays(TimeRangeSel(preset: "all"), ninety, today: today))
-        XCTAssertEqual(7, shareWindowDays(TimeRangeSel(preset: "custom", start: "2026-01-01", end: "2026-01-03"), ninety, today: today))
-        XCTAssertEqual(365, shareWindowDays(TimeRangeSel(preset: "custom", start: "2024-01-01", end: "2026-01-01"), ninety, today: today))
-        XCTAssertEqual(31, shareWindowDays(TimeRangeSel(preset: "custom", start: "2026-01-01", end: "2026-01-31"), ninety, today: today))
-        XCTAssertEqual("in the last 30 days", shareWindowPhrase(30, ninety))
-        XCTAssertEqual("in the last 90 days", shareWindowPhrase(nil, ninety))
-        XCTAssertEqual("on record", shareWindowPhrase(nil, HubWindow(preset: "all")))
-    }
-
     func test_hub_routes_encode_virtual_ids() {
         // Mobile nav routes are `hubs` (list) and `hubs/{hubId}`.
         let virtual = "r:6f1c2b3a-0000-4000-8000-000000000001:0"
@@ -366,12 +348,6 @@ final class HubStateTests: XCTestCase {
         let layout: HubOut = decode(String(layoutJson.dropLast()) + #","template_restorable":true}"#)
         XCTAssertTrue(summary.template_restorable)
         XCTAssertTrue(layout.template_restorable)
-        let oldPreview: HubSharePreviewOut = decode("{}")
-        XCTAssertEqual([], oldPreview.tiles)
-        let preview: HubSharePreviewOut = decode(#"{"tiles":[{"id":"n1","kind":"note","text":"Shared"}]}"#)
-        var note = HubTile(id: "n1", kind: "note")
-        note.text = "Shared"
-        XCTAssertEqual([note], preview.tiles)
     }
 
     func test_moving_or_resizing_does_not_change_the_preview_key() {
@@ -669,22 +645,6 @@ final class HubStateTests: XCTestCase {
         XCTAssertEqual("Average per period", compareAxisTitle("mean"))
     }
 
-    func test_the_share_preview_names_what_is_left_out() {
-        var moodTile = HubTile(id: "m", kind: "mood")
-        moodTile.title = "Mood"
-        let tiles = [moodTile, HubTile(id: "o", kind: "overlay")]
-        let preview: HubSharePreviewOut = decode(
-            #"{"included":["o"],"dropped":[{"tile_id":"m","reason":"journal"},"# +
-                #"{"tile_id":"o","series_label":"Birth control","reason":"private_item"},"# +
-                #"{"tile_id":"gone","tile_title":"Old overlay","reason":"private_item"}]}"#
-        )
-        // The server's own title wins over our fallback (DroppedItem.tile_title).
-        XCTAssertEqual(
-            ["Mood|\(HubCopy.DROP_JOURNAL)", "Birth control|\(HubCopy.DROP_PRIVATE)", "Old overlay|\(HubCopy.DROP_PRIVATE)"],
-            shareDrops(preview, tiles).map { "\($0.0)|\($0.1)" }
-        )
-    }
-
     func test_write_failures_read_as_offline_or_the_servers_reason() {
         struct Boom: Error {}
         XCTAssertEqual(HubCopy.OFFLINE, hubWriteError(URLError(.notConnectedToInternet)))
@@ -735,7 +695,7 @@ final class HubStateTests: XCTestCase {
         let titles = [
             "build-your-own-hub": "Build your own hub",
             "reading-a-correlation": "Reading a correlation",
-            "sharing-a-hub": "Sharing a hub with your clinician",
+            "sharing-a-hub": "Printing a hub for your clinician",
         ]
         for (slug, title) in titles { XCTAssertEqual(title, helpArticle(slug)?.title, slug) }
         // Wellness posture: the correlation article leads its caveat with the tile's own caption.

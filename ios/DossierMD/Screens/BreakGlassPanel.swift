@@ -100,7 +100,7 @@ private struct OwnerGrants: View {
                 }
 
                 // This family's own safety code, from the vault key this device holds.
-                if manage, OutwardShares.sealsOnDevice(fid), let own = OutwardShares.ownSafetyCode(fid) {
+                if manage, let own = OutwardShares.ownSafetyCode(fid) {
                     SafetyCodeLine(code: own, hint: OutwardSharingCopy.SAFETY_CODE_OWN_HINT)
                 }
 
@@ -128,27 +128,25 @@ private struct OwnerGrants: View {
                                 (g.sections.isEmpty ? "all sections" : "\(g.sections.count) sections") +
                                 ", after \(g.delay_hours)h"
                             )
-                            // A device-held family's emergency copy is made on a device (ADR-0061).
-                            if OutwardShares.sealsOnDevice(fid) {
-                                if OutwardShares.needsReview(g, familyId: fid, contact: contactKey,
-                                                             knownContactFamilyId: connection.other_family_id,
-                                                             userId: session.me.id) {
-                                    Text(OutwardSharingCopy.emergencyReviewRequired(g.member_name ?? "this person"))
-                                        .font(.footnote)
-                                        .foregroundStyle(toneColor(.OCHRE))
-                                } else {
-                                    MutedText(ownerEmergencyLine(g))
-                                }
-                                if let code = contactCode {
-                                    MutedText("\(OutwardSharingCopy.SAFETY_CODE_LABEL): \(code)")
-                                        .accessibilityLabel("\(connection.other_family_name)'s \(OutwardSharingCopy.SAFETY_CODE_LABEL): \(code)")
-                                }
+                            // The emergency copy is made on a device (ADR-0061).
+                            if OutwardShares.needsReview(g, familyId: fid, contact: contactKey,
+                                                         knownContactFamilyId: connection.other_family_id,
+                                                         userId: session.me.id) {
+                                Text(OutwardSharingCopy.emergencyReviewRequired(g.member_name ?? "this person"))
+                                    .font(.footnote)
+                                    .foregroundStyle(toneColor(.OCHRE))
+                            } else {
+                                MutedText(ownerEmergencyLine(g))
+                            }
+                            if let code = contactCode {
+                                MutedText("\(OutwardSharingCopy.SAFETY_CODE_LABEL): \(code)")
+                                    .accessibilityLabel("\(connection.other_family_name)'s \(OutwardSharingCopy.SAFETY_CODE_LABEL): \(code)")
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         // Only the grant's creator may set its keys (`can_set_keys`):
                         // anyone else reads the review line without the button.
-                        if manage, g.can_set_keys, OutwardShares.sealsOnDevice(fid),
+                        if manage, g.can_set_keys,
                            OutwardShares.needsReview(g, familyId: fid, contact: contactKey,
                                                      knownContactFamilyId: connection.other_family_id,
                                                      userId: session.me.id) {
@@ -200,9 +198,9 @@ private struct OwnerGrants: View {
                     onGranted: { notice in grantNotice = notice; reviewing = nil }
                 )
             }
-            // The contact family's key, read for its safety code (a device-held family only).
+            // The contact family's key, read for its safety code.
             .task(id: "\(fid)|\(connection.id)|\(refresh)") {
-                guard manage, OutwardShares.sealsOnDevice(fid) else { return }
+                guard manage else { return }
                 if let key = try? await repo.api.emergencyContactKey(fid, connection.id) { contactKey = key }
             }
             .alert(
@@ -270,7 +268,7 @@ private struct GrantDialog: View {
     let session: Session
     let connection: ConnectionOut
     /// This connection's grants as last read: a person who already has one is edited, not
-    /// created again (a device-held family's edit carries its new keys).
+    /// created again (the edit carries its new keys).
     let existing: [BreakGlassGrantOut]
     /// The grant opened for Review, or nil for the Grant form.
     let editing: BreakGlassGrantOut?
@@ -334,9 +332,9 @@ private struct GrantDialog: View {
                     "request is recorded in your activity log."
                 )
                 // The contact's safety code: checked out of band before saving.
-                if OutwardShares.sealsOnDevice(fid), let code = shownCode {
+                if let code = shownCode {
                     SafetyCodeLine(code: code, hint: OutwardSharingCopy.safetyCodeContactHint(connection.other_family_name))
-                } else if OutwardShares.sealsOnDevice(fid), keyReadFailed {
+                } else if keyReadFailed {
                     PollReadError(
                         message: "Couldn't load \(connection.other_family_name)'s safety code.",
                         checking: false,
@@ -424,7 +422,7 @@ private struct GrantDialog: View {
             }
         }
         .task(id: keyRead) {
-            guard OutwardShares.sealsOnDevice(fid), shownKey == nil else { return }
+            guard shownKey == nil else { return }
             do {
                 shownKey = try await repo.api.emergencyContactKey(fid, connection.id)
             } catch is CancellationError {
@@ -465,13 +463,11 @@ private struct GrantDialog: View {
         }
     }
 
-    /// Whether this save makes emergency keys: a device-held family, unless it edits a grant whose
-    /// keys only its creator may set (`can_set_keys`).
-    private var makesKeys: Bool {
-        OutwardShares.sealsOnDevice(session.activeFamilyId) && (target(memberId)?.can_set_keys ?? true)
-    }
+    /// Whether this save makes emergency keys: always, unless it edits a grant whose keys only its
+    /// creator may set (`can_set_keys`).
+    private var makesKeys: Bool { target(memberId)?.can_set_keys ?? true }
 
-    /// A device-held family's save (ADR-0061): keys are made only for the
+    /// The save (ADR-0061): keys are made only for the
     /// settings the person submitted here. A person who already has a grant on this connection is
     /// edited (settings and keys in one update); a new grant is created with none, then its keys
     /// follow once the server's answer is checked against what was submitted. A mismatch makes no
@@ -541,23 +537,12 @@ private struct GrantDialog: View {
 
     @MainActor
     private func submit(_ grant: BreakGlassGrantCreate) {
-        let fid = session.activeFamilyId
         busy = true
         grantError = nil
         let picked = membersState.value?.first(where: { $0.id == memberId })
         Task { [repo] in
             do {
-                var notice: String? = nil
-                if OutwardShares.sealsOnDevice(fid) {
-                    notice = try await saveSealed(grant)
-                } else {
-                    // Bounded: the Grant button stays disabled while this is in flight.
-                    // The server keeps one grant per person and connection, so a retry
-                    // after a lost answer updates it rather than adding a second.
-                    _ = try await sharing.runSharing(repo) { stepUp in
-                        try await repo.api.createBreakGlassGrant(fid, grant, stepUpToken: stepUp)
-                    }
-                }
+                let notice = try await saveSealed(grant)
                 busy = false
                 onGranted(notice)
             } catch is CancellationError {
@@ -603,10 +588,10 @@ final class KeptReleases {
     var byId: [String: BreakGlassRequestOut] = [:]
 }
 
-/// The grantee's requests with each released one's link or sealed block as first seen: the server
+/// The grantee's requests with each released one's sealed block as first seen: the server
 /// sends them only in the answer that released them, so they are kept in `kept` (memory only, by
 /// request id) and filled back in on later reads. The kept copy wins: after "Get a new link" the
-/// list on screen may still carry the link that was replaced. A request no longer listed as released drops its
+/// list on screen may still carry the block that was replaced. A request no longer listed as released drops its
 /// kept copy. TWIN: Android `keepReleases`, web `keptUrls`/`reconcileUrls`.
 func keepReleases(_ kept: KeptReleases, _ reqs: [BreakGlassRequestOut]) -> [BreakGlassRequestOut] {
     let released = Set(reqs.filter { $0.status == "released" }.map(\.id))
@@ -615,9 +600,8 @@ func keepReleases(_ kept: KeptReleases, _ reqs: [BreakGlassRequestOut]) -> [Brea
         guard r.status == "released" else { return r }
         let prev = kept.byId[r.id]
         var merged = r
-        if let url = prev?.url, !url.isEmpty { merged.url = url }
         if let emergency = prev?.emergency { merged.emergency = emergency }
-        if merged.url != nil || merged.emergency != nil { kept.byId[r.id] = merged }
+        if merged.emergency != nil { kept.byId[r.id] = merged }
         return merged
     }
 }
@@ -634,8 +618,6 @@ func breakGlassRow(_ req: BreakGlassRequestOut?, requestsKnown: Bool, canManage:
     guard requestsKnown else { return .unknown }
     if let req, req.status == "released" {
         if let release = req.emergency { return release.snapshot == nil ? .noCopy : .open }
-        // A server-supplied link opens only as https (the same guard as OAuth links).
-        if let releasedUrl = req.url, safeAuthorizeUrl(releasedUrl) != nil { return .open }
         return .linkLost
     }
     if let req, req.status == "pending" {
@@ -932,17 +914,10 @@ private struct GranteeRequests: View {
     }
 
     private func openButton(_ r: BreakGlassRequestOut) -> some View {
-        Button("Open report") {
-            // A device-sealed release: the key is derived here from both shares, and only that
-            // device-built URL is used, never a server-supplied one.
-            if r.emergency != nil {
-                openSealed(r)
-            } else if let releasedUrl = r.url, let safe = safeAuthorizeUrl(releasedUrl), let u = URL(string: safe) {
-                openURL(u)
-            }
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(Color.brandPrimary)
+        // The key is derived here from both shares, and only that device-built URL is opened.
+        Button("Open report") { openSealed(r) }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.brandPrimary)
     }
 
     /// The line under a row: where its request stands, in web's words.

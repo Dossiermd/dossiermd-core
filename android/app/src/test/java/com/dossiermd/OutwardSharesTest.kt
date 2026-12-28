@@ -370,20 +370,7 @@ class OutwardSharesTest {
     private val pinOrigin = "https://outward.example.test"
 
     private fun holdFamilyKeys(dkPrivate: ByteArray? = null) {
-        val nowSec = System.currentTimeMillis() / 1000L
-        val issuerSeed = ByteArray(32) { (it + 11).toByte() }
-        val issuerPub = TnoCrypto.ed25519PublicKeyFromSeed(issuerSeed)
-        val epochPk = TnoCrypto.xwingKeygenDerand(ByteArray(32) { (it + 22).toByte() }).publicKey
-        val kid = "epout00000000001"
-        val msg = TnoCrypto.concat(
-            "dm-grant-epoch-v1|".toByteArray(Charsets.US_ASCII), kid.toByteArray(Charsets.US_ASCII),
-            ByteBuffer.allocate(8).putLong(nowSec - 60).array(), ByteBuffer.allocate(8).putLong(nowSec + 3600).array(), epochPk,
-        )
-        val ep = TnoCrypto.SignedGrantEpochWire(kid, nowSec - 60, nowSec + 3600, TnoCrypto.b64uEncode(epochPk),
-            TnoCrypto.b64uEncode(issuerPub), TnoCrypto.b64uEncode(TnoCrypto.ed25519Sign(issuerSeed, msg)))
-        VaultCustody.confirmServerKeyPin("https://outward.example.test", TnoCrypto.b64uEncode(issuerPub),
-            TnoCrypto.b64uEncode(recoveryKp.publicKey), app)
-        VaultCustody.storeBundles(listOf(TnoCrypto.VaultKeyBundle(fid, 1, dkStd.copyOf(), dkPrivate?.copyOf(), vaultSeed.copyOf(), null)), ep, app)
+        com.dossiermd.ui.storeTestFamilyKeys(app, fid, dkStd, dkPrivate, vaultSeed, recoveryKp.publicKey)
         assertTrue(OutwardShares.sealsOnDevice(fid))
     }
 

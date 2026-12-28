@@ -303,6 +303,13 @@ struct JournalEntryOut: Codable, Hashable, Identifiable {
     var updated_at: String? = nil
     // Why the saved entry can't be opened: "damaged" (it never will) or "locked" (its key is missing).
     var unreadable: String? = nil
+    // Set by `VaultCustody.decryptJournalEntry` from inside the seal, never taken from the server (it
+    // has no coding key): the words were sealed for this journal. TWIN: web `sealed_elsewhere` (its opposite).
+    var words_from_here = false
+
+    private enum CodingKeys: String, CodingKey {
+        case id, member_id, entry_date, text, encrypted_text, author_user_id, mood, tags, record_ids, updated_at, unreadable
+    }
 }
 
 struct JournalEntryUpsert: Codable, Hashable {

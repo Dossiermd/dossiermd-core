@@ -5,6 +5,10 @@
 import { vi } from "vitest";
 vi.unmock("@/lib/api");
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
+vi.mock("@/lib/outwardFlows", async (original) => {
+  const actual = await original<typeof import("@/lib/outwardFlows")>();
+  return { ...actual, sealReportLink: vi.fn(actual.sealReportLink) };
+});
 vi.mock("@/lib/useReportSections", async () => {
   const { REPORT_SECTION_KEYS } = await import("@/lib/report");
   return { useAvailableReportSections: () => REPORT_SECTION_KEYS };
@@ -26,6 +30,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { browserReply, establishSession } from "@/lib/browserSession.apiTestSupport";
 import { clearTokens, LOCAL_PHI_CLEARED_EVENT, SESSION_ENDED_EVENT } from "@/lib/api";
 import { FeatureFlagProvider } from "@/lib/featureFlags";
+import { sealReportLink } from "@/lib/outwardFlows";
 import {
   currentReviewToken,
   REPORT_REVIEW_COPY,
@@ -122,6 +127,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const SEALED_LINK = {
+  linkId: "l1", url: "https://app.test/report#token=tok&k=key", password: "pw-once",
+  expiresAt: "2026-11-15T00:00:00Z", asOf: "2026-11-01T00:00:00Z",
+};
+
 async function mountOrdinaryReport(
   overrides: Partial<Report>,
   options: {
@@ -155,16 +165,12 @@ async function mountOrdinaryReport(
       }
       return jsonResp(200, payload);
     }
-    if (method === "POST" && url.pathname.endsWith("/report-links")) {
+    if (method === "POST" && url.pathname.endsWith("/report-links/prepare")) {
       if (options.mintFailure) {
         return jsonResp(409, { detail: { code: options.mintFailure, message: "server copy" } });
       }
-      return jsonResp(201, {
-        id: "l1", token: "tok", url: "https://app.test/report/tok", password: "pw-once",
-        password_protected: true, sections: body?.sections ?? [], hub_ref: null, member_id: demoMembers[0].id,
-        expires_at: "2026-11-15T00:00:00Z", created_at: "2026-11-01T00:00:00Z", revoked_at: null,
-        last_accessed_at: null, access_count: 0, emailed: false,
-      });
+      // Sealing and storing the link has its own tests (ReportShareDialog.test.tsx).
+      return jsonResp(503, { detail: { code: "unavailable", message: "Not available right now." } });
     }
     return jsonResp(200, []);
   }));
@@ -215,7 +221,7 @@ async function mountOrdinaryReport(
     },
     currentReviewToken: () => (latest ? currentReviewToken(latest) : null),
     previewPosts: () => calls.filter((c) => c.method === "POST" && c.path.endsWith("/report-preview")),
-    linkPosts: () => calls.filter((c) => c.method === "POST" && c.path.endsWith("/report-links")),
+    linkPosts: () => calls.filter((c) => c.method === "POST" && c.path.endsWith("/report-links/prepare")),
     printCalls: () => printSpy.mock.calls.length,
     sessionEndCalls: () => sessionEnds,
   };
@@ -339,14 +345,15 @@ describe("ReportShareDialog review", () => {
   });
 
   it("mints once after a complete review, carrying exactly the reviewed receipt", async () => {
+    vi.mocked(sealReportLink).mockClear().mockResolvedValueOnce(SEALED_LINK);
     const flow = await mountOrdinaryReport({ records: [] });
     await flow.review();
     await flow.user.click(screen.getByRole("button", { name: DOCTOR_SHARING_COPY.CONTINUE_TO_DELIVERY }));
     await flow.user.type(screen.getByLabelText(REPORT_REVIEW_COPY.LABEL_FIELD), "  GP visit  ");
     await flow.user.click(screen.getByRole("button", { name: DOCTOR_SHARING_COPY.CREATE_LINK }));
     expect(await screen.findByText("Link created.")).toBeTruthy();
-    expect(flow.linkPosts()).toHaveLength(1);
-    expect(flow.linkPosts()[0].body).toMatchObject({
+    expect(sealReportLink).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(sealReportLink).mock.calls[0][0].body).toMatchObject({
       sections: flow.previewPosts()[0].body?.sections,
       expires_in_days: 14,
       condition_ids: [],
@@ -405,6 +412,7 @@ describe("ReportShareDialog review", () => {
   });
 
   it("closing drops the receipt and the shown-once password", async () => {
+    vi.mocked(sealReportLink).mockResolvedValueOnce(SEALED_LINK);
     const flow = await mountOrdinaryReport({});
     await flow.review();
     await flow.user.click(screen.getByRole("button", { name: DOCTOR_SHARING_COPY.CONTINUE_TO_DELIVERY }));

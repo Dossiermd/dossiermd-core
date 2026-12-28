@@ -13,9 +13,7 @@ from sqlalchemy import update
 import app.db as db
 from app.models.document import Document, ScanStatus
 from app.models.export_job import ExportJob
-from tests.capability_client import handle_headers
-from tests.capability_helpers import plain_document_link
-from tests.device_transport import open_families_on_the_server
+from tests.capability_client import PAGE, handle_headers
 from tests.file_safety_helpers import (  # noqa: F401
     CORPUS,
     FIXTURE_NOW,
@@ -30,12 +28,12 @@ from tests.test_file_snapshot import seed_photo
 pytestmark = pytest.mark.security_foundation
 
 
-CONTENT = "/capabilities/document/content"
+SHARED = "/capabilities/document/sealed"
 
 
 async def _read(client, url, headers):  # type: ignore[no-untyped-def]
     """A session/PAT GET, or the opened share link's handle read."""
-    if url == CONTENT:
+    if url == SHARED:
         return await client.post(url, json={}, headers=headers)
     return await client.get(url, headers=headers)
 
@@ -50,7 +48,7 @@ def assert_headers(response, suffix):
 
 
 @pytest.mark.parametrize("via", ["session", "pat", "public"])
-async def test_active_bytes_leave_only_as_inert_download(file_world, via, monkeypatch):
+async def test_active_bytes_leave_only_as_inert_download(file_world, via):
     world = file_world
     doc = await world.store("session", "scan.svg", "image/svg+xml", SVG_WITH_SCRIPT)
     # Legacy rows can still carry the uploaded MIME: the read must reclassify bytes.
@@ -75,14 +73,26 @@ async def test_active_bytes_leave_only_as_inert_download(file_world, via, monkey
         headers = {"Authorization": f"Bearer {minted.json()['token']}"}
         url = f"/api/v1/documents/{doc.id}/content"
     elif via == "public":
-        open_families_on_the_server(monkeypatch.setattr)
-        link = await plain_document_link({"unit": str(world.family), "doc": str(doc.id)})
-        headers = await handle_headers(world.client, "document", link)
-        url = CONTENT
+        minted = await world.client.post(
+            f"/families/{world.family}/documents/{doc.id}/share-links",
+            json={"password_protect": False},
+            headers=headers,
+        )
+        assert minted.status_code == 201, minted.text
+        # The server's own answer, before the recipient's page opens it.
+        headers = await handle_headers(world.client, "document", minted.json()["token"])
+        url = SHARED
     response = await _read(world.client, url, headers)
     assert response.status_code == 200, response.text
-    assert response.content == SVG_WITH_SCRIPT
     assert response.headers["content-type"] == "application/octet-stream"
+    if via == "public":
+        # Sealed on the device: the server hands out no readable byte of the file.
+        assert response.content and SVG_WITH_SCRIPT not in response.content
+        assert response.headers["content-disposition"].startswith("attachment")
+        assert response.headers["cache-control"] == "no-store"
+        assert response.headers["x-content-type-options"] == "nosniff"
+        return
+    assert response.content == SVG_WITH_SCRIPT
     assert response.headers["content-disposition"] == (
         f"attachment; filename=\"{doc.id}.bin\"; filename*=UTF-8''{doc.id}.bin"
     )
@@ -120,9 +130,10 @@ async def test_private_document_refuses_before_snapshot(file_world, monkeypatch,
             world.client,
             "document",
             minted.json()["token"],
+            **PAGE,
             **{"X-Share-Password": minted.json()["password"]},
         )
-        url = CONTENT
+        url = SHARED
     assert (await _read(world.client, url, headers)).status_code == 200
     async with db.SessionLocal() as session:
         await session.execute(

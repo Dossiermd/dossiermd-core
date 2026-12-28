@@ -79,15 +79,18 @@ object LocalPhi {
      *
      * `docs/` and `exports/` are the two roots `res/xml/file_paths.xml` exposes to the
      * FileProvider — opened documents, camera captures, meal photos, archive/backup ZIPs and the
-     * audit JSON; `previews/` holds the document preview temp files. Before this
-     * list they survived sign-out, session rejection AND the duress decoy. That is the
+     * audit JSON; `previews/` holds the document preview temp files and [SCANS_DIR] the document
+     * scans. Before this list they survived sign-out, session rejection AND the duress decoy. That is the
      * on-device half of the rule `SECURITY.md` states for HTTP caches: a copy of decrypted content
      * outliving its session is the exact failure the encryption model exists to prevent. The
      * `exports/` case is the sharpest — it holds the whole portable archive of a family record.
      *
      * Anything the FileProvider can serve MUST be named here.
      */
-    val CACHE_DIR_NAMES = listOf("docs", "exports", "previews")
+    val CACHE_DIR_NAMES = listOf("docs", "exports", "previews", SCANS_DIR)
+
+    /** The document scanner library (ML Kit) names this directory itself and never empties it. */
+    const val SCANS_DIR = "mlkit_docscan_ui_client"
 
     /** The document-preview directory. Named so the one caller cannot spell it differently. */
     const val PREVIEWS_DIR = "previews"
@@ -103,15 +106,25 @@ object LocalPhi {
      *  with the attachment), so a lock can't delete every file. */
     const val OPENED_FILE_MS = 60 * 60 * 1000L
 
-    /** Before any file this process wrote, because [cacheDir] is the only way to write one. */
+    /** Before any file this process wrote: [cacheDir] is the only way to write one, except for a scan, and
+     *  the start clean-up runs before a form can scan. */
     val startedAt = System.currentTimeMillis()
 
-    /** An archive opened for an import. No other app reads it, so one that a killed app left behind goes
-     *  at the next start, whatever its age. */
+    /** An archive opened for an import. */
     const val IMPORT_PREFIX = "import-"
 
-    fun clearImports(context: Context) {
-        cacheDir(context, "exports").listFiles { file -> file.name.startsWith(IMPORT_PREFIX) }?.forEach { it.delete() }
+    /** A photo taken for an upload. */
+    const val PHOTO_PREFIX = "photo_"
+
+    /** No other app reads imports, photos and scans, so those that a killed app left behind go at the next
+     *  start, whatever their age. A second window starts the view model again while a form of this process
+     *  still needs its own. */
+    fun clearLeftBehind(context: Context, before: Long = startedAt) {
+        fun clear(dir: String, prefix: String) = cacheDir(context, dir)
+            .listFiles { file -> file.name.startsWith(prefix) && file.lastModified() < before }?.forEach { it.delete() }
+        clear("exports", IMPORT_PREFIX)
+        clear("docs", PHOTO_PREFIX)
+        clear(SCANS_DIR, "")
     }
 
     /** Delete the cached decrypted files older than [OPENED_FILE_MS], at an app lock, when the app
@@ -160,6 +173,8 @@ object LocalPhi {
         runCatching { com.dossiermd.data.PendingUploads.clear() }
         // The emergency-approval seqs this login has seen: not secret, but per user.
         runCatching { com.dossiermd.data.EmergencyApprovalSeqs.clear(context) }
+        // "I agreed on this phone that the family may read my journal's words", per user.
+        runCatching { JournalShareAgreement.clear(context) }
         // A minted AI-assistant token shown once on its screen (ui/AiAssistantsScreen.kt). The screen
         // also drops it on the session boundary; this is the backstop. TWIN: iOS onSessionEnding.
         runCatching { McpTokenState.clearAll() }

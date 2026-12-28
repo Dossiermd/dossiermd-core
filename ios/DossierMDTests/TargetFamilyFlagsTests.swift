@@ -21,6 +21,21 @@ final class TargetFamilyFlagsTests: XCTestCase {
         }
     }
 
+    /// Twin: Android TwinLogicTest `aFeatureIsKnownOffOnlyWhenHiddenOrReadAsOff`.
+    func testAFeatureIsKnownOffOnlyWhenHiddenOrReadAsOff() throws {
+        var me = try JSONDecoder().decode(Me.self, from: Data(RecoveryURLProtocol.me("Pending").utf8))
+        func session(_ flags: [String: Bool], _ state: FlagResolution) -> Session {
+            Session(me: me, activeFamilyId: "family-1", selfMemberId: nil, featureFlags: flags, flagResolution: state)
+        }
+        XCTAssertTrue(session(["assessments": false], .resolved).knownOff("assessments"))
+        XCTAssertTrue(session([:], .resolved).knownOff("assessments"))
+        XCTAssertFalse(session(["assessments": true], .resolved).knownOff("assessments"))
+        XCTAssertFalse(session([:], .pending).knownOff("assessments"))
+        XCTAssertFalse(session([:], .error).knownOff("assessments"))
+        me.hidden_features = ["assessments"]
+        XCTAssertTrue(session([:], .error).knownOff("assessments"))
+    }
+
     func testSelectedFamilyTravelsInFlagRequest() async throws {
         let fixture = VMFixture.make()
         defer { fixture.tearDown(); RecoveryURLProtocol.reset() }

@@ -36,7 +36,7 @@ import {
   MutationObserver,
   onlineManager,
   QueryClientProvider,
-  QueryObserver,
+  QueryObserver, skipToken,
   useQuery,
   type Query,
   type QueryClient,
@@ -53,7 +53,9 @@ import {
   clearQueriesOnSessionBoundary,
   createQueryClient,
   refetchOnReconnect,
+  rereadWhenPrivateKeyArrives,
 } from "@/lib/queryClient";
+import { clearPrivateOmitted, hasPrivateOmitted, notePrivateOmitted, privateKeyArrivals, privateKeyArrived } from "@/lib/privateOmitted";
 import type { InvitationLookup, Me } from "@/lib/types";
 import { useRecordExplanationCacheLifecycle } from "@/lib/useRecordExplanationCacheLifecycle";
 import { AcceptInvitePage } from "@/pages/AcceptInvitePage";
@@ -702,4 +704,155 @@ it("keeps the captured mutation owner when observer options change before a late
   save.setOptions({ ...options }); clearTokens(); await saveTokens(tokens("B"));
   refuse(new Error("refused")); await result;
   expect(client.getQueryData(key)).toBeUndefined();
+});
+
+it("reads the lists again when the private key arrives, and keeps the note while that fails", async () => {
+  await appClient(false);
+  const stop = rereadWhenPrivateKeyArrives(client);
+  const path = "/families/f1/records?limit=200";
+  let answer = async () => { notePrivateOmitted(path, true); return ["shared"]; };
+  const shown = new QueryObserver(client, { queryKey: ["records", "f1"], queryFn: () => answer(), staleTime: Infinity });
+  const link = vi.fn(async () => "link");
+  const opened = new QueryObserver(client, { queryKey: RELEASED_KEY, queryFn: link });
+  const stops = [shown.subscribe(() => {}), opened.subscribe(() => {})];
+  await waitFor(() => expect(shown.getCurrentResult().data).toEqual(["shared"]));
+  client.setQueryData(["records", "f1", "another page"], ["shared"]);
+  client.setQueryData(["import-staging", "f1"], "the picked file");
+  // Left out on a page that is closed by now: its note ends once the open lists are answered.
+  notePrivateOmitted("/families/f1/lab-panels", true);
+
+  answer = async () => { throw new Error("offline"); };
+  privateKeyArrived("f1");
+  await waitFor(() => expect(shown.getCurrentResult().isError).toBe(true));
+  expect(shown.getCurrentResult().data).toEqual(["shared"]);
+  expect(hasPrivateOmitted(["records"], null, "f1")).toBe(true);
+  // A save written into the list says nothing about the rest of it.
+  client.setQueryData(["records", "f1"], ["shared", "saved"]);
+  expect(hasPrivateOmitted(["records"], null, "f1")).toBe(true);
+  expect(client.getQueryData(["records", "f1", "another page"])).toBeUndefined();
+  expect(client.getQueryData(["import-staging", "f1"])).toBe("the picked file");
+
+  answer = async () => { notePrivateOmitted(path, false); return ["shared", "private"]; };
+  await shown.refetch();
+  expect(shown.getCurrentResult().data).toEqual(["shared", "private"]);
+  expect(hasPrivateOmitted(["records"], null, "f1")).toBe(false);
+  await waitFor(() => expect(hasPrivateOmitted(["lab-panels"], null, "f1")).toBe(false));
+  expect(link).toHaveBeenCalledTimes(1);
+  stops.forEach((end) => end());
+  stop();
+  clearPrivateOmitted();
+});
+
+it("forgets the note of a page that closes before its list is read again", async () => {
+  await appClient(false);
+  const stop = rereadWhenPrivateKeyArrives(client);
+  let reads = 0;
+  const page = new QueryObserver(client, { queryKey: ["records", "f1"], queryFn: async ({ signal }) => {
+    reads += 1;
+    if (reads > 1) return new Promise<string[]>((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
+    notePrivateOmitted("/families/f1/records", true);
+    return ["shared"];
+  } });
+  const end = page.subscribe(() => {});
+  await waitFor(() => expect(page.getCurrentResult().data).toEqual(["shared"]));
+  privateKeyArrived("f1");
+  await waitFor(() => expect(reads).toBe(2));
+  expect(hasPrivateOmitted(["records"], null, "f1")).toBe(true);
+  end();
+  await waitFor(() => expect(hasPrivateOmitted(["records"], null, "f1")).toBe(false));
+  expect(client.getQueryData(["records", "f1"])).toBeUndefined();
+  stop();
+  clearPrivateOmitted();
+});
+
+it("reads a list again that a switched-off part of the page shares", async () => {
+  await appClient(false);
+  const stop = rereadWhenPrivateKeyArrives(client);
+  let rows = ["shared"];
+  const queryKey = ["records", "f1"];
+  const page = new QueryObserver(client, { queryKey, queryFn: async () => {
+    notePrivateOmitted("/families/f1/records", rows.length === 1);
+    return rows;
+  } });
+  const ends = [page.subscribe(() => {})];
+  await waitFor(() => expect(page.getCurrentResult().data).toEqual(["shared"]));
+  ends.push(new QueryObserver(client, { queryKey, queryFn: skipToken, enabled: false }).subscribe(() => {}));
+  rows = ["shared", "private"];
+  privateKeyArrived("f1");
+  expect(page.getCurrentResult().data).toEqual(["shared"]);
+  await waitFor(() => expect(page.getCurrentResult().data).toEqual(["shared", "private"]));
+  await waitFor(() => expect(hasPrivateOmitted(["records"], null, "f1")).toBe(false));
+  ends.forEach((end) => end());
+  stop();
+  clearPrivateOmitted();
+});
+
+it("reads a closed dialog's list again, so it never opens on the short one", async () => {
+  await appClient(false);
+  const stop = rereadWhenPrivateKeyArrives(client);
+  const path = "/families/f1/supplements?member_id=m1";
+  let rows = ["shared"];
+  const queryFn = async () => { notePrivateOmitted(path, rows.length === 1); return rows; };
+  const dialog = new QueryObserver(client, { queryKey: ["supplements", "f1", "dose"], queryFn });
+  const end = dialog.subscribe(() => {});
+  await waitFor(() => expect(dialog.getCurrentResult().data).toEqual(["shared"]));
+  dialog.setOptions({ queryKey: ["supplements", "f1", "dose"], queryFn, enabled: false });
+  rows = ["shared", "private"];
+  privateKeyArrived("f1");
+  await waitFor(() => expect(dialog.getCurrentResult().data).toEqual(["shared", "private"]));
+  await waitFor(() => expect(hasPrivateOmitted(["supplements"], "m1")).toBe(false));
+  end();
+  stop();
+  clearPrivateOmitted();
+});
+
+it("reads each open list once more when several first answers arrive late", async () => {
+  await appClient(false);
+  const stop = rereadWhenPrivateKeyArrives(client);
+  const land: (() => void)[] = [];
+  let asked = 0;
+  const ends = [0, 1, 2, 3].map((n) => {
+    const path = `/families/f1/list-${n}`;
+    return new QueryObserver(client, { queryKey: [`list-${n}`, "f1"], queryFn: async () => {
+      asked += 1;
+      if (land.length >= 4) { notePrivateOmitted(path, false); return ["whole"]; }
+      const sentAt = privateKeyArrivals();
+      await new Promise<void>((done) => land.push(done));
+      notePrivateOmitted(path, true, undefined, sentAt);
+      return ["short"];
+    } }).subscribe(() => {});
+  });
+  privateKeyArrived("f1");
+  for (const answer of land) { answer(); await new Promise((done) => setTimeout(done, 5)); }
+  await waitFor(() => expect([0, 1, 2, 3].map((n) => client.getQueryData([`list-${n}`, "f1"]))).toEqual(Array(4).fill(["whole"])));
+  expect(asked).toBe(8);
+  expect(hasPrivateOmitted([0, 1, 2, 3].map((n) => `list-${n}`), null, "f1")).toBe(false);
+  ends.forEach((end) => end());
+  stop();
+  clearPrivateOmitted();
+});
+
+it("asks again for a first read that was sent before the private key arrived", async () => {
+  await appClient(false);
+  const stop = rereadWhenPrivateKeyArrives(client);
+  const path = "/families/f1/supplements";
+  let land = () => {};
+  const answers = [
+    async () => {
+      const sentAt = privateKeyArrivals();
+      await new Promise<void>((done) => { land = done; });
+      notePrivateOmitted(path, true, undefined, sentAt);
+      return ["shared"];
+    },
+    async () => { notePrivateOmitted(path, false); return ["shared", "private"]; },
+  ];
+  const shown = new QueryObserver(client, { queryKey: ["supplements", "f1"], queryFn: () => answers.shift()!() });
+  const end = shown.subscribe(() => {});
+  privateKeyArrived("f1");
+  land();
+  await waitFor(() => expect(shown.getCurrentResult().data).toEqual(["shared", "private"]));
+  await waitFor(() => expect(hasPrivateOmitted(["supplements"], null, "f1")).toBe(false));
+  end();
+  stop();
+  clearPrivateOmitted();
 });

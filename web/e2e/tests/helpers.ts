@@ -313,3 +313,15 @@ export async function clock(page: Page, hhmm: string): Promise<string> {
     });
   }, hhmm);
 }
+
+/** The sharing step-up: a live `sharing` receipt is asked for once per TTL. */
+export async function confirmIfAsked(page: Page, user: Pick<FreshUser, "password">, settled: Locator): Promise<void> {
+  const prompt = page.getByRole("dialog", { name: "Confirm it's you" });
+  await expect(prompt.or(settled)).toBeVisible();
+  if (await prompt.isVisible()) {
+    await prompt.getByLabel("Current password", { exact: true }).fill(user.password);
+    await prompt.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect(prompt).toBeHidden();
+  }
+  await expect(settled).toBeVisible();
+}
