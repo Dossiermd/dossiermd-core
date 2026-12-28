@@ -68,14 +68,14 @@ class MeasurementHeadlineScreenTest {
         compose.awaitText("88 bpm")
     }
 
-    /** The reading-level reads made so far: the metric, with no `limit` (Recent carries `limit=50`). */
+    /** The window reads made so far (chart and summary): the metric, with no `limit` (Recent carries `limit=50`). */
     private fun analyticsReads() = api.requestUrls.count { it.contains("metric_type=heart_rate") && !it.contains("limit=") }
 
     private fun chooseFourteenDays() {
         compose.waitUntil(10_000) { analyticsReads() >= 1 }
         compose.onNodeWithContentDescription("Time range, 90 days. Change").performScrollTo().performClick()
         compose.onNodeWithText("14 days", substring = false).performClick()
-        // The new window's own reading-level read has been made, and the screen has settled on it.
+        // The new window has been read, and the screen has settled on it.
         compose.waitUntil(10_000) { analyticsReads() >= 2 }
         compose.awaitText("88 bpm")
         compose.waitForIdle()
@@ -93,13 +93,10 @@ class MeasurementHeadlineScreenTest {
     }
 
     @Test fun aFailedAnalyticsReadStatesNothing() {
-        // The reading-level read (the metric, no limit) answers garbage; the Recent read (limit=50)
-        // answers normally. The last matching route wins, so the second registration serves Recent.
-        api.onQuery("$base/measurements", mapOf("metric_type" to "heart_rate"), "{}")
-        api.onQuery("$base/measurements", mapOf("metric_type" to "heart_rate", "limit" to "50"), canonicalReadingsJson(gson.toJson(heartRate)))
+        api.onSummaryUnavailable(FAMILY_ID)
         render()
         chooseFourteenDays()
-        compose.awaitText("Reading-level statistics couldn't be loaded.")
+        compose.awaitText(SUMMARY_UNAVAILABLE)
         Assert.assertEquals(0, compose.countOf("of the last"))
     }
 

@@ -59,7 +59,8 @@ class MeasurementsRedesignTest {
         api.onQuery("families/$FAMILY_ID/measurements", mapOf("metric_type" to "weight"), canonicalReadingsJson("[$weight]"))
         api.on("families/$FAMILY_ID/metric-ranges", """[{"id":"range-1","member_id":"mem-1","metric_type":"blood_pressure","unit":"mmHg","low":110,"high":135,"value2_low":70,"value2_high":85}]""")
         // The band reaches the screen as the summary's SERVER-RESOLVED policy (the personal range above).
-        api.onSummaryPolicies(FAMILY_ID) { _, metric -> if (metric == "blood_pressure") testDelivered("mmHg", 110.0, 135.0, 70.0, 85.0, label = "Personal target") else null }
+        val readings = bp.map { com.google.gson.Gson().fromJson(it, com.dossiermd.data.MeasurementOut::class.java) }
+        api.onSummaryPolicies(FAMILY_ID, readings = readings) { _, metric -> if (metric == "blood_pressure") testDelivered("mmHg", 110.0, 135.0, 70.0, 85.0, label = "Personal target") else null }
         // Dense hours: a window holding at most RAW_PROMOTE_MAX_READINGS readings is re-read raw
         // and these screens are about the bucketed hero. The four real readings'
         // own buckets (scale 1) are the promotion test's.
@@ -119,8 +120,7 @@ class MeasurementsRedesignTest {
         }
         compose.awaitText("142/88 mmHg")
         // Fourteen days are raw readings — but the tag beside a headline judges systolic alone, so no
-        // sentence is built on it until the pair-aware verdict lands. The reading-level statistics
-        // arriving proves the raw read the headline would use has landed.
+        // sentence is built on it until the pair-aware verdict lands.
         compose.awaitText("Average BP")
         compose.waitForIdle()
         Assert.assertEquals(0, compose.countOf("of the last"))

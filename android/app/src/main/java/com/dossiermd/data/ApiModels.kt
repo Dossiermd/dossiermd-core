@@ -1005,7 +1005,7 @@ data class MeasurementDailyOut(
     val last: Double? = null,
     val total: Double? = null, // the bucket's SUM (the day total for a cumulative metric)
     val sd: Double? = null, // POPULATION sd of the bucket's readings
-    val sd_sample: Double? = null, // SAMPLE sd (what analyzeSeries computes over readings)
+    val sd_sample: Double? = null, // SAMPLE sd (the one the summary reports)
     val min_at: String? = null,
     val max_at: String? = null,
     // The bucket's modal unit; `mixed_units` = this bucket mixed units (e.g. lb and kg), so it

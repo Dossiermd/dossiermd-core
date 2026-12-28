@@ -6,7 +6,6 @@ worker flow (build → store artifact → status) without a worker."""
 from __future__ import annotations
 
 import datetime
-import hashlib
 import io
 import json
 import re
@@ -30,7 +29,12 @@ from app.models.user import User
 from app.security.kms import KMSBusy
 from app.security.worker_ticket import WorkerTicketError
 from app.services import export_jobs
-from app.services.archive_import import ArchiveTooLarge, InvalidPeriodArchive, UnsupportedArchive
+from app.services.archive_import import (
+    ArchiveTooLarge,
+    InvalidPeriodArchive,
+    UnsupportedArchive,
+    compute_archive_fingerprint,
+)
 from app.services.blobstore import BlobNotFound, FsBlobStore, S3BlobStore
 from tests.account_acceptance import valid_acceptance
 from tests.archive_helpers import archive_manifest
@@ -541,7 +545,7 @@ async def test_import_source_delete_failure_does_not_replay(client, monkeypatch,
     assert result["result"]["records"] == 1
     assert result["created_member_ids"] == [result["suggested_self_member_id"]]
     job_id = uuid.UUID(result["id"])
-    fingerprint = hashlib.sha256(archive).hexdigest()
+    fingerprint = await compute_archive_fingerprint(io.BytesIO(archive))
     family = uuid.UUID(family_id)
 
     async def saved_state():

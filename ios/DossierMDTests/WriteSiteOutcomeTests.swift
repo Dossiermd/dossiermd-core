@@ -435,7 +435,7 @@ final class WriteSiteOutcomeTests: XCTestCase {
             ],
             "DataExportScreen.swift": [
                 "syncBuildFailureMessage(error, \"archive\", canPrepare: editable, passphraseSet: passphrase != nil)",
-                "try await repo.api.downloadArchive(family,passphrase:passphrase,stepUpToken:token,memberIds:members)",
+                "try await repo.api.downloadArchive(family,stepUpToken:token,memberIds:members)",
                 "syncBuildFailureMessage(error, \"backup\", canPrepare: editable, passphraseSet: false)",
             ],
             "JournalScreen.swift": [

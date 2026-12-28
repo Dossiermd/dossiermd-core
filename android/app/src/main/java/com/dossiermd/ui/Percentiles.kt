@@ -8,7 +8,7 @@ package com.dossiermd.ui
  * (p5/p25/p50/p75/p95) per metric × sex × broad age band, percentile estimated by
  * piecewise-linear interpolation. Population context, NOT a diagnosis.
  *
- * TWIN: web `src/lib/percentiles.ts` — keep the anchor tables + `percentileFor` + `medianOf`
+ * TWIN: web `src/lib/percentiles.ts` — keep the anchor tables + `percentileFor`
  * byte-for-byte in sync. Pure client math over the decrypted series; nothing stored.
  */
 
@@ -88,14 +88,6 @@ fun percentileFor(def: PctMetricDef, sex: String?, ageYears: Int?, value: Double
         }
     }
     return 50
-}
-
-/** Median of a numeric list (the person's "typical" value), or null if empty. */
-fun medianOf(values: List<Double>): Double? {
-    if (values.isEmpty()) return null
-    val sorted = values.sorted()
-    val mid = sorted.size / 2
-    return if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2.0
 }
 
 /** The day an age is measured on: [today], or the date of death. Null for a deceased person whose

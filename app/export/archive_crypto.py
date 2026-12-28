@@ -63,11 +63,12 @@ _MIN_PASSPHRASE = 8
 _MAX_PASSPHRASE = 256
 
 
-def passphrase_from_header(value: str) -> str:
+def passphrase_from_header(value: str, *, new: bool = True) -> str:
     """The passphrase a client sent in ``X-Archive-Passphrase``: its UTF-8, percent-encoded,
     because a header can't carry every character. Raises :class:`ArchivePassphraseError` for
-    any other form, a bad length, and control or unassigned characters (another Unicode
-    version could normalise an unassigned one differently)."""
+    any other form, a bad length, and for a ``new`` archive control or unassigned characters
+    (another Unicode version could normalise an unassigned one differently). A device with a
+    newer Unicode version than this one makes archives too, so opening one accepts them."""
     try:
         if not _HEADER_FORM.fullmatch(value):
             raise ValueError
@@ -76,7 +77,7 @@ def passphrase_from_header(value: str) -> str:
         raise ArchivePassphraseError("malformed passphrase header") from None
     if len(passphrase) > _MAX_PASSPHRASE or len(canonical_passphrase(passphrase)) < _MIN_PASSPHRASE:
         raise ArchivePassphraseError("passphrase length")
-    if any(unicodedata.category(char) in ("Cc", "Cn") for char in passphrase):
+    if new and any(unicodedata.category(char) in ("Cc", "Cn") for char in passphrase):
         raise ArchivePassphraseError("passphrase character")
     return passphrase
 

@@ -74,6 +74,10 @@ the data.
 
 3. Confirm your identity when the app asks.
 
+In a family that holds its own keys, only the author's device can read the words of a journal
+entry. The app adds the words of your own journal after the download. An archive from the command
+line has the entries without those words.
+
 The app can protect the download with an archive passphrase. That passphrase is separate from the
 recovery phrase, and nobody can recover it if it is forgotten. To read a protected archive without
 DossierMD, see [Open a protected archive](open-a-protected-archive.md).

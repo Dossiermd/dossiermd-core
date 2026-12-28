@@ -252,7 +252,7 @@ final class ApiServiceAuthTests: XCTestCase {
         let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "http://localhost/")! })
 
         _ = try await api.downloadBackup("family-1")
-        _ = try await api.downloadArchive("family-1", passphrase: "correct horse")
+        _ = try await api.downloadArchive("family-1")
 
         let downloads = AuthStubURLProtocol.requests
         XCTAssertEqual(["/families/family-1/backup", "/families/family-1/archive"], downloads.map { $0.url?.path ?? "" })
@@ -699,7 +699,7 @@ extension ApiServiceAuthTests {
             XCTAssertFalse(String(data:request.httpBody ?? Data(),encoding:.utf8)!.contains("receipt-sentinel"))
             return .init(status:200,contentType:"application/json",body:request.httpMethod=="POST" ? #"{"id":"job","kind":"archive","status":"pending","created_at":"2026-01-01"}"# : "file")
         }
-        _ = try await api.downloadArchive("family",passphrase:"archive-pass",stepUpToken:"receipt-sentinel")
+        _ = try await api.downloadArchive("family",stepUpToken:"receipt-sentinel")
         _ = try await api.downloadBackup("family",stepUpToken:"receipt-sentinel")
         _ = try await api.requestExport("family",ExportRequest(kind:"archive"),stepUpToken:"receipt-sentinel")
         _ = try await api.downloadExportJob("family","job",stepUpToken:"receipt-sentinel")

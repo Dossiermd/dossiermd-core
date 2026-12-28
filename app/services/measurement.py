@@ -20,7 +20,7 @@ import math
 import time
 import uuid
 from collections import Counter
-from collections.abc import AsyncIterator, Callable, Collection, Iterable
+from collections.abc import AsyncIterator, Callable, Collection, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from typing import Any, Literal, cast
@@ -770,6 +770,7 @@ async def create_measurements_bulk(
     cipher: FamilyCipher | None = None,
     write_mode: Literal["interactive", "ingest", "archive"] = "interactive",
     names_resolved: bool = False,
+    in_place: Mapping[int, Measurement] | None = None,
 ) -> list[Measurement]:
     """Bulk ingest path (device batch / file import): ONE boundary open (one
     ``key_unwrap`` audit row) for the whole batch, ids pre-assigned so AAD binding
@@ -783,6 +784,9 @@ async def create_measurements_bulk(
     rather than two. Omit it and the behaviour is exactly what it always was.
 
     ``names_resolved``: as ``create_measurement``'s ``name_resolved``, for every draft.
+
+    ``in_place``: by draft index, the stored reading (same series) that takes the draft's values
+    instead of a new row, which keeps the copies in other units. Needs the family's keys.
     """
     if cipher is not None:
         from app.security.boundary import validate_family_cipher
@@ -803,7 +807,15 @@ async def create_measurements_bulk(
     # not yet stored — reuses that same answer rather than re-querying.
     custom_metric_cache: dict[tuple[uuid.UUID, str], str] = {}
     rows = []
-    for d in drafts:
+    in_place = in_place or {}
+    left_keys: set[RollupKey] = set()  # the buckets of the rows' old times
+    if in_place:
+        left = await mirror_rollup_keys(session, [m.id for m in in_place.values()], own=True)
+        left_keys = left[family_id]
+    for i, d in enumerate(drafts):
+        if i in in_place:
+            rows.append(in_place[i])
+            continue
         custom_metric = d.custom_metric
         if (
             custom_metric
@@ -882,7 +894,13 @@ async def create_measurements_bulk(
         async with boundary as active:
 
             def _encrypt_all() -> None:
-                for m, d in zip(rows, drafts, strict=True):
+                for i, (m, d) in enumerate(zip(rows, drafts, strict=True)):
+                    if i in in_place:
+                        m.unit, m.original_unit = d.unit, d.original_unit
+                        m.measured_at, m.total_day = d.measured_at, d.total_day
+                        m.source, m.source_id, m.source_app = d.source, d.source_id, d.source_app
+                        m.written_by_user_id = _writer_user_id(principal, None)
+                        m.document_id = None
                     write_measurement_value(active, m, reading=d.reading, mode=write_mode)
 
             # AES-GCM releases the GIL — one thread hop for the whole loop keeps the
@@ -896,7 +914,7 @@ async def create_measurements_bulk(
                 session,
                 family_id=family_id,
                 cipher=active,
-                keys={rollup_key(m) for m in rows},
+                keys={rollup_key(m) for m in rows} | left_keys,
                 principal=principal,
             )
             await session.flush()
@@ -1575,8 +1593,9 @@ async def overwrite_chunk_readings(
     (``find_held_copies``), but still replace this unit's own packed sample when it differs.
 
     ``replaced`` are the raw rows to delete: the ones the caller matched under the family's locks
-    AND checked with ``require_replaceable_mirrors``. They are never looked up again here, or a
-    delete could reach a row nobody authorised and cascade into another unit.
+    AND checked (``require_replaceable_mirrors``, ``unwritable_copies``). They are never
+    looked up again here, or a delete could reach a row nobody authorised and
+    cascade into another unit.
 
     A packed day that can't be read is never rewritten: the uploads are stored beside it."""
     from app.services.measurement_compaction import _cutoffs
@@ -3947,7 +3966,7 @@ def rollup_stats(payload: dict) -> dict:
     are returned and named, because they are different
     statistics and conflating them is how a "spread" number silently changes meaning:
     ``sd`` is the POPULATION SD of the bucket's readings (the bucket IS the population),
-    ``sd_sample`` is the sample SD the clients' ``analyzeSeries`` computes. ``None`` for
+    ``sd_sample`` is the sample SD the measurement summary reports. ``None`` for
     a single reading.
     """
 

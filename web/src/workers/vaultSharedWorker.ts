@@ -90,8 +90,6 @@ export type VaultWorkerRequest =
       authorUserId: string;
       entryDateIso: string;
       plaintext: string;
-      familyId?: string | null;
-      entryId?: string | null;
     }
   | {
       id: number;
@@ -242,8 +240,6 @@ export async function handleRequest(msg: VaultWorkerRequest): Promise<unknown> {
         text: msg.plaintext,
         authorUserId: msg.authorUserId,
         entryDateIso: msg.entryDateIso,
-        familyId: msg.familyId,
-        entryId: msg.entryId,
       });
     }
     case "OPEN_JOURNAL": {

@@ -158,20 +158,20 @@ data class HealthSyncResult(
 internal fun needsVaultKeysToReplace(row: MeasurementCreate): Boolean =
     row.overwrite && row.metric_type in setOf("other", "steps", "screen_time")
 
-/** One `screen_time` reading per day, the day stamped at LOCAL midnight: stable across syncs (so
- *  `overwrite` dedups per day, `total_day` after a move to another time zone too) and never in the
- *  future (the batch endpoint skips future-stamped readings). */
+/** One `screen_time` reading per day, stamped like every day total ([dayTotalStamp]), so that a
+ *  summary by UTC day shows it on its own day. `total_day` keeps the day to one reading. */
 internal fun screenTimeDrafts(
     days: List<Pair<java.time.LocalDate, Int>>,
     memberId: String,
     zone: ZoneId,
+    until: Instant,
 ): List<MeasurementCreate> = days.map { (day, minutes) ->
     MeasurementCreate(
         member_id = memberId,
         metric_type = "screen_time",
         value = minutes.toDouble(),
         unit = "min",
-        measured_at = DateTimeFormatter.ISO_INSTANT.format(day.atStartOfDay(zone).toInstant()),
+        measured_at = DateTimeFormatter.ISO_INSTANT.format(com.dossiermd.health.dayTotalStamp(day, zone, until)),
         source = "device",
         overwrite = true,
         total_day = day.toString(),
@@ -2557,7 +2557,6 @@ class DossierMDRepository(
         explicitKey: String? = null,
         observeSend: Boolean = false,
         awaitSync: Boolean = false,
-        sealedEntryId: String? = null,
         replaces: String? = null,
         attempt: suspend (captured: OfflineQueue.PendingWrite) -> Any,
     ): QuickLogOutcome {
@@ -2582,7 +2581,7 @@ class DossierMDRepository(
             throw kotlinx.coroutines.CancellationException("Capture scope changed")
         val entry = OfflineQueue.PendingWrite(idempotencyKey, kind, familyId, pathSuffix,
             identity?.frozenBodyJson ?: frozenBodyJson ?: gson.toJson(body), identity?.capturedAtEpochMs ?: queue?.retryClock?.wallMs() ?: System.currentTimeMillis(), method = method,
-            notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId, sealedEntryId = sealedEntryId)
+            notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId)
         fun current() = tokens.formEpoch.value == generation && offlineScope() == owner && offlineQueue() === queue && publication.active
         if (!current() || (owner != null && owner.second != familyId)) throw kotlinx.coroutines.CancellationException("Capture owner changed")
         if (queue == null) {
@@ -2831,24 +2830,18 @@ class DossierMDRepository(
         body: JournalEntryUpsert,
         idempotencyKey: String? = null,
         sealAuthorUserId: String? = null,
-        // The day's existing entry, when there is one: it is part of the sealed note's
-        // authenticated data, exactly as on the journal screen and in web `api.putJournalEntry`.
-        entryId: String? = null,
     ): QuickLogOutcome {
         val wireBody = if (!sealAuthorUserId.isNullOrBlank() && body.text.isNotEmpty() && body.encrypted_text.isNullOrBlank()) {
             val sealed = com.dossiermd.security.VaultCustody.encryptJournalText(
                 sealAuthorUserId,
                 body.entry_date,
                 body.text,
-                familyId = familyId,
-                entryId = entryId,
             ) ?: throw IOException(com.dossiermd.security.VaultCustody.JOURNAL_KEY_LOCKED)
             body.copy(text = "", encrypted_text = sealed)
         } else {
             body
         }
-        return quickLog(familyId, "journal_entry", "journal-entries", wireBody, method = "PUT", explicitKey = idempotencyKey,
-            sealedEntryId = entryId.takeUnless { wireBody.encrypted_text.isNullOrBlank() }) { captured ->
+        return quickLog(familyId, "journal_entry", "journal-entries", wireBody, method = "PUT", explicitKey = idempotencyKey) { captured ->
             api.upsertJournalEntry(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() }
         }
     }
@@ -3936,9 +3929,9 @@ class DossierMDRepository(
         val memberId = tokens.screenTimeMemberId() ?: session.selfMemberId
             ?: return ScreenTimeSyncResult(0, "No person selected")
         val zone = ZoneId.systemDefault()
-        val today = java.time.LocalDate.now(zone) // before the read, so a day it calls finished is
+        val until = Instant.now() // before the read, so a day it calls finished is
         val days = withContext(Dispatchers.IO) { ScreenTimeManager.dailyScreenMinutes(ctx, 7) }
-        return uploadScreenTime(familyId, days, memberId, zone, today)
+        return uploadScreenTime(familyId, days, memberId, zone, until)
     }
 
     internal suspend fun uploadScreenTime(
@@ -3946,9 +3939,9 @@ class DossierMDRepository(
         days: List<Pair<java.time.LocalDate, Int>>,
         memberId: String,
         zone: ZoneId,
-        today: java.time.LocalDate,
+        until: Instant,
     ): ScreenTimeSyncResult {
-        val drafts = screenTimeDrafts(days, memberId, zone)
+        val drafts = screenTimeDrafts(days, memberId, zone, until)
         if (drafts.isEmpty()) {
             tokens.setScreenTimeLastSync(DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
             tokens.setScreenTimeLastError(null)
@@ -3962,10 +3955,11 @@ class DossierMDRepository(
                 drafts
             } catch (e: retrofit2.HttpException) {
                 if (e.code() !in setOf(403, 409, 428)) throw e
-                // No usable keys, or a day that may not be replaced. A figure stored without the
-                // keys is never replaced, so only finished days go up. Waiting instead would lose
-                // days: the phone keeps this history for about a week.
-                val finished = screenTimeDrafts(days.filter { it.first < today }, memberId, zone)
+                // No usable keys. A figure stored without the keys is never replaced, so only
+                // finished days go up. Waiting instead would lose days: the phone keeps this
+                // history for about a week.
+                val today = until.atZone(zone).toLocalDate()
+                val finished = screenTimeDrafts(days.filter { it.first < today }, memberId, zone, until)
                 if (finished.isNotEmpty()) {
                     rawApi.batch(
                         familyId,

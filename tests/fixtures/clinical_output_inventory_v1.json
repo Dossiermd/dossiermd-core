@@ -787,6 +787,20 @@
        "kind": "field",
        "callee": "suggested_range",
        "ordinal": 1
+      },
+      {
+       "path": "web/src/lib/analytics.ts",
+       "owner": "pearson",
+       "kind": "mean",
+       "callee": "reduce/count",
+       "ordinal": 1
+      },
+      {
+       "path": "web/src/lib/analytics.ts",
+       "owner": "extremeReadings",
+       "kind": "mean",
+       "callee": "reduce/count",
+       "ordinal": 1
       }
      ]
     },
@@ -967,6 +981,22 @@
        "checks": [
         "AGP slots 18-20"
        ]
+      },
+      {
+       "test_file": "android/app/src/test/java/com/dossiermd/ui/AnalyticsPanelTest.kt",
+       "test_name": "anEdgeTheServerCouldNotReadIsNeverWithinRange",
+       "fixture_file": "measurement_summary_contract_v1.json",
+       "checks": [
+        "unavailable edge has no share"
+       ]
+      },
+      {
+       "test_file": "android/app/src/test/java/com/dossiermd/ui/AnalyticsPanelTest.kt",
+       "test_name": "theGlucoseCardShowsTheServersCompleteFigures",
+       "fixture_file": "measurement_summary_contract_v1.json",
+       "checks": [
+        "count, mean, CV and band shares are the response's"
+       ]
       }
      ],
      "sites": [
@@ -1000,111 +1030,6 @@
       },
       {
        "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "trendOf",
-       "kind": "mean",
-       "callee": "average",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "trendOf",
-       "kind": "mean",
-       "callee": "average",
-       "ordinal": 2
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "analyzeSeries",
-       "kind": "mean",
-       "callee": "average",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "analyzeSeries",
-       "kind": "call",
-       "callee": "trendOf",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "analyzeSeries",
-       "kind": "mean",
-       "callee": "average",
-       "ordinal": 2
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "analyzeSeries",
-       "kind": "call",
-       "callee": "trendOf",
-       "ordinal": 2
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "extremeReadings",
-       "kind": "mean",
-       "callee": "average",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "bpFigures",
-       "kind": "mean",
-       "callee": "average",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "bpFigures",
-       "kind": "mean",
-       "callee": "average",
-       "ordinal": 2
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "bpRangeDistribution.within",
-       "kind": "call",
-       "callee": "bpBandStatus",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "MetricAnalyticsPanel.dir",
-       "kind": "field",
-       "callee": "trend",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "MetricAnalyticsPanel.dir",
-       "kind": "field",
-       "callee": "trend",
-       "ordinal": 2
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "MetricAnalyticsPanel.dir",
-       "kind": "field",
-       "callee": "trend",
-       "ordinal": 3
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "MetricAnalyticsPanel.tone",
-       "kind": "field",
-       "callee": "trend",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "MetricAnalyticsPanel.tone",
-       "kind": "field",
-       "callee": "trend",
-       "ordinal": 2
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
        "owner": "pearson",
        "kind": "mean",
        "callee": "average",
@@ -1120,20 +1045,6 @@
       {
        "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
        "owner": "dailySeriesMap",
-       "kind": "mean",
-       "callee": "average",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-       "owner": "metricInsightTiles",
-       "kind": "mean",
-       "callee": "average",
-       "ordinal": 1
-      },
-      {
-       "path": "android/app/src/main/java/com/dossiermd/ui/GlucoseAnalytics.kt",
-       "owner": "GlucoseAnalyticsCard.filtered",
        "kind": "mean",
        "callee": "average",
        "ordinal": 1
@@ -1573,10 +1484,143 @@
        "ordinal": 1
       },
       {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
+       "owner": "MetricAnalyticsPanel",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
+       "owner": "MetricAnalyticsPanel",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
+       "owner": "MetricAnalyticsPanel",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
+       "owner": "MetricAnalyticsPanel",
+       "kind": "field",
+       "callee": "trend",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
+       "owner": "analyticsCountLine",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
+       "owner": "analyticsPanelContent",
+       "kind": "call",
+       "callee": "summaryForDisplay",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
+       "owner": "metricInsightTiles",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
+       "owner": "metricInsightTiles",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
+       "owner": "metricInsightTiles.band",
+       "kind": "field",
+       "callee": "verdicts",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/GlucoseAnalytics.kt",
+       "owner": "GlucoseAnalyticsCard",
+       "kind": "call",
+       "callee": "summaryForDisplay",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/GlucoseAnalytics.kt",
+       "owner": "GlucoseFigures",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/GlucoseAnalytics.kt",
+       "owner": "GlucoseFigures",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/GlucoseAnalytics.kt",
+       "owner": "glucoseTargetLine",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/GlucoseAnalytics.kt",
+       "owner": "glucoseTargetLine",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/GlucoseAnalytics.kt",
+       "owner": "glucoseTargetLine",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 2
+      },
+      {
        "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
-       "owner": "PersonHealthSections",
-       "kind": "render",
-       "callee": "GlucoseAnalyticsCard",
+       "owner": "PersonGlucoseAnalytics",
+       "kind": "call",
+       "callee": "rememberSummaryState",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/TrendsLibrary.kt",
+       "owner": "<file>",
+       "kind": "call",
+       "callee": "summaryForDisplay",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/TrendsLibrary.kt",
+       "owner": "<file>",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/TrendsLibrary.kt",
+       "owner": "key",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/TrendsLibrary.kt",
+       "owner": "loadTrendMetricRows.buckets.edges",
+       "kind": "call",
+       "callee": "measurementsSummary",
        "ordinal": 1
       }
      ]
@@ -1598,6 +1642,22 @@
        "fixture_file": "measurement_summary_policy_v1.json",
        "checks": [
         "AGP quantiles"
+       ]
+      },
+      {
+       "test_file": "ios/DossierMDTests/AnalyticsPanelTests.swift",
+       "test_name": "testAnEdgeTheServerCouldNotReadIsNeverWithinRange",
+       "fixture_file": "measurement_summary_contract_v1.json",
+       "checks": [
+        "unavailable edge has no share"
+       ]
+      },
+      {
+       "test_file": "ios/DossierMDTests/AnalyticsPanelTests.swift",
+       "test_name": "testTheGlucoseCardShowsTheServersCompleteFigures",
+       "fixture_file": "measurement_summary_contract_v1.json",
+       "checks": [
+        "count, mean, CV and band shares are the response's"
        ]
       }
      ],
@@ -1639,13 +1699,6 @@
       },
       {
        "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "MeasurementsScreen.resolvedContent.policyRange",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
        "owner": "MeasurementsScreen.resolvedContent",
        "kind": "call",
        "callee": "effectiveRange",
@@ -1670,13 +1723,6 @@
        "owner": "MeasurementsScreen.resolvedContent",
        "kind": "call",
        "callee": "measurementSummaryState",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "MeasurementsScreen.resolvedContent",
-       "kind": "call",
-       "callee": "measurementsSummary",
        "ordinal": 1
       },
       {
@@ -1758,73 +1804,10 @@
       },
       {
        "path": "ios/DossierMD/UI/Analytics.swift",
-       "owner": "stdev",
-       "kind": "mean",
-       "callee": "reduce/count",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/Analytics.swift",
-       "owner": "analyzeSeries",
-       "kind": "call",
-       "callee": "trendOf",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/Analytics.swift",
-       "owner": "analyzeSeries",
-       "kind": "call",
-       "callee": "trendOf",
-       "ordinal": 2
-      },
-      {
-       "path": "ios/DossierMD/UI/Analytics.swift",
-       "owner": "bpRangeDistribution.within",
-       "kind": "call",
-       "callee": "bpBandStatus",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/Analytics.swift",
-       "owner": "MetricAnalyticsPanel.body.stats.dir",
-       "kind": "field",
-       "callee": "trend",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/Analytics.swift",
-       "owner": "MetricAnalyticsPanel.body.stats.bestDayLabel",
-       "kind": "field",
-       "callee": "trend",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/Analytics.swift",
-       "owner": "MetricAnalyticsPanel.body.stats",
-       "kind": "field",
-       "callee": "trend",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/Analytics.swift",
        "owner": "average",
        "kind": "mean",
        "callee": "reduce/count",
        "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/GlucoseAnalytics.swift",
-       "owner": "GlucoseAnalyticsCard.statsSection",
-       "kind": "mean",
-       "callee": "reduce/count",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/UI/GlucoseAnalytics.swift",
-       "owner": "GlucoseAnalyticsCard.statsSection",
-       "kind": "mean",
-       "callee": "reduce/count",
-       "ordinal": 2
       },
       {
        "path": "ios/DossierMD/UI/MeasurementSummary.swift",
@@ -2002,20 +1985,6 @@
        "ordinal": 1
       },
       {
-       "path": "ios/DossierMD/UI/Rollup.swift",
-       "owner": "bucketWeightedMean",
-       "kind": "mean",
-       "callee": "reduce/count",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "MeasurementsScreen.resolvedContent.policySuggestion",
-       "kind": "field",
-       "callee": "suggested_range",
-       "ordinal": 1
-      },
-      {
        "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
        "owner": "rangeEditorFallback",
        "kind": "call",
@@ -2098,6 +2067,160 @@
        "kind": "call",
        "callee": "metricNormalRange2",
        "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "MeasurementsScreen.resolvedContent",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "MeasurementsScreen.resolvedContent",
+       "kind": "field",
+       "callee": "suggested_range",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/PersonSections.swift",
+       "owner": "PersonGlucoseAnalytics.body",
+       "kind": "render",
+       "callee": "GlucoseAnalyticsCard",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/PersonSections.swift",
+       "owner": "PersonGlucoseAnalytics.body.key",
+       "kind": "call",
+       "callee": "measurementSummaryState",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Analytics.swift",
+       "owner": "MetricAnalyticsPanel.figures",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Analytics.swift",
+       "owner": "MetricAnalyticsPanel.figures",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Analytics.swift",
+       "owner": "MetricAnalyticsPanel.figures.isBp",
+       "kind": "field",
+       "callee": "trend",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Analytics.swift",
+       "owner": "MetricAnalyticsPanel.keyFigures.u",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Analytics.swift",
+       "owner": "MetricAnalyticsPanel.patterns",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Analytics.swift",
+       "owner": "MetricAnalyticsPanel.patterns",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 2
+      },
+      {
+       "path": "ios/DossierMD/UI/Analytics.swift",
+       "owner": "MetricAnalyticsPanel.patterns",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 3
+      },
+      {
+       "path": "ios/DossierMD/UI/Analytics.swift",
+       "owner": "analyticsCountLine",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Analytics.swift",
+       "owner": "analyticsPanelContent",
+       "kind": "call",
+       "callee": "summaryForDisplay",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Analytics.swift",
+       "owner": "metricInsightTiles",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Analytics.swift",
+       "owner": "metricInsightTiles",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/Analytics.swift",
+       "owner": "metricInsightTiles.band",
+       "kind": "field",
+       "callee": "verdicts",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/GlucoseAnalytics.swift",
+       "owner": "GlucoseAnalyticsCard.answer",
+       "kind": "call",
+       "callee": "summaryForDisplay",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/GlucoseAnalytics.swift",
+       "owner": "GlucoseAnalyticsCard.figures",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/GlucoseAnalytics.swift",
+       "owner": "GlucoseAnalyticsCard.figures",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/GlucoseAnalytics.swift",
+       "owner": "glucoseTargetLine",
+       "kind": "call",
+       "callee": "drawableBand",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/GlucoseAnalytics.swift",
+       "owner": "glucoseTargetLine",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/GlucoseAnalytics.swift",
+       "owner": "glucoseTargetLine",
+       "kind": "field",
+       "callee": "resolved_range",
+       "ordinal": 2
       }
      ]
     }
@@ -3199,27 +3322,6 @@
        "ordinal": 7
       },
       {
-       "path": "app/services/hubs/metrics.py",
-       "owner": "effective_band",
-       "kind": "field",
-       "callee": "resolved_range",
-       "ordinal": 1
-      },
-      {
-       "path": "app/services/hubs/metrics.py",
-       "owner": "effective_band",
-       "kind": "call",
-       "callee": "resolve_measurement_policy",
-       "ordinal": 1
-      },
-      {
-       "path": "app/services/hubs/metrics.py",
-       "owner": "band_verdict",
-       "kind": "call",
-       "callee": "classify_range",
-       "ordinal": 1
-      },
-      {
        "path": "app/services/hubs/series.py",
        "owner": "measurement_summary_for",
        "kind": "call",
@@ -3341,7 +3443,7 @@
      "assertions": [
       {
        "test_file": "android/app/src/test/java/com/dossiermd/ui/MeasurementConsumersTest.kt",
-       "test_name": "glucose_hub_and_report_keep_exclusions_visible",
+       "test_name": "glucose_report_keeps_exclusions_visible",
        "fixture_file": "clinical_correctness.json",
        "checks": [
         "excluded readings visible",
@@ -3356,6 +3458,13 @@
        "kind": "render",
        "callee": "GlucoseAnalyticsCard",
        "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/HubPanels.kt",
+       "owner": "HubGlucosePanel",
+       "kind": "call",
+       "callee": "rememberSummaryState",
+       "ordinal": 1
       }
      ]
     },
@@ -3364,7 +3473,7 @@
      "assertions": [
       {
        "test_file": "ios/DossierMDTests/MeasurementConsumersTests.swift",
-       "test_name": "test_glucose_hub_and_report_keep_exclusions_visible",
+       "test_name": "test_glucose_report_keeps_exclusions_visible",
        "fixture_file": "clinical_correctness.json",
        "checks": [
         "excluded readings visible",
@@ -3378,6 +3487,13 @@
        "owner": "HubGlucosePanel.body",
        "kind": "render",
        "callee": "GlucoseAnalyticsCard",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/UI/HubPanels.swift",
+       "owner": "HubGlucosePanel.body.key",
+       "kind": "call",
+       "callee": "measurementSummaryState",
        "ordinal": 1
       }
      ]
@@ -3563,31 +3679,31 @@
      ],
      "sites": [
       {
-       "path": "ios/DossierMD/Screens/DashboardScreen.swift",
-       "owner": "DashboardScreen.body",
-       "kind": "call",
-       "callee": "bpTrendText",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/DashboardScreen.swift",
-       "owner": "bpTrendText",
-       "kind": "mean",
-       "callee": "reduce/count",
-       "ordinal": 1
-      },
-      {
-       "path": "ios/DossierMD/Screens/DashboardScreen.swift",
-       "owner": "bpTrendText",
-       "kind": "mean",
-       "callee": "reduce/count",
-       "ordinal": 2
-      },
-      {
        "path": "ios/DossierMD/Data/DossierMDRepository.swift",
        "owner": "DossierMDRepository.familyMeasurementSummaries",
        "kind": "call",
        "callee": "measurementsSummary",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/DashboardScreen.swift",
+       "owner": "DashboardScreen.body",
+       "kind": "call",
+       "callee": "measurementSummaryState",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/DashboardScreen.swift",
+       "owner": "DashboardScreen.body",
+       "kind": "field",
+       "callee": "trend",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/DashboardScreen.swift",
+       "owner": "DashboardScreen.body.bpTrend",
+       "kind": "call",
+       "callee": "bpTrendText",
        "ordinal": 1
       }
      ]
@@ -4204,7 +4320,7 @@
     "web": {
      "mode": "exempt",
      "category": "nonmeasurement",
-     "reason": "analyzeSeries/trendOf and MeasurementChart's trend read feed only the opt-in spokenTrend of non-measurement charts (sleep, cycle, exercise); measurement charts pass no spokenTrend. The sparkline primitive's mean is a decorative, aria-hidden baseline with no text.",
+     "reason": "MeasurementChart's trend read feeds only the opt-in spokenTrend of non-measurement charts (sleep, cycle, exercise); measurement charts pass no spokenTrend. The sparkline primitive's mean is a decorative, aria-hidden baseline with no text.",
      "evidence": {
       "path": "web/src/components/MeasurementChart.tsx",
       "symbol": "spokenTrend"
@@ -4230,20 +4346,6 @@
        "kind": "mean",
        "callee": "reduce/count",
        "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/analytics.ts",
-       "owner": "analyzeSeries",
-       "kind": "call",
-       "callee": "trendOf",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/analytics.ts",
-       "owner": "analyzeSeries",
-       "kind": "call",
-       "callee": "trendOf",
-       "ordinal": 2
       }
      ]
     },
@@ -4383,115 +4485,6 @@
      "evidence": {
       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
       "symbol": "rangeFieldPrefill"
-     }
-    }
-   }
-  },
-  {
-   "id": "orphan_twin_helpers",
-   "description": "Web helpers with no production caller after the panel migration, kept as named twin anchors (tracked as an issue).",
-   "platforms": {
-    "backend": {
-     "mode": "exempt",
-     "category": "no_surface",
-     "reason": "Web-only orphan helpers; the backend has none.",
-     "evidence": {
-      "path": "app/services/measurement_summary.py",
-      "symbol": "summarise_series"
-     }
-    },
-    "web": {
-     "mode": "exempt",
-     "category": "no_surface",
-     "reason": "rangeDistribution/bpRangeDistribution in lib/analytics.ts have no production caller; they are twin anchors pending removal with the native panel move.",
-     "evidence": {
-      "path": "web/src/lib/analytics.ts",
-      "symbol": "bpRangeDistribution"
-     },
-     "sites": [
-      {
-       "path": "web/src/lib/analytics.ts",
-       "owner": "analyzeSeries",
-       "kind": "mean",
-       "callee": "reduce/count",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/analytics.ts",
-       "owner": "analyzeSeries",
-       "kind": "mean",
-       "callee": "reduce/count",
-       "ordinal": 2
-      },
-      {
-       "path": "web/src/lib/analytics.ts",
-       "owner": "extremeReadings",
-       "kind": "mean",
-       "callee": "reduce/count",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/analytics.ts",
-       "owner": "stdev",
-       "kind": "mean",
-       "callee": "reduce/count",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/analytics.ts",
-       "owner": "trendOf",
-       "kind": "mean",
-       "callee": "reduce/count",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/analytics.ts",
-       "owner": "bpFigures",
-       "kind": "mean",
-       "callee": "reduce/count",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/analytics.ts",
-       "owner": "<file>",
-       "kind": "call",
-       "callee": "bpBandStatus",
-       "ordinal": 1
-      },
-      {
-       "path": "web/src/lib/analytics.ts",
-       "owner": "pearson",
-       "kind": "mean",
-       "callee": "reduce/count",
-       "ordinal": 1
-      }
-     ]
-    },
-    "viewer": {
-     "mode": "exempt",
-     "category": "no_surface",
-     "reason": "The viewer imports no orphan helper.",
-     "evidence": {
-      "path": "viewer/src/registry.tsx",
-      "symbol": "sections"
-     }
-    },
-    "android": {
-     "mode": "exempt",
-     "category": "no_surface",
-     "reason": "Android's twins are still live in the native panels (metric_person_agp).",
-     "evidence": {
-      "path": "android/app/src/main/java/com/dossiermd/ui/Analytics.kt",
-      "symbol": "bpRangeDistribution"
-     }
-    },
-    "ios": {
-     "mode": "exempt",
-     "category": "no_surface",
-     "reason": "iOS's twins are still live in the native panels (metric_person_agp).",
-     "evidence": {
-      "path": "ios/DossierMD/UI/Analytics.swift",
-      "symbol": "bpRangeDistribution"
      }
     }
    }

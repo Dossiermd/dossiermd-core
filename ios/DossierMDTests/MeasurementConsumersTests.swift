@@ -29,21 +29,21 @@ final class MeasurementConsumersTests: XCTestCase {
         XCTAssertEqual(418.4, known.value)
     }
     func test_measurement_chart_uses_canonical_axis_and_preserves_originals() throws {
-        let originals=try glucose(),points=normaliseGlucoseRows(originals)
+        let originals=try glucose(),points=originals.compactMap { measurementForDisplay($0,"mmol/L") }
         XCTAssertEqual(points.map { $0.value },[3.9,5,7,10,12]); XCTAssertTrue(points.allSatisfy { $0.unit == "mmol/L" })
         XCTAssertEqual(originals.count,6); XCTAssertEqual(originals[1].value,90.091,accuracy:1e-10)
         XCTAssertEqual(measurementExclusionNote(originals),"1 excluded from calculations — Unit needs review.")
         XCTAssertNil(latestMeasurementForComputation(originals))
     }
     func test_measurement_status_and_value_sort_use_checked_values() throws {
-        let checked=normaliseGlucoseRows(try [row("blood_glucose",5),row("blood_glucose",90.091,5,"mg/dL",1)])
+        let checked=try [row("blood_glucose",5),row("blood_glucose",90.091,5,"mg/dL",1)].compactMap { measurementForDisplay($0,"mmol/L") }
         XCTAssertEqual(checked.map { $0.value }.sorted(),[5,5])
         // Each row judged on its OWN canonical values against the delivered policy.
         let pair=try [row("blood_glucose",5),row("blood_glucose",90.091,5,"mg/dL",1)]
         let general=testDelivered("mmol/L",3.9,7.8)
         XCTAssertEqual(sparkStatus("blood_glucose",nil,"mmol/L",checked[0].value,nil,pair[0],try testPolicyFor(general,pair[0])).0,
                        sparkStatus("blood_glucose",nil,"mmol/L",checked[1].value,nil,pair[1],try testPolicyFor(general,pair[1])).0)
-        XCTAssertTrue(normaliseGlucoseRows(try [excluded("blood_glucose")]).isEmpty)
+        XCTAssertNil(measurementForDisplay(try excluded("blood_glucose"),"mmol/L"))
     }
     func test_home_signals_and_daily_totals_ignore_excluded_values() throws {
         let rows=try [row("blood_pressure",120),row("blood_pressure",16,120,"kPa",1)].enumerated().map { i,original in var m=original; m.value2=i == 0 ? 75 : 10; m.canonical_value2=75; return m }
@@ -122,9 +122,8 @@ final class MeasurementConsumersTests: XCTestCase {
         let draft=MeasurementCreate(member_id:"p",metric_type:"blood_glucose",value:90.091,unit:"mg/dL")
         XCTAssertEqual(try XCTUnwrap(metricValueOrNull(draft.metric_type,draft.value,draft.unit,"mmol/L")),5,accuracy:1e-10)
     }
-    func test_glucose_hub_and_report_keep_exclusions_visible() throws {
-        let originals=try glucose(); XCTAssertEqual(normaliseGlucoseRows(originals).count,5)
-        let original=originals[1]
+    func test_glucose_report_keeps_exclusions_visible() throws {
+        let original=try glucose()[1]
         let report=try JSONDecoder().decode(ReportMeasurementItem.self,from:JSONEncoder().encode(original))
         XCTAssertEqual(reportMeasurementForDisplay(report)?.value,5); XCTAssertEqual(report.value!,90.091,accuracy:1e-10)
         var bad=report; bad.canonical_status="unconvertible"; XCTAssertNil(reportMeasurementForDisplay(bad))
