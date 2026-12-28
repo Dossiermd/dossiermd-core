@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import contextlib
+import datetime
 import uuid
 from types import SimpleNamespace
 
@@ -110,7 +111,7 @@ async def _walk(session, root: tuple[uuid.UUID, uuid.UUID], **kwargs):
     session.expunge_all()
     with _statements(session) as seen:
         tree = await assemble_connected_tree(session, root[0], root[1], **kwargs)
-    member_loads = [s for s in seen if "FROM family_members" in s]
+    member_loads = [s for s in seen if s.startswith("SELECT family_members.")]
     return tree, seen, member_loads
 
 
@@ -380,6 +381,126 @@ async def test_transitive_household_is_trimmed_to_blood_relatives(client):
     _assert_edges_closed(tree)
     for leaked in (s.a_unit, s.a_name, "AnnsPartner"):
         assert leaked not in resp.text, leaked
+
+
+async def _ask_to_delete(model, row_id: str) -> None:
+    async with db.SessionLocal() as session:
+        row = await session.get(model, uuid.UUID(row_id))
+        row.erasure_requested_at = datetime.datetime.now(datetime.UTC)
+        await session.commit()
+
+
+async def test_another_household_does_not_see_a_person_being_deleted(client):
+    s = await _three_households(client, "leaving")
+    before = (await _tree(client, s.a_token, s.a_unit)).json()
+    assert {"BobStepmum", "CarlCousin"} <= _names(before)
+    await _ask_to_delete(FamilyMember, s.stepmum)
+    await _ask_to_delete(FamilyMember, s.cousin)
+
+    answer = await _tree(client, s.a_token, s.a_unit)
+    assert s.stepmum not in answer.text and s.cousin not in answer.text
+    tree = answer.json()
+    assert _names(tree) == _names(before) - {"BobStepmum", "CarlCousin"}
+    _assert_edges_closed(tree)
+
+
+async def test_a_linked_person_being_deleted_keeps_their_place(client):
+    """Bob may stay as a placeholder, so his household still shows around Ann's own record of
+    him, but his household's record of him does not."""
+    s = await _three_households(client, "leaving-link")
+    before = (await _tree(client, s.a_token, s.a_unit)).json()
+    await _ask_to_delete(FamilyMember, s.bob)
+
+    tree = (await _tree(client, s.a_token, s.a_unit)).json()
+    assert _names(tree) == _names(before)
+    assert _node_with(tree, s.b_unit, s.bob) is None
+    dad = _node_with(tree, s.a_unit, s.dad)
+    assert [r["family_id"] for r in dad["representations"]] == [s.a_unit]
+
+
+async def test_a_person_being_deleted_does_not_lend_their_id(client):
+    """Bob's household offered the link to Carl, so its row gave the joined person their id."""
+    s = await _three_households(client, "leaving-id")
+    assert s.brother in (await _tree(client, s.c_token, s.c_unit)).text
+    await _ask_to_delete(FamilyMember, s.brother)
+    answer = await _tree(client, s.c_token, s.c_unit)
+    assert s.brother not in answer.text and s.carl in answer.text
+
+
+async def test_disconnect_keeps_the_household_of_a_linked_person_being_deleted(client):
+    s = await _three_households(client, "leaving-keep")
+    await _ask_to_delete(FamilyMember, s.bob)
+    names = await _keep(client, s, s.ab)
+    assert names.count("BobBrother") == names.count("BobStepmum") == 1
+
+
+async def test_a_farther_household_does_not_show_whom_a_linked_one_is_deleting(client):
+    """Bob's household records his partner, who has her own household C. Once Bob's deletes her,
+    only C records her, and C shows Ann blood relatives only."""
+    s = await _three_households(client, "leaving-far", confirm_bc=False)
+    removed = await client.post(
+        f"/families/{s.b_unit}/links/{s.bc_link}/remove", headers=_auth(s.b_token)
+    )
+    assert removed.status_code == 200, removed.text
+    link = await _propose(client, s.bc, s.b_token, s.stepmum)
+    await _confirm(client, link, s.c_token, s.carl)
+    assert _node_with((await _tree(client, s.a_token, s.a_unit)).json(), s.b_unit, s.stepmum)
+    await _ask_to_delete(FamilyMember, s.stepmum)
+
+    names = _names((await _tree(client, s.a_token, s.a_unit)).json())
+    assert names == {s.ann_name, "AnnDad", "AnnsPartner", "BobBrother"}
+
+
+async def test_a_farther_household_never_names_a_relative_being_deleted(client):
+    """Bob's brother is Ann's uncle, and Carl's household records him too."""
+    s = await _three_households(client, "leaving-uncle")
+    await _ask_to_delete(FamilyMember, s.brother)
+    names = _names((await _tree(client, s.a_token, s.a_unit)).json())
+    assert "BobBrother" not in names and s.carl_name not in names
+
+
+async def test_a_household_being_deleted_is_gone_for_connected_households(client):
+    s = await _three_households(client, "leaving-home")
+    shared = await client.post(
+        f"/families/{s.b_unit}/workout-routines",
+        json={"name": "Bob's routine", "shared": True, "exercises": []},
+        headers=_auth(s.b_token),
+    )
+    assert shared.status_code == 201, shared.text
+    lists = [
+        f"/families/{s.a_unit}/tree/connected",
+        f"/units/{s.a_unit}/connections",
+        f"/families/{s.a_unit}/shares/overview",
+        f"/families/{s.a_unit}/members",
+    ]
+    over_connection = [
+        f"/connections/{s.ab}/shared-routines?family_id={s.a_unit}",
+        f"/families/{s.a_unit}/connections/{s.ab}/links",
+    ]
+    for url in lists + over_connection:
+        seen = await client.get(url, headers=_auth(s.a_token))
+        assert seen.status_code == 200 and "bob" in seen.text.lower(), (url, seen.text)
+    await _ask_to_delete(Family, s.b_unit)
+
+    for url in lists:
+        answer = await client.get(url, headers=_auth(s.a_token))
+        assert answer.status_code == 200, (url, answer.text)
+        assert "bob-leaving-home" not in answer.text and s.b_unit not in answer.text, url
+    for url in over_connection:
+        answer = await client.get(url, headers=_auth(s.a_token))
+        assert answer.status_code == 404, (url, answer.text)
+    tree = (await _tree(client, s.a_token, s.a_unit)).json()
+    assert _names(tree) == {s.ann_name, "AnnDad", "AnnsPartner"}
+
+    # Still marked as linked: the server refuses to delete or hand over Ann's father until then.
+    async def badge() -> str:
+        people = await client.get(f"/families/{s.a_unit}/members", headers=_auth(s.a_token))
+        return next(m["linked_unit_name"] for m in people.json() if m["id"] == s.dad)
+
+    assert await badge() == "Connected family"
+    ac = await _connect(client, s.a_token, s.a_unit, s.c_token, s.c_unit)
+    await _confirm(client, await _propose(client, ac, s.c_token, s.lodger), s.a_token, s.dad)
+    assert await badge() == s.c_name
 
 
 async def test_max_degree_cannot_widen_what_a_farther_household_shows(client):
