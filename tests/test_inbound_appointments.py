@@ -979,6 +979,8 @@ async def test_a_rebooked_visit_is_added_and_the_next_visit_stays(client):
     # Cancelling a later visit does not reach the rebooked one.
     assert await match("2026-12-09", kind="cancel") == ("cancel", None)
     assert await match("2026-10-16", october, kind="cancel") == ("cancel", rebooked)
+    # Moved by an email that was never filed, then cancelled.
+    assert await match("2026-11-13", november, kind="cancel") == ("cancel", upcoming)
     # An attended visit was not cancelled, so a new date is about the open one.
     third = await resolve(upcoming, "2026-11-11", "completed")
     assert await match("2026-12-10") == ("reschedule", third)

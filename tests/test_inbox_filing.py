@@ -528,8 +528,16 @@ async def test_a_cancelled_series_ends_unless_only_its_visit_is_chosen(
 
 
 @pytest.mark.asyncio
-async def test_a_visit_added_with_the_cancelled_series_stays(client, monkeypatch):
-    kept = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=20)
+@pytest.mark.parametrize(
+    ("days", "action", "visits"),
+    [
+        (20, "add", [("cancelled", True), ("cancelled", False), ("scheduled", False)]),
+        # The visit two days after the series is right already, so it is skipped.
+        (16, "skip", [("cancelled", True), ("scheduled", False)]),
+    ],
+)
+async def test_a_visit_the_email_keeps_stays(client, monkeypatch, days, action, visits):
+    kept = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=days)
     raw = ics_request(
         sender=SENDER,
         uid=UID,
@@ -545,7 +553,7 @@ async def test_a_visit_added_with_the_cancelled_series_stays(client, monkeypatch
         ),
     )
     ctx, msg, chosen = await _series_cancelled_by_email(
-        client, monkeypatch, "file-kept@example.com", 14, raw
+        client, monkeypatch, f"file-kept-{action}@example.com", 14, raw
     )
     first = (await _detail(client, ctx, msg))["proposals"][0]
     added = {"proposal_id": first["proposal_id"]}
@@ -553,10 +561,10 @@ async def test_a_visit_added_with_the_cancelled_series_stays(client, monkeypatch
         client,
         ctx,
         msg,
-        appointments=[{**added, "action": "add"}, {**chosen, "action": "cancel_series"}],
+        appointments=[{**added, "action": action}, {**chosen, "action": "cancel_series"}],
     )
     assert resp.status_code == 200, resp.text
-    assert await _visits() == [("cancelled", True), ("cancelled", False), ("scheduled", False)]
+    assert await _visits() == visits
 
 
 @pytest.mark.asyncio

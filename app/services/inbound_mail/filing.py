@@ -300,10 +300,12 @@ async def _other_visits(
     session: AsyncSession,
     target: CalendarEvent,
     named: Collection[uuid.UUID],
+    kept: Collection[datetime.date],
     today: datetime.date,
 ) -> list[CalendarEvent]:
     """The coming visits of ``target``'s series that were added one by one (a rebooked visit is).
-    One that is private, or that this filing names or adds itself, is left alone."""
+    One that is private, that this filing names or adds itself, or that is on a day the email
+    keeps, is left alone."""
     if target.external_uid_hash is None:
         return []
     return list(
@@ -318,6 +320,7 @@ async def _other_visits(
                 CalendarEvent.treatment_cycle_id.is_(None),
                 CalendarEvent.supplement_id.is_(None),
                 CalendarEvent.id.not_in(list(named)),
+                CalendarEvent.scheduled_for.not_in(list(kept)),
                 *public_event_filters(),
             )
         )
@@ -332,6 +335,7 @@ async def _apply_appointments(
     wanted: list[tuple[InboxProposalOut, InboxFileAppointment]],
     uid_hashes: dict[str, str],
     targets: dict[uuid.UUID, CalendarEvent],
+    kept: Collection[datetime.date],
     link_doc_id: uuid.UUID | None,
     principal: Principal,
     today: datetime.date,
@@ -380,7 +384,7 @@ async def _apply_appointments(
             # As in the calendar: a repeating appointment goes on, unless the series is cancelled.
             cancelled = [target]
             if action.action == "cancel_series":
-                cancelled += await _other_visits(session, target, {*targets, *ids}, today)
+                cancelled += await _other_visits(session, target, {*targets, *ids}, kept, today)
                 if target.scheduled_for < today:
                     # It may have taken place: it stops repeating and stays for the person to mark.
                     target.recurrence_interval = target.recurrence_unit = None
@@ -645,7 +649,10 @@ async def file_item(
                 raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_MARKED)
             if proposal.kind != "cancel_series":
                 event = targets[action.event_id]
-                if event.recurrence_interval is not None and event.scheduled_for != proposal.date:
+                if event.recurrence_interval is not None and event.scheduled_for not in (
+                    proposal.date,
+                    summary.proposal_visits_on.get(proposal.proposal_id),
+                ):
                     raise HTTPException(status.HTTP_409_CONFLICT, OTHER_VISIT)
     # Record targets: one table at a time — claims, expenses, medications — each the
     # filing person's (or, for a claim/expense, family-wide) in the path family.
@@ -844,6 +851,8 @@ async def file_item(
             wanted=wanted,
             uid_hashes=summary.proposal_uid_hashes,
             targets=targets,
+            # The days the email books, also when that part was skipped.
+            kept={p.date for p in summary.proposals if p.kind == "new"},
             link_doc_id=link_doc_id,
             principal=principal,
             today=today,

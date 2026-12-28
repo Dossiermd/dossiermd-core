@@ -308,7 +308,10 @@ async def _match_one(
     cancelling = proposal.kind == "cancel"
     if cancelling:
         # Each visit of a series is its own event: only the one on the email's date is meant.
-        on_date = CalendarEvent.scheduled_for == proposal.date
+        # It may still be on the day it had before the clinic moved it.
+        on_date = CalendarEvent.scheduled_for.in_(
+            {proposal.date, proposal.visit_on or proposal.date}
+        )
         one_of_several = proposal.visit_on is not None or (
             proposal.uid_hash is not None
             and len((await session.scalars(same_uid.limit(2))).all()) > 1

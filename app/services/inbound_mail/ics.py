@@ -94,6 +94,18 @@ def _localise(
     return dt.astimezone(fallback_zone), fallback_tz
 
 
+def _visit_on(prop: Any, zone: ZoneInfo) -> datetime.date | None:
+    """The date RECURRENCE-ID names, in the zone of the event's own date; None if unreadable."""
+    try:
+        named = prop.dt
+        if isinstance(named, datetime.datetime):
+            named = _with_zone(named, prop.params.get("TZID"), zone)
+            return (named if named.tzinfo is None else named.astimezone(zone)).date()
+        return named if isinstance(named, datetime.date) else None
+    except Exception:  # noqa: BLE001 - hostile value; the event itself still counts
+        return None
+
+
 def parse_ics(
     data: bytes,
     default_tz: str | None,
@@ -149,14 +161,8 @@ def parse_ics(
                 day = start
             else:
                 continue
-            visit_on: datetime.date | None = None
             visit_prop = event.get("RECURRENCE-ID")
-            if visit_prop is not None:
-                visit_on = visit_prop.dt
-                if isinstance(visit_on, datetime.datetime):
-                    tzid = visit_prop.params.get("TZID")
-                    named = _with_zone(visit_on, tzid, zone)
-                    visit_on = _localise(named, default_tz, zone, forwarded_at, tzid)[0].date()
+            visit_on = _visit_on(visit_prop, _zone(tz) or zone)
             status = str(event.get("STATUS", "") or "").strip().upper()
             kind: Literal["new", "cancel", "cancel_series"] = "new"
             if method == "CANCEL" or status == "CANCELLED":

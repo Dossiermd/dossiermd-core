@@ -121,13 +121,33 @@ def test_a_rule_without_one_visit_named_cancels_the_series(lines, method, kind) 
 
 @pytest.mark.parametrize(
     "line",
-    ["RECURRENCE-ID:20261013T233000Z", "RECURRENCE-ID;VALUE=DATE:20261014"],
+    [
+        "RECURRENCE-ID:20261013T233000Z",
+        "RECURRENCE-ID;TZID=Europe/London:20261014T093000",
+        "RECURRENCE-ID;VALUE=DATE:20261014",
+    ],
 )
 def test_the_visit_an_invite_names_is_kept(line) -> None:
     [proposal] = parse_ics(
         _cal(_event("DTSTART:20261016T093000Z", line)), "Europe/London", part_id="2"
     )
     assert (str(proposal.date), str(proposal.visit_on)) == ("2026-10-16", "2026-10-14")
+    assert proposals_from_json(proposals_to_json([proposal]), "2") == [proposal]
+
+
+def test_the_visit_named_in_utc_is_dated_where_the_event_is() -> None:
+    event = _event(
+        "DTSTART;TZID=America/New_York:20261014T200000", "RECURRENCE-ID:20261015T000000Z"
+    )
+    [proposal] = parse_ics(_cal(event), "Europe/London", part_id="2")
+    assert proposal.visit_on == proposal.date
+
+
+@pytest.mark.parametrize("value", ["P1D", "garbage", ""])
+def test_an_unreadable_visit_does_not_lose_the_event(value) -> None:
+    cal = _cal(_event("DTSTART:20261014T093000Z", f"RECURRENCE-ID:{value}"))
+    [proposal] = parse_ics(cal, "UTC", part_id="2")
+    assert (str(proposal.date), proposal.visit_on) == ("2026-10-14", None)
     assert proposals_from_json(proposals_to_json([proposal]), "2") == [proposal]
 
 
