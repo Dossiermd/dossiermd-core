@@ -701,9 +701,9 @@ item says what does not work or is simplified and, where there is one, the worka
   period until then.
 - A custom series name typed while the app has no keys keeps its own
   spelling. "ketones" then stays a separate series from "Ketones". A reminder for a custom series there is
-  met only by readings with the reminder's exact spelling. When a device sends the name in other
-  letters, the reminder stays due until the next reading typed in an unlocked app, which gives the
-  reminder the device's spelling. A private reminder keeps its own spelling.
+  met only by readings with the reminder's exact spelling. Readings in other letters give the reminder
+  their spelling when the app next has the keys, unless some readings already have the reminder's own.
+  A private reminder always keeps its own spelling.
 - Switching an integration off in the operator console hides it and stops new connections. It
   does not stop existing ones, and phone sync and file import stay open.
 - Integration targeting by family or country uses the signed-in person's family and their

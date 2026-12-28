@@ -8,17 +8,20 @@ Reminders are generated idempotently once an event enters its reminder window.
 
 from __future__ import annotations
 
+import asyncio
 import calendar as _calendar
+import contextlib
 import datetime
 import json
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException, status
-from sqlalchemy import Date, Row, and_, case, delete, exists, literal, or_, select, tuple_
+from sqlalchemy import Date, Row, and_, case, delete, exists, func, literal, or_, select, tuple_
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -44,7 +47,7 @@ from app.models.supplement import Supplement
 from app.models.treatment import TreatmentCycle
 from app.schemas import MINIMUM_ACCOUNT_AGE
 from app.security.boundary import family_cipher_scope, open_family_cipher
-from app.security.envelope import FamilyCipher
+from app.security.envelope import SLOT_PRIVATE, FamilyCipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.security.tno_metadata import blind_if_strict, is_blinded
@@ -691,6 +694,41 @@ async def reminder_series_name(
         session, family_id, member_id, principal, reminders=not editing
     )
     return stored_spelling(names, name)
+
+
+async def open_series_reminders(
+    session: AsyncSession,
+    cipher: FamilyCipher,
+    family_id: uuid.UUID,
+    member_ids: Collection[uuid.UUID],
+) -> list[tuple[CalendarEvent, EventContent, str]]:
+    """These people's open reminders for a custom series, with the name of the series. Private ones
+    are left out: an ordinary request doesn't carry the key that opens them."""
+    events = list(
+        await session.scalars(
+            select(CalendarEvent).where(
+                CalendarEvent.family_id == family_id,
+                CalendarEvent.member_id.in_(member_ids),
+                CalendarEvent.metric_type == MetricType.other,
+                CalendarEvent.custom_metric.is_not(None),
+                CalendarEvent.status == EventStatus.scheduled,
+                CalendarEvent.exclude_from_processing.is_(False),
+                # One that is private through what it is linked to is sealed as private too.
+                func.substr(CalendarEvent.title_ciphertext, 2, 1) != bytes([SLOT_PRIVATE]),
+            )
+        )
+    )
+
+    def _read() -> list[tuple[CalendarEvent, EventContent, str]]:
+        found = []
+        for event in events:
+            with contextlib.suppress(InvalidTag, ValueError, KeyError):
+                content = decrypt_event(cipher, event)
+                if event.custom_metric and not is_blinded(event.custom_metric):
+                    found.append((event, content, event.custom_metric))
+        return found
+
+    return await asyncio.to_thread(_read)
 
 
 async def respell_reminder(

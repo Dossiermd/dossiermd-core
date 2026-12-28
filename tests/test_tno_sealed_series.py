@@ -19,7 +19,7 @@ from sqlalchemy import select, update
 import app.db as _db
 from app.export.portable import build_portable_archive, import_portable_archive
 from app.models.clinical_data_repair import ClinicalDataRepairState
-from app.models.family import Membership, Role
+from app.models.family import FamilyMember, Membership, Role
 from app.models.measurement import (
     Measurement,
     MeasurementChunk,
@@ -35,7 +35,7 @@ from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
 from app.services import measurement as svc
 from app.services.hubs.series import count_raw, read_buckets
 from app.services.measurement import ROLLUP_PAYLOAD_VERSION, mark_rollups_stale
-from app.services.schedule import _encrypt_into, decrypt_event
+from app.services.schedule import _encrypt_into, decrypt_event, generate_due_reminders
 from app.tasks import InlineDispatcher
 from tests.compaction_helpers import compact_family
 from tests.hub_helpers import resolve_ctx
@@ -105,6 +105,15 @@ class Fam:
             "value": value,
             "measured_at": at,
         } | extra
+
+    async def bell(self) -> list[str]:
+        """The series names of the reminders the bell shows."""
+        async with _db.SessionLocal() as s:
+            today = datetime.datetime.now(tz=datetime.UTC).date()
+            await generate_due_reminders(s, self.fid, today, Principal.worker("test"))
+            await s.commit()
+        shown = await self.send("GET", "notifications")
+        return [n["custom_metric"] for n in shown if n["kind"] == "reminder"]
 
     async def log(self, name, value=1.0, at=AT, **extra):
         return await self.send("POST", "measurements", json=self.reading(name, value, at, **extra))
@@ -392,6 +401,66 @@ async def test_a_typed_reading_meets_a_reminder_whose_series_a_device_spelled_ot
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("keyed", [True, False])
+async def test_a_device_reading_in_other_letters_clears_a_reminder(fam, keyed):
+    now = datetime.datetime.now(tz=datetime.UTC).isoformat()
+    event = await fam.remind("ketones")
+    await fam.remind("Water")
+    assert sorted(await fam.bell()) == ["Water", "ketones"]
+    await fam.batch(fam.reading("Ketones", 1.0, now), source="device", keyed=keyed)
+    if not keyed:
+        await fam.stored()  # a read with the family's keys names the reading
+    assert await fam.bell() == ["Water"]
+    shown = {e["id"]: e for e in await fam.send("GET", "events")}
+    assert shown[event["id"]]["custom_metric"] == "Ketones"
+    assert shown[event["id"]]["title"] == event["title"]
+
+
+@pytest.mark.asyncio
+async def test_a_reminder_keeps_a_spelling_that_readings_have(fam):
+    now = datetime.datetime.now(tz=datetime.UTC).isoformat()
+    await fam.log("ketones", 1.0)
+    await fam.remind("ketones")
+    await fam.batch(fam.reading("Ketones", 2.0, now), source="device")
+    assert await fam.bell() == ["ketones"]
+
+
+@pytest.mark.asyncio
+async def test_a_device_reading_leaves_a_private_reminder_alone(fam):
+    await fam.remind("ketones")
+    async with _db.SessionLocal() as s:
+        with with_vault_bundle(fam.keys(private=True)):
+            async with open_family_cipher(s, fam.fid, Principal.worker("t"), reason="t") as cipher:
+                event = await s.scalar(select(CalendarEvent))
+                content = decrypt_event(cipher, event)
+                event.exclude_from_processing = True
+                _encrypt_into(cipher, event, content, raw_custom_metric="ketones")
+        await s.commit()
+        before = event.title_ciphertext
+    await fam.batch(fam.reading("Ketones", 1.0), source="device")
+    async with _db.SessionLocal() as s:
+        assert await s.scalar(select(CalendarEvent.title_ciphertext)) == before
+
+
+@pytest.mark.asyncio
+async def test_history_copied_to_another_family_keeps_its_series_names(fam):
+    await fam.log("Ketones", 1.0)
+    await fam.batch(fam.reading("Water", 2.0), source="device")
+    other = await Fam.seed(fam.client, "other-family@example.com")
+    async with _db.SessionLocal() as s:
+        s.add(Membership(user_id=fam.uid, family_id=other.fid, role=Role.owner))
+        await s.execute(
+            update(FamilyMember).where(FamilyMember.id == other.mid).values(user_id=fam.uid)
+        )
+        await s.commit()
+    assert (await fam.send("POST", "profile-sync"))["mirrored"] == 2
+    async with _db.SessionLocal() as s:
+        copies = select(Measurement.custom_metric).where(Measurement.family_id == other.fid)
+        assert set(await s.scalars(copies)) == {"h1:v3blind"}  # the name is only in the sealed text
+    assert await other.stored() == [("Ketones", 1.0), ("Water", 2.0)]
+
+
+@pytest.mark.asyncio
 async def test_an_edit_that_keeps_the_series_name_does_not_ask_for_the_seed(fam):
     event = await fam.remind("ketones")
     await fam.batch(fam.reading("Water", 1.0), keyed=False, source="device")
@@ -440,7 +509,13 @@ async def test_a_hub_reads_the_packed_buckets_of_a_sealed_series(fam):
 @pytest.mark.asyncio
 async def test_an_archive_import_gives_a_reminder_the_spelling_of_its_readings(fam):
     await fam.remind("ketones")
+    async with _db.SessionLocal() as s:  # not open while the reading arrives, or it is respelled
+        await s.execute(update(CalendarEvent).values(status=EventStatus.cancelled))
+        await s.commit()
     await fam.batch(fam.reading("Ketones", 1.0), source="device")
+    async with _db.SessionLocal() as s:
+        await s.execute(update(CalendarEvent).values(status=EventStatus.scheduled))
+        await s.commit()
     principal = Principal.user(str(fam.uid))
     async with _db.SessionLocal() as s:
         with with_vault_bundle(fam.bundle):

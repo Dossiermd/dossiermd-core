@@ -426,12 +426,10 @@ async def _sealed_custom_metric_names(
     reminder already has. Once a series has readings, only their spelling counts. An open
     reminder that has another one takes it, or no typed reading could meet it. A private reminder
     is left out: an ordinary request doesn't carry the key that opens it."""
-    from app.models.schedule import CalendarEvent, EventStatus
     from app.security.boundary import require_ingest_seed
-    from app.security.envelope import SLOT_PRIVATE
     from app.security.tno_metadata import open_tno_grant_cipher
     from app.services.connector_ingest import UNNAMED_SERIES
-    from app.services.schedule import EventContent, decrypt_event, respell_reminder
+    from app.services.schedule import open_series_reminders, respell_reminder
 
     if await lacks_keys_to_replace(session, family_id):
         return []
@@ -453,31 +451,7 @@ async def _sealed_custom_metric_names(
         names = set((await sealed_series_names(session, family_id, member_id, cipher)).values())
         if not reminders:
             return sorted(names)
-        events = list(
-            await session.scalars(
-                select(CalendarEvent).where(
-                    CalendarEvent.family_id == family_id,
-                    CalendarEvent.member_id == member_id,
-                    CalendarEvent.metric_type == MetricType.other,
-                    CalendarEvent.custom_metric.is_not(None),
-                    CalendarEvent.status == EventStatus.scheduled,
-                    CalendarEvent.exclude_from_processing.is_(False),
-                    # One that is private through what it is linked to is sealed as private too.
-                    func.substr(CalendarEvent.title_ciphertext, 2, 1) != bytes([SLOT_PRIVATE]),
-                )
-            )
-        )
-
-        def _read_events() -> list[tuple[CalendarEvent, EventContent, str]]:
-            found = []
-            for event in events:
-                with contextlib.suppress(InvalidTag, ValueError, KeyError):
-                    content = decrypt_event(cipher, event)
-                    if event.custom_metric and not is_blinded(event.custom_metric):
-                        found.append((event, content, event.custom_metric))
-            return found
-
-        readable = await asyncio.to_thread(_read_events)
+        readable = await open_series_reminders(session, cipher, family_id, {member_id})
         with_readings = {_custom_key(name) for name in names}
         for event, content, name in readable:
             if _custom_key(name) in with_readings and name not in names:
@@ -486,6 +460,40 @@ async def _sealed_custom_metric_names(
         return sorted(names | {n for *_, n in readable if _custom_key(n) not in with_readings})
     finally:
         cipher.close()
+
+
+async def respell_reminders(
+    session: AsyncSession, cipher: FamilyCipher, written: list[Measurement]
+) -> None:
+    """Give open reminders the spelling of the custom series just written, unless a reading has
+    the reminder's own. Needs the family's crypto lock and rows whose names are readable."""
+    from sqlalchemy.orm.attributes import set_committed_value
+
+    from app.security.tno_metadata import blind_if_strict
+    from app.services.schedule import open_series_reminders, respell_reminder
+
+    names = {
+        (m.member_id, stored_custom_name(m)) for m in written if m.metric_type == MetricType.other
+    }
+    names = {(member_id, name) for member_id, name in names if name and not is_blinded(name)}
+    if not names:
+        return
+    await session.flush()
+    keys = {(member_id, _custom_key(name)) for member_id, name in names}
+    stored: dict[uuid.UUID, set[str]] = {}
+    for event, content, name in await open_series_reminders(
+        session, cipher, written[0].family_id, {member_id for member_id, _ in names}
+    ):
+        member_id = event.member_id
+        if (member_id, _custom_key(name)) in keys and (member_id, name) not in names:
+            if member_id not in stored:
+                found = await sealed_series_names(session, event.family_id, member_id, cipher)
+                stored[member_id] = set(found.values())
+            if (spelling := stored_spelling(stored[member_id], name)) != name:
+                await respell_reminder(session, cipher, event, content, spelling)
+                name = spelling
+        # The request may still compare the reminder with stored indexes, as the bell does.
+        set_committed_value(event, "custom_metric", blind_if_strict(cipher, "custom_metric", name))
 
 
 async def create_measurement(
@@ -588,6 +596,7 @@ async def create_measurement(
                 keys={rollup_key(measurement)},
                 principal=principal,
             )
+            await respell_reminders(session, active, [measurement])
             raw_cm = getattr(measurement, "_raw_custom_metric", None)
             if raw_cm:
                 from sqlalchemy.orm.attributes import set_committed_value
@@ -917,6 +926,7 @@ async def create_measurements_bulk(
                 keys={rollup_key(m) for m in rows} | left_keys,
                 principal=principal,
             )
+            await respell_reminders(session, active, rows)
             await session.flush()
             from sqlalchemy.orm.attributes import set_committed_value
 
