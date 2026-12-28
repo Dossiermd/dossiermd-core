@@ -99,36 +99,31 @@ async def lock_credential_user(
     return locked
 
 
-async def keys_to_wrap(session: AsyncSession, family_id: uuid.UUID) -> VaultKeyBundle | None:
+async def keys_to_wrap(session: AsyncSession, family_id: uuid.UUID) -> VaultKeyBundle:
     """The keys a new API key or AI assistant connection keeps: the standard key, and the seed
     that opens readings stored while nobody was signed in. 428 when the request carries neither
-    or not the current ones; None for a family whose keys the server holds. The caller zeroizes.
+    or not the current ones. The caller zeroizes.
 
     Call it again under the family lock before wrapping: a key change that committed while the
     request waited revoked every token, and would miss one that still gets the old keys."""
     from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3
     from app.security.grant_context import (
         resolve_vault_bundle_for_family,
         vault_key_epoch_mismatch_exception,
         vault_pending_batches_exception,
     )
 
-    key = (
-        await session.execute(
-            select(FamilyKey.custody_mode, FamilyKey.key_epoch).where(
-                FamilyKey.family_id == family_id
-            )
-        )
-    ).one_or_none()
-    if key is None or key.custody_mode != CUSTODY_TNO_V3:
-        return None
+    key_epoch = await session.scalar(
+        select(FamilyKey.key_epoch).where(FamilyKey.family_id == family_id)
+    )
+    if key_epoch is None:
+        raise LookupError(f"no encryption key provisioned for family {family_id}")
     bundle = resolve_vault_bundle_for_family(family_id)
     refusal = None
-    if bundle.key_epoch != key.key_epoch:
+    if bundle.key_epoch != key_epoch:
         refusal = vault_key_epoch_mismatch_exception(
             family_id=family_id,
-            expected_key_epoch=key.key_epoch,
+            expected_key_epoch=key_epoch,
             actual_key_epoch=bundle.key_epoch,
         )
     elif bundle.priv_vault_seed is None:
@@ -142,9 +137,7 @@ async def keys_to_wrap(session: AsyncSession, family_id: uuid.UUID) -> VaultKeyB
 async def require_keys_to_wrap(session: AsyncSession, family_id: uuid.UUID) -> None:
     """:func:`keys_to_wrap` before a password proof or an assistant's request is spent, so the
     app can send the same request again with the keys the refusal asks for."""
-    bundle = await keys_to_wrap(session, family_id)
-    if bundle is not None:
-        bundle.zeroize()
+    (await keys_to_wrap(session, family_id)).zeroize()
 
 
 async def mint_token(

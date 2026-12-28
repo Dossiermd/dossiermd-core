@@ -14,7 +14,6 @@ import pytest
 from sqlalchemy import select
 
 import app.db as db
-from app.config import get_settings
 from app.models import Base
 from app.security.envelope import SLOT_PRIVATE
 from tests.device_transport import DeviceTransport
@@ -34,12 +33,6 @@ OMITTED = "x-vault-private-omitted"
 
 def _day(offset: int) -> str:
     return (TODAY + datetime.timedelta(days=offset)).isoformat()
-
-
-@pytest.fixture(autouse=True)
-def _own_keys():
-    if get_settings().tno_mode != "enforce":
-        pytest.skip("needs a family whose keys live on its devices")
 
 
 @pytest.fixture

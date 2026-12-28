@@ -115,9 +115,9 @@ async def test_supplement_list_locks_before_select_and_refreshes_rotated_cached_
 
     from app.models.supplement import Supplement
     from app.schemas import SupplementCreate
-    from app.security.rotation import rotate_family_dek
     from app.services.supplement import create_supplement, list_supplements
     from tests.crypto_write_cases import DAY, PRINCIPAL, seed_crypto_family
+    from tests.key_change_helpers import change_family_keys
 
     seed = await seed_crypto_family(db_session)
     cached = await create_supplement(
@@ -130,7 +130,7 @@ async def test_supplement_list_locks_before_select_and_refreshes_rotated_cached_
     await db_session.commit()
     old_payload = cached.payload_ciphertext
     async with AsyncSession(db_session.bind, expire_on_commit=False) as rotating:
-        await rotate_family_dek(rotating, seed.family_id, PRINCIPAL)
+        await change_family_keys(rotating, seed.family_id, PRINCIPAL)
         await rotating.commit()
     execute = db_session.execute
     selected = []

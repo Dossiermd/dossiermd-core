@@ -824,6 +824,32 @@ def normalize_recovery_key(phrase: str) -> str:
     return " ".join(word for word in words if word).translate(_ASCII_LOWER)
 
 
+def derive_recovery_key(recovery_key: str, salt: bytes) -> bytes:
+    """The ``0x04`` wrapping key for a recovery phrase (Argon2id: run it off the event loop)."""
+    return hash_secret_raw(
+        secret=normalize_recovery_key(recovery_key).encode("utf-8"),
+        salt=salt,
+        time_cost=ARGON2_TIME_COST,
+        memory_cost=ARGON2_MEMORY_COST,
+        parallelism=ARGON2_PARALLELISM,
+        hash_len=ARGON2_HASH_LEN,
+        type=Argon2Type.ID,
+    )
+
+
+def seal_recovery_v4(
+    family_id: UUID | str, kdf_key: bytes, salt: bytes, nonce: bytes, raw_128: bytes
+) -> bytes:
+    """Seal the 128-byte vault bundle under a derived recovery key -> ``blob[173]``."""
+    if len(raw_128) != 128:
+        raise ValueError("v4 recovery payload must be 128 bytes")
+    if len(salt) != 16 or len(nonce) != 12:
+        raise ValueError("recovery wrap requires 16-byte salt and 12-byte nonce")
+    aad = f"dm-recovery-v4:{family_id}".encode("ascii")
+    ct = AESGCM(kdf_key).encrypt(nonce, raw_128, aad)
+    return bytes([RECOVERY_WRAP_V4_VERSION]) + salt + nonce + ct
+
+
 def wrap_recovery_v4(
     family_id: UUID | str,
     recovery_key: str,
@@ -833,25 +859,10 @@ def wrap_recovery_v4(
     _det_nonce: bytes | None = None,
 ) -> tuple[bytes, bytes]:
     """Wrap 128-byte TNO vault bundle under Argon2id ``0x04`` -> ``(salt[16], blob[173])``."""
-    if len(raw_128) != 128:
-        raise ValueError("v4 recovery payload must be 128 bytes")
     salt = _det_salt if _det_salt is not None else os.urandom(16)
     nonce = _det_nonce if _det_nonce is not None else os.urandom(12)
-    if len(salt) != 16 or len(nonce) != 12:
-        raise ValueError("recovery wrap requires 16-byte salt and 12-byte nonce")
-    norm = normalize_recovery_key(recovery_key)
-    kdf_key = hash_secret_raw(
-        secret=norm.encode("utf-8"),
-        salt=salt,
-        time_cost=ARGON2_TIME_COST,
-        memory_cost=ARGON2_MEMORY_COST,
-        parallelism=ARGON2_PARALLELISM,
-        hash_len=ARGON2_HASH_LEN,
-        type=Argon2Type.ID,
-    )
-    aad = f"dm-recovery-v4:{family_id}".encode("ascii")
-    ct = AESGCM(kdf_key).encrypt(nonce, raw_128, aad)
-    return salt, bytes([RECOVERY_WRAP_V4_VERSION]) + salt + nonce + ct
+    kdf_key = derive_recovery_key(recovery_key, salt)
+    return salt, seal_recovery_v4(family_id, kdf_key, salt, nonce, raw_128)
 
 
 def unwrap_recovery_v4(
@@ -865,16 +876,7 @@ def unwrap_recovery_v4(
     salt = wrapped[1:17]
     nonce = wrapped[17:29]
     ct = wrapped[29:]
-    norm = normalize_recovery_key(recovery_key)
-    kdf_key = hash_secret_raw(
-        secret=norm.encode("utf-8"),
-        salt=salt,
-        time_cost=ARGON2_TIME_COST,
-        memory_cost=ARGON2_MEMORY_COST,
-        parallelism=ARGON2_PARALLELISM,
-        hash_len=ARGON2_HASH_LEN,
-        type=Argon2Type.ID,
-    )
+    kdf_key = derive_recovery_key(recovery_key, salt)
     aad = f"dm-recovery-v4:{family_id}".encode("ascii")
     raw_128 = AESGCM(kdf_key).decrypt(nonce, ct, aad)
     if len(raw_128) != 128:

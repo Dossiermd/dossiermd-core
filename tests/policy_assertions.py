@@ -3,7 +3,7 @@
 import sys
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import wraps
 
 import httpx
@@ -23,9 +23,20 @@ class EffectCounts:
     password_work: int = 0
     mail_bodies: int = 0
     extraction_calls: int = 0
+    # Everything opened but a name; a caller that expects none asserts it, ``assert_zero`` doesn't.
+    content_decrypts: int = field(default=0, compare=False)
 
     def assert_zero(self):
         assert self == EffectCounts()
+
+
+# A name a signed-in person's own request shows. Families that hold their own keys seal it, so
+# opening it is a decrypt; it is not the content these tests guard.
+_NAME_COLUMNS = (b"filename_ciphertext", b"display_name_ciphertext")
+
+
+def is_name(context):
+    return isinstance(context, bytes) and context.rpartition(b"|")[2] in _NAME_COLUMNS
 
 
 def row_of(context):
@@ -104,8 +115,13 @@ def no_policy_effects(monkeypatch, *, forbidden_contexts=(), only_when=None):
         decrypt = FamilyCipher.decrypt
 
         def decrypted(self, *args, **kwargs):
-            if row_of(kwargs.get("context")) in forbidden_contexts and (
-                only_when is None or only_when()
+            context = kwargs.get("context")
+            if not is_name(context):
+                counts.content_decrypts += 1
+            if (
+                row_of(context) in forbidden_contexts
+                and not is_name(context)
+                and (only_when is None or only_when())
             ):
                 counts.forbidden_decrypts += 1
             return decrypt(self, *args, **kwargs)

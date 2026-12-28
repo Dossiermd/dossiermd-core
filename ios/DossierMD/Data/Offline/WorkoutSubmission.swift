@@ -211,8 +211,8 @@ func replayUnreachable(_ status: Int, _ contentType: String?) -> Bool {
 /// TWIN: Android data/offline/ReplayDispatch.kt `replayMayBlameEntry`.
 func replayMayBlameEntry(_ status: Int) -> Bool { status >= 400 && ![401, 408, 429].contains(status) }
 
-/// The 428 codes a keyed request gets when this device did not send the family keys it needs
-/// (`custody_mode=tno_v3`). `ApiService.replayQuickLogReceipt` already re-sends once with keys when
+/// The 428 codes a keyed request gets when this device did not send the family keys it needs.
+/// `ApiService.replayQuickLogReceipt` already re-sends once with keys when
 /// it holds them, so one that reaches the drain means the keys are not on hand right now (app
 /// locked, vault not yet unlocked, an epoch this device has not caught up with). Never a verdict
 /// on the entry: the drain stops with every entry live, as for the restore 503, and the next

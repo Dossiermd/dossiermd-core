@@ -120,11 +120,11 @@ async def test_departure_factor_checks_share_the_signin_budget(client, operation
         "/auth/login", json={"email": email, "password": "correct horse battery staple"}
     )
     challenge = signin.json()["challenge"]
-    for _ in range(5):
-        refused = await client.post(
-            "/auth/2fa/verify", json={"challenge": challenge, "code": "wrong-code"}
-        )
-        assert refused.status_code == 400, refused.text
+    refused = [
+        await client.post("/auth/2fa/verify", json={"challenge": challenge, "code": "wrong-code"})
+        for _ in range(5)
+    ]
+    assert (refused[0].status_code, refused[-1].status_code) == (400, 429), refused[-1].text
     response = await client.post(path, headers=_auth(token), json=body)
     assert response.status_code == 429, response.text
     assert response.headers["Retry-After"]
@@ -319,12 +319,10 @@ async def test_concurrent_family_erasure_is_404(
     import uuid
     from unittest.mock import AsyncMock
 
-    from httpx import ASGITransport, AsyncClient
     from sqlalchemy import select
 
     import app.db as db
     from app.config import get_settings
-    from app.main import app
     from app.models.audit import AuditAction, AuditLog
     from app.models.erasure import ErasureRequest, ErasureSideEffect
     from app.models.family import Family, Membership, Role
@@ -390,14 +388,11 @@ async def test_concurrent_family_erasure_is_404(
 
     monkeypatch.setattr("app.api.family_erase.cut_family", finish_winner_after_conflict)
     monkeypatch.setattr(cut, "new_request", commit_competitor_after_validation)
-    async with AsyncClient(
-        transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
-    ) as erase_client:
-        response = await erase_client.post(
-            f"/families/{unit_id}/erase",
-            json={"password": "correct horse battery staple", "confirm": "DELETE"},
-            headers=_auth(owner_token),
-        )
+    response = await client.post(
+        f"/families/{unit_id}/erase",
+        json={"password": "correct horse battery staple", "confirm": "DELETE"},
+        headers=_auth(owner_token),
+    )
     assert response.status_code == 404, response.text
     assert response.json() == {"detail": "family not found"}
     assert len(duplicate_conflicts) == 1
@@ -1731,7 +1726,8 @@ async def test_departure_credential_refusal_preserves_session_and_counts_failure
     from app.services.ratelimit import auth_account_key
 
     failure = memory_auth_policy.failures.get(auth_account_key(before["email"]))
-    assert (failure["count"] if failure else 0) == (0 if credential == "missing_factor" else 1)
+    # Asking for the password counts one until the whole form is accepted; a wrong code adds one.
+    assert failure["count"] == (2 if credential == "wrong_factor" else 1)
 
 
 @pytest.mark.asyncio

@@ -1132,7 +1132,8 @@ async def test_preview_opens_the_crypto_boundary_exactly_once(client):
     assert resp.status_code == 201, resp.text
     new = [r for r in await unwrap_rows() if r["id"] not in before]
     assert len(new) == 1, f"preview opened the boundary {len(new)} times: {new}"
-    assert new[0]["reason"] == "1 key unwrap"
+    # One for the person's sealed name, one for the whole preview.
+    assert new[0]["reason"] == "2 key unwraps"
 
 
 # --- the two-phase import: commit ----------------------------------------------
@@ -2104,6 +2105,8 @@ async def test_oauth_completion_member_lock_allows_sync_foreign_key_checks(clien
     monkeypatch.setattr(oh, "exchange_code", AsyncMock(return_value={"access_token": "grant"}))
     monkeypatch.setattr(oh, "ensure_fresh", AsyncMock(side_effect=lambda c, p, bundle: bundle))
     monkeypatch.setattr(oh, "fetch_readings", AsyncMock(return_value=oh.FetchResult([], [])))
+    # The first request with the keys re-seals the names the sign-up left, under their own locks.
+    await client.get(f"/families/{family}/members", headers=_auth(token))
     locks = []
 
     def track_sql(connection, cursor, statement, parameters, context, executemany):
@@ -2114,7 +2117,10 @@ async def test_oauth_completion_member_lock_allows_sync_foreign_key_checks(clien
             getattr(table, "name", None) in {"family_members", "integrations"}
             for table in stmt.get_final_froms()
         ):
-            locks.append(str(stmt.compile(dialect=postgresql.dialect())))
+            sql = str(stmt.compile(dialect=postgresql.dialect()))
+            # Not the re-sealing of what arrived without keys, which picks rows by their first byte.
+            if "substr(" not in sql:
+                locks.append(sql)
 
     engine = db.SessionLocal.kw["bind"].sync_engine
     event.listen(engine, "before_cursor_execute", track_sql)

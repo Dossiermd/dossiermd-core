@@ -373,17 +373,13 @@ async def _encrypt_shared_record(
             cek, context=shared.cek_context("cek_wrapped_owner")
         )
 
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3, open_public_family_cipher
+    from app.security.boundary import open_public_family_cipher
     from app.security.grant_context import peek_vault_bundle_for_family
 
-    recip_mode = await session.scalar(
-        select(FamilyKey.custody_mode).where(FamilyKey.family_id == recipient_family_id)
-    )
     recip_unlocked = peek_vault_bundle_for_family(recipient_family_id)
     if recip_unlocked is not None:
         recip_unlocked.zeroize()
-    if recip_mode == CUSTODY_TNO_V3 and recip_unlocked is None:
+    if recip_unlocked is None:
         # Another family writes here: its own small pending-batch allowance (``outsider``).
         async with open_public_family_cipher(
             session, recipient_family_id, outsider=True

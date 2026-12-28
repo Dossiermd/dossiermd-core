@@ -84,7 +84,6 @@ async def test_share_link_lets_anyone_view_then_revoke_blocks(client):
     view = await document_content(client, public_token)
     assert view.status_code == 200
     assert view.content == DOC
-    assert view.headers["content-disposition"].startswith("inline")
 
     # It's listed as active, then revoked, then dead.
     links = (
@@ -230,7 +229,9 @@ async def test_collection_zips_use_flat_safe_names_for_hostile_stored_labels(cli
     async with db.SessionLocal() as session:
         for key, hostile in _HOSTILE_STORED_NAMES.items():
             await session.execute(
-                update(Document).where(Document.id == uuid.UUID(ids[key])).values(filename=hostile)
+                update(Document)
+                .where(Document.id == uuid.UUID(ids[key]))
+                .values(filename=hostile, filename_ciphertext=None)
             )
         await session.execute(
             update(Document)
@@ -243,27 +244,17 @@ async def test_collection_zips_use_flat_safe_names_for_hostile_stored_labels(cli
         f"/families/{unit_id}/collections/{collection_id}/download", headers=_auth(token)
     )
     assert authed.status_code == 200, authed.text
-    link = await client.post(
-        f"/families/{unit_id}/collections/{collection_id}/share-links",
-        json={"expires_in_days": 1, "password_protect": False},
-        headers=_auth(token),
-    )
-    assert link.status_code == 201, link.text
-    public = await document_content(client, _token_from_url(link.json()["url"]))
-    assert public.status_code == 200, public.text
     from tests.test_output_encoding import assert_safe_disposition
 
-    for response in (authed, public):
-        assert_safe_disposition(response.headers["content-disposition"], f"{collection_id}.zip")
-        assert response.headers["cache-control"] == "no-store"
-        assert response.headers["x-content-type-options"] == "nosniff"
+    assert_safe_disposition(authed.headers["content-disposition"], f"{collection_id}.zip")
+    assert authed.headers["cache-control"] == "no-store"
+    assert authed.headers["x-content-type-options"] == "nosniff"
 
     def entries(body: bytes) -> list[tuple[str, str]]:
         with zipfile.ZipFile(io.BytesIO(body)) as archive:
             return [(n, hashlib.sha256(archive.read(n)).hexdigest()) for n in archive.namelist()]
 
     listed = entries(authed.content)
-    assert entries(public.content) == listed
     names = [name for name, _ in listed]
     # Opaque UUID names; an active or mismatched slice is .bin, never its label's suffix.
     sent = ("pdf", "txt", "html", "svg")
@@ -283,61 +274,20 @@ async def test_collection_zips_use_flat_safe_names_for_hostile_stored_labels(cli
     assert {stored[ids[k]] for k in _HOSTILE_STORED_NAMES} == set(_HOSTILE_STORED_NAMES.values())
 
 
-@pytest.mark.asyncio
-async def test_a_busy_public_collection_build_is_retryable_not_a_dead_link(client, monkeypatch):
-    """Full ZIP slots answer the public collection read with the retryable 503, after
-    the token/servable/password checks, and the refused read is not counted as an access."""
-    import threading
-
-    from app.services import zip_build
-
-    token, unit_id, self_id = await _ctx(client, "busy-collection@example.com")
-    created = await client.post(
-        f"/families/{unit_id}/collections",
-        data={"member_id": self_id, "name": "Synthetic study"},
-        files=[("files", ("a.txt", b"Synthetic slice", "text/plain"))],
-        headers=_auth(token),
-    )
-    assert created.status_code == 201, created.text
-    link = await client.post(
-        f"/families/{unit_id}/collections/{created.json()['id']}/share-links",
-        json={"expires_in_days": 1, "password_protect": False},
-        headers=_auth(token),
-    )
-    assert link.status_code == 201, link.text
-    slots = threading.BoundedSemaphore(1)
-    monkeypatch.setattr(zip_build, "_ZIP_SLOTS", slots)
-    assert slots.acquire(blocking=False)  # the process is full
-    public = await document_content(client, _token_from_url(link.json()["url"]))
-    assert public.status_code == 503, public.text
-    assert public.json()["detail"]["code"] == "zip_busy"
-    assert public.headers["retry-after"] == "1"
-    assert "no-store" in public.headers["cache-control"]
-    async with db.SessionLocal() as session:
-        stored = await session.get(DocumentShareLink, uuid.UUID(link.json()["id"]))
-        assert stored.access_count == 0
-    # An unknown token is still the uniform dead link, never the busy answer (no oracle).
-    unknown = await document_content(client, "not-a-real-token")
-    assert unknown.status_code == 404
-    slots.release()
-    served = await document_content(client, _token_from_url(link.json()["url"]))
-    assert served.status_code == 200, served.text
-
-
 @pytest.mark.security_foundation
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("stored", "suffix", "public_disposition"),
+    ("stored", "suffix"),
     [
-        ("labs.pdf", "pdf", "inline"),
-        ("C:" + chr(92) + "x" + chr(13) + chr(10) + 'X-Test: 1";.pdf', "bin", "attachment"),
-        ("r" + chr(0xE9) + "sum" + chr(0xE9) + "-" + chr(0x60A3) + ".html", "bin", "attachment"),
+        ("labs.pdf", "pdf"),
+        ("C:" + chr(92) + "x" + chr(13) + chr(10) + 'X-Test: 1";.pdf', "bin"),
+        ("r" + chr(0xE9) + "sum" + chr(0xE9) + "-" + chr(0x60A3) + ".html", "bin"),
     ],
     ids=["safe-control", "crlf-quote", "unicode-active-suffix"],
 )
-async def test_document_downloads_encode_c3_names(client, stored, suffix, public_disposition):
-    """Session and public document headers carry the UUID name through one
-    ASCII + RFC 5987 encoder; a stored label never reaches the header."""
+async def test_document_downloads_encode_c3_names(client, stored, suffix):
+    """A download carries the UUID name through one ASCII + RFC 5987 encoder; a stored label
+    never reaches the header."""
     from sqlalchemy import update
 
     from app.models.document import Document
@@ -347,29 +297,21 @@ async def test_document_downloads_encode_c3_names(client, stored, suffix, public
     doc_id = await _upload(client, token, unit_id, self_id)
     async with db.SessionLocal() as session:
         await session.execute(
-            update(Document).where(Document.id == uuid.UUID(doc_id)).values(filename=stored)
+            update(Document)
+            .where(Document.id == uuid.UUID(doc_id))
+            .values(filename=stored, filename_ciphertext=None)
         )
         await session.commit()
-    session_download = await client.get(
+    response = await client.get(
         f"/families/{unit_id}/documents/{doc_id}/content", headers=_auth(token)
     )
-    link = await client.post(
-        f"/families/{unit_id}/documents/{doc_id}/share-links",
-        json={"expires_in_days": 1, "password_protect": False},
-        headers=_auth(token),
-    )
-    assert link.status_code == 201, link.text
-    public = await document_content(client, _token_from_url(link.json()["url"]))
-    for response, disposition in ((session_download, "attachment"), (public, public_disposition)):
-        assert response.status_code == 200, response.text
-        assert response.content == DOC
-        assert "x-test" not in response.headers
-        assert_safe_disposition(
-            response.headers["content-disposition"], f"{doc_id}.{suffix}", disposition
-        )
-        assert response.headers["cache-control"] == "no-store"
-        assert response.headers["x-content-type-options"] == "nosniff"
-        assert "sandbox" in response.headers["content-security-policy"]
+    assert response.status_code == 200, response.text
+    assert response.content == DOC
+    assert "x-test" not in response.headers
+    assert_safe_disposition(response.headers["content-disposition"], f"{doc_id}.{suffix}")
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert "sandbox" in response.headers["content-security-policy"]
 
 
 # --- Who may revoke an outward link -------------------------------------------------

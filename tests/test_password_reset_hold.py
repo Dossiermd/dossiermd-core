@@ -85,33 +85,6 @@ async def _placed(client, mail) -> None:
     assert reply.status_code == 202, reply.text
 
 
-async def test_a_reset_with_totp_is_immediate_and_strips_passkeys(
-    client,
-    mail,
-    enforced_mode,  # noqa: F811
-):
-    """An attacker-added passkey goes at once, because password + TOTP still gates."""
-    await _passkey_only(client)
-    await enable_totp(EMAIL, age_hours=48)
-    token = await reset_token_for(client, mail, EMAIL)
-    reply = await reset(client, token)
-    assert reply.status_code == 204, reply.text
-    assert await _hold() is None
-    assert await passkey_ids(EMAIL) == set()
-    assert await _audits(AuditAction.password_reset_held) == 0
-
-
-async def test_a_reset_with_neither_factor_is_immediate(
-    client,
-    mail,
-    enforced_mode,  # noqa: F811
-):
-    await _register(client, EMAIL, DEVICE)
-    token = await reset_token_for(client, mail, EMAIL)
-    assert (await reset(client, token)).status_code == 204
-    assert await _hold() is None
-
-
 async def test_a_passkey_only_reset_is_held_and_changes_nothing(
     client,
     mail,
@@ -173,10 +146,10 @@ async def test_the_link_is_spent_by_a_hold(
     again = await reset(client, token, "a second new passphrase 456")
     # The spent link's uniform open refusal.
     assert again.status_code == 404, again.text
-    assert (await _hold()).password_hash
+    assert await _hold() is not None
 
 
-async def test_a_replacement_swaps_the_hash_and_restarts_the_clock(
+async def test_a_replacement_swaps_the_credential_and_restarts_the_clock(
     client,
     mail,
     memory_auth_policy,
@@ -185,6 +158,7 @@ async def test_a_replacement_swaps_the_hash_and_restarts_the_clock(
     await _passkey_only(client)
     await _placed(client, mail)
     first = await _hold()
+    staged = (await account(EMAIL)).staged_credential["opaque_record"]
     earlier = first.release_at - timedelta(hours=5)
     async with db.SessionLocal() as session:
         await session.execute(update(PasswordResetHold).values(release_at=earlier))
@@ -196,7 +170,7 @@ async def test_a_replacement_swaps_the_hash_and_restarts_the_clock(
     reply = await reset(client, token, "a second new passphrase 456")
     assert reply.status_code == 202, reply.text
     second = await _hold()
-    assert second.password_hash != first.password_hash
+    assert (await account(EMAIL)).staged_credential["opaque_record"] != staged
     # The replacement's password gets the full 72 hours of notice, not the 67 left on the first.
     assert second.release_at > first.release_at
     assert second.id == first.id
@@ -267,20 +241,20 @@ async def test_a_changed_email_cancels_at_release(
     assert await _audits(AuditAction.password_reset_hold_cancelled) == 1
 
 
-async def test_enabling_totp_keeps_the_hold_but_cancels_at_release(
+async def test_an_authenticator_app_added_meanwhile_stays_through_the_release(
     client,
     mail,
     enforced_mode,  # noqa: F811
 ):
+    """It is still asked for at sign-in, so it neither stops nor weakens the reset."""
     await _passkey_only(client)
     await _placed(client, mail)
-    before = await account(EMAIL)
     await enable_totp(EMAIL, age_hours=0)
-    assert await _hold() is not None
     await _make_due()
-    assert await _release() == 0
-    assert await _hold() is None
-    assert (await account(EMAIL)).password_hash == before.password_hash
+    assert await _release() == 1
+    assert (await account(EMAIL)).totp_enabled is True
+    signed_in = await password_login(client, EMAIL, NEW_PASSWORD, device=DEVICE)
+    assert signed_in.status_code == 200 and "access_token" not in signed_in.json()
 
 
 async def test_an_inactive_account_cancels_at_release(
@@ -307,7 +281,7 @@ async def test_one_bad_row_does_not_block_the_rest(client, mail, monkeypatch):
     async def broken(*args, **kwargs):
         raise RuntimeError("store failure")
 
-    monkeypatch.setattr(holds, "apply_reset_locked", broken)
+    monkeypatch.setattr(holds, "apply_opaque_reset_locked", broken)
     assert await _release() == 0
     assert await _hold() is not None  # retried next minute
 
@@ -315,14 +289,17 @@ async def test_one_bad_row_does_not_block_the_rest(client, mail, monkeypatch):
 async def test_change_password_deletes_the_hold(
     client,
     mail,
+    monkeypatch,
     enforced_mode,  # noqa: F811
 ):
     registered = await _passkey_only(client)
     await _placed(client, mail)
+    (passkey,) = await passkey_ids(EMAIL)
+    _passkey_proves(monkeypatch, passkey)
     reply = await client.post(
         "/auth/change-password",
         headers=_auth(registered["access_token"]),
-        json={"current_password": PASSWORD, "new_password": NEW_PASSWORD},
+        json={"current_password": PASSWORD, "new_password": NEW_PASSWORD, **_PASSKEY_PROOF},
     )
     assert reply.status_code == 200, reply.text
     assert await _hold() is None

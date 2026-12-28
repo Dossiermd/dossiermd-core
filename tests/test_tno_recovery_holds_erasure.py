@@ -276,7 +276,7 @@ async def test_sending_hold_ends_never_raises_into_a_finished_request(client, mo
 # ---------------------------------------------------------------- 5
 
 
-async def test_a_strict_toggle_without_proof_checks_recent_auth_before_any_lock(
+async def test_a_strict_toggle_without_a_password_proof_is_refused_before_any_lock(
     client, monkeypatch
 ):
     from app.api import opaque_auth
@@ -289,21 +289,15 @@ async def test_a_strict_toggle_without_proof_checks_recent_auth_before_any_lock(
         order.append("lock")
         return await real_lock(*args, **kwargs)
 
-    real_auth = opaque_auth.require_recent_auth
-
-    async def recent(*args, **kwargs):
-        order.append("recent_auth")
-        return await real_auth(*args, **kwargs)
-
     monkeypatch.setattr(opaque_auth, "acquire_family_crypto_lock", lock)
-    monkeypatch.setattr(opaque_auth, "require_recent_auth", recent)
     r = await client.post(
         "/auth/strict-tno",
         headers=_auth(token),
         json={"family_id": unit_id, "strict_tno": True},
     )
-    assert r.status_code == 428, r.text
-    assert order == ["recent_auth"]  # refused with no lock ever taken
+    assert r.status_code == 400, r.text
+    assert r.json()["detail"] == "current OPAQUE credential proof is required"
+    assert order == []
 
 
 # ---------------------------------------------------------------- 6

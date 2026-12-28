@@ -938,7 +938,8 @@ async def test_archive_round_trips_into_another_unit(client):
         )
     ).json()
     assert len(entries) == 1
-    assert entries[0]["text"] == "Felt good after the walk."
+    # The words stay sealed to their author's device; another login's copy can't open them.
+    assert entries[0]["text"] == "" and entries[0]["encrypted_text"]
     assert entries[0]["mood"] == 4 and entries[0]["tags"] == ["exercise", "outdoors"]
 
     social = (
@@ -2812,7 +2813,12 @@ async def test_hostile_labels_archive_round_trip(client):
         ).all()
         assert len(docs) == len(L25_DOC_NAMES)
         for doc_id, name in zip(docs, L25_DOC_NAMES, strict=True):
-            await s.execute(update(Document).where(Document.id == doc_id).values(filename=name))
+            # Unsealed, as an import from an older database could leave it.
+            await s.execute(
+                update(Document)
+                .where(Document.id == doc_id)
+                .values(filename=name, filename_ciphertext=None)
+            )
         await s.execute(
             update(Family).where(Family.id == uuid.UUID(unit_id)).values(name=L25_FAMILY)
         )

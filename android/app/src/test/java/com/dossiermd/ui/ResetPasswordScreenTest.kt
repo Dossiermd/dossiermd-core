@@ -76,8 +76,14 @@ class ResetPasswordScreenTest {
     private fun json(code: Int, body: Any): MockResponse =
         MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(AppGson.toJson(body))
 
+    private fun signedOutModel(): MainViewModel {
+        val repo = api.repository()
+        compose.clearSessionStore(repo.tokens)
+        return testViewModel(repo)
+    }
+
     private fun open(token: String = "tok-1"): MainViewModel {
-        val vm = testViewModel(api.repository())
+        val vm = signedOutModel()
         PendingReset.open(ResetLink(token, env = null))
         compose.renderScreen { AppRootContent(vm, foregroundServices = false) }
         compose.awaitText(RESET_TITLE)
@@ -196,20 +202,6 @@ class ResetPasswordScreenTest {
         compose.awaitText(RESET_OUTCOME_UNKNOWN)
     }
 
-    @Test fun aCompatServersRefusalPointsToTheBrowser() {
-        onReset()
-        api.on("auth/vault-epoch", AppGson.toJson(mapOf(
-            "epoch" to fixtureGrantEpoch(), "recovery_escrow_enabled" to false, "tno_mode" to "compat")))
-        api.onMethodResponse("auth/opaque/reset/start", "POST") {
-            json(400, mapOf("detail" to mapOf("code" to "reset_unavailable", "message" to "This reset link has expired.")))
-        }
-        open()
-        compose.onNodeWithText("Email").performTextInput("maya@example.com")
-        compose.onNodeWithText("New password").performTextInput("a brand new password")
-        compose.onNodeWithText("Continue").performScrollTo().performClick()
-        compose.awaitText(RESET_OPEN_IN_BROWSER)
-    }
-
     @Test fun theSeventyTwoHourStartNeedsNoPastedLink() {
         onReset(escrow = true)
         open()
@@ -230,7 +222,7 @@ class ResetPasswordScreenTest {
     }
 
     @Test fun aLinkForAnotherServerSendsNothingUntilThePersonMovesThere() {
-        val vm = testViewModel(api.repository())
+        val vm = signedOutModel()
         PendingReset.open(ResetLink("tok-1", ApiEnv.PROD_US))
         compose.renderScreen { AppRootContent(vm, foregroundServices = false) }
         compose.awaitText(resetOtherServer(ApiEnv.PROD_US.label, signedIn = false))
@@ -240,7 +232,7 @@ class ResetPasswordScreenTest {
     }
 
     @Test fun thePastedLinkOnTheSignInScreenOpensTheSameScreen() {
-        val vm = testViewModel(api.repository())
+        val vm = signedOutModel()
         compose.renderScreen { LoginScreen(vm) }
         compose.onNodeWithText("Forgot password?").performScrollTo().performClick()
         compose.onNodeWithText(PASTE_RESET_LINK).performScrollTo().performClick()

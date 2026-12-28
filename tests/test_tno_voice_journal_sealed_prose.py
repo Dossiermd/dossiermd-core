@@ -12,7 +12,6 @@ import datetime
 import pytest
 
 from app.security.envelope import encrypt_journal_prose
-from tests.test_tno_account_support import password_era_custody
 from tests.test_voice import _auth, _unit
 
 pytestmark = pytest.mark.asyncio
@@ -32,9 +31,7 @@ async def _entry(client, token: str, fid: str, me: str) -> dict:
     return resp.json()[0]
 
 
-async def test_voice_journal_keeps_and_accepts_sealed_prose(client, monkeypatch):
-    # A password-era family (the shared voice fixtures register one): compat custody.
-    password_era_custody(monkeypatch)
+async def test_voice_journal_keeps_and_accepts_sealed_prose(client):
     token, fid, me = await _unit(client, "voice-sealed@example.com")
     uid = (await client.get("/me", headers=_auth(token))).json()["id"]
     day = datetime.date.today().isoformat()

@@ -4,6 +4,7 @@ import json
 import uuid
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -423,7 +424,7 @@ async def run_claim_authority_race(
         name = session.info.get("claim_race_actor")
         gate = name is not None and family_id == fid and not session.info.get("claim_race_locked")
         if gate:
-            # Mint rolls back after KDF, so its initial checkout may no longer be this backend.
+            # Mint rolls back after the proof, so its initial checkout may no longer be this backend.
             pids[name] = await session.scalar(text("SELECT pg_backend_pid()"))
         if gate and name == second:
             await holder.arrived.wait()
@@ -451,8 +452,7 @@ async def run_claim_authority_race(
     @asynccontextmanager
     async def actor_session(name):
         if competitor == "mint":
-            # Match get_session: KDF admission opens a separate lease from session.bind.
-            # A participant's connection binding cannot perform that engine checkout.
+            # Match get_session, whose session may move to another connection after a rollback.
             async with AsyncSession(bind=race.engine, expire_on_commit=False) as session:
                 yield session
         else:
@@ -485,8 +485,6 @@ async def run_claim_authority_race(
                 try:
                     if competitor == "mint":
                         if name == second:
-                            # The one-family KDF lease refuses overlap; race the domain
-                            # writes only after the holder has released its real KDF lease.
                             await holder.arrived.wait()
                         issuer = await session.get(
                             User, case.issuer_ids[0 if name == "claim" else 1]
@@ -495,7 +493,7 @@ async def run_claim_authority_race(
                         grant = await units_api.create_claim_grant(
                             fid,
                             mid,
-                            ClaimGrantCreate(claimant_user_id=uid, current_password=PASSWORD),
+                            ClaimGrantCreate(claimant_user_id=uid),
                             Request(
                                 {"type": "http", "headers": [(b"authorization", b"Bearer race")]}
                             ),
@@ -519,19 +517,18 @@ async def run_claim_authority_race(
                         )
                         statuses[name] = 200
                     elif competitor in ("accept", "graduate"):
-                        password_hash, transport = prepared
-                        offer, proof, password = proof_parts(data["proof"])
+                        offer, proof, secret, account = proof_parts(data["proof"])
                         result = await auth._finish_proved_invitation(
                             session,
                             data["request"],
                             offer,
                             proof,
-                            password,
-                            password_hash=password_hash,
-                            prepared=transport,
+                            secret,
+                            prepared=prepared,
                             redis=data["redis"],
                             dispatcher=HeldDispatcher(),
                             response=Response(),
+                            opaque=account,
                         )
                         results.append(json.loads(result.body))
                         statuses[name] = 201
@@ -600,6 +597,14 @@ async def run_claim_authority_race(
         # Wrap the actual shared advisory lock call at every relevant imported binding.
         for module in (deps, units, units_api, retention, claim_grants):
             stack.enter_context(patch.object(module, "acquire_family_crypto_lock", gated_lock))
+        if competitor == "mint":
+            # The issuer's proof is the HTTP lane's subject; this race is about lock order.
+            proof = AsyncMock(return_value=SimpleNamespace(credential_epoch=None))
+            for name, stand_in in (
+                ("prepare_mutation_reauthentication", proof),
+                ("consume_mutation_reauthentication", AsyncMock()),
+            ):
+                stack.enter_context(patch.object(auth, name, stand_in))
         await race.run(lambda: actor("claim"), lambda: actor("other"), coordinate)
     await data["mail"].flush()
     # Claim, cancellation, age edit and successful proof do not send mail. Demotion may

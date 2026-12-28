@@ -128,10 +128,9 @@ async def _new_login_key(client, account, change_id: str | None = CHANGE):
 
 
 @pytest.fixture
-async def account(client, enforced_mode, monkeypatch):
+async def account(client, enforced_mode):
     from tests.test_tno_account_support import register
 
-    monkeypatch.setattr(enforced_mode.settings, "tno_mode", "enforce")
     return await register(client, email="login-key-lost@example.com", password=PASSWORD)
 
 

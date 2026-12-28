@@ -371,7 +371,6 @@ async def cut_family(
                 active=False,
                 wrapped_share_a=None,
                 wrapped_share_b=None,
-                wrapped_vault_bundle=None,
                 wrapped_emergency_key=None,
                 sealed_approval=None,
             )

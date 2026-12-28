@@ -27,6 +27,7 @@ from app.services.profile_sync import lock_profile_families
 from app.services.route_import import MAX_ROUTE_POINTS
 from app.services.sleep import list_sleep_entries, update_sleep_entry
 from tests.connector_policy_support import configured_connectors  # noqa: F401
+from tests.device_transport import open_families_on_the_server
 from tests.test_oauth_sync import _creator_user_id
 from tests.test_sleep import _auth, _ctx, _night
 from tests.test_workout_route import _ROUTE
@@ -642,10 +643,15 @@ async def test_an_unreadable_stored_workout_fails_only_its_own_item(client, monk
 
     _, family, member = await _ctx(client, "activity-unreadable@example.com")
     monkeypatch.setattr(oh, "_now", lambda: dt.datetime(2024, 2, 1, tzinfo=dt.UTC))
+    open_families_on_the_server(monkeypatch.setattr)  # as in a sync the person asks for
     bad = replace(workout(), external_id="oura:bad")
 
     async def load(*args):
-        return {"access_token": "test", "expires_at": "2030-01-01T00:00:00Z"}
+        return {
+            "access_token": "test",
+            "expires_at": "2030-01-01T00:00:00Z",
+            oh.DEDUP_KEY: "A" * 43,  # every stored grant has one
+        }
 
     async def fresh(client, provider, bundle):
         return bundle

@@ -150,7 +150,7 @@ async def test_read_cipher_holds_off_dek_rotation_until_it_commits(pg_race, pg_c
     """(d) What the lock protects: a reader decrypts under ONE key generation. Rotation
     re-encrypts every row; it must not commit between the reader's key and row reads."""
     from app.models.family_key import FamilyKey
-    from app.security.rotation import rotate_family_dek
+    from tests.key_change_helpers import change_family_keys
 
     _, fid, _ = await _seeded_family(pg_client)
     async with (
@@ -181,7 +181,7 @@ async def test_read_cipher_holds_off_dek_rotation_until_it_commits(pg_race, pg_c
 
         async def rotate():
             await read_started.wait()
-            await rotate_family_dek(rotator.session, fid, PRINCIPAL)
+            await change_family_keys(rotator.session, fid, PRINCIPAL)
             await rotator.session.commit()
 
         async def witness():

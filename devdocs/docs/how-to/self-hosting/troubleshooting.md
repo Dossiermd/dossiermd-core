@@ -204,13 +204,14 @@ scanning](enable-malware-scanning.md).
 
 ### `error: --recovery-code is required`
 
-`export` or `archive` was run for a
-[zero-standing-key family](../../explanation/security/encryption-model.md#zero-standing-key-families).
-The server holds no key for it. Add `--recovery-code '<24 words>'` with that family's recovery
+`export` or `archive` was run without the family's recovery phrase. The server
+[holds no key](../../explanation/security/encryption-model.md#zero-standing-key-families) for the
+family. Add `--recovery-code '<24 words>'` with that family's recovery
 phrase, or have a member download the archive from **Your data** in the app.
 
-The commands that take no recovery phrase, such as `reindex`, `compact`, `import-archive` and
-`rotate-dek`, cannot open such a family.
+The commands that take no recovery phrase, such as `reindex`, `compact` and `import-archive`,
+cannot open a family.
+
 ### `the enrollment file's directory must be private to this user`
 
 `create-admin` and the other operator commands refuse to write a code into a shared directory such
@@ -224,14 +225,7 @@ The command never overwrites a file. Delete the old file or use a new name.
 
 `restore` needs an isolated restore runner, which the Compose containers do not provide. See
 [Back up and restore](back-up-and-restore.md#restore-a-family-from-an-encrypted-backup). The same
-message also covers a damaged backup, a backup over the size limits, and a wrong recovery phrase:
-any wrong phrase for a zero-standing-key family, which has no checksum, and one that passes the
-checksum for a legacy family.
-
-### `that doesn't look like a valid recovery phrase`
-
-A word of a legacy family's recovery phrase is mistyped, missing or out of order. Check it
-against your copy.
+message also covers a damaged backup, a backup over the size limits, and a mistyped or wrong recovery phrase.
 
 ## Checking health
 

@@ -431,7 +431,6 @@ class SecurityReviewCustodyTest {
             assertNull("an epoch was cached for an unconfirmed server", VaultCustody.currentEpochForTest())
             assertNull("the issuer key was pinned without a prompt", VaultCustody.pinnedIssuerForTest())
             assertNull("the unconfirmed sign-in kept its session", runBlocking { fx.tokens.accessToken() })
-            assertFalse(fx.repo.zeroKnowledgeAccount())
             assertTrue("no password may be sent", fx.requests.none { it.second.contains(password) })
             assertFalse(fx.paths().contains("POST /auth/login"))
 
@@ -440,7 +439,6 @@ class SecurityReviewCustodyTest {
             VaultCustody.confirmServerKeyPin(check.origin, check.issuerPkB64u, check.pubRecoveryB64u, app)
             runCatching { runBlocking { fx.repo.login(email, password) } }
             assertNotNull("the confirmed server's epoch was not cached", VaultCustody.currentEpochForTest())
-            assertTrue("an OPAQUE session is a zero-knowledge account", fx.repo.zeroKnowledgeAccount())
             assertNotNull(runBlocking { fx.tokens.accessToken() })
         } finally {
             fx.close()
@@ -534,10 +532,10 @@ class SecurityReviewCustodyTest {
         }
     }
 
-    // --- 3. a zero-knowledge account's password never reaches the wire ----------------------------
+    // --- 3. an account password never reaches the wire --------------------------------------------
 
     @Test
-    fun aZeroKnowledgeAccountsPasswordIsNeverPutOnTheWire() {
+    fun anAccountPasswordIsNeverPutOnTheWire() {
         val fx = fixture { _, _, _ -> "{}" }
         try {
             runBlocking { fx.tokens.save(TokenPair("access-zk", "refresh-zk")) }
@@ -545,20 +543,10 @@ class SecurityReviewCustodyTest {
                 Request.Builder().url("${fx.baseUrl}$path").post(body.toRequestBody(json)).build(),
             ).execute()
 
-            // A legacy account (no OPAQUE session on this device) keeps today's behaviour.
-            post("auth/change-password", """{"current_password":"hunter2-hunter2","new_password":"new-secret-123"}""").use {
-                assertEquals(200, it.code)
-            }
-            assertTrue(fx.requests.any { it.first == "POST /auth/change-password" && it.second.contains("hunter2-hunter2") })
-            fx.requests.clear()
-
-            VaultCustody.markZeroKnowledgeAccount(app)
-            assertTrue(fx.repo.zeroKnowledgeAccount())
-            // The legacy change body is refused here; a password-confirmed form becomes the OPAQUE
-            // proof, which this server (no `has_secret_key: false`) declines before any exchange.
+            // A password-confirmed form becomes the OPAQUE proof, which this server (no `has_secret_key: false`) declines before any exchange.
             for ((path, body, detail) in listOf(
-                Triple("auth/change-password", """{"current_password":"hunter2-hunter2","new_password":"new-secret-123"}""",
-                    com.dossiermd.security.OpaqueAccount.PASSWORD_CHANGE_NOT_PREPARED),
+                Triple("auth/change-email", """{"new_email":"p@example.com","current_password":"hunter2-hunter2"}""",
+                    com.dossiermd.security.OpaqueAccount.EMAIL_CHANGE_NOT_PREPARED),
                 Triple("families/$familyId/leave", """{"password":"hunter2-hunter2","stays":true}""",
                     com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE),
                 Triple("auth/2fa/setup", """{"current_password":"hunter2-hunter2"}""",
@@ -569,7 +557,7 @@ class SecurityReviewCustodyTest {
                     assertEquals(detail, JsonParser.parseString(response.body.string()).asJsonObject.get("detail").asString)
                 }
             }
-            assertTrue("a zero-knowledge password reached the server: ${fx.requests}",
+            assertTrue("a password reached the server: ${fx.requests}",
                 fx.requests.none { it.second.contains("hunter2") })
             assertTrue("only the key read was sent: ${fx.paths()}", fx.paths().all { it == "GET /auth/vault-keys" })
             fx.requests.clear()
@@ -579,10 +567,6 @@ class SecurityReviewCustodyTest {
                 assertEquals(200, it.code)
             }
             assertEquals(listOf("POST /auth/step-up"), fx.paths())
-
-            // Signing out ends it: the next account on this device is judged afresh.
-            VaultCustody.clearAll(app)
-            assertFalse(fx.repo.zeroKnowledgeAccount())
         } finally {
             fx.close()
         }

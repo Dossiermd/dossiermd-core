@@ -822,7 +822,8 @@ async def test_email_change_clears_all_pending_elevations(
         pending = list(await session.scalars(select(Membership).where(Membership.user_id == uid)))
         assert all((m.pending_role is not None) == verification_enabled for m in pending)
     if not verification_enabled:
-        assert sequence[:3] == ["commit", "memberships", "memberships"]
+        told = sequence.index("memberships")
+        assert sequence[told - 1 : told + 2] == ["commit", "memberships", "memberships"]
         assert set(events) == {(family_id, "memberships") for family_id in family_ids}
         assert len(events) == len(family_ids)
         events.clear()

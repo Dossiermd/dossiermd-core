@@ -47,7 +47,7 @@ from app.security.boundary import family_cipher_scope
 from app.security.envelope import FamilyCipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
-from app.security.tno_metadata import blind_if_strict, is_blinded, is_tno_v3_family
+from app.security.tno_metadata import blind_if_strict, is_blinded
 from app.services import questionnaire_catalog as qcatalog
 from app.services.account_acceptance import is_underage
 from app.services.dose_schedule import due_at, local_today
@@ -328,7 +328,7 @@ async def advance_due_reminders(
 #: Age window for the record-handover nudge: from the birthday a managed person may hold
 #: their own login (the account minimum age) their family is nudged once to give them one.
 #: Earlier, every handover the nudge offers is refused. The claim flow
-#: (Invitation.member_id -> register-and-accept) keeps their whole history.
+#: (Invitation.member_id -> accepting an invitation) keeps their whole history.
 TEEN_HANDOVER_MIN_AGE = MINIMUM_ACCOUNT_AGE
 TEEN_HANDOVER_MAX_AGE = MINIMUM_ACCOUNT_AGE + 2  # exclusive
 
@@ -687,8 +687,6 @@ async def reminder_series_name(
     edit may correct a spelling that only reminders have."""
     from app.services.measurement import custom_metric_names, stored_spelling
 
-    if not await is_tno_v3_family(session, family_id):
-        return name
     names = await custom_metric_names(
         session, family_id, member_id, principal, reminders=not editing
     )

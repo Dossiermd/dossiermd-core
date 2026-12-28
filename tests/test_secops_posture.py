@@ -626,9 +626,7 @@ async def test_no_detail_holds_a_configured_value(
 
 FULL_KEY_POSTURE = {
     "split_tokens": True,
-    "canaries_configured": True,
     "spread_alert_on": True,
-    "spread_limit_on": False,
 }
 
 
@@ -684,10 +682,9 @@ async def test_key_tripwires_ok(db_session, settings, monkeypatch, webhook, publ
     "block",
     [
         {"split_tokens": False},
-        FULL_KEY_POSTURE | {"canaries_configured": False},
         FULL_KEY_POSTURE | {"spread_alert_on": False},
     ],
-    ids=["shared token", "no canary", "alert off"],
+    ids=["shared token", "alert off"],
 )
 async def test_key_tripwires_fail(db_session, settings, monkeypatch, webhook, block, public_hosts):
     monkeypatch.setattr(settings, "kms_backend", "service")

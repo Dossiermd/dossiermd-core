@@ -88,7 +88,8 @@ async def test_reindex_queries_are_batched_and_provider_has_no_locks(
         assert calls
         record_property("select_queries", len(queries))
         # Three of them ask whether the keys are changing: PostgreSQL asks with the lock itself.
-        assert len(queries) <= 53
+        # One reads the family's key row, to check the keys the request holds.
+        assert len(queries) <= 54
 
 
 async def test_retrieval_eligibility_is_batched(client, record_property):

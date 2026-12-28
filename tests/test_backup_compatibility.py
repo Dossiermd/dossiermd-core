@@ -132,16 +132,16 @@ async def test_key_selection_refreshes_presnapshot_identity_map(client):
     family_id, _, _ = await _seed(client, "fresh-key-writer@example.com")
     async with db.SessionLocal() as session:
         key = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == family_id))
-        original = key.recovery_salt
+        original = key.recovery_wrapped_dek
         # An old identity-map image is not the snapshot's authoritative envelope.
-        key.__dict__["recovery_salt"] = b"stale-key-image!"
+        key.__dict__["recovery_wrapped_dek"] = b"stale-key-image!"
         with await preflight_backup(session, family_id, limits=BackupLimits()) as plan:
             manifest = read_bounded_json(
                 iter(lambda: plan.manifest.read(65536), b""), max_bytes=67108864, max_depth=64
             )
         import base64
 
-        assert base64.b64decode(manifest["key"]["recovery_salt"]) == original
+        assert base64.b64decode(manifest["key"]["recovery_wrapped_dek"]) == original
 
 
 pytest_plugins = ["tests.backup_cases"]

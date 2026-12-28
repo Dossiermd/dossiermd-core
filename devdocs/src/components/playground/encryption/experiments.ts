@@ -4,21 +4,25 @@
  * and checks the answer is what actually happens.
  */
 import {
-  type Attempt,
+  BODY_COLUMN,
   type Bytes,
+  type FamilyKeys,
+  HEADER_LEN,
   KEY_LEN,
+  type ReadStep,
+  SLOT_PRIVATE,
+  SLOT_STANDARD,
+  type Slot,
+  TITLE_COLUMN,
   decryptField,
   encryptField,
   equalBytes,
   fieldAad,
   flipByte,
-  kmsUnwrap,
-  kmsWrap,
+  NONCE_LEN,
   partAt,
   randomBytes,
-  BODY_COLUMN,
   recordContext,
-  TITLE_COLUMN,
   reencryptField,
   toHex,
 } from "./envelope";
@@ -26,11 +30,10 @@ import {
 export type FamilyLabel = "A" | "B";
 export type FieldName = "title" | "body";
 
-export type FamilyState = { label: FamilyLabel; id: string; dek: Bytes; wrapped: Bytes; keyVersion: number };
+export type FamilyState = { label: FamilyLabel; id: string; keys: FamilyKeys };
 export type RecordState = { id: string; plaintext: Record<FieldName, string>; blobs: Record<FieldName, Bytes> };
 
 export type LabState = {
-  master: { key: Bytes; generation: number } | null;
   families: FamilyState[];
   /** The record whose fields the lab encrypts. It belongs to Family A. */
   record: RecordState | null;
@@ -39,7 +42,7 @@ export type LabState = {
 };
 
 export function emptyState(newId: () => string = () => crypto.randomUUID()): LabState {
-  return { master: null, families: [], record: null, otherRecordId: newId() };
+  return { families: [], record: null, otherRecordId: newId() };
 }
 
 export function family(state: LabState, label: FamilyLabel): FamilyState {
@@ -49,23 +52,17 @@ export function family(state: LabState, label: FamilyLabel): FamilyState {
 }
 
 export function isReady(state: LabState): boolean {
-  return Boolean(state.master && state.families.length === 2 && state.record);
+  return state.families.length === 2 && state.record !== null;
 }
 
 // --- Set-up steps -------------------------------------------------------------------------
 
-export function generateMaster(state: LabState): LabState {
-  return { ...state, master: { key: randomBytes(KEY_LEN), generation: 1 } };
+function newKeys(epoch: number): FamilyKeys {
+  return { standard: randomBytes(KEY_LEN), private: randomBytes(KEY_LEN), epoch };
 }
 
-export async function createFamilies(state: LabState, newId: () => string = () => crypto.randomUUID()): Promise<LabState> {
-  if (!state.master) throw new Error("Generate the master key first");
-  const families: FamilyState[] = [];
-  for (const label of ["A", "B"] as const) {
-    const id = newId();
-    const dek = randomBytes(KEY_LEN);
-    families.push({ label, id, dek, wrapped: await kmsWrap(state.master.key, dek, id), keyVersion: 1 });
-  }
+export function createFamilies(state: LabState, newId: () => string = () => crypto.randomUUID()): LabState {
+  const families = (["A", "B"] as const).map((label) => ({ label, id: newId(), keys: newKeys(1) }));
   return { ...state, families, record: null };
 }
 
@@ -73,8 +70,8 @@ export async function encryptRecord(state: LabState, plaintext: Record<FieldName
   const a = family(state, "A");
   const id = state.record?.id ?? newId();
   const blobs = {
-    title: await encryptField(a.dek, plaintext.title, a.id, recordContext(id, TITLE_COLUMN)),
-    body: await encryptField(a.dek, plaintext.body, a.id, recordContext(id, BODY_COLUMN)),
+    title: await encryptField(a.keys, plaintext.title, a.id, recordContext(id, TITLE_COLUMN)),
+    body: await encryptField(a.keys, plaintext.body, a.id, recordContext(id, BODY_COLUMN)),
   };
   return { ...state, record: { id, plaintext: { ...plaintext }, blobs } };
 }
@@ -85,7 +82,7 @@ export type ReadOutcome = "decrypts" | "fails";
 export type StoreOutcome = "unchanged" | "reencrypted";
 export type Outcome = ReadOutcome | StoreOutcome;
 
-export type ExperimentId = "in-place" | "other-family" | "other-record" | "flip" | "swap" | "rotate-master" | "rotate-dek";
+export type ExperimentId = "in-place" | "other-family" | "other-record" | "flip" | "swap" | "relabel" | "change-keys";
 
 export type ExperimentDef = {
   id: ExperimentId;
@@ -118,7 +115,7 @@ export const EXPERIMENTS: readonly ExperimentDef[] = [
   {
     id: "in-place",
     title: "Read it back where it was written",
-    does: "Decrypt the title with Family A's data key and the record's own context.",
+    does: "Decrypt the title with Family A's keys and the record's own context.",
     question: "the title…",
     options: READ_OPTIONS,
     expected: "decrypts",
@@ -161,18 +158,18 @@ export const EXPERIMENTS: readonly ExperimentDef[] = [
     changesState: false,
   },
   {
-    id: "rotate-master",
-    title: "Rotate the master key",
-    does: "Make a new master key. Unwrap each family's data key with the old one and wrap it again with the new one.",
-    question: "the stored field ciphertext…",
-    options: STORE_OPTIONS,
-    expected: "unchanged",
-    changesState: true,
+    id: "relabel",
+    title: "Relabel it as a private item",
+    does: "Change the slot byte from 01, the standard key, to 02, the key for private items, and read the title with both keys at hand.",
+    question: "with the other label, the title…",
+    options: READ_OPTIONS,
+    expected: "fails",
+    changesState: false,
   },
   {
-    id: "rotate-dek",
-    title: "Rotate Family A's data key",
-    does: "Make a new data key for Family A, re-encrypt the record's fields under it and wrap it with the master key.",
+    id: "change-keys",
+    title: "Change Family A's keys",
+    does: "Make two new keys for Family A and re-encrypt the record's fields with them, as an owner does after someone who held the keys has left.",
     question: "the stored field ciphertext…",
     options: STORE_OPTIONS,
     expected: "reencrypted",
@@ -182,14 +179,14 @@ export const EXPERIMENTS: readonly ExperimentDef[] = [
 
 export type Tone = "ok" | "fail" | "info";
 export type Check = { label: string; tone: Tone; word: string };
-export type ByteShow = { label: string; bytes: Uint8Array; layout: "field" | "wrap" | "key"; highlight?: number };
+export type ByteShow = { label: string; bytes: Uint8Array; layout: "field" | "key"; highlight?: number };
 
 export type ExperimentResult = {
   outcome: Outcome;
   /** One plain sentence: what happened and why. */
   summary: string;
   /** The read path as FamilyCipher.decrypt runs it, when the experiment reads a field. */
-  trace?: { aad: string; attempts: Attempt[]; plaintext?: string };
+  trace?: { context: string; step: ReadStep; slot?: Slot; plaintext?: string };
   /** Further facts, each a statement with its own verdict. */
   checks: Check[];
   bytes: ByteShow[];
@@ -203,18 +200,18 @@ function readCheck(label: string, ok: boolean): Check {
   return { label, tone: ok ? "ok" : "fail", word: ok ? "Decrypts" : "Fails" };
 }
 
-async function read(dek: Bytes, blob: Bytes, familyId: string, recordId: string, column: string = TITLE_COLUMN) {
+async function read(keys: FamilyKeys, blob: Bytes, familyId: string, recordId: string, column: string = TITLE_COLUMN) {
   const ctx = recordContext(recordId, column);
-  const r = await decryptField(dek, blob, familyId, ctx);
-  return { aad: fieldAad(familyId, ctx), attempts: r.attempts, plaintext: r.ok ? r.plaintext : undefined, ok: r.ok };
+  const r = await decryptField(keys, blob, familyId, ctx);
+  return { context: fieldAad(familyId, ctx), step: r.step, slot: r.slot, plaintext: r.ok ? r.plaintext : undefined, ok: r.ok };
 }
 
 export async function runExperiment(
   id: ExperimentId,
   state: LabState,
-  flip: FlipOptions = { index: 13, mask: 1 },
+  flip: FlipOptions = { index: HEADER_LEN + NONCE_LEN, mask: 1 },
 ): Promise<ExperimentResult> {
-  if (!isReady(state) || !state.master || !state.record) throw new Error("Finish the set-up steps first");
+  if (!isReady(state) || !state.record) throw new Error("Finish the set-up steps first");
   const a = family(state, "A");
   const b = family(state, "B");
   const rec = state.record;
@@ -222,7 +219,7 @@ export async function runExperiment(
 
   switch (id) {
     case "in-place": {
-      const r = await read(a.dek, title, a.id, rec.id);
+      const r = await read(a.keys, title, a.id, rec.id);
       return {
         outcome: r.ok ? "decrypts" : "fails",
         summary: "Same key, same context: the subkey is the one the writer derived and the associated data matches, so the tag verifies.",
@@ -232,23 +229,23 @@ export async function runExperiment(
       };
     }
     case "other-family": {
-      const r = await read(b.dek, title, b.id, rec.id);
-      const keyOnly = await read(b.dek, title, a.id, rec.id);
-      const contextOnly = await read(a.dek, title, b.id, rec.id);
+      const r = await read(b.keys, title, b.id, rec.id);
+      const keyOnly = await read(b.keys, title, a.id, rec.id);
+      const contextOnly = await read(a.keys, title, b.id, rec.id);
       return {
         outcome: r.ok ? "decrypts" : "fails",
         summary:
-          "Family B reads with its own data key and its own family id in the context. Either difference alone is enough: the probes below change one at a time.",
+          "Family B reads with its own keys and its own family id in the context. Either difference alone is enough: the probes below change one at a time.",
         trace: r,
         checks: [
-          readCheck("Probe: Family B's key, Family A's context", keyOnly.ok),
-          readCheck("Probe: Family A's key, Family B's context", contextOnly.ok),
+          readCheck("Probe: Family B's keys, Family A's context", keyOnly.ok),
+          readCheck("Probe: Family A's keys, Family B's context", contextOnly.ok),
         ],
         bytes: [{ label: "Title ciphertext, unchanged, now in Family B", bytes: title, layout: "field" }],
       };
     }
     case "other-record": {
-      const r = await read(a.dek, title, a.id, state.otherRecordId);
+      const r = await read(a.keys, title, a.id, state.otherRecordId);
       return {
         outcome: r.ok ? "decrypts" : "fails",
         summary:
@@ -262,14 +259,14 @@ export async function runExperiment(
       const index = Math.min(Math.max(0, Math.trunc(flip.index)), title.length - 1);
       const mask = flip.mask & 0xff || 1;
       const changed = flipByte(title, index, mask);
-      const r = await read(a.dek, changed, a.id, rec.id);
+      const r = await read(a.keys, changed, a.id, rec.id);
       const part = partAt(title, index);
       return {
         outcome: r.ok ? "decrypts" : "fails",
         summary:
           `Byte ${index} (${part}) went from ${toHex(title.subarray(index, index + 1))} to ${toHex(changed.subarray(index, index + 1))}. ` +
-          (part === "version"
-            ? "The version byte is not encrypted, but it chooses the framing and the key. The reader tries that choice, then the legacy framing, and neither authenticates."
+          (part === "version" || part === "slot" || part === "epoch"
+            ? "This byte is not encrypted, but it is part of the subkey and of the associated data, so the blob only opens with the label it was written with."
             : "The GCM tag covers the ciphertext and depends on the nonce, so the tag check fails."),
         trace: r,
         checks: [],
@@ -277,7 +274,7 @@ export async function runExperiment(
       };
     }
     case "swap": {
-      const r = await read(a.dek, rec.blobs.body, a.id, rec.id);
+      const r = await read(a.keys, rec.blobs.body, a.id, rec.id);
       return {
         outcome: r.ok ? "decrypts" : "fails",
         summary:
@@ -287,67 +284,44 @@ export async function runExperiment(
         bytes: [{ label: "Notes ciphertext, now in the title column", bytes: rec.blobs.body, layout: "field" }],
       };
     }
-    case "rotate-master": {
-      const oldKey = state.master.key;
-      const newKey = randomBytes(KEY_LEN);
-      const families: FamilyState[] = [];
-      for (const f of state.families) {
-        const dek = await kmsUnwrap(oldKey, f.wrapped, f.id);
-        if (!dek) throw new Error(`Family ${f.label}'s data key did not unwrap`);
-        families.push({ ...f, wrapped: await kmsWrap(newKey, dek, f.id) });
-      }
-      const next: LabState = { ...state, master: { key: newKey, generation: state.master.generation + 1 }, families };
-      const na = family(next, "A");
-      const unwrapped = await kmsUnwrap(newKey, na.wrapped, na.id);
-      const oldOpensNew = await kmsUnwrap(oldKey, na.wrapped, na.id);
-      const still = await read(unwrapped ?? na.dek, title, na.id, rec.id);
-      const sameBlobs = equalBytes(next.record!.blobs.title, title) && equalBytes(next.record!.blobs.body, rec.blobs.body);
+    case "relabel": {
+      const relabelled = flipByte(title, 1, SLOT_STANDARD ^ SLOT_PRIVATE);
+      const r = await read(a.keys, relabelled, a.id, rec.id);
       return {
-        outcome: sameBlobs ? "unchanged" : "reencrypted",
+        outcome: r.ok ? "decrypts" : "fails",
         summary:
-          "In the lab, only the two 60-byte wrapped data keys were rewritten. The data keys themselves did not change, so no field was touched.",
-        trace: still,
-        checks: [
-          { label: "Family A's data key, unwrapped with the new master key, is the same 32 bytes", tone: unwrapped && equalBytes(unwrapped, a.dek) ? "ok" : "fail", word: unwrapped && equalBytes(unwrapped, a.dek) ? "Same" : "Different" },
-          { label: "The old master key opens the new wrap", tone: oldOpensNew ? "ok" : "fail", word: oldOpensNew ? "Opens" : "Fails" },
-          { label: "Title and notes ciphertext, byte for byte", tone: "info", word: sameBlobs ? "Identical" : "Changed" },
-        ],
-        bytes: [
-          { label: "Family A wrapped data key, before", bytes: a.wrapped, layout: "wrap" },
-          { label: "Family A wrapped data key, after", bytes: na.wrapped, layout: "wrap" },
-          { label: "Title ciphertext (not rewritten)", bytes: title, layout: "field" },
-        ],
-        state: next,
+          "The slot chooses the key, so the reader now takes the private key, which never sealed this title. The slot is part of the subkey and of the associated data too, so the standard key does not open it under this label either.",
+        trace: r,
+        checks: [readCheck("Probe: the standard key, under the label 02", (await read({ ...a.keys, private: a.keys.standard }, relabelled, a.id, rec.id)).ok)],
+        bytes: [{ label: "Title ciphertext with the slot changed to 02", bytes: relabelled, layout: "field", highlight: 1 }],
       };
     }
-    case "rotate-dek": {
-      const newDek = randomBytes(KEY_LEN);
+    case "change-keys": {
+      const keys = newKeys(a.keys.epoch + 1);
       const blobs = {
-        title: await reencryptField(a.dek, newDek, rec.blobs.title, a.id, recordContext(rec.id, TITLE_COLUMN)),
-        body: await reencryptField(a.dek, newDek, rec.blobs.body, a.id, recordContext(rec.id, BODY_COLUMN)),
+        title: await reencryptField(a.keys, keys, rec.blobs.title, a.id, recordContext(rec.id, TITLE_COLUMN)),
+        body: await reencryptField(a.keys, keys, rec.blobs.body, a.id, recordContext(rec.id, BODY_COLUMN)),
       };
-      const na: FamilyState = { ...a, dek: newDek, wrapped: await kmsWrap(state.master.key, newDek, a.id), keyVersion: a.keyVersion + 1 };
       const next: LabState = {
         ...state,
-        families: state.families.map((f) => (f.label === "A" ? na : f)),
+        families: state.families.map((f) => (f.label === "A" ? { ...a, keys } : f)),
         record: { ...rec, blobs },
       };
-      const fresh = await read(newDek, blobs.title, a.id, rec.id);
-      const oldUnderNew = await read(newDek, title, a.id, rec.id);
-      const oldUnderOld = await read(a.dek, title, a.id, rec.id);
+      const fresh = await read(keys, blobs.title, a.id, rec.id);
+      const oldUnderNew = await read(keys, title, a.id, rec.id);
+      const oldUnderOld = await read(a.keys, title, a.id, rec.id);
       return {
         outcome: equalBytes(blobs.title, title) ? "unchanged" : "reencrypted",
-        summary: `Both fields were decrypted under the old data key and encrypted under the new one, each with a fresh nonce. Family A's key version went from ${a.keyVersion} to ${na.keyVersion}. Family B was not touched.`,
+        summary: `Both fields were decrypted with the old standard key and encrypted with the new one, each with a fresh nonce. Family A's key epoch went from ${a.keys.epoch} to ${keys.epoch}. Family B was not touched.`,
         trace: fresh,
         checks: [
-          readCheck("The old title ciphertext, with the new key", oldUnderNew.ok),
-          readCheck("The old title ciphertext, with the old key (a copy taken before the rotation)", oldUnderOld.ok),
-          { label: "Family B's wrapped data key", tone: "info", word: equalBytes(family(next, "B").wrapped, b.wrapped) ? "Unchanged" : "Changed" },
+          readCheck("The old title ciphertext, with the new keys", oldUnderNew.ok),
+          readCheck("The old title ciphertext, with the old keys (a copy taken before the change)", oldUnderOld.ok),
+          { label: "Family B's keys", tone: "info", word: family(next, "B") === b ? "Unchanged" : "Changed" },
         ],
         bytes: [
           { label: "Title ciphertext, before", bytes: title, layout: "field" },
           { label: "Title ciphertext, after", bytes: blobs.title, layout: "field" },
-          { label: "Family A wrapped data key, after", bytes: na.wrapped, layout: "wrap" },
         ],
         state: next,
       };

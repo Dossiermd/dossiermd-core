@@ -9,26 +9,23 @@ from app.services.secops.detectors import Detector, TickContext, Window
 from app.services.secops.rules import Rule
 
 
-async def key_canary(
+async def family_key_request(
     session: AsyncSession, rule: Rule, window: Window, context: TickContext
 ) -> list[Fire]:
-    unwraps = {} if context.kms is None else context.kms.canary
-    callers = {caller for caller, count in unwraps.items() if count > 0}
-    if not callers:
+    requests = 0 if context.kms is None else sum(context.kms.family_key.values())
+    if not requests:
         return []
     return [
         Fire(
             rule_id=rule.id,
             entity_type="instance",
             entity_key="instance",
-            observed=sum(unwraps.values()),
+            observed=requests,
             evidence_until=context.now,
-            # Taken from the key service alone: the audit log is what this attacker can write.
-            severity="high" if callers == {"worker"} else None,
         )
     ]
 
 
 DETECTORS: dict[str, Detector] = {
-    "exfil.key_canary": key_canary,
+    "exfil.family_key_request": family_key_request,
 }

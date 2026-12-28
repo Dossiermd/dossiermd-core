@@ -8,7 +8,8 @@ charges nothing.
 Pools (the 600 reserved operations are 540 non-patient + 60 probe; no borrowing):
 
 * ``global``   — every admitted operation, ``global_limit`` (default 6,000).
-* ``patient``  — family DEK work, ``global_limit - 600`` (5,400), and 600 per family.
+* ``patient``  — MACs over families' published vault keys, ``global_limit - 600`` (5,400), and
+  600 per family.
 * ``identity`` — user TOTP, inbound-address tokens and the secops sensor, 540 in all, 60 per
   user TOTP owner, 60 per inbound login owner AND 60 per inbound address, 60 for the sensor.
 * ``probe``    — the readiness probe credential's synthetic wrap, 60.

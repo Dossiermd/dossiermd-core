@@ -28,11 +28,11 @@ async def test_chat_embedding_precedes_locked_context_read(
     assert result.context_unwraps_while_embedder_parked == 0
     assert result.thread_writes_while_parked == 0
     assert result.message_writes_while_parked == 0
-    assert result.rotation_committed_while_parked
+    assert result.change_committed_while_parked
     assert result.query_embed_calls == 1
     assert result.private_or_deleted_citations == 0
     assert result.stale_authority_writes == 0
-    assert result.committed_messages_use_current_key
+    assert result.committed_messages_are_readable
 
 
 @pytest.mark.parametrize("endpoint,existing_thread,change", CHAT_MODEL_CASES)
@@ -46,8 +46,8 @@ async def test_chat_model_releases_read_transaction_and_rechecks_final_apply(
         change=change,
     )
     assert result.crypto_lock_available and result.target_row_available
-    assert result.rotation_committed_while_parked
+    assert result.change_committed_while_parked
     assert result.thread_writes_while_parked == int(not existing_thread)
     assert result.message_writes_while_parked == 0
     assert result.stale_authority_writes == 0
-    assert result.committed_messages_use_current_key
+    assert result.committed_messages_are_readable

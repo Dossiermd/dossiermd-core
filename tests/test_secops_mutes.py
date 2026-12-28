@@ -356,7 +356,7 @@ async def test_a_promoted_medium_opens_without_mail(db_session):
 
 
 async def test_unmutable_rule_refused(db_session):
-    for rule_id in ("exfil.key_canary", "platform.key_integrity"):
+    for rule_id in ("exfil.family_key_request", "platform.key_integrity"):
         error = await refused(mute(db_session, rule_id))
         assert (error.status_code, error.detail) == (409, "rule_unmutable")
 
@@ -371,7 +371,7 @@ async def test_unmutable_rule_refused(db_session):
 
 async def test_entity_mute_of_an_instance_rule_is_refused(db_session):
     error = await refused(
-        mute(db_session, "exfil.key_canary", entity_type="instance", entity_key="instance")
+        mute(db_session, "exfil.family_key_request", entity_type="instance", entity_key="instance")
     )
     assert (error.status_code, error.detail) == (409, "rule_unmutable")
 
@@ -748,7 +748,7 @@ async def test_an_active_creator_keeps_the_mute_until_its_time(db_session):
 
 # --- Unmutable holds where alerts are written ----------------------------------------------------
 
-CANARY = RULE_BY_ID["exfil.key_canary"]  # critical, live, unmutable
+FAMILY_KEY = RULE_BY_ID["exfil.family_key_request"]  # critical, live, unmutable
 AUDIT_TAMPER = RULE_BY_ID["insider.audit_tamper"]  # unmutable, entity unmutable
 
 
@@ -773,22 +773,22 @@ async def forged(session, rule, *, entity_type=None, entity_key=None):
 
 
 async def test_a_macd_whole_rule_mute_leaves_an_unmutable_fire_open(db_session):
-    await forged(db_session, CANARY)
-    instance = Fire(CANARY.id, "instance", "instance", 1, NOW)
+    await forged(db_session, FAMILY_KEY)
+    instance = Fire(FAMILY_KEY.id, "instance", "instance", 1, NOW)
 
-    assert await record_fires(db_session, CANARY, [instance], NOW) == 1
+    assert await record_fires(db_session, FAMILY_KEY, [instance], NOW) == 1
 
-    [row] = await alerts(db_session, CANARY.id)
+    [row] = await alerts(db_session, FAMILY_KEY.id)
     assert (row.state, row.notify_state) == ("open", "pending")
 
 
 async def test_a_macd_instance_mute_leaves_an_unmutable_fire_open(db_session):
-    await forged(db_session, CANARY, entity_type="instance", entity_key="instance")
-    instance = Fire(CANARY.id, "instance", "instance", 1, NOW)
+    await forged(db_session, FAMILY_KEY, entity_type="instance", entity_key="instance")
+    instance = Fire(FAMILY_KEY.id, "instance", "instance", 1, NOW)
 
-    await record_fires(db_session, CANARY, [instance], NOW)
+    await record_fires(db_session, FAMILY_KEY, [instance], NOW)
 
-    [row] = await alerts(db_session, CANARY.id)
+    [row] = await alerts(db_session, FAMILY_KEY.id)
     assert (row.state, row.notify_state) == ("open", "pending")
 
 
@@ -809,7 +809,7 @@ async def test_a_mutable_rule_still_honours_its_mutes(db_session):
     assert muted.whole_rule
 
 
-@pytest.mark.parametrize("key", ["family", "totp", "inbound_address", "other", "instance"])
+@pytest.mark.parametrize("key", ["totp", "inbound_address", "other", "instance"])
 def test_a_namespace_is_an_instance_key_the_request_takes(key):
     body = SecopsMuteRequest(
         target=uuid4(),

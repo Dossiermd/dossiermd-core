@@ -90,7 +90,7 @@ sent, including sign-up codes and invitation links. Keep that log as private as 
 | `api` | `ARQ unavailable (…); running background tasks inline and retrying Redis` | Redis is down. Background work runs inside requests until it is back. |
 | `api` | `readiness: KMS probe failed` | The API cannot reach the key service. |
 | `kms` | `kms.alert` | The key service saw unusual key use. [Sidecars and isolated runners](../../explanation/architecture/sidecars.md) explains the alerts. |
-| `worker` | `job skipped: family keys unavailable` | A background job found no usable ticket for a zero-standing-key family and did nothing. This is expected while no member has been active. See [background jobs](../../explanation/architecture/background-jobs.md#jobs-and-zero-standing-key-families). |
+| `worker` | `job skipped: family keys unavailable` | A background job found no usable ticket for a family and did nothing. This is expected while no member has been active. See [background jobs](../../explanation/architecture/background-jobs.md#jobs-and-family-keys). |
 | `worker` | `scan pending too long` | With malware scanning on, files have waited hours for a scan. Check `clamav`. |
 
 ### Keep the logs from filling the disk

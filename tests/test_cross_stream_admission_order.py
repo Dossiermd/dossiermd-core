@@ -197,41 +197,6 @@ async def test_moveout_holds_transport_admission_through_preparation(
     assert all(archive.closed for archive in archives)
 
 
-async def test_recovery_hashes_once_under_the_verified_family_admission(client, monkeypatch):
-    from app.api import auth
-
-    reg = await _register(client, "bundle2-recovery-admission@example.com")
-    me = (await client.get("/me", headers=_auth(reg["access_token"]))).json()
-    family_id = uuid.UUID(me["units"][0]["id"])
-    engine = object()
-    real_hash = auth.hash_password_async
-    real_unwrap = auth.recovery_lib.unwrap_dek_async
-    hashes = []
-
-    async def hash_password(password, **options):
-        hashes.append(options)
-        assert options == {"family_id": family_id, "family_engine": engine}
-        return await real_hash(password)
-
-    async def unwrap(*args, **options):
-        assert options.pop("family_engine") is engine
-        return await real_unwrap(*args, **options)
-
-    monkeypatch.setattr(auth, "family_kdf_engine", lambda session: engine)
-    monkeypatch.setattr(auth, "hash_password_async", hash_password)
-    monkeypatch.setattr(auth.recovery_lib, "unwrap_dek_async", unwrap)
-    response = await client.post(
-        "/auth/recover-account",
-        json={
-            "email": "bundle2-recovery-admission@example.com",
-            "recovery_code": reg["recovery_code"],
-            "new_password": PASSWORD + " new",
-        },
-    )
-    assert response.status_code == 204, response.text
-    assert len(hashes) == 1
-
-
 async def test_moveout_maps_importer_size_refusal_before_any_archive_read(client, monkeypatch):
     import io
     import zipfile

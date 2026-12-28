@@ -68,7 +68,6 @@ async def _restore(reg: dict[str, Any], manifest: dict[str, Any], blobs: dict[st
                     session,
                     admitted,
                     {n: io.BytesIO(b) for n, b in blobs.items()},
-                    None,
                     Principal.user(str(reg["user_id"])),
                 )
             await session.execute(delete(RestoreReplay))
