@@ -180,6 +180,36 @@ final class OfflineResponsivenessTests: XCTestCase {
         } catch {}
         XCTAssertEqual(try saved(), [])
     }
+
+    // TWIN: Android OfflineVaultDomainReadTest.recordAndMedicationChangesAreInTheSavedCopyAndReadAgain.
+    @MainActor func testRecordAndMedicationChangesAreInTheSavedCopyAndReadAgain() async throws {
+        func record(_ id: String, _ title: String) -> String { #"{"id":"\#(id)","member_id":"member-1","record_type":"allergy","title":"\#(title)"}"# }
+        func medication(_ id: String, _ name: String) -> String { #"{"id":"\#(id)","member_id":"member-1","kind":"medication","name":"\#(name)"}"# }
+        vault.write("user-1", "family-1", VaultDatasets.RECORDS, #"{"rows":[\#(record("a", "Peanuts"))],"complete":true}"#)
+        vault.write("user-1", "family-1", VaultDatasets.SUPPLEMENTS, "[\(medication("s", "Metformin"))]")
+        OfflineState.shared.markOnline()
+        let changed = ChangedDatasets()
+        api.setChanged { changed.add($0) }
+        MockURLProtocol.enqueue(record("b", "Penicillin"))
+        _ = try await api.createRecord("family-1", bodyJson: "{}")
+        MockURLProtocol.enqueue(record("b", "Latex"))
+        _ = try await api.createRecord("family-1", bodyJson: "{}")
+        MockURLProtocol.enqueue("")
+        try await api.deleteRecord("family-1", "a")
+        let records = try XCTUnwrap(vault.read("user-1", "family-1", VaultDatasets.RECORDS)?.json)
+        let copy = try JSONDecoder().decode(RecordsSnapshot.self, from: Data(records.utf8))
+        XCTAssertEqual(copy.rows.map(\.title), ["Latex"])
+        XCTAssertTrue(copy.complete)
+        MockURLProtocol.enqueue(medication("t", "Ramipril"))
+        _ = try await api.addSupplement("family-1", bodyJson: "{}")
+        MockURLProtocol.enqueue(medication("t", "Ramipril 5 mg"))
+        _ = try await api.recordSupplyStock("family-1", "t", bodyJson: "{}")
+        MockURLProtocol.enqueue("")
+        try await api.deleteSupplement("family-1", "s")
+        let medications = try XCTUnwrap(vault.read("user-1", "family-1", VaultDatasets.SUPPLEMENTS)?.json)
+        XCTAssertEqual(try JSONDecoder().decode([SupplementOut].self, from: Data(medications.utf8)).map(\.name), ["Ramipril 5 mg"])
+        XCTAssertEqual(changed.all, Array(repeating: VaultDatasets.RECORDS, count: 3) + Array(repeating: VaultDatasets.SUPPLEMENTS, count: 3))
+    }
 }
 
 private final class ChangedDatasets: @unchecked Sendable {

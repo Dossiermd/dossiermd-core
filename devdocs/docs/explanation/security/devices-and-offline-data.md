@@ -118,6 +118,10 @@ of them is shown
 [`RefusedPeople.swift`](gh:ios/DossierMD/Data/Offline/RefusedPeople.swift)). A network that answers in
 DossierMD's place, such as a Wi-Fi sign-in page, does not count.
 
+A change to a record, a medication or a care contact is put in the snapshot as soon as DossierMD
+confirms it, and the list is then read again. When a refresh no longer lists someone in the family,
+the saved hub views and measurement summaries of that person are deleted.
+
 The snapshot never expires. An old copy beats no copy at a pharmacy counter, so the app always
 shows its age instead of discarding it.
 

@@ -1815,6 +1815,7 @@ final class DossierMDRepository: @unchecked Sendable {
     private let vaultRefreshLock = NSLock()
     private var lastVaultRefreshMs: Int64 = 0
     private var vaultSweep: Task<Void, Never>?
+    private var vaultTopUps: [String: Task<Void, Never>] = [:]
     private var vaultSweepSerial = 0
     private var vaultPublication = VaultRefreshGuard()
     private var mePublication = VaultRefreshGuard()
@@ -1916,19 +1917,22 @@ final class DossierMDRepository: @unchecked Sendable {
     }
 
     /// Reads one dataset again after a write that is not a capture changed it (a capture's own
-    /// confirmation already asks for a sweep): the food diary and the care team. A top-up that
+    /// confirmation already asks for a sweep): the food diary, the care team, records and medications. A
+    /// later change of the same dataset replaces a read still under way: that one may lack it, and
+    /// records can be many pages. A top-up that
     /// fails leaves the version before the write as the offline copy, so it is tried again a few times;
     /// a wipe or a newer sign-in ends it. TWIN: Android `refreshVaultDataset`.
     func refreshVaultDataset(_ dataset: String) {
-        guard [VaultDatasets.FOOD_ENTRIES, VaultDatasets.CARE_PROVIDERS].contains(dataset), let v = vault, let scope = v.activeScope() else { return }
+        guard [VaultDatasets.FOOD_ENTRIES, VaultDatasets.CARE_PROVIDERS, VaultDatasets.RECORDS, VaultDatasets.SUPPLEMENTS].contains(dataset), let v = vault, let scope = v.activeScope() else { return }
         let epoch = withSweepState { vaultPublication }
-        Task.detached { [rawApi] in
+        let topUp = Task.detached { [rawApi] in
             for wait in [0] + Self.VAULT_TOP_UP_RETRY_SECONDS {
                 try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
-                guard epoch.active else { return }
+                guard epoch.active, !Task.isCancelled else { return }
                 if await VaultSync.refreshDataset(api: rawApi, vault: v, uid: scope.user, fid: scope.family, dataset: dataset, epoch: epoch) { return }
             }
         }
+        withSweepState { vaultTopUps.updateValue(topUp, forKey: dataset) }?.cancel()
     }
 
     /// The active user's durable offline write queue, or nil when the vault isn't wired

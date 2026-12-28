@@ -34,6 +34,7 @@ import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -557,6 +558,34 @@ class OfflineVaultDomainReadTest {
         live.updateCareProvider("f", "a", body)
         assertFalse(vault.hasSnapshot("u", "f", VaultDatasets.CARE_PROVIDERS))
         assertTrue(blocked.delete())
+    }
+
+    // TWIN: iOS OfflineResponsivenessTests.testRecordAndMedicationChangesAreInTheSavedCopyAndReadAgain.
+    @Test fun recordAndMedicationChangesAreInTheSavedCopyAndReadAgain() = runBlocking {
+        vault.setActiveScope("u", "f")
+        fun record(id: String, title: String) = """{"id":"$id","member_id":"m1","record_type":"allergy","title":"$title"}"""
+        fun medication(id: String, name: String) = """{"id":"$id","member_id":"m1","kind":"medication","name":"$name"}"""
+        seed(VaultDatasets.RECORDS, """{"rows":[${record("a", "Peanuts")}],"complete":true}""")
+        seed(VaultDatasets.SUPPLEMENTS, "[${medication("s", "Metformin")}]")
+        val changed = mutableListOf<String>()
+        fun live(value: Any?) = OfflineFallbackApi(liveApi(value), vault, changed = { changed += it })
+        val json = "{}".toRequestBody("application/json".toMediaType())
+        fun saved(dataset: String): String = vault.read("u", "f", dataset)!!.first
+        val newRecord = Gson().fromJson(record("b", "Penicillin"), RecordOut::class.java)
+        live(newRecord).createRecord("f", json)
+        live(newRecord.copy(title = "Latex")).updateRecord("f", "b", json)
+        live(Unit).deleteRecord("f", "a")
+        val copy = Gson().fromJson(saved(VaultDatasets.RECORDS), com.dossiermd.data.offline.RecordsSnapshot::class.java)
+        assertEquals(listOf("Latex"), copy.rows.map { it.title })
+        assertTrue(copy.complete)
+        assertEquals(List(3) { VaultDatasets.RECORDS }, changed)
+        changed.clear()
+        val medicine = Gson().fromJson(medication("t", "Ramipril"), com.dossiermd.data.SupplementOut::class.java)
+        live(medicine).addSupplement("f", json)
+        live(medicine.copy(name = "Ramipril 5 mg")).recordSupplyStock("f", "t", json)
+        live(Unit).deleteSupplement("f", "s")
+        assertEquals(listOf("Ramipril 5 mg"), Gson().fromJson(saved(VaultDatasets.SUPPLEMENTS), Array<com.dossiermd.data.SupplementOut>::class.java).map { it.name })
+        assertEquals(List(3) { VaultDatasets.SUPPLEMENTS }, changed)
     }
 
     // TWIN: iOS OfflineFallbackDeadlineTests.testAConnectionLostBetweenPagesOfRecordsServesTheWholeCopy.

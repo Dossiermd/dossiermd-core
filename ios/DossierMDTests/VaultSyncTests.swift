@@ -94,6 +94,28 @@ final class VaultSyncTests: XCTestCase {
         XCTAssertEqual(try v.refusedPeople.of("user-1", "family-1"), ["gone": 404])
     }
 
+    // TWIN: Android VaultSyncDatasetsTest.thePerPersonCopiesOfSomeoneWhoLeftAreDeleted.
+    func testThePerPersonCopiesOfSomeoneWhoLeftAreDeleted() async throws {
+        defer { RepoStubURLProtocol.reset() }
+        let v = OfflineVault(baseDir: tmp) { [key] in key }
+        v.setActiveScope("user-1", "family-1")
+        v.write("user-1", "family-1", VaultDatasets.MEMBERS, #"[{"id":"m1"},{"id":"gone"}]"#)
+        func copies(_ person: String) -> [String] {
+            [VaultDatasets.hubList(person), VaultDatasets.hubLayout("\(person)-hub"), VaultDatasets.hubData("\(person)-hub", "90d"),
+             VaultDatasets.hubLayout("\(person)-old"), VaultDatasets.hubData("\(person)-old", "30d"), VaultDatasets.hubAccess(person), SUMMARY_SNAPSHOT_PREFIX + person]
+        }
+        for person in ["m1", "gone"] {
+            for name in copies(person) { v.write("user-1", "family-1", name, #"{"member_id":"\#(person)"}"#) }
+            v.write("user-1", "family-1", VaultDatasets.hubList(person), #"[{"id":"\#(person)-hub","member_id":"\#(person)"}]"#)
+        }
+        v.write("user-1", "family-1", VaultDatasets.journalDraft("gone", "2026-12-01"), "{}")
+        serve()
+        try await sweep(v)
+        for name in copies("gone") { XCTAssertFalse(v.hasSnapshot("user-1", "family-1", name), name) }
+        for name in copies("m1") { XCTAssertTrue(v.hasSnapshot("user-1", "family-1", name), name) }
+        XCTAssertTrue(v.hasSnapshot("user-1", "family-1", VaultDatasets.journalDraft("gone", "2026-12-01")))
+    }
+
     // TWIN: Android VaultSyncDatasetsTest.aDamagedListOfRefusalsKeepsTheRosterJustRead.
     func testADamagedListOfRefusalsKeepsTheRosterJustRead() async throws {
         defer { RepoStubURLProtocol.reset() }
@@ -124,7 +146,7 @@ final class VaultSyncTests: XCTestCase {
             let path = request.url!.path
             var body = path.hasSuffix("/me") ? StallRecordsURLProtocol.me : path.hasSuffix("/feature-flags") ? "{}" : "[]"
             if path.hasSuffix("/care-providers") {
-                v.editCareTeam("user-1", "family-1", "cp-1", changed)
+                v.editRows("user-1", "family-1", VaultDatasets.CARE_PROVIDERS, "cp-1", changed)
                 body = old
             }
             return .init(status: 200, contentType: "application/json", body: body)

@@ -1,5 +1,8 @@
 package com.dossiermd.data.offline
 
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.AppGson
 import com.dossiermd.data.MemberDto
@@ -221,7 +224,7 @@ object VaultSync {
         }
         // A fetch past [fetchDeadlineMs] leaves the previous file, like any other failure.
         val answers = com.dossiermd.ui.PrivateOmitted.answers(resourceOf(dataset))
-        val careEdits = vault.careEdits
+        val edits = vault.edits(dataset)
         val fetched = withTimeoutOrNull(fetchDeadlineMs) {
             fetchFamilyDataset(api, fid, dataset) ?: fetchRosterDataset(api, fid, dataset)
         } ?: return false
@@ -230,7 +233,7 @@ object VaultSync {
         currentCoroutineContext().ensureActive()
         // Under [publication], so a wipe waits for a write already sealing rather than being undone
         // by it (see [refresh]).
-        val write = { if (vault.activeScope() == (uid to fid)) writeCopy(vault, uid, fid, dataset, json, omitted, careEdits = careEdits) }
+        val write = { if (vault.activeScope() == (uid to fid)) writeCopy(vault, uid, fid, dataset, json, omitted, edits = edits) }
         if (publication == null) write() else publication.publish(write)
         reconcileCaptures(vault, uid, fid, dataset, json)
         return true
@@ -274,7 +277,7 @@ object VaultSync {
                 // withTimeoutOrNull + a throw, never withTimeout: its TimeoutCancellationException
                 // would be taken for the sweep's own cancellation below and end the whole sweep.
                 val answers = com.dossiermd.ui.PrivateOmitted.answers(resourceOf(dataset))
-                val careEdits = vault.careEdits
+                val edits = vault.edits(dataset)
                 val fetched = withTimeoutOrNull(fetchDeadlineMs) { fetch() }
                     ?: throw java.io.InterruptedIOException("$dataset fetch timed out after $fetchDeadlineMs ms")
                 val omitted = com.dossiermd.ui.PrivateOmitted.answers(resourceOf(dataset)) != answers
@@ -284,7 +287,7 @@ object VaultSync {
                 // would re-create a dataset file — and mint a fresh Keystore key to seal it — for an
                 // account that has signed out.
                 publish {
-                    val write = { if (vault.activeScope() == (uid to fid)) { writeCopy(vault, uid, fid, dataset, json, omitted, careEdits = careEdits); written++ }; Unit }
+                    val write = { if (vault.activeScope() == (uid to fid)) { writeCopy(vault, uid, fid, dataset, json, omitted, edits = edits); written++ }; Unit }
                     // TWIN: iOS VaultSync.put. A profile save supersedes only this sweep's ME.
                     if (dataset == VaultDatasets.ME && mePublication != null) mePublication.publish(write) else write()
                 }
@@ -320,6 +323,7 @@ object VaultSync {
                 roster = people
                 // Before the roster is stored: a damaged list of refusals takes every older copy with it.
                 runCatching { publish { vault.refusedPeople.answered(uid, fid, people.map { it.id }, asked) } }
+                runCatching { publish { synchronized(vault) { if (vault.activeScope() == (uid to fid)) forgetPeopleWhoLeft(vault, uid, fid, people.map { it.id }.toSet()) } } }
             }
         }
         putFamily(VaultDatasets.RECORDS)
@@ -436,6 +440,24 @@ object VaultSync {
         return written
     }
 
+    /** Deletes the per-person copies (hubs and summaries) of everyone in the saved roster who is not in
+     *  [roster], the one just read. The family-wide copies are written again without them, and a journal
+     *  entry that was never sent stays. Before [roster] is stored, so that a run that stops here is
+     *  repeated. TWIN: iOS VaultSync.forgetPeopleWhoLeft. */
+    private fun forgetPeopleWhoLeft(vault: OfflineVault, uid: String, fid: String, roster: Set<String>) {
+        fun rows(dataset: String) = runCatching { JsonParser.parseString(vault.read(uid, fid, dataset)!!.first) }.getOrNull()
+        fun ids(dataset: String) = (rows(dataset) as? JsonArray)?.map { it.asJsonObject["id"].asString }.orEmpty()
+        fun files(prefix: String) = vault.datasetFiles(uid, fid, prefix)
+        val left = ids(VaultDatasets.MEMBERS).toSet() - roster
+        if (left.isEmpty()) return
+        fun ofThem(dataset: String) = (rows(dataset) as? JsonObject)?.get("member_id")?.asString in left
+        val hubs = left.flatMap { ids(VaultDatasets.hubList(it)) }.map(VaultDatasets::hubLayout) + files("hub_layout_").filter(::ofThem)
+        val data = hubs.map { it.replaceFirst("hub_layout_", "hub_data_") + "_" }
+        val gone = left.flatMap { listOf(VaultDatasets.hubList(it), VaultDatasets.hubAccess(it)) } + hubs +
+            files("hub_data_").filter { name -> data.any(name::startsWith) } + files(SUMMARY_SNAPSHOT_PREFIX).filter(::ofThem)
+        gone.distinct().forEach { vault.remove(uid, fid, it) }
+    }
+
     /** Shows the family, and tells which of its offline copies lack private entries. */
     fun showPrivateOmitted(vault: OfflineVault, uid: String, fid: String) =
         com.dossiermd.ui.PrivateOmitted.show(fid, copiesWithoutPrivate(vault, uid, fid))
@@ -458,10 +480,10 @@ object VaultSync {
      *  goes first when they are, so a copy never stands without it. */
     internal fun writeCopy(
         vault: OfflineVault, uid: String, fid: String, dataset: String, json: String,
-        omitted: Boolean, resource: String = resourceOf(dataset), careEdits: Long = vault.careEdits,
+        omitted: Boolean, resource: String = resourceOf(dataset), edits: Long = vault.edits(dataset),
     ) = synchronized(vault) {
-        // Asked for before a contact was changed here: the stored list has the change, this one may not.
-        if (dataset == VaultDatasets.CARE_PROVIDERS && careEdits != vault.careEdits) return@synchronized
+        // Asked for before a row was changed here: the stored list has the change, this one may not.
+        if (edits != vault.edits(dataset)) return@synchronized
         val before = copiesWithoutPrivate(vault, uid, fid)
         val after = if (omitted) before + (dataset to resource) else before - dataset
         fun note() {

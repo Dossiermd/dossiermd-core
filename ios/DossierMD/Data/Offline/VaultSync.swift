@@ -43,23 +43,38 @@ enum VaultSync {
         return FoodSnapshot(rows: rows, start: start, end: end, fetched_at: now)
     }
 
-    /// Reads the food diary or the care team again after a write that is not a capture (a delete,
-    /// several foods at once, voice, any care team change). False when it could not be read or stored.
+    /// Reads one dataset again after a write that is not a capture (a delete, several foods at once,
+    /// voice, any change to the care team, a record or a medication). False when it could not be read or stored.
     /// TWIN: Android VaultSync.refreshDataset.
     static func refreshDataset(api: ApiService, vault: OfflineVault, uid: String, fid: String, dataset: String, epoch: VaultRefreshGuard) async -> Bool {
-        let careEdits = vault.careEdits
+        // A record can move a target, so every saved summary of the family is stale. Retired BEFORE the
+        // read, so a failed one cannot leave them. TWIN: Android SUMMARY_DEPENDENCIES.
+        if dataset == VaultDatasets.RECORDS {
+            epoch.publish {
+                if vault.activeScope()?.user == uid, vault.activeScope()?.family == fid { MeasurementSummaryVault.invalidate(vault, uid, fid) }
+            }
+        }
+        let edits = vault.edits(dataset)
         let answers = PrivateOmitted.shared.answers(resourceOf(dataset))
         // Read-safe: a failed read leaves the previous copy, and the caller tries again.
         guard let data = try? await OfflinePolicy.withDeadline(fetchDeadline, {
-            dataset == VaultDatasets.CARE_PROVIDERS
-                ? try JSONEncoder().encode(try await api.careProviderHistory(fid).completeOrThrow())
-                : try JSONEncoder().encode(try await fetchFoodSnapshot(api, fid))
-        }), let json = String(data: data, encoding: .utf8) else { return false }
+            try await fetchDataset(api, fid, dataset)
+        }), let json = String(data: data, encoding: .utf8), !Task.isCancelled else { return false }
         let omitted = PrivateOmitted.shared.answers(resourceOf(dataset)) != answers
         var stored = false
-        epoch.publish { stored = writeCopy(vault, uid, fid, dataset, json, omitted: omitted, careEdits: careEdits) }
+        epoch.publish { stored = writeCopy(vault, uid, fid, dataset, json, omitted: omitted, edits: edits) }
         if stored { await reconcileCaptures(vault, uid, fid, dataset, json) }
         return stored
+    }
+
+    private static func fetchDataset(_ api: ApiService, _ fid: String, _ dataset: String) async throws -> Data {
+        switch dataset {
+        case VaultDatasets.CARE_PROVIDERS: return try JSONEncoder().encode(try await api.careProviderHistory(fid).completeOrThrow())
+        case VaultDatasets.RECORDS: return try JSONEncoder().encode(try await fetchRecordsSnapshot(api, fid))
+        // Full stack incl. inactive; the fallback re-applies each caller's filters.
+        case VaultDatasets.SUPPLEMENTS: return try JSONEncoder().encode(try await api.supplements(fid, includeInactive: true))
+        default: return try JSONEncoder().encode(try await fetchFoodSnapshot(api, fid))
+        }
     }
 
     /// A receipt leaves the queue only once the vault holds its confirmed row.
@@ -128,7 +143,7 @@ enum VaultSync {
         func put<T: Encodable>(_ dataset: String, before: () -> Void = {}, _ fetch: @escaping @Sendable () async throws -> T) async {
             if let queueOwner, !vault.publishForQueue(queueOwner, uid, fid, {}) { return }
             let answers = PrivateOmitted.shared.answers(resourceOf(dataset))
-            let careEdits = vault.careEdits
+            let edits = vault.edits(dataset)
             // Encoded inside the bounded work, so only Data crosses the deadline race; an expired
             // read is nil here and leaves the previous file untouched.
             guard !Task.isCancelled, publication?.active != false, epoch?.active != false,
@@ -142,7 +157,7 @@ enum VaultSync {
             // dataset file, and no fresh Keychain key minted to seal one, for a signed-out account.
             publish {
                 before()
-                let write = { if writeCopy(vault, uid, fid, dataset, json, omitted: omitted, careEdits: careEdits) { written += 1 } }
+                let write = { if writeCopy(vault, uid, fid, dataset, json, omitted: omitted, edits: edits) { written += 1 } }
                 // TWIN: Android VaultSync.put. Keep all non-ME publications alive during a save.
                 if dataset == VaultDatasets.ME, let mePublication { mePublication.publish(write) } else { write() }
             }
@@ -153,7 +168,10 @@ enum VaultSync {
         var roster: [MemberDto] = []
         let asked = vault.refusedPeople.epoch
         // Before the roster is stored: a damaged list of refusals takes every older copy with it.
-        await put(VaultDatasets.MEMBERS, before: { vault.refusedPeople.answered(uid, fid, roster.map(\.id), asked: asked) }) {
+        await put(VaultDatasets.MEMBERS, before: {
+            vault.refusedPeople.answered(uid, fid, roster.map(\.id), asked: asked)
+            forgetPeopleWhoLeft(vault, uid, fid, Set(roster.map(\.id)))
+        }) {
             let people = try await api.members(fid)
             roster = people
             return people
@@ -256,6 +274,33 @@ enum VaultSync {
         return written
     }
 
+    /// Deletes the per-person copies (hubs and summaries) of everyone in the saved roster who is not in
+    /// `roster`, the one just read. The family-wide copies are written again without them, and a journal
+    /// entry that was never sent stays. Before `roster` is stored, so that a run that stops here is
+    /// repeated. TWIN: Android VaultSync.forgetPeopleWhoLeft.
+    private static func forgetPeopleWhoLeft(_ vault: OfflineVault, _ uid: String, _ fid: String, _ roster: Set<String>) {
+        vault.exclusively {
+            guard let scope = vault.activeScope(), scope.user == uid, scope.family == fid else { return }
+            func rows(_ dataset: String) -> Any? {
+                vault.read(uid, fid, dataset).flatMap { try? JSONSerialization.jsonObject(with: Data($0.json.utf8)) }
+            }
+            func ids(_ dataset: String) -> [String] { (rows(dataset) as? [[String: Any]] ?? []).compactMap { $0["id"] as? String } }
+            func files(_ prefix: String) -> [String] { vault.datasetFiles(withPrefix: prefix, uid, fid) }
+            let left = Set(ids(VaultDatasets.MEMBERS)).subtracting(roster)
+            guard !left.isEmpty else { return }
+            func ofThem(_ dataset: String) -> Bool {
+                ((rows(dataset) as? [String: Any])?["member_id"] as? String).map(left.contains) ?? false
+            }
+            let hubs = left.flatMap { ids(VaultDatasets.hubList($0)) }.map(VaultDatasets.hubLayout) + files("hub_layout_").filter(ofThem)
+            let data = hubs.map { "hub_data_" + $0.dropFirst("hub_layout_".count) + "_" }
+            var gone = Set(left.flatMap { [VaultDatasets.hubList($0), VaultDatasets.hubAccess($0)] })
+            gone.formUnion(hubs)
+            gone.formUnion(files("hub_data_").filter { name in data.contains { name.hasPrefix($0) } })
+            gone.formUnion(files(SUMMARY_SNAPSHOT_PREFIX).filter(ofThem))
+            for name in gone { vault.remove(uid, fid, name) }
+        }
+    }
+
     /// Shows the family, and tells which of its offline copies lack private entries.
     static func showPrivateOmitted(_ vault: OfflineVault, _ uid: String, _ fid: String) {
         PrivateOmitted.shared.show(fid, copiesWithoutPrivate(vault, uid, fid))
@@ -282,11 +327,11 @@ enum VaultSync {
     @discardableResult
     static func writeCopy(
         _ vault: OfflineVault, _ uid: String, _ fid: String, _ dataset: String, _ json: String,
-        omitted: Bool, resource: String? = nil, careEdits: Int64? = nil
+        omitted: Bool, resource: String? = nil, edits: Int64? = nil
     ) -> Bool {
         vault.exclusively {
-            // Asked for before a contact was changed here: the stored list has the change, this one may not.
-            if dataset == VaultDatasets.CARE_PROVIDERS, let careEdits, careEdits != vault.careEdits { return true }
+            // Asked for before a row was changed here: the stored list has the change, this one may not.
+            if let edits, edits != vault.edits(dataset) { return true }
             let before = copiesWithoutPrivate(vault, uid, fid)
             var after = before
             after[dataset] = omitted ? resource ?? resourceOf(dataset) : nil

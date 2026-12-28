@@ -312,41 +312,111 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
 
     override func createCareProvider(_ familyId: String, idempotencyKey: String? = nil, _ body: CareProviderCreate) async throws -> CareProviderOut {
         let saved = try await super.createCareProvider(familyId, idempotencyKey: idempotencyKey, body)
-        careTeamChanged(familyId, saved.id, saved)
+        rowChanged(familyId, VaultDatasets.CARE_PROVIDERS, saved.id, saved)
         return saved
     }
 
     override func createCareProvider(_ familyId: String, idempotencyKey: String? = nil, bodyJson: String) async throws -> CareProviderOut {
         let saved = try await super.createCareProvider(familyId, idempotencyKey: idempotencyKey, bodyJson: bodyJson)
-        careTeamChanged(familyId, saved.id, saved)
+        rowChanged(familyId, VaultDatasets.CARE_PROVIDERS, saved.id, saved)
         return saved
     }
 
     override func updateCareProvider(_ familyId: String, _ providerId: String, _ body: CareProviderCreate) async throws -> CareProviderOut {
         let saved = try await super.updateCareProvider(familyId, providerId, body)
-        careTeamChanged(familyId, providerId, saved)
+        rowChanged(familyId, VaultDatasets.CARE_PROVIDERS, providerId, saved)
         return saved
     }
 
     override func deleteCareProvider(_ familyId: String, _ providerId: String) async throws {
-        do {
-            try await super.deleteCareProvider(familyId, providerId)
-        } catch {
-            // Already gone: the answer to an earlier delete was lost, or it was deleted elsewhere.
-            if OfflinePolicy.isApiRejection(error, statusCodes: [404]) { careTeamChanged(familyId, providerId, nil) }
-            throw error
-        }
-        careTeamChanged(familyId, providerId, nil)
+        try await rowDeleted(familyId, VaultDatasets.CARE_PROVIDERS, providerId) { try await super.deleteCareProvider(familyId, providerId) }
     }
 
-    /// An old phone number is worse than none: the saved copy takes a confirmed change at once, then is
-    /// read again. The change stands whatever happens here.
-    private func careTeamChanged(_ familyId: String, _ id: String, _ row: CareProviderOut?) {
+    /// An old phone number, allergy or dose is worse than none: the saved copy takes a confirmed change at
+    /// once, then is read again. The change stands whatever happens here.
+    private func rowChanged<Row: Encodable>(_ familyId: String, _ dataset: String, _ id: String, _ row: Row?) {
         if let scope = vault.activeScope(), scope.family == familyId {
-            let write = { self.vault.editCareTeam(scope.user, familyId, id, row) }
+            let write = { self.vault.editRows(scope.user, familyId, dataset, id, row) }
             if let publication = hubPublication() { publication.publish(write) } else { write() }
         }
-        changed(VaultDatasets.CARE_PROVIDERS)
+        changed(dataset)
+    }
+
+    private func rowDeleted(_ familyId: String, _ dataset: String, _ id: String, _ delete: () async throws -> Void) async throws {
+        do {
+            try await delete()
+        } catch {
+            // Already gone: the answer to an earlier delete was lost, or it was deleted elsewhere.
+            if OfflinePolicy.isApiRejection(error, statusCodes: [404]) { rowChanged(familyId, dataset, id, String?.none) }
+            throw error
+        }
+        rowChanged(familyId, dataset, id, String?.none)
+    }
+
+    override func createRecord(_ familyId: String, idempotencyKey: String? = nil, _ body: RecordCreate) async throws -> RecordOut {
+        let saved = try await super.createRecord(familyId, idempotencyKey: idempotencyKey, body)
+        rowChanged(familyId, VaultDatasets.RECORDS, saved.id, saved)
+        return saved
+    }
+
+    override func createRecord(_ familyId: String, idempotencyKey: String? = nil, bodyJson: String) async throws -> RecordOut {
+        let saved = try await super.createRecord(familyId, idempotencyKey: idempotencyKey, bodyJson: bodyJson)
+        rowChanged(familyId, VaultDatasets.RECORDS, saved.id, saved)
+        return saved
+    }
+
+    override func updateRecord(_ familyId: String, _ recordId: String, _ body: RecordCreate) async throws -> RecordOut {
+        let saved = try await super.updateRecord(familyId, recordId, body)
+        rowChanged(familyId, VaultDatasets.RECORDS, recordId, saved)
+        return saved
+    }
+
+    override func deleteRecord(_ familyId: String, _ recordId: String) async throws {
+        try await rowDeleted(familyId, VaultDatasets.RECORDS, recordId) { try await super.deleteRecord(familyId, recordId) }
+    }
+
+    override func addSupplement(_ familyId: String, idempotencyKey: String? = nil, _ body: SupplementCreate) async throws -> SupplementOut {
+        let saved = try await super.addSupplement(familyId, idempotencyKey: idempotencyKey, body)
+        rowChanged(familyId, VaultDatasets.SUPPLEMENTS, saved.id, saved)
+        return saved
+    }
+
+    override func addSupplement(_ familyId: String, idempotencyKey: String? = nil, bodyJson: String) async throws -> SupplementOut {
+        let saved = try await super.addSupplement(familyId, idempotencyKey: idempotencyKey, bodyJson: bodyJson)
+        rowChanged(familyId, VaultDatasets.SUPPLEMENTS, saved.id, saved)
+        return saved
+    }
+
+    override func updateSupplement(_ familyId: String, _ supplementId: String, idempotencyKey: String? = nil, _ body: SupplementUpdate) async throws -> SupplementOut {
+        let saved = try await super.updateSupplement(familyId, supplementId, idempotencyKey: idempotencyKey, body)
+        rowChanged(familyId, VaultDatasets.SUPPLEMENTS, supplementId, saved)
+        return saved
+    }
+
+    override func deleteSupplement(_ familyId: String, _ supplementId: String) async throws {
+        try await rowDeleted(familyId, VaultDatasets.SUPPLEMENTS, supplementId) { try await super.deleteSupplement(familyId, supplementId) }
+    }
+
+    override func recordSupplyStock(_ familyId: String, _ supplementId: String, idempotencyKey: String? = nil, bodyJson: String) async throws -> SupplementOut {
+        let saved = try await super.recordSupplyStock(familyId, supplementId, idempotencyKey: idempotencyKey, bodyJson: bodyJson)
+        rowChanged(familyId, VaultDatasets.SUPPLEMENTS, supplementId, saved)
+        return saved
+    }
+
+    override func deleteSupplyStock(_ familyId: String, _ supplementId: String, _ eventId: String) async throws -> SupplementOut {
+        let saved = try await super.deleteSupplyStock(familyId, supplementId, eventId)
+        rowChanged(familyId, VaultDatasets.SUPPLEMENTS, supplementId, saved)
+        return saved
+    }
+
+    /// An email can be filed with new or changed medications. The answer names them but does not hold them.
+    override func fileInboxItem(_ familyId: String, _ itemId: String, _ body: InboxFileRequest) async throws -> InboxFileResult {
+        let filed = try await super.fileInboxItem(familyId, itemId, body)
+        if filed.supplement_ids?.isEmpty == false {
+            vault.noteEdit(VaultDatasets.SUPPLEMENTS)
+            changed(VaultDatasets.SUPPLEMENTS)
+        }
+        return filed
     }
 
     override func supplements(
