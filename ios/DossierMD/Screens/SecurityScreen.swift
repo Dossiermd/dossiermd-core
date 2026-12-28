@@ -25,7 +25,7 @@ struct SecurityScreen: View {
     @State private var pendingEmailCode: String?
     @State private var emailBusy = false
     @State private var emailError: String?
-    @State private var emailCodeSent = false
+    @State private var emailNote: String?
     @ObservedObject private var offline = OfflineState.shared
     // Unsent entries, for the change-email warning: a change signs out, which deletes them.
     @State private var unsentWarning: String?
@@ -105,14 +105,14 @@ struct SecurityScreen: View {
                         guard emailEditable, !emailBusy, retries.canRetry("resend") else { return }
                         emailBusy = true
                         emailError = nil
-                        emailCodeSent = false
+                        emailNote = nil
                         Task {
                             defer { emailBusy = false }
                             do {
                                 _ = try await repo.api.resendEmailCode()
                                 retries.clear("resend")
                                 vm.reloadSession()
-                                emailCodeSent = true
+                                emailNote = "Sent."
                             } catch is CancellationError {
                                 return
                             } catch {
@@ -123,10 +123,33 @@ struct SecurityScreen: View {
                         }
                     }
                     .disabled(!emailEditable || emailBusy || !retries.canRetry("resend"))
+                    Button(retries.label("cancel", CANCEL_CHANGE_COPY)) {
+                        guard emailEditable, !emailBusy, retries.canRetry("cancel") else { return }
+                        emailBusy = true
+                        emailError = nil
+                        emailNote = nil
+                        Task {
+                            defer { emailBusy = false }
+                            do {
+                                try await repo.api.cancelEmailChange()
+                                retries.clear("cancel")
+                                vm.reloadSession()
+                                emailNote = CHANGE_CANCELLED_COPY
+                            } catch is CancellationError {
+                                return
+                            } catch {
+                                retries.record("cancel", error)
+                                emailError = retries.showsRetry("cancel") ? nil
+                                    : friendlyWriteError(error, CANCEL_CHANGE_FAILED_COPY)
+                            }
+                        }
+                    }
+                    .disabled(!emailEditable || emailBusy || !retries.canRetry("cancel"))
                 }
-                if emailCodeSent { Text("Sent.") }
+                if let emailNote { Text(emailNote) }
                 AuthRetryNotice(state: retries, action: "verify")
                 AuthRetryNotice(state: retries, action: "resend")
+                AuthRetryNotice(state: retries, action: "cancel")
                 if let emailError {
                     Text(emailError)
                         .font(.footnote)
@@ -267,8 +290,8 @@ struct SecurityScreen: View {
             )
         }
         .onChange(of: "\(session.me.id)|\(session.activeFamilyId)", initial: true) { _, owner in retries.changeOwner(owner) }
-        .onChange(of: emailCodeSent) { _, sent in
-            if sent { announce("Sent.") }
+        .onChange(of: emailNote) { _, note in
+            if let note { announce(note) }
         }
         .sheet(isPresented: $reissueOpen) {
             ReissueRecoveryDialog(

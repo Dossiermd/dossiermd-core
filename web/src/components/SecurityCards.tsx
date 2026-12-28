@@ -52,7 +52,7 @@ import { authRetryFromError } from "@/lib/authMessages";
 import { SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE } from "@/lib/aiAssistants";
 import { KEY_CHANGE_COPY, KEY_CHANGE_FLAG, pendingKeyChange, subscribeKeyChange } from "@/lib/familyKeyChange";
 import { useFeatureFlags, useOperatorFlag, useOperatorFlagOff } from "@/lib/featureFlags";
-import { canVerify, changeCodeSentCopy, emailBadge, PENDING_COPY, RESEND_COPY } from "@/lib/emailVerification";
+import { canVerify, CANCEL_CHANGE_COPY, CANCEL_CHANGE_FAILED_COPY, CHANGE_CANCELLED_COPY, changeCodeSentCopy, emailBadge, PENDING_COPY, RESEND_COPY } from "@/lib/emailVerification";
 import { readState, type ReadState } from "@/lib/readState";
 import { securityActivityLabel } from "@/lib/securityActivity";
 import { acknowledgeBody, afterAcknowledge, canFinish, recoveryStepFrom, recoveryStepNotShown, type RecoveryStep } from "@/lib/twoFactorRecovery";
@@ -358,7 +358,18 @@ export function EmailCard() {
     },
     onError: (err, _variables, recordRetry) => { if (!recordRetry?.("resend", err)) toast.error(err instanceof ApiError ? err.message : "Could not resend email code."); },
   });
-  const busy = mutation.isPending || verify.isPending || resend.isPending;
+
+  const cancelChange = useMutation({
+    onMutate: () => retry.record,
+    mutationFn: () => api.cancelEmailChange(),
+    onSuccess: async () => {
+      retry.clear("cancel");
+      toast.success(CHANGE_CANCELLED_COPY);
+      await refreshEmail();
+    },
+    onError: (err, _variables, recordRetry) => { if (!recordRetry?.("cancel", err)) toast.error(err instanceof ApiError ? err.message : CANCEL_CHANGE_FAILED_COPY); },
+  });
+  const busy = mutation.isPending || verify.isPending || resend.isPending || cancelChange.isPending;
 
   return (
     <SectionCard label="Email address">
@@ -424,7 +435,7 @@ export function EmailCard() {
           )}
           {pendingEmail && (
             <div className="space-y-2">
-              <FormError message={retry.message("resend")} />
+              <FormError message={retry.message("resend") ?? retry.message("cancel")} />
               <p className="text-sm text-muted-foreground">{PENDING_COPY}: {pendingEmail}</p>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -442,6 +453,14 @@ export function EmailCard() {
                   onClick={() => { if (retry.canRetry("resend")) resend.mutate(); }}
                 >
                   {retry.label("resend", RESEND_COPY)}
+                </Button>
+                <Button
+                  type="button"
+                  variant="link"
+                  disabled={busy || !retry.canRetry("cancel")}
+                  onClick={() => { if (retry.canRetry("cancel")) cancelChange.mutate(); }}
+                >
+                  {retry.label("cancel", CANCEL_CHANGE_COPY)}
                 </Button>
               </div>
             </div>

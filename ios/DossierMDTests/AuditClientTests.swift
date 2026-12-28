@@ -39,6 +39,17 @@ final class AuditClientTests: XCTestCase {
         XCTAssertEqual(body["family_id"] as? String, "family-1")
     }
 
+    @MainActor func testCancellingAnEmailChangeSendsOnlyTheDelete() async throws {
+        let fixture = VMFixture.make()
+        defer { fixture.tearDown(); RecoveryURLProtocol.reset() }
+        try fixture.tokens.save(TokenPair(access_token: "access-1", refresh_token: "refresh-1", token_type: "bearer"))
+        RecoveryURLProtocol.route("/auth/change-email", .init(status: 204, body: ""))
+        try await fixture.repository.api.cancelEmailChange()
+        let sent = RecoveryURLProtocol.requests().filter { $0.url?.path.hasSuffix("/auth/change-email") == true }
+        XCTAssertEqual(sent.map(\.httpMethod), ["DELETE"])
+        XCTAssertTrue(fixture.repository.hasSession())
+    }
+
     @MainActor func testACancelledPasskeySendsNothing() async throws {
         let fixture = VMFixture.make()
         defer { fixture.tearDown(); RecoveryURLProtocol.reset() }

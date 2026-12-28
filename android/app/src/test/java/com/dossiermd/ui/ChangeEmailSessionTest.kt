@@ -402,6 +402,33 @@ class ChangeEmailSessionTest {
         compose.onNodeWithText("Verify").assertDoesNotExist()
     }
 
+    @Test fun cancellingAPendingChangeRefetchesMeAndKeepsTheSession() {
+        val cancels = AtomicInteger()
+        val initial = testSession().let { it.copy(me = it.me.copy(pending_email = "new@example.com")) }
+        val repo = repoOver { request ->
+            when {
+                request.path == "/auth/2fa/status" -> json(200, """{"enabled":false}""")
+                request.path == "/auth/change-email" && request.method == "DELETE" ->
+                    if (cancels.incrementAndGet() == 1) json(500, "{}") else MockResponse().setResponseCode(204)
+                request.path == "/me" ->
+                    json(200, Gson().toJson(initial.me.copy(pending_email = if (cancels.get() > 1) null else "new@example.com")))
+                else -> json(404, """{"detail":"Not Found"}""")
+            }
+        }
+        val vm = compose.loggedInTestViewModel(repo, initial)
+        compose.renderScreen { SecurityScreen(vm, (vm.auth as? AuthState.LoggedIn)?.session ?: initial) }
+
+        compose.onNodeWithText(CANCEL_CHANGE_COPY).performClick()
+        compose.waitUntil(5_000) { cancels.get() == 1 }
+        compose.onNodeWithText("$PENDING_COPY: new@example.com").assertExists()
+        compose.waitForIdle()
+        compose.onNodeWithText(CANCEL_CHANGE_COPY).performClick()
+
+        compose.awaitText(CHANGE_CANCELLED_COPY)
+        compose.waitUntil(5_000) { compose.countOf("$PENDING_COPY: new@example.com") == 0 }
+        assertNull((vm.auth as AuthState.LoggedIn).session.me.pending_email)
+    }
+
     @Test fun viewersCanVerifyAndChangeTheirOwnEmail() {
         val writes = AtomicInteger()
         val repo = repoOver { request ->

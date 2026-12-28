@@ -296,6 +296,16 @@
     "classification": "F"
   },
   {
+    "path": "app/api/auth_email.py",
+    "function": "cancel_email_change",
+    "action": "AuditAction.email_change_cancel",
+    "arguments": {
+      "reason": "\"pending email change cancelled\""
+    },
+    "argument_class": "fixed",
+    "classification": "F"
+  },
+  {
     "path": "app/api/breakglass.py",
     "function": "create_grant",
     "action": "AuditAction.break_glass_grant",

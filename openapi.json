@@ -59372,6 +59372,74 @@
       }
     },
     "/auth/change-email": {
+      "delete": {
+        "description": "Drop the user's pending email change: its code and link stop working and the sign-in\naddress stays. 204 also when nothing is pending. No password, because it changes nothing.",
+        "operationId": "cancel_email_change_auth_change_email_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The credential or ceremony could not be verified."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayloadError"
+                }
+              }
+            },
+            "description": "The request or decoded credential exceeds its size limit."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitError"
+                }
+              }
+            },
+            "description": "Wait for Retry-After before retrying."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityStoreError"
+                }
+              }
+            },
+            "description": "Security admission is temporarily unavailable; retry after Retry-After."
+          }
+        },
+        "summary": "Cancel Email Change",
+        "tags": [
+          "auth"
+        ]
+      },
       "post": {
         "description": "Change the signed-in user's account (sign-in) email after verifying the current password.\n\nWith verification on, send a code to the new address and keep the current sign-in until\nconfirmation. With verification off, switch immediately and bump ``token_version`` so\nevery session signs in again. Both paths notify the OLD and NEW addresses after the switch.",
         "operationId": "change_email_auth_change_email_post",

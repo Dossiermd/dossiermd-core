@@ -1583,7 +1583,12 @@ export interface paths {
          *     every session signs in again. Both paths notify the OLD and NEW addresses after the switch.
          */
         post: operations["change_email_auth_change_email_post"];
-        delete?: never;
+        /**
+         * Cancel Email Change
+         * @description Drop the user's pending email change: its code and link stop working and the sign-in
+         *     address stays. 204 also when nothing is pending. No password, because it changes nothing.
+         */
+        delete: operations["cancel_email_change_auth_change_email_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -32654,6 +32659,69 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SecurityHoldError"];
                 };
+            };
+            /** @description The request or decoded credential exceeds its size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Wait for Retry-After before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitError"];
+                };
+            };
+            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityStoreError"];
+                };
+            };
+        };
+    };
+    cancel_email_change_auth_change_email_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The credential or ceremony could not be verified. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description The request or decoded credential exceeds its size limit. */
             413: {

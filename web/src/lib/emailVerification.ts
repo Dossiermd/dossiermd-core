@@ -15,6 +15,9 @@ export const RESEND_COPY = "Didn't get it? Resend";
 export const VERIFIED_COPY = "Verified";
 export const UNVERIFIED_COPY = "Unverified";
 export const PENDING_COPY = "Waiting for confirmation";
+export const CANCEL_CHANGE_COPY = "Cancel change";
+export const CHANGE_CANCELLED_COPY = "Email change cancelled.";
+export const CANCEL_CHANGE_FAILED_COPY = "Couldn't cancel the change. Try again.";
 export const codeSentCopy = (email: string) => `We sent a 6-digit code to ${email}.`;
 // TWIN: android ui/EmailVerification.kt ↔ ios UI/EmailVerification.swift.
 export const changeCodeSentCopy = (email: string) => `If this address can be used, we sent a 6-digit code to ${email}.`;

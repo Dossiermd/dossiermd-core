@@ -867,7 +867,7 @@ fun SecurityScreen(
     var verifyEmailOpen by remember { mutableStateOf(false) }
     var emailBusy by remember { mutableStateOf(false) }
     var emailError by remember { mutableStateOf<String?>(null) }
-    var emailCodeSent by remember { mutableStateOf(false) }
+    var emailNote by remember { mutableStateOf<String?>(null) }
     var reissueOpen by remember { mutableStateOf(false) }
     // Units whose reissue answer was lost ([reissueUnconfirmed]): kept here, not in the dialog, so
     // closing the dialog does not drop the warning.
@@ -947,13 +947,13 @@ fun SecurityScreen(
                         if (emailBusy || !emailEditable || !retries.canRetry("resend-email")) return@TextButton
                         emailBusy = true
                         emailError = null
-                        emailCodeSent = false
+                        emailNote = null
                         scope.launch {
                             try {
                                 repo.api.resendEmailCode()
                                 retries.clear("resend-email")
                                 refreshEmail()
-                                emailCodeSent = true
+                                emailNote = "Sent."
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
                             } catch (e: Exception) {
@@ -965,9 +965,34 @@ fun SecurityScreen(
                         }
                     },
                 ) { Text(retries.label("resend-email", RESEND_COPY, retryNow)) }
+                TextButton(
+                    enabled = emailEditable && !emailBusy && retries.canRetry("cancel-email", retryNow),
+                    onClick = {
+                        if (emailBusy || !emailEditable || !retries.canRetry("cancel-email")) return@TextButton
+                        emailBusy = true
+                        emailError = null
+                        emailNote = null
+                        scope.launch {
+                            try {
+                                val response = repo.api.cancelEmailChange()
+                                if (!response.isSuccessful) throw retrofit2.HttpException(response)
+                                retries.clear("cancel-email")
+                                refreshEmail()
+                                emailNote = CHANGE_CANCELLED_COPY
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                retries.record("cancel-email", e)
+                                emailError = authRetryMessage(e) ?: friendlyWriteError(e, CANCEL_CHANGE_FAILED_COPY)
+                            } finally {
+                                emailBusy = false
+                            }
+                        }
+                    },
+                ) { Text(retries.label("cancel-email", CANCEL_CHANGE_COPY, retryNow)) }
             }
-            if (emailCodeSent) {
-                Text("Sent.", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            emailNote?.let {
+                Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
             emailError?.let { WriteError(retries.errorMessage(it, retryNow, "verify-email", "resend-email")) }
             if (offline) MutedText("Connect to the internet to change your email.")
