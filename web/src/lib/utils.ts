@@ -169,10 +169,10 @@ export function isoDateInZone(value: string | number, tz: string): string | null
   return day ? `${pad(day.year, 4)}-${pad(day.month)}-${pad(day.day)}` : null;
 }
 
-/** Milliseconds `tz` is ahead of UTC at the given instant. */
 // A year chart asks once per day bucket, and building a formatter is the slow part.
 const offsetFormatters = new Map<string, Intl.DateTimeFormat>();
 
+/** Milliseconds `tz` is ahead of UTC at the given instant. */
 function tzOffsetMs(utcMs: number, tz: string): number {
   let formatter = offsetFormatters.get(tz);
   if (!formatter) {

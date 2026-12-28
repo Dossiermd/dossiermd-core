@@ -22,7 +22,8 @@ import {
 } from "@/lib/labs";
 import type { BucketPoint } from "@/lib/rollup";
 import type { LabPanel, LabResult } from "@/lib/types";
-import { civilNoonIso, effectiveTimeZone, formatDate, isoDateInZone, titleCase } from "@/lib/utils";
+import { dayStartMs } from "@/lib/timeRange";
+import { addDaysIso, civilNoonIso, effectiveTimeZone, formatDate, isoDateInZone, titleCase } from "@/lib/utils";
 import { Badge } from "@dossiermd/shared/ui/badge";
 import { Card } from "@dossiermd/shared/ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
@@ -221,7 +222,7 @@ function AnalyteTrend({
   const exportedOn = useBoot()?.manifest.created_at;
   const lanes = useMemo(() => {
     if (series.points.length === 0 || !exportedOn) return [];
-    // Whole days: the lanes place a day at noon UTC, the points at noon in the archive's zone.
+    // Whole days: lanes and points both place a day at noon in the archive's zone.
     const days = series.points.map((p) => isoDateInZone(p.measured_at, effectiveTimeZone())).sort();
     return buildRegimenLanes(
       {
@@ -235,7 +236,7 @@ function AnalyteTrend({
           notes?: string | null;
         }[],
       },
-      { startMs: Date.parse(`${days[0]}T00:00:00Z`), endMs: Date.parse(`${days[days.length - 1]}T23:59:59Z`) },
+      { startMs: dayStartMs(days[0]!), endMs: dayStartMs(addDaysIso(days[days.length - 1]!, 1)) - 1 },
       { includePrivate: true, nowMs: Date.parse(exportedOn) },
     );
   }, [series.points, supplements, intakes, doses, episodes, exportedOn]);

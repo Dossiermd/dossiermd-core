@@ -4211,8 +4211,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertTrue(lanes.allSatisfy { $0.days == nil })
     }
 
-    func testDayCellAnchorsAtNoonUTC() {
-        // UTC has no DST — which is exactly why it is the key.
+    func testDayCellRoundTripsAcrossADstBoundary() {
         for d in ["2026-03-28", "2026-03-29", "2026-03-30", "2026-10-25"] {
             XCTAssertEqual(d, isoDay(dayCell(d)))
         }

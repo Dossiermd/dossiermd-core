@@ -292,7 +292,7 @@ export function MeasurementChart({
       }
     }
     return [...byDay.values()];
-  }, [data, cumulative, measurementWindow]);
+  }, [data, cumulative, measurementWindow, formatContext]);
 
   const sorted = useMemo(
     () =>

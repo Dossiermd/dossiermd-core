@@ -58,7 +58,7 @@ import {
 import { TimeRangeChips } from "@/components/TimeRangeChips";
 import {
   DEFAULT_RANGE,
-  inRange,
+  dayInRange,
   rangeDays,
   rangeFetchBounds,
   type TimeRangeSel,
@@ -354,8 +354,8 @@ export function SleepPage() {
 
   // Filter to the selected range by each night's date (night_of), all clients consistent.
   const windowEntries = useMemo(
-    () => entries.filter((e) => inRange(new Date(`${e.night_of}T00:00:00`).getTime(), range)),
-    [entries, range],
+    () => entries.filter((e) => dayInRange(e.night_of, range)),
+    [entries, range, formatContext],
   );
   const summary = useMemo(() => summarise(windowEntries), [windowEntries]);
   const schedule = useMemo(() => sleepSchedule(windowEntries), [windowEntries]);

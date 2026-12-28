@@ -158,7 +158,7 @@ export function IntimacyPage() {
 
 export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
   const routeHeading = useRouteHeading();
-  useFormatPreferences();
+  const formatContext = useFormatPreferences();
   const intimacyOnly = intimacy;
   const { activeUnit } = useUnit();
   const { user } = useAuth();
@@ -212,7 +212,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         source_id: null,
         source_label: null,
       })),
-    [logs, activeMember],
+    [logs, activeMember, formatContext],
   );
 
   // First-run state: no logged days yet → show a blurred dummy preview + a prompt to log.

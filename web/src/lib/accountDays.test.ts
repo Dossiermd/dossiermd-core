@@ -6,7 +6,8 @@ import { hydrationMeasuredAt, nutritionChartData, type DayTotal } from "./nutrit
 import { bucketToPoint } from "./rollup";
 import { relativeDay } from "./schedule";
 import type { Measurement, MeasurementDaily } from "./types";
-import { inRange } from "./timeRange";
+import { dayCell, isoDay } from "./regimenOverlay";
+import { dayInRange, inRange } from "./timeRange";
 import { civilNoonIso, clearUserFormatPreferences, formatDate, localDaysAgo, setUserTimeZone } from "./utils";
 
 /**
@@ -46,6 +47,22 @@ describe("account days", () => {
     } as unknown as MeasurementDaily)!;
     expect(Date.parse(point.measured_at)).toBe(Date.parse(at));
     expect(formatDate(point.measured_at)).toBe(formatDate(day));
+    // The medication lane under the chart draws the same day at the same place.
+    expect(dayCell(day)).toBe(Date.parse(at));
+    expect(isoDay(dayCell(day))).toBe(day);
+  });
+
+  it("keeps the first and last whole day of a range, and today before noon", () => {
+    vi.useFakeTimers({ now: Date.parse("2026-07-20T05:00:00Z") });
+    setUserTimeZone("Europe/London");
+    const range = { preset: "custom", start: "2026-07-01", end: "2026-07-07" };
+    expect(["2026-06-30", "2026-07-01", "2026-07-07", "2026-07-08"].filter((day) => dayInRange(day, range)))
+      .toEqual(["2026-07-01", "2026-07-07"]);
+    expect(dayInRange("2026-07-20", { preset: "7d" })).toBe(true);
+  });
+
+  it("matches nothing while a typed range is not a date", () => {
+    expect(dayInRange("2026-07-01", { preset: "custom", start: "2026-07-01", end: "20266-07-07" })).toBe(false);
   });
 
   it("places a nutrition point on its own day", () => {

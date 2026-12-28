@@ -25,15 +25,20 @@ export const DEFAULT_RANGE: TimeRangeSel = { preset: "30d" };
 
 const DAY = 86_400_000;
 
+/** The instant an account day begins. */
+export function dayStartMs(day: string): number {
+  return Date.parse(zonedIso(day, "00:00", effectiveTimeZone()));
+}
+
 /** Resolve a selection to `[start, end]` epoch ms, a custom range as whole account days; `start === null` means all-time. */
 export function rangeBounds(sel: TimeRangeSel, now: number = Date.now()): {
   start: number | null;
   end: number;
 } {
   if (sel.preset === "custom" && sel.start && sel.end) {
+    if (!validMeasurementRange(sel)) return { start: Number.NaN, end: Number.NaN };
     const [first, last] = sel.start <= sel.end ? [sel.start, sel.end] : [sel.end, sel.start];
-    const midnight = (day: string) => Date.parse(zonedIso(day, "00:00", effectiveTimeZone()));
-    return { start: midnight(first), end: midnight(addDaysIso(last, 1)) - 1 };
+    return { start: dayStartMs(first), end: dayStartMs(addDaysIso(last, 1)) - 1 };
   }
   const p = TIME_RANGE_PRESETS.find((x) => x.key === sel.preset);
   if (p?.days != null) return { start: now - p.days * DAY, end: now };
@@ -44,6 +49,11 @@ export function rangeBounds(sel: TimeRangeSel, now: number = Date.now()): {
 export function inRange(ms: number, sel: TimeRangeSel, now: number = Date.now()): boolean {
   const { start, end } = rangeBounds(sel, now);
   return (start == null || ms >= start) && ms <= end;
+}
+
+/** Is a whole day (a night, a collection date) within the selected range? By its start: its noon may still be ahead of now. */
+export function dayInRange(day: string, sel: TimeRangeSel): boolean {
+  return inRange(dayStartMs(day), sel);
 }
 
 /** The presets a page may auto-fit to, narrowest first. 7D is deliberately absent: auto-fit

@@ -59,6 +59,9 @@ final class AccountDaysTests: XCTestCase {
             let point = try XCTUnwrap(bucketToPoint(bucket))
             XCTAssertEqual(try instant(point.measured_at), try instant(v.at), v.zone)
             XCTAssertEqual(fmtDate(point.measured_at), fmtDate(v.day), v.zone)
+            // The medication lane under the chart draws the same day at the same place.
+            XCTAssertEqual(dayCell(v.day), isoMillis(v.at), v.zone)
+            XCTAssertEqual(isoDay(dayCell(v.day)), v.day, v.zone)
         }
     }
 

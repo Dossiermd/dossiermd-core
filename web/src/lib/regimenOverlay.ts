@@ -14,7 +14,7 @@
  * file by SOURCE (viewer/vite.config.ts aliases @ → ../web/src) and its build HARD-FAILS on
  * a forbidden import (viewer/build/plugins.ts). Keep I/O in lib/useRegimenOverlay.ts.
  *
- * Days are keyed as UTC dates anchored at noon (`dayCell`), the same anchor `bucketToPoint`
+ * Days are anchored at noon in the display zone (`dayCell`), the same anchor `bucketToPoint`
  * uses for day buckets in lib/rollup.ts, so a lane cell lines up with a day-grain point.
  * Adherence levels come from `adherenceDayLevel`, which compares ISO date STRINGS and is
  * therefore timezone-free.
@@ -24,6 +24,7 @@
  */
 import { type DoseSchedule, scheduleOf } from "@/lib/doseSchedule";
 import { adherenceDayLevel, doseTarget, underEarlierSchedule } from "@/lib/supplements";
+import { civilNoonIso, effectiveTimeZone, isoDateInZone } from "@/lib/utils";
 
 /** Render cap, not a fetch cap — the caller fetches once per member and clips here. */
 export const DEFAULT_LANE_CAP = 5;
@@ -112,13 +113,14 @@ export type BuildOptions = {
   cap?: number;
 };
 
-/** The UTC day an ISO date belongs to, anchored at noon. */
+/** Noon of an ISO date in the display zone. */
 export function dayCell(iso: string): number {
-  return Date.parse(`${iso.slice(0, 10)}T12:00:00Z`);
+  return Date.parse(civilNoonIso(iso.slice(0, 10)));
 }
 
+/** The day an instant falls on in the display zone. */
 export function isoDay(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 10);
+  return isoDateInZone(ms, effectiveTimeZone()) ?? "";
 }
 
 export function laneDetailFor(spanDays: number): LaneDetail {

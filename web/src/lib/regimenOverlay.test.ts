@@ -37,12 +37,7 @@ const LISINOPRIL: RegimenSupplement = {
 };
 
 describe("dayCell", () => {
-  it("anchors a day at noon UTC, matching the rollup day bucket", () => {
-    expect(dayCell("2026-03-01")).toBe(Date.parse("2026-03-01T12:00:00Z"));
-    expect(isoDay(dayCell("2026-03-01"))).toBe("2026-03-01");
-  });
-
-  it("round-trips across a DST boundary — UTC has no DST, which is why it is the key", () => {
+  it("round-trips across a DST boundary", () => {
     for (const d of ["2026-03-28", "2026-03-29", "2026-03-30", "2026-10-25"]) {
       expect(isoDay(dayCell(d))).toBe(d);
     }

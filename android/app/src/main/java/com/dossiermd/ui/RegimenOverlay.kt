@@ -16,7 +16,7 @@ import java.time.ZoneOffset
  * `DossierMDTests/TwinLogicTests.swift` — change one, change all three. Per-day targets come
  * from the dose schedule (`expectedDoses(scheduleOf(s))`, the ui/DoseSchedule.kt twin).
  *
- * Days are keyed as UTC dates anchored at noon ([dayCell]), the same anchor
+ * Days are anchored at noon in the display zone ([dayCell]), the same anchor
  * `dateStartMillis` uses for day buckets, so a lane cell lines up with a day-grain chart
  * point. Adherence levels compare ISO date STRINGS and are therefore timezone-free.
  *
@@ -84,11 +84,11 @@ data class BuildOptions(
     val cap: Int = DEFAULT_LANE_CAP,
 )
 
-/** The UTC day an ISO date belongs to, anchored at noon. */
-fun dayCell(iso: String): Long = Instant.parse(iso.take(10) + "T12:00:00Z").toEpochMilli()
+/** Noon of an ISO date in the display zone. */
+fun dayCell(iso: String): Long = Instant.parse(civilNoonIso(iso.take(10))).toEpochMilli()
 
-fun isoDay(ms: Long): String =
-    Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toString()
+/** The day an instant falls on in the display zone. */
+fun isoDay(ms: Long): String = accountDay(ms)
 
 fun laneDetailFor(spanDays: Double): LaneDetail =
     if (spanDays <= DOT_MAX_DAYS) LaneDetail.DOTS else LaneDetail.DENSITY

@@ -52,5 +52,8 @@ class AccountDaysTest {
             grain = "day", count = 2, total = 120.0, mean = 60.0, min = 55.0, max = 65.0))!!
         assertEquals(it.instant("at"), Instant.parse(point.measured_at))
         assertEquals(fmtDate(it.text("day")), fmtDate(point.measured_at))
+        // The medication lane under the chart draws the same day at the same place.
+        assertEquals(it.instant("at").toEpochMilli(), dayCell(it.text("day")))
+        assertEquals(it.text("day"), isoDay(dayCell(it.text("day"))))
     }
 }

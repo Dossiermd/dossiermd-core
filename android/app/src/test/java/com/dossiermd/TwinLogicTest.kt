@@ -5535,12 +5535,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     }
 
     @Test
-    fun dayCell_anchors_at_noon_utc() {
-        assertEquals(
-            java.time.Instant.parse("2026-03-01T12:00:00Z").toEpochMilli(),
-            dayCell("2026-03-01"),
-        )
-        // UTC has no DST — which is exactly why it is the key.
+    fun dayCell_round_trips_across_a_dst_boundary() {
         for (d in listOf("2026-03-28", "2026-03-29", "2026-03-30", "2026-10-25")) {
             assertEquals(d, isoDay(dayCell(d)))
         }
