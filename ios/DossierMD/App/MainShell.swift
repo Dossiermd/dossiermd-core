@@ -74,6 +74,8 @@ struct MainShell: View {
     @State private var inboxCounts: LoadState<InboxCountsOut> = .loading
     @ObservedObject private var inboxRefresh = InboxRefresh.shared
     @State private var shellMembers: LoadState<[MemberDto]> = .loading
+    /// People of the last list that are shared from another family.
+    @State private var sharedIds: Set<String> = []
     @State private var realtime: RealtimeClient?
     @State private var sidebarSelection: String?
     // Focus handoff for this shell session (twin: Android MainShell's
@@ -124,7 +126,10 @@ struct MainShell: View {
     /// someone shared from another family: nothing can be added for them here.
     /// Intimacy stays self-only. Twin: web QuickActions, android AppRoot quick-add targets.
     private var quickAddSubject: String? {
-        guard let members = selectableMembers else { return activePerson.memberId ?? session.defaultPersonId }
+        guard let members = selectableMembers else {
+            // While the people load again: the person in the header, unless the last list had them as shared.
+            return activePerson.memberId.flatMap { sharedIds.contains($0) ? nil : $0 } ?? session.defaultPersonId
+        }
         return quickAddPerson(members, activeId: activePerson.memberId, selfId: session.defaultPersonId)?.id
     }
     private var voiceAvailable: Bool {
@@ -470,6 +475,7 @@ struct MainShell: View {
             try await vm.repo.api.members(session.activeFamilyId)
         }
         .onChange(of: PersonRoster(ids: shellMembers.value?.map(\.id), selfUnknown: session.selfUnknown), initial: true) { _, roster in
+            if let list = shellMembers.value { sharedIds = Set(list.filter { $0.linked_unit_name != nil }.map(\.id)) }
             if let ids = roster.ids, let chosen = activePerson.standInId, !ids.contains(chosen) { activePerson.standInId = nil }
             activePerson.memberId = resolvedActivePerson(
                 routeMemberId: explicitMemberId(in: visibleRoute),
