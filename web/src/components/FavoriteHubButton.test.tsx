@@ -51,3 +51,28 @@ it("does not replace favorites after a refused alias read", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Try again to load shortcuts" }));
   expect(write).not.toHaveBeenCalled();
 });
+
+const refused = (code: string) => new ApiError(428, "Keys needed", { code }, true);
+const privateHub = "r:0a0b0101-0000-4000-8000-000000000202:0";
+
+it.each([[[privateHub, "other"], [privateHub, "other", saved]], [[privateHub, saved], [privateHub]]])(
+  "stars and unstars beside a private hub this device can't open, and keeps its star (%j)", async (ids, next) => {
+    vi.spyOn(api, "getHub").mockImplementation(async (_family, id) => {
+      if (id === privateHub) throw refused("vault_private_key_required");
+      return { id } as Awaited<ReturnType<typeof api.getHub>>;
+    });
+    const write = vi.spyOn(api, "updateProfile").mockResolvedValue(demoMe);
+    mount(saved, ids);
+    const button = await screen.findByRole("button", { name: ids.includes(saved) ? "Remove from shortcuts" : "Add to shortcuts" });
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(button);
+    await waitFor(() => expect(write).toHaveBeenCalledWith({ favorite_hubs: next }));
+  });
+
+it("does not replace favorites after any other key refusal", async () => {
+  vi.spyOn(api, "getHub").mockRejectedValue(refused("vault_locked"));
+  const write = vi.spyOn(api, "updateProfile").mockResolvedValue(demoMe);
+  mount(saved, [virtual]);
+  fireEvent.click(await screen.findByRole("button", { name: "Try again to load shortcuts" }));
+  expect(write).not.toHaveBeenCalled();
+});

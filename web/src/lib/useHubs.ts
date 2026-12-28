@@ -50,6 +50,14 @@ export function useHub(familyId: string, hubId: string) {
   });
 }
 
+/** A star whose hub can't be told: it was removed, or it needs the private key and this device has
+ * none (a device that holds the key has already sent it). The star stays saved as it is. */
+function staysUnresolved(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  const code = (error.detail as { code?: unknown } | null | undefined)?.code;
+  return error.status === 404 || (error.status === 428 && code === "vault_private_key_required");
+}
+
 /** the server resolves legacy records and shadowed virtual IDs to the current hub UUID.
  * Resolve every saved alias before a whole-list write; a refused read must not lose pins.
  * Twin: Android/iOS HubShortcuts resolveHubFavorites. Family-scoped query keys discard redirects
@@ -70,7 +78,7 @@ export function useHubFavoriteAliases(familyId: string, ids: readonly string[]) 
   return {
     aliases,
     loading: !familyId || reads.some((read) => read.isPending),
-    failed: reads.some((read) => read.isError && !(read.error instanceof ApiError && read.error.status === 404)),
+    failed: reads.some((read) => read.isError && !staysUnresolved(read.error)),
     retry: () => reads.forEach((read) => { if (read.isError) void read.refetch(); }),
   };
 }
