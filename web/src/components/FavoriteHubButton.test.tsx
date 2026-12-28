@@ -84,6 +84,19 @@ it.each([virtual, record])("does not star a hub that a private star of its condi
   expect(write).not.toHaveBeenCalled();
 });
 
+it("still unstars a hub beside a private star of its condition, and keeps that star", async () => {
+  vi.spyOn(api, "getHub").mockImplementation(async (_family, id) => {
+    if (id === virtual) throw refused("vault_private_key_required");
+    return { id, record_id: record } as Awaited<ReturnType<typeof api.getHub>>;
+  });
+  const write = vi.spyOn(api, "updateProfile").mockResolvedValue(demoMe);
+  mount(saved, [saved, virtual]);
+  const button = await screen.findByRole("button", { name: "Remove from shortcuts" });
+  await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(button);
+  await waitFor(() => expect(write).toHaveBeenCalledWith({ favorite_hubs: [virtual] }));
+});
+
 it("does not star a private hub that can't be read itself", async () => {
   vi.spyOn(api, "getHub").mockRejectedValue(refused("vault_private_key_required"));
   const info = vi.spyOn(toast, "info");

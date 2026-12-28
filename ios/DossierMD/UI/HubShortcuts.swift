@@ -154,12 +154,13 @@ func readFamilyHubs(_ repo: DossierMDRepository, _ familyId: String) async throw
         userId == session.me.id && aliasesFamilyId == session.activeFamilyId ? pinsNeedingKey.intersection(ids) : []
     }
 
-    func rememberAliases(_ aliases: [String: String], _ session: Session, epoch: Int, needKey: Set<String> = []) {
+    func rememberAliases(_ aliases: [String: String], _ session: Session, epoch: Int,
+        needKey: Set<String> = [], asked: [String]? = nil) {
         guard userId == session.me.id, aliasesFamilyId == session.activeFamilyId,
               epoch == HubLauncherShortcuts.sessionEpoch() else { return }
         resolvedAliases = resolvedAliases.filter { !needKey.contains($0.key) }
             .merging(aliases, uniquingKeysWith: { _, new in new })
-        pinsNeedingKey = pinsNeedingKey.subtracting(aliases.keys).union(needKey)
+        pinsNeedingKey = pinsNeedingKey.subtracting(asked ?? Array(aliases.keys)).union(needKey)
     }
 
     func clear() {
@@ -225,8 +226,6 @@ struct FavoriteHubButton: View {
     @State private var retry = 0
     @State private var toldNeedsKey = false
 
-    private var needsKey: Bool { mayStandForHubOf(shortcuts.needKey(session), legacyRecordId) }
-
     private var aliases: [String] {
         shortcuts.aliases(session).filter { $0.value == recordId }.map(\.key)
     }
@@ -237,6 +236,8 @@ struct FavoriteHubButton: View {
 
     var body: some View {
         let favorite = !Set(shortcuts.favorites(session)).isDisjoint(with: Set([recordId] + aliases))
+        // Unstarring removes only the ids known to be this hub, so it never needs the key.
+        let needsKey = !favorite && mayStandForHubOf(shortcuts.needKey(session), legacyRecordId)
         VStack {
             Button {
                 if needsKey {
@@ -269,7 +270,7 @@ struct FavoriteHubButton: View {
             let list = try await repo.api.memberHubs(session.activeFamilyId, memberId)
             let resolved = try await resolveHubFavorites(repo.api, session.activeFamilyId, [legacyRecordId], list)
             try Task.checkCancellation()
-            await MainActor.run { shortcuts.rememberAliases(resolved.aliases, session, epoch: epoch, needKey: resolved.needKey) }
+            await MainActor.run { shortcuts.rememberAliases(resolved.aliases, session, epoch: epoch, needKey: resolved.needKey, asked: [legacyRecordId]) }
             return true
         }
     }
@@ -321,7 +322,7 @@ enum HubLauncherShortcuts {
             let records = try await readHubShortcutRecords(repo, session.activeFamilyId)
             return (resolved, records)
         }), !Task.isCancelled else { return }
-        HubShortcutFavorites.shared.rememberAliases(snapshot.0.aliases, session, epoch: epoch, needKey: snapshot.0.needKey)
+        HubShortcutFavorites.shared.rememberAliases(snapshot.0.aliases, session, epoch: epoch, needKey: snapshot.0.needKey, asked: ids)
         let items = launcherHubs(ids, snapshot.0.hubs, snapshot.1, 4, aliases: snapshot.0.aliases).map { hub in
             UIApplicationShortcutItem(type: "hub", localizedTitle: hub.title,
                 localizedSubtitle: nil, icon: UIApplicationShortcutIcon(type: .favorite),

@@ -65,7 +65,7 @@ class FavoriteHubButtonTest {
     }
 
     @Test fun aPrivateStarOfTheSameConditionIsExplainedAndNothingIsWritten() {
-        val session = testSession().let { it.copy(me = it.me.copy(favorite_hubs = listOf("r:record:0"))) }
+        val session = testSession().let { it.copy(me = it.me.copy(favorite_hubs = listOf("r:record:0", "starred"))) }
         val repo = api.repository()
         HubShortcutFavorites.sync(session)
         val epoch = HubLauncherShortcuts.sessionEpoch()
@@ -74,9 +74,11 @@ class FavoriteHubButtonTest {
             Column {
                 FavoriteHubButton(repo, session, "uuid", legacyRecordId = "record", memberId = "mem-1")
                 FavoriteHubButton(repo, session, "elsewhere", legacyRecordId = "record-2", memberId = "mem-1")
+                FavoriteHubButton(repo, session, "starred", legacyRecordId = "record", memberId = "mem-1")
             }
         }
         compose.onNodeWithContentDescription("Add to shortcuts").assertIsEnabled()
+        compose.onNodeWithContentDescription("Remove from shortcuts").assertIsEnabled()
         val refresh = HubShortcutsRefresh.version
         compose.onNodeWithContentDescription(HUB_STAR_NEEDS_KEY).performClick()
         compose.awaitText("This shortcut can't be changed here, because this device doesn't have the key for private entries.")
@@ -86,7 +88,8 @@ class FavoriteHubButtonTest {
         compose.onNodeWithText(HUB_STAR_NEEDS_KEY).assertDoesNotExist()
         // Once the key is here the star is told, and works again.
         compose.runOnIdle { HubShortcutFavorites.rememberAliases(mapOf("r:record:0" to "uuid"), session, epoch) }
-        compose.onNodeWithContentDescription("Remove from shortcuts").assertIsEnabled()
+        compose.onAllNodesWithContentDescription("Remove from shortcuts").assertCountEquals(2)
+        compose.onNodeWithContentDescription(HUB_STAR_NEEDS_KEY).assertDoesNotExist()
     }
 
     @Test fun viewerCanStarAndUnstarWithTheWholeProfileList() {

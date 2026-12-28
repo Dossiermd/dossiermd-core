@@ -149,10 +149,11 @@ internal object HubShortcutFavorites {
         if (userId == session.me.id && aliasesFamilyId == session.activeFamilyId) pinsNeedingKey.intersect(ids.toSet()) else emptySet()
     }
 
-    fun rememberAliases(aliases: Map<String, String>, session: Session, epoch: Long, needKey: Set<String> = emptySet()) = synchronized(lock) {
+    fun rememberAliases(aliases: Map<String, String>, session: Session, epoch: Long,
+        needKey: Set<String> = emptySet(), asked: Collection<String> = aliases.keys) = synchronized(lock) {
         if (userId != session.me.id || aliasesFamilyId != session.activeFamilyId || epoch != HubLauncherShortcuts.sessionEpoch()) return
         resolvedAliases = resolvedAliases - needKey + aliases
-        pinsNeedingKey = pinsNeedingKey - aliases.keys + needKey
+        pinsNeedingKey = pinsNeedingKey - asked.toSet() + needKey
     }
 
     fun clear() = synchronized(lock) {
@@ -202,7 +203,8 @@ internal object HubShortcutsRefresh { var version by mutableIntStateOf(0); fun b
 internal fun HubShortcutSync(repo: DossierMDRepository, session: Session?) {
     val context = LocalContext.current.applicationContext
     val ids = session?.let { HubShortcutFavorites.favorites(it) }
-    LaunchedEffect(session, ids, RecordExplanationsRefresh.version, HubsRefresh.layout, HubShortcutsRefresh.version, OfflineState.offline) {
+    LaunchedEffect(session, ids, RecordExplanationsRefresh.version, HubsRefresh.layout, HubShortcutsRefresh.version, OfflineState.offline,
+        OfflineState.recoveryVersion) {
         if (session != null) {
             if (HubShortcutFavorites.sync(session)) {
                 HubLauncherShortcuts.removeLabels(context)
@@ -236,13 +238,14 @@ internal fun FavoriteHubButton(
                 val list = repo.api.memberHubs(session.activeFamilyId, memberId)
                 val resolved = resolveHubFavorites(repo.api, session.activeFamilyId, listOf(legacyRecordId), list)
                 coroutineContext.ensureActive()
-                HubShortcutFavorites.rememberAliases(resolved.aliases, session, epoch, resolved.needKey)
+                HubShortcutFavorites.rememberAliases(resolved.aliases, session, epoch, resolved.needKey, listOf(legacyRecordId))
             }
             true
         }
     }
     val favorite = recordId in ids || ids.any { it in aliases }
-    val needsKey = mayStandForHubOf(HubShortcutFavorites.needKey(session), legacyRecordId)
+    // Unstarring removes only the ids known to be this hub, so it never needs the key.
+    val needsKey = !favorite && mayStandForHubOf(HubShortcutFavorites.needKey(session), legacyRecordId)
     var toldNeedsKey by remember(repo, session.me.id, session.activeFamilyId, recordId) { mutableStateOf(false) }
     val label = if (needsKey) HUB_STAR_NEEDS_KEY else if (favorite) "Remove from shortcuts" else "Add to shortcuts"
     val write = rememberFormWrite(listOf(repo, session.me.id, session.activeFamilyId, recordId))
@@ -339,7 +342,7 @@ internal object HubLauncherShortcuts {
         coroutineContext.ensureActive()
         synchronized(lock) {
             if (ticket != revision) return
-            HubShortcutFavorites.rememberAliases(snapshot.first.aliases, session, epoch, snapshot.first.needKey)
+            HubShortcutFavorites.rememberAliases(snapshot.first.aliases, session, epoch, snapshot.first.needKey, session.me.favorite_hubs)
             val pins = launcherHubs(session.me.favorite_hubs, snapshot.first.hubs, snapshot.second,
                 runCatching { ShortcutManagerCompat.getMaxShortcutCountPerActivity(context) }.getOrDefault(0), snapshot.first.aliases)
             val shortcuts = pins.map { hub ->

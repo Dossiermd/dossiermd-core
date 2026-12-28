@@ -176,7 +176,7 @@ private fun TodayScreenContent(
             val list = readFamilyHubs(repo, fid)
             val resolved = resolveHubFavorites(repo.api, fid, favoriteHubs, list)
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            HubShortcutFavorites.rememberAliases(resolved.aliases, session, epoch, resolved.needKey)
+            HubShortcutFavorites.rememberAliases(resolved.aliases, session, epoch, resolved.needKey, favoriteHubs)
             resolved
         }
     }

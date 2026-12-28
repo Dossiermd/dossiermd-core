@@ -21,7 +21,9 @@ export function FavoriteHubButton({ hubId, className }: { hubId: string; classNa
   const canonicalId = resolved.aliases.get(hubId) ?? hubId;
   const aliases = [...resolved.aliases].filter(([, id]) => id === canonicalId).map(([id]) => id);
   const favorite = isHubFavorite(favs, canonicalId, aliases);
-  const label = resolved.failed ? "Try again to load shortcuts" : resolved.needsKey ? HUB_STAR_NEEDS_KEY : favorite ? "Remove from shortcuts" : "Add to shortcuts";
+  // Unstarring removes only the ids known to be this hub, so it never needs the key.
+  const needsKey = resolved.needsKey && !favorite;
+  const label = resolved.failed ? "Try again to load shortcuts" : needsKey ? HUB_STAR_NEEDS_KEY : favorite ? "Remove from shortcuts" : "Add to shortcuts";
   const toggle = useMutation({
     mutationFn: () => api.updateProfile({ favorite_hubs: toggleHubFavorite(favs, canonicalId, aliases) }),
     onSuccess: () => refreshUser(),
@@ -38,7 +40,7 @@ export function FavoriteHubButton({ hubId, className }: { hubId: string; classNa
         e.preventDefault();
         e.stopPropagation();
         if (resolved.failed) resolved.retry();
-        else if (resolved.needsKey) toast.info(HUB_STAR_NEEDS_KEY);
+        else if (needsKey) toast.info(HUB_STAR_NEEDS_KEY);
         else toggle.mutate();
       }}
       className={cn(
