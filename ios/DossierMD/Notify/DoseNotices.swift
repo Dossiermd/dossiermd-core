@@ -79,14 +79,15 @@ func doseReminderTitle(_ item: SupplementOut, named: Bool = true) -> String {
 
 /// How many more doses logged on `day` would make the reminder at `time` unnecessary, with `logged`
 /// recorded already; 0 or less when it is covered. Doses use up the day's earliest reminders, after
-/// any slots that have none. A reminder moved to a day without doses still asks for one.
+/// any slots that have none, except `ahead` of them, which answered later reminders before their
+/// time. A reminder moved to a day without doses still asks for one.
 /// TWIN: server `covered_dose_reminders` (app/services/supplement.py), Android notify/DoseAlarms.kt.
-func doseCover(_ item: SupplementOut, day: String, time: String, logged: Int) -> Int {
+func doseCover(_ item: SupplementOut, day: String, time: String, logged: Int, ahead: Int = 0) -> Int {
     let schedule = scheduleOf(item, day)
     let target = isDoseDay(schedule, day) ? max(1, schedule.slots.count) : 1
     let times = Set(item.reminder_times).sorted()
     guard logged < target, let index = times.firstIndex(of: time) else { return target - logged }
-    return index + 1 + max(0, target - times.count) - logged
+    return index + 1 + max(0, target - times.count) - max(0, logged - ahead)
 }
 
 /// Every timed dose from `from` on, soonest first, by the server's own rules: an active item with
@@ -109,7 +110,9 @@ func upcomingDoseSlots(_ regimen: DoseRegimen, now: Date, from: Date) -> [DoseSl
             if let end = item.ended_on, day > end { continue }
             let due = Set(reminders.filter { !occurrencesInRange($0, date, date).isEmpty }.compactMap(\.scheduled_time))
             for time in times where due.contains(time) {
-                let cover = doseCover(item, day: day, time: time, logged: offset == 0 ? item.doses_today : 0)
+                // A later reminder no longer on this day was completed in the calendar: its dose is its own.
+                let cover = doseCover(item, day: day, time: time, logged: offset == 0 ? item.doses_today : 0,
+                                      ahead: times.filter { $0 > time && !due.contains($0) }.count)
                 let at = doseDueAt(day, time, zone)
                 guard cover > 0, at >= from else { continue }
                 out.append(DoseSlot(supplementId: item.id, memberId: item.member_id, memberName: memberName,
@@ -135,19 +138,22 @@ func doseWasShown(_ id: String, scheduled: [String: ScheduledDose], pending: Set
 }
 
 /// Whether doses logged on this phone and not sent yet make this notice unnecessary. Each counts for
-/// the day the server will file it on. TWIN: Android notify/DoseAlarms.kt `coveredByQueue`.
+/// the day the server will file it on. One that answers this reminder covers it; one that answers a
+/// later reminder doesn't count. TWIN: Android notify/DoseAlarms.kt `coveredByQueue`.
 func doseCovered(_ id: String, _ dose: ScheduledDose, by queued: [OfflineQueue.PendingWrite], familyId: String) -> Bool {
     let parts = id.split(separator: ":").map(String.init) // dose:<item>:<day>:<hh>:<mm>
     guard parts.count == 5 else { return false }
-    return queued.filter { write in
+    let time = "\(parts[3]):\(parts[4])"
+    let answers = queued.compactMap { write -> SupplementIntakeCreate? in
         guard write.willReplay, write.kind == "supplement_intake", write.familyId == familyId,
               write.pathSuffix == "supplements/\(parts[1])/log",
               let body = try? JSONDecoder().decode(SupplementIntakeCreate.self, from: Data(write.bodyJson.utf8))
-        else { return false }
+        else { return nil }
         let atMs = body.taken_at.flatMap { isoMillis($0) } ?? write.capturedAtEpochMs
         let filed = body.taken_on ?? todayIn(dose.zone, now: Date(timeIntervalSince1970: TimeInterval(atMs) / 1000))
-        return filed == parts[2]
-    }.count >= dose.cover
+        return filed == parts[2] ? body : nil
+    }.map(\.reminder_time)
+    return answers.contains(time) || answers.filter { $0.map { $0 < time } ?? true }.count >= dose.cover
 }
 
 /// Dose notices on screen whose dose is no longer due: the feed lists neither the row nor the slot,
@@ -160,10 +166,12 @@ func staleDoseNotices(_ onScreen: [String], feed: [NotificationOut], recent: Set
 /// The day and time a "✓ Taken" tap records. The dose is filed on the day the notice was for, so a tap
 /// on yesterday's is not one more today; when it was taken is then not known. A notice shown ahead
 /// of its day is a dose taken now. TWIN: Android notify/SupplementActionReceiver.kt.
-func takenIntake(dueOn: String?, now: Date, zone: TimeZone = .current) -> SupplementIntakeCreate {
+func takenIntake(dueOn: String?, reminderTime: String? = nil, now: Date, zone: TimeZone = .current) -> SupplementIntakeCreate {
     let today = isoDate(now, in: zone)
     let day = dueOn.flatMap { $0 <= today ? $0 : nil }
     let past = day.map { $0 < today } ?? false
     return SupplementIntakeCreate(taken_on: day, source: "manual",
-                                  taken_at: past ? nil : ISO8601DateFormatter().string(from: now))
+                                  taken_at: past ? nil : ISO8601DateFormatter().string(from: now),
+                                  // Filed on another day than the notice's, it answers none of that day's.
+                                  reminder_time: day == nil ? nil : reminderTime)
 }

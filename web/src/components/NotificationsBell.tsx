@@ -453,6 +453,7 @@ export function NotificationsBell() {
     memberId: string;
     notificationId: string;
     dueOn: string;
+    reminderTime?: string | null;
     memberName: string;
   } | null>(null);
 
@@ -533,7 +534,7 @@ export function NotificationsBell() {
                     const notificationId = n.id;
                     const memberName = n.member_name ?? "";
                     setTimeout(
-                      () => setSupplementReminder({ supplementId, notificationId, dueOn: n.due_on, memberName, memberId: n.member_id }),
+                      () => setSupplementReminder({ supplementId, notificationId, dueOn: n.due_on, reminderTime: n.scheduled_time, memberName, memberId: n.member_id }),
                       0,
                     );
                     return;
@@ -600,6 +601,7 @@ export function NotificationsBell() {
         memberName={supplementReminder.memberName}
         notificationId={supplementReminder.notificationId}
         dueOn={supplementReminder.dueOn}
+        reminderTime={supplementReminder.reminderTime}
         open
         onOpenChange={(o) => !o && setSupplementReminder(null)}
       />

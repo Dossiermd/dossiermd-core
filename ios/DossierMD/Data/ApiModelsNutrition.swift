@@ -687,6 +687,8 @@ struct SupplementIntakeCreate: Codable, Hashable {
     var taken_at: String?
     // Free-text dose taken when it differed from the regimen (e.g. "10 mg").
     var dose: String?
+    // The clock time of the reminder this dose answers, on the day it is filed on.
+    var reminder_time: String?
 }
 
 struct SupplementCatalogItemOut: Codable, Hashable, Identifiable {

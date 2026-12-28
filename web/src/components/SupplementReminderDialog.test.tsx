@@ -69,11 +69,11 @@ it("files a dose answered after midnight on the day its reminder was for", async
   vi.setSystemTime(new Date("2026-06-22T18:20:00Z"));
   const item = demoSupplements[0];
   const log = vi.spyOn(api, "logSupplement").mockResolvedValue({} as Awaited<ReturnType<typeof api.logSupplement>>);
-  const answer = async (dueOn: string, adjusted: boolean, tz: string | null = "Asia/Kathmandu", time?: string, days: string[] = []) => {
+  const answer = async (dueOn: string, adjusted: boolean, tz: string | null = "Asia/Kathmandu", time?: string, days: string[] = [], reminderTime?: string) => {
     log.mockClear();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
     client.setQueryData(["supplements", "f1", "notification", item.member_id], [{ ...item, schedule: { ...legacySchedule("daily", "2026-06-01", ["23:59"]), tz } }]);
-    render(<QueryClientProvider client={client}><SupplementReminderDialog canEdit memberId={item.member_id} familyId="f1" supplementId={item.id} dueOn={dueOn} open onOpenChange={vi.fn()} /></QueryClientProvider>);
+    render(<QueryClientProvider client={client}><SupplementReminderDialog canEdit memberId={item.member_id} familyId="f1" supplementId={item.id} dueOn={dueOn} reminderTime={reminderTime} open onOpenChange={vi.fn()} /></QueryClientProvider>);
     if (adjusted) {
       fireEvent.click(screen.getByRole("button", { name: "Taken — adjust" }));
       fireEvent.change(screen.getByLabelText("Dose taken"), { target: { value: "250 mg" } });
@@ -104,6 +104,13 @@ it("files a dose answered after midnight on the day its reminder was for", async
     .toEqual({ taken_on: "2026-06-22", dose: "250 mg", taken_at: "2026-06-22T18:13:00.000Z" });
   expect(await answer("2026-06-23", false)).toEqual({ taken_at: now });
   expect(await answer("2026-06-22", false, null)).toEqual({ taken_at: now });
+  // It names the reminder it answers, unless the dose is filed on another day than the reminder's.
+  const zone = "Asia/Kathmandu";
+  expect(await answer("2026-06-22", false, zone, undefined, [], "23:59")).toEqual({ taken_on: "2026-06-22", reminder_time: "23:59" });
+  expect(await answer("2026-06-23", false, zone, undefined, [], "23:59")).toEqual({ taken_at: now, reminder_time: "23:59" });
+  expect(await answer("2026-06-23", true, zone, "00:01", [], "23:59")).toMatchObject({ reminder_time: "23:59" });
+  expect(await answer("2026-06-23", true, zone, "23:30", ["2026-06-21"], "23:59")).not.toHaveProperty("reminder_time");
+  expect(await answer("2026-06-24", false, zone, undefined, [], "23:59")).not.toHaveProperty("reminder_time");
 });
 
 it("logs 'as prescribed' after the adjusted time was emptied", async () => {

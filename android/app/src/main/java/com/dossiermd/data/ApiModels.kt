@@ -4280,6 +4280,8 @@ data class SupplementIntakeCreate(
     val taken_at: String? = null,
     // Free-text dose taken when it differed from the regimen (e.g. "10 mg").
     val dose: String? = null,
+    // The clock time of the reminder this dose answers, on the day it is filed on.
+    val reminder_time: String? = null,
 )
 
 data class SupplementCatalogItemOut(

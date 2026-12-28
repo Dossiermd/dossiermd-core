@@ -224,6 +224,7 @@ struct NotificationsScreen: View {
                 memberId: n.member_id,
                 notificationId: n.id,
                 dueOn: n.due_on,
+                reminderTime: n.scheduled_time,
                 memberName: n.member_name,
                 onDismiss: { supplementTake = nil },
                 onLogged: { captured in
@@ -422,6 +423,7 @@ private struct SupplementTakeDialog: View {
     let memberId: String?
     let notificationId: String
     let dueOn: String?
+    let reminderTime: String?
     // Whose regimen this is — shown so a shared supplement (two people both take
     // Vitamin D) is unambiguous about who you're logging the dose for.
     var memberName: String? = nil
@@ -446,6 +448,7 @@ private struct SupplementTakeDialog: View {
         memberId: String?,
         notificationId: String,
         dueOn: String?,
+        reminderTime: String?,
         memberName: String? = nil,
         onDismiss: @escaping () -> Void,
         onLogged: @escaping (CaptureReceipt) -> Void
@@ -456,6 +459,7 @@ private struct SupplementTakeDialog: View {
         self.memberId = memberId
         self.notificationId = notificationId
         self.dueOn = dueOn
+        self.reminderTime = reminderTime
         self.memberName = memberName
         self.onDismiss = onDismiss
         self.onLogged = onLogged
@@ -559,7 +563,8 @@ private struct SupplementTakeDialog: View {
                             logTaken(SupplementIntakeCreate(
                                 taken_on: lateDay,
                                 taken_at: takenAt(time, lateDay: lateDay, now: now),
-                                dose: trimmed.isEmpty ? nil : trimmed
+                                dose: trimmed.isEmpty ? nil : trimmed,
+                                reminder_time: answeredReminder(supplement, dueOn: dueOn, time: reminderTime, now: now)
                             ))
                         }
                         .fontWeight(.semibold)
@@ -572,7 +577,8 @@ private struct SupplementTakeDialog: View {
                             let lateDay = lateDoseDay(supplement, dueOn: dueOn, now: now)
                             logTaken(SupplementIntakeCreate(
                                 taken_on: lateDay,
-                                taken_at: lateDay == nil ? ISO8601DateFormatter().string(from: now) : nil))
+                                taken_at: lateDay == nil ? ISO8601DateFormatter().string(from: now) : nil,
+                                reminder_time: answeredReminder(supplement, dueOn: dueOn, time: reminderTime, now: now)))
                         }
                             .fontWeight(.semibold)
                             .disabled(supplement == nil || locked)
@@ -591,6 +597,14 @@ private struct SupplementTakeDialog: View {
             if let supplement, dose.isEmpty { dose = regimenDose(supplement) }
         }
     }
+}
+
+/// The clock time of the reminder a dose logged now answers; nil for a notice shown ahead of its day,
+/// whose dose is filed today. TWIN: web SupplementReminderDialog.tsx `answers`, Android
+/// NotificationsScreen.kt `answeredReminder`.
+func answeredReminder(_ item: SupplementOut?, dueOn: String?, time: String?, now: Date) -> String? {
+    guard let item, let dueOn, dueOn <= scheduleDayOf(item, isoDate(now, in: displayZone()), at: now) else { return nil }
+    return time
 }
 
 /// The day a dose is filed on when its reminder's day has already ended on the schedule's own clock;

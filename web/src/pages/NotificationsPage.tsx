@@ -38,6 +38,7 @@ export function NotificationsPage() {
     memberId: string;
     notificationId: string;
     dueOn: string;
+    reminderTime?: string | null;
     memberName: string;
   } | null>(null);
 
@@ -73,6 +74,7 @@ export function NotificationsPage() {
         memberId: n.member_id,
         notificationId: n.id,
         dueOn: n.due_on,
+        reminderTime: n.scheduled_time,
         memberName: n.member_name ?? "",
       });
       return;
@@ -197,6 +199,7 @@ export function NotificationsPage() {
           memberName={supplementReminder.memberName}
           notificationId={supplementReminder.notificationId}
           dueOn={supplementReminder.dueOn}
+          reminderTime={supplementReminder.reminderTime}
           open
           onOpenChange={(o) => !o && setSupplementReminder(null)}
         />

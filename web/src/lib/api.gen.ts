@@ -25847,6 +25847,8 @@ export interface components {
         SupplementIntakeCreate: {
             /** Dose */
             dose?: string | null;
+            /** Reminder Time */
+            reminder_time?: string | null;
             /**
              * Source
              * @default manual
