@@ -37,8 +37,14 @@ with the email address of the owner recorded as holding it, can also reset that 
 
 The server refuses journal text for a person with a login unless
 the client has already encrypted it
-([`app/api/journal.py`](gh:app/api/journal.py#put_entry)), and an account recovers as
-described in [account recovery](authentication-and-sessions.md#account-recovery). The
+([`app/api/journal.py`](gh:app/api/journal.py#put_entry)). An author who shares the journal is asked
+first; their app then sends the words of every day to a separate author-only route
+([`save_journal_words`](gh:app/api/journal.py#save_journal_words)), which stores them under the
+family's private-slot key. The app does this only on a device where the author agreed, never because
+the server reports the journal as shared. It sends only words whose seal names this family and
+person, so a server cannot slip in entries from the author's journal in another family. Making it private closes it to the family at once, and the
+app seals the words again. Copies, and backups made while it was shared, keep the words. An account
+recovers as described in [account recovery](authentication-and-sessions.md#account-recovery). The
 mood and factors of an entry stay under the family's private-slot key, which a restore with the
 phrase can read.
 

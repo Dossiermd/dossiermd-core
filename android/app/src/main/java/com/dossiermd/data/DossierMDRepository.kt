@@ -2847,6 +2847,8 @@ class DossierMDRepository(
                 sealAuthorUserId,
                 body.entry_date,
                 body.text,
+                familyId,
+                body.member_id,
             ) ?: throw IOException(com.dossiermd.security.VaultCustody.JOURNAL_KEY_LOCKED)
             body.copy(text = "", encrypted_text = sealed)
         } else {
