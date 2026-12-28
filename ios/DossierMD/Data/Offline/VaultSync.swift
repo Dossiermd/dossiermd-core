@@ -274,6 +274,8 @@ enum VaultSync {
     private static func forgetPeopleWhoLeft(_ vault: OfflineVault, _ uid: String, _ fid: String, _ roster: Set<String>) {
         vault.exclusively {
             guard let scope = vault.activeScope(), scope.user == uid, scope.family == fid else { return }
+            // Copies that can't be opened now (a locked phone) don't tell whose they are: the next sweep does it.
+            if vault.hasSnapshot(uid, fid, VaultDatasets.MEMBERS), vault.read(uid, fid, VaultDatasets.MEMBERS) == nil { return }
             func rows(_ dataset: String) -> Any? {
                 vault.read(uid, fid, dataset).flatMap { try? JSONSerialization.jsonObject(with: Data($0.json.utf8)) }
             }

@@ -110,6 +110,11 @@ final class VaultSyncTests: XCTestCase {
         }
         v.write("user-1", "family-1", VaultDatasets.journalDraft("gone", "2026-12-01"), "{}")
         serve()
+        // While the saved copies can't be opened, nothing tells whose they are: none is deleted.
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: tmp, includingPropertiesForKeys: nil)).compactMap { $0 as? URL }
+        try Data("x".utf8).write(to: XCTUnwrap(files.first { $0.lastPathComponent == VaultDatasets.MEMBERS + ".bin" }))
+        try await sweep(v)
+        for name in copies("gone") { XCTAssertTrue(v.hasSnapshot("user-1", "family-1", name), name) }
         try await sweep(v)
         // "earlier" is in neither roster: they left before the last sweep.
         for name in copies("gone") + copies("earlier") { XCTAssertFalse(v.hasSnapshot("user-1", "family-1", name), name) }

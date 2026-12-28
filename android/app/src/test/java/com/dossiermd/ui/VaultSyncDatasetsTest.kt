@@ -273,6 +273,10 @@ class VaultSyncDatasetsTest {
         }
         save(VaultDatasets.journalDraft("gone", "2026-12-01"), "{}")
         val noHubs = testSession(featureFlags = TEST_FEATURE_FLAGS + ("condition_hubs" to false))
+        // While the saved copies can't be opened, nothing tells whose they are: none is deleted.
+        temp.root.walk().first { it.name == VaultDatasets.MEMBERS + ".bin" }.writeText("x")
+        VaultSync.refresh(api.service(), vault, noHubs)
+        for (name in copies("gone")) assertTrue(name, vault.hasSnapshot("user-1", FAMILY_ID, name))
         VaultSync.refresh(api.service(), vault, noHubs)
         // "earlier" is in neither roster: they left before the last sweep.
         for (name in copies("gone") + copies("earlier")) assertFalse(name, vault.hasSnapshot("user-1", FAMILY_ID, name))

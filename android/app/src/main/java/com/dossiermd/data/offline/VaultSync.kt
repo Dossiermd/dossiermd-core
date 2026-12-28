@@ -445,6 +445,8 @@ object VaultSync {
      *  family-wide copies are written again without them, and a journal entry that was never sent stays.
      *  TWIN: iOS VaultSync.forgetPeopleWhoLeft. */
     private fun forgetPeopleWhoLeft(vault: OfflineVault, uid: String, fid: String, roster: Set<String>) {
+        // Copies that can't be opened now (a locked phone) don't tell whose they are: the next sweep does it.
+        if (vault.hasSnapshot(uid, fid, VaultDatasets.MEMBERS) && runCatching { vault.read(uid, fid, VaultDatasets.MEMBERS) }.getOrNull() == null) return
         fun rows(dataset: String) = runCatching { JsonParser.parseString(vault.read(uid, fid, dataset)!!.first) }.getOrNull()
         fun files(prefix: String) = vault.datasetFiles(uid, fid, prefix)
         fun ofOthers(dataset: String) = (rows(dataset) as? JsonObject)?.get("member_id")?.asString?.let { it !in roster } ?: false
