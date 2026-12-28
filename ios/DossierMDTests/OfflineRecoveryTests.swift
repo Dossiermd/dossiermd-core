@@ -435,6 +435,18 @@ final class OfflineRecoveryTests: XCTestCase {
         }
     }
 
+    /// Twin: Android aReloadAskedForInsideTheDwellIsReadAgain.
+    @MainActor func testAReloadAskedForInsideTheDwellIsReadAgain() async throws {
+        try await anotherReadEndsTheEpisodeInsideTheDwell {
+            RecoveryURLProtocol.route("/me", .init(body: RecoveryURLProtocol.me("Changed account")))
+            self.vm.reloadSession()
+        }
+        try await waitUntil {
+            guard case .LoggedIn(let live) = self.vm.auth else { return false }
+            return live.me.display_name == "Changed account"
+        }
+    }
+
     /// The banner's Retry is the user asking: it lifts the dwell, so the answer ends the episode at
     /// once instead of after it.
     @MainActor func testBannerRetryEndsADwellingEpisodeAtOnce() async throws {

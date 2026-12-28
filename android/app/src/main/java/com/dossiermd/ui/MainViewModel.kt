@@ -591,6 +591,9 @@ class MainViewModel(
      *  waking a loop that is still waiting on a read the link may have given up on. */
     private var attemptOverdue = false
 
+    /** [reloadSession] was called since the attempt in flight began, so its answer may be too old. */
+    private var reloadAsked = false
+
     // The network-LOST half of the story: losing the default network marks
     // the app offline immediately, so the next read comes from the vault instead of paying a
     // socket timeout first. Leaving offline stays owned by recovery above
@@ -1102,6 +1105,7 @@ class MainViewModel(
                         recovering = false
                     }
                     var superseded = false
+                    reloadAsked = false
                     val fresh = try {
                         // A budget per ROUND TRIP, not per attempt. One
                         // RECOVERY_DEADLINE_MS used to cover the token mint AND loadSession's four
@@ -1138,8 +1142,8 @@ class MainViewModel(
                             }
                             // Something else ended the episode: no later answer is needed for the exit,
                             // and a failed one would leave the saved session up. Use this answer, unless
-                            // the session changed meanwhile.
-                            if (OfflineState.offline || !current() || auth !== shown) continue
+                            // the session changed or a newer read was asked for meanwhile.
+                            if (reloadAsked || OfflineState.offline || !current() || auth !== shown) continue
                         }
                         // TWIN: iOS requestRecovery. Adoption can suspend on reminder teardown;
                         // publish the session/format before the online signal wakes its consumers.
@@ -1401,7 +1405,10 @@ class MainViewModel(
     }
 
     /** Re-fetch /me (+ flags) and update the live session — e.g. after a profile edit. */
-    fun reloadSession() = if (leaveSessionFamilyId != null) refreshAfterLeave() else requestRecovery()
+    fun reloadSession() {
+        reloadAsked = true
+        if (leaveSessionFamilyId != null) refreshAfterLeave() else requestRecovery()
+    }
 
     /** Adopt the session for a family switch that changes [Session.activeFamilyId]: a
      *  whole-family erase reprovisions the caller a fresh, empty personal unit

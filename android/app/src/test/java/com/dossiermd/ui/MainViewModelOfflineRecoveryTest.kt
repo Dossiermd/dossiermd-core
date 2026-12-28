@@ -366,7 +366,6 @@ class MainViewModelOfflineRecoveryTest {
         assertEquals("no second read was needed", 1, api.requests.count { it == "GET me" })
     }
 
-    // TWIN: iOS OfflineRecoveryTests.testAnAnswerInsideTheDwellDoesNotReplaceANewerSession.
     @Test fun anAnswerInsideTheDwellDoesNotReplaceANewerSession() {
         anotherReadEndsTheEpisodeInsideTheDwell {
             val session = checkNotNull((vm.auth as? AuthState.LoggedIn)?.session)
@@ -376,6 +375,15 @@ class MainViewModelOfflineRecoveryTest {
         }
         compose.waitUntil(10_000) { pumpMainClock(); api.requests.count { it == "GET me" } > 1 }
         assertEquals("Newer account", shownName())
+    }
+
+    // TWIN: iOS OfflineRecoveryTests.testAReloadAskedForInsideTheDwellIsReadAgain.
+    @Test fun aReloadAskedForInsideTheDwellIsReadAgain() {
+        anotherReadEndsTheEpisodeInsideTheDwell {
+            api.on("me", Gson().toJson(testSession().me.copy(display_name = "Changed account")))
+            vm.reloadSession()
+        }
+        compose.waitUntil(10_000) { pumpMainClock(); shownName() == "Changed account" }
     }
 
     /**

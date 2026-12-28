@@ -276,6 +276,22 @@ class SignInDeadlineTest {
         signInAndSettle()
     }
 
+    /** The retry's /me claims the entries held for this person, and its next read stalls. */
+    @Test fun signOutDuringARetryWarnsAboutTheEntriesItClaimed() {
+        runSessionIo {
+            vault.setActiveScope("user-1", FAMILY_ID)
+            vault.queue("user-1").enqueueNow(com.dossiermd.data.offline.OfflineQueue.PendingWrite("held", "measurement", FAMILY_ID, "measurements", "{}", 1L))
+            vault.hold()
+        }
+        signedInButUnreachable()
+        api.on("me", Gson().toJson(testSession().me)).on("families/$FAMILY_ID/members", "[]", bodyDelayMs = 9_800)
+        compose.renderScreen { AppRootContent(vm, foregroundServices = false) }
+        compose.onNodeWithText("Try again").performClick()
+        awaitOrFail(5_000, scale = 1, what = "the retry did not get to its second read") { api.requests.contains("GET families/$FAMILY_ID/members") }
+        compose.onNodeWithText("Sign out").performClick()
+        compose.awaitText("Sign out?")
+    }
+
     /**
      * Pins the controller's ruling that the deadline bounds the POST, not the whole sign-in: each
      * call answers in 8 s, so the POST is inside its 20 s but the POST and four reads together (40 s)

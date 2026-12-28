@@ -403,6 +403,8 @@ final class MainViewModel: ObservableObject {
     private var recoveryRequested = false
     /// The attempt in flight has run past one round trip's budget — see ``requestRecovery()``.
     private var attemptOverdue = false
+    /// ``reloadSession()`` was called since the attempt in flight began, so its answer may be too old.
+    private var reloadAsked = false
     private var recoverySubscriptions = Set<AnyCancellable>()
 
     @Published var dateStyle = "auto"
@@ -998,6 +1000,7 @@ final class MainViewModel: ObservableObject {
 
     /// Re-fetch /me (+ flags) and update the live session — e.g. after a profile edit.
     func reloadSession() {
+        reloadAsked = true
         if leaveSessionFamilyId != nil { refreshAfterLeave() } else { requestRecovery() }
     }
 
@@ -1592,6 +1595,7 @@ final class MainViewModel: ObservableObject {
                 var fresh: Session?
                 var signOut = false
                 var superseded = false
+                self.reloadAsked = false
                 do {
                     fresh = try await self.readRecoverySession(callDeadline: budget, current: current, preferredFamilyId: owner.familyId)
                 } catch RecoveryFailure.rejected {
@@ -1635,8 +1639,8 @@ final class MainViewModel: ObservableObject {
                         self.recoveryRequested = false
                         // Something else ended the episode: no later answer is needed for the exit,
                         // and a failed one would leave the saved session up. Use this answer, unless
-                        // the session changed meanwhile.
-                        if OfflineState.shared.offline || !current() || self.authRevision != shown { continue }
+                        // the session changed or a newer read was asked for meanwhile.
+                        if self.reloadAsked || OfflineState.shared.offline || !current() || self.authRevision != shown { continue }
                     }
                     // TWIN: Android requestRecovery. Adoption can await reminder teardown;
                     // publish the session/format before the online signal wakes its consumers.
@@ -2010,7 +2014,8 @@ final class MainViewModel: ObservableObject {
         let epoch = reminderLifecycleEpoch
         Task {
             await retry?.value
-            guard epoch == reminderLifecycleEpoch else { return }
+            // What the retry still set off on its way out may not undo the Sign out.
+            guard epoch == reminderLifecycleEpoch || (retry != nil && sessionEnding) else { return }
             await fallbackToLogin(clear)
         }
     }

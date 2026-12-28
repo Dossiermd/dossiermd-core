@@ -1020,17 +1020,19 @@ internal fun AppRootContent(vm: MainViewModel, foregroundServices: Boolean = tru
             // open instead: say so and offer a retry. Nothing has been signed out.
             AuthState.Loading ->
                 vm.restoreError?.let {
-                    // Read again with each failure: a failed sign-in may have claimed held entries since.
-                    val queue = remember(vm, it) { runCatching { vm.repo.offlineQueue() }.getOrNull() }
-                    val queued = rememberQueuedWriteCount(queue)
                     var confirmSignOut by remember { mutableStateOf(false) }
+                    // Read again with each attempt, and when Sign out asks: a sign-in or a retry may
+                    // have claimed held entries since.
+                    val findQueue = { runCatching { vm.repo.offlineQueue() }.getOrNull() }
+                    val queue = remember(vm, it, vm.restoreRetrying, confirmSignOut) { findQueue() }
+                    val queued = rememberQueuedWriteCount(queue)
                     if (confirmSignOut) SignOutConfirmDialog(vm, queued, onDismiss = { confirmSignOut = false },
                         keepsEntries = vm.repo.keepsEntriesWhenAbandoned(), onConfirm = { vm.signOutUnreachable() })
                     UnreachableScreen(
                         message = it,
                         onRetry = { vm.retryRestore() },
                         retrying = vm.restoreRetrying,
-                        onSignOut = { if (queued.needsSignOutConfirm) confirmSignOut = true else vm.signOutUnreachable() },
+                        onSignOut = { if (queued.needsSignOutConfirm || queue !== findQueue()) confirmSignOut = true else vm.signOutUnreachable() },
                         onReauthenticate = if (vm.refreshSignInRequired) ({ vm.reauthenticate() }) else null,
                     )
                 } ?: SectionLoading()
