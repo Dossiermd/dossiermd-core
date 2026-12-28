@@ -128,8 +128,11 @@ final class MainViewModel: ObservableObject {
 
     // Readiness-only updates carry the same profile; a failed policy read cannot refresh vault ME.
     private var publishingAvailabilityOnly = false
+    /// Counts every publication of ``auth``.
+    private var authRevision = 0
     @Published private(set) var auth: AuthState = .Loading {
         willSet {
+            authRevision &+= 1
             // TWIN: Android session-end/sign-in cleanup. Never carry a receipt into another login.
             if case .LoggedIn(let next) = newValue {
                 authRetries.changeOwner(next.me.id)
@@ -378,6 +381,9 @@ final class MainViewModel: ObservableObject {
     /// The cold start's ``restore()`` (or a Retry's) while it runs. A sign-in round waits for it
     /// (``startSignIn(_:)``). Twin: Android `restoreJob`.
     private var restoreTask: Task<Void, Never>?
+    /// True while "Try again" on the "Can't connect" screen runs (``retryRestore()``): the screen and
+    /// its Sign out stay up. Twin: Android `restoreRetrying`.
+    @Published private(set) var restoreRetrying = false
 
     /// The unlock in progress, its session read included: a sign-in ends it first (``startSignIn(_:)``).
     /// Twin: Android `unlockJob`.
@@ -426,8 +432,9 @@ final class MainViewModel: ObservableObject {
         var signIn = OfflinePolicy.formWriteDeadline
         /// The session read once a sign-in's POST has answered but the round ran out — the sum of
         /// loadSession's four sequential reads at the recovery bound, not a cold start's 4 s: a cold
-        /// start has the vault to open instead, and a fresh sign-in has none. Twin of Android
-        /// `SESSION_READ_BUDGET_MS`.
+        /// start has the vault to open instead, and a fresh sign-in has none. "Try again" with no
+        /// saved copy uses it too. It is the backstop: each read is also bounded on its own by
+        /// ``recovery``. Twin of Android `SESSION_READ_BUDGET_MS`.
         var signInSessionRead = 4 * OfflinePolicy.recoveryDeadline
         /// A document or collection upload.
         var upload = OfflinePolicy.longRequestDeadline
@@ -531,6 +538,7 @@ final class MainViewModel: ObservableObject {
                 // TokenStore already cleared the rejected session; do not clear a newer one.
                 if let self, self.repo.tokens.credentialState() == .absent,
                    self.repo.tokens.isCurrentRejection() {
+                    if self.restoreRetrying { self.restoreTask?.cancel() } // the next sign-in waits for it
                     guard await self.finishLoggedOutState(currentRejection: true) else { return }
                     // The repository's cleanup held this user's entries; say they are kept —
                     // unless the hold could not be recorded and wiped them.
@@ -813,7 +821,10 @@ final class MainViewModel: ObservableObject {
         return accepted
     }
 
-    private func restore() async {
+    private func restore(retry: Bool = false) async {
+        // "Can't reach" means there was no saved copy to open, so a retry has only the network to
+        // wait for: it gets a sign-in's bounds. TWIN: Android restore.
+        let patient = retry && restoreError == Self.cannotReach
         // Prime the in-memory lock-flag cache BEFORE anything reads a token (Android twin:
         // MainViewModel.kt `repo.tokens.loadFlags()`). Without it `lockMode` is false on every
         // cold start, so `refreshToken()` reads the plain Keychain slot that `enableBiometric`
@@ -848,7 +859,9 @@ final class MainViewModel: ObservableObject {
         let refreshOnly: Bool
         if case .refreshOnly = credentials { refreshOnly = true } else { refreshOnly = false }
         if refreshOnly || repo.tokens.hasPendingRefresh() {
-            switch await repo.refreshAccess(deadline: OfflinePolicy.sessionDeadline) {
+            let outcome = await repo.refreshAccess(deadline: patient ? deadlines.recovery : OfflinePolicy.sessionDeadline)
+            guard !Task.isCancelled else { return }
+            switch outcome {
             case .expired, .rejected: return
             case .signInRequired: showRefreshSignIn(); return
             case .offline: await openWithoutLiveSession(); return
@@ -859,7 +872,7 @@ final class MainViewModel: ObservableObject {
             await fallbackToLogin()
             return
         }
-        restoreError = nil
+        if !retry { restoreError = nil }
         // Network-FIRST but on a strict budget: the app opens from the encrypted vault rather
         // than sit on sockets that aren't answering. A healthy network
         // answers far inside the deadline, so the online path is unchanged.
@@ -869,8 +882,14 @@ final class MainViewModel: ObservableObject {
         var live: Session?
         var readError: Error?
         do {
-            live = try await OfflinePolicy.withDeadline(OfflinePolicy.sessionDeadline) {
-                [repo] in try await repo.loadSession()
+            if patient {
+                live = try await Self.withUnwoundDeadline(deadlines.signInSessionRead) { [repo, deadlines] in
+                    try await repo.loadSession(callDeadline: deadlines.recovery)
+                }
+            } else {
+                live = try await OfflinePolicy.withDeadline(OfflinePolicy.sessionDeadline) {
+                    [repo] in try await repo.loadSession()
+                }
             }
         } catch { readError = error }
         let currentCredentials = repo.tokens.credentialState()
@@ -968,8 +987,13 @@ final class MainViewModel: ObservableObject {
     /// Retry a cold start (``restoreError``) or revalidate the warm session through recovery.
     func retryRestore() {
         if case .LoggedIn = auth { retryOffline(); return }
-        restoreError = nil
-        restoreTask = Task { await restore() }
+        guard !restoreRetrying else { return }
+        restoreRetrying = true
+        restoreTask = Task {
+            await restore(retry: true)
+            if case .Loading = auth {} else { restoreError = nil }
+            restoreRetrying = false
+        }
     }
 
     /// Re-fetch /me (+ flags) and update the live session — e.g. after a profile edit.
@@ -1604,11 +1628,15 @@ final class MainViewModel: ObservableObject {
                     // re-reading, so a burst of network hints costs nothing, while a wake that follows
                     // the user's own OfflineState.retry() finds the dwell lifted and reads at once.
                     if OfflineState.shared.dwellRemaining() > 0 {
+                        let shown = self.authRevision
                         while current(), OfflineState.shared.dwellRemaining() > 0 {
                             await pause(OfflineState.shared.dwellRemaining())
                         }
                         self.recoveryRequested = false
-                        continue
+                        // Something else ended the episode: no later answer is needed for the exit,
+                        // and a failed one would leave the saved session up. Use this answer, unless
+                        // the session changed meanwhile.
+                        if OfflineState.shared.offline || !current() || self.authRevision != shown { continue }
                     }
                     // TWIN: Android requestRecovery. Adoption can await reminder teardown;
                     // publish the session/format before the online signal wakes its consumers.
@@ -1918,6 +1946,7 @@ final class MainViewModel: ObservableObject {
         stopRecovery()
         beginReminderTeardown(locking: true)
         repo.tokens.clearMemory()
+        if restoreRetrying { restoreTask?.cancel() }
         unlocking = false // start each lock from a clean state so the prompt/button work
         pinError = nil
         // An open reset link stands in front of everything, so no screens are up to come back to.
@@ -1974,8 +2003,13 @@ final class MainViewModel: ObservableObject {
         sessionEnding = true
         stopRecovery()
         beginReminderTeardown()
+        // A retry can hold the next sign-in up for its whole budget. It ends before `clear` reads what
+        // the device holds: its /me may be claiming held entries.
+        let retry = restoreRetrying ? restoreTask : nil
+        retry?.cancel()
         let epoch = reminderLifecycleEpoch
         Task {
+            await retry?.value
             guard epoch == reminderLifecycleEpoch else { return }
             await fallbackToLogin(clear)
         }
@@ -2474,8 +2508,8 @@ final class MainViewModel: ObservableObject {
         let session: Session?
         var readError: Error?
         do {
-            session = try await Self.withUnwoundDeadline(deadlines.signInSessionRead) { [repo] in
-                try await repo.loadSession()
+            session = try await Self.withUnwoundDeadline(deadlines.signInSessionRead) { [repo, deadlines] in
+                try await repo.loadSession(callDeadline: deadlines.recovery)
             }
         } catch is CancellationError {
             return

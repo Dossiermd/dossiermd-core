@@ -37,6 +37,17 @@ class ConnectionStateRedesignTest {
     @Test fun unreachableDark() = render("unreachable-redesign-dark", theme = ThemeMode.DARK)
     @Test fun enlargedLandscapeKeepsBothActionsReachable() = render("unreachable-redesign-landscape-large", width = 900, height = 412, scale = 2f)
     @Test fun enlargedPhoneKeepsBothActionsReachable() = render("unreachable-redesign-large", scale = 2f)
+    @Test fun aRetryKeepsSignOutInReach() {
+        var signOuts = 0
+        compose.renderScreen(widthDp = 412, heightDp = 900) {
+            UnreachableScreen(message, { error("a retry is already running") }, { signOuts++ }, retrying = true)
+        }
+        compose.onNodeWithText(message).assertIsDisplayed()
+        compose.onNodeWithText("Retrying…").assertIsNotEnabled()
+        compose.capture("unreachable-retrying")
+        compose.onNodeWithText("Sign out").performClick()
+        assertEquals(1, signOuts)
+    }
     @Test fun compactWindowCanScrollToRecoveryActions() = render("unreachable-redesign-compact-large", width = 412, height = 360, scale = 2f)
 
 }

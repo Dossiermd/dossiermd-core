@@ -142,9 +142,9 @@ internal const val SESSION_EXPIRED_KEEPS_ENTRIES =
 /**
  * The bound on a sign-in's session read once its POST has answered (`MainViewModel.signInTimedOut`,
  * / F6): [OfflinePolicy.RECOVERY_DEADLINE_MS] for each of `loadSession`'s four sequential round
- * trips (me, members, feature flags, usage), as their sum. The recovery loop no longer uses it: it
- * bounds each of those reads on its own (`loadSession(callDeadlineMs = …)`), because a sum let
- * one read take all four reads' share.
+ * trips (me, members, feature flags, usage), as their sum. "Try again" with no saved copy uses it
+ * too. It is the backstop: each of those reads is also bounded on its own
+ * (`loadSession(callDeadlineMs = …)`), because a sum let one read take all four reads' share.
  */
 private const val SESSION_READ_BUDGET_MS = 4 * OfflinePolicy.RECOVERY_DEADLINE_MS
 
@@ -557,6 +557,11 @@ class MainViewModel(
     // ([startSignIn]). Declared above `init`, which assigns it. TWIN: iOS `restoreTask`.
     private var restoreJob: Job? = null
 
+    /** True while "Try again" on the "Can't connect" screen runs ([retryRestore]): the screen and its
+     *  Sign out stay up. TWIN: iOS `restoreRetrying`. */
+    var restoreRetrying by mutableStateOf(false)
+        private set
+
     /** The unlock in progress, its session read included: a sign-in ends it first ([startSignIn]).
      *  TWIN: iOS App/MainViewModel.swift `unlockTask`. */
     private var unlockJob: Job? = null
@@ -653,6 +658,7 @@ class MainViewModel(
                 // Check generation after suspending reads; never clear credentials a second time.
                 if (repo.tokens.credentialState() is com.dossiermd.data.CredentialLoadState.Absent &&
                     repo.tokens.isCurrentRejection()) {
+                    if (restoreRetrying) restoreJob?.cancel() // the next sign-in waits for it
                     finishLoggedOutState(rejectionAlreadyCleared = true)
                     // The cleanup held this user's offline data rather than wiping it: say so —
                     // but only if the hold landed ([expiredSessionCopy]). The copy is chosen one IO
@@ -794,7 +800,10 @@ class MainViewModel(
         }
     }
 
-    private suspend fun restore(consultPlatform: Boolean = true) {
+    private suspend fun restore(consultPlatform: Boolean = true, retry: Boolean = false) {
+        // "Can't reach" means there was no saved copy to open, so a retry has only the network to
+        // wait for: it gets a sign-in's bounds. TWIN: iOS restore.
+        val patient = retry && restoreError == CANNOT_REACH
         val restoreEpoch = reminderLifecycleEpoch
         val credentials = repo.tokens.loadFlags()
         if (credentials is com.dossiermd.data.CredentialLoadState.Unavailable) {
@@ -832,7 +841,7 @@ class MainViewModel(
         if (repo.tokens.requiresRefreshSignIn()) { showRefreshSignIn(); return }
         refreshSignInRequired = false
         if (credentials is com.dossiermd.data.CredentialLoadState.RefreshOnly || repo.tokens.hasPendingRefresh()) {
-            when (repo.refreshAccess(deadlineMs = OfflinePolicy.SESSION_DEADLINE_MS)) {
+            when (repo.refreshAccess(deadlineMs = if (patient) OfflinePolicy.RECOVERY_DEADLINE_MS else OfflinePolicy.SESSION_DEADLINE_MS)) {
                 DossierMDRepository.RefreshOutcome.EXPIRED, DossierMDRepository.RefreshOutcome.REJECTED -> return
                 DossierMDRepository.RefreshOutcome.SIGN_IN_REQUIRED -> { showRefreshSignIn(); return }
                 DossierMDRepository.RefreshOutcome.OFFLINE -> { openWithoutLiveSession(); return }
@@ -845,7 +854,7 @@ class MainViewModel(
         }
         val restoreGeneration = repo.tokens.sessionOwnerGeneration()
         val restoreIdentity = repo.tokens.reminderAdoptionIdentity()
-        restoreError = null
+        if (!retry) restoreError = null
         // The platform already knows when there is no network worth asking — none at all, or
         // one it has not validated. Then the session attempt below could only run out its deadline
         // (~4 s of a measured cold start), so open from the vault at once. This skips ONE attempt
@@ -863,7 +872,8 @@ class MainViewModel(
         // sit on sockets that aren't answering. A healthy network
         // answers far inside the deadline, so the online path is unchanged.
         val live = runCatching {
-            withTimeoutOrNull(OfflinePolicy.SESSION_DEADLINE_MS) { repo.loadSession() }
+            if (patient) withTimeoutOrNull(SESSION_READ_BUDGET_MS) { repo.loadSession(callDeadlineMs = OfflinePolicy.RECOVERY_DEADLINE_MS) }
+            else withTimeoutOrNull(OfflinePolicy.SESSION_DEADLINE_MS) { repo.loadSession() }
         }
         currentCoroutineContext().ensureActive()
         val currentCredentials = repo.tokens.credentialState()
@@ -1122,10 +1132,14 @@ class MainViewModel(
                         // while a wake that follows the user's own OfflineState.retry() finds the
                         // dwell lifted and reads at once.
                         if (OfflineState.dwellRemainingMs() > 0) {
+                            val shown = auth
                             while (current() && OfflineState.dwellRemainingMs() > 0) {
                                 withTimeoutOrNull(OfflineState.dwellRemainingMs()) { recoveryWake.receive() }
                             }
-                            continue
+                            // Something else ended the episode: no later answer is needed for the exit,
+                            // and a failed one would leave the saved session up. Use this answer, unless
+                            // the session changed meanwhile.
+                            if (OfflineState.offline || !current() || auth !== shown) continue
                         }
                         // TWIN: iOS requestRecovery. Adoption can suspend on reminder teardown;
                         // publish the session/format before the online signal wakes its consumers.
@@ -1172,8 +1186,16 @@ class MainViewModel(
             requestRecovery()
             return
         }
-        restoreError = null
-        restoreJob = viewModelScope.launch { restore(consultPlatform = false) }
+        if (restoreRetrying) return
+        restoreRetrying = true
+        restoreJob = viewModelScope.launch {
+            try {
+                restore(consultPlatform = false, retry = true)
+                if (auth != AuthState.Loading) restoreError = null
+            } finally {
+                restoreRetrying = false
+            }
+        }
     }
 
     /** Record the account-wide gate online, then adopt only its verified server receipt.
@@ -2186,6 +2208,7 @@ class MainViewModel(
         stopRecovery()
         beginReminderTeardown()
         repo.tokens.clearMemory()
+        if (restoreRetrying) restoreJob?.cancel()
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) { awaitReminderTeardown() }
         }
@@ -2303,7 +2326,14 @@ class MainViewModel(
         sessionEnding = true
         beginReminderTeardown()
         stopRecovery()
-        viewModelScope.launch { fallbackToLogin(clear) }
+        // A retry can hold the next sign-in up for its whole budget. It ends before [clear] reads what
+        // the device holds: its /me may be claiming held entries.
+        val retry = restoreJob.takeIf { restoreRetrying }
+        retry?.cancel()
+        viewModelScope.launch {
+            retry?.join()
+            fallbackToLogin(clear)
+        }
     }
 
     private suspend fun fallbackToLogin(clear: suspend () -> Unit = { repo.clearLocalSession() }) {
@@ -2847,7 +2877,7 @@ class MainViewModel(
         sessionEnding = false
         var readError: Exception? = null
         val session = try {
-            withTimeoutOrNull(SESSION_READ_BUDGET_MS) { repo.loadSession() }
+            withTimeoutOrNull(SESSION_READ_BUDGET_MS) { repo.loadSession(callDeadlineMs = OfflinePolicy.RECOVERY_DEADLINE_MS) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {

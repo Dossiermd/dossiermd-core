@@ -1029,6 +1029,7 @@ internal fun AppRootContent(vm: MainViewModel, foregroundServices: Boolean = tru
                     UnreachableScreen(
                         message = it,
                         onRetry = { vm.retryRestore() },
+                        retrying = vm.restoreRetrying,
                         onSignOut = { if (queued.needsSignOutConfirm) confirmSignOut = true else vm.signOutUnreachable() },
                         onReauthenticate = if (vm.refreshSignInRequired) ({ vm.reauthenticate() }) else null,
                     )
@@ -1054,7 +1055,7 @@ private fun LockScreen(vm: MainViewModel) {
  *  to stay reachable, or a session pointed at a host that is permanently gone (a staging tester,
  *  an account moved between regions) is a dead end with no route to the environment picker. */
 @Composable
-internal fun UnreachableScreen(message: String, onRetry: () -> Unit, onSignOut: () -> Unit, onReauthenticate: (() -> Unit)? = null) {
+internal fun UnreachableScreen(message: String, onRetry: () -> Unit, onSignOut: () -> Unit, onReauthenticate: (() -> Unit)? = null, retrying: Boolean = false) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1091,7 +1092,7 @@ internal fun UnreachableScreen(message: String, onRetry: () -> Unit, onSignOut: 
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             if (onReauthenticate != null) Button(onClick = onReauthenticate) { Text("Sign in again") }
-            else Button(onClick = onRetry) { Text("Try again") }
+            else Button(onClick = onRetry, enabled = !retrying) { Text(if (retrying) "Retrying…" else "Try again") }
             TextButton(onClick = onSignOut) { Text("Sign out") }
         }
     }

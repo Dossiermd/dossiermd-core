@@ -56,7 +56,8 @@ struct AppRoot: View {
                                 message: message,
                                 onRetry: { vm.retryRestore() },
                                 onSignOut: { unreachableSignOut = true },
-                                onReauthenticate: vm.refreshSignInRequired ? { vm.reauthenticate() } : nil
+                                onReauthenticate: vm.refreshSignInRequired ? { vm.reauthenticate() } : nil,
+                                retrying: vm.restoreRetrying
                             )
                             .signOutConfirm($unreachableSignOut, keepsEntries: { vm.repo.keepsEntriesWhenAbandoned() }) { vm.signOutUnreachable() }
                         } else {
@@ -335,6 +336,7 @@ struct UnreachableScreen: View {
     let onRetry: () -> Void
     let onSignOut: () -> Void
     var onReauthenticate: (() -> Void)? = nil
+    var retrying = false
 
     var body: some View {
         VStack(spacing: 16) {
@@ -357,7 +359,8 @@ struct UnreachableScreen: View {
             if let onReauthenticate {
                 Button("Sign in again", action: onReauthenticate).buttonStyle(.brandProminent)
             } else {
-                Button("Try again", action: onRetry).buttonStyle(.brandProminent)
+                Button(retrying ? "Retrying…" : "Try again", action: onRetry)
+                    .buttonStyle(.brandProminent).disabled(retrying)
             }
             Button("Sign out", action: onSignOut)
         }
