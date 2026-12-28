@@ -190,6 +190,20 @@ final class HealthKitManager: HealthSyncing {
         // --- cumulative/interval metrics → DAILY TOTALS (deduplicated per day). ---
         try await emit(await dailyTotalSamples(since, until, &failed))
 
+        // --- blood pressure (systolic + diastolic correlation). ---
+        try await emit(await bloodPressureSamples(since, until, &failed))
+
+        // --- exercise, sent as a custom (`other`) series. ---
+        // Sleep is not a reading: a night goes up once, as a sleep entry (`readSleepSessions`).
+        let workouts = await read(&failed, { try await fetchWorkouts(since, until) })
+        try await emit(workouts.map { w in
+            let app = w.sourceRevision.source.bundleIdentifier
+            return HcSample(
+                metricType: "other", value: w.duration / 60.0, unit: "min", measuredAt: w.endDate,
+                customMetric: "exercise", originApp: healthConnectOriginLabel(app)
+            )
+        })
+
         // --- per-sample vitals (first-class + custom `other` series). ---
         for m in Self.quantityMaps {
             guard let type = HKQuantityType.quantityType(forIdentifier: m.type) else { continue }
@@ -214,20 +228,6 @@ final class HealthKitManager: HealthSyncing {
                 }.sorted { $0.measuredAt < $1.measuredAt })
             }
         }
-
-        // --- blood pressure (systolic + diastolic correlation). ---
-        try await emit(await bloodPressureSamples(since, until, &failed))
-
-        // --- exercise, sent as a custom (`other`) series. ---
-        // Sleep is not a reading: a night goes up once, as a sleep entry (`readSleepSessions`).
-        let workouts = await read(&failed, { try await fetchWorkouts(since, until) })
-        try await emit(workouts.map { w in
-            let app = w.sourceRevision.source.bundleIdentifier
-            return HcSample(
-                metricType: "other", value: w.duration / 60.0, unit: "min", measuredAt: w.endDate,
-                customMetric: "exercise", originApp: healthConnectOriginLabel(app)
-            )
-        })
 
         return !failed
     }
@@ -524,7 +524,6 @@ final class HealthKitManager: HealthSyncing {
     // Explicit type name (not `Self.`): the compiler rejects `Self` inside a stored
     // property initializer, even on a final class.
     private static let quantityMaps: [QMap] = [
-        QMap(.heartRate, "heart_rate", nil, HealthKitManager.bpm, "bpm"),
         QMap(.bodyMass, "weight", nil, .gramUnit(with: .kilo), "kg"),
         QMap(.height, "height", nil, .meterUnit(with: .centi), "cm"),
         QMap(.oxygenSaturation, "oxygen_saturation", nil, .percent(), "%", 100),
@@ -536,6 +535,8 @@ final class HealthKitManager: HealthSyncing {
         QMap(.heartRateVariabilitySDNN, "other", "hrv_sdnn", .secondUnit(with: .milli), "ms"),
         QMap(.bodyFatPercentage, "other", "body_fat", .percent(), "%", 100),
         QMap(.vo2Max, "other", "vo2max", HKUnit(from: "ml/kg*min"), "mL/kg/min"),
+        // Last: by far the most readings, so a read that is cut short has sent everything else.
+        QMap(.heartRate, "heart_rate", nil, HealthKitManager.bpm, "bpm"),
     ]
 
     // MARK: - Background glucose observation (Health/GlucoseObserver.swift)

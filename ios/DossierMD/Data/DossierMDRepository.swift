@@ -3160,6 +3160,11 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         let familyId = session.activeFamilyId
         try tokens.withLogin(login)
+        // A full year needs the family's keys, which no background write carries: reading it would only
+        // keep the app's own sync waiting.
+        if ApiService.backgroundWrite, tokens.lastSync() == nil {
+            return HealthSyncResult(count: 0, incremental: false, complete: false)
+        }
         let sourceId = try await ensureSource(familyId, memberId, login)
         let until = Date()
         // First sync (or after a reset): look back a full year so existing history is

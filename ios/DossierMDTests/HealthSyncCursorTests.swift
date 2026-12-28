@@ -359,6 +359,19 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertEqual(tokens.lastSync(), "2026-09-01T00:00:00Z")
     }
 
+    /// A full year needs the keys, which a background run never sends: it leaves the first sync to the app.
+    func testABackgroundRunLeavesTheFirstSyncToTheApp() async throws {
+        health.samples = [Self.reading]
+        RepoStubURLProtocol.respond(Self.server())
+
+        let result = try await ApiService.$backgroundWrite.withValue(true) { try await repo.syncHealth(session()) }
+
+        XCTAssertFalse(result.complete)
+        XCTAssertEqual(health.partsRead, 0)
+        XCTAssertTrue(sentBatches().isEmpty)
+        XCTAssertNil(tokens.lastSync())
+    }
+
     /// A night already on the record (the server's 409) is neither new nor failed.
     func testANightAlreadyOnTheRecordStillAdvancesTheCursor() async throws {
         health.samples = [Self.reading]
