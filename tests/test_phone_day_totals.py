@@ -261,6 +261,12 @@ async def test_a_reading_left_twice_is_listed_once(client):
         await _delete_reading(client, token, a, a_self, mine["id"])
         await _role_in(b, Role.owner)
         assert await _listed(client, token, b, b_self) == [value]
+        async with db.SessionLocal() as session:  # SQLite's clock counts whole seconds
+            for left in await session.scalars(
+                select(Measurement).where(Measurement.family_id == uuid.UUID(b))
+            ):
+                left.created_at -= datetime.timedelta(minutes=1)
+            await session.commit()
 
 
 @pytest.mark.parametrize("batch", [False, True])
