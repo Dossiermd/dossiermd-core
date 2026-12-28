@@ -1072,10 +1072,9 @@ export async function vaultOpeningSettled(): Promise<void> {
 }
 
 /**
- * Record that the OPAQUE flow opened this login's session. From then on that login's own journal
- * is always sealed in the browser (`mustSealOwnJournal`), whether or not a key happens to be in
- * memory. Kept in `localStorage` so a reload or a second tab knows too; removed at every session
- * boundary.
+ * Record that the OPAQUE flow opened this login's session: such a session never takes unwrapped
+ * demo keys (`unlockFromVaultKeys`). Kept in `localStorage` so a reload or a second tab knows too;
+ * removed at every session boundary.
  */
 export function markOpaqueSession(userId: string): void {
   if (!userId) return;
@@ -1138,23 +1137,12 @@ export function isDemoSession(): boolean {
 }
 
 /**
- * Whether `userId`'s own journal prose must leave this browser sealed. Always for a session the
- * OPAQUE flow opened; the other signals keep an older session, or one opened another way, sealed
- * whenever this browser has seen key custody for the server. A caller that gets `true` seals or
- * refuses (`requireClientJournalCiphertext`); it never sends the prose as plain `text`.
+ * Whether `userId`'s own journal prose must leave this browser sealed: always, except in the public
+ * demo, whose journal is not sealed. A caller that gets `true` seals or refuses
+ * (`requireClientJournalCiphertext`); it never sends the prose as plain `text`.
  */
-export async function mustSealOwnJournal(userId: string | null | undefined): Promise<boolean> {
-  if (!userId) return false;
-  return isOpaqueSession(userId) || isTnoCustodyActive() || (await hasJournalKey(userId));
-}
-
-export function isTnoCustodyActive(): boolean {
-  return (
-    fallbackEpoch !== null ||
-    fallbackBundles.size > 0 ||
-    fallbackJournalKeys.size > 0 ||
-    readPinnedIssuerPublicKey() !== null
-  );
+export function mustSealOwnJournal(userId: string | null | undefined): boolean {
+  return Boolean(userId) && !isDemoSession();
 }
 
 /** The server-date correction (seconds) the epoch checks add to this device's clock. */
@@ -2147,11 +2135,13 @@ export async function unlockFromVaultKeys(
 
     // No rollback: a wrap older than the bundle already held, or than the highest epoch this
     // login ever adopted for the family on this browser (kept across sign-out), is never adopted.
+    // A one-family refresh takes only keys newer than the held ones. TWIN: Android and iOS.
     const floors = readKeyEpochFloors(vaultKeys.user_id);
     for (let i = unlocked.length - 1; i >= 0; i--) {
       const held = await heldKeyEpoch(unlocked[i].familyId);
       const floor = Math.max(held ?? 0, floors[unlocked[i].familyId.toLowerCase()] ?? 0);
-      if (!Number.isSafeInteger(unlocked[i].keyEpoch) || unlocked[i].keyEpoch < floor) {
+      if (!Number.isSafeInteger(unlocked[i].keyEpoch) || unlocked[i].keyEpoch < floor ||
+        (only && held !== null && unlocked[i].keyEpoch <= held)) {
         refused.push({ familyId: unlocked[i].familyId, keyEpoch: unlocked[i].keyEpoch });
         wipeBundle(unlocked[i]);
         unlocked.splice(i, 1);

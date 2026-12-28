@@ -286,12 +286,19 @@ export function VoiceAssistantDialog({
       : null,
     // A dictated note for the signed-in person's own journal leaves sealed (api `sealVoiceJournalAction`).
     // Whose journal is the login's own comes from the people roster (ActiveMemberProvider's
-    // ["members", familyId] query). Until it has loaded that is unknown, and `undefined` makes the
-    // api seal every dictated note: an unresolved roster never sends one as plain text.
+    // ["members", familyId] query), so a dictated note waits for it.
     send: async (snapshot) => {
-      const roster = qc.getQueryData<typeof members>(["members", snapshot.owner.familyId]);
+      const fid = snapshot.owner.familyId;
+      let roster: typeof members | undefined;
+      if (snapshot.body.actions.some((a) => a.kind === "journal" && a.journal_text?.trim())) {
+        try {
+          roster = await qc.ensureQueryData({ queryKey: ["members", fid], queryFn: () => api.listMembers(fid) });
+        } catch {
+          throw new LocalWriteRefusal("Couldn't load the people in your family, so nothing was saved. Try again.");
+        }
+      }
       try {
-        return { outcome: "confirmed", result: await api.applyVoiceBatch(snapshot.owner.familyId, snapshot.body, snapshot.key, {
+        return { outcome: "confirmed", result: await api.applyVoiceBatch(fid, snapshot.body, snapshot.key, {
           sealAuthorUserId: user?.id ?? null,
           sealMemberId: roster ? roster.find((m) => m.user_id === user?.id)?.id ?? null : undefined,
         }) };
