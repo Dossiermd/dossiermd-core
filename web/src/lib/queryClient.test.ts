@@ -37,7 +37,7 @@ import {
   MutationObserver,
   onlineManager,
   QueryClientProvider,
-  QueryObserver,
+  QueryObserver, skipToken,
   useQuery,
   type Query,
   type QueryClient,
@@ -740,6 +740,28 @@ it("reads the lists again when the private key arrives, and keeps the note while
   await waitFor(() => expect(hasPrivateOmitted(["lab-panels"], null, "f1")).toBe(false));
   expect(link).toHaveBeenCalledTimes(1);
   stops.forEach((end) => end());
+  stop();
+  clearPrivateOmitted();
+});
+
+it("reads a list again that a switched-off part of the page shares", async () => {
+  await appClient(false);
+  const stop = rereadWhenPrivateKeyArrives(client);
+  let rows = ["shared"];
+  const queryKey = ["records", "f1"];
+  const page = new QueryObserver(client, { queryKey, queryFn: async () => {
+    notePrivateOmitted("/families/f1/records", rows.length === 1);
+    return rows;
+  } });
+  const ends = [page.subscribe(() => {})];
+  await waitFor(() => expect(page.getCurrentResult().data).toEqual(["shared"]));
+  ends.push(new QueryObserver(client, { queryKey, queryFn: skipToken, enabled: false }).subscribe(() => {}));
+  rows = ["shared", "private"];
+  privateKeyArrived("f1");
+  expect(page.getCurrentResult().data).toEqual(["shared"]);
+  await waitFor(() => expect(page.getCurrentResult().data).toEqual(["shared", "private"]));
+  await waitFor(() => expect(hasPrivateOmitted(["records"], null, "f1")).toBe(false));
+  ends.forEach((end) => end());
   stop();
   clearPrivateOmitted();
 });

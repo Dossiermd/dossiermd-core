@@ -60,6 +60,8 @@ function publish(next: ReadonlyMap<string, OmittedRead>) {
 let arrivals = 0;
 /** The arrival the open lists were last read again for. */
 let rereadFor = 0;
+/** Changes whenever the open lists are read again for a key: a page asked for before is short. */
+export const privateRereads = () => rereadFor;
 /** How often a private key has arrived: taken when a read is sent, for [notePrivateOmitted]. */
 export const privateKeyArrivals = () => arrivals;
 

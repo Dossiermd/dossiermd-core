@@ -295,8 +295,10 @@ internal fun <T> documentSlice(
         val settled = boundedRead { latestRead() }
         val sweep = lastRefresh == listOf(identity, refresh)
         lastRefresh = listOf(identity, refresh)
-        // A sweep nobody asked for never takes the library, or the document open beside it, away.
-        if (sweep && settled.isFailure && previous.settled?.isSuccess == true) {
+        // A sweep nobody asked for never takes the library, or the document open beside it, away,
+        // unless the server says it is no longer theirs to see.
+        val refused = readFailure(settled.exceptionOrNull()).kind in setOf(ReadFailureKind.DENIED, ReadFailureKind.REMOVED)
+        if (sweep && settled.isFailure && !refused && previous.settled?.isSuccess == true) {
             state = previous.copy(loading = false)
             return@LaunchedEffect
         }

@@ -78,6 +78,8 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
 
     /// How often a private key has arrived: taken when a read is sent, for `note`.
     var arrivals: Int { lock.withLock { keyArrivals } }
+    /// Changes whenever the open lists are read again for a key: a page asked for before is short.
+    var rereads: Int { lock.withLock { rereadFor } }
     private var answers: [OmittedRead: Int] = [:]
 
     private func announce() { DispatchQueue.main.async { self.objectWillChange.send() } }

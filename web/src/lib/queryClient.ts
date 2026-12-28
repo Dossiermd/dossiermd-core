@@ -141,21 +141,27 @@ export function rereadWhenPrivateKeyArrives(client: QueryClient): () => void {
   const cache = client.getQueryCache();
   let short = new Set<Query>();
   let settled = true;
-  // A list that failed keeps its short rows, so the notes stay until each is answered or closed.
+  // A list that failed keeps its short rows, so the notes stay until each is answered or gone.
   const settle = () => {
     if (settled) return;
     if (short.size) return;
     settled = true;
     forgetReadsBeforeKey();
   };
-  const drop = (query: Query) => {
-    if (query.getObserversCount() === 0) cache.remove(query);
-    // Switched off with its feature: nothing shows it, and it can't be read.
-    else if (query.options.queryFn === skipToken) query.reset();
+  const prepare = (query: Query) => {
+    if (query.getObserversCount() === 0) {
+      cache.remove(query);
+      return;
+    }
+    if (query.options.queryFn !== skipToken) return;
+    // A part of the page that is switched off set the options last. Read with those of the part
+    // that shows the list; with none, nothing shows it.
+    const shown = query.observers.find(({ options }) => options.enabled !== false && options.queryFn !== skipToken);
+    if (shown) query.setOptions(shown.options);
+    else query.reset();
   };
   const changes = cache.subscribe((event) => {
     if (settled || !short.has(event.query)) return;
-    if (event.type === "observerRemoved") drop(event.query);
     // A write the app makes itself, such as a saved day, leaves the rest of the list short.
     const read = event.type === "updated" && event.action.type === "success" && !event.action.manual;
     if (read || event.type === "removed") {
@@ -166,7 +172,7 @@ export function rereadWhenPrivateKeyArrives(client: QueryClient): () => void {
   const arrivals = onPrivateKeyArrived(() => {
     void (async () => {
       settled = true;
-      cache.findAll({ predicate: lists }).forEach(drop);
+      cache.findAll({ predicate: lists }).forEach(prepare);
       await client.cancelQueries({ predicate: lists });
       const reread = client.invalidateQueries({ predicate: lists });
       short = new Set(cache.findAll({ predicate: lists }).filter((query) => query.state.data !== undefined && !query.isStatic()));
