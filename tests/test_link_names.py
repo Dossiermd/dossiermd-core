@@ -16,7 +16,7 @@ from app import db
 from app.api import links as links_api
 from app.api.members import _merge_demographics
 from app.models.connection import UnitConnection
-from app.models.family import Family, FamilyMember, Membership, Role
+from app.models.family import FamilyMember, Membership, Role
 from app.models.family_key import VaultBatch
 from app.models.member_link import LinkStatus, MemberLink
 from app.security import boundary
@@ -356,16 +356,11 @@ async def test_a_name_sealed_again_meanwhile_is_still_shown(pair: Pair, monkeypa
     assert asked["a_member_name"] == "Bob (brother)"
 
 
-@pytest.mark.parametrize("deleting", ["person", "family"])
-async def test_a_person_being_deleted_is_not_named(pair: Pair, deleting):
+async def test_a_person_being_deleted_is_not_named(pair: Pair):
     await pair.propose()
     async with db.SessionLocal() as session:
-        row = await (
-            session.get(FamilyMember, uuid.UUID(pair.brother))
-            if deleting == "person"
-            else session.get(Family, uuid.UUID(str(pair.amy.fid)))
-        )
-        row.erasure_requested_at = datetime.datetime.now(tz=datetime.UTC)
+        person = await session.get(FamilyMember, uuid.UUID(pair.brother))
+        person.erasure_requested_at = datetime.datetime.now(tz=datetime.UTC)
         await session.commit()
     [asked] = await pair.links(pair.bob)
     assert (asked["a_member_name"], asked["a_member_birth_year"]) == (None, None)

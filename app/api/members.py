@@ -175,7 +175,10 @@ async def _attach_link_info(
     names = dict(
         (
             await session.execute(
-                select(Family.id, Family.name).where(Family.id.in_(set(member_other.values())))
+                select(Family.id, Family.name).where(
+                    Family.id.in_(set(member_other.values())),
+                    Family.erasure_requested_at.is_(None),
+                )
             )
         ).all()
     )

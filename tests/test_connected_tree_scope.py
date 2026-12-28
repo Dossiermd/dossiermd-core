@@ -450,13 +450,38 @@ async def test_a_farther_household_never_names_a_relative_being_deleted(client):
     assert "BobBrother" not in names and s.carl_name not in names
 
 
-async def test_a_household_being_deleted_is_not_shown(client):
+async def test_a_household_being_deleted_is_gone_for_connected_households(client):
     s = await _three_households(client, "leaving-home")
+    shared = await client.post(
+        f"/families/{s.b_unit}/workout-routines",
+        json={"name": "Bob's routine", "shared": True, "exercises": []},
+        headers=_auth(s.b_token),
+    )
+    assert shared.status_code == 201, shared.text
+    lists = [
+        f"/families/{s.a_unit}/tree/connected",
+        f"/units/{s.a_unit}/connections",
+        f"/families/{s.a_unit}/shares/overview",
+        f"/families/{s.a_unit}/members",
+    ]
+    over_connection = [
+        f"/connections/{s.ab}/shared-routines?family_id={s.a_unit}",
+        f"/families/{s.a_unit}/connections/{s.ab}/links",
+    ]
+    for url in lists + over_connection:
+        seen = await client.get(url, headers=_auth(s.a_token))
+        assert seen.status_code == 200 and "bob" in seen.text.lower(), (url, seen.text)
     await _ask_to_delete(Family, s.b_unit)
 
-    answer = await _tree(client, s.a_token, s.a_unit)
-    assert s.b_unit not in answer.text and "bob-leaving-home" not in answer.text
-    assert _names(answer.json()) == {s.ann_name, "AnnDad", "AnnsPartner"}
+    for url in lists:
+        answer = await client.get(url, headers=_auth(s.a_token))
+        assert answer.status_code == 200, (url, answer.text)
+        assert "bob-leaving-home" not in answer.text and s.b_unit not in answer.text, url
+    for url in over_connection:
+        answer = await client.get(url, headers=_auth(s.a_token))
+        assert answer.status_code == 404, (url, answer.text)
+    tree = (await _tree(client, s.a_token, s.a_unit)).json()
+    assert _names(tree) == {s.ann_name, "AnnDad", "AnnsPartner"}
 
 
 async def test_max_degree_cannot_widen_what_a_farther_household_shows(client):

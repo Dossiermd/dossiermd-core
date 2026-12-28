@@ -2917,7 +2917,8 @@
       "direct_calls": [
         "app.api.connections._view",
         "app.deps.note_foreign_refusal",
-        "app.deps.user_is_member"
+        "app.deps.user_is_member",
+        "app.services.connection_authority.connection_of"
       ],
       "endpoint": "app.api.connections.list_connections",
       "middleware": 0,
@@ -11140,6 +11141,7 @@
         "app.schemas.ReportScheduleOverviewItem",
         "app.schemas.ShareOverviewItem",
         "app.schemas.SharesOverview",
+        "app.services.connection_authority.connection_of",
         "app.services.link_revoke.link_revoke_rights",
         "app.services.link_revoke.may_revoke_link",
         "app.services.report_sections.link_review_required"
