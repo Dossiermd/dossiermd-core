@@ -70,6 +70,8 @@ internal data class HubFavoriteSnapshot(val hubs: List<HubSummaryOut>, val alias
 internal const val HUB_STAR_NEEDS_KEY =
     "This shortcut can't be changed here, because this device doesn't have the key for private entries."
 
+private const val HUB_STAR_NOT_LOADED = "Couldn't load this shortcut's hub."
+
 /** The stars that may stand for any hub of this condition: until one is told, its hub is unknown. */
 internal fun starsOfCondition(ids: Collection<String>, recordId: String?): List<String> =
     if (recordId == null) emptyList() else ids.filter { it == recordId || it.startsWith("r:$recordId:") }
@@ -234,13 +236,15 @@ internal fun FavoriteHubButton(
     var retry by remember(repo, session.me.id, session.activeFamilyId, recordId) { mutableIntStateOf(0) }
     val aliasRead by key(repo, session.me.id, session.activeFamilyId, recordId) {
         load(listOf(legacyRecordId, memberId, ids, unresolved, retry, OfflineState.offline, "hub-pin-alias")) {
-            if (unresolved.isEmpty() || memberId == null) emptyList() else {
+            // A tap asks again for the stars that needed the key: it may have arrived since.
+            val asked = if (retry == 0) unresolved else unresolved + starsOfCondition(needKey, legacyRecordId)
+            if (asked.isEmpty() || memberId == null) emptyList() else {
                 val epoch = HubLauncherShortcuts.sessionEpoch()
                 val list = repo.api.memberHubs(session.activeFamilyId, memberId)
-                val resolved = resolveHubFavorites(repo.api, session.activeFamilyId, unresolved, list)
+                val resolved = resolveHubFavorites(repo.api, session.activeFamilyId, asked, list)
                 coroutineContext.ensureActive()
-                HubShortcutFavorites.rememberAliases(resolved.aliases, session, epoch, resolved.needKey, unresolved)
-                unresolved
+                HubShortcutFavorites.rememberAliases(resolved.aliases, session, epoch, resolved.needKey, asked)
+                asked
             }
         }
     }
@@ -250,19 +254,19 @@ internal fun FavoriteHubButton(
     // A star that was asked for and is still unresolved was removed: it holds nothing back.
     val waiting = !aliasRead?.getOrNull().orEmpty().containsAll(unresolved)
     val failed = waiting && aliasRead?.isFailure == true
-    var toldNeedsKey by remember(repo, session.me.id, session.activeFamilyId, recordId) { mutableStateOf(false) }
+    var told by remember(repo, session.me.id, session.activeFamilyId, recordId) { mutableStateOf<String?>(null) }
     val label = if (failed) "Try again to load shortcuts" else if (needsKey) HUB_STAR_NEEDS_KEY else if (favorite) "Remove from shortcuts" else "Add to shortcuts"
     val write = rememberFormWrite(listOf(repo, session.me.id, session.activeFamilyId, recordId))
     Column {
         IconToggleButton(checked = favorite, enabled = !write.busy && !HubShortcutFavorites.busy && !OfflineState.offline && (!waiting || failed),
             onCheckedChange = {
                 if (OfflineState.offline || waiting) {
-                    if (failed) retry++
+                    if (failed) told = HUB_STAR_NOT_LOADED
                     return@IconToggleButton
                 }
                 if (needsKey) {
-                    toldNeedsKey = true
-                    HubShortcutsRefresh.bump() // The key may have arrived since the stars were read.
+                    told = HUB_STAR_NEEDS_KEY
+                    retry++
                     return@IconToggleButton
                 }
                 write.run("Could not update shortcuts.", write = toggle@ {
@@ -279,9 +283,15 @@ internal fun FavoriteHubButton(
         }
         write.error?.let { MutedText(it) }
         // A dialog: in a hub's row there is no room beside the title.
-        if (needsKey && toldNeedsKey) AlertDialog(onDismissRequest = { toldNeedsKey = false },
-            confirmButton = { TextButton(onClick = { toldNeedsKey = false }) { Text("Close") } },
-            text = { Text(HUB_STAR_NEEDS_KEY) })
+        told?.let { message ->
+            AlertDialog(onDismissRequest = { told = null },
+                confirmButton = {
+                    if (message == HUB_STAR_NOT_LOADED) TextButton(onClick = { told = null; retry++ }) { Text("Try again") }
+                    else TextButton(onClick = { told = null }) { Text("Close") }
+                },
+                dismissButton = if (message == HUB_STAR_NOT_LOADED) ({ TextButton(onClick = { told = null }) { Text("Close") } }) else null,
+                text = { Text(message) })
+        }
     }
 }
 

@@ -35,6 +35,8 @@ struct HubFavoriteSnapshot {
 let HUB_STAR_NEEDS_KEY =
     "This shortcut can't be changed here, because this device doesn't have the key for private entries."
 
+private let HUB_STAR_NOT_LOADED = "Couldn't load this shortcut's hub."
+
 /// The stars that may stand for any hub of this condition: until one is told, its hub is unknown.
 func starsOfCondition<Ids: Collection>(_ ids: Ids, _ recordId: String?) -> [String] where Ids.Element == String {
     guard let recordId else { return [] }
@@ -224,7 +226,7 @@ struct FavoriteHubButton: View {
     @ObservedObject private var connection = OfflineState.shared
     @State private var aliasRead: LoadState<[String]> = .loading
     @State private var retry = 0
-    @State private var toldNeedsKey = false
+    @State private var told: String?
 
     private var aliases: [String] {
         shortcuts.aliases(session).filter { $0.value == recordId }.map(\.key)
@@ -245,10 +247,10 @@ struct FavoriteHubButton: View {
         let failed = waiting && aliasRead.error != nil
         VStack {
             Button {
-                if failed { retry += 1; return }
+                if failed { told = HUB_STAR_NOT_LOADED; return }
                 if needsKey {
-                    toldNeedsKey = true
-                    HubShortcutsRefresh.shared.bump() // The key may have arrived since the stars were read.
+                    told = HUB_STAR_NEEDS_KEY
+                    retry += 1
                     return
                 }
                 Task { await shortcuts.toggle(repo, session, recordId, aliases: aliases, onProfileUpdated: { vm.reloadSession() }) }
@@ -260,14 +262,16 @@ struct FavoriteHubButton: View {
             .disabled(shortcuts.busy || connection.offline || (waiting && !failed))
             .accessibilityLabel(failed ? "Try again to load shortcuts" : needsKey ? HUB_STAR_NEEDS_KEY : favorite ? "Remove from shortcuts" : "Add to shortcuts")
             // An alert: in a hub's row there is no room beside the title.
-            .alert(HUB_STAR_NEEDS_KEY, isPresented: Binding(get: { needsKey && toldNeedsKey }, set: { toldNeedsKey = $0 })) {
+            .alert(told ?? "", isPresented: Binding(get: { told != nil }, set: { if !$0 { told = nil } })) {
+                if told == HUB_STAR_NOT_LOADED { Button("Try again") { retry += 1 } }
                 Button("Close", role: .cancel) {}
             }
             .accessibilityAddTraits(favorite ? .isSelected : [])
             if let error = shortcuts.error { MutedText(error) }
         }
         .loadTask(id: "\(session.me.id)|\(session.activeFamilyId)|\(legacyRecordId ?? "")|\(memberId ?? "")|\(shortcuts.favorites(session))|\(unresolved)|\(retry)|\(connection.offline)|hub-pin-alias", into: $aliasRead) {
-            let pins = unresolved
+            // A tap asks again for the stars that needed the key: it may have arrived since.
+            let pins = retry == 0 ? unresolved : unresolved + starsOfCondition(shortcuts.needKey(session), legacyRecordId)
             guard !pins.isEmpty, let memberId else { return [] }
             let epoch = HubLauncherShortcuts.sessionEpoch()
             let list = try await repo.api.memberHubs(session.activeFamilyId, memberId)

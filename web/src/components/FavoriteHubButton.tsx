@@ -40,7 +40,10 @@ export function FavoriteHubButton({ hubId, className }: { hubId: string; classNa
         e.preventDefault();
         e.stopPropagation();
         if (resolved.failed) resolved.retry();
-        else if (needsKey) toast.info(HUB_STAR_NEEDS_KEY);
+        else if (needsKey) {
+          toast.info(HUB_STAR_NEEDS_KEY);
+          resolved.retry(); // The key may have arrived since the stars were read.
+        }
         else toggle.mutate();
       }}
       className={cn(

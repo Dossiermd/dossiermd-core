@@ -57,6 +57,8 @@ class FavoriteHubButtonTest {
         compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription("Try again to load shortcuts").fetchSemanticsNodes().isNotEmpty() }
         api.on(path, gson.toJson(listOf(com.dossiermd.data.HubSummaryOut("uuid", "mem-1", record_id = "record", title = "Mine", inherited_private = false))))
         compose.onNodeWithContentDescription("Try again to load shortcuts").performClick()
+        compose.awaitText("Couldn't load this shortcut's hub.")
+        compose.onNodeWithText("Try again").performClick()
         compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription("Remove from shortcuts").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Remove from shortcuts").assertIsEnabled()
         Assert.assertTrue(api.requests.none { it.startsWith("PATCH ") })
@@ -78,15 +80,20 @@ class FavoriteHubButtonTest {
         }
         compose.onNodeWithContentDescription("Add to shortcuts").assertIsEnabled()
         compose.onNodeWithContentDescription("Remove from shortcuts").assertIsEnabled()
-        val refresh = HubShortcutsRefresh.version
+        api.on("families/$FAMILY_ID/members/mem-1/hubs", "[]")
+            .on("families/$FAMILY_ID/hubs/r:record:0", """{"detail":{"code":"vault_private_key_required"}}""", statusCode = 428)
         compose.onNodeWithContentDescription(HUB_STAR_NEEDS_KEY).performClick()
         compose.awaitText("This shortcut can't be changed here, because this device doesn't have the key for private entries.")
-        Assert.assertEquals(refresh + 1, HubShortcutsRefresh.version)
         Assert.assertTrue(api.requests.none { it.startsWith("PATCH ") })
         compose.onNodeWithText("Close").performClick()
         compose.onNodeWithText(HUB_STAR_NEEDS_KEY).assertDoesNotExist()
-        // Once the key is here the star is told, and works again.
-        compose.runOnIdle { HubShortcutFavorites.rememberAliases(mapOf("r:record:0" to "uuid"), session, epoch) }
+        // Once the key is here a tap reads the star again, and it works.
+        val opened = com.dossiermd.data.HubOut("uuid", "mem-1", record_id = "record", title = "Mine",
+            default_window = com.dossiermd.data.HubWindow(preset = "90d"), inherited_private = true)
+        api.on("families/$FAMILY_ID/hubs/r:record:0", gson.toJson(opened))
+        compose.onNodeWithContentDescription(HUB_STAR_NEEDS_KEY).performClick()
+        compose.waitUntil(20_000) { HubShortcutFavorites.aliases(session)["r:record:0"] == "uuid" }
+        compose.onNodeWithText("Close").performClick()
         compose.onAllNodesWithContentDescription("Remove from shortcuts").assertCountEquals(2)
         compose.onNodeWithContentDescription(HUB_STAR_NEEDS_KEY).assertDoesNotExist()
     }
