@@ -312,3 +312,16 @@ fun ViewOnlyBadge() {
             .padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }
+
+/** What a role may do, in one line. Twins: web/src/lib/roles.ts ↔ iOS UI/Roles.swift. */
+internal fun membershipAccessSummary(role: String): String = when (role) {
+    "owner" -> "Full access; manages this family"
+    "admin" -> "Manages users and family records"
+    "member" -> "Adds and changes family records"
+    "viewer" -> "Reads family records"
+    else -> "Family access"
+}
+
+/** Shown before inviting anyone. Twins: web/src/lib/roles.ts ↔ iOS UI/Roles.swift. */
+internal const val INVITE_ACCESS_NOTE =
+    "Everyone who joins can read all of this family's records, including ones marked private. A person's own journal stays private unless they share it."

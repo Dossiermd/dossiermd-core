@@ -1111,7 +1111,8 @@ async def test_preview_opens_the_crypto_boundary_exactly_once(client):
     A preview does a dedup READ over packed + raw history and an encrypted staged WRITE. Both
     must ride ONE open_family_cipher, or every import doubles its key_unwrap cost. The
     per-request aggregation folds a request's unwraps into one audit row whose reason
-    carries the count — so "1 key unwrap" is a literal measurement of this.
+    carries the count, so the counts are a literal measurement of this. The person check
+    before the file is read keeps a row of its own.
     """
     token, unit, self_id = await _ctx(client, "prev-budget@example.com")
 
@@ -1131,9 +1132,8 @@ async def test_preview_opens_the_crypto_boundary_exactly_once(client):
     )
     assert resp.status_code == 201, resp.text
     new = [r for r in await unwrap_rows() if r["id"] not in before]
-    assert len(new) == 1, f"preview opened the boundary {len(new)} times: {new}"
-    # One for the person's sealed name, one for the whole preview.
-    assert new[0]["reason"] == "2 key unwraps"
+    # First the person's sealed name; then, after the parse, the name again and the whole preview.
+    assert sorted(r["reason"] for r in new) == ["1 key unwrap", "2 key unwraps"]
 
 
 # --- the two-phase import: commit ----------------------------------------------

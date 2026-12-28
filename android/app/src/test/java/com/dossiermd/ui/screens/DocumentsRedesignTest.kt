@@ -596,15 +596,15 @@ class DocumentsRedesignTest {
         }
         compose.onNodeWithText("Study name (e.g. Brain MRI 2024)").performTextInput("Brain MRI")
         compose.onNodeWithText("Choose files or a .zip").performClick()
-        compose.awaitText("1 file(s) selected")
-        compose.onNodeWithText("Upload 1 file(s)").performClick()
+        compose.awaitText("1 file selected")
+        compose.onNodeWithText("Upload 1 file").performClick()
         compose.awaitText("Upload unavailable. Nothing was lost — try again.")
         compose.captureDialog("document-collection-upload-failed")
         Assert.assertFalse(dismissed)
         compose.onNodeWithText("Brain MRI").assertIsDisplayed()
-        compose.onNodeWithText("1 file(s) selected").assertIsDisplayed()
+        compose.onNodeWithText("1 file selected").assertIsDisplayed()
 
-        compose.onNodeWithText("Upload 1 file(s)").performClick()
+        compose.onNodeWithText("Upload 1 file").performClick()
         compose.waitUntil { dismissed }
         Assert.assertEquals(2, attempts.size)
         Assert.assertEquals(attempts[0], attempts[1])

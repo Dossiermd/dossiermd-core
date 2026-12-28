@@ -33,7 +33,7 @@ export const RECORD_TYPE_LABELS: Record<RecordType, string> = {
   visit: "Visit",
   incident: "Incident / injury",
   lab_result: "Lab result",
-  immunization: "Immunization",
+  immunization: "Immunisation",
   family_history: "Family history",
   note: "Note",
 };

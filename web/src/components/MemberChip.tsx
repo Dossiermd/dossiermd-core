@@ -18,7 +18,7 @@ const CHIP_LIMIT = 10;
 
 /** Living people first (otherwise stable) — deceased relatives stay pickable but stop
  *  crowding the top of every picker. */
-function livingFirst(members: Member[]): Member[] {
+export function livingFirst(members: Member[]): Member[] {
   return [...members].sort((a, b) => Number(a.is_deceased) - Number(b.is_deceased));
 }
 

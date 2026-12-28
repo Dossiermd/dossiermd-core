@@ -484,4 +484,12 @@ final class SparseSeriesTests: XCTestCase {
         XCTAssertEqual("2026-09-25 20:40 · Manual", recentReadingLine(evening))
         XCTAssertEqual("82.4 kg on 2026-09-25 20:40 will be removed.", deleteReadingPrompt(evening))
     }
+
+    /// The line breaks at every gap, so a reading with a gap on both sides had nothing drawn for it.
+    func testAReadingTheLineCannotReachIsMarked() {
+        XCTAssertEqual(isolatedPoints([], 10), [])
+        XCTAssertEqual(isolatedPoints([5], 10), [0])
+        XCTAssertEqual(isolatedPoints([0, 20, 30, 50], 10), [0, 3])
+        XCTAssertEqual(isolatedPoints([0, 10, 20], 10), [])
+    }
 }
