@@ -29,7 +29,7 @@ from collections.abc import Iterable
 from typing import Literal
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -55,6 +55,7 @@ from app.services.measurement import (
     lock_rollup_families,
     mark_rollups_stale,
     retire_sealed_series,
+    same_phone_reading,
     stored_custom_name,
 )
 
@@ -308,17 +309,28 @@ async def leave_copies(session: AsyncSession, copy_ids: Iterable[uuid.UUID]) -> 
     listed = set(
         await session.scalars(select(Measurement.id).where(Measurement.id.in_(ids), listed_once()))
     )
-    original = aliased(Measurement)
+    original, other, other_original = (aliased(Measurement) for _ in range(3))
     copies = await session.execute(
-        select(Measurement, original.written_by_user_id)
+        select(
+            Measurement,
+            original.written_by_user_id,
+            select(1)
+            .select_from(other)
+            .join(other_original, other_original.id == other.origin_id)
+            .where(same_phone_reading(other), other_original.family_id != original.family_id)
+            .correlate(Measurement, original)
+            .exists(),
+        )
         .join(original, original.id == Measurement.origin_id)
         .where(Measurement.id.in_(ids))
         .execution_options(populate_existing=True)
     )
-    for copy, writer in copies:
+    for copy, writer, elsewhere in copies:
         # The same login's later upload without keys still finds it (``find_keyless_duplicate``).
         copy.written_by_user_id = copy.written_by_user_id or writer
-        copy.origin_id, copy.left_behind = None, True
+        # A copy from a third unit is listed instead, as if it had been stored later.
+        copy.left_at = datetime.datetime.fromtimestamp(0, datetime.UTC) if elsewhere else func.now()
+        copy.origin_id = None
     await session.flush()
     replaced = (
         await session.execute(
@@ -326,16 +338,16 @@ async def leave_copies(session: AsyncSession, copy_ids: Iterable[uuid.UUID]) -> 
                 Measurement.family_id,
                 Measurement.member_id,
                 Measurement.metric_type,
-                Measurement.measured_at,
-            ).where(Measurement.id.in_(listed), ~listed_once())
+                func.min(Measurement.measured_at),
+            )
+            .where(Measurement.id.in_(listed), ~listed_once())
+            .group_by(Measurement.family_id, Measurement.member_id, Measurement.metric_type)
         )
     ).all()
-    for row in replaced:  # the unit lists its other reading from now on
-        await retire_sealed_series(
-            session, row.family_id, [(row.member_id, row.metric_type, row.measured_at)]
-        )
-        await mark_rollups_stale(session, row.family_id, since=row.measured_at.date())
-        session.info.setdefault("profile_mirror_families", set()).add(row.family_id)
+    for family_id, member_id, metric_type, since in replaced:  # another reading is listed now
+        await retire_sealed_series(session, family_id, [(member_id, metric_type, since)])
+        await mark_rollups_stale(session, family_id, since=since.date())
+        session.info.setdefault("profile_mirror_families", set()).add(family_id)
 
 
 async def sibling_self_members(session: AsyncSession, member: FamilyMember) -> list[FamilyMember]:
@@ -632,7 +644,7 @@ async def backfill_user_measurements(
                         Measurement.family_id == member.family_id,
                         Measurement.member_id == member.id,
                         Measurement.origin_id.is_(None),
-                        Measurement.left_behind.is_(False),  # its original was deleted
+                        Measurement.left_at.is_(None),  # its original was deleted
                         missing,
                     )
                     .execution_options(populate_existing=True)

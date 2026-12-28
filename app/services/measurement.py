@@ -1157,11 +1157,11 @@ class RowReading:
     value_ciphertext: bytes
     original_unit: str | None
     document_id: uuid.UUID | None
-    left_behind: bool = False
+    left_at: datetime.datetime | None = None
 
     @property
     def copied(self) -> bool:
-        return self.origin_id is not None or self.left_behind
+        return self.origin_id is not None or self.left_at is not None
 
     def aad_context(self, column: str) -> bytes:
         # Byte-identical to Measurement.aad_context — the AAD binds ciphertext to the
@@ -1185,7 +1185,7 @@ _ROW_COLUMNS = (
     Measurement.value_ciphertext,
     Measurement.original_unit,
     Measurement.document_id,
-    Measurement.left_behind,
+    Measurement.left_at,
 )
 
 
@@ -1435,7 +1435,7 @@ async def find_held_copies(
     that sent the reading, so that login's later keyless re-import finds it
     (``find_keyless_duplicate``)."""
     # A copy left behind has no original, so it is never the held one.
-    items = [([m for m in matches if not m.left_behind], d) for matches, d in items]
+    items = [([m for m in matches if m.left_at is None], d) for matches, d in items]
     claims = Counter(m.id for matches, _ in items for m in matches)
     comparable = [
         len(matches) == 1
@@ -2022,6 +2022,24 @@ class MeasurementReadTooLarge(RuntimeError):
     422 ``raw_window_too_large``; summaries keep ``measurement_summary_too_large``)."""
 
 
+_PHONE_WRITERS = (ObservationSource.device, ObservationSource.health_app)
+
+
+def same_phone_reading(other: type[Measurement]) -> ColumnElement[bool]:
+    """``other`` is a phone or device reading of ``Measurement``'s series and moment."""
+    return and_(
+        other.family_id == Measurement.family_id,
+        other.member_id == Measurement.member_id,
+        other.metric_type == Measurement.metric_type,
+        other.measured_at == Measurement.measured_at,
+        other.source.in_(_PHONE_WRITERS),
+        other.source_app.is_not_distinct_from(Measurement.source_app),
+        other.custom_metric.is_not_distinct_from(Measurement.custom_metric),
+        # Every sealed name without an index of its own shares this one.
+        other.custom_metric.is_distinct_from("h1:v3blind"),
+    )
+
+
 def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
     """Leaves out a copy from another unit when this unit already lists the same phone or device
     reading. Every query that lists or counts ``Measurement`` rows for a person applies it.
@@ -2032,42 +2050,26 @@ def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
     listed again when the reading that hid it goes. A packed reading can't be seen here:
     readers compare ``writer_key``, and counts from plain columns include both.
 
-    A copy whose original was deleted (``left_behind``) gives way to every other one, and to a
-    later one of its kind.
+    A copy whose original was deleted (``left_at``) gives way to one stored after that. Beside
+    those already there it stays listed, unless one is from yet another unit (``leave_copies``).
 
     ``own_only`` leaves out only the copies that the unit's own reading hides."""
     other = aliased(Measurement)
     other_original = aliased(Measurement)
     original = aliased(Measurement)
-    writer = (ObservationSource.device, ObservationSource.health_app)
     return or_(
         ~Measurement.copied,
-        Measurement.source.not_in(writer),
+        Measurement.source.not_in(_PHONE_WRITERS),
         ~select(1)
         .select_from(other)
         .outerjoin(other_original, other_original.id == other.origin_id)
         .where(
-            other.family_id == Measurement.family_id,
-            other.member_id == Measurement.member_id,
-            other.metric_type == Measurement.metric_type,
-            other.measured_at == Measurement.measured_at,
-            other.source.in_(writer),
-            other.source_app.is_not_distinct_from(Measurement.source_app),
-            other.custom_metric.is_not_distinct_from(Measurement.custom_metric),
-            # Every sealed name without an index of its own shares this one.
-            other.custom_metric.is_distinct_from("h1:v3blind"),
+            same_phone_reading(other),
             ~other.copied
             if own_only
             else or_(
                 ~other.copied,
-                and_(
-                    Measurement.left_behind,
-                    or_(
-                        other.origin_id.is_not(None),
-                        tuple_(other.created_at, other.id)
-                        > tuple_(Measurement.created_at, Measurement.id),
-                    ),
-                ),
+                other.created_at > Measurement.left_at,
                 other_original.family_id
                 < select(original.family_id)
                 .where(original.id == Measurement.origin_id)

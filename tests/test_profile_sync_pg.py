@@ -243,7 +243,7 @@ async def test_delete_serializes_with_destination_demotion(
     async with pg_race.observer() as observer:
         for family in (fid, dst):
             left = await observer.scalars(
-                select(Measurement.left_behind).where(Measurement.family_id == family)
+                select(Measurement.left_at.is_not(None)).where(Measurement.family_id == family)
             )
             # After the demotion the copy is that unit's to keep.
             assert left.all() == ([True] if authority_change_first and family == dst else [])

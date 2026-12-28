@@ -158,6 +158,18 @@ async def _role_in(unit: str, role: Role) -> None:
         await session.commit()
 
 
+async def _a_minute_later(unit: str) -> None:
+    """What the unit holds becomes a minute older: SQLite's clock counts whole seconds."""
+    async with db.SessionLocal() as session:
+        for m in await session.scalars(
+            select(Measurement).where(Measurement.family_id == uuid.UUID(unit))
+        ):
+            m.created_at -= datetime.timedelta(minutes=1)
+            if m.left_at and m.left_at.year > 1970:
+                m.left_at -= datetime.timedelta(minutes=1)
+        await session.commit()
+
+
 async def _values(client, token: str, unit: str) -> list[float]:
     """What a unit lists for someone who may only read it: that person's request can't rebuild
     its chart cache, which ``_listed`` compares too."""
@@ -247,6 +259,7 @@ async def test_a_reading_deleted_and_sent_again_lists_once_beside_the_copy_left(
     await _role_in(b, Role.viewer)
     await _delete_reading(client, token, a, a_self, mine["id"])
     await _role_in(b, Role.owner)
+    await _a_minute_later(b)
     await _send(client, token, a, reading(a_self, value=60, overwrite=True))
     assert await _listed(client, token, a, a_self) == [60]
     assert await _listed(client, token, b, b_self) == [60]
@@ -261,12 +274,7 @@ async def test_a_reading_left_twice_is_listed_once(client):
         await _delete_reading(client, token, a, a_self, mine["id"])
         await _role_in(b, Role.owner)
         assert await _listed(client, token, b, b_self) == [value]
-        async with db.SessionLocal() as session:  # SQLite's clock counts whole seconds
-            for left in await session.scalars(
-                select(Measurement).where(Measurement.family_id == uuid.UUID(b))
-            ):
-                left.created_at -= datetime.timedelta(minutes=1)
-            await session.commit()
+        await _a_minute_later(b)
 
 
 @pytest.mark.parametrize("batch", [False, True])
@@ -289,6 +297,20 @@ async def test_a_reading_sent_to_both_units_is_not_copied_back_beside_a_copy_lef
         assert r.status_code == 201, r.text
     assert await _listed(client, token, a, a_self) == [70]
     assert await _listed(client, token, b, b_self) == [70, 70]  # the copy left, and the new one
+
+
+@pytest.mark.parametrize("both", [False, True])
+async def test_two_readings_of_one_moment_both_stay(client, both):
+    token, a, a_self, b = await _two_units(client, f"left-pair-{both}@example.com")
+    b_self = await _self_in(client, token, b)
+    rows = await _send(client, token, a, reading(a_self, value=60), reading(a_self, value=62))
+    assert await _listed(client, token, b, b_self) == [60, 62]
+    await _role_in(b, Role.viewer)
+    if both:
+        await _reimport(client, token, a, a_self, rows[0]["id"])
+    else:
+        await _delete_reading(client, token, a, a_self, rows[0]["id"])
+    assert await _values(client, token, b) == [60, 62]
 
 
 @pytest.mark.parametrize("deleted", [0, 1])
@@ -337,11 +359,11 @@ async def test_a_copy_left_gives_way_to_the_units_own_reading(client):
         left = await session.scalar(
             select(Measurement).where(Measurement.family_id == uuid.UUID(b))
         )
-        assert left.left_behind
+        assert left.left_at
         columns = {
             c.key: getattr(left, c.key)
             for c in Measurement.__table__.columns
-            if c.key not in ("id", "left_behind", "created_at", "updated_at")
+            if c.key not in ("id", "left_at", "created_at", "updated_at")
         }
         session.add(Measurement(**columns))
         await session.commit()
