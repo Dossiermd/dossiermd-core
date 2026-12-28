@@ -584,6 +584,35 @@
         "",
         "Composed from this family's own records \u2014 verify anything critical."
       ]
+    },
+    {
+      "name": "private entries this device has no key for are said to be left out",
+      "member": "member-b",
+      "records": "known",
+      "medications": "known",
+      "contacts": "known",
+      "saved_copy": null,
+      "shareable": true,
+      "includes_private": true,
+      "text": [
+        "IN CASE OF EMERGENCY \u2014 Blair Fictional",
+        "Born in 1990 \u00b7 Female \u00b7 Blood type: O-",
+        "Private entries are left out, because this device doesn't have the key for them.",
+        "",
+        "Allergies:",
+        "- Peanut allergy \u00b7 Life-threatening \u00b7 anaphylaxis \u00b7 Carries an adrenaline auto-injector.",
+        "- Penicillin allergy \u00b7 Severe \u00b7 rash \u00b7 Seek the recorded treatment plan.",
+        "- Egg intolerance \u00b7 Mild",
+        "Emergency contacts:",
+        "No emergency contact recorded",
+        "Conditions:",
+        "- Asthma",
+        "Current medications:",
+        "None shown. Private entries are left out.",
+        "",
+        "Composed from this family's own records \u2014 verify anything critical."
+      ],
+      "private_left_out": true
     }
   ],
   "one_line": [

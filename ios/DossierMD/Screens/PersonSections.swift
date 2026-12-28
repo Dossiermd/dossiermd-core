@@ -110,6 +110,7 @@ struct PersonHealthSections: View {
     // Reloaded on SupplementsRefresh, so a quick-add dose updates "Taken today" here too —
     // android PersonScreen reloads the same way.
     @ObservedObject private var suppRefresh = SupplementsRefresh.shared
+    @ObservedObject private var privateOmitted = PrivateOmitted.shared
     @State private var measRefresh = 0
     @State private var recRefresh = 0
     @Environment(\.refreshFeatureAvailability) private var refreshAvailability
@@ -324,7 +325,7 @@ struct PersonHealthSections: View {
         }
         .loadTask(id: "\(memberId)|\(suppRefresh.version)|meds", into: $observedMedications) {
             let (api, family, person) = (repo.api, fid, memberId)
-            return try await withReadObservation { try await api.supplements(family, memberId: person, kind: "medication") }
+            return try await withReadObservation("supplements", person) { try await api.supplements(family, memberId: person, kind: "medication") }
         }
         .loadTask(id: "\(memberId)|\(documentRefresh)|docs", session: session, flags: ["documents"], currentSession: currentSession, into: $documents) {
             try await repo.api.documents(fid, memberId: memberId, ungrouped: true)
@@ -591,12 +592,12 @@ struct PersonHealthSections: View {
                 }
                 .buttonStyle(.bordered)
             }
-            ListState(state: records, empty: "None recorded.", onRetry: { recRefresh += 1 }) { list in
+            ListState(state: records, empty: noAllergiesText(memberId), onRetry: { recRefresh += 1 }) { list in
                 let allergies = list
                     .filter { ["allergy", "intolerance"].contains($0.record_type) && $0.ended_on == nil }
                     .sorted { allergySeverityRank($0.details?["severity"]) > allergySeverityRank($1.details?["severity"]) }
                 if allergies.isEmpty {
-                    MutedText("None recorded.")
+                    MutedText(noAllergiesText(memberId))
                 } else {
                     ForEach(allergies) { r in
                         RecordExplanationButton(repo: repo, session: explanationSession, source: SourceRef(id: r.id, kind: .record))
@@ -631,7 +632,10 @@ struct PersonHealthSections: View {
             contacts: contactsRead,
             format: EmergencyFormat(date: { fmtDate($0) }, time: { fmtTime($0) }, today: today()),
             savedCopy: saved.isEmpty ? nil : EmergencySavedCopy(at: oldest.map { fmtInstant($0) }),
-            recordsIncomplete: incomplete
+            recordsIncomplete: incomplete,
+            // What the shown rows were read with, or what a read since then said.
+            privateLeftOut: observations.contains { $0?.privateLeftOut == true }
+                || privateOmitted.has(["records", "supplements"], memberId)
         )
     }
 

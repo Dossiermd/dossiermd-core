@@ -657,6 +657,7 @@ object VaultCustody {
                 val key = b.familyId.lowercase(Locale.ROOT)
                 bundles.remove(key)?.let { wipeBundle(it) }
                 bundles[key] = cloneBundle(b)
+                if (b.dkPrivate != null) com.dossiermd.ui.PrivateOmitted.clear(key)
             }
         }
         if (context != null) {
@@ -855,7 +856,8 @@ object VaultCustody {
     /**
      * Build a request-bound `X-Vault-Grant` header for [familyId], the family the request addresses.
      *
-     * Default grants carry ONLY `dk_standard` (`flags = 0x00`). Private keys (`0x01`) and
+     * Default grants carry ONLY `dk_standard` (`flags = 0x00`, or `0x08` from a phone that holds no
+     * private key, so lists leave private entries out instead of asking for it). Private keys (`0x01`) and
      * blind-ingest seeds (`0x02`) are attached only on a re-send of the same request after a matching
      * `428` (`vault_private_key_required` / `vault_pending_batches`), added up when one request gets both.
      */
@@ -884,6 +886,7 @@ object VaultCustody {
                         dkPrivate = if (includePrivate) bundle.dkPrivate else null,
                         privVaultSeed = if (includeBlindSeeds) bundle.privVaultSeed else null,
                         privVaultPrivateSeed = if (includePrivate && includeBlindSeeds) bundle.privVaultPrivateSeed else null,
+                        noPrivateKey = bundle.dkPrivate == null,
                     ),
                     rawPath, method, bearerToken, originUrl, context,
                 )
@@ -1098,6 +1101,7 @@ object VaultCustody {
                 clockSkewSec = 0L
             }
         }
+        com.dossiermd.ui.PrivateOmitted.clear()
         if (!newSignIn) zeroKnowledgeAccount = false
         if (context != null) {
             synchronized(ioLock) {

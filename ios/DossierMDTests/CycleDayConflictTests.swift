@@ -18,6 +18,13 @@ final class CycleDayConflictTests: XCTestCase {
         XCTAssertFalse(isCycleDayConflict(URLError(.notConnectedToInternet)))
     }
 
+    func testADayWithAnUnreadablePrivateEntryIsNotAChangeElsewhere() {
+        let locked = http(409, #"{"detail":{"code":"cycle_day_private","message":"x"}}"#)
+        XCTAssertTrue(isCycleDayPrivate(locked))
+        XCTAssertFalse(isCycleDayConflict(locked))
+        XCTAssertFalse(isCycleDayPrivate(http(409, conflict)))
+    }
+
     func testTheCopyIsByteIdentical() {
         XCTAssertEqual(CYCLE_DAY_CONFLICT, "This day changed on another device. Review it before saving.")
         XCTAssertEqual(CYCLE_DAY_DELETE_CONFLICT, "This day changed on another device. Review it before deleting.")

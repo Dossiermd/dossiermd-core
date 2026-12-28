@@ -17,6 +17,7 @@ import { Spinner } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { api, sessionEpoch } from "@/lib/api";
+import { CYCLE_DAY_PRIVATE, isCycleDayPrivate } from "@/lib/cycle";
 import type { Member } from "@/lib/types";
 import { today } from "@/lib/utils";
 
@@ -57,6 +58,8 @@ export function LogIntimacyDialog({
   const log = useFormWrite<Parameters<typeof api.logIntimacy>[1], Awaited<ReturnType<typeof api.logIntimacy>>>({
     owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId: familyId ?? "", subjectId: member.id, endpoint: "intimacy-log" },
     send: async ({ owner, body, key }) => ({ outcome: "confirmed", result: await api.logIntimacy(owner.familyId, body, { idempotencyKey: key }) }),
+    failureMessage: (err) => (isCycleDayPrivate(err) ? CYCLE_DAY_PRIVATE : null),
+    correctable: isCycleDayPrivate,
     onAcknowledged: () => {
       toast.success("Saved in Intimacy", {
         action: { label: "View", onClick: viewHistory },

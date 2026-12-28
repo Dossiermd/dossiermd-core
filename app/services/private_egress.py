@@ -40,6 +40,7 @@ from app.models.schedule import CalendarEvent, Notification
 from app.models.sleep import SleepEntry
 from app.models.supplement import Supplement
 from app.models.treatment import TreatmentCycle
+from app.security.envelope import LockedPrivateEpochError
 from app.security.locks import FamilyAccessChanged
 from app.services.erasure.guard import pending_erasure_predicate
 
@@ -1088,10 +1089,12 @@ async def retire_source_egress(
                         )
                         .execution_options(populate_existing=True)
                     ):
+                        # Sealed to an older private key is private already.
                         if doc.wrapped_file_dek:
-                            doc.wrapped_file_dek = tc.rewrap_file_dek(
-                                doc.wrapped_file_dek, doc_id=doc.id, private=True
-                            )
+                            with contextlib.suppress(LockedPrivateEpochError):
+                                doc.wrapped_file_dek = tc.rewrap_file_dek(
+                                    doc.wrapped_file_dek, doc_id=doc.id, private=True
+                                )
                         for attr in (
                             "filename_ciphertext",
                             "text_ciphertext",
@@ -1100,12 +1103,15 @@ async def retire_source_egress(
                         ):
                             blob = getattr(doc, attr)
                             if blob is not None:
-                                pt_b = tc.decrypt(blob, context=doc.aad_context(attr))
-                                setattr(
-                                    doc,
-                                    attr,
-                                    tc.encrypt(pt_b, context=doc.aad_context(attr), private=True),
-                                )
+                                with contextlib.suppress(LockedPrivateEpochError):
+                                    pt_b = tc.decrypt(blob, context=doc.aad_context(attr))
+                                    setattr(
+                                        doc,
+                                        attr,
+                                        tc.encrypt(
+                                            pt_b, context=doc.aad_context(attr), private=True
+                                        ),
+                                    )
                     panels = list(
                         await session.scalars(
                             select(LabPanel)

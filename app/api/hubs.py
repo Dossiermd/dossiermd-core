@@ -45,6 +45,7 @@ from app.schemas.hubs import (
     HubVersionConflictResponse,
 )
 from app.security.boundary import open_family_cipher
+from app.security.envelope import PrivateSlotUnavailableError
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.hubs.catalog import list_series
 from app.services.hubs.context import DecryptBudget
@@ -404,6 +405,8 @@ async def delete_hub(
         session, family_id, current.principal, reason="delete hub"
     ) as cipher:
         view = await get_view(session, cipher, family_id, hub_id)
+        if view.condition_locked:
+            raise PrivateSlotUnavailableError("the hub's condition can't be opened")
     if revert and view.restorable_id is None:
         raise HTTPException(
             status.HTTP_409_CONFLICT,

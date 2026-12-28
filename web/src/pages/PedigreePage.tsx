@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { LoadError, LoadingScreen } from "@/components/ui/feedback";
 import { SectionCard } from "@/components/ui/section";
 import { api } from "@/lib/api";
+import { HEREDITARY_RECORDS, PRIVATE_OMITTED_MESSAGE, usePrivateOmitted } from "@/lib/privateOmitted";
 import { treeToGraphData, type GraphData, type GraphNode } from "@/lib/treeGraph";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -44,9 +45,11 @@ export function PedigreePage() {
       api.listRecords(familyId, { is_hereditary: true, limit: PEDIGREE_HEREDITARY_LIMIT }, signal),
     enabled: !!familyId,
   });
+  // Private entries left out may be hereditary ones, so the chart counts as incomplete then.
   // A full page may have left records behind, so it counts as incomplete too.
+  const privateLeftOut = usePrivateOmitted([HEREDITARY_RECORDS], null, familyId);
   const affectedComplete =
-    records.isSuccess && records.data.length < PEDIGREE_HEREDITARY_LIMIT;
+    records.isSuccess && !privateLeftOut && records.data.length < PEDIGREE_HEREDITARY_LIMIT;
 
   const data: GraphData | null = tree.data ? treeToGraphData(tree.data) : null;
   const layout = useMemo(() => (data ? buildLayout(data, { stemGap: STEM_GAP }) : null), [data]);
@@ -167,7 +170,9 @@ export function PedigreePage() {
             <LoadError
               variant="inline"
               title="This chart may be incomplete"
-              description="There are more hereditary records than the chart can load at once, so some filled symbols may be missing."
+              description={privateLeftOut
+                ? `${PRIVATE_OMITTED_MESSAGE} Some filled symbols may be missing.`
+                : "There are more hereditary records than the chart can load at once, so some filled symbols may be missing."}
             />
           ) : null}
           <div className="overflow-x-auto py-2">

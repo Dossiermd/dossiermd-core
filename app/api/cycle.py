@@ -44,6 +44,7 @@ from app.services.cycle import (
     DEFAULT_LIST_LIMIT,
     UNCHECKED,
     CycleDayConflictError,
+    CycleDayPrivateError,
     list_cycle_logs,
     log_cycle_day,
     merge_cycle_day,
@@ -86,6 +87,17 @@ def _conflict(before: str = "saving") -> HTTPException:
         detail={
             "code": "cycle_day_conflict",
             "message": f"This day changed on another device. Review it before {before}.",
+        },
+    )
+
+
+def _private() -> HTTPException:
+    return HTTPException(
+        status.HTTP_409_CONFLICT,
+        detail={
+            "code": "cycle_day_private",
+            "message": "This day already has a private entry, and this device doesn't have the "
+            "key for it.",
         },
     )
 
@@ -157,6 +169,8 @@ async def log_cycle(
         )
     except CycleDayConflictError:
         raise _conflict() from None
+    except CycleDayPrivateError:
+        raise _private() from None
     if reservation is not None:
         reservation.resource_id = entry.id
     await session.commit()
@@ -206,6 +220,8 @@ async def patch_cycle(
         )
     except CycleDayConflictError:
         raise _conflict() from None
+    except CycleDayPrivateError:
+        raise _private() from None
     await session.commit()
     await publish_change(redis, family_id, "cycle")
     if notifications_changed:
@@ -254,14 +270,17 @@ async def log_intimacy(
     notifications_changed = await has_self_log_reminder_notifications(
         session, family_id, req.member_id, EventType.cycle, {req.logged_on}
     ) and not await satisfied_cycle_days(session, {(req.member_id, req.logged_on)})
-    entry, payload = await set_sexual_activity(
-        session,
-        family_id=family_id,
-        member_id=req.member_id,
-        logged_on=req.logged_on,
-        activity=req.sexual_activity,
-        principal=current.principal,
-    )
+    try:
+        entry, payload = await set_sexual_activity(
+            session,
+            family_id=family_id,
+            member_id=req.member_id,
+            logged_on=req.logged_on,
+            activity=req.sexual_activity,
+            principal=current.principal,
+        )
+    except CycleDayPrivateError:
+        raise _private() from None
     if reservation is not None:
         reservation.resource_id = entry.id
     await session.commit()

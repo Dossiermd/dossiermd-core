@@ -103,6 +103,7 @@ internal fun buildEmergencyCard(
     format: EmergencyFormat,
     savedCopy: EmergencySavedCopy? = null,
     recordsIncomplete: Boolean = false,
+    privateLeftOut: Boolean = false,
 ): EmergencyCard {
     var includesPrivate = false
     fun items(rows: List<RecordOut>, line: (RecordOut) -> String) = rows.map {
@@ -135,16 +136,18 @@ internal fun buildEmergencyCard(
             },
         )
     }
+    // With private entries missing, an empty list proves nothing.
+    val none = if (privateLeftOut) PRIVATE_NONE_SHOWN else NONE_RECORDED
     val sections = buildList {
         val anyResolved = allergies is ReadFact.Known && allergies.value.resolved.isNotEmpty()
         add(EmergencySection("allergies", "Allergies", "this person's allergies",
-            if (anyResolved) "No current allergies recorded" else NONE_RECORDED, allergies))
+            if (anyResolved && !privateLeftOut) "No current allergies recorded" else none, allergies))
         contacts?.let {
             add(EmergencySection("contacts", "Emergency contacts", "this person's emergency contacts",
                 "No emergency contact recorded", contactFacts(person.id, it)))
         }
-        add(EmergencySection("conditions", "Conditions", "this person's conditions", NONE_RECORDED, conditions))
-        add(EmergencySection("medications", "Current medications", "this person's medications", NONE_RECORDED, currentMedications))
+        add(EmergencySection("conditions", "Conditions", "this person's conditions", none, conditions))
+        add(EmergencySection("medications", "Current medications", "this person's medications", none, currentMedications))
     }
     return EmergencyCard(
         name = oneLine(person.display_name),
@@ -156,6 +159,7 @@ internal fun buildEmergencyCard(
         provenance = listOfNotNull(
             savedCopy?.let { if (it.at != null) "Saved copy — ${it.at}" else "Saved copy — check for updates in DossierMD" },
             EMERGENCY_INCOMPLETE.takeIf { recordsIncomplete },
+            PRIVATE_OMITTED_MESSAGE.takeIf { privateLeftOut },
         ),
         sections = sections,
         includesPrivate = includesPrivate,

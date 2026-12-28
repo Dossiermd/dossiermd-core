@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState, useId } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { MemberSelect } from "@/components/MemberSelect";
+import { PrivateOmittedLine } from "@/components/PrivateOmittedLine";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -25,6 +26,7 @@ import { useFeatureFlags } from "@/lib/featureFlags";
 import { Badge } from "@/components/ui/badge";
 import { doseLabel } from "@/lib/supplements";
 import type { Member, Supplement } from "@/lib/types";
+import { usePrivateOmitted } from "@/lib/privateOmitted";
 import { cn, formatClock, today as todayIso, zonedHhmm, zonedIso } from "@/lib/utils";
 
 /** The regimen's standard dose as the Dose field shows it ("500 mg"); "" when none is set. */
@@ -89,6 +91,7 @@ export function QuickDoseDialog({
   const [whenEdited, setWhenEdited] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
 
+  const leftOut = usePrivateOmitted(["supplements"], memberId, familyId);
   const list = useQuery({
     queryKey: ["supplements", familyId, memberId, "quick-dose"],
     queryFn: () => api.listSupplements(familyId, { member_id: memberId }),
@@ -300,6 +303,7 @@ export function QuickDoseDialog({
           <fieldset disabled={log.editsLocked} aria-describedby={logErrorId} className="mt-4 space-y-4">
             <MemberSelect id="qd-member" members={members} value={memberId} onChange={changePerson} />
 
+            <PrivateOmittedLine resources={["supplements"]} memberId={memberId} familyId={familyId} />
             {list.isPending ? (
               <div className="flex justify-center py-6">
                 <Spinner />
@@ -312,7 +316,8 @@ export function QuickDoseDialog({
                 retrying={list.isFetching}
               />
             ) : rows.length === 0 ? (
-              <EmptyState icon={<Pill />} title={`Nothing tracked for ${personName} yet`} />
+              // Private ones may be tracked, so an empty list doesn't say that nothing is.
+              !leftOut && <EmptyState icon={<Pill />} title={`Nothing tracked for ${personName} yet`} />
             ) : (
               <div role="radiogroup" aria-label="Medications and supplements" className="grid gap-1.5">
                 {meds.length > 0 && <h3 className={heading}>Medications</h3>}

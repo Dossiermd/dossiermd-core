@@ -610,6 +610,8 @@ struct CycleScreen: View {
                     }
                 } catch is UnsentEntryGone {
                     throw LocalWriteRefusal(message: CYCLE_DAY_BEING_SENT)
+                } catch where isCycleDayPrivate(error) {
+                    throw LocalWriteRefusal(message: CYCLE_DAY_PRIVATE)
                 } catch where isCycleDayConflict(error) {
                     // Nothing was stored: correctable under the same key.
                     throw LocalWriteRefusal(message: CYCLE_DAY_CONFLICT)
@@ -1406,11 +1408,17 @@ private func isSentCycleDay(_ day: CycleLogOut, _ sent: CycleLogCreate) -> Bool 
 
 let CYCLE_DAY_CONFLICT = "This day changed on another device. Review it before saving."
 let CYCLE_DAY_DELETE_CONFLICT = "This day changed on another device. Review it before deleting."
-func isCycleDayConflict(_ error: Error) -> Bool {
+/// 409 `cycle_day_private`: the day was left out of what this phone reads, so the editor showed it
+/// as empty. Nothing was stored and another try can't help; the editor keeps what was typed.
+/// TWIN (copy byte-identical): web `lib/cycle.ts` / Android `CYCLE_DAY_PRIVATE`, and the server's message.
+let CYCLE_DAY_PRIVATE = "This day already has a private entry, and this device doesn't have the key for it."
+private func isCycleDayRefusal(_ error: Error, _ code: String) -> Bool {
     guard let api = (error as? ApiError)?.httpError,
           OfflinePolicy.isApiRejection(api, statusCodes: [409]) else { return false }
-    return api.structuredDetail?["code"] as? String == "cycle_day_conflict"
+    return api.structuredDetail?["code"] as? String == code
 }
+func isCycleDayConflict(_ error: Error) -> Bool { isCycleDayRefusal(error, "cycle_day_conflict") }
+func isCycleDayPrivate(_ error: Error) -> Bool { isCycleDayRefusal(error, "cycle_day_private") }
 
 /// Whether the day editor must read `day` itself. The list read holds the newest days only (two
 /// years, 2,000 rows), so a day before its oldest row may be saved without being listed. An empty
