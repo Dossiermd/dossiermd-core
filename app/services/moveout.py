@@ -48,7 +48,7 @@ from app.audit.log import (
     audit_entry_fields,
     sanitize_audit_fields,
 )
-from app.db import side_session
+from app.db import RestoreGuardedSession, side_session
 from app.export.portable import (
     PreparedPortableImport,
     apply_portable_import,
@@ -175,7 +175,11 @@ async def dispatch_move_out_scans(
     session: AsyncSession, prepared: PreparedMoveOut, dispatcher: TaskDispatcher
 ) -> None:
     """Run/enqueue quarantined-file scans after the departure commits, without its lock."""
-    async with side_session(session) as scanning:
+    async with AsyncSession(
+        bind=session.bind,
+        expire_on_commit=False,
+        sync_session_class=RestoreGuardedSession,
+    ) as scanning:
         for kind, file_id in prepared.scans:
             try:
                 await dispatcher.scan_file(scanning, kind, file_id, scanner=get_scanner())

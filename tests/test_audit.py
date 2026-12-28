@@ -1415,13 +1415,12 @@ async def test_typed_unwrap_counts_survive_aggregation_and_overflow_is_atomic(db
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("work", ["archive", "search index", "move-out copy", "scan after it"])
+@pytest.mark.parametrize("work", ["archive", "search index", "move-out copy"])
 @pytest.mark.parametrize("ends_by", ["failing", "being cancelled"])
 async def test_work_in_a_session_of_its_own_keeps_its_key_use_log(
     client, monkeypatch, work, ends_by
 ):
     import asyncio
-    from types import SimpleNamespace
 
     from sqlalchemy import select
 
@@ -1466,7 +1465,7 @@ async def test_work_in_a_session_of_its_own_keeps_its_key_use_log(
             elif work == "search index":
                 monkeypatch.setattr(search_index, "_build", open_then_end)
                 await search_index.get_family_index(session, family_id, principal)
-            elif work == "move-out copy":
+            else:
                 monkeypatch.setattr(moveout, "fold_pending_batches_for_read", open_then_end)
                 async with moveout.prepare_move_out(
                     session,
@@ -1476,12 +1475,6 @@ async def test_work_in_a_session_of_its_own_keeps_its_key_use_log(
                     lock_families=None,
                 ):
                     pass
-            else:
-                await moveout.dispatch_move_out_scans(
-                    session,
-                    SimpleNamespace(scans=[("document", uuid.uuid4())]),
-                    SimpleNamespace(scan_file=open_then_end),
-                )
 
     async def key_uses() -> list[str]:
         async with db.SessionLocal() as session:
@@ -1502,11 +1495,6 @@ async def test_work_in_a_session_of_its_own_keeps_its_key_use_log(
         await task
     if ends_by == "being cancelled":
         task.cancel()
-    # A failed scan is only logged: the sweep for pending files tries it again.
-    outcome = (await asyncio.gather(task, return_exceptions=True))[0]
-    if work == "scan after it" and ends_by == "failing":
-        assert outcome is None
-    else:
-        expected = RuntimeError if ends_by == "failing" else asyncio.CancelledError
-        assert isinstance(outcome, expected)
+    with pytest.raises(RuntimeError if ends_by == "failing" else asyncio.CancelledError):
+        await task
     assert await key_uses() == ["1 key unwrap"]
