@@ -41,8 +41,9 @@ describe("buildReport", () => {
     expect(r.member_name).toBe("Maya Rivera");
     expect(r.profile).toMatchObject({ name: "Maya Rivera", sex: "female", birth_year: 1988 });
     expect(r.window_days).toBeNull();
-    // Sections the archive genuinely cannot fill are not claimed.
+    // Off until ticked: it describes relatives.
     expect(r.sections).not.toContain("hereditary");
+    // The section the archive genuinely cannot fill is not claimed.
     expect(r.sections).not.toContain("triggers");
     expect(r.hereditary).toEqual([]);
     expect(r.triggers).toEqual([]);
@@ -342,7 +343,9 @@ describe("buildReport", () => {
   it("never holds another person's rows, nor a row that names nobody", () => {
     const nobody = { ...FIXTURES.records[0], id: "nobody", title: "Unfiled", member_id: null as unknown as string };
     const theo = { ...FIXTURES, records: [...FIXTURES.records, nobody], social_histories: FIXTURES.social_histories };
-    const r = buildReport(theo, { memberId: THEO, sections: VIEWER_REPORT_SECTIONS, generatedAt: "2026-07-21T09:15:00+00:00" });
+    // Hereditary risk is about relatives, by design (`hereditaryRisk` in tree.test.ts).
+    const sections = VIEWER_REPORT_SECTIONS.filter((key) => key !== "hereditary");
+    const r = buildReport(theo, { memberId: THEO, sections, generatedAt: "2026-07-21T09:15:00+00:00" });
     expect(r.member_name).toBe("Theo Rivera");
     expect(r.records.map((x) => x.title)).toEqual(["Eczema"]);
     expect(r.lifestyle).toBeNull();

@@ -1161,14 +1161,13 @@ async def test_phenoage_history_budget_is_explicit_refusal(client, monkeypatch):
 
 
 async def test_trigger_tile_preflight_uses_the_raw_ceiling(client, monkeypatch):
-    """Between the 100,000 raw ceiling and the 500,000 explode cap the tile must say
-    too_much_data (the canonical reader would refuse), not fail as an internal error."""
+    """Between the 100,000 raw ceiling and the 500,000 explode cap the tile must leave the metric
+    out (the canonical reader would refuse), uncharged, not fail as an internal error."""
     import datetime
 
     import app.services.hubs.adapters as adapters
     from app.models.measurement import MetricType
     from app.services.condition_pack_catalog import CATALOG, SRC_MEASUREMENT
-    from app.services.hubs.context import TileError
     from tests.hub_helpers import resolve_ctx
     from tests.read_budget_cases import D2_NOW, seed_junk_rows
 
@@ -1183,11 +1182,10 @@ async def test_trigger_tile_preflight_uses_the_raw_ceiling(client, monkeypatch):
         unit, me, 6, start=D2_NOW - datetime.timedelta(days=3), metric=MetricType.hrv
     )
     async with resolve_ctx(unit, me) as ctx:
-        with pytest.raises(TileError) as refused:
-            await adapters.charge_trigger_inputs(
-                ctx, pack, D2_NOW.date() - datetime.timedelta(days=10), D2_NOW.date()
-            )
-    assert (refused.value.status, refused.value.reason) == ("unavailable", "too_much_data")
+        too_dense = await adapters.charge_trigger_inputs(
+            ctx, pack, D2_NOW.date() - datetime.timedelta(days=10), D2_NOW.date()
+        )
+        assert (too_dense, ctx.budget.used) == ({"hrv"}, 0)
 
 
 def test_published_text_limits_match_the_enforced_ones():

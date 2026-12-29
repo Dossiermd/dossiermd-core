@@ -1,7 +1,8 @@
 """Immunisation tracking endpoints: record/list/delete administered vaccine doses.
 
 vaccine_code/dose/given_on are Tier-0 (due/overdue computed client-side from the static schedule
-catalog + the member's DOB); lot/provider/site/notes are Tier-1, encrypted through the boundary.
+catalog + the member's DOB); brand/lot/provider/site/notes are Tier-1, encrypted through the
+boundary.
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ def _out(imm: Immunization, payload: dict) -> ImmunizationOut:
         vaccine_code=imm.vaccine_code,
         dose_number=imm.dose_number,
         given_on=imm.given_on,
+        brand=payload.get("brand"),
         lot=payload.get("lot"),
         provider=payload.get("provider"),
         site=payload.get("site"),
@@ -94,7 +96,13 @@ async def create_imm(
             session, family_id, current.principal, reason="read immunizations"
         ) as cipher:
             return _out(replayed, decrypt_immunization(cipher, replayed))
-    payload = {"lot": req.lot, "provider": req.provider, "site": req.site, "notes": req.notes}
+    payload = {
+        "brand": req.brand,
+        "lot": req.lot,
+        "provider": req.provider,
+        "site": req.site,
+        "notes": req.notes,
+    }
     imm = await create_immunization(
         session,
         family_id=family_id,

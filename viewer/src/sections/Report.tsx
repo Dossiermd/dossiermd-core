@@ -23,13 +23,15 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * **Printing is held until what prints is what was shown.** `ReportView`'s own Print
  * button is suppressed; this page owns the ONE "Print / Save PDF" action, enabled only once
  * every selected dataset has loaded without a shard error. Any edit to the people or sections
- * discards the built report: Print waits for another "Build report".
+ * discards the built report: Print waits for another "Build report". A report that lists
+ * relatives' conditions also waits for the acknowledgement the app asks for.
  * Nothing prints on mount or navigation.
  */
 import { ReportView } from "@/components/ReportView";
 import { EmptyState, Spinner } from "@/components/ui/feedback";
-import { reportSectionLabel } from "@/lib/report";
-import type { ReportSection } from "@/lib/types";
+import { reportNeedsHereditaryAcknowledgment, reportSectionLabel } from "@/lib/report";
+import { REPORT_REVIEW_COPY } from "@/lib/reportReview";
+import type { Relationship, ReportSection } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import { Card } from "@dossiermd/shared/ui/card";
 import { FileText, FileWarning, Printer } from "lucide-react";
@@ -37,10 +39,11 @@ import { useMemo, useState } from "react";
 import { PageHeader } from "~/components/PageHeader";
 import type { DatasetKey } from "~/data/contract";
 import { useBoot, useLoadedRows } from "~/data/hooks";
-import { rangeDelivered } from "~/data/loader";
+import { datasetState, rangeDelivered } from "~/data/loader";
 import { useMemberScope } from "~/data/scope";
 import { buildReport, VIEWER_DEFAULT_SECTIONS, VIEWER_REPORT_SECTIONS } from "~/data/report";
 import { archivePolicies } from "~/data/measurementSummary";
+import { hasBloodRelatives } from "~/data/tree";
 
 /**
  * What each report section reads. Hand-kept against `buildReport` — and pinned by
@@ -54,9 +57,8 @@ export const REPORT_SECTION_DATASETS: Record<ReportSection, DatasetKey[]> = {
   measurements: ["measurements"],
   // The source document decides whether a panel read from it may leave.
   labs: ["lab_panels", "documents", "collections", "records"],
-  // Both are computed server-side (the relatedness walk, the case-crossover engine), so an
-  // archive genuinely cannot fill them — see `~/data/report`.
-  hereditary: [],
+  hereditary: ["members", "relationships", "records"],
+  // Computed server-side (the case-crossover engine): an archive cannot fill it.
   triggers: [],
   supplements: ["supplements"],
   treatments: ["treatment_cycles"],
@@ -155,8 +157,8 @@ export function Report() {
             </div>
           </fieldset>
           <p className="text-xs text-ink-3">
-            Hereditary risk and trigger patterns are computed by the server, so an archive
-            can&rsquo;t rebuild them — they are left out rather than guessed at.
+            Trigger patterns are computed by the server, so an archive can&rsquo;t rebuild
+            them. They are left out rather than guessed at.
           </p>
           {!built && (
             <button
@@ -189,6 +191,7 @@ export function Report() {
         />
       ) : (
         <ReportBody
+          key={[...selected, ...sections].join("|")}
           sections={sections}
           memberIds={selected}
           generatedAt={boot?.manifest.created_at}
@@ -233,10 +236,35 @@ function ReportBody({
     [ready, rows, memberIds, sections, generatedAt, boot],
   );
 
+  // Any change of people or sections remounts this body, so the next report asks again.
+  const [acknowledged, setAcknowledged] = useState(false);
+  const needsAck = reports?.some(({ report }) => reportNeedsHereditaryAcknowledgment(report)) ?? false;
+  // What the hereditary section covers. An archive can hold only some of a family, so neither a
+  // short list nor an empty one may read as the whole family's history.
+  // Unread relationships are reported by the alert below, never as "no relatives".
+  const relationshipsStatus = datasetState("relationships").status;
+  const hereditaryNote = (memberId: string, name: string) =>
+    !sections.includes("hereditary") || relationshipsStatus === "error" ? null
+      : relationshipsStatus === "missing" ? "Hereditary risk is empty: this archive has no record of how people are related."
+        : hasBloodRelatives(rows.members ?? [], (rows.relationships ?? []) as Relationship[], memberId)
+          ? "Hereditary risk covers only the people and relationships in this archive."
+          : `Hereditary risk is empty: this archive has no record of blood relatives of ${name}.`;
+
   // Print only a complete, fully loaded report.
-  const printable = reports != null && errors.length === 0;
+  const printable = reports != null && errors.length === 0 && (!needsAck || acknowledged);
   const actions = (
-    <div className="mb-4 flex justify-end print:hidden">
+    <div className="mb-4 flex flex-col items-end gap-3 print:hidden">
+      {needsAck && (
+        <label className="flex w-full items-start gap-2 rounded-md border border-ochre/40 bg-ochre-tint p-3 text-sm text-foreground">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={acknowledged}
+            onChange={(e) => setAcknowledged(e.target.checked)}
+          />
+          <span>{REPORT_REVIEW_COPY.HEREDITARY_ACK}</span>
+        </label>
+      )}
       <button
         type="button"
         disabled={!printable}
@@ -284,6 +312,11 @@ function ReportBody({
           {sections.includes("measurements") && report.measurement_unavailable_reason && (
             <p className="mb-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
               {report.measurement_unavailable_reason}
+            </p>
+          )}
+          {hereditaryNote(memberId, report.member_name) && (
+            <p className="mb-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+              {hereditaryNote(memberId, report.member_name)}
             </p>
           )}
           <ReportView

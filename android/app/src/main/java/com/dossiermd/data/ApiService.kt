@@ -880,11 +880,12 @@ interface ApiService {
         @Body body: RequestBody,
     ): CreateReceipt
 
+    // A null in the body clears a field, and Gson drops nulls: build it with `episodePatch(…)`.
     @PATCH("families/{familyId}/episodes/{episodeId}")
     suspend fun updateEpisode(
         @Path("familyId") familyId: String,
         @Path("episodeId") episodeId: String,
-        @Body body: EpisodeUpdate,
+        @Body body: okhttp3.RequestBody,
     ): EpisodeOut
 
     @DELETE("families/{familyId}/episodes/{episodeId}")

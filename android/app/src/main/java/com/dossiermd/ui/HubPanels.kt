@@ -613,6 +613,7 @@ internal fun TriggersPanel(
                             insufficient.joinToString(", ") { it.label } + ".",
                     )
                 }
+                tooManyReadings(a.features_unavailable)?.let { MutedText(it) }
             }
         }
         pack?.let {

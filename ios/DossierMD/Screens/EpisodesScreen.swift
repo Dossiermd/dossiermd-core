@@ -45,14 +45,6 @@ func episodeSeverityWord(_ v: Int) -> String {
 /// Kinds where an "aura" flag is meaningful (migraine hub badge). TWIN: web `AURA_KINDS`.
 let EPISODE_AURA_KINDS: Set<String> = ["migraine", "headache"]
 
-/// Quick-pick durations (hours) for the log dialog. TWIN: web `DURATION_PRESETS`.
-let EPISODE_DURATION_PRESETS: [(String, Double)] = [
-    ("< 1h", 0.5),
-    ("1–4h", 2.0),
-    ("4–12h", 8.0),
-    ("~1 day", 24.0),
-]
-
 /// TWIN: web `episodeKindLabel`.
 func episodeKindLabel(_ kind: String) -> String {
     EPISODE_KINDS.first { $0.0 == kind }?.1
@@ -135,6 +127,12 @@ struct EpisodesScreen: View {
     @State private var projection = PendingProjection<EpisodeOut>()
     @State private var kindFilter = ""
     @State private var confirmDelete: EpisodeOut? = nil
+    // The episode opened from its row, and the one being edited, each as it was when tapped.
+    @State private var opened: EpisodeOut?
+    @State private var editing: EpisodeOut?
+    @State private var editSubmit = CreateSubmit()
+    /// What this edit already sent: a send without an answer may be stored.
+    @State private var editSent: Set<String> = []
     // ONE retained keyed attempt for the add dialog PER PERSON, in the session's CreateSubmitStore:
     // an unresolved attempt reopens on exactly what was sent and Retry resends it. A person switch
     // only hides it: returning to that person shows the same attempt and
@@ -151,7 +149,9 @@ struct EpisodesScreen: View {
     @State private var episodesMore = HistoryContinuationState()
     @State private var episodeReadScope: String?
     @State private var sleep: LoadState<[SleepEntryOut]> = .loading
-    @State private var factorReadings: LoadState<[MeasurementOut]> = .loading
+    /// Each metric's days, worked out once when the readings arrive: there can be thousands, and the
+    /// screen draws again on every tap.
+    @State private var factorDays: LoadState<[(String, [String: Double])]> = .loading
 
     var body: some View {
         let fid = session.activeFamilyId
@@ -203,6 +203,39 @@ struct EpisodesScreen: View {
         }
     } }
 
+    /// What the add form opens on: the attempt still held, or a refused entry chosen for review.
+    private func unsentEpisode(_ held: CreateSubmit, _ refused: OfflineQueue.PendingWrite?) -> EpisodeOut? {
+        var body = try? held.snapshot?.decoded(EpisodeCreate.self)
+        if body == nil, let refused { body = try? JSONDecoder().decode(EpisodeCreate.self, from: Data(refused.bodyJson.utf8)) }
+        guard let body else { return nil }
+        return EpisodeOut(id: "", member_id: body.member_id, started_at: body.started_at, ended_at: body.ended_at,
+                          kind: body.kind, severity: body.severity, notes: body.notes, fields: body.fields)
+    }
+
+    @MainActor private func saveEdit(_ e: EpisodeOut, _ draft: EpisodeDraft) {
+        let changes = episodeResend(e, editSent, episodeChanges(e, draft))
+        if changes.isEmpty { editing = nil; return }
+        guard let key = editSubmit.begin() else { return }
+        editSent = Set(changes.keys)
+        let fid = session.activeFamilyId
+        Task { @MainActor in
+            let failure = await runFormWrite(key: key, failure: "Could not save the episode.") { _ in
+                _ = try await repo.api.updateEpisode(fid, e.id, changes)
+            }
+            editSubmit.end(failure)
+            if failure == nil { editing = nil; refresh += 1 }
+        }
+    }
+
+    /// SwiftUI can't present a sheet while another is dismissing: close the details, then go on.
+    private func afterDetails(_ next: @escaping @MainActor () -> Void) {
+        opened = nil
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            next()
+        }
+    }
+
     @ViewBuilder private func content(fid: String, memberId: String) -> some View {
         let editable = canEdit(session)
         let scope = "\(session.me.id)|\(fid)|\(memberId)"
@@ -247,7 +280,7 @@ struct EpisodesScreen: View {
                 let kinds = list.reduce(into: [String]()) { acc, e in
                     if !acc.contains(e.kind) { acc.append(e.kind) }
                 }
-                if kinds.count > 1 {
+                if kinds.count > 1 || !kindFilter.isEmpty {
                     ChipRow(
                         options: [("", "All")] + kinds.map { ($0, episodeKindLabel($0)) },
                         selected: kindFilter
@@ -285,35 +318,61 @@ struct EpisodesScreen: View {
         .loadTask(id: "sleep|\(memberId)", into: $sleep) {
             try await repo.api.sleepEntries(fid, memberId: memberId)
         }
-        .loadTask(id: ("factors|\(memberId)") + "|\(displayZone().identifier)", into: $factorReadings) {
-            try await repo.api.measurements(fid, memberId: memberId, maxPoints: 1000)
+        .loadTask(id: ("factors|\(memberId)") + "|\(displayZone().identifier)", into: $factorDays) {
+            measurementDailyFactors(try await repo.api.measurements(fid, memberId: memberId, maxPoints: 1000))
         }
         // Captured, so the sheet is built from the entry just chosen for review: read only inside the
         // closure, it would open on the value from before the tap, a blank form.
         .sheet(isPresented: $addOpen) { [reviewEpisode] in
             AddEpisodeDialog(
                 // An unresolved attempt reopens on exactly what was sent.
-                initial: (try? addSubmit.snapshot?.decoded(EpisodeCreate.self)) ?? reviewEpisode.flatMap { try? JSONDecoder().decode(EpisodeCreate.self, from: Data($0.bodyJson.utf8)) },
+                initial: unsentEpisode(addSubmit, reviewEpisode),
                 write: addSubmit,
                 onRetry: { if let snapshot = addSubmit.snapshot { sendEpisode(snapshot) } },
                 onStartNewAfterReview: { submitStore[addOwner].startNewAfterReview() },
                 onDismiss: { if !addSubmit.saving { addOpen = false; if addSubmit.snapshot == nil { submitStore.clear(addOwner) } } },
-                onSave: { create in
+                onSave: { draft, initial in
                     // The keyed runner drops a tap while the last one is in flight and retries only
                     // the frozen original, so a slow link cannot log the same attack twice.
                     guard !addSubmit.editsLocked else { return }
-                    var body = create
-                    body.member_id = memberId
+                    let minutes = draft.ongoing ? nil : episodeMinutes(draft.duration, draft.unit)
+                    guard var (started, ended) = episodeWindow(date: draft.date, time: draft.time, hours: minutes.map { Double($0) / 60 }) else { return }
+                    // A reviewed entry whose times weren't changed keeps them to the second.
+                    if let initial {
+                        let changes = episodeChanges(initial, draft)
+                        if changes["started_at"] == nil && changes["ended_at"] == nil { started = initial.started_at; ended = initial.ended_at }
+                    }
+                    let body = EpisodeCreate(
+                        member_id: memberId, started_at: started, ended_at: ended, kind: draft.kind, severity: draft.severity,
+                        notes: draft.notes.blankToNil,
+                        fields: EPISODE_AURA_KINDS.contains(draft.kind) && draft.aura ? ["aura": "yes"] : nil
+                    )
                     do { sendEpisode(try formWriteSnapshot(body, owner: addOwner, submit: addSubmit)) }
                     catch { submitStore[addOwner].end(formWriteFailureMessage(error, "Could not save episode.")) }
                 }
             )
         }
+        .sheet(item: $opened) { e in
+            EpisodeDetailSheet(
+                repo: repo, session: session, episode: e, editable: editable && !e.id.hasPrefix("pending:"),
+                onEdit: { afterDetails { editSubmit = CreateSubmit(); editSent = []; editing = e } },
+                onDelete: { afterDetails { confirmDelete = e } },
+                onDismiss: { opened = nil }
+            )
+        }
+        .sheet(item: $editing) { e in
+            AddEpisodeDialog(
+                initial: e, edits: true, write: editSubmit, onRetry: {}, onStartNewAfterReview: {},
+                onDismiss: { if !editSubmit.saving { editing = nil; if !editSent.isEmpty { refresh += 1 } } },
+                onSave: { draft, _ in saveEdit(e, draft) }
+            )
+        }
+        .onChange(of: memberId) { _ in opened = nil; editing = nil }
         // A person switch hides the shown person's attempt (CreateSubmitStore, under its owner); an
         // account or unit switch, like a session boundary, erases every attempt.
         .retainsCreateSubmit(owner: addOwner, onShow: { _ in reviewEpisode = nil; addOpen = false })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
-            reviewEpisode = nil; addOpen = false
+            reviewEpisode = nil; addOpen = false; opened = nil; editing = nil
         }
         .confirmDialog(
             "Delete this \(episodeKindLabel(confirmDelete?.kind ?? "episode").lowercased())?",
@@ -343,10 +402,11 @@ struct EpisodesScreen: View {
                         )
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .opensEpisode { opened = e }
                     if editable && !e.id.hasPrefix("pending:") {
                         Button("End now") {
                             // A retry keeps the end time of the tap.
-                            let ended = EpisodeUpdate(ended_at: nowIso())
+                            let ended: [String: JSONValue] = ["ended_at": .string(nowIso())]
                             actions.run("end|\(e.id)", "Could not end episode.") {
                                 _ = try await repo.api.updateEpisode(fid, e.id, ended)
                             } onDone: { refresh += 1 }
@@ -402,15 +462,13 @@ struct EpisodesScreen: View {
                             .frame(height: CGFloat(m.1) / CGFloat(maxCount) * 64 + 2)
                             .frame(maxWidth: .infinity)
                             .accessibilityHidden(true)
-                        MutedText(fmtMonthName(Int(m.0.suffix(2)) ?? 1))
+                        MutedText(episodeMonthLabel(m.0))
                     }
                     .frame(maxWidth: .infinity)
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(
-                "Episodes per month: " + monthly.map { "\($0.0): \($0.1)" }.joined(separator: ", ")
-            )
+            .accessibilityLabel("Episodes per month: " + episodeMonthsSpoken(monthly))
         }
     }
 
@@ -424,7 +482,7 @@ struct EpisodesScreen: View {
         if !sleepByDay.isEmpty {
             factors.append(("Short/long sleep the night before", sleepByDay))
         }
-        for (label,days) in measurementDailyFactors(factorReadings.value ?? []) {
+        for (label,days) in factorDays.value ?? [] {
             factors.append(("\(label) the day before",days))
         }
         return factors
@@ -476,11 +534,8 @@ struct EpisodesScreen: View {
                         )
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if editable && !e.id.hasPrefix("pending:") {
-                        Button("✕") { confirmDelete = e }
-                            .accessibilityLabel("Delete this episode")
-                    }
                 }
+                .opensEpisode { opened = e }
                 .padding(.vertical, 6)
                 Divider().overlay(Color.brandBorder)
             }
@@ -495,10 +550,15 @@ private func nowIso() -> String {
     return f.string(from: Date())
 }
 
-/// The time now as "HH:MM" in the zone the app shows times in.
-private func currentHHMM() -> String {
-    let c = Calendar(identifier: .gregorian).dateComponents(in: displayZone(), from: Date())
-    return String(format: "%02d:%02d", c.hour ?? 12, c.minute ?? 0)
+private extension View {
+    /// A row that opens the episode's details, read and pressed as one button.
+    func opensEpisode(_ open: @escaping () -> Void) -> some View {
+        contentShape(Rectangle())
+            .onTapGesture(perform: open)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default, open)
+    }
 }
 
 /// The instants a typed episode covers. The date and clock time are read in the zone the app shows
@@ -529,64 +589,67 @@ func doseChangeStart(_ date: String, now: Date = Date(), zone: TimeZone = displa
     return date == isoDate(now, in: zone) && now < midday ? iso.string(from: now) : noon
 }
 
+/// The one form that logs an episode and, with `edits`, changes `initial`.
 private struct AddEpisodeDialog: View {
-    var initial: EpisodeCreate? = nil
+    let initial: EpisodeOut?
+    let edits: Bool
     let write: CreateSubmit
     let onRetry: () -> Void
     let onStartNewAfterReview: () -> Void
     let onDismiss: () -> Void
-    let onSave: (EpisodeCreate) -> Void
+    let onSave: (EpisodeDraft, EpisodeOut?) -> Void
+    @State private var draft: EpisodeDraft
+    @State private var custom: Bool
+    @State private var customKind: String
     @State private var leaving = false
+
+    init(initial: EpisodeOut?, edits: Bool = false, write: CreateSubmit, onRetry: @escaping () -> Void,
+         onStartNewAfterReview: @escaping () -> Void, onDismiss: @escaping () -> Void,
+         onSave: @escaping (EpisodeDraft, EpisodeOut?) -> Void) {
+        self.initial = initial
+        self.edits = edits
+        self.write = write
+        self.onRetry = onRetry
+        self.onStartNewAfterReview = onStartNewAfterReview
+        self.onDismiss = onDismiss
+        self.onSave = onSave
+        let draft = initial.map(episodeDraft) ?? EpisodeDraft(kind: "migraine", date: today(), time: episodeClock(Date()))
+        let custom = !EPISODE_KINDS.contains { $0.0 == draft.kind }
+        _draft = State(initialValue: draft)
+        _custom = State(initialValue: custom)
+        _customKind = State(initialValue: custom ? Self.shown(draft.kind) : "")
+        openedKind = custom ? "custom" : draft.kind
+    }
+
+    private var kinds: [(String, String)] { EPISODE_KINDS + [("custom", "Other…")] }
+
+    private let openedKind: String
+
+    private static func shown(_ kind: String) -> String { kind.replacingOccurrences(of: "_", with: " ") }
     private var saving: Bool { write.saving }
+    private var locked: Bool { edits ? write.saving : write.editsLocked }
     private func close() {
         guard !write.saving else { return }
         if write.unconfirmed { leaving = true } else { onDismiss() }
     }
 
-    @State private var kind = "migraine"
-    @State private var customKind = ""
-    @State private var date = today()
-    @State private var time = currentHHMM()
-    @State private var ongoing = false
-    @State private var durationH = ""
-    @State private var severity = ""
-    @State private var aura = false
-    @State private var notes = ""
-
     private var finalKind: String {
-        kind == "custom"
-            ? customKind.trimmed.lowercased()
-                .replacingOccurrences(of: "\\s+", with: "_", options: .regularExpression)
-            : kind
+        if !custom { return draft.kind }
+        if let initial, customKind == Self.shown(initial.kind) { return initial.kind }
+        return episodeKindValue(customKind)
     }
 
+    private var lengthKept: Bool { edits && (initial.map { keepsEpisodeLength($0, draft) } ?? false) }
+
     private var valid: Bool {
-        !finalKind.isEmpty && !date.isEmpty && (ongoing || parseNumber(durationH) != nil)
+        !finalKind.isEmpty && !draft.date.isEmpty
+            && (draft.ongoing || lengthKept || episodeMinutes(draft.duration, draft.unit) != nil)
     }
 
     private func save() {
-        let hours = parseNumber(durationH)
-        guard var (started, ended) = episodeWindow(date: date, time: time, hours: ongoing ? nil : hours) else { return }
-        if let initial {
-            let instant = Date(timeIntervalSince1970: Double(measuredMillis(initial.started_at)) / 1000)
-            let clock = DateFormatter(); clock.timeZone = displayZone(); clock.dateFormat = "HH:mm"
-            let originalHours = initial.ended_at.map { Double(measuredMillis($0) - measuredMillis(initial.started_at)) / 3_600_000 }
-            if date == isoDate(instant, in: displayZone()), time == clock.string(from: instant),
-               ongoing == (initial.ended_at == nil), ongoing || hours == originalHours {
-                started = initial.started_at; ended = initial.ended_at
-            }
-        }
-        onSave(
-            EpisodeCreate(
-                member_id: "",
-                started_at: started,
-                ended_at: ended,
-                kind: finalKind,
-                severity: Int(severity.trimmed),
-                notes: notes.blankToNil,
-                fields: (EPISODE_AURA_KINDS.contains(finalKind) && aura) ? ["aura": "yes"] : nil
-            )
-        )
+        var saved = draft
+        saved.kind = finalKind
+        onSave(saved, initial)
     }
 
     var body: some View {
@@ -596,58 +659,68 @@ private struct AddEpisodeDialog: View {
                     VStack(alignment: .leading, spacing: 8) {
                         MutedText("A bounded event — an attack or flare: when it started, how long, how bad.")
                         MutedText("What kind")
+                        // An opened entry's own kind comes first: further along it would be out of sight.
                         ChipRow(
-                            options: EPISODE_KINDS + [("custom", "Other…")],
-                            selected: kind
-                        ) { kind = $0 }
-                        if kind == "custom" {
+                            options: kinds.filter { $0.0 == openedKind } + kinds.filter { $0.0 != openedKind },
+                            selected: custom ? "custom" : draft.kind
+                        ) { custom = $0 == "custom"; if !custom { draft.kind = $0 } }
+                        if custom {
                             Field("Kind (e.g. cluster headache)", text: $customKind)
                         }
-                        DateField("Date", value: date) { date = $0 }
-                        TimeField("Start time", value: time) { time = $0 }
+                        DateField("Date", value: draft.date) { draft.date = $0 }
+                        TimeField("Start time", value: draft.time) { draft.time = $0 }
 
                         MutedText("How bad? (0–10, optional)")
                         ChipRow(
                             options: (0...10).map { (String($0), String($0)) },
-                            selected: severity
-                        ) { severity = (severity == $0) ? "" : $0 }
-                        if let s = Int(severity.trimmed) {
+                            selected: draft.severity.map(String.init) ?? ""
+                        ) { draft.severity = draft.severity == Int($0) ? nil : Int($0) }
+                        if let s = draft.severity {
                             MutedText(episodeSeverityWord(s))
                         }
 
                         MutedText("Status")
                         ChipRow(
                             options: [("ongoing", "Ongoing"), ("resolved", "Resolved")],
-                            selected: ongoing ? "ongoing" : "resolved"
-                        ) { ongoing = ($0 == "ongoing") }
-                        if !ongoing {
+                            selected: draft.ongoing ? "ongoing" : "resolved"
+                        ) { draft.ongoing = ($0 == "ongoing") }
+                        if !draft.ongoing {
                             MutedText("How long did it last?")
                             ChipRow(
-                                options: EPISODE_DURATION_PRESETS.map { (String($0.1), $0.0) },
-                                selected: durationH
-                            ) { durationH = $0 }
-                            DecimalField("How long (hours)", text: $durationH, error: !durationH.isBlank && parseNumber(durationH) == nil ? "Enter a number." : nil) { _, _ in }
+                                options: EPISODE_DURATION_PRESETS.map { ($0.label, $0.label) },
+                                selected: EPISODE_DURATION_PRESETS.first { $0.value == draft.duration && $0.unit == draft.unit }?.label ?? ""
+                            ) { label in
+                                guard let preset = EPISODE_DURATION_PRESETS.first(where: { $0.label == label }) else { return }
+                                draft.duration = preset.value; draft.unit = preset.unit
+                            }
+                            Picker("Duration unit", selection: $draft.unit) {
+                                Text("Minutes").tag("minutes")
+                                Text("Hours").tag("hours")
+                            }
+                            .pickerStyle(.segmented)
+                            DecimalField("Duration (\(draft.unit))", text: $draft.duration,
+                                error: lengthKept ? nil : episodeDurationError(draft.duration, draft.unit)) { _, _ in }
                         }
                         if EPISODE_AURA_KINDS.contains(finalKind) {
-                            ToggleRow(label: "Aura beforehand?", checked: aura) { aura = $0 }
+                            ToggleRow(label: "Aura beforehand?", checked: draft.aura) { draft.aura = $0 }
                         }
-                        Field("Notes (optional)", text: $notes)
+                        Field("Notes (optional)", text: $draft.notes)
                     }
                     .padding(16)
-                    .disabled(write.editsLocked)
+                    .disabled(locked)
                 }
             }
             .background(Color.brandBackground)
-            .navigationTitle("Log an episode")
+            .navigationTitle(edits ? "Edit episode" : "Log an episode")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: close).disabled(saving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(saving ? "Saving…" : "Save", action: save)
+                    Button(saving ? "Saving…" : edits ? "Save changes" : "Save", action: save)
                         .fontWeight(.semibold)
-                        .disabled(write.editsLocked || !valid)
+                        .disabled(locked || !valid)
                 }
             }
         }
@@ -657,21 +730,7 @@ private struct AddEpisodeDialog: View {
                 onStartNewAfterReview: write.phase == .PARKED ? onStartNewAfterReview : nil)
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .onAppear {
-            guard let initial else { return }
-            kind = EPISODE_KINDS.contains { $0.0 == initial.kind } ? initial.kind : "custom"
-            customKind = initial.kind
-            let started = Date(timeIntervalSince1970: Double(measuredMillis(initial.started_at)) / 1000)
-            date = isoDate(started, in: displayZone())
-            let clock = DateFormatter(); clock.timeZone = displayZone(); clock.dateFormat = "HH:mm"
-            time = clock.string(from: started)
-            ongoing = initial.ended_at == nil
-            if let ended = initial.ended_at { durationH = formatDecimalInput(Double(measuredMillis(ended) - measuredMillis(initial.started_at)) / 3_600_000) }
-            severity = initial.severity.map(String.init) ?? ""
-            notes = initial.notes ?? ""
-            aura = initial.fields?["aura"] == "yes"
-        }
-        .interactiveDismissDisabled(saving || write.unconfirmed)
+        .interactiveDismissDisabled(saving || write.unconfirmed || (edits && write.error != nil))
         .presentationDetents([.medium, .large])
     }
 }

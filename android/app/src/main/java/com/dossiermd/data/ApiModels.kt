@@ -1415,6 +1415,8 @@ data class TriggerAnalysisOut(
     // ITS only: the change point analysed + a short label.
     val change_at: String? = null,
     val change_label: String? = null,
+    // Metrics left out because they had too many readings, by series key ("steps", "other:mood").
+    val features_unavailable: List<String> = emptyList(),
 )
 
 data class DailyCheckinOut(
@@ -2078,14 +2080,6 @@ data class EpisodeCreate(
     val severity: Int? = null,
     val notes: String? = null,
     val fields: Map<String, String>? = null,
-)
-
-data class EpisodeUpdate(
-    val started_at: String? = null,
-    val ended_at: String? = null,
-    val kind: String? = null,
-    val severity: Int? = null,
-    val notes: String? = null,
 )
 
 data class CareProviderOut(
@@ -3138,6 +3132,7 @@ data class ImmunizationOut(
     val vaccine_code: String,
     val dose_number: Int? = null,
     val given_on: String? = null, // YYYY-MM-DD
+    val brand: String? = null,
     val lot: String? = null,
     val provider: String? = null,
     val site: String? = null,
@@ -3177,6 +3172,7 @@ data class ImmunizationCreate(
     val vaccine_code: String,
     val dose_number: Int? = null,
     val given_on: String? = null,
+    val brand: String? = null,
     val lot: String? = null,
     val provider: String? = null,
     val site: String? = null,
@@ -5093,6 +5089,7 @@ data class ReportTriggerPack(
     val disclaimer: String = "",
     val findings: List<ReportTriggerFinding> = emptyList(),
     val change_label: String? = null,
+    val features_unavailable: List<String> = emptyList(),
 )
 
 /** Shared measurement window contract; timestamps are aware UTC instants. */

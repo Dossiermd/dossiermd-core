@@ -1023,6 +1023,7 @@ internal fun ReportView(r: ReportOut) {
                                     (f.odds_ratio?.let { " (OR ${trimNum(it)})" } ?: ""),
                             )
                         }
+                        tooManyReadings(p.features_unavailable)?.let { MutedText(it) }
                     }
                 }
             }

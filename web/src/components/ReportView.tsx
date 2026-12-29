@@ -28,7 +28,7 @@ import {
   metricLabel,
 } from "@/lib/schedule";
 import { doseLabel, FREQUENCY_LABELS, intakeTimingLabel } from "@/lib/supplements";
-import { associationPhrase, isNotable, TIER_LABEL, tierBadgeClass } from "@/lib/triggers";
+import { associationPhrase, isNotable, TIER_LABEL, tierBadgeClass, tooManyReadings } from "@/lib/triggers";
 import type {
   Measurement,
   Report,
@@ -1053,6 +1053,9 @@ function TriggerPackBlock({ pack }: { pack: ReportTriggerPack }) {
         <p className="mt-2 text-xs text-muted-foreground">
           Not enough data yet to assess: {insufficient.map((f) => f.label).join(", ")}.
         </p>
+      )}
+      {pack.status === "ready" && tooManyReadings(pack.features_unavailable) && (
+        <p className="mt-2 text-xs text-muted-foreground">{tooManyReadings(pack.features_unavailable)}</p>
       )}
       <p className="mt-2 border-t pt-2 text-[11px] leading-snug text-muted-foreground">
         {pack.disclaimer}

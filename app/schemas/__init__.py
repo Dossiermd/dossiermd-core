@@ -3292,6 +3292,8 @@ class ReportTriggerPack(BaseModel):
     disclaimer: str
     findings: list[ReportTriggerFinding] = Field(default_factory=list)
     change_label: str | None = None  # ITS: the change analysed (e.g. "Sertraline 50→100 mg")
+    # Metrics ("steps", "other:mood") left out: too many readings to open in one read.
+    features_unavailable: list[str] = Field(default_factory=list)
 
 
 class ReportFoodItem(BaseModel):
@@ -5379,6 +5381,8 @@ class TriggerAnalysisOut(BaseModel):
     attacks_needed: int
     window_days: int
     findings: list[TriggerFindingOut] = []
+    # Metrics ("steps", "other:mood") left out: too many readings to open in one read.
+    features_unavailable: list[str] = Field(default_factory=list)
     # ITS only: the change point analysed + a short label (e.g. "Sertraline 50→100 mg").
     change_at: datetime.date | None = None
     change_label: str | None = None
@@ -5480,6 +5484,8 @@ class ImmunizationCreate(BaseModel):
     dose_number: int | None = Field(default=None, ge=1, le=20)
     given_on: datetime.date | None = None
     # Tier-1 details:
+    # Product name as the clients' catalog spells it ("Rotarix"): some brands need fewer doses.
+    brand: str | None = Field(default=None, max_length=40)
     lot: ClinicalText | None = None
     provider: ClinicalText | None = None
     site: ClinicalText | None = None  # injection site, e.g. "left deltoid"
@@ -5492,6 +5498,7 @@ class ImmunizationOut(BaseModel):
     vaccine_code: str
     dose_number: int | None = None
     given_on: datetime.date | None = None
+    brand: str | None = None
     lot: str | None = None
     provider: str | None = None
     site: str | None = None

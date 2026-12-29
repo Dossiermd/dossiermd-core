@@ -5142,7 +5142,7 @@ async def apply_portable_import(
             counts["pregnancy_logs"] += 1
             await _added()
 
-        # Immunisation doses (Tier-1 lot/provider/site/notes re-encrypted).
+        # Immunisation doses (Tier-1 brand/lot/provider/site/notes re-encrypted).
         for im in immunizations:
             member_id = id_map.get(im["member_id"])
             if member_id is None or not im.get("vaccine_code"):

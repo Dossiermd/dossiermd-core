@@ -39,6 +39,7 @@ const STATUS_TONE: Record<DoseStatus, string> = {
   // Not up to date, and not a missed dose: neither is a colour of its own.
   date_unknown: "bg-muted text-muted-foreground",
   no_record: "bg-muted text-muted-foreground",
+  not_needed: "bg-muted text-muted-foreground",
   due: "bg-ochre-tint text-ochre",
   overdue: "bg-clay-tint text-clay",
   upcoming: "bg-muted text-muted-foreground",
@@ -101,7 +102,7 @@ export function Immunizations() {
                             {members.find((m) => m.id === row.member_id)?.display_name ?? "—"}
                           </TD>
                         )}
-                        <TD>{vaccineName(row.vaccine_code)}</TD>
+                        <TD>{[vaccineName(row.vaccine_code), row.brand].filter(Boolean).join(" · ")}</TD>
                         <TD align="right" className="tabular-nums">
                           {row.dose_number ?? "—"}
                         </TD>
@@ -182,7 +183,8 @@ function Schedule({
           </p>
         )}
         <p className="mt-1 text-xs text-ink-3">
-          A widely-used routine schedule, not your local programme — timing varies by country.
+          A widely-used routine schedule, not your local programme — timing varies by country, and some health
+          conditions need more doses.
         </p>
       </Card>
       {shown.length > 0 && (
