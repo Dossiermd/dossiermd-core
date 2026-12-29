@@ -344,3 +344,23 @@ async def test_revoking_all_tokens_does_not_wait_for_reads(pg_race, pg_client):
         assert revoked.status_code == 204, revoked.text
         refused = await pg_client.get("/api/v1/members", headers=auth(pat))
         assert refused.status_code == 401
+
+
+async def test_a_read_inside_an_exclusive_freeze_still_locks_a_new_login(pg_race, pg_client):
+    """A nested read must not leave a login unlocked for the change that holds the freeze."""
+    from sqlalchemy.exc import DBAPIError
+
+    from app.models.user import User
+    from app.services.inbound_mail.retention import lock_user_inbound_families
+
+    _, fid, _ = await _seeded_family(pg_client)
+    user_id = await _login(pg_race, fid)
+    async with pg_race.participant("change") as change, pg_race.participant("other") as other:
+        await lock_user_inbound_families(
+            change.session, None, additional_family_ids={uuid.UUID(str(fid))}
+        )
+        await lock_user_inbound_families(change.session, user_id, shared=True)
+        with pytest.raises(DBAPIError):
+            await other.session.execute(
+                select(User.id).where(User.id == user_id).with_for_update(nowait=True)
+            )

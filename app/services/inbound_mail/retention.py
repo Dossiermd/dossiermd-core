@@ -168,10 +168,11 @@ async def lock_user_inbound_families(
     """
     frozen = session.info.get("login_family_locks")
     transaction = session.sync_session.get_transaction()
-    if shared and (frozen is None or frozen[0] is not transaction):
-        # Reuse an exclusive freeze of this transaction (it already excludes everyone);
-        # otherwise keep the shared freeze apart, so an exclusive request re-acquires and
-        # hits the no-upgrade refusal instead of silently reusing a shared set.
+    if frozen is not None and frozen[0] is transaction:
+        shared = False  # An exclusive freeze already excludes everyone; keep it whole.
+    elif shared:
+        # Keep the shared freeze apart, so an exclusive request re-acquires and hits the
+        # no-upgrade refusal instead of silently reusing a shared set.
         frozen = session.info.get("login_family_read_locks")
     if frozen is not None and frozen[0] is transaction:
         families: set[uuid.UUID] = frozen[1]
