@@ -151,11 +151,10 @@ async def run_intake_authority_race(
                     )
                     if job.status == "ready":
                         status = 200
-                        released = len(
-                            unpack_archive(
-                                export_jobs.open_artifact(job, await export_jobs.load_artifact(job))
-                            )["intake_submissions"]
-                        )
+                        with await export_jobs.open_artifact(
+                            job, await export_jobs.load_artifact(job)
+                        ) as opened:
+                            released = len(unpack_archive(opened.read())["intake_submissions"])
                     else:
                         assert job.error in {"policy_denied", "export_authorization_changed"}, (
                             job.error

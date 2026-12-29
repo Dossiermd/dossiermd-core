@@ -384,7 +384,7 @@
     ],
     "edges": [
       "app.api.data._ready_artifact_response -> load_artifact",
-      "app.api.data._ready_artifact_response -> response-shape:StreamingResponse:018a8f48dbad06a7",
+      "app.api.data._stream_spooled_zip -> response-shape:StreamingResponse:e422e8cb9a5a1524",
       "app.api.data.download_export -> response:app.services.recent_auth.AdmittedEgressResponse",
       "app.services.recent_auth.AdmittedEgressResponse -> response-shape:JSONResponse:6e8fb984472976f0"
     ]
