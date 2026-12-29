@@ -583,6 +583,15 @@ async def send_report_schedules(ctx: dict[str, Any]) -> int:
     return sent
 
 
+async def recover_report_schedules(ctx: dict[str, Any]) -> int:
+    """Cron (hourly): finish the scheduled report emails whose worker died before it wrote the
+    outcome. Hourly because the mail event that says whether the email left lasts one day."""
+    async with SessionLocal() as session:
+        sent = await send_due_report_schedules(session, interrupted_only=True)
+        await session.commit()
+    return sent
+
+
 async def outward_sweep(ctx: dict[str, Any]) -> dict[str, int]:
     """Cron (every 15 minutes): expire leases and device-sealed copies, retire copies whose
     link was revoked, and delete tombstoned bytes from storage (ADR-0061). Retried on the
@@ -2093,6 +2102,7 @@ class WorkerSettings:
         cron(instrument(weekly_digest), hour=18, minute=0),
         # Scheduled report emails — daily at 06:30, clear of the 03:00-05:10 cluster.
         cron(instrument(send_report_schedules), hour=6, minute=30),
+        cron(instrument(recover_report_schedules), minute=50),
         # Device-sealed copies (ADR-0061): lease/copy expiry and tombstoned bytes.
         cron(instrument(outward_sweep), minute={8, 23, 38, 53}),  # type: ignore[arg-type]
         # Flush yesterday's public-API usage counters into the durable rollup table
