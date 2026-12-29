@@ -1758,7 +1758,7 @@
     "function": "_collect",
     "action": "AuditAction.data_export",
     "arguments": {
-      "reason": "f\"portable archive: {len(records_out)} records, {len(measurements_out)} measurements, \" f\"{len(documents_out)} documents, {n_photos} photos\""
+      "reason": "f\"portable archive: {len(records_out)} records, {len(z.readings)} measurements, \" f\"{len(documents_out)} documents, {n_photos} photos\""
     },
     "argument_class": "dynamic",
     "classification": "D"

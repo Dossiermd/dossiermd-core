@@ -8,14 +8,16 @@ held in RAM behind a short TTL so repeat searches are instant AND the whole corp
 Guardrails (hosted / KMS-separated posture):
 - **In-process memory only — never Redis.** Decrypted plaintext never leaves the worker (the
   cache dies with the process; the cache is per-worker, so a first search per worker warms it).
-- **Short searchable fields** for most entities; document bodies are folded in only up to a
-  per-doc cap, and the whole corpus is bounded by a plaintext-byte budget + row cap + LRU across
-  families — beyond the caps a family is `truncated` and callers fall back to a bounded scan.
+- **Short searchable fields** only: document texts are never kept. `search_document_text` reads
+  them per query, one batch at a time, within a byte and a time budget. The whole corpus is bounded
+  by a plaintext-byte budget + row cap + LRU across families — beyond the caps a family is
+  `truncated`.
 - Build goes through `open_family_cipher` (audited `key_unwrap`). Cache hits do no decryption.
 
-Freshness: a mutation invalidates this worker's cached index via :func:`invalidate` (hooked into
-`realtime.publish_change`); cross-worker staleness is bounded by the TTL. A generation counter
-closes the race where a mutation lands while a build is in flight.
+Freshness: a mutation drops the family's cached index via :func:`invalidate`, in this process at
+once and in the others through the change event on Redis (`app/realtime.py`, which carries only the
+family id and what changed). While Redis is down, the TTL bounds how stale another process can be.
+A generation counter closes the race where a mutation lands while a build is in flight.
 """
 
 from __future__ import annotations
@@ -26,16 +28,18 @@ import os
 import time
 import uuid
 from collections import OrderedDict, defaultdict
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
 from itertools import batched
 from typing import Any
+from weakref import WeakValueDictionary
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from sqlalchemy import Result, Select, or_, select
+from sqlalchemy import Result, Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
@@ -120,7 +124,7 @@ def _score(needle: str, title: str, haystack: str) -> int | None:
         return 2
     if needle in title:
         return 3
-    if needle in haystack:  # in a secondary field (brand / specialty / document body)
+    if needle in haystack:  # in a secondary field (brand / specialty)
         return 4
     return None
 
@@ -200,17 +204,16 @@ class FamilySearchIndex:
                     if len(scored) >= limit * 3:
                         break
         scored.sort(key=lambda t: t[0])  # stable → recency order preserved within a score
-        # A document has one entry for its names and one for its text: keep the better match.
         # Files count towards a limit of their own, so many appointments with one title can't
         # push out the file of that name.
-        best: dict[tuple[str, str], SearchEntry] = {}
+        best: list[SearchEntry] = []
         room = {True: limit, False: limit}
         for _, e in scored:
             is_file = e.kind == "document"
-            if room[is_file] and (e.kind, e.id) not in best:
+            if room[is_file]:
                 room[is_file] -= 1
-                best[e.kind, e.id] = e
-        return list(best.values())
+                best.append(e)
+        return best
 
 
 # --- the in-process cache -----------------------------------------------------------------
@@ -221,6 +224,36 @@ _build_locks: dict[str, asyncio.Lock] = {}
 # Global cap on concurrent cold builds so many families building at once can't stack their
 # (transient, decrypted) peak memory and OOM the worker. Lazily sized from settings.
 _build_sem: asyncio.Semaphore | None = None
+# The same cap on document text scans, which also hold a database connection. Its own slots: a slow
+# scan never holds up an index build.
+_scan_sem: asyncio.Semaphore | None = None
+
+
+class _Turn:
+    """The newest search of one sign-in. An older one still reading texts stops: they typed on, and
+    a search per pause must not take every slot."""
+
+
+_scan_turns: WeakValueDictionary[tuple[uuid.UUID, uuid.UUID | None], _Turn] = WeakValueDictionary()
+
+
+@asynccontextmanager
+async def _scan_slot(seconds: float) -> AsyncIterator[bool]:
+    """Whether a text scan may start: False when no slot came free in ``seconds``."""
+    global _scan_sem
+    if _scan_sem is None:
+        _scan_sem = asyncio.Semaphore(get_settings().search_cache_max_concurrent_builds)
+    slots, admitted = _scan_sem, True
+    try:
+        async with asyncio.timeout(seconds):
+            await slots.acquire()
+    except TimeoutError:
+        admitted = False
+    try:
+        yield admitted
+    finally:
+        if admitted:
+            slots.release()
 
 
 def _semaphore() -> asyncio.Semaphore:
@@ -247,13 +280,19 @@ def invalidate(family_id: uuid.UUID | str) -> None:
         _gen.pop(key, None)
 
 
+def invalidate_all() -> None:
+    """Drop every cached index: this process may have missed changes made by others."""
+    for key in {*_cache, *_build_locks}:
+        invalidate(key)
+
+
 def clear_all() -> None:
     """Test hook — reset all cache state."""
-    global _build_sem
+    global _build_sem, _scan_sem
     _cache.clear()
     _gen.clear()
     _build_locks.clear()
-    _build_sem = None
+    _build_sem = _scan_sem = None
 
 
 def _evict(max_families: int) -> None:
@@ -325,7 +364,7 @@ SEARCH_SOURCES: dict[str, type[Any]] = {
     "event": CalendarEvent,
     "food": FoodEntry,
     "workout": WorkoutSession,
-    "lab": LabPanel,
+    "lab_panel": LabPanel,
 }
 
 
@@ -457,8 +496,6 @@ async def _build(
     settings = get_settings()
     # Per-TYPE fetch limit so one huge type can't starve the others out of the shared budget.
     per_type = settings.search_cache_per_type_limit
-    doc_cap = settings.search_doc_text_cap
-    doc_limit = min(per_type, settings.search_cache_max_doc_bodies)
 
     members = (
         await session.execute(
@@ -599,23 +636,6 @@ async def _build(
             Document,
         )
     ).all()
-    # Document BODIES are the largest per-row payload: opt-out via search_doc_text_cap=0 and
-    # hard-capped in count so a family's whole extracted-text corpus is never detoasted at once.
-    doc_texts: dict[uuid.UUID, bytes] = {}
-    if doc_cap > 0 and docs:
-        text_rows = await read_source(
-            select(Document.id, Document.text_ciphertext)
-            .where(
-                Document.family_id == family_id,
-                source_predicate("documents", family_id=family_id),
-                Document.id.in_([doc.id for doc in docs]),
-                Document.text_ciphertext.is_not(None),
-            )
-            .order_by(*doc_order)
-            .limit(doc_limit),
-            Document,
-        )
-        doc_texts = {doc_id: text_ct for doc_id, text_ct in text_rows}
     series = await series_name_sources(session, family_id, allowed_members)
 
     fetch_truncated = (
@@ -626,7 +646,6 @@ async def _build(
         # Files of a scan left out are no loss worth a warning: the scan is found by its own name.
         or (len(docs) >= per_type and docs[-1].collection_id is None)
         or len(ex_rows) >= per_type
-        or (doc_cap > 0 and len(doc_texts) >= doc_limit)
     )
 
     if not any(
@@ -664,7 +683,6 @@ async def _build(
             events,
             lab_panels,
             docs,
-            doc_texts,
             series,
             settings,
         )
@@ -740,7 +758,6 @@ def _entries(
     events,
     lab_panels,
     docs,
-    doc_texts,
     series,
     settings,
 ) -> tuple[list[SearchEntry], bool]:
@@ -918,7 +935,7 @@ def _entries(
         title = pcontent.panel_name or lp.panel_type.replace("_", " ").title()
         if title:
             corpus.add(
-                "lab",
+                "lab_panel",
                 lp.id,
                 lp.member_id,
                 title,
@@ -942,14 +959,9 @@ def _entries(
         if corpus.full:
             break
         try:
-            if fname_ct:
-                fmeta = json.loads(
-                    cipher.decrypt_str(
-                        fname_ct, context=field_aad("document", doc_id, "filename_ciphertext")
-                    )
-                )
-                filename = str(fmeta.get("filename") or filename)
-                display_name = fmeta.get("display_name") or display_name
+            filename, display_name = _document_names(
+                cipher, doc_id, filename, display_name, fname_ct
+            )
         except Exception:  # noqa: BLE001, S112
             continue
         title = display_name or filename
@@ -961,20 +973,152 @@ def _entries(
             sub("Document", doc_member),
             f"{display_name or ''} {filename}".lower(),
         )
-        if doc_id not in doc_texts:
-            continue
+    return corpus.entries, corpus.truncated
+
+
+def _document_names(
+    cipher: FamilyCipher,
+    doc_id: uuid.UUID,
+    filename: str,
+    display_name: str | None,
+    ciphertext: bytes | None,
+) -> tuple[str, str | None]:
+    if ciphertext:
+        meta = json.loads(
+            cipher.decrypt_str(
+                ciphertext, context=field_aad("document", doc_id, "filename_ciphertext")
+            )
+        )
+        return str(meta.get("filename") or filename), meta.get("display_name") or display_name
+    return filename, display_name
+
+
+# --- document text --------------------------------------------------------------------------
+
+# One batch of ciphertext in memory at a time; a single larger text is a batch of its own.
+_DOC_BATCH_BYTES = 4 * 1024 * 1024
+_DOC_BATCH_ROWS = 1000  # each batch is a row in the key-use log
+
+
+async def search_document_text(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    principal: Principal,
+    needle: str,
+    *,
+    found: set[uuid.UUID],
+    limit: int,
+    authorize: Callable[[AsyncSession], Awaitable[None]],
+    session_id: uuid.UUID | None,
+) -> tuple[list[tuple[uuid.UUID, uuid.UUID | None, str]], bool]:
+    """``(id, member_id, title)`` of the documents whose full text holds ``needle``, newest first,
+    and whether every text was read. Nothing is kept: each batch is decrypted, matched and
+    dropped. ``found`` are documents that already match by name.
+
+    The caller holds no connection. Each batch is a short transaction of its own, which takes the
+    family's shared lock and authorizes again, so a long scan never holds up the family's saves.
+    The caller re-checks what it releases."""
+    settings = get_settings()
+    budget = settings.search_doc_scan_bytes
+    if budget <= 0:
+        return [], True
+    live = (
+        Document.family_id == family_id,
+        source_predicate("documents", family_id=family_id),
+        Document.text_ciphertext.is_not(None),
+    )
+    # As in the index: the files of a scan collection come after the family's other documents.
+    newest = (Document.collection_id.is_not(None), Document.created_at.desc(), Document.id)
+    matches: list[tuple[uuid.UUID, uuid.UUID | None, str]] = []
+    all_read = True
+    searcher = (family_id, session_id)
+    turn = _scan_turns[searcher] = _Turn()
+    async with side_session(session) as side:
+        await acquire_family_crypto_read_lock(side, family_id)
+        await authorize(side)
+        waiting = [
+            row
+            for row in await side.execute(
+                select(Document.id, Document.member_id, func.length(Document.text_ciphertext))
+                .where(*live)
+                .order_by(*newest)
+            )
+            if row[0] not in found
+        ]
+        await side.commit()
+        if not waiting:
+            return [], True
+        async with _scan_slot(settings.search_doc_scan_seconds) as admitted:
+            if not admitted:  # too many long searches at once: answer with what the index holds
+                return [], False
+            # From here on: a search that waited for a slot gets its full time.
+            deadline = time.monotonic() + settings.search_doc_scan_seconds
+            start = 0
+            while start < len(waiting):
+                if (
+                    len(matches) >= limit
+                    or time.monotonic() >= deadline
+                    or _scan_turns.get(searcher) is not turn
+                ):
+                    return matches[:limit], False
+                end, size, room = start, 0, min(_DOC_BATCH_BYTES, budget)
+                while end < len(waiting) and end - start < _DOC_BATCH_ROWS:
+                    if end > start and size + waiting[end][2] > room:
+                        break
+                    size += waiting[end][2]
+                    end += 1
+                batch, start = waiting[start:end], end
+                if size > budget:  # a single text over what is left: a smaller one may still fit
+                    all_read = False
+                    continue
+                budget -= size
+                await acquire_family_crypto_read_lock(side, family_id)
+                await authorize(side)
+                async with open_family_cipher(
+                    side, family_id, principal, reason="search document text", for_write=False
+                ) as cipher:
+                    allowed = await eligible_processing_sources(
+                        side,
+                        family_id=family_id,
+                        sources=tuple(
+                            SourceRef("documents", doc_id, mid) for doc_id, mid, _ in batch
+                        ),
+                        member_ids=frozenset(mid for _, mid, _ in batch if mid is not None),
+                    )
+                    rows = (
+                        await side.execute(
+                            select(
+                                Document.id,
+                                Document.member_id,
+                                Document.filename,
+                                Document.display_name,
+                                Document.filename_ciphertext,
+                                Document.text_ciphertext,
+                            )
+                            .where(Document.id.in_([ref.source_id for ref in allowed]), *live)
+                            .order_by(*newest)
+                        )
+                    ).all()
+                    matches += await asyncio.to_thread(_match_texts, cipher, rows, needle)
+                await side.commit()
+    return matches[:limit], all_read and len(matches) <= limit
+
+
+def _match_texts(
+    cipher: FamilyCipher, rows: Sequence[Any], needle: str
+) -> list[tuple[uuid.UUID, uuid.UUID | None, str]]:
+    matches = []
+    for doc_id, member_id, filename, display_name, names_ct, text_ct in rows:
         try:
             text = cipher.decrypt_str(
-                doc_texts[doc_id], context=field_aad("document", doc_id, "text_ciphertext")
+                text_ct, context=field_aad("document", doc_id, "text_ciphertext")
             )
-        except Exception:  # noqa: BLE001, S112
+            if needle not in text.lower():
+                continue
+            filename, display_name = _document_names(
+                cipher, doc_id, filename, display_name, names_ct
+            )
+        except Exception:  # noqa: BLE001, S112 — skip an undecryptable row
             continue
-        corpus.add(
-            "document",
-            doc_id,
-            doc_member,
-            title,
-            sub("Document · matched text", doc_member),
-            text[: settings.search_doc_text_cap].lower(),
-        )
-    return corpus.entries, corpus.truncated
+        matches.append((doc_id, member_id, display_name or filename))
+    return matches
