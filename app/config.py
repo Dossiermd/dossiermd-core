@@ -590,14 +590,13 @@ class Settings(BaseSettings):
     # trailing types (documents, events) out of the shared row budget.
     search_cache_per_type_limit: int = 2_500
     search_cache_max_haystack_bytes: int = 4 * 1024 * 1024  # per-family RETAINED plaintext budget
-    # RETAINED cache RAM ≈ max_haystack_bytes × max_families ≈ 32 MiB. A cold build also has a
-    # TRANSIENT spike: it detoasts up to search_cache_max_doc_bodies document text blobs (each
-    # ≤ ~200 KB) × search_cache_max_concurrent_builds. Set search_doc_text_cap=0 to keep document
-    # bodies out of RAM entirely (filenames stay searchable via Tier-0).
+    # RETAINED cache RAM ≈ max_haystack_bytes × max_families ≈ 32 MiB.
     search_field_cap: int = 4096  # max bytes of any single field folded into the index
-    search_doc_text_cap: int = 4096  # per-document extracted-text bytes folded into the index
-    search_cache_max_doc_bodies: int = 300  # max document bodies fetched+decrypted per build
-    search_cache_max_concurrent_builds: int = 4  # global cap on concurrent cold builds
+    search_cache_max_concurrent_builds: int = 4  # cap on cold builds, and on text scans
+    # Document texts are not in the index: each query reads them, newest document first, in small
+    # batches until one of these runs out (the answer is then marked truncated).
+    search_doc_scan_bytes: int = 32 * 1024 * 1024  # 0 = search document names only
+    search_doc_scan_seconds: float = 2.0
 
     off_sync_enabled: bool = False
     # OFF delta index listing daily delta files (one product per line, JSONL.gz).
