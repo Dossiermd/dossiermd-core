@@ -244,4 +244,7 @@ scan job allows many tries with back-off because a scanner outage is usually tem
 Every job is wrapped by `instrument`, which counts runs, failures and duration per job name. The
 worker writes these to the database every minute (`capture_worker_metrics`), and the operator
 console's observability page charts them beside the API's own metrics
-([the operator console](operator-console.md)).
+([the operator console](operator-console.md)). With `DM_METRICS_TOKEN` set, the worker also serves
+the main figures of every process to
+[Prometheus](../../how-to/self-hosting/monitor-your-install.md#prometheus-metrics) on a port of its
+own.

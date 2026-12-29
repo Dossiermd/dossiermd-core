@@ -157,6 +157,9 @@ class Settings(BaseSettings):
     # container) so api + worker together stay under Postgres `max_connections` and the
     # worker can never exhaust the database of connections the API needs.
     db_role: str = "api"  # "api" | "worker" — labels this process for observability
+    # Bearer token of the Prometheus endpoint the worker serves on port 9464
+    # (app/observability/exporter.py). Empty = off: nothing listens. At least 32 characters.
+    metrics_token: SecretStr = SecretStr("")
     db_pool_size: int = 10
     db_max_overflow: int = 10
     db_pool_timeout: float = 30.0
@@ -590,14 +593,13 @@ class Settings(BaseSettings):
     # trailing types (documents, events) out of the shared row budget.
     search_cache_per_type_limit: int = 2_500
     search_cache_max_haystack_bytes: int = 4 * 1024 * 1024  # per-family RETAINED plaintext budget
-    # RETAINED cache RAM ≈ max_haystack_bytes × max_families ≈ 32 MiB. A cold build also has a
-    # TRANSIENT spike: it detoasts up to search_cache_max_doc_bodies document text blobs (each
-    # ≤ ~200 KB) × search_cache_max_concurrent_builds. Set search_doc_text_cap=0 to keep document
-    # bodies out of RAM entirely (filenames stay searchable via Tier-0).
+    # RETAINED cache RAM ≈ max_haystack_bytes × max_families ≈ 32 MiB.
     search_field_cap: int = 4096  # max bytes of any single field folded into the index
-    search_doc_text_cap: int = 4096  # per-document extracted-text bytes folded into the index
-    search_cache_max_doc_bodies: int = 300  # max document bodies fetched+decrypted per build
-    search_cache_max_concurrent_builds: int = 4  # global cap on concurrent cold builds
+    search_cache_max_concurrent_builds: int = 4  # cap on cold builds, and on text scans
+    # Document texts are not in the index: each query reads them, newest document first, in small
+    # batches until one of these runs out (the answer is then marked truncated).
+    search_doc_scan_bytes: int = 32 * 1024 * 1024  # 0 = search document names only
+    search_doc_scan_seconds: float = 2.0
 
     off_sync_enabled: bool = False
     # OFF delta index listing daily delta files (one product per line, JSONL.gz).
@@ -1165,10 +1167,22 @@ class Settings(BaseSettings):
         kms_backend = self._kms_backend_problem()
         if kms_backend:
             problems.append(kms_backend)
+        metrics = self._metrics_token_problem()
+        if metrics:
+            problems.append(metrics)
         if problems:
             raise RuntimeError(
                 f"Insecure {self.environment.lower()} configuration:\n- " + "\n- ".join(problems)
             )
+
+    def _metrics_token_problem(self) -> str | None:
+        if 0 < len(self.metrics_token.get_secret_value()) < 32:
+            return (
+                "DM_METRICS_TOKEN must be at least 32 characters, or empty to keep the metrics "
+                "endpoint off. Generate one with: "
+                'python -c "import secrets; print(secrets.token_urlsafe(48))"'
+            )
+        return None
 
     def validate_for_production(self) -> None:
         """Fail fast on insecure defaults when running in production — and in staging,
@@ -1396,6 +1410,9 @@ class Settings(BaseSettings):
                 "set: the ai service refuses every call without it. Generate it with: "
                 "python3 scripts/make_env.py"
             )
+        metrics = self._metrics_token_problem()
+        if metrics:
+            problems.append(metrics)
         kms_backend = self._kms_backend_problem()
         if kms_backend:
             problems.append(kms_backend)
