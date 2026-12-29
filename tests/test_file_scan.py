@@ -998,8 +998,10 @@ async def test_committed_unreadable_file_logs_its_error_class(
 
 
 @pytest.mark.security_foundation
-async def test_a_failed_scan_keeps_the_log_that_the_key_was_opened(scanning_pending):
+@pytest.mark.parametrize("with_ticket", [False, True])
+async def test_a_failed_scan_keeps_the_log_that_the_key_was_opened(scanning_pending, with_ticket):
     import app.db as _appdb
+    from app.security.worker_ticket import ensure_sealing_key, seal_file_dek_ticket
 
     _, _, doc_id = await _pending_doc(scanning_pending)
     async with _appdb.SessionLocal() as s:
@@ -1008,7 +1010,14 @@ async def test_a_failed_scan_keeps_the_log_that_the_key_was_opened(scanning_pend
         stored = await s.scalar(select(Document.content_ciphertext).where(Document.id == doc_id))
         doc.content_ciphertext = stored + b"\x00"
         family_id = doc.family_id
+        assert doc.wrapped_file_dek is not None
         await s.commit()
+    ticket = None
+    if with_ticket:
+        await ensure_sealing_key()
+        ticket = seal_file_dek_ticket(
+            family_id=family_id, file_id=doc_id, kind="document", file_dek=bytes(32)
+        )
     opened = select(func.count(AuditLog.id)).where(
         AuditLog.action == AuditAction.key_unwrap,
         AuditLog.family_id == family_id,
@@ -1019,7 +1028,12 @@ async def test_a_failed_scan_keeps_the_log_that_the_key_was_opened(scanning_pend
     with contextlib.suppress(Exception):
         async with _appdb.SessionLocal() as s:
             await file_scan.scan_stored_file(
-                s, "document", doc_id, scanner=ScriptedScanner(), dispatcher=RecordingDispatcher()
+                s,
+                "document",
+                doc_id,
+                scanner=ScriptedScanner(),
+                dispatcher=RecordingDispatcher(),
+                worker_ticket=ticket,
             )
     async with _appdb.SessionLocal() as s:
         assert await s.scalar(opened) == before + 1
