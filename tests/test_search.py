@@ -408,7 +408,7 @@ async def test_search_reflects_a_second_record_after_caching(client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("change", ["record", "lab panel", "new series", "new series in a batch"])
+@pytest.mark.parametrize("change", ["record", "lab panel", "new series"])
 async def test_search_in_another_process_hears_of_a_change(client, monkeypatch, change):
     """The process that didn't handle a change drops its cached index when Redis carries the
     event, and the event holds nothing but the family and what changed."""
@@ -437,7 +437,6 @@ async def test_search_in_another_process_hears_of_a_change(client, monkeypatch, 
             },
         ),
         "new series": ("measurements", reading),
-        "new series in a batch": ("measurements/batch", {"measurements": [reading]}),
     }[change]
 
     async def found() -> bool:

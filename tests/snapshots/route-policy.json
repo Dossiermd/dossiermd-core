@@ -4396,7 +4396,6 @@
         "app.deps.require_locked_family_access",
         "app.realtime.publish_change",
         "app.realtime.publish_respelled_reminders",
-        "app.realtime.publish_search_change",
         "app.schemas.MeasurementBatchOut",
         "app.schemas.measurement_reference.MeasurementBatchRejectionOut",
         "app.schemas.measurement_reference.MeasurementSchemaRejectionOut",

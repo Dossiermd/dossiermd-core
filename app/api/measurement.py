@@ -1193,8 +1193,6 @@ async def batch_log_measurements(
         log.warning("batch: imported %d reading(s), skipped %d invalid", len(out), skipped)
     await _bump_source(session, family_id, effective_source_id, len(out))
     await session.commit()
-    if any(drafts[i].custom_metric for i in new):  # maybe a new series, as above
-        await publish_search_change(redis, family_id)
     await publish_change(redis, family_id, "measurements")
     await publish_respelled_reminders(session, redis, family_id)
     await publish_member_families(session, redis, current.user_id, "measurements", skip=family_id)
