@@ -707,7 +707,8 @@ struct CycleScreen: View {
         dayError = nil
         dayReseedOnRead = false
         if !daySubmit.editsLocked { daySubmit.clear() }
-        if !reviewOpen { reviewPick = nil }
+        // A review of another day stays.
+        if reviewDay != nil && !reviewOpen { reviewPick = nil }
         dayReseed += 1
     }
 

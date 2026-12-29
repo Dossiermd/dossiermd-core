@@ -258,6 +258,30 @@ class CycleWriteRetryTest {
         compose.waitUntil(10_000) { compose.waitForIdle(); writes("DELETE", "cycle-logs/c9").size == 1 }
     }
 
+    /** The held save's form is not the deleted day's: a later refusal still shows what was typed. */
+    @Test fun deletingAnotherOpenDayKeepsTheHeldForm() {
+        val other = damagedDay.replace("c1", "c9").replace("08-30", "08-29").replace(",\"unreadable\":\"damaged\"", "")
+        api.on("$base/cycle-logs", "[$entry,$other]")
+        api.onMethod("$base/cycle-logs", "POST", "{}", 429)
+        api.onMethodResponse("$base/cycle-logs/c9", "DELETE") { okhttp3.mockwebserver.MockResponse().setResponseCode(204) }
+        open()
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Typed for the 30th")
+        compose.onNodeWithText("Update day").performScrollTo().performClick()
+        compose.awaitText("Retry")
+        val rows = { compose.onAllNodes(hasText(fmtDate("2026-08-29"), substring = false) and hasClickAction()) }
+        rows().onLast().performScrollTo().performClick()
+        compose.onAllNodesWithContentDescription("Delete entry").onLast().performScrollTo().performClick()
+        compose.onNodeWithText("Delete day").performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); writes("DELETE", "cycle-logs/c9").size == 1 }
+        compose.onAllNodes(hasText(fmtDate("2026-08-30"), substring = false) and hasClickAction()).onLast().performScrollTo().performClick()
+        api.onMethod("$base/cycle-logs", "POST", "{}", 422)
+        compose.onNodeWithText("Retry", substring = false).performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); writes("POST", "cycle-logs").size == 2 }
+        compose.awaitText("Update day")
+        compose.onNodeWithText("Typed for the 30th").assertExists()
+    }
+
     private val clearDay = { compose.onNodeWithText("Clear this day").performScrollTo().performClick(); Unit }
     private val deleteListed = { compose.onNodeWithContentDescription("Delete entry").performScrollTo().performClick(); Unit }
     @Test fun aClearedDayLeavesAnEmptyForm() = deletedDayLeavesAnEmptyForm(typedBefore = true, clearDay)

@@ -856,7 +856,8 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     // new day's. TWIN: iOS `dayDeleted`.
     val dayDeleted = { day: CycleLogOut ->
         deletedDays = deletedDays + day.id
-        if (day.logged_on == date) dayGone = true
+        // Under a held save of another day the form is that day's, and stays.
+        if (day.logged_on == date && !dayWrite.editsLocked) dayGone = true
         refresh++
     }
     val reminderWrite = rememberCreateFormWrite(repo, fid, "cycle-reminder/$memberId")

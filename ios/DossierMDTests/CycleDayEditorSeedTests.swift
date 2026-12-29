@@ -297,6 +297,58 @@ import CryptoKit
         XCTAssertNil(sent["expected_updated_at"])
     }
 
+    /// Deleting another day leaves the review of this one open.
+    func testDeletingAnotherDayKeepsTheReview() async throws {
+        let saved = #"{"id":"c1","member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"exclude_from_processing":false,"updated_at":"r2"}"#
+        let other = #"{"id":"c9","member_id":"m1","logged_on":"2026-06-01","symptoms":[],"exclude_from_processing":false,"updated_at":"r1"}"#
+        let deleted = Flag()
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            if request.httpMethod == "DELETE" { deleted.set(); return .init(status: 204, contentType: "application/json", body: "") }
+            let body = path.hasSuffix("/members") ? #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"#
+                : path.hasSuffix("/cycle-preference") ? #"{"member_id":"m1"}"#
+                : path.hasSuffix("/usage") ? #"{"default_private":false}"#
+                : path.hasSuffix("/cycle-logs") ? (request.httpMethod == "POST" ? saved : deleted.isSet ? "[" + saved + "]" : "[" + saved + "," + other + "]") : "[]"
+            return .init(status: 200, contentType: "application/json", body: body)
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let key = SymmetricKey(data: Data(repeating: 7, count: 32))
+        let vault = OfflineVault(baseDir: directory) { key }
+        vault.setActiveScope("u1", "f1")
+        defer { vault.wipeAll(); try? FileManager.default.removeItem(at: directory) }
+        try tokens.save(TokenPair(access_token: "synthetic-access", refresh_token: "synthetic-refresh"))
+        let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
+        let vaultRepo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
+        let queue = try XCTUnwrap(vaultRepo.offlineQueue())
+        let capture = #"{"member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"notes":"My capture","exclude_from_processing":false,"expected_updated_at":"r1"}"#
+        try await queue.enqueue(.init(idempotencyKey: "refused-day", kind: "cycle_log", familyId: "f1", pathSuffix: "cycle-logs", bodyJson: capture, capturedAtEpochMs: 1, failureStatus: 409))
+        let vm = MainViewModel(repo: vaultRepo, startBackgroundWork: false)
+        let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
+        defer { host.close() }
+        try await host.activate("Review day")
+        try await host.reveal("Delete entry")
+        // The list is below the calendar, which can show the same date, and has the newest day first.
+        func lowest(_ label: String) throws -> NSObject {
+            try XCTUnwrap(host.accessibleObjects
+                .filter { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) }
+                .max { $0.accessibilityFrame.minY < $1.accessibilityFrame.minY })
+        }
+        XCTAssertTrue(try lowest(fmtDate("2026-06-01")).accessibilityActivate())
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.reveal("Delete entry")
+        XCTAssertTrue(try lowest("Delete entry").accessibilityActivate())
+        try await host.activate("Delete day")
+        try await host.waitFor { deleted.isSet }
+        XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs/c9", method: "DELETE").count, 1)
+        try await host.reveal("Delete entry")
+        XCTAssertTrue(try lowest(fmtDate(cycleTodayIso())).accessibilityActivate())
+        try await host.reveal("Update day")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.activate("Update day")
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
+        XCTAssertEqual(try posted()["notes"] as? String, "My capture")
+    }
+
     /// An unconfirmed save holds its own day only.
     func testAnUnconfirmedSaveDoesNotKeepAnotherDay() async throws {
         let other = #"[{"id":"c9","member_id":"m1","logged_on":"2026-06-01","symptoms":[],"exclude_from_processing":false,"updated_at":"r1"}]"#
