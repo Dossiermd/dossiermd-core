@@ -39,6 +39,7 @@ from app.services.api_key import (
 )
 from app.services.api_scopes import API_SCOPES, expand_scopes
 from app.services.device_hold import require_settled_device
+from app.services.email_outbox import queue_email
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.retry_errors import AUTH_RESPONSES, SECURITY_HOLD_RESPONSES
@@ -183,9 +184,9 @@ async def create_api_token(
         write_only=bool(req.write_only),
     )
     notify_family = await security_alerts.notify_api_token_created(session, user, row.id)
+    await queue_email(session, "api_token_created", user_id=user.id, to=user.email)
     await session.commit()
     await auth_links.invalidate_changed_auth_links(redis, user, link_epoch)
-    security_alerts.spawn_credential_alert(user, "api_token_created")
     if notify_family is not None:
         await publish_change(redis, notify_family, "notifications")
     return _out(row, raw=raw)
