@@ -20,6 +20,7 @@ function open(url = "/secure-account#token=rescue-sentinel") {
   render(<MemoryRouter initialEntries={[landed.cleanPath]}><SecureAccountPage /></MemoryRouter>);
   return landed;
 }
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const press = () => userEvent.click(screen.getByRole("button", { name: "Secure my account" }));
 
 it("clears the fragment before anything else and never opens a capability", () => {
@@ -88,15 +89,51 @@ it("a rate limit holds the button for the canonical wait", async () => {
 it("works while signed in: the rescue that ends this session clears it", async () => {
   await establishSession({ access_token: "stolen-access", token_type: "bearer" });
   vi.spyOn(api, "rescueAccount").mockResolvedValue({ outcome: "account_secured" });
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => reply({ detail: { code: "invalid", message: "Refused" } }, 401));
   open();
   await press();
   await screen.findByRole("status");
   expect(hasSession()).toBe(false);
 });
 
+it.each([
+  ["another account's session", async () => reply({ id: "someone-else", email: "b@example.com", units: [] })],
+  ["a session nobody could check", async () => { throw new TypeError("Failed to fetch"); }],
+])("keeps %s and still shows the outcome", async (_name, answer) => {
+  await establishSession({ access_token: "other-access", token_type: "bearer" });
+  vi.spyOn(api, "rescueAccount").mockResolvedValue({ outcome: "email_restored" });
+  const me = vi.spyOn(api, "me");
+  vi.spyOn(globalThis, "fetch").mockImplementation(answer);
+  open();
+  await press();
+  await screen.findByRole("status");
+  expect(me).toHaveBeenCalledTimes(1);
+  expect(hasSession()).toBe(true);
+});
+
+it("shows the outcome when the session check takes too long", async () => {
+  await establishSession({ access_token: "slow-access", token_type: "bearer" });
+  vi.spyOn(api, "rescueAccount").mockResolvedValue({ outcome: "account_secured" });
+  vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise(() => {}));
+  open();
+  await press();
+  expect(screen.queryByText(/^Everyone has been signed out/)).toBeNull();
+  expect(await screen.findByText(/^Everyone has been signed out/, {}, { timeout: 8_000 })).toBeTruthy();
+}, 15_000);
+
+it("checks no session when nobody is signed in", async () => {
+  vi.spyOn(api, "rescueAccount").mockResolvedValue({ outcome: "account_secured" });
+  const me = vi.spyOn(api, "me");
+  open();
+  await press();
+  await screen.findByRole("status");
+  expect(me).not.toHaveBeenCalled();
+});
+
 it("cancelling a reset leaves this session alone", async () => {
   await establishSession({ access_token: "owner-access", token_type: "bearer" });
   vi.spyOn(api, "rescueAccount").mockResolvedValue({ outcome: "reset_cancelled" });
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => reply({ detail: { code: "invalid", message: "Refused" } }, 401));
   open();
   await press();
   await screen.findByRole("status");

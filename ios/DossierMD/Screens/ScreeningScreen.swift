@@ -280,7 +280,7 @@ struct ScheduleScreeningDialog: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
-                        if submit.snapshot != nil { leaving = true } else { onDismiss() }
+                        if submit.unconfirmed { leaving = true } else { onDismiss() }
                     }.disabled(submit.saving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -293,7 +293,7 @@ struct ScheduleScreeningDialog: View {
             }
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(submit.editsLocked)
+        .interactiveDismissDisabled(submit.unconfirmed)
         .formPresentation(isPresented)
         // A person switch hides the attempt (CreateSubmitStore); the shown person's own attempt
         // reseeds the form, else it starts afresh.

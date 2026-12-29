@@ -99,15 +99,6 @@ class ZipBuildSlot:
         async with self._submission:
             return await _zip_thread_work(operation)
 
-    async def read_all(self, source: IO[bytes]) -> bytes:
-        """A finished spool's bytes for the existing single-buffer artifact store, read in
-        bounded 1 MiB pure submissions; the slot stays held until the caller stores it."""
-        await self.run(lambda: source.seek(0))
-        pieces: list[bytes] = []
-        while piece := await self.run(lambda: source.read(ZIP_CHUNK)):
-            pieces.append(piece)
-        return b"".join(pieces)
-
     def require(self, family_id: UUID) -> None:
         """A supplied slot must be live and belong to this family (never caller-selectable)."""
         if not self.live or family_id != self.family_id:

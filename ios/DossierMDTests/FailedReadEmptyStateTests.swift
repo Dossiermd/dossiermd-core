@@ -46,9 +46,9 @@ import XCTest
 
     // MARK: Me
 
-    private func me() throws -> DecimalFormHost<AnyView> {
+    private func me(_ given: Session? = nil) throws -> DecimalFormHost<AnyView> {
         let vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
-        let session = try session()
+        let session = try given ?? session()
         return DecimalFormHost(AnyView(MeScreen(vm: vm, session: session, onOpenPerson: { _ in },
             onOpenMedications: { _ in }, onOpenSupplements: { _ in }, onOpenAllergies: { _ in },
             onOpenCalendar: { _ in }, onOpenMeasurements: { _ in }, onOpenHistory: { _ in },
@@ -67,6 +67,25 @@ import XCTest
         for claim in ["No active medications.", "No active supplements.", "Nothing scheduled.", "None recorded.", "No readings yet."] {
             XCTAssertFalse(has(host, claim), claim)
         }
+    }
+
+    /// Setting up a phrase, a passkey or an authenticator app needs a connection.
+    func testMeOffersNoAccountSetUpWhileOffline() async throws {
+        var profile = try session().me
+        profile.mfa_enrolled = false
+        profile.recovery_phrase_needed = ["family-1"]
+        let host = try me(Session(me: profile, activeFamilyId: "family-1", selfMemberId: "member-1", role: "owner", flagResolution: .resolved))
+        defer { host.close() }
+        try await host.waitFor { self.has(host, RECOVERY_PROMPT_TITLE) && self.has(host, MFA_PROMPT_TITLE) }
+
+        let clock = Date()
+        OfflineState.shared.now = { clock } // an answered read cannot end the offline state
+        defer { OfflineState.shared.now = { Date() } }
+        OfflineState.shared.markOffline(nil)
+        try await host.waitFor { !self.has(host, RECOVERY_PROMPT_TITLE) && !self.has(host, MFA_PROMPT_TITLE) }
+
+        OfflineState.shared.markOnline()
+        try await host.waitFor { self.has(host, RECOVERY_PROMPT_TITLE) && self.has(host, MFA_PROMPT_TITLE) }
     }
 
     func testMeRetryReadsAgainAndAnEmptyAnswerKeepsItsCopy() async throws {

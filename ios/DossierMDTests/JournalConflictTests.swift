@@ -46,7 +46,7 @@ import XCTest
         vault.setActiveScope("user-1", "family-1")
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user-1","email":"synthetic@example.com","display_name":"Maya","country":"GB","onboarding":{}}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user-1","email":"synthetic@example.com","display_name":"Maya","units":[],"country":"GB","onboarding":{}}"#.utf8))
         session = Session(me: me, activeFamilyId: "family-1", selfMemberId: "m1", featureFlags: [:], role: "owner", flagResolution: .resolved)
         let server = Server()
         self.server = server
@@ -133,6 +133,14 @@ import XCTest
     private func shows(_ text: String, _ host: Host) async throws {
         try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel?.contains(text) == true } }
     }
+    /// Lets the held read answer. On a slow simulator the typing can outlast the read's own deadline;
+    /// the read is then asked for again, as a person would.
+    private func answerLate(_ gate: RecoveryResponseGate, _ host: Host) async throws {
+        func shown(_ text: String) -> Bool { host.accessibleObjects.contains { $0.accessibilityLabel?.contains(text) == true } }
+        gate.release()
+        try await host.waitFor { shown(JournalConflictCopy.CHANGED) || shown("Try again") }
+        if !shown(JournalConflictCopy.CHANGED) { try await host.activate("Try again") }
+    }
     private func holds(_ text: String, _ host: Host) async throws {
         try await host.waitFor { self.editor(host)?.text == text }
     }
@@ -144,7 +152,7 @@ import XCTest
         let host = render()
         defer { gate.release(); host.close() }
         try await type("Typed before it loaded.", host)
-        gate.release()
+        try await answerLate(gate, host)
         try await shows(JournalConflictCopy.CHANGED, host)
         try await shows("Written on the laptop.", host)
         try await holds("Typed before it loaded.", host)
@@ -166,7 +174,7 @@ import XCTest
         let host = render()
         defer { gate.release(); host.close() }
         try await type("Typed before it loaded.", host)
-        gate.release()
+        try await answerLate(gate, host)
         try await host.activate(JournalConflictCopy.USE_SAVED)
         try await holds("Written on the laptop.", host)
         XCTAssertEqual(try puts().count, 0)

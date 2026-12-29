@@ -72,13 +72,9 @@ val SIDE_LABEL = mapOf("left" to "Left", "right" to "Right", "both" to "Both sid
 
 val DIAPER_LABEL = mapOf("wet" to "Wet", "dirty" to "Dirty", "both" to "Wet + dirty")
 
-/** Local DEVICE-day YYYY-MM-DD key for a timestamp — day grouping follows the device
- *  day, matching how a parent thinks about "today's feeds". TWIN: web `newbornDayKey`. */
-fun newbornDayKey(iso: String): String =
-    java.time.Instant.ofEpochMilli(measuredMillis(iso))
-        .atZone(java.time.ZoneId.systemDefault())
-        .toLocalDate()
-        .toString()
+/** YYYY-MM-DD key for a timestamp: the day it falls on in the account's zone, the one the
+ *  entry's own time is shown in. TWIN: web `newbornDayKey`. */
+fun newbornDayKey(iso: String): String = accountDay(measuredMillis(iso)).toString()
 
 /** One line per entry, e.g. "Nursing · Left · 25 m" / "Bottle · 90 ml" / "Nappy · Wet".
  *  TWIN: web `newbornEntryLine`. */

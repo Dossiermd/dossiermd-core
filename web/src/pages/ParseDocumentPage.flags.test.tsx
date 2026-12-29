@@ -635,7 +635,6 @@ it("leaving a refused panel forgets it, so the report's own results are offered 
   fireEvent.click(screen.getByRole("button", {name: "Save results"}));
   await screen.findByText(/Each analyte may appear only once/);
   fireEvent.keyDown(screen.getByRole("dialog"), {key: "Escape"});
-  fireEvent.click(await screen.findByRole("button", {name: "Leave form"}));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   fireEvent.click(screen.getByRole("button", {name: "Review 1 lab result"}));
   expect(await screen.findByLabelText("Synthetic value")).toHaveProperty("value", "6.2");

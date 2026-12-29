@@ -468,7 +468,7 @@ private fun InstrumentChart(def: QuestionnaireDefOut, rows: List<AssessmentOut>)
             metric_type = "other",
             custom_metric = def.short_name,
             unit = null,
-            measured_at = "${a.taken_on}T12:00:00",
+            measured_at = civilNoonIso(a.taken_on),
             value = a.score.toDouble(),
             value2 = null,
             notes = a.interpretation,
@@ -526,7 +526,7 @@ private fun AssessmentReminderDialog(
     val locked = saving || write?.editsLocked == true
     var picked by remember { mutableStateOf<QuestionnaireDefOut?>(null) }
     var leaving by remember { mutableStateOf(false) }
-    val dismiss = { if (!saving) { if (write?.snapshot != null) leaving = true else onDismiss() } }
+    val dismiss = { if (!saving) { if (write?.unconfirmed == true) leaving = true else onDismiss() } }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; onDismiss() })
     if (open) AlertDialog(
         onDismissRequest = dismiss,
@@ -653,7 +653,7 @@ private fun ScheduleRetakeDialog(
 ) {
     val locked = saving || write?.editsLocked == true
     var leaving by remember { mutableStateOf(false) }
-    val dismiss = { if (!saving) { if (write?.snapshot != null) leaving = true else onDismiss() } }
+    val dismiss = { if (!saving) { if (write?.unconfirmed == true) leaving = true else onDismiss() } }
     FormLeaveConfirmation(open && leaving, onKeep = { leaving = false }, onLeave = { leaving = false; onDismiss() })
     if (open) AlertDialog(
         onDismissRequest = dismiss,

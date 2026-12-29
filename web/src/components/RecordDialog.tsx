@@ -112,7 +112,8 @@ export function useRecordDialog<Body, Result>(options: {
     setOpen,
     close: () => {
       if (busy) return;
-      if (write.snapshot) setConfirmLeave(true);
+      if (write.unconfirmed) setConfirmLeave(true);
+      else if (write.snapshot) setOpen(false); // Refused: the fields stay for the next open.
       else finish();
     },
     save: (body: Body) => {

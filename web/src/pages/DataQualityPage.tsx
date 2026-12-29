@@ -9,7 +9,7 @@ import { LoadingScreen } from "@/components/ui/feedback";
 import { SectionCard } from "@/components/ui/section";
 import { api } from "@/lib/api";
 import { allKnown, readState, sectionReadError } from "@/lib/readState";
-import { formatDate } from "@/lib/utils";
+import { formatDate, today } from "@/lib/utils";
 import { useUnit } from "@/providers/UnitProvider";
 
 const DOMAIN_LABEL: Record<string, string> = {
@@ -23,13 +23,9 @@ const DOMAIN_LABEL: Record<string, string> = {
   episodes: "Episodes",
 };
 
-/** Days since a date (local calendar). */
+/** Days since a date, counted to the account's today. */
 function daysSince(iso: string): number {
-  const [y, m, d] = iso.split("-").map(Number);
-  const then = new Date(y, m - 1, d);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.max(0, Math.round((today.getTime() - then.getTime()) / 86_400_000));
+  return Math.max(0, Math.round((Date.parse(today()) - Date.parse(iso.slice(0, 10))) / 86_400_000));
 }
 
 function staleness(last: string | null | undefined): { label: string; stale: boolean } {

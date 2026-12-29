@@ -1,4 +1,5 @@
 import type { MedicalRecord } from "./types";
+import { today as accountToday } from "./utils";
 
 /**
  * When two condition records are "the same condition" for one person. TWIN: backend
@@ -68,14 +69,8 @@ export function conditionGroups(keys: readonly ConditionKey[]): number[] {
   return first;
 }
 
-/** The local calendar day as ISO, for the "ending in the future is still active" rule. */
-export function localIsoDay(now: Date = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
 /** Active = no end date, or an end date still in the future. Mirrors the server's `is_active_condition`. */
-export const isActiveCondition = (endedOn: string | null | undefined, today: string = localIsoDay()): boolean =>
+export const isActiveCondition = (endedOn: string | null | undefined, today: string = accountToday()): boolean =>
   !endedOn || endedOn > today;
 
 /**
@@ -91,7 +86,7 @@ export function activeConditionMatch(
   codeSystem?: string | null,
   code?: string | null,
   newEndedOn?: string | null,
-  today: string = localIsoDay(),
+  today: string = accountToday(),
 ): MedicalRecord | undefined {
   if (!isActiveCondition(newEndedOn, today)) return undefined;
   const key = conditionKey(title, codeSystem, code);

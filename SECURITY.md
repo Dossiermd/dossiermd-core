@@ -40,12 +40,12 @@ makes account recovery and a portable backup and restore possible without the or
   `app/security/field_aad.py`; ADR-0067). A blob moved to another family, another row or
   another column of the same row fails to decrypt.
 - **Stored exports are ciphertext too.** A finished archive or backup waiting for download,
-  and an uploaded archive waiting to be imported (`export_jobs`), are sealed under the
-  family's keys like an uploaded document, bound to `export_job:<id>`, and opened through the
+  and an uploaded archive waiting to be imported (`export_jobs`), are sealed with a one-use
+  key that is wrapped under the family's keys and bound to the family and the job, and opened through the
   boundary only for the download or the import. Erasing a family destroys the key they need;
   changing a family's keys retires them (refused at once; removed by the export prune that
-  runs after the change commits). An artifact stored by a release before this one stays readable until it is pruned, normally
-  within 24 hours. See `devdocs/docs/how-to/self-hosting/back-up-and-restore.md`.
+  runs after the change commits). They are sealed in 1 MiB frames
+  (`app/security/artifact_stream.py`) and nothing is released before the whole file is verified. See `devdocs/docs/how-to/self-hosting/back-up-and-restore.md`.
 
 ## Zero-Standing-Key Custody
 
@@ -280,7 +280,9 @@ No family has a standing decryption key in PostgreSQL or the KMS. There is no ot
     `birth_date`, `deceased_on` and `blood_type`; a reading's `measurements.metric_type` and
     `source_app` (which device or app recorded it, and so often which condition is being
     monitored); a dose's `DoseLog.kind` (insulin, medication); and the thresholds of a
-    personal reference range (`metric_ranges` low/high/target). Login display names
+    personal reference range (`metric_ranges` low/high/target); and the names a family gives
+    its own quick-add foods, supplements and medications (`food_catalog_items.name`,
+    `supplement_catalog_items.name`). Login display names
     (`users.display_name`), family names (`families.name`) and invitation addresses
     (`invitations.email`) are plaintext too. Each reading a login writes also records that
     login (`measurements.written_by_user_id`), stamped by the server from the

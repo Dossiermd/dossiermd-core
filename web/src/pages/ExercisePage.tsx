@@ -1128,7 +1128,7 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
                     void createPlan.submit(body);
                   }}
                   planLocked={createPlan.editsLocked}
-                  planPending={createPlan.snapshot !== null}
+                  planPending={createPlan.unconfirmed}
                   planBusy={createPlan.busy}
                   plansSaved={plansSaved}
                   onPlanCancelled={createPlan.clear}
@@ -2036,7 +2036,7 @@ function CreatePlanDialog({
   onCreate: (body: WorkoutPlanCreate) => void;
   /** The create is in flight or its outcome is unknown: the plan Retry resends stays as shown. */
   locked: boolean;
-  /** An attempt exists (unresolved or refused): leaving needs confirmation. */
+  /** An attempt may be stored: leaving needs confirmation. */
   pending: boolean;
   /** The send is in flight: the dialog cannot close until it answers (as the upload dialogs). */
   busy: boolean;
@@ -2080,8 +2080,8 @@ function CreatePlanDialog({
       open={open}
       onOpenChange={(o) => {
         if (!o && busy) return;
-        if (!o && locked && !pending) return;
         if (!o && pending) { setConfirmLeave(true); return; }
+        if (!o) onCancelled();
         setOpen(o);
         if (o && !pending) reset();
       }}
@@ -2380,7 +2380,7 @@ function HrZonesCard({
     const checked = scoped.flatMap((m) => { const row = measurementForComputation(m); return row ? [row] : []; });
     return { hr: checked.map((m) => m.value), inSession: windows.length > 0, excluded: scoped.length - checked.length, originalCount: scoped.length };
   }, [measurements.data, windows, dayWindow]);
-  const maxHr = resolveMaxHr(goal?.max_hr_override, birthYear, new Date().getFullYear());
+  const maxHr = resolveMaxHr(goal?.max_hr_override, birthYear, Number(todayIso().slice(0, 4)));
   if (!hr.length) return originalCount ? <AnalyticsTile label={inSession ? "Heart-rate zones" : "All-day heart rate"}><p>Heart-rate zones unavailable.</p><p>{excluded} excluded from calculations — Unit needs review.</p></AnalyticsTile> : null;
 
   const cardLabel = inSession ? "Heart-rate zones" : "All-day heart rate";

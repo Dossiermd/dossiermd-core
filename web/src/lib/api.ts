@@ -1756,6 +1756,8 @@ export const api = {
     round: () => Promise<T>,
     /** What the person does first (the passkey prompt): keeps the key, never holds the app. */
     prompt?: () => Promise<void>,
+    /** Aborted when the person leaves the page: a round that fails then drops the key. */
+    signal?: AbortSignal,
   ): Promise<T> => {
     let release = () => {};
     try {
@@ -1763,7 +1765,7 @@ export const api = {
         await prompt?.();
         release = holdForVaultOpening();
         return round();
-      });
+      }, signal);
       if (muk) await unlockAfterOpaqueSignin(muk);
       else if (lapsed) throw await abandonSignin(null);
       return result;
@@ -4380,7 +4382,7 @@ async function sealVoiceJournalAction(
   const author = seal?.sealAuthorUserId?.trim() || null;
   const ownMemberId = seal?.sealMemberId;
   const ownJournal = ownMemberId === undefined || action.member_id == null || action.member_id === ownMemberId;
-  if (!author || !ownJournal || !(await mustSealOwnJournal(author))) return action;
+  if (!author || !ownJournal || !mustSealOwnJournal(author)) return action;
   const memberId = action.member_id ?? ownMemberId;
   if (!memberId) throw journalKeyLockedError();
 

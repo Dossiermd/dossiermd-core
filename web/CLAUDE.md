@@ -293,7 +293,8 @@ Collections model is in `app/CLAUDE.md` → "Architecture: documents"):
   (`useRecordDialog` + `RecordDialog`): it owns opening, the keyed create, the edit, closing and
   clearing. The dialog keeps only its fields and builds the body. Every create form asks before it
   closes over an unconfirmed save, through `components/LeaveFormDialog.tsx`; its `GuardedDialog` is
-  the ready-made frame. `CreateFormWriteRetry.test.tsx` checks each one and names the
+  the ready-made frame. A refusal that stored nothing is not unconfirmed (`unconfirmed` of
+  `useFormWrite`): the form closes at once. `CreateFormWriteRetry.test.tsx` checks each one and names the
   exceptions.
 - **The logo is `@dossiermd/shared/brand/BrandMark`** — never a hand-built letter tile or a pasted
   SVG. Every header passes `boxed` (the D in its rounded box, at the old letter box's size); default
@@ -428,8 +429,7 @@ Twin: iOS `Security/VaultCustody.swift` / `App/MainViewModel.swift`, Android
 - **Grants are minimal and the escalation is server-directed**: the standard key by default;
   the private key or the ingest seed only after that request's own 428, one re-send per code
   (`escalatedGrantScope`). The private ingest seed never rides without the private key.
-- **Journal prose.** `mustSealOwnJournal` is the one rule: always for a session the OPAQUE flow
-  opened (`markOpaqueSession`). A dictated note leaves as the day's whole sealed prose
+- **Journal prose.** `mustSealOwnJournal` is the one rule: always, except in the public demo. A dictated note leaves as the day's whole sealed prose
   (`sealVoiceJournalAction`); with no key the save is refused, never sent as plain text.
   Words from another journal keep their seal until they change (`sealedAsWritten`) and are never shared.
 - **Account flows (second pass).** `lib/opaqueAccount.ts` holds every flow after sign-in for a

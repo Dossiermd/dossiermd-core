@@ -3,7 +3,6 @@ import type { Schemas } from "@/lib/schema";
 import { useFormWrite } from "@/lib/useFormWrite";
 import {
   VAULT_LOCKED_EVENT,
-  isTnoCustodyActive,
   mustSealOwnJournal,
   requireClientJournalCiphertext,
 } from "@/lib/vaultCustody";
@@ -417,14 +416,6 @@ export function JournalPage() {
                 ? user.id
                 : null
             }
-            requireSealed={
-              isTnoCustodyActive() ||
-              Boolean(
-                editing?.encrypted_text ||
-                  storedEntry?.encrypted_text ||
-                  loadedEntries.some((e) => Boolean(e.encrypted_text)),
-              )
-            }
             date={editDate}
             onDateChange={selectDate}
             existing={editing}
@@ -739,7 +730,6 @@ function EntryEditor({
   familyId,
   memberId,
   sealAuthorUserId,
-  requireSealed,
   date,
   onDateChange,
   existing,
@@ -755,7 +745,6 @@ function EntryEditor({
   familyId: string;
   memberId: string;
   sealAuthorUserId: string | null;
-  requireSealed: boolean;
   date: string;
   onDateChange: (d: string) => void;
   /** The entry loaded into the form — null right after a save, when the editor clears. */
@@ -912,15 +901,12 @@ function EntryEditor({
     send: async ({ owner, body, key }) => {
       let wireBody = body;
       const cleanText = body.text.trim();
-      // The author's own journal: always sealed for a session the OPAQUE flow opened
-      // (`mustSealOwnJournal`), and whenever the day or its neighbours already hold sealed prose.
-      // With no key here the save is refused below (the "Unlock your vault" message); the prose
-      // is never sent as plain `text` instead.
+      // The author's own journal is always sealed (`mustSealOwnJournal`). With no key here the save
+      // is refused below (the "Unlock your vault" message); the prose is never sent as plain `text`.
       const mustSeal =
         cleanText.length > 0 &&
         !body.encrypted_text &&
-        Boolean(sealAuthorUserId) &&
-        (requireSealed || (await mustSealOwnJournal(sealAuthorUserId)));
+        mustSealOwnJournal(sealAuthorUserId);
       if (mustSeal && sealAuthorUserId) {
         const sealed = await requireClientJournalCiphertext(
           sealAuthorUserId,

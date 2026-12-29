@@ -317,8 +317,6 @@ describe("waiting for the family key, and the owner sharing it", () => {
       { user_id: sam.user_id, display_name: "Sam Carter", email: "sam@example.com", email_status: "verified", is_self: false, role: "member", pending_role: null, member_id: null },
     ]));
     server.extra.set(`/families/${familyId}/invitations`, () => json([]));
-    const { markOpaqueSession } = await import("@/lib/vaultCustody");
-    markOpaqueSession(me.id);
     server.requests.length = 0;
 
     const user = userEvent.setup();
@@ -361,8 +359,6 @@ describe("waiting for the family key, and the owner sharing it", () => {
     server.extra.set(`/units/${familyId}/member-keys/public`, () => json([
       { user_id: sam.user_id, pub_user_kem: sam.pub_user_kem, pub_user_sign: sam.pub_user_sign, has_family_key: false, reset_on: "2026-12-20" },
     ]));
-    const { markOpaqueSession } = await import("@/lib/vaultCustody");
-    markOpaqueSession(me.id);
 
     const user = userEvent.setup();
     render(wrap(<FamilyAccessInventory familyId={familyId} />));

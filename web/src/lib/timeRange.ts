@@ -4,7 +4,7 @@
  * presets (7D / 14D / 30D / 90D / 1Y / All) plus a custom date range. Mirrors the
  * presets baked into MeasurementChart. The Android twin is `ui/TimeRange.kt`.
  */
-import { effectiveTimeZone, isoDateInZone, localDaysAgo, zonedIso } from "@/lib/utils";
+import { effectiveTimeZone, isoDateInZone, localDaysAgo, today, zonedIso } from "@/lib/utils";
 
 export interface TimeRangeSel {
   preset: string; // "7d" | "14d" | "30d" | "90d" | "1y" | "all" | "custom"
@@ -25,15 +25,25 @@ export const DEFAULT_RANGE: TimeRangeSel = { preset: "30d" };
 
 const DAY = 86_400_000;
 
-/** Resolve a selection to `[start, end]` epoch ms; `start === null` means all-time. */
+/** The instant an account day begins. */
+export function dayStartMs(day: string): number {
+  return Date.parse(zonedIso(day, "00:00", effectiveTimeZone()));
+}
+
+/** The last instant of an account day (no next-day string: 9999-12-31 has none). */
+export function dayEndMs(day: string): number {
+  return Date.parse(zonedIso(day, "23:59", effectiveTimeZone())) + 59_999;
+}
+
+/** Resolve a selection to `[start, end]` epoch ms, a custom range as whole account days; `start === null` means all-time. */
 export function rangeBounds(sel: TimeRangeSel, now: number = Date.now()): {
   start: number | null;
   end: number;
 } {
   if (sel.preset === "custom" && sel.start && sel.end) {
-    const s = new Date(`${sel.start}T00:00:00`).getTime();
-    const e = new Date(`${sel.end}T23:59:59`).getTime();
-    return { start: Math.min(s, e), end: Math.max(s, e) };
+    if (!validMeasurementRange(sel)) return { start: Number.NaN, end: Number.NaN };
+    const [first, last] = sel.start <= sel.end ? [sel.start, sel.end] : [sel.end, sel.start];
+    return { start: dayStartMs(first), end: dayEndMs(last) };
   }
   const p = TIME_RANGE_PRESETS.find((x) => x.key === sel.preset);
   if (p?.days != null) return { start: now - p.days * DAY, end: now };
@@ -44,6 +54,13 @@ export function rangeBounds(sel: TimeRangeSel, now: number = Date.now()): {
 export function inRange(ms: number, sel: TimeRangeSel, now: number = Date.now()): boolean {
   const { start, end } = rangeBounds(sel, now);
   return (start == null || ms >= start) && ms <= end;
+}
+
+/** Is a whole day (a night, a collection date) within the selected range? A preset of N days is N dates, today included. */
+export function dayInRange(day: string, sel: TimeRangeSel): boolean {
+  const days = TIME_RANGE_PRESETS.find((x) => x.key === sel.preset)?.days;
+  if (days == null) return inRange(dayStartMs(day), sel);
+  return day > localDaysAgo(days) && day <= today();
 }
 
 /** The presets a page may auto-fit to, narrowest first. 7D is deliberately absent: auto-fit

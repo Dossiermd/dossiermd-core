@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db
+from app.audit.log import activate_key_unwrap_aggregation
 from app.main import app
 from app.models.feature_flag import FeatureFlag
 from tests.policy_assertions import key_unwrap_rows, no_photo_policy_effects
@@ -43,6 +44,7 @@ async def test_photo_policy_rechecks_after_each_commit(
         assert request.pid != operator.pid
 
         async def session_override():
+            activate_key_unwrap_aggregation(request.session)  # as request_session does
             try:
                 yield request.session
                 await request.session.commit()
