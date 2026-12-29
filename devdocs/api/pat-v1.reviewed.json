@@ -55,14 +55,14 @@
     },
     {
       "method": "get", "path": "/events", "scope": "events:read", "group": "events",
-      "operation_sha256": "373f970454ad48b309c4b7064c1fc6a6403ecec79d687489907ef78e57dc8d2f",
+      "operation_sha256": "1173c832f2061cd0a27fea36dbd954fdd48b1ffe18e2d9df02edc86be4715940",
       "notes": ["When start, end and limit are absent, returns future events plus the last 366 days. Linked private reminders are excluded; supplement_id and treatment_cycle_id are cleared."],
       "curl": "curl -H \"Authorization: Bearer dmk_...\" \"https://dossiermd.example.com/api/v1/events?status=scheduled\""
     },
     {
       "method": "post", "path": "/events", "scope": "events:write", "group": "events",
-      "operation_sha256": "45669a123493c6148069f4521f8bdcb3b449959e173a759e64b3daf353b8d9cc",
-      "notes": ["Returns the created event with supplement_id and treatment_cycle_id cleared."]
+      "operation_sha256": "a4f7628e964b611b8cf0040eeabf4f9ed083ce203235d08f22c30e9452dd7684",
+      "notes": ["Returns the created event with supplement_id and treatment_cycle_id cleared.", "For event_type screening, screening_key says which screening it is, and only then does the event count on the Screening page. An unknown key gets 422; for any other type it is ignored."]
     },
     {
       "method": "get", "path": "/documents", "scope": "documents:read", "group": "documents",
