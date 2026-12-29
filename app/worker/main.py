@@ -39,6 +39,7 @@ from app.models.medical_code import CodeSourceStatus
 from app.models.record import MedicalRecord
 from app.models.schedule import CalendarEvent, Notification
 from app.models.user import User
+from app.observability.build import log_build
 from app.observability.metrics import METRICS
 from app.observability.private_logging import install_private_logging
 from app.rag.indexer import families_with_chunks, purge_excluded_chunks, reindex_family
@@ -114,12 +115,6 @@ from app.tasks import (
 install_private_logging()
 
 
-#: Background jobs that could not run because the family's keys were not available to the
-#: worker (a locked ``tno_v3`` family, or a ticket that could not be opened), by job kind.
-#: Process-lifetime counters; each event is also logged.
-LOCKED_JOB_COUNTS: dict[str, int] = {}
-
-
 def locked_reason(exc: BaseException) -> str:
     """The typed code of a 428 (``vault_locked`` …), else a fixed word — never message text."""
     detail = getattr(exc, "detail", None)
@@ -130,7 +125,7 @@ def locked_reason(exc: BaseException) -> str:
 
 def note_locked_job(kind: str, family_id: uuid.UUID | None, reason: str) -> None:
     """Record a job skipped for want of keys: counted, and logged with ids only (no PHI)."""
-    LOCKED_JOB_COUNTS[kind] = LOCKED_JOB_COUNTS.get(kind, 0) + 1
+    METRICS.incr(f"job_locked|{kind}")
     logging.getLogger("mm.worker").warning(
         "job skipped: family keys unavailable kind=%s family=%s reason=%s", kind, family_id, reason
     )
@@ -424,7 +419,7 @@ async def scan_file_job(ctx: dict[str, Any], kind: str, file_id: str) -> str:
     if out == "locked":
         # Not retried: the same ticket cannot open on a later try. The row stays pending;
         # a signed-in read re-arms a scan ticket and ``scan_sweep`` re-enqueues it.
-        LOCKED_JOB_COUNTS["scan"] = LOCKED_JOB_COUNTS.get("scan", 0) + 1
+        METRICS.incr("job_locked|scan")
     return out
 
 
@@ -1769,6 +1764,7 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     assert_parent_protected()
     get_settings().validate_for_production()
     log_loaded_extensions()
+    log_build("worker")
     # Log any process launch the worker never makes by design.
     exec_guard.install("worker")
     if get_settings().egress_allowlist_mode != "off":
