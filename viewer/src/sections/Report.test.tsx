@@ -283,7 +283,7 @@ describe("the offline report", () => {
     expect(screen.getByRole("heading", { name: "Hereditary risk" })).toBeTruthy();
     expect(screen.getByText("Asthma")).toBeTruthy();
     expect(screen.getByText(/^Mother · Multifactorial/)).toBeTruthy();
-    expect(screen.queryByText(/Hereditary risk (is empty|covers)/)).toBeNull();
+    expect(screen.getByText("Hereditary risk covers only the people and relationships in this archive.")).toBeTruthy();
     expect(screen.queryByText(/Maya Rivera ·/)).toBeNull();
     expect(printButton().disabled).toBe(true);
     fireEvent.click(screen.getByRole("checkbox", { name: REPORT_REVIEW_COPY.HEREDITARY_ACK }));
