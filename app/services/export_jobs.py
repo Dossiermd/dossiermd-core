@@ -16,8 +16,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime
+import io
 import json
 import logging
+import tempfile
 import uuid
 import zipfile
 from collections.abc import Awaitable, Callable, Iterator
@@ -41,6 +43,7 @@ from app.models.export_job import ExportJob
 from app.realtime import publish_change
 from app.schemas.foreground import KMS_BUSY_CODE
 from app.schemas.quota import QUOTA_STATUS
+from app.security.artifact_stream import open_stream, seal_stream
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.archive_import import (
@@ -50,7 +53,7 @@ from app.services.archive_import import (
 )
 from app.services.blob_mutation import stage_blob
 from app.services.blobstore import BACKEND_DB, BlobNotFound, blob_store_for, get_blob_store, new_ref
-from app.services.cost_admission import family_kdf_engine
+from app.services.cost_admission import family_kdf_engine, thread_work_to_completion
 from app.services.family_live import KINSHIP, publish_each, tree_families
 from app.services.feature_flags import (
     POLICY_DENIED,
@@ -80,13 +83,15 @@ _SEALED_SUFFIX = ".zip.enc"
 #: longer be opened: retired by a change of the family's key, altered in storage, or the key
 #: is gone. The clients ask for the archive to be uploaded again.
 SOURCE_GONE_ERROR = "archive_source_gone"
-#: AES-GCM seals one artifact in one call, which the library limits to this many bytes. A
-#: streaming form for larger exports belongs to the stored-format design.
+#: ``ExportJob.byte_size`` holds no more, and the family is locked while an artifact is stored.
 MAX_ARTIFACT_BYTES = 2**31 - 1
 #: ``pg_dump`` reads a row as text, with these bytes in hexadecimal at twice their size, and
 #: PostgreSQL cannot build a text over 1 GiB: one larger value fails the whole database dump.
 #: The spare 1 MiB covers the seal's few bytes and the row's other columns.
 MAX_DB_ARTIFACT_BYTES = 2**29 - 2**20
+
+#: A larger artifact is kept in a temporary file, not in memory, while it is stored or read.
+_SPOOL_BYTES = 4 * 2**20
 
 #: A running job touches its row this often, from whichever process runs it.
 _BEAT_SECONDS = 60
@@ -108,8 +113,16 @@ def max_import_bytes(settings: Settings) -> int:
     return min(cap, max_artifact_bytes())
 
 
+def _spool() -> IO[bytes]:
+    return tempfile.SpooledTemporaryFile(max_size=_SPOOL_BYTES)
+
+
+def file_size(source: IO[bytes]) -> int:
+    return source.seek(0, io.SEEK_END)
+
+
 class ArtifactTooLarge(Exception):
-    """The artifact is over :func:`max_artifact_bytes` and cannot be stored in one piece."""
+    """The artifact is over :func:`max_artifact_bytes` and cannot be stored."""
 
 
 class ImportSourceGone(Exception):
@@ -131,7 +144,9 @@ def _artifact_aad(job: ExportJob) -> bytes:
     return f"dm-export-artifact-v1|{job.family_id}|{job.id}".encode("ascii")
 
 
-async def _encrypt_tno_artifact(session: AsyncSession, job: ExportJob, data: bytes) -> bytes:
+async def _encrypt_tno_artifact(
+    session: AsyncSession, job: ExportJob, data: IO[bytes], sealed: IO[bytes]
+) -> None:
     """Encrypt ``archive`` / ``import`` artifacts under ``Pub_Vault_Private`` / ``DK_Private``."""
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -143,7 +158,6 @@ async def _encrypt_tno_artifact(session: AsyncSession, job: ExportJob, data: byt
         SLOT_PRIVATE,
         SLOT_STANDARD,
         PrivateSlotUnavailableError,
-        encrypt_with_file_dek,
         generate_dek,
     )
     from app.security.grant_context import peek_vault_bundle_for_family, vault_locked_exception
@@ -207,19 +221,38 @@ async def _encrypt_tno_artifact(session: AsyncSession, job: ExportJob, data: byt
                 nonce_std + AESGCM(sym_wrap_key).encrypt(nonce_std, bytes(artifact_dek), aad)
             )
         job.viewer_context = ctx_updates
-        return encrypt_with_file_dek(
-            artifact_dek, data, family_id=str(job.family_id), doc_id=job.id
+        await thread_work_to_completion(
+            lambda: seal_stream(artifact_dek, data, sealed, context=aad)
         )
     finally:
         if bundle is not None:
             bundle.zeroize()
 
 
-def open_artifact(job: ExportJob, raw: bytes) -> bytes:
+async def open_artifact(job: ExportJob, raw: IO[bytes]) -> IO[bytes]:
     """The plaintext of what :func:`load_artifact` returned, for download or import: opened with
-    the keys of this request or worker ticket (428 when locked). A backup is stored as built."""
+    the keys of this request or worker ticket (428 when locked). A backup is stored as built.
+
+    Takes over ``raw``. The whole file is verified before this returns, so an altered or
+    incomplete artifact releases nothing."""
     if job.kind == "backup":
         return raw
+    with raw:
+        dek = _artifact_dek(job)
+        plain = _spool()
+        try:
+            await thread_work_to_completion(
+                lambda: open_stream(dek, raw, plain, context=_artifact_aad(job))
+            )
+            plain.seek(0)
+        except BaseException:
+            plain.close()
+            raise
+        return plain
+
+
+def _artifact_dek(job: ExportJob) -> bytes:
+    """The key of ``job``'s artifact, unwrapped with the keys of this request or worker ticket."""
     ctx = job.viewer_context if isinstance(job.viewer_context, dict) else {}
     wrapped_pub = ctx.get("_wrapped_artifact_dek_pub")
     wrapped_std = ctx.get("_wrapped_artifact_dek_std")
@@ -230,7 +263,6 @@ def open_artifact(job: ExportJob, raw: bytes) -> bytes:
     from app.security.envelope import (
         SLOT_PRIVATE,
         PrivateSlotUnavailableError,
-        decrypt_with_file_dek,
     )
     from app.security.grant_context import (
         resolve_vault_bundle_for_family,
@@ -284,13 +316,13 @@ def open_artifact(job: ExportJob, raw: bytes) -> bytes:
         artifact_dek = AESGCM(sym_wrap_key).decrypt(nonce_std, enc_std, aad)
     if artifact_dek is None:
         raise vault_locked_exception(family_id=job.family_id)
-    return decrypt_with_file_dek(artifact_dek, raw, family_id=str(job.family_id), doc_id=job.id)
+    return artifact_dek
 
 
 async def store_artifact(
     session: AsyncSession,
     job: ExportJob,
-    data: bytes,
+    data: IO[bytes],
 ) -> None:
     """Seal ``data`` and persist it for ``job``: blobstore (fs/s3) or the row column (db).
 
@@ -298,29 +330,43 @@ async def store_artifact(
     key (:func:`_encrypt_tno_artifact`: the server needs no read key to write it). An encrypted
     backup is stored as built: it holds only ciphertext and Tier-0 columns the database already
     holds in the clear."""
-    if len(data) > max_artifact_bytes():
+    if file_size(data) > max_artifact_bytes():
         raise ArtifactTooLarge()
-    if job.kind == "backup":
-        sealed, suffix = data, ".zip"
-    else:
-        sealed, suffix = await _encrypt_tno_artifact(session, job, data), _SEALED_SUFFIX
-    store = get_blob_store()
-    job.storage_backend = store.backend
-    if store.backend != BACKEND_DB:
-        ref = new_ref(job.family_id, suffix=suffix)
-        job.artifact_ref = ref  # before the write: a failed job deletes the file it names
-        await stage_blob(session, store=store, ref=ref, data=sealed)
-        job.artifact_bytes = None
-    else:
-        job.artifact_bytes = sealed
-        job.artifact_ref = None
+    data.seek(0)
+    with _spool() as sealed:
+        if job.kind == "backup":
+            stored, suffix = data, ".zip"
+        else:
+            await _encrypt_tno_artifact(session, job, data, sealed)
+            sealed.seek(0)
+            stored, suffix = sealed, _SEALED_SUFFIX
+        store = get_blob_store()
+        job.storage_backend = store.backend
+        if store.backend != BACKEND_DB:
+            ref = new_ref(job.family_id, suffix=suffix)
+            job.artifact_ref = ref  # before the write: a failed job deletes the file it names
+            await stage_blob(session, store=store, ref=ref, data=stored)
+            job.artifact_bytes = None
+        else:
+            job.artifact_bytes = stored.read()
+            job.artifact_ref = None
 
 
-async def load_artifact(job: ExportJob) -> bytes:
-    """Read ``job``'s bytes back exactly as stored: ciphertext (see :func:`open_artifact`)."""
-    if job.storage_backend != BACKEND_DB and job.artifact_ref:
-        return await blob_store_for(job.storage_backend).get(job.artifact_ref)
-    return job.artifact_bytes or b""
+async def load_artifact(job: ExportJob) -> IO[bytes]:
+    """Read ``job``'s bytes back exactly as stored: ciphertext (see :func:`open_artifact`).
+    The caller closes the file."""
+    raw = _spool()
+    try:
+        if job.storage_backend != BACKEND_DB and job.artifact_ref:
+            async for chunk in blob_store_for(job.storage_backend).iter_chunks(job.artifact_ref):
+                raw.write(chunk)
+        else:
+            raw.write(job.artifact_bytes or b"")
+        raw.seek(0)
+    except BaseException:
+        raw.close()
+        raise
+    return raw
 
 
 async def delete_artifact(job: ExportJob) -> bool:
@@ -449,7 +495,7 @@ async def create_export_job(
     family_id: uuid.UUID,
     requested_by: uuid.UUID | None,
     kind: str,
-    source: bytes | None = None,
+    source: IO[bytes] | None = None,
     source_fingerprint: str | None = None,
     request_session_id: str | None = None,
     request_credential_epoch: int | None = None,
@@ -457,7 +503,7 @@ async def create_export_job(
     recent_auth_audit_id: uuid.UUID | None = None,
     request_device_id: uuid.UUID | None = None,
 ) -> ExportJob:
-    """Create a pending job. For ``kind='import'`` ``source`` is the uploaded archive bytes,
+    """Create a pending job. For ``kind='import'`` ``source`` is the uploaded archive,
     stored now (sealed to the family's vault key, backend-aware) so the worker can read them
     off-request, and ``source_fingerprint`` is that archive's hash — the duplicate check already
     ran at request time; the worker records the import against it once the rows land."""
@@ -642,6 +688,7 @@ async def run_export_job(
             )
             return
         job: ExportJob | None = None
+        source: IO[bytes] | None = None
         try:
             if kind == "import":
                 await acquire_family_crypto_lock(session, family_id, blocking=True)
@@ -661,11 +708,9 @@ async def run_export_job(
                 if job is None or job.requested_by != requested_by or job.family_id != family_id:
                     raise HTTPException(404, "feature not available")
                 try:
-                    source = open_artifact(job, await load_artifact(job))
+                    source = await open_artifact(job, await load_artifact(job))
                 except (InvalidTag, LookupError, BlobNotFound) as exc:
                     raise ImportSourceGone() from exc
-                if not source:
-                    raise ImportSourceGone()
                 from app.tasks import ArqDispatcher, InlineDispatcher
 
                 await session.commit()  # keeps the key-use audit; releases the family lock
@@ -763,6 +808,9 @@ async def run_export_job(
                 # A failed import is over: its uploaded source goes now, or at the next prune.
                 if job.kind == "import" and not await delete_artifact(job):
                     defer_artifact_cleanup(job)
+        finally:
+            if source is not None:
+                source.close()
 
         trees = (
             await tree_families(session, family_id)
@@ -992,10 +1040,9 @@ async def _run_download_job(
                 job.recent_auth_audit_id,
             )
             await authority.commit()
-        # ONE ZIP build slot (family lease, then a process slot) around the build,
-        # the bounded read of the finished spool and the artifact store, so finished jobs
-        # cannot form an unbounded second population of whole-artifact buffers. A refusal
-        # (zip_busy / security_store_unavailable) puts the job back to pending, below.
+        # ONE ZIP build slot (family lease, then a process slot) around the build and the
+        # artifact store, so finished jobs cannot pile up beside the ones that build. A
+        # refusal (zip_busy / security_store_unavailable) puts the job back to pending, below.
         async with zip_build_slot(family_id, family_engine=family_kdf_engine(session)) as slot:
             # No authority locks while building. Backup owns its REPEATABLE READ snapshot.
             if kind == "backup":
@@ -1014,52 +1061,49 @@ async def _run_download_job(
                     },
                     build_slot=slot,
                 )
-            try:
+            with contextlib.closing(spool):
                 if kind == "archive":
                     viewer_context = dict(viewer_context or {})
                     viewer_context["_authorization"] = capture_archive_authorization(
                         spool, family_id, requested_by
                     )
-                data = await slot.read_all(spool)
-            finally:
-                spool.close()
-            await commit_and_run_followups(session)  # retain successful build/boundary audits
-            session.expire_all()
-            async with factory() as authority:
-                await fresh_egress_transaction(authority)
-                job = await require_export_execution(authority, job_id)
-                if execution_authority != (
-                    job.family_id,
-                    job.kind,
-                    job.requested_by,
-                    job.request_session_id,
-                    job.request_credential_epoch,
-                    job.request_credential_fingerprint,
-                    job.request_device_id,
-                    job.recent_auth_audit_id,
-                ):
-                    raise ExportAuthorizationChanged()
-                if kind == "archive":
-                    job.viewer_context = viewer_context
-                    await require_archive_release(authority, job)
-                try:
-                    await store_artifact(authority, job, data)
-                    artifact_ref = job.artifact_ref
-                    job.filename = filename
-                    job.byte_size = len(data)
-                    job.expires_at = datetime.datetime.now(datetime.UTC) + _TTL
+                await commit_and_run_followups(session)  # retain successful build/boundary audits
+                session.expire_all()
+                async with factory() as authority:
+                    await fresh_egress_transaction(authority)
+                    job = await require_export_execution(authority, job_id)
+                    if execution_authority != (
+                        job.family_id,
+                        job.kind,
+                        job.requested_by,
+                        job.request_session_id,
+                        job.request_credential_epoch,
+                        job.request_credential_fingerprint,
+                        job.request_device_id,
+                        job.recent_auth_audit_id,
+                    ):
+                        raise ExportAuthorizationChanged()
                     if kind == "archive":
-                        job.viewer_context = {
-                            **(job.viewer_context or {}),
-                            "_file_policy_version": 1,
-                        }
-                    job.status = "ready"
-                    await authority.commit()
-                    artifact_ref = None  # committed ownership now belongs to the job
-                except BaseException:
-                    # Read before rollback expires the ORM instance.
-                    artifact_ref = artifact_ref or job.__dict__.get("artifact_ref")
-                    raise
+                        job.viewer_context = viewer_context
+                        await require_archive_release(authority, job)
+                    try:
+                        job.byte_size = file_size(spool)
+                        await store_artifact(authority, job, spool)
+                        artifact_ref = job.artifact_ref
+                        job.filename = filename
+                        job.expires_at = datetime.datetime.now(datetime.UTC) + _TTL
+                        if kind == "archive":
+                            job.viewer_context = {
+                                **(job.viewer_context or {}),
+                                "_file_policy_version": 1,
+                            }
+                        job.status = "ready"
+                        await authority.commit()
+                        artifact_ref = None  # committed ownership now belongs to the job
+                    except BaseException:
+                        # Read before rollback expires the ORM instance.
+                        artifact_ref = artifact_ref or job.__dict__.get("artifact_ref")
+                        raise
     except BaseException as exc:
         await session.rollback()
         async with factory() as failed:

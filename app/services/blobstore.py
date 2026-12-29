@@ -26,14 +26,18 @@ from __future__ import annotations
 import abc
 import asyncio
 import os
+import shutil
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from functools import lru_cache, partial
 from pathlib import Path
-from typing import Any, cast
+from typing import IO, Any, cast
 
 from app.config import get_settings
 from app.services.cost_admission import thread_work_to_completion
+
+# A file is copied into the store this many bytes at a time.
+_COPY_BYTES = 1 << 20
 
 # The backend identifiers persisted on each row's ``*_storage_backend`` column.
 # A row written before this feature (or under the default) reads as ``"db"``.
@@ -50,7 +54,8 @@ class BlobStore(abc.ABC):
     backend: str
 
     @abc.abstractmethod
-    async def put(self, ref: str, data: bytes) -> None: ...
+    async def put(self, ref: str, data: bytes | IO[bytes]) -> None:
+        """Store ``data``. A file is read from its current position, a piece at a time."""
 
     @abc.abstractmethod
     async def get(self, ref: str) -> bytes: ...
@@ -65,6 +70,14 @@ class BlobStore(abc.ABC):
     async def list_refs(self, prefix: str) -> list[str]: ...
 
 
+async def _in_thread(write: Callable[[], None], data: bytes | IO[bytes]) -> None:
+    """A cancelled caller waits for the write only when it is about to close a file still read."""
+    if isinstance(data, bytes):
+        await asyncio.to_thread(write)
+    else:
+        await thread_work_to_completion(write)
+
+
 class DbBlobStore(BlobStore):
     """The current behaviour: bytes live in the DB ``*_ciphertext`` columns.
 
@@ -75,7 +88,9 @@ class DbBlobStore(BlobStore):
 
     backend = BACKEND_DB
 
-    async def put(self, ref: str, data: bytes) -> None:  # pragma: no cover - never called
+    async def put(
+        self, ref: str, data: bytes | IO[bytes]
+    ) -> None:  # pragma: no cover - never called
         raise RuntimeError("DbBlobStore stores bytes in the DB column, not via put()")
 
     async def get(self, ref: str) -> bytes:  # pragma: no cover - never called
@@ -122,7 +137,7 @@ class FsBlobStore(BlobStore):
             raise ValueError(f"blob ref escapes storage root: {ref!r}")
         return path
 
-    async def put(self, ref: str, data: bytes) -> None:
+    async def put(self, ref: str, data: bytes | IO[bytes]) -> None:
         path = self._resolve(ref)
 
         def _write() -> None:
@@ -140,13 +155,16 @@ class FsBlobStore(BlobStore):
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             try:
                 with os.fdopen(fd, "wb") as fh:
-                    fh.write(data)
+                    if isinstance(data, bytes):
+                        fh.write(data)
+                    else:
+                        shutil.copyfileobj(data, fh, _COPY_BYTES)
             except BaseException:
                 tmp.unlink(missing_ok=True)
                 raise
             os.replace(tmp, path)
 
-        await asyncio.to_thread(_write)
+        await _in_thread(_write, data)
 
     async def get(self, ref: str) -> bytes:
         path = self._resolve(ref)
@@ -164,9 +182,12 @@ class FsBlobStore(BlobStore):
         # never closed under an in-flight read (public capability downloads); a file
         # opened after cancellation won is closed rather than left to the GC.
         path = self._resolve(ref)
-        source = await thread_work_to_completion(
-            lambda: path.open("rb"), on_late_result=lambda late: late.close()
-        )
+        try:
+            source = await thread_work_to_completion(
+                lambda: path.open("rb"), on_late_result=lambda late: late.close()
+            )
+        except FileNotFoundError as exc:
+            raise BlobNotFound(f"blob not found: {ref!r}") from exc
         try:
             while raw := await thread_work_to_completion(partial(source.read, 65536)):
                 yield raw
@@ -257,10 +278,19 @@ class S3BlobStore(BlobStore):
             ),
         )
 
-    async def put(self, ref: str, data: bytes) -> None:
-        await asyncio.to_thread(
-            lambda: self._client.put_object(Bucket=self._bucket, Key=ref, Body=data)
-        )
+    async def put(self, ref: str, data: bytes | IO[bytes]) -> None:
+        def _put() -> None:
+            client = cast(Any, self._client)
+            if isinstance(data, bytes):
+                client.put_object(Bucket=self._bucket, Key=ref, Body=data)
+                return
+            from boto3.s3.transfer import TransferConfig
+
+            # A large file goes up in parts, one at a time, so one part is in memory. A failed
+            # upload is aborted, which removes its parts.
+            client.upload_fileobj(data, self._bucket, ref, Config=TransferConfig(use_threads=False))
+
+        await _in_thread(_put, data)
 
     async def get(self, ref: str) -> bytes:
         def _read() -> bytes:

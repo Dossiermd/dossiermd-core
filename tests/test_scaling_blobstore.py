@@ -100,6 +100,17 @@ def _use_fs_everywhere(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_fsblobstore_stores_a_file_from_its_position(tmp_path):
+    store, ref = FsBlobStore(str(tmp_path)), new_ref(uuid.uuid4())
+    source = io.BytesIO(b"skipped" + b"x" * 3_000_000)
+    source.seek(7)
+    await store.put(ref, source)
+    assert await store.get(ref) == b"x" * 3_000_000
+    with pytest.raises(BlobNotFound):
+        _ = [chunk async for chunk in store.iter_chunks(new_ref(uuid.uuid4()))]
+
+
+@pytest.mark.asyncio
 async def test_fsblobstore_put_get_delete(tmp_path):
     store = FsBlobStore(str(tmp_path))
     ref = new_ref(uuid.uuid4())
@@ -624,6 +635,44 @@ async def test_s3_blob_store_roundtrip():
     await store.delete(ref)
     with pytest.raises(BlobNotFound):
         await store.get(ref)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+async def test_s3_sends_a_large_file_in_parts(fails):
+    """The real client's own multipart upload, answered without a network."""
+    boto3 = pytest.importorskip("boto3")
+    from app.services.blobstore import S3BlobStore
+
+    client = boto3.client(
+        "s3", region_name="eu-west-1", aws_access_key_id="k", aws_secret_access_key="s"
+    )
+    calls: list[tuple[str, dict]] = []
+
+    def answer(operation, params):
+        calls.append(
+            (operation, {**params, "Body": params["Body"].read()} if "Body" in params else params)
+        )
+        if operation == "CreateMultipartUpload":
+            return {"UploadId": "u1"}
+        if operation == "UploadPart":
+            if fails and params["PartNumber"] == 2:
+                raise ConnectionError("bucket went away")
+            return {"ETag": f"part-{params['PartNumber']}"}
+        return {}
+
+    client._make_api_call = answer
+    data = bytes(range(256)) * (80 * 1024)  # 20 MiB
+    store = S3BlobStore(bucket="mybucket", client=client)
+    if fails:
+        with pytest.raises(ConnectionError):
+            await store.put("fam/large.zip.enc", io.BytesIO(data))
+    else:
+        await store.put("fam/large.zip.enc", io.BytesIO(data))
+    sent = [params["Body"] for name, params in calls if name == "UploadPart"]
+    assert max(map(len, sent)) == 8 * 2**20
+    assert calls[-1][0] == ("AbortMultipartUpload" if fails else "CompleteMultipartUpload")
+    if not fails:
+        assert b"".join(sent) == data
 
 
 @pytest.mark.parametrize("reader", ["get", "iter_chunks"])

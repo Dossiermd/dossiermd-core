@@ -3,6 +3,7 @@ offline cross-family sharing via Pub_Vault, and at-rest ExportJob encryption."""
 
 from __future__ import annotations
 
+import io
 import time
 import uuid
 
@@ -336,7 +337,7 @@ async def test_export_job_artifact_encrypted_at_rest_under_pub_vault(client):
         session.add(job)
         await session.flush()
         # Note: store_artifact works WITHOUT any bundle in RAM via FamilyKey.pub_vault!
-        await store_artifact(session, job, raw_zip_sample)
+        await store_artifact(session, job, io.BytesIO(raw_zip_sample))
         job_id = job.id
         assert job.artifact_bytes is not None
         assert b"PLAINTEXT-PHI" not in job.artifact_bytes
@@ -355,13 +356,15 @@ async def test_export_job_artifact_encrypted_at_rest_under_pub_vault(client):
         )
         assert loaded_job is not None
         stored = await load_artifact(loaded_job)
-        assert stored == loaded_job.artifact_bytes  # load returns the bytes as stored
+        assert stored.read() == loaded_job.artifact_bytes  # load returns the bytes as stored
+        stored.seek(0)
         with pytest.raises(HTTPException) as exc_info:
-            open_artifact(loaded_job, stored)
+            await open_artifact(loaded_job, stored)
+        assert stored.closed
         assert exc_info.value.status_code == 428
 
         # Unlocked session -> decrypts back to exact ZIP bytes via Priv_Vault!
         bundle = _bundle_from_reg(reg)
         with with_vault_bundle(bundle):
-            pt = open_artifact(loaded_job, stored)
-            assert pt == raw_zip_sample
+            with await open_artifact(loaded_job, await load_artifact(loaded_job)) as pt:
+                assert pt.read() == raw_zip_sample
