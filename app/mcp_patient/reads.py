@@ -814,9 +814,6 @@ async def labs_view(ctx: ToolContext, member_id: uuid.UUID, analyte: str | None)
         limit=HISTORY_DEFAULT_LIMIT,
         cursor=None,
         exclude_private=True,
-        # A read lease: a prompt reads measurements first, and a shared lock is never
-        # upgraded to the writer's.
-        for_write=False,
     )
     latest: dict[str, dict[str, Any]] = {}
     for panel, content, results in panels.items:  # newest panel first

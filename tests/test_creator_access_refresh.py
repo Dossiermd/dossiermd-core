@@ -303,10 +303,10 @@ async def test_family_set_growth_restarts_before_any_late_lock(client, monkeypat
         calls += 1
         return initial if calls == 1 else initial | {added}
 
-    async def lock_user(session, target):
+    async def lock_user(session, target, **kwargs):
         nonlocal row_locked
         row_locked = True
-        await original_lock_user(session, target)
+        await original_lock_user(session, target, **kwargs)
 
     async def family_lock(session, target, **kwargs):
         assert not row_locked, "new family locks must precede every row lock"

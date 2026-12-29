@@ -213,8 +213,11 @@ item says what does not work or is simplified and, where there is one, the worka
 - Insurance policies have no coverage status, so no app shows an "Active" tag, and a renewal date
   is not treated as the end of cover. Claims store a service date only. The insurance screens use
   US terms (deductible, copay, coinsurance, out-of-pocket) whatever the account's country.
-- The screening planner runs in the app. The server stores no screening type and does not know
-  which screenings apply to whom. A screening is an ordinary calendar event matched by its title.
+- The screening planner runs in the app. Which screening a calendar event is, is encrypted with its
+  title, and the server does not know which screenings apply to whom. An event counts only when
+  someone chose its screening, so one added by an assistant or from an email does not count until
+  someone edits it. An event counts for one screening: a colonoscopy recorded as the IBD review
+  does not also count as bowel cancer screening.
 - The travel-health catalogue is curated in [one file](gh:app/services/travel_catalog.py) and is
   not fed from an outside source, so a lookup sends nothing off the server. "Add medication" from a
   destination creates an ongoing medication, not one tied to the trip dates.
@@ -852,8 +855,8 @@ item says what does not work or is simplified and, where there is one, the worka
   forms keep what you typed while they stay open. See
   [entries made offline](../explanation/security/devices-and-offline-data.md#entries-made-offline).
 - The offline copy holds document, photo and route details but not the files. It holds 90 days of
-  measurements, thinned, so offline growth charts and wide charts show those 90 days, and the
-  blood-pressure and household checks on the home screen are left out.
+  measurements, thinned, so offline growth charts, the full readings table and wide charts show
+  those 90 days, and the blood-pressure and household checks on the home screen are left out.
 - Clinical records, the family tree, treatment and assessment data, exercise catalogues and
   routines, nutrition trends, links between records and documents, and care-team contacts are not in
   the offline copy. Screens that need every family record (family tree, family history, condition

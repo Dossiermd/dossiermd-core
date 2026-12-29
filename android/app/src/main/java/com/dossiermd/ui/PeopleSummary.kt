@@ -25,11 +25,16 @@ internal fun peopleCompactSubtitle(person: MemberDto, self: Boolean, today: Loca
 
 internal suspend fun readPeoplePrimary(repo: DossierMDRepository, fid: String, person: MemberDto, metric: String, me: Me?): PeopleSummaryFact =
     withTimeout(OfflinePolicy.READ_DEADLINE_MS) {
-        val preferred = measurementRequestBounds(start = measurementFetchBounds(TimeRangeSel("all")).start, end = null, tz = null).let { measurementBounds -> repo.api.measurements(fid, person.id, metricType = metric, start = measurementBounds.start, limit = 1, tz = measurementBounds.tz) }
-            .firstOrNull { it.member_id == person.id && it.metric_type == metric }
-        val latest = preferred ?: measurementRequestBounds(start = measurementFetchBounds(TimeRangeSel("all")).start, end = null, tz = null).let { measurementBounds -> repo.api.measurements(fid, person.id, start = measurementBounds.start, limit = 1, tz = measurementBounds.tz) }
-            .firstOrNull { it.member_id == person.id }
-        peoplePrimaryFact(latest, me)
+        val read = withReadObservation {
+            val preferred = measurementRequestBounds(start = measurementFetchBounds(TimeRangeSel("all")).start, end = null, tz = null).let { measurementBounds -> repo.api.measurements(fid, person.id, metricType = metric, start = measurementBounds.start, limit = 1, tz = measurementBounds.tz) }
+                .firstOrNull { it.member_id == person.id && it.metric_type == metric }
+            val latest = preferred ?: measurementRequestBounds(start = measurementFetchBounds(TimeRangeSel("all")).start, end = null, tz = null).let { measurementBounds -> repo.api.measurements(fid, person.id, start = measurementBounds.start, limit = 1, tz = measurementBounds.tz) }
+                .firstOrNull { it.member_id == person.id }
+            latest
+        }
+        // The saved copy holds only recent readings, so it can't say "None yet".
+        if (read.value == null && read.observation.failure != null) throw java.io.IOException("Older readings are not saved")
+        peoplePrimaryFact(read.value, me)
     }
 
 /** The People card's latest-reading fact, in the signed-in account's display unit

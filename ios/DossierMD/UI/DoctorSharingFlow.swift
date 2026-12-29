@@ -39,6 +39,8 @@ enum DoctorSharingCopy {
     static let PROTECTION_NONE = "No password: anyone holding the link can open it."
     static let PRINT_SCOPE_UNSUPPORTED = "Printing this selection is not available here yet. Your selection has been kept."
     static let INVENTORY_HEADING = "Logins and invitations"
+    static let MISSING_PICK = "Not every condition you picked can be shown here, and the report may be refused because of that. If you clear the hidden ones and pick no other, the report covers the whole profile."
+    static let CLEAR_MISSING_PICK = "Clear hidden picks"
 }
 
 struct AccessKind: Equatable {
@@ -220,6 +222,10 @@ private struct DoctorSharingFlowBody: View {
     /// A preset condition that is not this person's condition is never sent.
     private var effectiveConditions: Set<String> {
         keptConditionSelection(conditionIds, records: records, conditions.map { ConditionOption(id: $0.id, label: $0.title) })
+    }
+    /// Kept picks the records that were read don't hold: they limit the report and have no chip.
+    private var missingPicks: Set<String> {
+        records.value == nil ? [] : effectiveConditions.subtracting(conditions.map(\.id))
     }
     private var expiry: Int { min(max(Int(expiryDays) ?? 14, 1), 365) }
     private var sendable: [String] { sendableReportSections(selected, available) }
@@ -413,6 +419,10 @@ private struct DoctorSharingFlowBody: View {
                 if next.contains(id) { next.remove(id) } else { next.insert(id) }
                 conditionIds = next
             }
+        }
+        if !missingPicks.isEmpty {
+            MutedText(DoctorSharingCopy.MISSING_PICK)
+            Button(DoctorSharingCopy.CLEAR_MISSING_PICK) { conditionIds = effectiveConditions.subtracting(missingPicks) }
         }
         MutedText(ReportReviewCopy.UNSUPPORTED_DOMAINS)
         Field("Expires in (days)", text: Binding(

@@ -4080,10 +4080,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual(["ibd_surveillance_colonoscopy", "bone_density_scan"], ibd.map(\.key))
         XCTAssertEqual(["IBD surveillance colonoscopy", "Bone density scan (DEXA)"], ibd.map(\.label))
         XCTAssertEqual([3, 0], ibd.map(\.intervalYears))
-        XCTAssertEqual(
-            [["colonoscopy", "chromoendoscopy", "ibd surveillance"], ["dexa", "dxa", "bone density"]],
-            ibd.map(\.aliases)
-        )
         XCTAssertTrue(ibd.allSatisfy(\.conditionOnly))
         XCTAssertFalse(GENERAL_SCREENINGS.contains { $0.key == "bone_density_scan" })
     }
