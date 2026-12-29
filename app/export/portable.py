@@ -138,6 +138,8 @@ from app.security.rls import grant_session_rls_family
 from app.security.tno_metadata import hydrate_member_names_with_cipher
 from app.services.archive_import import ArchiveTooLarge, InvalidPeriodArchive, UnsupportedArchive
 from app.services.blob_codec import compress_blob, decompress_blob
+from app.services.blob_mutation import stage_blob
+from app.services.blobstore import BACKEND_DB, get_blob_store, new_ref
 from app.services.care_team import provider_payload, provider_record_ids, provider_roles
 from app.services.dose_schedule import (
     ReminderEventSpec,
@@ -3801,6 +3803,17 @@ async def _existing_nudges(
     return out
 
 
+async def _place_file(
+    session: AsyncSession, family_id: uuid.UUID, ciphertext: bytes
+) -> tuple[str, str | None, bytes | None]:
+    """An imported file's backend, ref and column value, stored as an uploaded one would be."""
+    store = get_blob_store()
+    if store.backend == BACKEND_DB:
+        return store.backend, None, ciphertext
+    ref = await stage_blob(session, store=store, ref=new_ref(family_id), data=ciphertext)
+    return store.backend, ref, None
+
+
 async def apply_portable_import(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -4029,9 +4042,14 @@ async def apply_portable_import(
                     raw_photo[:SIGNATURE_BYTES],
                 ).content_type
                 member.photo_size_bytes = len(raw_photo)
-                member.photo_ciphertext = cipher.encrypt(
+                ciphertext = cipher.encrypt(
                     compress_blob(raw_photo), context=member.photo_aad("photo_ciphertext")
                 )
+                (
+                    member.photo_storage_backend,
+                    member.photo_storage_ref,
+                    member.photo_ciphertext,
+                ) = await _place_file(session, target_family_id, ciphertext)
                 member.has_photo = True
                 member.photo_scan_status = scan_status
                 if scan_status is ScanStatus.pending:
@@ -4972,9 +4990,14 @@ async def apply_portable_import(
             )
             session.add(photo)
             await session.flush()  # the AAD binds the blob to this row
-            photo.image_ciphertext = cipher.encrypt(
+            ciphertext = cipher.encrypt(
                 compress_blob(sanitized.jpeg), context=photo.aad_context("image_ciphertext")
             )
+            (
+                photo.image_storage_backend,
+                photo.image_storage_ref,
+                photo.image_ciphertext,
+            ) = await _place_file(session, target_family_id, ciphertext)
             meal_photo_id_map[rel] = photo.id
             counts["meal_photos"] += 1
         # "FoodEntry" < "MealPhoto" in mapper class-name order, so a shared flush would insert
@@ -5360,9 +5383,14 @@ async def apply_portable_import(
                 ws.moving_seconds = summary["moving_seconds"]
                 ws.break_count = summary["break_count"]
                 route_plaintext = json.dumps({"points": points}).encode()
-                ws.route_ciphertext = cipher.encrypt(
+                ciphertext = cipher.encrypt(
                     compress_blob(route_plaintext), context=ws.route_aad_context("route_ciphertext")
                 )
+                (
+                    ws.route_storage_backend,
+                    ws.route_storage_ref,
+                    ws.route_ciphertext,
+                ) = await _place_file(session, target_family_id, ciphertext)
                 # Imported routes are charged like any other (logical bytes).
                 ws.route_size_bytes = len(route_plaintext)
             provider = w.get("source")
@@ -5613,16 +5641,20 @@ async def apply_portable_import(
                         target_family_id,
                         bytes(file_dek),
                     )
-                    document.content_ciphertext = encrypt_with_file_dek(
+                    ciphertext = encrypt_with_file_dek(
                         file_dek,
                         compress_blob(raw),
                         family_id=str(target_family_id),
                         doc_id=document.id,
                     )
                 else:
-                    document.content_ciphertext = cipher.encrypt(
+                    ciphertext = cipher.encrypt(
                         compress_blob(raw), context=document.aad_context("content_ciphertext")
                     )
+                document.storage_backend, document.storage_ref, stored = await _place_file(
+                    session, target_family_id, ciphertext
+                )
+                document.content_ciphertext = stored or b""
             doc_id_map[d["id"]] = document.id
             for new_rec in _linked_records(d.get("linked_record_ids"), member_id):
                 session.add(
