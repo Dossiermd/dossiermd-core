@@ -3158,6 +3158,7 @@ data class ImmunizationOut(
     val vaccine_code: String,
     val dose_number: Int? = null,
     val given_on: String? = null, // YYYY-MM-DD
+    val brand: String? = null,
     val lot: String? = null,
     val provider: String? = null,
     val site: String? = null,
@@ -3197,6 +3198,7 @@ data class ImmunizationCreate(
     val vaccine_code: String,
     val dose_number: Int? = null,
     val given_on: String? = null,
+    val brand: String? = null,
     val lot: String? = null,
     val provider: String? = null,
     val site: String? = null,

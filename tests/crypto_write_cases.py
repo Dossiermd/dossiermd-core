@@ -861,7 +861,13 @@ async def write_episode(session, seed):
 async def write_immunization(session, seed):
     from app.services.immunization import create_immunization
 
-    payload = {"lot": "SYNTHETIC", "provider": "Synthetic clinic", "site": None, "notes": None}
+    payload = {
+        "brand": "Synthetic brand",
+        "lot": "SYNTHETIC",
+        "provider": "Synthetic clinic",
+        "site": None,
+        "notes": None,
+    }
     row = await create_immunization(
         session,
         **_base(seed),

@@ -5484,6 +5484,8 @@ class ImmunizationCreate(BaseModel):
     dose_number: int | None = Field(default=None, ge=1, le=20)
     given_on: datetime.date | None = None
     # Tier-1 details:
+    # Product name as the clients' catalog spells it ("Rotarix"): some brands need fewer doses.
+    brand: str | None = Field(default=None, max_length=40)
     lot: ClinicalText | None = None
     provider: ClinicalText | None = None
     site: ClinicalText | None = None  # injection site, e.g. "left deltoid"
@@ -5496,6 +5498,7 @@ class ImmunizationOut(BaseModel):
     vaccine_code: str
     dose_number: int | None = None
     given_on: datetime.date | None = None
+    brand: str | None = None
     lot: str | None = None
     provider: str | None = None
     site: str | None = None
