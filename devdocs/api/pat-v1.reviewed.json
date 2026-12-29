@@ -33,8 +33,8 @@
     },
     {
       "method": "post", "path": "/measurements/batch", "scope": "measurements:write", "group": "measurements",
-      "operation_sha256": "553bc0d21286d1db77c7c9a5faf688f4b176bec8fcef44cff444d8ae3c5e372d",
-      "notes": ["An empty measurements array is accepted only with a source_id: it records that the source synced.", "With keep_stored=true, a reading without overwrite that is already stored (same person, metric, time and writer) is left out. The token also needs measurements:read, because the answer tells what is stored; without it the request returns 403.", "The measurements array contains raw objects validated individually against MeasurementCreate; invalid rows are skipped. An invalid batch envelope can still return 422.", "A canonical_* field anywhere in the request (envelope, row or nested) refuses the whole batch with 422 server_derived_field; nothing is saved.", "By default, 201 returns an array of saved measurements. Set report_rejections=true or report_skipped_cloud=true for a receipt with measurements, skipped_invalid, skipped_cloud, skipped_stored and rejected. Each rejection identifies the zero-based input index and safe validation details; it does not echo the submitted reading.", "Supports Idempotency-Key for retried sync runs.", "source \"assistant\" is reserved for the AI assistant connector: on the envelope it returns 422; on a row, that row is skipped as invalid."]
+      "operation_sha256": "ed620510a54fd275740d10c4fd4ed6cceee828e5c436efacdf80b35d1f171beb",
+      "notes": ["An empty measurements array is accepted only with a source_id: it records that the source synced.", "With keep_stored=true, a reading without overwrite that is already stored (same person, metric, time and writer) is left out. The token also needs measurements:read, because the answer tells what is stored; without it the request returns 403.", "The measurements array contains raw objects validated individually against MeasurementCreate; invalid rows are skipped. An invalid batch envelope can still return 422.", "A canonical_* field anywhere in the request (envelope, row or nested) refuses the whole batch with 422 server_derived_field; nothing is saved.", "A value or value2 sent as text (\"72.5\") or true/false refuses the whole batch with 422 validation_error; nothing is saved. Send JSON numbers.", "By default, 201 returns an array of saved measurements. Set report_rejections=true or report_skipped_cloud=true for a receipt with measurements, skipped_invalid, skipped_cloud, skipped_stored and rejected. Each rejection identifies the zero-based input index and safe validation details; it does not echo the submitted reading.", "Supports Idempotency-Key for retried sync runs.", "source \"assistant\" is reserved for the AI assistant connector: on the envelope it returns 422; on a row, that row is skipped as invalid."]
     },
     {
       "method": "get", "path": "/records", "scope": "records:read", "group": "records",
@@ -55,14 +55,14 @@
     },
     {
       "method": "get", "path": "/events", "scope": "events:read", "group": "events",
-      "operation_sha256": "373f970454ad48b309c4b7064c1fc6a6403ecec79d687489907ef78e57dc8d2f",
+      "operation_sha256": "1173c832f2061cd0a27fea36dbd954fdd48b1ffe18e2d9df02edc86be4715940",
       "notes": ["When start, end and limit are absent, returns future events plus the last 366 days. Linked private reminders are excluded; supplement_id and treatment_cycle_id are cleared."],
       "curl": "curl -H \"Authorization: Bearer dmk_...\" \"https://dossiermd.example.com/api/v1/events?status=scheduled\""
     },
     {
       "method": "post", "path": "/events", "scope": "events:write", "group": "events",
-      "operation_sha256": "45669a123493c6148069f4521f8bdcb3b449959e173a759e64b3daf353b8d9cc",
-      "notes": ["Returns the created event with supplement_id and treatment_cycle_id cleared.", "Supports Idempotency-Key, stored per family in the database for 7 days: the same key again returns 201 with the first event. If that event was deleted since, it is created again."]
+      "operation_sha256": "a4f7628e964b611b8cf0040eeabf4f9ed083ce203235d08f22c30e9452dd7684",
+      "notes": ["Returns the created event with supplement_id and treatment_cycle_id cleared.", "For event_type screening, screening_key says which screening it is, and only then does the event count on the Screening page. An unknown key gets 422; for any other type it is ignored.", "Supports Idempotency-Key, stored per family in the database for 7 days: the same key again returns 201 with the first event. If that event was deleted since, it is created again."]
     },
     {
       "method": "get", "path": "/documents", "scope": "documents:read", "group": "documents",

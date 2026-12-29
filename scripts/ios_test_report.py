@@ -124,23 +124,28 @@ def left_out(tree: dict, bundle: list[str]) -> list[str]:
     return [test for test in bundle if test.split("/", 1)[1] not in ran]
 
 
-LOGGED_TEST = re.compile(
-    r"Test case '(?P<suite>\w+)\.(?P<test>\w+\(\))' \w+ on '(?P<device>.+?) - \w+ \((?P<pid>\d+)\)'"
+LOGGED_START = re.compile(
+    r"Test Case '-\[\w+\.(?P<suite>\w+) (?P<test>\w+)\]' started"
+    r"|Restarting after unexpected exit"
 )
 
 
 def unexplained_stops(tree: dict, bundle: list[str], log: str) -> list[str]:
     """Where the app stopped although its last test did not run out of time, one line each."""
     limits = timed_out(tree)
-    last: dict[str, tuple[str, str]] = {}  # device -> its current process and that one's last test
-    seen, stops = set(), []
-    for match in LOGGED_TEST.finditer(log):
-        name = f"{match['suite']}/{match['test']}"
-        seen.add(name)
-        pid, before = last.get(match["device"], (match["pid"], name))
-        if pid != match["pid"] and before not in limits:
-            stops.append(f"The app stopped after `{before}` (process {pid}).")
-        last[match["device"]] = (match["pid"], name)
+    last, seen, stops = None, set(), []
+    for match in LOGGED_START.finditer(log):
+        if match["suite"]:
+            last = f"{match['suite']}/{match['test']}()"
+            seen.add(last)
+            continue
+        if last not in limits:
+            stops.append(
+                f"The app stopped in or after `{last}`."
+                if last
+                else "The app stopped before any test."
+            )
+        last = None
     # A log this can't read must not pass for one without a crash.
     stops.extend(f"The log doesn't show `{name}`." for name in limits if name not in seen)
     begun = {name.split("/")[0] for name in test_results(tree)}

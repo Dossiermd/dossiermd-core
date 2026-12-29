@@ -191,36 +191,43 @@ def test_only_one_or_two_timed_out_tests_run_again() -> None:
     assert stalled(3) == []
 
 
-def _log(*tests: tuple[str, str, int]) -> str:
-    return "".join(
-        f"Test case '{name.replace('/', '.')}' {result} on "
-        f"'Clone 1 of iPhone 16 Pro - DossierMD ({pid})' (1.000 seconds)\n"
-        for name, result, pid in tests
+RESTART = "Restarting after unexpected exit, crash, or test timeout; summary will include totals."
+
+
+def _log(*lines: str) -> str:
+    """Xcode's log: a test by name, or a restart of the app."""
+    return "\n".join(
+        line
+        if line == RESTART
+        else "Test Case '-[DossierMDTests.{} {}]' started.".format(
+            *line.removesuffix("()").split("/")
+        )
+        for line in lines
     )
 
 
 def test_an_app_that_stopped_without_a_time_limit_is_named() -> None:
-    results = {"A/testSlow()": "Failed", "B/testFine()": "Passed", "C/testNext()": "Passed"}
-    tree = _with_messages(results, {"A/testSlow()": [TIME_LIMIT]})
-    slow, fine, after = ("A/testSlow()", "failed"), ("B/testFine()", "passed"), "C/testNext()"
+    slow, fine, after = "A/testSlow()", "B/testFine()", "C/testNext()"
+    results = {slow: "Failed", fine: "Passed", after: "Passed"}
+    tree = _with_messages(results, {slow: [TIME_LIMIT]})
 
     stops = ios_test_report.unexplained_stops
-    assert stops(tree, [], _log((*fine, 1), (*slow, 1), (after, "passed", 2))) == []
-    assert stops(tree, [], _log((*slow, 1), (*fine, 2), (after, "passed", 3))) == [
-        "The app stopped after `B/testFine()` (process 2)."
+    assert stops(tree, [], _log(fine, slow, RESTART, after)) == []
+    assert stops(tree, [], _log(slow, RESTART, fine, RESTART, after)) == [
+        "The app stopped in or after `B/testFine()`."
     ]
-    # Two simulators at once: each has its own process.
-    other = _log((*fine, 7)).replace("Clone 1", "Clone 2")
-    assert stops(tree, [], _log((*slow, 1)) + other + _log((after, "passed", 2))) == []
+    # The time limit explains one restart, not a crash right after it.
+    assert stops(tree, [], _log(slow, RESTART, RESTART, after)) == [
+        "The app stopped before any test."
+    ]
     assert stops(tree, [], "a log in another format") == ["The log doesn't show `A/testSlow()`."]
 
 
 def test_a_class_cut_off_midway_is_a_stop() -> None:
-    # The app that stopped may leave no trace in the log: no test ran on that simulator after it, or
-    # the one it stopped in was the first of a new process.
+    # The app that stopped may leave no trace in the log: no test ran after it.
     results = {"A/testSlow()": "Failed", "B/testFine()": "Passed"}
     tree = _with_messages(results, {"A/testSlow()": [TIME_LIMIT]})
-    log = _log(("A/testSlow()", "failed", 1), ("B/testFine()", "passed", 3))
+    log = _log("A/testSlow()", RESTART, "B/testFine()")
     ran = [f"DossierMDTests/{name}" for name in results]
 
     def stops(*lost: str) -> list[str]:
@@ -320,9 +327,11 @@ def test_the_summary_step_decides_the_ios_lane(
     (tmp_path / "tree.json").write_text(json.dumps(tree))
     (tmp_path / "run.log").write_text(
         _log(
-            ("A/testStalled()", "failed", 1),
-            ("B/testFine()", "passed", 2),
-            ("B/testLast()", "passed", 3 if crashed else 2),
+            "A/testStalled()",
+            RESTART,
+            "B/testFine()",
+            *([RESTART] if crashed else []),
+            "B/testLast()",
         )
     )
     lines, _ = ios_test_report.report(

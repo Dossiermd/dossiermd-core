@@ -800,6 +800,8 @@ private fun CgmBroadcastCard(
     var refresh by remember { mutableStateOf(0) }
     val enabled by load(refresh) { repo.tokens.cgmBroadcastEnabled() }
     val target by load(refresh) { repo.tokens.cgmBroadcastTarget() }
+    val lastReading by load(refresh) { repo.tokens.cgmGlanceAt() }
+    val dropped by load(refresh) { repo.tokens.cgmBroadcastDropped() }
     val on = enabled?.getOrNull() ?: false
     val storedMember = target?.getOrNull()?.second
 
@@ -858,6 +860,16 @@ private fun CgmBroadcastCard(
         } else if (on) {
             val name = members.firstOrNull { it.id == (storedMember ?: picked) }?.display_name
             MutedText("Readings are filed to ${name ?: "the selected person"}.")
+            lastReading?.getOrNull()?.let { MutedText("Last reading received ${fmtDateTime(java.time.Instant.ofEpochMilli(it).toString())}.") }
+        }
+        dropped?.getOrNull()?.let {
+            val at = fmtDateTime(java.time.Instant.ofEpochMilli(it.latestAtMillis).toString())
+            Text(
+                if (it.count == 1) "1 reading could not be saved and was dropped on $at."
+                else "${it.count} readings could not be saved and were dropped, the latest on $at.",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }
@@ -1012,7 +1024,8 @@ private fun CgmLiveControls(
 
     MutedText(
         "Or keep syncing continuously: DossierMD pulls on your chosen interval and shows an " +
-            "ongoing notification while it does. This uses noticeably more battery, and it stops " +
+            "ongoing notification while it does. With the screen off, a check can come later than " +
+            "the interval you chose. This uses noticeably more battery, and it stops " +
             "when the phone restarts — turn it back on here after a reboot.",
     )
     ToggleRow("Keep syncing live", on) { want ->

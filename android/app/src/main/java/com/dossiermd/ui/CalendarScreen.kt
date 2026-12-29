@@ -76,8 +76,8 @@ internal fun eventTimezone(time: String?, existing: EventOut? = null, adopt: Boo
 
 /** The fields the event form owns, so leaving one empty in an edit clears it. */
 internal val EVENT_FORM_CLEARS = setOf(
-    "scheduled_time", "notes", "location", "metric_type", "custom_metric", "recurrence_interval",
-    "recurrence_unit", "recurrence_weekdays", "recurrence_until", "recurrence_count",
+    "scheduled_time", "notes", "location", "metric_type", "custom_metric", "screening_key",
+    "recurrence_interval", "recurrence_unit", "recurrence_weekdays", "recurrence_until", "recurrence_count",
 )
 
 /** An edit's PATCH body: a field in [clear] left empty is sent as null, or the server would keep
@@ -107,6 +107,7 @@ internal fun rescheduledEventCreate(event: EventOut, date: String): EventCreate 
         metric_type = event.metric_type,
         custom_metric = event.custom_metric,
         questionnaire_key = event.questionnaire_key,
+        screening_key = event.screening_key,
     )
 }
 
@@ -960,6 +961,7 @@ private fun EventAgendaContent(
             defaultMemberId = quickAddMemberId ?: addDefaultMemberId,
             defaultType = quickAddReminder?.eventType ?: addDefaultType,
             customReminder = quickAddReminder == ReminderKind.CUSTOM,
+            offerScreenings = session.operatorFlag("screening"),
             defaultDate = todayDate.toString(),
             busy = eventWrite.busy,
             error = eventWrite.error,
@@ -994,6 +996,7 @@ private fun EventAgendaContent(
             members = membersState.data.orEmpty(),
             defaultMemberId = e.member_id,
             existing = e,
+            offerScreenings = session.operatorFlag("screening"),
             busy = mutating,
             error = mutationError,
             onDismiss = { if (!mutating) editEvent = null },

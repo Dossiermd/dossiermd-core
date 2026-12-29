@@ -59,6 +59,33 @@ class HealthCoveragePriorityTest {
         compose.capture("health-compact-loaded-source-light")
         Assert.assertFalse(api.requests.any { it.startsWith("POST ") })
     }
+    @Test fun aRunningSyncCanBeCancelled() {
+        val repo = api.repository()
+        val raw = repo.rawApi
+        val stopped = kotlinx.coroutines.CompletableDeferred<Unit>()
+        repo.rebindApi(object : com.dossiermd.data.ApiService by raw {
+            override suspend fun healthSources(familyId: String, memberId: String?): List<com.dossiermd.data.HealthSourceOut> =
+                try { kotlinx.coroutines.awaitCancellation() } finally { stopped.complete(Unit) }
+        })
+        kotlinx.coroutines.runBlocking { repo.tokens.clearHealthSourceId() }
+        val vm = testViewModel(repo)
+        compose.renderScreen {
+            VitalsScreen(vm, testSession(), {}, accessReader = { HealthConnectAccess(true, false, true, types.map { it.first to true }) })
+        }
+        compose.awaitText("Sync now")
+        compose.runOnIdle { vm.syncHealth(testSession()) }
+        compose.awaitText("Cancel sync")
+        compose.onNodeWithText("Cancel sync").assertIsDisplayed().assertIsEnabled()
+        compose.waitUntilShowing(20_000) { compose.onAllNodesWithText("nothing filed in 7 days", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.capture("health-sync-running-light")
+        compose.onNodeWithText("Cancel sync").performClick()
+        compose.awaitText("Sync cancelled. Everything sent so far is saved.")
+        compose.onNodeWithText("Sync now").assertIsEnabled()
+        compose.waitUntil(5_000) { stopped.isCompleted }
+        compose.waitForIdle()
+        Assert.assertEquals("the stopped sync says nothing more", "Sync cancelled. Everything sent so far is saved.", vm.syncMessage)
+        compose.capture("health-sync-cancelled-light")
+    }
     // HealthScreen.kt's own plumbing for a caller-supplied back chevron (AppRoot.kt's
     // Dest.Health route is wired to pass it in the same unit of work as the other three
     // ConfirmDialog fixes already wired for Connections/Integrations/API keys).

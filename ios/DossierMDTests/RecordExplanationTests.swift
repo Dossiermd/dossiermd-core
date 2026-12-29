@@ -3,6 +3,10 @@ import CryptoKit
 import SwiftUI
 @testable import DossierMD
 
+/// For a test about what an ANSWER does: on an overloaded simulator the app's 12 s can pass first, and
+/// the saved copy is then read instead.
+private let ANSWERED_BUDGET: TimeInterval = 120
+
 final class RecordExplanationTests: XCTestCase {
     private struct Collection: Decodable {
         struct Case: Decodable { let id: String; let source_preview: SourcePreviewOut; let explanation: ExplanationOut }
@@ -263,12 +267,12 @@ final class RecordExplanationTests: XCTestCase {
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let api = ApiService(tokens: TokenStore(), session: session, baseURL: { URL(string: "https://fixture.invalid/")! })
-        let access = RecordExplanationAccess(api, vault)
+        let access = RecordExplanationAccess(api, vault, attemptBudget: ANSWERED_BUDGET)
         ExplanationURLProtocol.respond = { _ in (200, try ExplanationJSONCodec.encode(out)) }
         let live = try await access.read(source.family_id, out.id)
         XCTAssertFalse(live.isSaved)
         ExplanationURLProtocol.respond = { _ in throw URLError(.notConnectedToInternet) }
-        let cold = RecordExplanationAccess(api, OfflineVault(baseDir: root, key: { key }))
+        let cold = RecordExplanationAccess(api, OfflineVault(baseDir: root, key: { key }), attemptBudget: ANSWERED_BUDGET)
         let saved = try await cold.open(source.family_id, source.source)
         XCTAssertTrue(saved.saved?.isSaved == true)
         for block in ["{", "{\"state\": "] {
@@ -305,7 +309,7 @@ final class RecordExplanationTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral; configuration.protocolClasses = [ExplanationURLProtocol.self]
         let session = URLSession(configuration: configuration); defer { session.invalidateAndCancel() }
         let api = ApiService(tokens: TokenStore(), session: session, baseURL: { URL(string: "https://fixture.invalid/")! })
-        let access = RecordExplanationAccess(api, vault)
+        let access = RecordExplanationAccess(api, vault, attemptBudget: ANSWERED_BUDGET)
         ExplanationURLProtocol.respond = { _ in (200, try ExplanationJSONCodec.encode(out)) }
         _ = try await access.read(source.family_id, out.id)
         let unreachable: [URLError.Code] = [.cannotDecodeContentData, .cannotDecodeRawData, .cannotParseResponse, .badServerResponse, .httpTooManyRedirects, .redirectToNonExistentLocation, .secureConnectionFailed, .serverCertificateUntrusted, .unknown, .notConnectedToInternet, .timedOut, .networkConnectionLost, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff, .callIsActive]
@@ -341,7 +345,7 @@ final class RecordExplanationTests: XCTestCase {
         let cache = RecordExplanationCache(vault); try cache.put(vault.scopeStamp(), out)
         let configuration = URLSessionConfiguration.ephemeral; configuration.protocolClasses = [ExplanationURLProtocol.self]
         let session = URLSession(configuration: configuration); defer { session.invalidateAndCancel() }
-        let access = RecordExplanationAccess(ApiService(tokens: TokenStore(), session: session, baseURL: { URL(string: "https://fixture.invalid/")! }), vault)
+        let access = RecordExplanationAccess(ApiService(tokens: TokenStore(), session: session, baseURL: { URL(string: "https://fixture.invalid/")! }), vault, attemptBudget: ANSWERED_BUDGET)
         ExplanationURLProtocol.contentType = "text/html; charset=utf-8"
         ExplanationURLProtocol.respond = { _ in (403, Data("<html>Sign in to the Wi-Fi</html>".utf8)) }
         let read = try await access.read(family, out.id)
@@ -458,7 +462,7 @@ final class RecordExplanationTests: XCTestCase {
         let cache = RecordExplanationCache(vault)
         let configuration = URLSessionConfiguration.ephemeral; configuration.protocolClasses = [ExplanationURLProtocol.self]
         let session = URLSession(configuration: configuration); defer { session.invalidateAndCancel() }
-        let access = RecordExplanationAccess(ApiService(tokens: TokenStore(), session: session, baseURL: { URL(string: "https://fixture.invalid/")! }), vault)
+        let access = RecordExplanationAccess(ApiService(tokens: TokenStore(), session: session, baseURL: { URL(string: "https://fixture.invalid/")! }), vault, attemptBudget: ANSWERED_BUDGET)
         for path in ["read", "open", "revalidate"] {
             try cache.put(vault.scopeStamp(), out)
             for (type, body) in [("text/html", "<html>Not Found</html>"), ("application/json", #"{"detail":"Not Found"}"#), ("application/json", #"{"detail":"source_not_found"}"#)] {
@@ -1110,7 +1114,7 @@ final class RecordExplanationTests: XCTestCase {
         XCTAssertNil(try cache.primary(vault.scopeStamp(),row.sources[0].source))
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [ExplanationURLProtocol.self]
         let session = URLSession(configuration:config); defer { session.invalidateAndCancel() }
-        let access = RecordExplanationAccess(ApiService(tokens:TokenStore(),session:session,baseURL:{ URL(string:"https://fixture.invalid/")! }),vault)
+        let access = RecordExplanationAccess(ApiService(tokens:TokenStore(),session:session,baseURL:{ URL(string:"https://fixture.invalid/")! }),vault, attemptBudget: ANSWERED_BUDGET)
         ExplanationURLProtocol.respond = { _ in throw URLError(.notConnectedToInternet) }
         let opening = try await access.open(family,row.sources[0].source)
         XCTAssertNil(opening.saved); XCTAssertEqual(opening.comparison?.out.id,out.id); XCTAssertEqual(opening.comparison?.isSaved,true)

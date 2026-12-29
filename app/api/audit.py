@@ -14,13 +14,15 @@ import uuid
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import audit_entry_fields, audit_search_sql
 from app.db import get_session
 from app.deps import CurrentUser, require_family_access
 from app.models.audit import ActorType, AuditAction, AuditLog
+from app.models.connection import ConnectionStatus, UnitConnection
+from app.models.family import Family
 from app.models.user import User
 from app.schemas import AuditEntryOut, AuditErrorOut, AuditValidationErrorOut
 from app.schemas.read_budgets import HistoryReadErrorOut
@@ -69,7 +71,8 @@ async def list_audit(
     cursor: str | None = Query(default=None, max_length=CURSOR_MAX_CHARS),
     action: str | None = Query(default=None, description="Filter to a single AuditAction value."),
     actor: str | None = Query(
-        default=None, description="Filter by actor: 'people' (co-members) or 'system'."
+        default=None,
+        description="Filter by actor: 'people' (members and connected families) or 'system'.",
     ),
     q: str | None = Query(
         default=None,
@@ -137,9 +140,38 @@ async def list_audit(
         for u in (await session.execute(select(User).where(User.id.in_(user_ids)))).scalars():
             names[str(u.id)] = u.display_name
 
+    # People who acted for another family. Its name shows only while the two are connected.
+    outside = {r.actor_family_id for r in rows if r.actor_family_id is not None}
+    connected: dict[uuid.UUID, str] = {}
+    if outside:
+        pairs = await session.execute(
+            select(Family.id, Family.name)
+            .join(
+                UnitConnection,
+                or_(
+                    and_(
+                        UnitConnection.requester_family_id == family_id,
+                        UnitConnection.addressee_family_id == Family.id,
+                    ),
+                    and_(
+                        UnitConnection.addressee_family_id == family_id,
+                        UnitConnection.requester_family_id == Family.id,
+                    ),
+                ),
+            )
+            .where(Family.id.in_(outside), UnitConnection.status == ConnectionStatus.accepted)
+        )
+        connected = {other_id: name for other_id, name in pairs}
+
     def label(r: AuditLog) -> str:
         if r.actor_type == ActorType.user:
-            return names.get(r.actor_id, "Former member")
+            if r.actor_family_id is None:
+                return names.get(r.actor_id, "Former member")
+            # The fixed words come first, so neither a chosen name nor a cut-off line hides them.
+            name = connected.get(r.actor_family_id)
+            family = f"Connected family: {name}" if name else "Another family"
+            person = names.get(r.actor_id)
+            return f"{family} · {person}" if person else family
         if r.actor_type == ActorType.worker:
             return f"System · {r.actor_id}"
         return "System"

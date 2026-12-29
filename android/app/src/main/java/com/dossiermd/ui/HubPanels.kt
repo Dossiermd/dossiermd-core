@@ -1042,6 +1042,7 @@ internal fun HubScreeningBody(ctx: HubTileContext, keys: List<String>) {
                         EventCreate(
                             member_id = ctx.memberId,
                             event_type = "screening",
+                            screening_key = def.key,
                             title = def.label,
                             scheduled_for = date,
                             reminder_days_before = 30,
