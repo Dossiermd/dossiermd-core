@@ -293,7 +293,9 @@ async def test_report_export_and_assistant_read_real_codes(client):
                 (await db.scalars(select(LabResult).where(LabResult.family_id == v.fid))).all()
             )
             assert panel is not None
-            async with open_family_cipher(db, v.fid, principal, reason="test") as cipher:
+            async with open_family_cipher(
+                db, v.fid, principal, reason="test", for_write=False
+            ) as cipher:
                 name, line = _panel_line(cipher, panel, results)
 
     assert [i.vaccine_code for i in report.immunizations] == ["hpv9"]

@@ -19,6 +19,7 @@ import { bucketFetchWindow, bucketToPoint, canRenderBuckets, shouldPromoteToRaw 
 import { isCumulativeMetric, measurementSeriesKey } from "@/lib/schedule";
 import type { Measurement, MeasurementDaily, RollupCoverage } from "@/lib/types";
 import { measurementDailyForDisplay } from "@/lib/units";
+import { civilNoonIso } from "@/lib/utils";
 
 /** The server's default `GET /measurements` window, which the raw tiles have always read. */
 export const TILE_WINDOW_DAYS = 90;
@@ -124,6 +125,6 @@ export function lastBucketPerSeries(days: MeasurementDaily[]): Measurement[] {
     custom_metric: d.custom_metric ?? null,
     unit: d.unit ?? "",
     value: Number.NaN,
-    measured_at: `${d.day}T12:00:00Z`,
+    measured_at: civilNoonIso(d.day),
   }) as Measurement);
 }

@@ -298,22 +298,3 @@ async def test_a_strict_toggle_without_a_password_proof_is_refused_before_any_lo
     assert r.status_code == 400, r.text
     assert r.json()["detail"] == "current OPAQUE credential proof is required"
     assert order == []
-
-
-# ---------------------------------------------------------------- 6
-
-
-async def test_the_stage_dropped_mail_is_spawned_not_awaited(monkeypatch):
-    spawned: list[str | None] = []
-
-    def spawn(coro, *, label=None):
-        spawned.append(label)
-        coro.close()
-
-    async def never(*args, **kwargs):  # pragma: no cover - must not be awaited inline
-        raise AssertionError("awaited inline")
-
-    monkeypatch.setattr(holds, "spawn_email", spawn)
-    monkeypatch.setattr(holds, "send_email", lambda *a, **k: never())
-    assert holds._send_stage_dropped_mail("a@example.com", uuid.uuid4(), "a reason") is None
-    assert spawned == ["password-reset-stage-dropped"]

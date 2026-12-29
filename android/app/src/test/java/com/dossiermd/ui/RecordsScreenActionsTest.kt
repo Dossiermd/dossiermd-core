@@ -307,7 +307,7 @@ class RecordsScreenActionsTest {
             .on("$base/members", members.replace("\"birth_date\"", "\"is_deceased\":true,\"deceased_on\":\"2024-05-01\",\"birth_date\""))
             .onQuery(
                 "$base/events", mapOf("start" to "1900-01-01"),
-                """[{"id":"ev-1","member_id":"mem-1","event_type":"screening","title":"Bowel cancer screening","scheduled_for":"2020-03-01","completed_on":"2020-03-02","status":"completed"}]""",
+                """[{"id":"ev-1","member_id":"mem-1","event_type":"screening","title":"Bowel cancer screening","screening_key":"bowel_screening","scheduled_for":"2020-03-01","completed_on":"2020-03-02","status":"completed"}]""",
             )
             // A plan would be withheld without family history; past results don't need it.
             .on("$base/members/mem-1/hereditary-risk", "{}", 503)

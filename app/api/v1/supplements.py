@@ -25,7 +25,7 @@ from app.schemas import (
     SupplementOutBase,
 )
 from app.schemas import SupplementOut as SupplementWithSupplyOut
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_read_lock
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.idempotency import Replayed, queue_endpoint, reserve
 from app.services.members import get_member
@@ -73,7 +73,7 @@ async def list_supplements_v1(
     caller: ApiCaller = Depends(require_scope("supplements:read")),
     session: AsyncSession = Depends(get_session),
 ) -> list[SupplementWithSupplyOut]:
-    await acquire_family_crypto_lock(session, caller.family_id, blocking=True)
+    await acquire_family_crypto_read_lock(session, caller.family_id)
     caller = await refresh_api_caller(
         session, caller, request.headers.get("authorization", ""), scope="supplements:read"
     )
@@ -89,6 +89,7 @@ async def list_supplements_v1(
         account_day(caller.user.timezone, _now()),
         kind=kind,
         exclude_private=True,
+        read_only=True,
         include_supply=False,  # the public API does not carry supply
     )
 

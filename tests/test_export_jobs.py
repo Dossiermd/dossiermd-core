@@ -251,7 +251,7 @@ async def test_pruner_retains_failed_ref_and_clears_both_stores(
         )
         session.add_all([blob_job, db_job])
         await session.flush()
-        await export_jobs.store_artifact(session, blob_job, b"synthetic blob archive")
+        await export_jobs.store_artifact(session, blob_job, io.BytesIO(b"synthetic blob archive"))
         await session.commit()
         blob_id, db_id, old_ref = blob_job.id, db_job.id, blob_job.artifact_ref
     assert old_ref is not None
@@ -919,7 +919,7 @@ async def test_an_unexpected_import_failure_stores_a_fixed_code_not_exception_te
             family_id=uuid.UUID(family_id),
             requested_by=uuid.UUID(me["id"]),
             kind="import",
-            source=b"synthetic-source",
+            source=io.BytesIO(b"synthetic-source"),
         )
         job_id = job.id
         await session.commit()
@@ -948,7 +948,7 @@ async def _queue_import(client, token: str, family_id: str, source: bytes) -> uu
             family_id=uuid.UUID(family_id),
             requested_by=uuid.UUID(me["id"]),
             kind="import",
-            source=source,
+            source=io.BytesIO(source),
         )
         job_id = job.id
         await session.commit()
@@ -1121,7 +1121,7 @@ async def test_a_run_that_cannot_open_its_ticket_leaves_the_job_unclaimed(client
             family_id=uuid.UUID(family_id),
             requested_by=uuid.UUID(me["id"]),
             kind="import",
-            source=b"synthetic-source",
+            source=io.BytesIO(b"synthetic-source"),
         )
         job_id = job.id
         await session.commit()

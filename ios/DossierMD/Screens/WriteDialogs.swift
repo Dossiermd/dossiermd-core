@@ -270,6 +270,8 @@ struct AddEventDialog: View {
     var defaultType: String = "appointment"
     // A fresh reminder the person words themselves. Ignored in edit, which reads the event.
     var customReminder: Bool = false
+    // The Screening page is on, so a "Screening" event can say which one it is.
+    var offerScreenings: Bool = false
     // Book a fresh event for several people at once — the base event is created once per
     // selected member (each gets its own reminder + resolves separately). Ignored in edit.
     var allowMultipleMembers: Bool = false
@@ -291,6 +293,9 @@ struct AddEventDialog: View {
     @State private var custom: Bool
     @State private var metric: String
     @State private var customMetric: String
+    // Which screening a "Screening" event is: what the Screening page counts, whatever the title.
+    // TWIN: web AddEventDialog.tsx ↔ Android ui/WriteDialogs.kt AddEventDialog.
+    @State private var screeningKey: String
     @State private var date: String
     @State private var time: String
     @State private var adoptZone = false
@@ -340,6 +345,7 @@ struct AddEventDialog: View {
         onDelete: (() -> Void)? = nil,
         defaultType: String = "appointment",
         customReminder: Bool = false,
+        offerScreenings: Bool = false,
         allowMultipleMembers: Bool = false,
         onSaveMembers: (@MainActor ([String: String], EventCreate) async throws -> Void)? = nil,
         draft: EventCreate? = nil,
@@ -361,6 +367,7 @@ struct AddEventDialog: View {
         self.onDelete = onDelete
         self.defaultType = defaultType
         self.customReminder = customReminder
+        self.offerScreenings = offerScreenings
         self.allowMultipleMembers = allowMultipleMembers
         self.onSaveMembers = onSaveMembers
         self.draft = draft
@@ -378,6 +385,7 @@ struct AddEventDialog: View {
         _type = State(initialValue: existing?.event_type ?? seedDraft?.event_type ?? (custom ? "other" : defaultType))
         _metric = State(initialValue: existing?.metric_type ?? "weight")
         _customMetric = State(initialValue: existing?.custom_metric ?? "")
+        _screeningKey = State(initialValue: existing?.screening_key ?? "")
         _date = State(initialValue: existing?.scheduled_for ?? seedDraft?.scheduled_for ?? today())
         _time = State(initialValue: existing?.scheduled_time ?? seedDraft?.scheduled_time ?? "")
         _title = State(initialValue: existing?.title ?? seedDraft?.title ?? "")
@@ -457,7 +465,8 @@ struct AddEventDialog: View {
             // A reminder fires on the day itself, so no days before.
             reminder_days_before: isReminder ? 0 : (Int(reminder.trimmed) ?? 7),
             metric_type: isMeasurement ? metric : nil,
-            custom_metric: (isMeasurement && metric == "other") ? customMetric.blankToNil : nil
+            custom_metric: (isMeasurement && metric == "other") ? customMetric.blankToNil : nil,
+            screening_key: type == "screening" ? screeningKey.blankToNil : nil
         )
         guard let writeOwner, existing == nil, !draftMode else {
             guard let key = submit.begin() else { return }
@@ -537,7 +546,7 @@ struct AddEventDialog: View {
     private func reseed(from snapshot: WriteSnapshot) -> Bool {
         guard storeOwner != nil, let sent = try? snapshot.decoded(EventCreate.self) else { return false }
         memberId = sent.member_id; selectedMembers = sent.member_id.isEmpty ? [] : [sent.member_id]
-        type = sent.event_type; custom = sent.is_reminder == true; metric = sent.metric_type ?? "weight"; customMetric = sent.custom_metric ?? ""
+        type = sent.event_type; custom = sent.is_reminder == true; metric = sent.metric_type ?? "weight"; customMetric = sent.custom_metric ?? ""; screeningKey = sent.screening_key ?? ""
         date = sent.scheduled_for; time = sent.scheduled_time ?? ""; title = sent.title
         notes = sent.notes ?? ""; location = sent.location ?? ""; reminder = String(sent.reminder_days_before)
         repeatEvery = sent.recurrence_interval.map(String.init) ?? ""; repeatUnit = sent.recurrence_unit ?? "week"
@@ -551,7 +560,7 @@ struct AddEventDialog: View {
         submit.clear(); memberSubmits.removeAll(); childAttempts.removeAll(); frozenMembers = []; completedMembers = []; memberKeys.removeAll()
         memberId = defaultMemberId ?? members.first?.id ?? ""; selectedMembers = []
         let daily = customReminder || defaultType == "measurement"
-        custom = customReminder; type = customReminder ? "other" : defaultType; metric = "weight"; customMetric = ""; date = isoDate(); time = ""; title = ""; notes = ""; location = ""
+        custom = customReminder; type = customReminder ? "other" : defaultType; metric = "weight"; customMetric = ""; screeningKey = ""; date = today(); time = ""; title = ""; notes = ""; location = ""
         reminder = "7"; repeatEvery = daily ? "1" : ""; repeatUnit = daily ? "day" : "week"; weekdays = []; endMode = "never"; endDate = ""; endCount = ""
         isPresented?.wrappedValue = false
     }
@@ -610,6 +619,13 @@ struct AddEventDialog: View {
                 MutedText("Type")
                 // A medication's reminders come from its own schedule.
                 ChipRow(options: EVENT_TYPES.filter { $0.0 != "medication" || existing?.event_type == "medication" }, selected: type) { type = $0 }
+            }
+            if offerScreenings && type == "screening" && !draftMode {
+                SearchablePickerField(
+                    label: "Which screening?", value: screeningKey,
+                    options: [("", "Not in this list")] + SCREENINGS.map { ($0.key, $0.label) },
+                    onPick: { screeningKey = $0 },
+                    supportingText: "Choose one to count this on the Screening page.")
             }
             if isMeasurement {
                 MutedText("What to record each time")

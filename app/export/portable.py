@@ -33,11 +33,13 @@ import re
 import tempfile
 import uuid
 import zipfile
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from typing import IO, TYPE_CHECKING, Any, get_args
+from functools import partial
+from typing import IO, TYPE_CHECKING, Annotated, Any, get_args
 
-from pydantic import ValidationError
-from sqlalchemy import select
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
@@ -52,6 +54,7 @@ from app.export.dicom_preview import (
 )
 from app.export.importer import member_life_dates, member_sleep_target
 from app.export.measurement_policy import measurement_policy_snapshots
+from app.export.staged_readings import ImportedReadings, StagedReadings
 from app.export.viewer import (
     BOOT_PROTOCOL,
     ViewerAssets,
@@ -138,7 +141,10 @@ from app.security.rls import grant_session_rls_family
 from app.security.tno_metadata import hydrate_member_names_with_cipher
 from app.services.archive_import import ArchiveTooLarge, InvalidPeriodArchive, UnsupportedArchive
 from app.services.blob_codec import compress_blob, decompress_blob
+from app.services.blob_mutation import stage_blobs
+from app.services.blobstore import BACKEND_DB, get_blob_store, new_ref
 from app.services.care_team import provider_payload, provider_record_ids, provider_roles
+from app.services.cost_admission import thread_work_to_completion
 from app.services.dose_schedule import (
     ReminderEventSpec,
     archived_schedule,
@@ -172,6 +178,8 @@ from app.services.lab import (
 )
 from app.services.malware import MalwareFound, MalwareScanner, get_scanner
 from app.services.measurement import (
+    ChunkReading,
+    MeasurementValue,
     _dedup_key,
     decrypt_measurement,
     explode_chunk,
@@ -276,6 +284,50 @@ def _plausible_vendor_totals(w: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_MAX_INT32 = 2_147_483_647
+# The workout values stored in the encrypted payload. Wider than what a person may type
+# (WorkoutSessionCreate), because a connector's multi-day duration has no such limit, and an
+# archive the server wrote must import whole.
+_WORKOUT_TEXT_KEYS = ("title", "notes", "class_name", "studio", "instructor")
+_MAX_WORKOUT_TEXT = 2000
+_WORKOUT_NUMBER_BOUNDS = {"duration_min": (0, _MAX_INT32), "calories": (0, 100_000)}
+_WORKOUT_INTEGER_BOUNDS = {
+    "elapsed_seconds": (0, _MAX_INT32),
+    "avg_hr": (0, 1000),
+    "max_hr": (0, 1000),
+    "tz_offset_min": (-1080, 1080),
+}
+
+
+def _is_utf8(text: str) -> bool:
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _workout_payload(w: dict[str, Any]) -> tuple[dict[str, Any], int]:
+    """An archived workout's payload values, and how many were left out as unusable: a wrong
+    type or an impossible number would make every later read of the workout fail."""
+
+    def usable(key: str, value: Any) -> bool:
+        if key in _WORKOUT_TEXT_KEYS:
+            return isinstance(value, str) and len(value) <= _MAX_WORKOUT_TEXT and _is_utf8(value)
+        whole = key in _WORKOUT_INTEGER_BOUNDS
+        low, high = (_WORKOUT_INTEGER_BOUNDS if whole else _WORKOUT_NUMBER_BOUNDS)[key]
+        # A comparison with NaN is false, so a non-finite number never passes.
+        return type(value) in ((int,) if whole else (int, float)) and low <= value <= high
+
+    given = {
+        k: w[k]
+        for k in (*_WORKOUT_TEXT_KEYS, *_WORKOUT_NUMBER_BOUNDS, *_WORKOUT_INTEGER_BOUNDS)
+        if w.get(k) is not None
+    }
+    kept = {k: v for k, v in given.items() if usable(k, v)}
+    return kept, len(given) - len(kept)
+
+
 def _slug(text: str, fallback: str) -> str:
     s = re.sub(r"[^a-zA-Z0-9._-]+", "-", (text or "").strip()).strip("-")
     return s[:60] or fallback
@@ -319,6 +371,7 @@ class _PreparedArchiveFiles:
 
     def __init__(self) -> None:
         self.spool = tempfile.SpooledTemporaryFile(max_size=_SPOOL_MEMORY_CAP)
+        self.readings = StagedReadings()
         self.files: dict[str, tuple[int, int]] = {}
         self.preview_jobs: list[tuple[uuid.UUID, str]] = []
         self._names = ZipNames()
@@ -360,6 +413,99 @@ class _PreparedArchiveFiles:
 
     def close(self) -> None:
         self.spool.close()
+        self.readings.close()
+
+
+_StagedReading = tuple[dict[str, Any], tuple[Any, ...], tuple[Any, ...]]
+
+
+def _reading_row(
+    m: Measurement | ChunkReading, value: MeasurementValue, custom_metric: str | None
+) -> dict[str, Any]:
+    return {
+        "id": str(m.id),
+        "member_id": str(m.member_id),
+        "metric_type": m.metric_type.value,
+        "custom_metric": custom_metric,
+        "unit": m.unit,
+        "original_unit": m.original_unit,
+        "measured_at": m.measured_at.isoformat(),
+        "source": m.source.value,
+        "source_app": m.source_app,
+        "total_day": None,
+        "document_id": None,
+        "value": value.value,
+        "value2": value.value2,
+        "notes": value.notes,
+        "canonical_value": value.canonical_value,
+        "canonical_value2": value.canonical_value2,
+        "canonical_unit": value.canonical_unit,
+        "canonical_status": value.canonical_status,
+        "canonical_version": value.canonical_version,
+    }
+
+
+async def _stage_readings(
+    session: AsyncSession,
+    cipher: FamilyCipher,
+    readings: StagedReadings,
+    row_stmt: Select[Any],
+    chunk_stmt: Select[Any],
+    exported_documents: set[str],
+) -> None:
+    """Decrypt every reading into ``readings``, a batch at a time.
+
+    Packed device history (chunks) becomes plain readings, so the archive format stays
+    human-readable and version-tolerant; import recreates ordinary rows and the compactor
+    packs them again."""
+
+    def same_as(m: Measurement | ChunkReading, custom_metric: str | None) -> tuple[Any, ...]:
+        return _dedup_key(
+            m.member_id,
+            m.metric_type,
+            custom_metric,
+            m.unit,
+            m.source,
+            m.source_id,
+            m.source_app,
+            m.measured_at,
+        )
+
+    def from_rows(rows: Sequence[Measurement]) -> Iterator[_StagedReading]:
+        for m in rows:
+            # Its own column still holds the stored name; decrypting replaces it.
+            copy_of = writer_key(m, m.custom_metric) if m.copied else ()
+            value = decrypt_measurement(cipher, m)
+            name = stored_custom_name(m) or None
+            row = _reading_row(m, value, name) | {
+                "total_day": m.total_day.isoformat() if m.total_day else None,
+                "document_id": str(m.document_id)
+                if str(m.document_id) in exported_documents
+                else None,
+            }
+            yield row, copy_of, () if m.copied else same_as(m, name)
+
+    def from_chunks(chunks: Sequence[MeasurementChunk]) -> Iterator[_StagedReading]:
+        for chunk in chunks:
+            for m, value in explode_chunk(cipher, chunk):
+                yield (
+                    _reading_row(m, value, m.custom_metric),
+                    writer_key(m, chunk.custom_metric),
+                    same_as(m, m.custom_metric),
+                )
+
+    for stmt, batch, decrypted, packed in (
+        (row_stmt, 5000, from_rows, False),
+        (chunk_stmt, 100, from_chunks, True),
+    ):
+        found = await session.stream_scalars(stmt.execution_options(yield_per=batch))
+        async for part in found.partitions():
+            await thread_work_to_completion(
+                partial(readings.add, decrypted(part), packed=packed)  # type: ignore[operator]
+            )
+            for loaded in part:
+                session.expunge(loaded)
+    await thread_work_to_completion(readings.finish)
 
 
 async def _collect(
@@ -443,31 +589,6 @@ async def _collect(
             MemberRelationship.to_member_id.in_(member_ids),
         )
     relationships = list((await session.execute(relationships_stmt)).scalars())
-    measurements = list(
-        (
-            await session.execute(
-                _scope(
-                    select(Measurement).where(Measurement.family_id == family_id, listed_once()),
-                    Measurement.member_id,
-                )
-            )
-        ).scalars()
-    )
-    # Packed device history (chunks) explodes into plain readings on export so the
-    # archive format stays human-readable and version-tolerant — chunks never appear
-    # as chunk objects; import recreates ordinary rows and the compactor re-packs.
-    measurement_chunks = list(
-        (
-            await session.execute(
-                _scope(
-                    select(MeasurementChunk)
-                    .where(MeasurementChunk.family_id == family_id)
-                    .options(undefer(MeasurementChunk.payload_ciphertext)),
-                    MeasurementChunk.member_id,
-                )
-            )
-        ).scalars()
-    )
     metric_ranges = list(
         (
             await session.execute(
@@ -1009,7 +1130,6 @@ async def _collect(
 
     members_out: list[dict[str, Any]] = []
     records_out: list[dict[str, Any]] = []
-    measurements_out: list[dict[str, Any]] = []
     doses_out: list[dict[str, Any]] = []
     episodes_out: list[dict[str, Any]] = []
     care_providers_out: list[dict[str, Any]] = []
@@ -1233,107 +1353,6 @@ async def _collect(
                     **onset_fields(details),
                 }
             )
-
-        # Decrypt first so a sealed custom name is known before building
-        # measurement_row_keys (which dedups against chunk atoms).
-        # The unit's own packed reading is exported instead of a copy from another unit.
-        copies = {ms.id: writer_key(ms, ms.custom_metric) for ms in measurements if ms.copied}
-        packed = (
-            {
-                writer_key(cr, chunk.custom_metric)
-                for chunk in measurement_chunks
-                for cr, _ in explode_chunk(cipher, chunk)
-            }
-            if copies
-            else set()
-        )
-        decrypted_measurements = [
-            (ms, decrypt_measurement(cipher, ms))
-            for ms in measurements
-            if copies.get(ms.id) not in packed
-        ]
-        measurement_row_keys = {
-            _dedup_key(
-                ms.member_id,
-                ms.metric_type,
-                stored_custom_name(ms) or None,
-                ms.unit,
-                ms.source,
-                ms.source_id,
-                ms.source_app,
-                ms.measured_at,
-            )
-            for ms, _ in decrypted_measurements
-            if not ms.copied
-        }
-
-        for ms, value in decrypted_measurements:
-            measurements_out.append(
-                {
-                    "id": str(ms.id),
-                    "member_id": str(ms.member_id),
-                    "metric_type": ms.metric_type.value,
-                    "custom_metric": stored_custom_name(ms) or None,
-                    "unit": ms.unit,
-                    "original_unit": ms.original_unit,
-                    "measured_at": ms.measured_at.isoformat(),
-                    "source": ms.source.value,
-                    "source_app": ms.source_app,
-                    "total_day": ms.total_day.isoformat() if ms.total_day else None,
-                    "document_id": str(ms.document_id) if ms.document_id else None,
-                    "value": value.value,
-                    "value2": value.value2,
-                    "notes": value.notes,
-                    "canonical_value": value.canonical_value,
-                    "canonical_value2": value.canonical_value2,
-                    "canonical_unit": value.canonical_unit,
-                    "canonical_status": value.canonical_status,
-                    "canonical_version": value.canonical_version,
-                }
-            )
-
-        # Chunked device readings, exploded into the exact same per-reading shape
-        # (GDPR export completeness — without this, compacted history silently
-        # falls out of the archive). Chunk samples never carry notes.
-        for chunk in measurement_chunks:
-            for cr, mv in explode_chunk(cipher, chunk):
-                if (
-                    _dedup_key(
-                        cr.member_id,
-                        cr.metric_type,
-                        cr.custom_metric,
-                        cr.unit,
-                        cr.source,
-                        cr.source_id,
-                        cr.source_app,
-                        cr.measured_at,
-                    )
-                    in measurement_row_keys
-                ):
-                    continue
-                measurements_out.append(
-                    {
-                        "id": str(cr.id),
-                        "member_id": str(cr.member_id),
-                        "metric_type": cr.metric_type.value,
-                        "custom_metric": cr.custom_metric,
-                        "unit": cr.unit,
-                        "original_unit": cr.original_unit,
-                        "measured_at": cr.measured_at.isoformat(),
-                        "source": cr.source.value,
-                        "source_app": cr.source_app,
-                        "total_day": None,
-                        "document_id": None,
-                        "value": mv.value,
-                        "value2": mv.value2,
-                        "notes": None,
-                        "canonical_value": mv.canonical_value,
-                        "canonical_value2": mv.canonical_value2,
-                        "canonical_unit": mv.canonical_unit,
-                        "canonical_status": mv.canonical_status,
-                        "canonical_version": mv.canonical_version,
-                    }
-                )
 
         for d in doses:
             payload = json.loads(
@@ -1651,6 +1670,7 @@ async def _collect(
                     "title": ev_content.title,
                     "notes": ev_content.notes,
                     "location": ev_content.location,
+                    "screening_key": ev_content.screening_key,
                 }
             )
 
@@ -1721,8 +1741,22 @@ async def _collect(
             )
 
         exported = {d["id"] for d in documents_out}
-        for row in [r for r in measurements_out if r["document_id"] not in exported]:
-            row["document_id"] = None
+        await _stage_readings(
+            session,
+            cipher,
+            z.readings,
+            _scope(
+                select(Measurement).where(Measurement.family_id == family_id, listed_once()),
+                Measurement.member_id,
+            ),
+            _scope(
+                select(MeasurementChunk)
+                .where(MeasurementChunk.family_id == family_id)
+                .options(undefer(MeasurementChunk.payload_ciphertext)),
+                MeasurementChunk.member_id,
+            ),
+            exported,
+        )
         partial = {d.collection_id for d in documents if str(d.id) not in exported}
         for c in collections:
             collections_out.append(
@@ -2331,7 +2365,7 @@ async def _collect(
         action=AuditAction.data_export,
         family_id=family_id,
         reason=(
-            f"portable archive: {len(records_out)} records, {len(measurements_out)} measurements, "
+            f"portable archive: {len(records_out)} records, {len(z.readings)} measurements, "
             f"{len(documents_out)} documents, {n_photos} photos"
         ),
     )
@@ -2352,7 +2386,7 @@ async def _collect(
             for rel in relationships
         ],
         "records": records_out,
-        "measurements": measurements_out,
+        "measurements": z.readings,
         "metric_ranges": [
             {
                 "member_id": str(mr.member_id),
@@ -2693,6 +2727,9 @@ async def build_portable_archive(
             # Structured data, one file per resource.
             await z.write_path("data/family.json", json.dumps(data["family"], indent=2))
             for key in _DATA_KEYS:
+                if key == "measurements":
+                    await z.write_stream(_READINGS_MEMBER, staged.readings.json())
+                    continue
                 await z.write_path(
                     f"data/{key}.json",
                     json.dumps(data[key], indent=2),
@@ -2903,6 +2940,7 @@ ARCHIVE_EXCLUDED_TABLES: dict[str, str] = {
     "secops_unwrap_hourly": "Operator security telemetry; never restored or exported with family health data.",
     "auth_security_notices": "Account authentication state; never restored or exported with family health data.",
     "account_rescue_links": "Account authentication state; never restored or exported with family health data.",
+    "email_outbox": "Account authentication state; never restored or exported with family health data.",
     "password_reset_holds": "Account authentication state; never restored or exported with family health data.",
     "password_reset_authorities": "Account authentication state; never restored or exported with family health data.",
     "sse_tickets": "Account authentication state; never restored or exported with family health data.",
@@ -3163,6 +3201,14 @@ def _archive_recorded_at(value: object) -> datetime.datetime:
     return recorded_at
 
 
+class _ArchivedSupply(SupplyIn):
+    """A request refuses a number sent as text; an archive is still read."""
+
+    per_dose: float = Field(gt=0, le=1000, allow_inf_nan=False)
+    pack_size: float | None = Field(default=None, gt=0, le=100000, allow_inf_nan=False)
+    warn_left: float | None = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
+
+
 def _archive_supply(
     sup: dict[str, Any],
 ) -> tuple[dict[str, Any] | None, float | None, list[_ArchivedEntry]]:
@@ -3180,7 +3226,7 @@ def _archive_supply(
         if not isinstance(raw, dict):
             raise ValueError(_INVALID_SUPPLY)
         try:
-            checked = SupplyIn.model_validate(
+            checked = _ArchivedSupply.model_validate(
                 {k: raw[k] for k in _SUPPLY_SETTINGS if raw.get(k) is not None}
             )
         except ValidationError as exc:
@@ -3228,6 +3274,8 @@ def _enum(cls, value):  # type: ignore[no-untyped-def]
 #: with no output limit, so a small member of either can expand without bound in one read.
 ARCHIVE_COMPRESSION = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 _MEMBER_CHUNK = 64 * 1024
+_READINGS_MEMBER = "data/measurements.json"
+_READINGS_PER_MB = 10_000
 
 
 def read_archive_member(z: zipfile.ZipFile, member: str | zipfile.ZipInfo) -> bytes:
@@ -3280,11 +3328,83 @@ def _spool_imported_files(z: zipfile.ZipFile, spool: Any) -> dict[str, tuple[int
     return files
 
 
-def _read_json(z: zipfile.ZipFile, name: str) -> Any:
+def _objects(rows: Any, where: str) -> list[dict[str, Any]]:
+    """``rows`` when it is a list of objects, else a refusal that names the place, never a value."""
+    if not isinstance(rows, list):
+        raise ValueError(f"{where} is not a list")
+    for number, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            raise ValueError(f"{where}, row {number} is not an object")
+    return rows
+
+
+def _read_readings(z: zipfile.ZipFile, member_ids: set[str]) -> ImportedReadings:
+    """The one member that may pass the per-file cap: a few million readings do. Its bytes
+    still count towards the total, and its rows have a limit of their own."""
+    from app.config import get_settings
+
+    max_mb = get_settings().max_archive_mb
+    readings = ImportedReadings()
     try:
-        return json.loads(read_archive_member(z, name))
+        with contextlib.suppress(KeyError), z.open(_READINGS_MEMBER) as member:
+            readings.load(
+                member,
+                member_ids=member_ids,
+                max_bytes=int(max_mb * 1024 * 1024 * ARCHIVE_TOTAL_CAP_MULTIPLIER),
+                max_rows=int(max_mb * _READINGS_PER_MB),
+            )
+    except BaseException:
+        readings.close()
+        raise
+    return readings
+
+
+def _read_json(z: zipfile.ZipFile, name: str) -> list[dict[str, Any]]:
+    try:
+        raw = read_archive_member(z, name)
     except KeyError:
         return []
+    return _objects(json.loads(raw), name)
+
+
+_LabText = Annotated[str, Field(max_length=1_000_000)]  # a bound also refuses broken Unicode
+
+
+class _ArchivedLabResult(BaseModel):
+    """What the stored result needs. The lengths are wider than a typed one's (``LabResultIn``),
+    because an archive the server wrote must import whole."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    analyte: str = Field(default="custom", max_length=60)
+    value: float | None = None
+    value_text: _LabText | None = None
+    unit: _LabText | None = None
+    ref_low: float | None = None
+    ref_high: float | None = None
+    ref_text: _LabText | None = None
+    notes: _LabText | None = None
+
+
+def _check_lab_rows(panels: list[dict[str, Any]]) -> None:
+    """Refuse an archived lab result no later read could use, before anything is written. An
+    unknown flag or range source is not refused: the import reads it as none."""
+    for number, panel in enumerate(panels, 1):
+        where = f"data/lab_panels.json, row {number}, results"
+        results = _objects(panel.get("results", []), where)
+        for position, res in enumerate(results, 1):
+            try:
+                checked = _ArchivedLabResult.model_validate(res)
+            except ValidationError as exc:
+                fields = ", ".join(sorted({str(e["loc"][0]) for e in exc.errors()}))
+                raise ValueError(f"{where}, row {position}: {fields} is not valid") from None
+            res.update(checked.model_dump())
+
+
+def _metadata_only(d: dict[str, Any]) -> bool:
+    """A document the export left without its file, because it was waiting for its malware scan
+    or removed by it. The import re-creates it without a file."""
+    return d.get("file_path") is None and d.get("scan_status") in ("pending", "blocked")
 
 
 @dataclass
@@ -3312,7 +3432,7 @@ def validate_archive_sizes(z: zipfile.ZipFile) -> None:
         if _info.compress_type not in ARCHIVE_COMPRESSION:
             raise ValueError("archive uses an unsupported compression method")
         _total += _info.file_size
-        if _info.file_size > _cap or _total > _total_cap:
+        if _total > _total_cap or (_info.file_size > _cap and _info.filename != _READINGS_MEMBER):
             raise ArchiveTooLarge()
 
 
@@ -3340,8 +3460,11 @@ class PreparedPortableImport:
         return self.spool.read(size)
 
     def close(self) -> None:
+        if self.closed:
+            return
         self.closed = True
         self.spool.close()
+        self.rows["measurements"].close()
         self.rows.clear()
         self.meal_images.clear()
 
@@ -3414,9 +3537,7 @@ async def _prepare_portable_import_zip(
 
     # Preflight: an onset conflict refuses before any member is written.
     for r in records:
-        if isinstance(r, dict):
-            normalise_imported_record_onset(r)
-    measurements = _read_json(z, "data/measurements.json")
+        normalise_imported_record_onset(r)
     metric_ranges = _read_json(z, "data/metric_ranges.json")
     cycle_preferences = _read_json(z, "data/cycle_preferences.json")
     doses = _read_json(z, "data/doses.json")
@@ -3434,12 +3555,18 @@ async def _prepare_portable_import_zip(
     stand_tests = _read_json(z, "data/stand_tests.json")
     events = _read_json(z, "data/events.json")
     documents = _read_json(z, "data/documents.json")
+    # Each row stores its own copy, so one small file named by many rows could fill the store.
+    stored = [str(m["photo_path"]) for m in members if m.get("photo_path")]
+    stored += [str(d["file_path"]) for d in documents if d.get("file_path")]
+    if len(set(stored)) != len(stored):
+        raise ValueError("archive names one file in more than one place")
     collections = _read_json(z, "data/collections.json")
     lab_panels = _read_json(z, "data/lab_panels.json")
+    _check_lab_rows(lab_panels)
     supplements = _read_json(z, "data/supplements.json")
-    for sup in supplements:
+    for number, sup in enumerate(supplements, 1):
         _archive_supply(sup)  # refuse a malformed supply before anything is written
-        periods = sup.get("spans") or []
+        periods = _objects(sup.get("spans") or [], f"data/supplements.json, row {number}, spans")
         if any("ordinal" in sp for sp in periods):
             ordinals = [sp.get("ordinal") for sp in periods]
             if any(type(n) is not int or n < 0 for n in ordinals) or len(set(ordinals)) != len(
@@ -3476,18 +3603,17 @@ async def _prepare_portable_import_zip(
 
     from app.export.record_explanations import (
         parse_envelopes,
-        skip_unexported_document_sources,
         validate_import_dependencies,
     )
 
-    explanations, explanations_skipped = skip_unexported_document_sources(
-        parse_envelopes(_read_json(z, "data/record_explanations.json")), documents
-    )
+    explanations = parse_envelopes(_read_json(z, "data/record_explanations.json"))
     validate_import_dependencies(
         explanations,
         {
             "record": records,
-            "document": [d for d in documents if d.get("file_path") in z.namelist()],
+            "document": [
+                d for d in documents if _metadata_only(d) or d.get("file_path") in z.namelist()
+            ],
             "lab_panel": lab_panels,
             "supplement": supplements,
             "member": members,
@@ -3498,10 +3624,15 @@ async def _prepare_portable_import_zip(
     )
 
     spool = tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024)
+    readings: ImportedReadings | None = None
     images = {}
     verdicts: dict[str, MalwareFound | None] = {}
     try:
         # Decompression is blocking CPU work: off the event loop.
+        readings = await thread_work_to_completion(
+            partial(_read_readings, z, {str(m.get("id")) for m in members}),
+            on_late_result=ImportedReadings.close,
+        )
         files = await asyncio.to_thread(_spool_imported_files, z, spool)
         for entry in food_entries:
             path = entry.get("meal_photo_path")
@@ -3522,7 +3653,7 @@ async def _prepare_portable_import_zip(
                 "members": members,
                 "relationships": relationships,
                 "records": records,
-                "measurements": measurements,
+                "measurements": readings,
                 "metric_ranges": metric_ranges,
                 "cycle_preferences": cycle_preferences,
                 "doses": doses,
@@ -3563,7 +3694,6 @@ async def _prepare_portable_import_zip(
                 "hubs_in": hubs_in,
                 "manifest": manifest,
                 "explanations": explanations,
-                "explanations_skipped": explanations_skipped,
                 "scan_status": scan_status,
             },
             spool=spool,
@@ -3576,6 +3706,8 @@ async def _prepare_portable_import_zip(
         )
     except BaseException:
         spool.close()
+        if readings is not None:
+            readings.close()
         raise
 
 
@@ -3584,6 +3716,10 @@ _SCHEDULE_LOSS_COUNTS = {
     "unreadable": "schedules_unreadable",
 }
 
+
+# Imported files written to an external store together.
+_FILE_BATCH = 200
+_FILE_BATCH_BYTES = 32 * 1024 * 1024
 
 _RECURRENCE_DAYS = {
     RecurrenceUnit.day: 1,
@@ -3788,7 +3924,6 @@ async def apply_portable_import(
     hubs_in = prepared.rows["hubs_in"]
     manifest = prepared.rows["manifest"]
     explanations = prepared.rows["explanations"]
-    explanations_skipped = prepared.rows["explanations_skipped"]
     scan_status = prepared.rows["scan_status"]
     counts = {
         k: 0
@@ -3822,6 +3957,7 @@ async def apply_portable_import(
             "supplement_stock_events",
             "cycle_logs",
             "workouts",
+            "workout_values_dropped",
             "workout_routines",
             "workout_plans",
             "sleep_entries",
@@ -3860,7 +3996,6 @@ async def apply_portable_import(
     created_member_ids: list[uuid.UUID] = []
     doc_id_map: dict[str, uuid.UUID] = {}
     # Events precede documents: defer links until the destination document ids exist.
-    reading_doc_links: list[tuple[Measurement, str]] = []
     event_doc_links: list[tuple[CalendarEvent, str, dict[str, Any], str | None, str | None]] = []
     collection_id_map: dict[str, uuid.UUID] = {}
     panel_id_map: dict[str, uuid.UUID] = {}
@@ -3892,6 +4027,25 @@ async def apply_portable_import(
         nonlocal _pending
         await session.flush()
         _pending = 0
+
+    store = get_blob_store()
+    unstored: dict[str, bytes] = {}
+
+    async def _store_files() -> None:
+        if unstored:
+            await stage_blobs(session, store=store, files=unstored)
+            unstored.clear()
+
+    async def _place_file(ciphertext: bytes) -> tuple[str, str | None, bytes | None]:
+        """An imported file's backend, ref and column value, as an uploaded one has them. Files
+        for an external store are written a batch at a time."""
+        if store.backend == BACKEND_DB:
+            return store.backend, None, ciphertext
+        ref = new_ref(target_family_id)
+        unstored[ref] = ciphertext
+        if len(unstored) >= _FILE_BATCH or sum(map(len, unstored.values())) >= _FILE_BATCH_BYTES:
+            await _store_files()
+        return store.backend, ref, None
 
     async with family_cipher_scope(
         session, target_family_id, principal, reason="import portable archive", cipher=cipher
@@ -3936,9 +4090,14 @@ async def apply_portable_import(
                     raw_photo[:SIGNATURE_BYTES],
                 ).content_type
                 member.photo_size_bytes = len(raw_photo)
-                member.photo_ciphertext = cipher.encrypt(
+                ciphertext = cipher.encrypt(
                     compress_blob(raw_photo), context=member.photo_aad("photo_ciphertext")
                 )
+                (
+                    member.photo_storage_backend,
+                    member.photo_storage_ref,
+                    member.photo_ciphertext,
+                ) = await _place_file(ciphertext)
                 member.has_photo = True
                 member.photo_scan_status = scan_status
                 if scan_status is ScanStatus.pending:
@@ -3991,87 +4150,10 @@ async def apply_portable_import(
             await _added()
         await _barrier()  # care-provider/document link rows below reference record ids
 
-        from app.services.measurement import MeasurementValue, write_measurement_value
-        from app.services.measurement_units import (
-            MeasurementRefusal,
-            measurement_ingest_unit,
-            prepare_measurement_value,
-        )
-
-        # A supplied descriptor is evidence only; the server registry remains authoritative.
-        canonical_mismatches = int(
-            "measurement_units" in manifest
-            and manifest["measurement_units"] != measurement_registry_descriptor()
-        )
-        series_names: dict[uuid.UUID, set[str]] = {}
-        # Measurements retain originals and recompute derived fields under the target key.
-        for ms in measurements:
-            member_id = id_map.get(ms["member_id"])
-            if member_id is None:
-                continue
-            measured_at = datetime.datetime.fromisoformat(ms["measured_at"])
-            if measured_at.tzinfo is not None:
-                measured_at = measured_at.astimezone(datetime.UTC)
-            measurement = Measurement(
-                id=uuid.uuid4(),
-                family_id=target_family_id,
-                member_id=member_id,
-                metric_type=MetricType(ms["metric_type"]),
-                custom_metric=ms.get("custom_metric"),
-                unit=ms.get("unit"),
-                original_unit=ms.get("original_unit"),
-                measured_at=measured_at,
-                source=_enum(ObservationSource, ms.get("source")) or ObservationSource.manual,
-                source_app=ms.get("source_app"),
-                total_day=(
-                    datetime.date.fromisoformat(ms["total_day"]) if ms.get("total_day") else None
-                ),
-                value_ciphertext=b"",
-            )
-            if ms.get("document_id"):
-                reading_doc_links.append((measurement, ms["document_id"]))
-            if ms.get("custom_metric"):
-                series_names.setdefault(member_id, set()).add(ms["custom_metric"])
-            session.add(measurement)
-            write_measurement_value(
-                cipher,
-                measurement,
-                mode="archive",
-                reading=MeasurementValue(ms.get("value"), ms.get("value2"), ms.get("notes")),
-            )
-            supplied = {
-                key: ms[key]
-                for key in (
-                    "canonical_value",
-                    "canonical_value2",
-                    "canonical_unit",
-                    "canonical_status",
-                    "canonical_version",
-                )
-                if key in ms
-            }
-            if supplied:
-                try:
-                    canonical = prepare_measurement_value(
-                        measurement.metric_type,
-                        ms.get("value"),
-                        ms.get("value2"),
-                        measurement_ingest_unit(measurement.metric_type, measurement.unit),
-                    )
-                    expected = {key: getattr(canonical, key) for key in supplied}
-                except MeasurementRefusal:
-                    expected = {
-                        "canonical_value": None,
-                        "canonical_value2": None,
-                        "canonical_unit": None,
-                        "canonical_status": "unconvertible",
-                        "canonical_version": MEASUREMENT_REGISTRY_VERSION,
-                    }
-                canonical_mismatches += any(
-                    value != expected[key] for key, value in supplied.items()
-                )
-            counts["measurements"] += 1
-            await _added()
+        # The readings themselves follow their documents, below.
+        series_names = {
+            id_map[old]: names for old, names in measurements.series_names.items() if old in id_map
+        }
 
         # Per-person reference ranges (Tier-0; remap to the new member ids).
         for mr in metric_ranges:
@@ -4547,6 +4629,7 @@ async def apply_portable_import(
                     title=ev["title"],
                     notes=ev.get("notes"),
                     location=ev.get("location"),
+                    screening_key=ev.get("screening_key"),
                 ),
                 private=sealed_private,
                 raw_custom_metric=raw_ev_cm,
@@ -4879,9 +4962,14 @@ async def apply_portable_import(
             )
             session.add(photo)
             await session.flush()  # the AAD binds the blob to this row
-            photo.image_ciphertext = cipher.encrypt(
+            ciphertext = cipher.encrypt(
                 compress_blob(sanitized.jpeg), context=photo.aad_context("image_ciphertext")
             )
+            (
+                photo.image_storage_backend,
+                photo.image_storage_ref,
+                photo.image_ciphertext,
+            ) = await _place_file(ciphertext)
             meal_photo_id_map[rel] = photo.id
             counts["meal_photos"] += 1
         # "FoodEntry" < "MealPhoto" in mapper class-name order, so a shared flush would insert
@@ -5210,8 +5298,6 @@ async def apply_portable_import(
         # Workouts: rebuild session → exercise → set, re-encrypting each row's payload.
         # catalog_item_id isn't carried (unit-local); the exercise name lives in the payload.
         from app.services.exercise import (
-            _INTERNAL_SESSION_KEYS,
-            _SESSION_PAYLOAD_KEYS,
             _apply_vendor_summary,
             _route_summary,
         )
@@ -5246,12 +5332,10 @@ async def apply_portable_import(
                 payload_ciphertext=b"",
             )
             session.add(ws)
+            payload, dropped = _workout_payload(w)
+            counts["workout_values_dropped"] += dropped
             ws.payload_ciphertext = cipher.encrypt_str(
-                # Same shared key list as export so payload keys round-trip.
-                json.dumps(
-                    {k: w.get(k) for k in _SESSION_PAYLOAD_KEYS if k not in _INTERNAL_SESSION_KEYS}
-                ),
-                context=ws.aad_context("payload_ciphertext"),
+                json.dumps(payload), context=ws.aad_context("payload_ciphertext")
             )
             # An archive is a FILE — hand-editable — so its track goes through the same
             # bounds filter as every other ingest path, and the Tier-0 summary is RECOMPUTED
@@ -5271,9 +5355,14 @@ async def apply_portable_import(
                 ws.moving_seconds = summary["moving_seconds"]
                 ws.break_count = summary["break_count"]
                 route_plaintext = json.dumps({"points": points}).encode()
-                ws.route_ciphertext = cipher.encrypt(
+                ciphertext = cipher.encrypt(
                     compress_blob(route_plaintext), context=ws.route_aad_context("route_ciphertext")
                 )
+                (
+                    ws.route_storage_backend,
+                    ws.route_storage_ref,
+                    ws.route_ciphertext,
+                ) = await _place_file(ciphertext)
                 # Imported routes are charged like any other (logical bytes).
                 ws.route_size_bytes = len(route_plaintext)
             provider = w.get("source")
@@ -5415,11 +5504,7 @@ async def apply_portable_import(
             return linked
 
         # A row the archive carried WITHOUT its file (pending or removed at export) imports as
-        # metadata only. Same rule as skip_unexported_document_sources: only a pending or blocked
-        # row travels without bytes by design; any other path-less row is damage (skipped).
-        def _metadata_only(d: dict[str, Any]) -> bool:
-            return d.get("file_path") is None and d.get("scan_status") in {"pending", "blocked"}
-
+        # metadata only. Any other row without its file is damage (skipped).
         def _damaged(d: dict[str, Any]) -> bool:
             return not _metadata_only(d) and d.get("file_path") not in archive_names
 
@@ -5528,16 +5613,20 @@ async def apply_portable_import(
                         target_family_id,
                         bytes(file_dek),
                     )
-                    document.content_ciphertext = encrypt_with_file_dek(
+                    ciphertext = encrypt_with_file_dek(
                         file_dek,
                         compress_blob(raw),
                         family_id=str(target_family_id),
                         doc_id=document.id,
                     )
                 else:
-                    document.content_ciphertext = cipher.encrypt(
+                    ciphertext = cipher.encrypt(
                         compress_blob(raw), context=document.aad_context("content_ciphertext")
                     )
+                document.storage_backend, document.storage_ref, stored = await _place_file(
+                    ciphertext
+                )
+                document.content_ciphertext = stored or b""
             doc_id_map[d["id"]] = document.id
             for new_rec in _linked_records(d.get("linked_record_ids"), member_id):
                 session.add(
@@ -5550,8 +5639,84 @@ async def apply_portable_import(
             counts["documents"] += 1
             await _added()
         await _barrier()  # claims reference policy + document ids
-        for linked_reading, old_doc_id in reading_doc_links:
-            linked_reading.document_id = doc_id_map.get(old_doc_id)
+        from app.services.measurement import MeasurementValue, write_measurement_value
+        from app.services.measurement_units import (
+            MeasurementRefusal,
+            measurement_ingest_unit,
+            prepare_measurement_value,
+        )
+
+        # A supplied descriptor is evidence only; the server registry remains authoritative.
+        canonical_mismatches = int(
+            "measurement_units" in manifest
+            and manifest["measurement_units"] != measurement_registry_descriptor()
+        )
+        # Measurements retain originals and recompute derived fields under the target key.
+        for ms in measurements:
+            member_id = id_map.get(ms["member_id"])
+            if member_id is None:
+                continue
+            measured_at = datetime.datetime.fromisoformat(ms["measured_at"])
+            if measured_at.tzinfo is not None:
+                measured_at = measured_at.astimezone(datetime.UTC)
+            measurement = Measurement(
+                id=uuid.uuid4(),
+                family_id=target_family_id,
+                member_id=member_id,
+                metric_type=MetricType(ms["metric_type"]),
+                custom_metric=ms.get("custom_metric"),
+                unit=ms.get("unit"),
+                original_unit=ms.get("original_unit"),
+                measured_at=measured_at,
+                source=_enum(ObservationSource, ms.get("source")) or ObservationSource.manual,
+                source_app=ms.get("source_app"),
+                total_day=(
+                    datetime.date.fromisoformat(ms["total_day"]) if ms.get("total_day") else None
+                ),
+                document_id=doc_id_map.get(ms.get("document_id")),
+                value_ciphertext=b"",
+            )
+            session.add(measurement)
+            write_measurement_value(
+                cipher,
+                measurement,
+                mode="archive",
+                reading=MeasurementValue(ms.get("value"), ms.get("value2"), ms.get("notes")),
+            )
+            supplied = {
+                key: ms[key]
+                for key in (
+                    "canonical_value",
+                    "canonical_value2",
+                    "canonical_unit",
+                    "canonical_status",
+                    "canonical_version",
+                )
+                if key in ms
+            }
+            if supplied:
+                try:
+                    canonical = prepare_measurement_value(
+                        measurement.metric_type,
+                        ms.get("value"),
+                        ms.get("value2"),
+                        measurement_ingest_unit(measurement.metric_type, measurement.unit),
+                    )
+                    expected = {key: getattr(canonical, key) for key in supplied}
+                except MeasurementRefusal:
+                    expected = {
+                        "canonical_value": None,
+                        "canonical_value2": None,
+                        "canonical_unit": None,
+                        "canonical_status": "unconvertible",
+                        "canonical_version": MEASUREMENT_REGISTRY_VERSION,
+                    }
+                canonical_mismatches += any(
+                    value != expected[key] for key, value in supplied.items()
+                )
+            counts["measurements"] += 1
+            await _added()
+
         for linked_event, old_doc_id, ev_raw, raw_ev_cm, raw_ev_qk in event_doc_links:
             linked_event.document_id = doc_id_map.get(old_doc_id)
             if linked_event.document_id is None and source_privacy["document_id"].get(
@@ -5566,6 +5731,7 @@ async def apply_portable_import(
                         title=ev_raw["title"],
                         notes=ev_raw.get("notes"),
                         location=ev_raw.get("location"),
+                        screening_key=ev_raw.get("screening_key"),
                     ),
                     private=True,
                     raw_custom_metric=raw_ev_cm,
@@ -5727,9 +5893,6 @@ async def apply_portable_import(
             await _added()
 
         await _barrier()
-        # Saved explanations over a document the archive held no bytes for (pending or
-        # removed at export): the archive keeps them, this import can't.
-        counts["record_explanations_skipped_no_file"] = explanations_skipped
         counts["record_explanations"] = await import_explanations(
             session,
             explanations,
@@ -5774,6 +5937,7 @@ async def apply_portable_import(
             counts["intake_submissions"] += 1
             await _added()
 
+    await _store_files()
     await record_audit(
         session,
         actor_type=principal.actor_type,

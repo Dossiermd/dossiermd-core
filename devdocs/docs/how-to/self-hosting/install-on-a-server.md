@@ -305,7 +305,7 @@ To build the images yourself instead, leave the `DM_IMAGE_*` settings out of `.e
 every image from the release you checked out:
 
 ```bash
-docker compose build
+DOSSIERMD_BUILD=$(git rev-parse HEAD) docker compose build
 ```
 
 This takes several minutes and several gigabytes of memory, most of it for the image that builds

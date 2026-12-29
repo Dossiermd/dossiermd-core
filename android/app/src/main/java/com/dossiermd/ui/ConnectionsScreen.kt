@@ -171,7 +171,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
     LaunchedEffect(issue.issued) {
         issue.issued?.let {
             delay((Instant.parse(it.expires_at).toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0))
-            issue.expire(); showQr = false
+            issue.expire(it); if (issue.issued == null) showQr = false
         }
     }
     fun current(op: Int): Boolean = visible && issue.isCurrent(owner, op) && repo.tokens.refreshOwner()?.generation == tokenGeneration

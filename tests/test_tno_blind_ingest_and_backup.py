@@ -207,6 +207,8 @@ async def test_dual_sealed_inbound_mail_processes_while_user_offline_and_burns_s
             with with_vault_bundle(_bundle(reg, include_private=True)):
                 summary = await load_summary(post_session, msg)
                 assert summary.subject == "Oncology Lab Results #private"
+                await post_session.commit()  # a read's shared lock is never upgraded
+                await post_session.refresh(msg)
                 decrypted_raw = await decrypt_raw(post_session, msg, reason="test read")
                 assert b"Confidential pathology body." in decrypted_raw
     finally:

@@ -82,6 +82,12 @@ The app can protect the download with an archive passphrase. That passphrase is 
 recovery phrase, and nobody can recover it if it is forgotten. To read a protected archive without
 DossierMD, see [Open a protected archive](open-a-protected-archive.md).
 
+### Import an archive
+
+[`import-archive`](../../reference/cli.md#import-archive) adds an archive to a family. An import can't
+be resumed: if it fails or is interrupted, nothing is imported, and you start it again. The limits
+are in [File formats](../../reference/file-formats.md#import).
+
 ## Export JSON or FHIR
 
 The JSON and FHIR exports are smaller feeds. JSON holds people, relationships, medical records and

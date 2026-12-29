@@ -88,3 +88,20 @@ def test_point_flattens_queue_depth():
 
     snap.captured_at = datetime.datetime.now(tz=datetime.UTC)
     assert _point(snap)["queue_depth"] == 7
+
+
+@pytest.mark.asyncio
+async def test_locked_jobs_are_counted_per_kind_across_the_api_and_the_worker(client, monkeypatch):
+    import app.db as _appdb
+    from app.models.metric_snapshot import MetricSnapshot
+    from app.observability.metrics import METRICS
+
+    monkeypatch.setattr(METRICS, "counters", {"job_locked|parse_document": 1.0})
+    async with _appdb.SessionLocal() as session:
+        counters = {"job_locked|parse_document": 2.0, "job_locked|scan": 3.0}
+        payload = {"role": "worker", "metrics": {"counters": counters}}
+        session.add(MetricSnapshot(role="worker", payload=payload))
+        await session.commit()
+    admin = await _admin_login(client)
+    r = await client.get("/admin/observability", headers=_auth(admin))
+    assert r.json()["jobs"]["locked_by_kind"] == {"parse_document": 3.0, "scan": 3.0}

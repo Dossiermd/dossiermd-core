@@ -25,7 +25,7 @@ from app.security.envelope import (
     decrypt_with_file_dek,
 )
 from app.security.field_aad import field_aad
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import acquire_family_crypto_read_lock
 from app.security.principal import Principal
 from app.services.blob_codec import decompress_blob
 from app.services.blobstore import blob_store_for
@@ -118,7 +118,7 @@ async def _capture_file(
             is None
         ):
             raise HTTPException(404, "file not found")
-        await acquire_family_crypto_lock(session, family_id, blocking=True)
+        await acquire_family_crypto_read_lock(session, family_id)
         # Rollback releases ONLY locks acquired in this read-only savepoint. The outer
         # crypto fence and caller's mutations/audits survive; no writes happen inside it.
         savepoint = await session.begin_nested()
@@ -130,7 +130,7 @@ async def _capture_file(
                     select(model)
                     .where(model.id == file_id, model.family_id == family_id)
                     .options(undefer(column))
-                    .with_for_update(key_share=True)
+                    .with_for_update(read=True)
                     .execution_options(populate_existing=True)
                 ),
             )

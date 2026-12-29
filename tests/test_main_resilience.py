@@ -25,6 +25,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from starlette.routing import Route
 
 from app.config import get_settings
 from app.tasks import ArqDispatcher, InlineDispatcher
@@ -67,6 +68,28 @@ async def test_unhandled_exception_is_a_json_500_with_cors_for_an_allowed_origin
     assert r.headers.get("access-control-allow-credentials") == "true"
     # Same baseline as every other non-cacheable response.
     assert r.headers.get("cache-control") == "no-store, private"
+    assert r.headers.get("x-content-type-options") == "nosniff"
+    assert "secret internal detail" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_unhandled_v1_exception_is_a_json_500_in_the_v1_envelope(monkeypatch):
+    from app.api.v1 import api_v1
+    from app.main import create_app
+
+    async def boom(request) -> None:
+        raise RuntimeError("secret internal detail")
+
+    monkeypatch.setattr(api_v1.router, "routes", [Route("/__b8/boom", boom)])
+    origin = _allowed_origin()
+    transport = ASGITransport(app=create_app(), raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://t") as c:
+        r = await c.get("/api/v1/__b8/boom", headers={"origin": origin})
+    assert r.status_code == 500
+    assert r.headers["content-type"].startswith("application/json"), r.headers
+    assert r.json() == {"error": {"code": "error", "message": "Internal Server Error"}}
+    assert r.headers.get("access-control-allow-origin") == origin, r.headers
+    assert "no-store" in r.headers["cache-control"]
     assert r.headers.get("x-content-type-options") == "nosniff"
     assert "secret internal detail" not in r.text
 
@@ -169,6 +192,8 @@ async def test_moving_cors_outward_leaves_ordinary_responses_unchanged():
         # and a graduation link's key on the invitation page.
         "x-vault-grant",
         "x-graduation-key",
+        # The tab's random id, echoed in the live events its writes cause.
+        "x-event-origin",
         # X-DossierMD-Background-Write is deliberately NOT here: only the native apps' background
         # sync sends it, and no browser code does. Add it with the first web caller.
     }

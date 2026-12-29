@@ -22,6 +22,8 @@ struct SecurityScreen: View {
     @State private var holdToast: String?
     @State private var changeEmailOpen = false
     @State private var verifyEmailOpen = false
+    /// The new address, once the open verify sheet asks for the code of a change instead.
+    @State private var verifyBecameChange: String?
     @State private var pendingEmailCode: String?
     @State private var emailBusy = false
     @State private var emailError: String?
@@ -40,6 +42,30 @@ struct SecurityScreen: View {
     @State private var checking = false
     @State private var checkError: String?
     @StateObject private var retries = AuthRetryState()
+
+    /// A new read of `/me`, never one already under way: that one may still name an address another
+    /// device has replaced. TWIN: Android ui/Screens.kt `refreshEmail`.
+    private func refreshEmail() {
+        Task {
+            do { _ = try await vm.refreshProfile() } catch { vm.reloadSession() }
+        }
+    }
+
+    private func changeEmailDialog(_ pending: String?, close: @escaping () -> Void) -> some View {
+        ChangeEmailDialog(
+            repo: vm.repo,
+            unsentWarning: unsentWarning,
+            // Changing the email bumps token_version — every session is invalidated, so sign out.
+            onChanged: { close(); vm.logout() },
+            onDismiss: close,
+            pendingEmail: pending,
+            enabled: !offline.offline,
+            onIssued: refreshEmail,
+            familyId: session.activeFamilyId,
+            me: session.me
+        )
+        .task { unsentWarning = await vm.signOutQueueLine() }
+    }
 
     var body: some View {
         let repo = vm.repo
@@ -81,7 +107,8 @@ struct SecurityScreen: View {
                             do {
                                 _ = try await repo.api.startEmailVerify()
                                 retries.clear("verify")
-                                vm.reloadSession()
+                                refreshEmail()
+                                verifyBecameChange = nil
                                 verifyEmailOpen = true
                             } catch is CancellationError {
                                 return
@@ -111,7 +138,7 @@ struct SecurityScreen: View {
                             do {
                                 _ = try await repo.api.resendEmailCode()
                                 retries.clear("resend")
-                                vm.reloadSession()
+                                refreshEmail()
                                 emailNote = "Sent."
                             } catch is CancellationError {
                                 return
@@ -133,7 +160,7 @@ struct SecurityScreen: View {
                             do {
                                 try await repo.api.cancelEmailChange()
                                 retries.clear("cancel")
-                                vm.reloadSession()
+                                refreshEmail()
                                 emailNote = CHANGE_CANCELLED_COPY
                             } catch is CancellationError {
                                 return
@@ -265,30 +292,29 @@ struct SecurityScreen: View {
                 onDismiss: { changePwOpen = false }
             )
         }
-        .sheet(isPresented: $changeEmailOpen, onDismiss: { vm.reloadSession() }) {
-            ChangeEmailDialog(
-                repo: repo,
-                unsentWarning: unsentWarning,
-                // Changing the email bumps token_version — every session is invalidated, so sign out.
-                onChanged: { changeEmailOpen = false; vm.logout() },
-                onDismiss: { changeEmailOpen = false },
-                pendingEmail: pendingEmailCode,
-                enabled: emailEditable,
-                onIssued: { vm.reloadSession() },
-                familyId: session.activeFamilyId,
-                me: session.me
-            )
-            .task { unsentWarning = await vm.signOutQueueLine() }
+        // Captured on purpose: nothing else in `body` reads it, so without the capture the sheet would
+        // open on the value from before the tap, and "Enter code" would ask for a new address.
+        .sheet(isPresented: $changeEmailOpen, onDismiss: refreshEmail) { [pendingEmailCode] in
+            changeEmailDialog(pendingEmailCode) { changeEmailOpen = false }
         }
-        .sheet(isPresented: $verifyEmailOpen, onDismiss: { vm.reloadSession() }) {
-            VerifyEmailDialog(
-                repo: repo,
-                email: session.me.email,
-                enabled: emailEditable,
-                onVerified: { vm.reloadSession(); verifyEmailOpen = false },
-                onDismiss: { verifyEmailOpen = false },
-                onIssued: { vm.reloadSession() }
-            )
+        .sheet(isPresented: $verifyEmailOpen, onDismiss: refreshEmail) {
+            if let pending = verifyBecameChange {
+                changeEmailDialog(pending) { verifyEmailOpen = false }
+            } else {
+                VerifyEmailDialog(
+                    repo: repo,
+                    email: session.me.email,
+                    enabled: emailEditable,
+                    onVerified: { refreshEmail(); verifyEmailOpen = false },
+                    onDismiss: { verifyEmailOpen = false },
+                    onIssued: refreshEmail
+                )
+            }
+        }
+        // The code being entered is now for a change started on another device; without one, the
+        // sheet asks for the verify code again. TWIN: Android.
+        .onChange(of: session.me.pending_email) { _, pending in
+            if verifyEmailOpen { verifyBecameChange = pending }
         }
         .onChange(of: "\(session.me.id)|\(session.activeFamilyId)", initial: true) { _, owner in retries.changeOwner(owner) }
         .onChange(of: emailNote) { _, note in

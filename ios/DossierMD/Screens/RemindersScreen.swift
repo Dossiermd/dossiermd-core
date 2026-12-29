@@ -21,7 +21,7 @@ struct RemindersScreen: View {
     let session: Session
     var onChanged: () -> Void = {}
     var unlocked: Bool = true
-    var todayDate: String = isoDate()
+    var todayDate: String = today()
 
     var body: some View {
         NotificationsOffScreen {

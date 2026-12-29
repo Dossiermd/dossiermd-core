@@ -94,6 +94,8 @@ object DoctorSharingCopy {
     const val PROTECTION_NONE = "No password: anyone holding the link can open it."
     const val PRINT_SCOPE_UNSUPPORTED = "Printing this selection is not available here yet. Your selection has been kept."
     const val INVENTORY_HEADING = "Logins and invitations"
+    const val MISSING_PICK = "Not every condition you picked can be shown here, and the report may be refused because of that. If you clear the hidden ones and pick no other, the report covers the whole profile."
+    const val CLEAR_MISSING_PICK = "Clear hidden picks"
 }
 
 data class AccessKind(val key: String, val label: String, val copy: String)
@@ -230,6 +232,8 @@ private fun DoctorSharingFlowBody(
     val conditions = records?.getOrNull()?.rows.orEmpty().filter { it.record_type == "condition" }
     // Effective scope: a preset condition that is not this person's condition is never sent.
     val effectiveConditions = keptConditionSelection(conditionIds, records, conditions.map { ConditionOption(it.id, it.title) })
+    // Kept picks the records that were read don't hold: they limit the report and have no chip.
+    val missingPicks = if (records?.isSuccess == true) effectiveConditions - conditions.mapTo(HashSet()) { it.id } else emptySet()
     val sendable = sendableReportSections(selected, available)
 
     // Null = each section's default window.
@@ -494,6 +498,12 @@ private fun DoctorSharingFlowBody(
                                         label = { Text(c.title) },
                                     )
                                 }
+                            }
+                        }
+                        if (missingPicks.isNotEmpty()) {
+                            MutedText(DoctorSharingCopy.MISSING_PICK)
+                            TextButton(onClick = { conditionIds = effectiveConditions - missingPicks }) {
+                                Text(DoctorSharingCopy.CLEAR_MISSING_PICK)
                             }
                         }
                         MutedText(ReportReviewCopy.UNSUPPORTED_DOMAINS)

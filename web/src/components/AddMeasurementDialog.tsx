@@ -365,7 +365,6 @@ export function AddMeasurementDialog({
   const afterAcknowledged = (body: Body, familyOfWrite: string) => {
     if (body.unit) rememberUnit(body.metric_type, body.unit);
     qc.invalidateQueries({ queryKey: ["events", familyOfWrite] });
-    qc.invalidateQueries({ queryKey: ["notifications", familyOfWrite] });
   };
   // A reading's time put right after the server refused it as future. Every Retry sends it again.
   const corrected = useRef<{ key: string; from: string; to: string } | null>(null);
@@ -374,7 +373,7 @@ export function AddMeasurementDialog({
   const write = useFormWrite<Body, Created>({
     owner,
     send: async (snapshot) => ({ outcome: "confirmed", result: await ownWrite(
-      qc, snapshot.owner.familyId, "measurements", async () => {
+      qc, snapshot.owner.familyId, ["measurements", "notifications"], async () => {
         const { body, key, capturedAtMs, capturedMonoMs } = snapshot, from = body.measured_at!;
         const fixed = () => (corrected.current?.key === key && corrected.current.from === from ? corrected.current.to : null);
         const send = () => api.createMeasurement(snapshot.owner.familyId, { ...body, measured_at: fixed() ?? from }, { idempotencyKey: key });
@@ -392,7 +391,9 @@ export function AddMeasurementDialog({
         // Fence the local refresh as well as the hook's success callback.
         if (!isCurrent(snapshot.owner)) throw new Error("Write owner changed");
         return created;
-      }, (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(snapshot.owner),
+      }, (created) => !("idempotent_replay" in created && created.idempotent_replay === true),
+      // The bell is the whole family's: a change of person must not hold back its refresh.
+      (resource) => resource === "notifications" || isCurrent(snapshot.owner),
     ) }),
     failureMessage: (failure) => (refusedAsFuture(failure) ? CLOCK_AHEAD : null),
     onAcknowledged: (ack, snapshot) => {

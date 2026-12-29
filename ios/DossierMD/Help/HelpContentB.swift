@@ -185,10 +185,16 @@ private let remindersCalendar: [HelpArticle] = [
                     "discussions, AAA, dental and eye checks — and whether each is due, overdue, booked, " +
                     "or up to date based on your own calendar history."
             ),
+            .Heading("What counts"),
+            .Para(
+                "Only an event with the type Screening and an answer to \"Which screening?\" counts. Other " +
+                    "appointments never do, whatever their title. To record one you have already had, add it " +
+                    "to the calendar with its date, choose the screening, then mark it as attended."
+            ),
             .Heading("Schedule one"),
             .Para(
-                "Schedule creates an ordinary calendar event (with a 30-day reminder) that repeats on " +
-                    "the screening's usual recall interval — completing it rolls the series forward like " +
+                "Schedule creates a calendar event marked as that screening (with a 30-day reminder) that " +
+                    "repeats on the screening's usual recall interval — completing it rolls the series forward like " +
                     "any recurring event."
             ),
             .Heading("Family history"),
