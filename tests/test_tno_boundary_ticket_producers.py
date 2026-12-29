@@ -34,6 +34,7 @@ from app.security.principal import Principal
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
 from app.services.measurement import (
     MeasurementValue,
+    Overwrite,
     create_measurement,
     find_overwrite_measurements,
 )
@@ -138,13 +139,17 @@ async def test_overwrite_lookup_audits_the_writers_principal(client):
         async with _db.SessionLocal() as s2:
             before = set((await s2.scalars(select(AuditLog.id))).all())
         with with_vault_bundle(bundle()):
-            found = await find_overwrite_measurements(
+            [found] = await find_overwrite_measurements(
                 s,
                 family_id=fid,
-                member_id=mid,
-                metric_type=MetricType.other,
-                custom_metric="screen_time",
-                measured_at=at,
+                overwrites=[
+                    Overwrite(
+                        member_id=mid,
+                        metric_type=MetricType.other,
+                        custom_metric="screen_time",
+                        measured_at=at,
+                    )
+                ],
                 principal=Principal.worker("tno-writer"),
             )
             await s.commit()

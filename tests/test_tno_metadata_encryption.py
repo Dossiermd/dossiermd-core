@@ -240,7 +240,7 @@ async def test_tno_v3_blinds_and_encrypts_all_clinical_discriminators_filenames_
         with with_vault_bundle(grant_copy2):
             idx = await search_index.get_family_index(db, fid, Principal.user(str(uid)))
             hits = idx.search("serology", 10)
-            assert any(h.kind == "lab" and h.title == "Confidential Serology" for h in hits)
+            assert any(h.kind == "lab_panel" and h.title == "Confidential Serology" for h in hits)
 
         cached = search_index._cache[str(fid)]
         assert cached.entries == []  # zero standing plaintext in LRU RAM cache!

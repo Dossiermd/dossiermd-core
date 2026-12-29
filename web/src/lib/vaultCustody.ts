@@ -313,6 +313,8 @@ export function consumePendingTwofaMuk(challenge: string): Uint8Array | null {
 export async function withPendingTwofaMuk<T>(
   challenge: string,
   round: () => Promise<T>,
+  /** Aborted once the person has left the page: the key is then destroyed, never put back. */
+  signal?: AbortSignal,
 ): Promise<{ result: T; muk: Uint8Array | null; lapsed: boolean }> {
   const lapsedBefore = Boolean(challenge) && lapsedTwofaChallenge === challenge;
   const expiresAt = pendingTwofaExpiresAt;
@@ -322,8 +324,10 @@ export async function withPendingTwofaMuk<T>(
     result = await round();
   } catch (err) {
     if (muk) {
-      stashPendingTwofaMuk(muk, challenge, expiresAt);
-      if (Date.now() >= expiresAt) lapsedTwofaChallenge = challenge;
+      if (!signal?.aborted) {
+        stashPendingTwofaMuk(muk, challenge, expiresAt);
+        if (Date.now() >= expiresAt) lapsedTwofaChallenge = challenge;
+      }
       zeroizeBytes(muk);
     } else if (lapsedBefore) {
       lapsedTwofaChallenge = challenge;
