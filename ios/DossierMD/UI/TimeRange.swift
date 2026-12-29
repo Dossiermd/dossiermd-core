@@ -366,3 +366,49 @@ struct TimeRangeChips: View {
         }
     }
 }
+
+/// The words a [RangeMenu] shows: "90 days", never "90D". TWIN: Android `rangeMenuLabel`,
+/// web `RangeMenu.tsx`.
+func rangeMenuLabel(_ preset: String) -> String {
+    switch preset {
+    case "7d": return "7 days"
+    case "14d": return "14 days"
+    case "30d": return "30 days"
+    case "90d": return "90 days"
+    case "1y": return "1 year"
+    case "all": return "All time"
+    default: return preset
+    }
+}
+
+/// The time range as one pill that opens a list, where a full row of `TimeRangeChips` would push
+/// the health data down. Custom shows the same From/To row. TWIN: Android `RangeMenu`, web `RangeMenu.tsx`.
+struct RangeMenu: View {
+    let value: TimeRangeSel
+    let onChange: (TimeRangeSel) -> Void
+    // The close button on the custom row goes back to the preset it came from.
+    @State private var lastPreset = "30d"
+
+    var body: some View {
+        Group {
+            if value.preset == "custom" {
+                TimeRangeChips(value: value) { onChange($0.preset == "custom" ? $0 : TimeRangeSel(preset: lastPreset)) }
+            } else {
+                MenuPicker(
+                    label: "Time range",
+                    showLabel: false,
+                    options: TIME_RANGE_PRESETS.map { ($0.key, rangeMenuLabel($0.key)) } + [("custom", "Custom…")],
+                    selected: value.preset
+                ) { key in
+                    let day = today()
+                    onChange(key == "custom"
+                        ? TimeRangeSel(preset: "custom", start: minusDays(day, 14), end: day)
+                        : TimeRangeSel(preset: key))
+                }
+            }
+        }
+        .onChange(of: value.preset, initial: true) { _, preset in
+            if preset != "custom" { lastPreset = preset }
+        }
+    }
+}

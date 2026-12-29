@@ -185,7 +185,7 @@ class ArchiveJournalTest {
     fun theNoteCountsTheDamagedDaysTheServerLeftOut() {
         assertNull(leftOutDaysNote(null))
         assertNull(leftOutDaysNote(0))
-        assertEquals("1 damaged journal or cycle day could not be opened, so it is not in this file. The README in the file says which day.", leftOutDaysNote(1))
-        assertEquals("2 damaged journal or cycle days could not be opened, so they are not in this file. The README in the file lists them.", leftOutDaysNote(2))
+        assertEquals("1 journal or cycle day could not be opened, so it is not in this file. The README in the file says which day.", leftOutDaysNote(1))
+        assertEquals("2 journal or cycle days could not be opened, so they are not in this file. The README in the file lists them.", leftOutDaysNote(2))
     }
 }

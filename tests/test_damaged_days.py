@@ -81,13 +81,17 @@ async def _journal(client, unit, h, me, day, **body):
     return response.json()
 
 
+@pytest.mark.parametrize("private", [False, True])
 @pytest.mark.parametrize("damage", [FLIP_LAST, FLIP_HEADER])
 async def test_a_damaged_cycle_day_is_listed_and_replaced_only_on_purpose(
-    client, monkeypatch, damage
+    client, monkeypatch, damage, private
 ):
-    token, unit, me = await _ctx(client, f"damaged-cycle-{damage is FLIP_LAST}@example.com")
+    email = f"damaged-cycle-{damage is FLIP_LAST}-{private}@example.com"
+    token, unit, me = await _ctx(client, email)
     h = _auth(token)
-    saved = await _cycle(client, unit, h, me, _day(-1), flow="heavy")
+    saved = await _cycle(
+        client, unit, h, me, _day(-1), flow="heavy", exclude_from_processing=private
+    )
     await _cycle(client, unit, h, me, _day(0), flow="light")
     await _damage(CycleLog, saved["id"], damage)
 
@@ -352,6 +356,19 @@ async def test_a_key_change_keeps_a_damaged_day_as_damaged(client):
             # The journal is always private; this cycle day is not, so whoever holds only the
             # family key still finds it listed.
             assert _is_private_slot(row.payload_ciphertext) == (model is JournalEntry)
+
+
+async def test_a_locked_day_stops_a_key_change(client):
+    """A copy of its key may still exist, so the change must not make the loss final."""
+    dev, _mid, bad_journal, *_ = await _damaged_family(client, "locked-keys")
+    locked = await _damage(JournalEntry, bad_journal["id"], lambda b: b[:2] + bytes([0, 9]) + b[4:])
+    _, args = new_keys(dev.reg)
+    response = await dev.post(_path(dev), await _body(dev, args))
+    attempt = response.json()["attempt"]
+    assert (attempt["status"], attempt["error"]) == ("failed", "entries_unreadable")
+    async with db.SessionLocal() as session:
+        row = await session.get(JournalEntry, uuid.UUID(bad_journal["id"]))
+        assert row is not None and row.payload_ciphertext == locked
 
 
 async def test_too_many_damaged_days_stop_a_key_change(client, monkeypatch):

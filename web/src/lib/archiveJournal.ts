@@ -26,8 +26,8 @@ export function journalWordsNote(unopened: UnopenedEntries): string | null {
 export function leftOutDaysNote(count: number | undefined): string | null {
   if (!count) return null;
   return count === 1
-    ? "1 damaged journal or cycle day could not be opened, so it is not in this file. The README in the file says which day."
-    : `${count} damaged journal or cycle days could not be opened, so they are not in this file. The README in the file lists them.`;
+    ? "1 journal or cycle day could not be opened, so it is not in this file. The README in the file says which day."
+    : `${count} journal or cycle days could not be opened, so they are not in this file. The README in the file lists them.`;
 }
 
 type Row = { id: string; entry_date: string; text: string; encrypted_text?: string | null; author_user_id?: string | null };

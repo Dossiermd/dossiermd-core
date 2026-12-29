@@ -9,9 +9,9 @@ import java.math.RoundingMode
 import java.text.NumberFormat
 import java.util.Locale
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -79,6 +79,7 @@ import com.dossiermd.data.LabTrendPoint
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.OutlinedTextField
@@ -211,7 +212,7 @@ fun LabsScreen(
         refreshing = panelsState.loading && panelsState.data != null,
     ) {
         if (editable) {
-            OutlinedButton(onClick = { mutationError = null; addOpen = true }, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { mutationError = null; addOpen = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Add lab panel")
             }
         }
@@ -237,10 +238,17 @@ fun LabsScreen(
                     empty = "No test results yet for this person.",
                 ) { list ->
             val observed = list.map { it.panel_type }.distinct()
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
+                if (observed.size > 1) {
+                    ChoiceMenu("Panel type", listOf("" to "All panel types") + observed.map { it to panelTypeLabel(it) }, panelType) {
+                        panelType = it
+                        selectedPanelId = null
+                    }
+                }
                 FilterChip(
                     selected = abnormalOnly,
                     onClick = {
@@ -250,28 +258,8 @@ fun LabsScreen(
                     label = { Text("Abnormal only") },
                 )
             }
-            if (observed.size > 1) {
-                ChipRow(
-                    listOf("" to "All panel types") + observed.map { it to panelTypeLabel(it) },
-                    panelType,
-                ) {
-                    panelType = it
-                    selectedPanelId = null
-                }
-            }
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Per-analyte trend across the selected person's panels.
-                LabTrendSection(
-                    repo = repo,
-                    familyId = fid,
-                    memberId = memberId,
-                    panels = list,
-                    catalog = cat,
-                    refresh = refresh,
-                    onAuthorizationError = rejectIfUnauthorized,
-                    session = session,
-                )
                 val shown = list
                     .filter { panelType.isBlank() || it.panel_type == panelType }
                     .filter { p -> !abnormalOnly || p.results.any { isAbnormalFlag(it.flag) } }
@@ -286,6 +274,19 @@ fun LabsScreen(
                     })))
                 }
                 HistoryContinuation(panelHistory)
+                // Per-analyte trend across the selected person's panels.
+                if (list.any { it.results.isNotEmpty() }) SectionCard {
+                    LabTrendSection(
+                        repo = repo,
+                        familyId = fid,
+                        memberId = memberId,
+                        panels = list,
+                        catalog = cat,
+                        refresh = refresh,
+                        onAuthorizationError = rejectIfUnauthorized,
+                        session = session,
+                    )
+                }
                 MedicalDisclaimer(LAB_DISCLAIMER)
             }
         }
@@ -792,6 +793,8 @@ fun LabTrendSection(
     if (present.isEmpty()) return
     var selected by remember(present) { mutableStateOf(present.first()) }
     val active = if (present.contains(selected)) selected else present.first()
+    // Lab tests are often months apart, so the trend starts on every result. TWIN: web, iOS.
+    var range by remember { mutableStateOf(TimeRangeSel("all")) }
     var retry by remember(memberId, active) { mutableStateOf(0) }
     val trendWindow by featureLoad(session, listOf("labs"), Triple(familyId, memberId to active, "$refresh-$retry")) {
         labsOwnedRequest(onAuthorizationError) { repo.api.analyteTrendHistory(familyId, memberId, active) }
@@ -804,18 +807,6 @@ fun LabTrendSection(
 
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         MutedText("Trend")
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            present.forEach { key ->
-                FilterChip(
-                    selected = active == key,
-                    onClick = { selected = key },
-                    label = { Text(labelOf(key)) },
-                )
-            }
-        }
         // Adapt the analyte's points into the shape MeasurementChart renders (value over time).
         // A series may span units — a lab switching HbA1c from % (DCCT) to mmol/mol (IFCC) is the
         // common real case — so normalise into ONE canonical unit, name it on the axis, and
@@ -833,6 +824,10 @@ fun LabTrendSection(
         val points = chart.points
         val ranges = chart.ranges
         val chartShown = trend?.isSuccess == true && points.size >= 2
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChoiceMenu("Result", present.map { it to labelOf(it) }, active) { selected = it }
+            if (chartShown) RangeMenu(range, onChange = { range = it })
+        }
         if (trend == null) {
             MutedText("Loading trend…")
         } else if (trend?.isFailure == true) {
@@ -843,6 +838,7 @@ fun LabTrendSection(
         } else {
             MeasurementChart(
                 points,
+                range = range,
                 trendCaption = true,
                 formatValue = { formatLabValue(active, it, plotUnit) },
                 refLow = ranges.band?.first,
@@ -862,7 +858,6 @@ fun LabTrendSection(
         }
         HistoryContinuation(trendHistory)
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 // --- add lab panel (write) -------------------------------------------------

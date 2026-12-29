@@ -33,8 +33,8 @@ fun journalWordsNote(unopened: Int?): String? = when (unopened) {
  *  is damaged: the count in its [UNREADABLE_DAYS_HEADER]. */
 fun leftOutDaysNote(count: Int?): String? = when (count) {
     null, 0 -> null
-    1 -> "1 damaged journal or cycle day could not be opened, so it is not in this file. The README in the file says which day."
-    else -> "$count damaged journal or cycle days could not be opened, so they are not in this file. The README in the file lists them."
+    1 -> "1 journal or cycle day could not be opened, so it is not in this file. The README in the file says which day."
+    else -> "$count journal or cycle days could not be opened, so they are not in this file. The README in the file lists them."
 }
 
 const val UNREADABLE_DAYS_HEADER = "X-Archive-Unreadable-Days"

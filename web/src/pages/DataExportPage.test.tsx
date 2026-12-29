@@ -41,6 +41,17 @@ it("does not reuse family's A import capability when B is selected", async () =>
   await waitFor(() => expect(api.unitUsage).toHaveBeenCalledWith("B"));
   expect(screen.queryByLabelText("Import archive file")).toBeNull();
 });
+it("offers both ways to bring data in, and only Integrations to a viewer", async () => {
+  mount();
+  const link = (name: RegExp) => screen.queryByRole("link", { name })?.getAttribute("href");
+  expect(link(/^Import data/)).toBe("/import-data");
+  expect(link(/^Integrations/)).toBe("/integrations");
+  cleanup();
+  owner.role = "viewer";
+  mount();
+  expect(link(/^Import data/)).toBeUndefined();
+  expect(link(/^Integrations/)).toBe("/integrations");
+});
 it("asks for the agreement again when a protected archive becomes a readable one", async () => {
   mount();
   const consent = () => screen.getByRole("checkbox") as HTMLInputElement;
@@ -358,7 +369,7 @@ it.each(["archive-secret", ""])("a download with passphrase %j holds the person'
   await userEvent.click(screen.getByRole("button", { name: /download my archive/i }));
   await userEvent.type(await screen.findByLabelText("Current password"), "secret");
   await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
-  const sealed = "1 damaged journal or cycle day could not be opened, so it is not in this file. The README in the file says which day. The words of 1 journal entry could not be opened on this device, so they are not in this file.";
+  const sealed = "1 journal or cycle day could not be opened, so it is not in this file. The README in the file says which day. The words of 1 journal entry could not be opened on this device, so they are not in this file.";
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Archive downloaded", {
     description: passphrase ? `${sealed} It needs the unlock page to open, so save that page too.` : sealed,
   }), { timeout: 10_000 });

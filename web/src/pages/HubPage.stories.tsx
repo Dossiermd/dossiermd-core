@@ -65,7 +65,7 @@ export const Default: Story = {
 export const SwitchWindow: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await userEvent.click(await c.findByRole("tab", { name: /^30D$/ }));
+    await userEvent.selectOptions(await c.findByLabelText("Time range"), "30d");
     // The selected window renders its seeded answer; HubPage.test covers the pending read.
     await expect(c.getByText("71.5 kg")).toBeTruthy();
   },

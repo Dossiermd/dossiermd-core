@@ -202,7 +202,7 @@ final class ArchiveJournalTests: XCTestCase {
     func testTheNoteCountsTheDamagedDaysTheServerLeftOut() {
         XCTAssertNil(leftOutDaysNote(nil))
         XCTAssertNil(leftOutDaysNote(0))
-        XCTAssertEqual("1 damaged journal or cycle day could not be opened, so it is not in this file. The README in the file says which day.", leftOutDaysNote(1))
-        XCTAssertEqual("2 damaged journal or cycle days could not be opened, so they are not in this file. The README in the file lists them.", leftOutDaysNote(2))
+        XCTAssertEqual("1 journal or cycle day could not be opened, so it is not in this file. The README in the file says which day.", leftOutDaysNote(1))
+        XCTAssertEqual("2 journal or cycle days could not be opened, so they are not in this file. The README in the file lists them.", leftOutDaysNote(2))
     }
 }

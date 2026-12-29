@@ -1014,6 +1014,8 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                             refresh++
                             throw LocalWriteRefusal(CYCLE_DAY_DELETE_CONFLICT)
                         }
+                        // The day is gone: the form empties, and the next save names no revision.
+                        dayReseed = true
                         refresh++
                     }
                 },
