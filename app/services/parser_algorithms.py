@@ -1,6 +1,7 @@
 """Async route parsing through the authenticated runner; no local decoder escape."""
 
 import datetime
+import re
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Any, cast
@@ -122,6 +123,15 @@ def candidate_header(
     )
 
 
+#: Up to 16,000 characters (at most 64,000 UTF-8 bytes), cut after a space where there is one.
+_LINE_PIECE = re.compile(r".{1,15999}\s|.{1,16000}", re.DOTALL)
+
+
+def _short_lines(line: str) -> str:
+    """A line the reader would refuse (a clinical document's section, a minified file), split."""
+    return "\n".join(piece for part in line.splitlines() for piece in _LINE_PIECE.findall(part))
+
+
 async def _candidates(
     text: str,
     payload: bytes | None,
@@ -135,11 +145,12 @@ async def _candidates(
     from app.services.parser_limits import CONTEXT_BYTES, MAX_SECOND_READER_BYTES, admit_text
 
     admit_text(text, 4 * 1024**2)
-    # The reader refuses a longer line. One such line (a minified file, base64) holds no
-    # reading, so it is left empty and the rest of the text keeps its suggestions.
     text = "\n".join(
-        "" if len(line.encode("utf-8")) > CONTEXT_BYTES else line for line in text.split("\n")
+        _short_lines(line) if len(line.encode("utf-8")) > CONTEXT_BYTES else line
+        for line in text.split("\n")
     )
+    if not text:
+        return CandidateResult((), (), None)  # e.g. a photo without text: nothing to read
     # Optional corrupt/oversized stored content is discarded, never a partial JSON prefix.
     if payload is not None and len(payload) > MAX_SECOND_READER_BYTES:
         payload = None

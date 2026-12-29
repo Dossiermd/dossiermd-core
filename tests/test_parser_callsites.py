@@ -1406,8 +1406,15 @@ async def test_api_dicom_admission_evidence(client):
     await test_slices_render_to_png_the_boot_payload_names(client)
 
 
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"A" * 70_000 + b"\nBP 128/82 mmHg\n",
+        b"word " * 14_000 + b"\rBP 128/82 mmHg",  # one line for the reader's limit
+    ],
+)
 async def test_one_very_long_line_does_not_cost_a_document_its_readings(
-    client, configured_parser_client
+    client, configured_parser_client, data
 ):
     import app.db as db
     from app.models.document import ParseStatus
@@ -1416,7 +1423,6 @@ async def test_one_very_long_line_does_not_cost_a_document_its_readings(
     from tests.test_documents import _ctx, _upload_bytes
 
     token, family, member = await _ctx(client, "parser-long-line@example.com")
-    data = b"A" * 70_000 + b"\nBP 128/82 mmHg\n"
     response = await _upload_bytes(client, token, family, member, "long.txt", data, "text/plain")
     ident = UUID(response.json()[0]["id"])
     async with db.SessionLocal() as session:
@@ -1446,7 +1452,27 @@ async def test_a_refused_or_killed_candidate_reader_still_raises(
         await parser_algorithms.extract_candidates_isolated("text", family_id=UUID(int=1))
 
 
-@pytest.mark.parametrize(("pages", "expected"), [(3, "every page"), (8, "vision")])
+def test_a_split_line_keeps_every_word_and_fits_the_reader():
+    from app.services.parser_algorithms import _short_lines
+    from app.services.parser_limits import CONTEXT_BYTES
+
+    line = "Glucose 5.4 mmol/L é " * 10_000
+    pieces = _short_lines(line).split("\n")
+    assert len(pieces) > 1 and max(len(p.encode()) for p in pieces) <= CONTEXT_BYTES
+    assert " ".join(pieces).split() == line.split()
+    assert max(len(p.encode()) for p in _short_lines("\U0001f600" * 70_000).split("\n")) <= (
+        CONTEXT_BYTES
+    )
+
+
+async def test_a_document_without_text_has_no_suggestions(configured_parser_client):
+    from app.services.parser_algorithms import extract_candidates_isolated
+
+    result = await extract_candidates_isolated("", family_id=UUID(int=1))
+    assert (result.measurements, result.labs) == ((), ())
+
+
+@pytest.mark.parametrize(("pages", "expected"), [(5, "every page"), (8, "vision")])
 async def test_vision_text_never_replaces_more_pages_than_it_read(monkeypatch, pages, expected):
     from types import SimpleNamespace
 
@@ -1456,7 +1482,7 @@ async def test_vision_text_never_replaces_more_pages_than_it_read(monkeypatch, p
     from app.services.sandbox import ExtractionCoverage, ParsedDocument
 
     async def parse(*args, **kwargs):
-        coverage = ExtractionCoverage(method="ocr", pages_total=8, pages_read=8)
+        coverage = ExtractionCoverage(method="ocr", pages_total=8, pages_read=4)
         return ParsedDocument("every page", (b"png",) * pages, coverage)
 
     async def vision(rendered, redis=None):
@@ -1476,16 +1502,41 @@ async def test_vision_text_never_replaces_more_pages_than_it_read(monkeypatch, p
     assert (await documents.prepare_document_parse(snapshot)).text == expected
 
 
-async def test_a_key_service_or_storage_outage_is_retried_not_a_failed_parse(
-    client, configured_parser_client, monkeypatch
+async def test_a_buckets_own_error_reads_as_a_storage_outage(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.services import documents
+
+    class Store:
+        async def get(self, ref):
+            raise RuntimeError("EndpointConnectionError")
+
+    monkeypatch.setattr(documents, "blob_store_for", lambda backend: Store())
+    row = SimpleNamespace(file_available=True, storage_backend="s3", storage_ref="family/a.bin")
+    with pytest.raises(OSError, match="blob store unavailable"):
+        await documents.load_document_blob(None, row)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("outage", ["network", "key service", "storage", "missing"])
+async def test_an_outage_is_retried_and_a_missing_file_is_a_failed_parse(
+    client, configured_parser_client, monkeypatch, outage
 ):
     import httpx
+    from fastapi import HTTPException
 
     import app.db as db
+    from app.models.document import ParseStatus
     from app.security.principal import Principal
     from app.services import documents
+    from app.services.blobstore import BlobNotFound
     from tests.test_documents import _ctx, _upload_bytes
 
+    error: Exception = {
+        "network": httpx.ConnectError("synthetic"),
+        "key service": HTTPException(503),
+        "storage": OSError("synthetic"),
+        "missing": BlobNotFound("synthetic"),
+    }[outage]
     token, family, member = await _ctx(client, "parser-outage@example.com")
     response = await _upload_bytes(
         client, token, family, member, "report.txt", b"BP 128/82 mmHg", "text/plain"
@@ -1493,11 +1544,15 @@ async def test_a_key_service_or_storage_outage_is_retried_not_a_failed_parse(
     ident = UUID(response.json()[0]["id"])
 
     async def down(*args):
-        raise httpx.ConnectError("synthetic")
+        raise error
 
     monkeypatch.setattr(documents, "load_document_blob", down)
     async with db.SessionLocal() as session:
-        with pytest.raises(httpx.ConnectError):
-            await documents.parse_document(
-                session, ident, Principal.worker("outage"), retry_transient=True
-            )
+        parse = documents.parse_document(
+            session, ident, Principal.worker("outage"), retry_transient=True
+        )
+        if outage == "missing":
+            assert await parse == ParseStatus.failed
+        else:
+            with pytest.raises(type(error)):
+                await parse
