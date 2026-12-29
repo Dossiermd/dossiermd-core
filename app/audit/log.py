@@ -595,8 +595,12 @@ async def record_audit(
     reason: str | None = None,
     details: AuditDetails | None = None,
     subject_key: str | None = None,
+    actor_family_id: uuid.UUID | None = None,
 ) -> AuditLog:
     """Append an audit row. The caller's transaction commits it.
+
+    ``actor_family_id`` is the family a person of a connected family acts for; it is kept only
+    when it differs from ``family_id``.
 
     The request's address and client come from ``app.audit.context``, and ``sink_pending`` marks
     the row for the off-database copy. ``subject_key`` is kept only on ``login_failed``.
@@ -665,6 +669,7 @@ async def record_audit(
         actor_id=actor_id,
         action=action,
         family_id=family_id,
+        actor_family_id=actor_family_id if actor_family_id != family_id else None,
         resource=fields.resource,
         reason=fields.reason,
         evidence_ids=list(fields.evidence_ids),

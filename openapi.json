@@ -17701,6 +17701,7 @@
               "add",
               "update",
               "cancel",
+              "cancel_series",
               "skip"
             ],
             "title": "Action",
@@ -18549,7 +18550,8 @@
             "enum": [
               "new",
               "reschedule",
-              "cancel"
+              "cancel",
+              "cancel_series"
             ],
             "title": "Kind",
             "type": "string"
@@ -36291,6 +36293,11 @@
             "title": "Emergency Grants",
             "type": "integer"
           },
+          "emergency_requests": {
+            "default": 0,
+            "title": "Emergency Requests",
+            "type": "integer"
+          },
           "incomplete": {
             "default": false,
             "title": "Incomplete",
@@ -39605,6 +39612,10 @@
             "title": "Emergency Grants",
             "type": "integer"
           },
+          "emergency_requests": {
+            "title": "Emergency Requests",
+            "type": "integer"
+          },
           "failed": {
             "title": "Failed",
             "type": "boolean"
@@ -39635,6 +39646,7 @@
           "invitations",
           "schedules_paused",
           "emergency_grants",
+          "emergency_requests",
           "failed"
         ],
         "title": "SecopsPlantedEndedOut",
@@ -67382,7 +67394,7 @@
             }
           },
           {
-            "description": "Filter by actor: 'people' (co-members) or 'system'.",
+            "description": "Filter by actor: 'people' (members and connected families) or 'system'.",
             "in": "query",
             "name": "actor",
             "required": false,
@@ -67395,7 +67407,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Filter by actor: 'people' (co-members) or 'system'.",
+              "description": "Filter by actor: 'people' (members and connected families) or 'system'.",
               "title": "Actor"
             }
           },

@@ -64,7 +64,7 @@ class Suggestion:
 @dataclass
 class Proposal:
     proposal_id: str  # "ics:<part_id>:<n>" or "txt:<n>"
-    kind: Literal["new", "reschedule", "cancel"]
+    kind: Literal["new", "reschedule", "cancel", "cancel_series"]
     date: datetime.date
     time: str | None  # "HH:MM"
     end_time: str | None
@@ -75,4 +75,5 @@ class Proposal:
     confidence: float
     source: Literal["ics", "text"]
     uid_hash: str | None = None
+    visit_on: datetime.date | None = None  # RECURRENCE-ID: the visit of the series it is about
     match_event_id: uuid.UUID | None = None

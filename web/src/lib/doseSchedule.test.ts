@@ -38,6 +38,7 @@ import {
   setRemind,
   setSlotLabel,
   setSlotTime,
+  setZone,
   SLOT_LABELS,
   type SlotLabel,
   slotLabelText,
@@ -505,6 +506,14 @@ describe("editor operations (twin: ported 1:1 to Android/iOS)", () => {
     const s = S({ pattern: "weekdays", weekdays: [3], slots: [slot("08:00")] });
     expect(toggleWeekday(toggleWeekday(s, 0), 4).weekdays).toEqual([0, 3, 4]);
     expect(toggleWeekday(s, 3).weekdays).toEqual([]);
+  });
+
+  // The same vector: TwinLogicTest.kt, TwinLogicTests.swift and tests/test_supplement_schedule.py.
+  it("setZone moves only the zone, and saving keeps it", () => {
+    const sydney = { ...S({ pattern: "daily", slots: [slot("18:00")] }), remind: true, tz: "Australia/Sydney" };
+    const moved = setZone(sydney, "Europe/London");
+    expect(moved).toEqual({ ...sydney, tz: "Europe/London" });
+    expect(normalizeForSave(moved, moved.tz)).toEqual(moved);
   });
 
   it("setRemind(true) gives every untimed slot a time: its label's default, else the next free hour", () => {

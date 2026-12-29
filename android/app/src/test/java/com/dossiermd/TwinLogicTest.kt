@@ -402,6 +402,7 @@ import com.dossiermd.ui.scheduleZone
 import com.dossiermd.ui.scheduleZoneLine
 import com.dossiermd.ui.setPattern
 import com.dossiermd.ui.setRemind
+import com.dossiermd.ui.setZone
 import com.dossiermd.ui.setSlotLabel
 import com.dossiermd.ui.ScheduleTimingRefusal
 import com.dossiermd.ui.TIMING_KEEP_LABEL_TIME
@@ -6570,6 +6571,10 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals("Times are in Australia/Sydney", scheduleZoneLine(sydney, own = "Europe/London"))
         assertEquals("Uses your time zone: Australia/Sydney", scheduleZoneLine(sydney, own = "Australia/Sydney"))
         assertEquals("Uses your time zone: Europe/London", scheduleZoneLine(sydney.copy(tz = null), own = "Europe/London"))
+        // Moving it is the person's own tap: only the zone changes, and saving keeps it.
+        val moved = setZone(sydney, "Europe/London")
+        assertEquals(sydney.copy(tz = "Europe/London"), moved)
+        assertEquals(moved, normalizeForSave(moved, scheduleZone(moved, own = "Asia/Tokyo")))
     }
 
     // --- widget Meds slices (port twin: ios/DossierMD/Data/WidgetRefresh.swift medsSlices) ---
@@ -6715,6 +6720,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals("New appointment", proposalKindLabel("new"))
         assertEquals("Changed appointment", proposalKindLabel("reschedule"))
         assertEquals("Cancelled appointment", proposalKindLabel("cancel"))
+        assertEquals("Cancelled repeating appointment", proposalKindLabel("cancel_series"))
         assertEquals("weird", proposalKindLabel("weird"))
         assertNull(homeInboxLine(0))
         assertEquals("1 forwarded email to file", homeInboxLine(1))
@@ -6791,11 +6797,13 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         // (kind, matched) → actions, default
         val actions = listOf(
             Triple("new", false, listOf("add", "skip")),
-            Triple("new", true, listOf("add", "skip")),
+            Triple("new", true, listOf("add", "update", "skip")),
             Triple("reschedule", true, listOf("update", "add", "skip")),
             Triple("reschedule", false, listOf("add", "skip")),
             Triple("cancel", true, listOf("cancel", "skip")),
             Triple("cancel", false, listOf("skip")),
+            Triple("cancel_series", true, listOf("cancel_series", "cancel", "skip")),
+            Triple("cancel_series", false, listOf("skip")),
             Triple("weird", false, listOf("add", "skip")),
         )
         for ((kind, matched, expected) in actions) {
@@ -6807,6 +6815,8 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals("Add to calendar", proposalActionLabel("add", "reschedule", false))
         assertEquals("Update this event", proposalActionLabel("update", "reschedule", true))
         assertEquals("Cancel this event", proposalActionLabel("cancel", "cancel", true))
+        assertEquals("Cancel only this visit", proposalActionLabel("cancel", "cancel_series", true))
+        assertEquals("Cancel the whole series", proposalActionLabel("cancel_series", "cancel_series", true))
         assertEquals("Skip", proposalActionLabel("skip", "new", false))
         assertEquals("weird", proposalActionLabel("weird", "new", false))
     }

@@ -95,7 +95,7 @@ it("email lookup opens the account panel, then SecureAccountDialog with no alert
       claim_grants: 0,
       invitations: 0,
       schedules_paused: 0,
-      emergency_grants: 0,
+      emergency_grants: 0, emergency_requests: 0,
       failed: false,
     },
   });

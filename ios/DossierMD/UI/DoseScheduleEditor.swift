@@ -56,7 +56,18 @@ struct DoseScheduleEditor: View {
                     onChange: { onChange(setRemind(value, $0)) }
                 )
                 // The zone the times are in: an edited schedule keeps its own.
-                MutedText(scheduleZoneLine(value, own: resolvedTimeZone()))
+                let own = resolvedTimeZone()
+                MutedText(scheduleZoneLine(value, own: own))
+                if scheduleZone(value, own: own) != own {
+                    Button(adoptZoneLabel(own)) {
+                        let moved = setZone(value, own)
+                        onChange(moved)
+                        announce(scheduleZoneLine(moved, own: own))
+                    }
+                    .buttonStyle(.bordered)
+                    .frame(minHeight: 44)
+                    MutedText(adoptZoneHint(own))
+                }
             }
 
             // While the schedule has a problem, describeSchedule would read nonsense ("Every 0

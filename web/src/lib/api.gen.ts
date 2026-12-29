@@ -15827,7 +15827,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "add" | "update" | "cancel" | "skip";
+            action: "add" | "update" | "cancel" | "cancel_series" | "skip";
             /** Date */
             date?: string | null;
             /** Event Id */
@@ -16110,7 +16110,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "new" | "reschedule" | "cancel";
+            kind: "new" | "reschedule" | "cancel" | "cancel_series";
             /** Location */
             location?: string | null;
             /** Match Event Id */
@@ -22743,6 +22743,11 @@ export interface components {
              */
             emergency_grants: number;
             /**
+             * Emergency Requests
+             * @default 0
+             */
+            emergency_requests: number;
+            /**
              * Incomplete
              * @default false
              */
@@ -24012,6 +24017,8 @@ export interface components {
             document_links: number;
             /** Emergency Grants */
             emergency_grants: number;
+            /** Emergency Requests */
+            emergency_requests: number;
             /** Failed */
             failed: boolean;
             /** Intake Links */
@@ -38142,7 +38149,7 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Filter to a single AuditAction value. */
                 action?: string | null;
-                /** @description Filter by actor: 'people' (co-members) or 'system'. */
+                /** @description Filter by actor: 'people' (members and connected families) or 'system'. */
                 actor?: string | null;
                 /** @description Substring match (case-insensitive) on action, projected resource UUID or fixed reason. */
                 q?: string | null;

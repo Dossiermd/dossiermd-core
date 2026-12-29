@@ -180,7 +180,7 @@ the request. An operator can also run `import-archive` with the new family's rec
 
 3. Open **Your data**.
 
-4. Under **Bring data in**, select **Choose a file** and pick `first-archive.zip`.
+4. Under **Import an archive**, select **Choose a file** and pick `first-archive.zip`.
 
    A message reports how many people, records, measurements and documents were imported.
 

@@ -168,7 +168,7 @@ it.each([
 
 // The rescue also ends what this login shared since the alert, and says so.
 const ENDED = { document_links: 1, report_links: 2, intake_links: 0, connection_codes: 0, connection_requests: 1,
-  claim_grants: 0, invitations: 3, schedules_paused: 1, emergency_grants: 0, incomplete: false,
+  claim_grants: 0, invitations: 3, schedules_paused: 1, emergency_grants: 0, emergency_requests: 0, incomplete: false,
   members_joined: 0, connections_made: 0 };
 
 it("lists each ended share with its count, singular or plural, and the joined-logins note", async () => {

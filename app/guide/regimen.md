@@ -127,7 +127,12 @@ and **no reminder is rebuilt** — nor is one when a new client re-sends an unch
 `schedule.tz`, and only a tz-less (legacy) schedule takes the editor's zone (account timezone,
 else device) — so a family member in London correcting the dose on a Sydney user's item never
 moves their 18:00 reminder. The editor's helper line names the zone the schedule will use ("Uses
-your time zone: X" when it is the viewer's own, otherwise "Times are in X"); legacy rule (2) keeps
+your time zone: X" when it is the viewer's own, otherwise "Times are in X"), and beside another
+zone a "Use London time" button (`setZone`) moves the times to the viewer's own, the only way a
+stored zone changes. Doses keep their dates in that move, except that none may be dated after the new
+zone's today (`_pull_back_future_doses`), or it would hide tomorrow's reminder (a dose stays when today
+is no dose day, and so does the last one of a course or of a run of dose days); the hint asks the person
+to check today's doses. Legacy rule (2) keeps
 the current `tz` for the same reason. **An emptied optional field clears it:** in a PATCH an
 explicit `null` clears an optional payload field (`update_supplement`'s `cleared` list) while an
 omitted key is unchanged; web (`x.trim() || null`), Android (`toBody(clear =

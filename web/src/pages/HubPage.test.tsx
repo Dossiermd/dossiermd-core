@@ -179,10 +179,10 @@ describe("HubPage (view mode)", () => {
     });
     expect(await screen.findByText("Walk after dinner.")).toBeTruthy();
     read.mockRejectedValue(new ApiError(403, "denied"));
-    fireEvent.click(screen.getByRole("tab", { name: "90D" }));
+    fireEvent.change(screen.getByLabelText("Time range"), { target: { value: "90d" } });
     expect(await screen.findByText("You don't have access to this.")).toBeTruthy();
     read.mockRejectedValue(new ApiError(503, "unavailable"));
-    fireEvent.click(screen.getByRole("tab", { name: "30D" }));
+    fireEvent.change(screen.getByLabelText("Time range"), { target: { value: "30d" } });
     await waitFor(() => expect(query.isFetching({ queryKey: ["hub-data"] })).toBe(0));
     expect(screen.getByText("You don't have access to this.")).toBeTruthy();
     expect(screen.queryByText("Walk after dinner.")).toBeNull();
@@ -269,10 +269,20 @@ describe("HubPage (view mode)", () => {
     expect(screen.getByRole("button", { name: "Customize" })).toBeTruthy();
   });
 
+  // A hub is usually named after its condition; the header must not say the name twice.
+  it.each([["Diabetes", false], ["Type 2 diabetes", true]])("a hub linked to %s names it under the title: %s", async (title, shown) => {
+    mount(`/hubs/${encodeURIComponent(HUB_ID)}`, demoUnit, {}, (qc) => {
+      qc.setQueryData(["hubs", "fam_demo", "hub", HUB_ID], { ...hub, title: "Diabetes", record_id: "rec-1" });
+      qc.setQueryData(["records", "fam_demo", "complete", "all"], [{ id: "rec-1", member_id: "mem_self", record_type: "condition", title }]);
+    });
+    expect(await screen.findByRole("heading", { name: "Diabetes" })).toBeTruthy();
+    expect(screen.queryByText(`Linked to ${title}`) != null).toBe(shown);
+  });
+
   it("keeps the previous answer while the new window is pending", async () => {
     const read = vi.spyOn(api, "getHubData").mockImplementation(() => new Promise(() => {}));
     mount(`/hubs/${encodeURIComponent(HUB_ID)}`);
-    fireEvent.click(screen.getByRole("tab", { name: /^30D$/ }));
+    fireEvent.change(screen.getByLabelText("Time range"), { target: { value: "30d" } });
     expect(screen.getByText("Walk after dinner.")).toBeTruthy();
     expect(read).toHaveBeenCalledWith("fam_demo", "mem_self", expect.objectContaining({ window: expect.objectContaining({ preset: "30d" }) }));
   });
