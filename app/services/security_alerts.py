@@ -480,11 +480,13 @@ async def notify_export_ordered(
             to=email,
             dedupe_id=f"export-ordered:{family_id}:{user_id}:{requester_id}:{day}",
         )
-    await replace_family_notice(session, family_id, "security_export", [uid for uid, _ in owners])
+    await replace_family_notice(
+        session, family_id, [uid for uid, _ in owners], kind="security_export"
+    )
 
 
 async def replace_family_notice(
-    session: AsyncSession, family_id: uuid.UUID, kind: str, user_ids: Sequence[uuid.UUID]
+    session: AsyncSession, family_id: uuid.UUID, user_ids: Sequence[uuid.UUID], *, kind: str
 ) -> None:
     """One unread ``kind`` bell row for each of these logins, replaced with a fresh id."""
     people = list(

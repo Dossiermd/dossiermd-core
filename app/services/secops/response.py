@@ -508,7 +508,7 @@ async def _report_emergency_changes(user_id: UUID) -> tuple[EmergencyChange, ...
                 )
             ):
                 family_id, at = touched[grant.id]
-                state: Literal["on", "off"] = "on" if grant.active else "off"
+                state: Literal["off", "on"] = "on" if grant.active else "off"
                 changes[grant.id] = EmergencyChange(family_id, grant.id, state, at)
             for family_id in {change.family_id for change in changes.values()}:
                 await _notify_admins(session, family_id)
@@ -533,7 +533,7 @@ async def _notify_admins(session: AsyncSession, family_id: UUID) -> None:
             User.is_demo.is_(False),
         )
     )
-    await replace_family_notice(session, family_id, "emergency_changed", list(admins))
+    await replace_family_notice(session, family_id, list(admins), kind="emergency_changed")
 
 
 async def end_planted(
