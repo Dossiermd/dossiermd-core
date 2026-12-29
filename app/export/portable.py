@@ -143,6 +143,7 @@ from app.security.principal import Principal
 from app.security.rls import grant_session_rls_family
 from app.security.tno_metadata import hydrate_member_names_with_cipher
 from app.services.archive_import import ArchiveTooLarge, InvalidPeriodArchive, UnsupportedArchive
+from app.services.assessment import resolve_stored, stored_questionnaire_key
 from app.services.blob_codec import compress_blob, decompress_blob
 from app.services.blob_mutation import stage_blobs
 from app.services.blobstore import BACKEND_DB, get_blob_store, new_ref
@@ -201,6 +202,7 @@ from app.services.nutrition import decrypt_food
 from app.services.output_encoding import ZipNames
 from app.services.pregnancy import LOG_PAYLOAD_FIELDS as PREGNANCY_LOG_FIELDS
 from app.services.pregnancy import decrypt_log
+from app.services.questionnaire_catalog import SEVERITY_RANK
 from app.services.record_onset import onset_fields
 from app.services.scan_gate import is_servable
 from app.services.scan_state import initial_scan_status
@@ -1578,15 +1580,19 @@ async def _collect(
                     asm.payload_ciphertext, context=asm.aad_context("payload_ciphertext")
                 )
             )
+            questionnaire_key = stored_questionnaire_key(asm, payload)
+            severity, band_severity, flags = resolve_stored(questionnaire_key, payload)
             assessments_out.append(
                 {
                     "member_id": str(asm.member_id),
-                    "questionnaire_key": payload.get("questionnaire_key") or asm.questionnaire_key,
+                    "questionnaire_key": questionnaire_key,
                     "taken_on": asm.taken_on.isoformat(),
                     "score": payload.get("score"),
                     "max_score": payload.get("max_score"),
                     "interpretation": payload.get("interpretation"),
-                    "severity": payload.get("severity"),
+                    "severity": severity,
+                    "band_severity": band_severity,
+                    "flags": flags,
                     "answers": payload.get("answers") or {},
                     "notes": payload.get("notes"),
                     "created_at": _utc(asm.created_at).isoformat(),
@@ -3279,6 +3285,28 @@ def _archive_dose(sup: dict[str, Any]) -> tuple[float | None, str | None]:
     return dose, unit
 
 
+_INVALID_ANSWERS = (
+    "The archive's questionnaire answers are invalid. Export a new archive and try again."
+)
+
+
+def _archive_answers(value: Any) -> dict[str, int]:
+    if not isinstance(value or {}, dict):
+        raise ValueError(_INVALID_ANSWERS)
+    try:
+        return {str(k): int(v) for k, v in (value or {}).items()}
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(_INVALID_ANSWERS) from exc
+
+
+def _archive_severity(value: Any) -> str | None:
+    if value is None:
+        return None
+    if str(value) not in SEVERITY_RANK:
+        raise ValueError(_INVALID_ANSWERS)
+    return str(value)
+
+
 def _archive_recorded_at(value: object) -> datetime.datetime:
     try:
         # An extreme offset can parse yet leave the UTC range ("0001-01-01T00:00+01:00").
@@ -4542,11 +4570,13 @@ async def apply_portable_import(
             )
             session.add(assessment)
             asm_payload: dict[str, Any] = {
-                "answers": asm.get("answers") or {},
+                "answers": _archive_answers(asm.get("answers")),
                 "score": asm.get("score"),
                 "max_score": asm.get("max_score"),
                 "interpretation": asm.get("interpretation"),
-                "severity": asm.get("severity"),
+                # `flags` stay out, so they are worked out again: never a file's own advice.
+                "severity": _archive_severity(asm.get("severity")),
+                "band_severity": _archive_severity(asm.get("band_severity")),
                 "notes": asm.get("notes"),
             }
             if cipher.strict_versioned:

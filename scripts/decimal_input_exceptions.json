@@ -669,13 +669,13 @@
   },
   "E10: Typed numeric arithmetic or cast; no editable string input.": {
     "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt": {
-      "DossierMDRepository.syncHealthNow.upload": ["it . t . epochSecond . toDouble ( )", "minutes . toDouble ( )"],
+      "DossierMDRepository.importHealthWindow.upload": ["it . t . epochSecond . toDouble ( )", "minutes . toDouble ( )"],
       "screenTimeDrafts": ["minutes . toDouble ( )"]
     },
     "android/app/src/main/java/com/dossiermd/health/HealthConnectManager.kt": {
       "HealthConnectManager.context.aggregateDailyTotals": ["it [ StepsRecord . COUNT_TOTAL ] ?. toDouble ( )"],
-      "HealthConnectManager.context.readSamples": ["it . beatsPerMinute . toDouble ( )", "it . beatsPerMinute . toDouble ( )"],
-      "HealthConnectManager.context.readSamples.minutes": ["Duration . between ( it . startTime , it . endTime ) . toMinutes ( ) . toDouble ( )"]
+      "HealthConnectManager.context.exerciseMinutes": ["Duration . between ( start , end ) . toMinutes ( ) . toDouble ( )"],
+      "HealthConnectManager.context.readSamples": ["it . beatsPerMinute . toDouble ( )", "it . beatsPerMinute . toDouble ( )"]
     },
     "android/app/src/main/java/com/dossiermd/ui/AgpChart.kt": {
       "AgpChart.y": ["( ( v - minV ) / ( maxV - minV ) ) . toFloat ( )"],

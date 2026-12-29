@@ -32,6 +32,7 @@ import {
   setRemind,
   setSlotLabel,
   setSlotTime,
+  setZone,
   toggleWeekday,
   labelTimeAnnouncement,
   refusalSlotIndex,
@@ -49,6 +50,7 @@ import {
   type SlotLabel,
 } from "@/lib/doseSchedule";
 import { formatClock, today } from "@/lib/utils";
+import { adoptZoneHint, adoptZoneLabel } from "@/lib/zoneNote";
 
 const WEEKDAYS = [
   { short: "M", name: "Monday" },
@@ -113,7 +115,8 @@ export function DoseScheduleEditor({
   // The zone the times are in: the schedule's own (an edit keeps it), else the one a new or
   // zoneless schedule is saved in — the viewer's. Twin: Android/iOS
   // `scheduleZoneLine`.
-  const zone = value.tz ?? resolvedTimeZone();
+  const own = resolvedTimeZone();
+  const zone = value.tz ?? own;
 
   return (
     <div className="space-y-4">
@@ -151,10 +154,8 @@ export function DoseScheduleEditor({
           <div className="flex items-center justify-between gap-3 rounded-md border p-3">
             <div>
               <p className="text-sm font-medium">Remind me at these times</p>
-              <p className="text-xs text-muted-foreground">
-                {zone === resolvedTimeZone()
-                  ? `Uses your time zone: ${zone}`
-                  : `Times are in ${zone}`}
+              <p role="status" className="text-xs text-muted-foreground">
+                {zone === own ? `Uses your time zone: ${zone}` : `Times are in ${zone}`}
               </p>
             </div>
             <Switch
@@ -163,6 +164,14 @@ export function DoseScheduleEditor({
               aria-label="Remind me"
             />
           </div>
+          {zone !== own && (
+            <div className="space-y-1">
+              <Button type="button" size="sm" variant="outline" onClick={() => onChange(setZone(value, own))}>
+                {adoptZoneLabel(own)}
+              </Button>
+              <p className="text-xs text-muted-foreground">{adoptZoneHint(own)}</p>
+            </div>
+          )}
         </>
       )}
 

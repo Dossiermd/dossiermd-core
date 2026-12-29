@@ -154,8 +154,25 @@ data class HealthSyncResult(
      *  holds none right now ([needsVaultKeysToReplace]). Not offered, so not in [submitted]; they
      *  hold the cursor, and the next sync that has the keys sends them. */
     val heldForKeys: Int = 0,
+    /** Items DossierMD refused for good: the same item gets the same answer on every sync. */
+    val refused: List<RefusedHealthItem> = emptyList(),
     /** False when a part could not be read, or did not reach the server and still can. */
     val complete: Boolean = true,
+    /** Older days are left: a later sync goes on with them. */
+    val moreToSend: Boolean = false,
+    /** What ended the sync before the older days were sent, if a try soon after may get further. */
+    val blockedBy: Exception? = null,
+)
+
+/** One reading, night or workout DossierMD refused, on [day] (or at that instant), and the reason it gave. */
+data class RefusedHealthItem(val what: String, val day: String, val reason: String)
+
+private fun refusedReading(row: MeasurementCreate, detail: MeasurementRejectionDetail) = RefusedHealthItem(
+    what = com.dossiermd.ui.prettyMetric(row.metric_type, row.custom_metric),
+    day = row.total_day ?: row.measured_at.orEmpty(),
+    reason = if (detail.min != null && detail.max != null) {
+        "must be between ${com.dossiermd.ui.entryBoundNumber(detail.min)} and ${com.dossiermd.ui.entryBoundNumber(detail.max)}"
+    } else detail.message ?: "the value or unit is not valid",
 )
 
 /**
@@ -332,6 +349,9 @@ class VaultUnlockFailedException : IllegalStateException(VAULT_UNLOCK_FAILED)
 
 /** The most readings one health batch carries. */
 private const val HEALTH_BATCH = 2000
+
+/** Local days in one slice of a first Health Connect import. Each finished slice is kept. */
+private const val HEALTH_SLICE_DAYS = 14L
 
 /** Single entry point the UI talks to (manual DI; held by [com.dossiermd.DossierMDApp]).
  *  Networking + auth + the Health Connect → encrypted-record sync. */
@@ -3298,10 +3318,6 @@ class DossierMDRepository(
         return CycleImportResult(found = days.size, imported = imported)
     }
 
-    /** Read Health Connect since the last sync and push to the encrypted record via
-     *  the batch endpoint (stamped with our registered source). [HealthSyncResult.incremental]
-     *  is true when we'd synced before, so a zero count means "no NEW data" rather
-     *  than "Health Connect is empty". */
     /** Send the last year again ("Re-import"), each reading in place of the one already stored. Nothing is
      *  deleted first: readings the phone no longer holds, or that are older than a year, stay. One run only:
      *  if it is cut short, the person asks again. A later sync that finished it would undo their corrections. */
@@ -3311,58 +3327,278 @@ class DossierMDRepository(
     /** One sync at a time: the app and its background worker, both on a first sync, would store the same year twice. */
     private val healthSyncLock = kotlinx.coroutines.sync.Mutex()
 
+    /** Read Health Connect since the last sync and push to the encrypted record via
+     *  the batch endpoint (stamped with our registered source). [HealthSyncResult.incremental]
+     *  is true when we'd synced before, so a zero count means "no NEW data" rather
+     *  than "Health Connect is empty". */
     suspend fun syncHealth(session: Session): HealthSyncResult =
         tokens.duringLogin { healthSyncLock.withLock { syncHealthNow(session) } }
 
     private suspend fun syncHealthNow(session: Session, reimport: Boolean = false): HealthSyncResult {
         val memberId = session.selfMemberId ?: error("no personal record to sync into")
-        val familyId = session.activeFamilyId
-        val sourceId = ensureSource(familyId, memberId)
-        val until = Instant.now()
-        // First sync (or after a reset): look back a full year so existing history is
-        // pulled, not just data created since install. Then incremental from the cursor.
-        val lastSyncIso = tokens.lastSync()
-        val cursor = lastSyncIso?.takeUnless { reimport }?.let { runCatching { Instant.parse(it) }.getOrNull() }
-        val incremental = cursor != null
-        // The first sync after a sign-in. Part of the year may be stored already: by an earlier login or
-        // another app, from an archive, or by a first sync that was cut short. Nobody asked to replace
-        // it, so it stays as it is, corrections included, and only what is missing is added.
-        val keepStored = !incremental && !reimport
-        // Overlap the incremental window by a few days. Health Connect source apps (watches,
-        // Fitbit, Oura, OMRON, Google Fit…) commonly write readings LATER but stamped with an
-        // EARLIER time — a pure time-cursor at `since` never sees those back-dated inserts, so
-        // they're lost forever ("no new readings" while data keeps arriving). Re-reading a short
-        // window each sync — with `overwrite` so re-reads replace rather than duplicate — catches
-        // them.
-        val since = if (cursor != null) {
-            minOf(cursor, until.minus(BACKFILL_LOOKBACK_DAYS, ChronoUnit.DAYS))
-        } else {
-            until.minus(365, ChronoUnit.DAYS)
+        val run = HealthRun(
+            familyId = session.activeFamilyId,
+            memberId = memberId,
+            sourceId = ensureSource(session.activeFamilyId, memberId),
+            granted = health.getGrantedPermissions(),
+            until = Instant.now(),
+        )
+        health.startSync()
+        val zone = java.time.ZoneId.systemDefault()
+        fun startOf(day: java.time.LocalDate) = day.atStartOfDay(zone).toInstant()
+        // What another family still waits for is kept for the next sync there.
+        val (ours, elsewhere) = tokens.healthPending().mapNotNull { PendingHealthDays.parse(it) }
+            .partition { it.family == run.familyId }
+        if (reimport) {
+            val complete = importHealthWindow(run, run.until.minus(365, ChronoUnit.DAYS), run.until, HealthImportMode.REPLACE_ALL)
+            // Also what a first import had left to send.
+            if (complete && run.foundAny) {
+                tokens.setLastSync(DateTimeFormatter.ISO_INSTANT.format(run.until), elsewhere.map { it.encoded() }.toSet())
+            }
+            run.readFailure?.let { throw it }
+            return run.result(incremental = false, complete = complete)
         }
-        val grantedPermissions = health.getGrantedPermissions()
+        val today = run.until.atZone(zone).toLocalDate()
+        val yearStart = today.minusDays(365)
+        val cursor = tokens.lastSync()?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        // Without a cursor each sync would read an empty year slice by slice, and use up Health Connect's read limit.
+        if (cursor == null && !health.hasRecords(startOf(yearStart), run.until, run.granted)) {
+            return run.result(incremental = false, complete = true)
+        }
+        var synced = cursor
+        // What is still to send besides the last days: the first import at the start, then what is
+        // left of it, and days that records were written for late.
+        val pending = if (cursor == null) mutableSetOf(PendingHealthDays(run.familyId, yearStart, today)) else {
+            ours.mapNotNull { it.within(yearStart, today) }.toMutableSet()
+        }
+        suspend fun save() = synced?.let {
+            tokens.setLastSync(DateTimeFormatter.ISO_INSTANT.format(it), (pending + elsewhere).map { days -> days.encoded() }.toSet())
+        }
+        var complete = true
+        // Of the last days: what the person started the sync for, so it is reported as a failed sync.
+        var failure: Exception? = null
+        if (cursor == null) {
+            addChangedHealthDays(run, pending, elsewhere)
+        } else {
+            // Overlap the incremental window by a few days. Health Connect source apps (watches,
+            // Fitbit, Oura, OMRON, Google Fit…) commonly write readings LATER but stamped with an
+            // EARLIER time, which a pure time-cursor never sees. Re-reading a short window each
+            // sync, with `overwrite` so re-reads replace rather than duplicate, catches them. The
+            // changes feed names the older days; where it has expired, this window is what is left.
+            val since = minOf(cursor, run.until.minus(BACKFILL_LOOKBACK_DAYS, ChronoUnit.DAYS))
+            addChangedHealthDays(run, pending, elsewhere)
+            complete = try {
+                importHealthWindow(run, since, run.until, HealthImportMode.INCREMENTAL)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                run.failed(e)
+                if (run.blockedBy != null) throw e
+                failure = e
+                false
+            }
+            failure = failure ?: run.readFailure
+            if (complete) {
+                if (run.foundAny) synced = run.until
+                // The late records of the last days went up with them.
+                val sinceDay = since.atZone(zone).toLocalDate()
+                pending.filter { it.changedSince != null && it.last > sinceDay }.forEach {
+                    pending -= it
+                    if (it.first <= sinceDay) pending += it.copy(last = sinceDay)
+                }
+                save()
+            }
+        }
+        // Newest first, a slice at a time. What failed before goes last, so that one item that never
+        // gets through does not keep the rest of the year away. Part of it may be stored already: by an
+        // earlier login or another app, or from an archive. Nobody asked to replace it, so it stays as
+        // it is, corrections included, and only what is missing is added.
+        run.blockedBy = null
+        for (days in pending.sortedWith(compareBy({ it.failed }, { -it.last.toEpochDay() }))) {
+            var rest: PendingHealthDays? = days
+            while (rest != null && run.blockedBy == null && run.heldForKeys == 0) {
+                val first = maxOf(rest.last.minusDays(HEALTH_SLICE_DAYS - 1), rest.first)
+                var refused: Exception? = null
+                val sent = try {
+                    importHealthWindow(
+                        run, startOf(first), minOf(startOf(rest.last.plusDays(1)), run.until),
+                        HealthImportMode.ADD_MISSING, rest.changedSince,
+                    )
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    run.failed(e)
+                    refused = e
+                    false
+                }
+                if (cursor == null && rest.last == today) failure = refused ?: run.readFailure
+                // All of it waits for the keys.
+                if (run.heldForKeys > 0) break
+                pending -= rest
+                if (!sent) pending += rest.copy(first = first, failed = true)
+                rest = if (first > rest.first) rest.copy(last = first.minusDays(1)) else null
+                if (rest != null) pending += rest
+                // An empty sync must NOT pin the window to "now", or history that an app writes
+                // later is never seen.
+                if (synced == null && run.foundAny && refused == null) synced = run.until
+                save()
+            }
+        }
+        failure?.let { throw it }
+        return run.result(incremental = cursor != null, complete = complete && pending.isEmpty(), moreToSend = pending.isNotEmpty())
+    }
+
+    /** Local days still to send. With [changedSince], only what an app wrote after that: the rest of
+     *  those days was sent before, and the person may have corrected or deleted it since. */
+    private data class PendingHealthDays(
+        val family: String, val first: java.time.LocalDate, val last: java.time.LocalDate,
+        val changedSince: Instant? = null, val failed: Boolean = false,
+        val zone: String = java.time.ZoneId.systemDefault().id,
+    ) {
+        fun encoded() = listOf(first, last, changedSince ?: "", failed, zone, family).joinToString("|")
+
+        /** The part between [from] and [today], or null. A day begins at another moment in another
+         *  time zone, so after a journey one more day is taken on both sides. */
+        fun within(from: java.time.LocalDate, today: java.time.LocalDate): PendingHealthDays? {
+            val here = java.time.ZoneId.systemDefault().id
+            val margin = if (zone == here) 0L else 1L
+            return copy(first = maxOf(first.minusDays(margin), from), last = minOf(last.plusDays(margin), today), zone = here)
+                .takeIf { it.first <= it.last }
+        }
+
+        companion object {
+            fun parse(text: String): PendingHealthDays? = runCatching {
+                val parts = text.split("|")
+                val (first, last, changedSince, failed, zone) = parts
+                PendingHealthDays(
+                    parts[5], java.time.LocalDate.parse(first), java.time.LocalDate.parse(last),
+                    changedSince.ifEmpty { null }?.let(Instant::parse), failed.toBoolean(), zone,
+                )
+            }.getOrNull()
+        }
+    }
+
+    /** Adds to [pending] the days of the last year on which Health Connect says records were added or
+     *  changed, and moves on in its feed. */
+    private suspend fun addChangedHealthDays(
+        run: HealthRun, pending: MutableSet<PendingHealthDays>, elsewhere: List<PendingHealthDays>,
+    ) {
+        val types = health.changeTypes(run.granted)
+        // The feed names what was written after the last look at it. An hour more, in case the phone's clock was set back.
+        val since = tokens.healthChangesAt()?.minus(1, ChronoUnit.HOURS) ?: Instant.EPOCH
+        val at = Instant.now()
+        val changes = health.changesSince(tokens.healthChangesToken(), tokens.healthChangesTypes() == types, run.granted) ?: return
+        val today = run.until.atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        val days = changes.days.filterTo(java.util.TreeSet()) { day ->
+            day in today.minusDays(365)..today && pending.none { day in it.first..it.last }
+        }
+        while (days.isNotEmpty()) {
+            val first = days.first()
+            var last = first
+            while (last.plusDays(1) in days) last = last.plusDays(1)
+            days.removeAll { it <= last }
+            pending += PendingHealthDays(run.familyId, first, last, changedSince = since)
+        }
+        tokens.setHealthChanges(changes.token, types, at, (pending + elsewhere).map { it.encoded() }.toSet())
+    }
+
+    private enum class HealthImportMode {
+        /** The last days: each reading in place of an earlier copy, without the family's keys where that works. */
+        INCREMENTAL,
+
+        /** The first import: with the keys, or the server does not find a reading that came from an
+         *  archive or another app and stores it twice. What is stored stays. */
+        ADD_MISSING,
+
+        /** "Re-import": with the keys, in place of what is stored. */
+        REPLACE_ALL,
+    }
+
+    /** What one sync has done so far, over all its windows. */
+    private class HealthRun(
+        val familyId: String, val memberId: String, val sourceId: String, val granted: Set<String>, val until: Instant,
+    ) {
         var accepted = 0
         var skippedCloud = 0
         var readingsSkippedCloud = 0
         var skippedStored = 0
         var heldForKeys = 0
         var found = 0
+        // Sleep sessions and workouts go up one POST per item, and each can fail on its own. Any
+        // item a later sync could still send keeps its window open ([HealthItemUpload.UNSENT]).
+        var sleepFound = false
+        var sleepImported = 0
+        var sleepFailed = 0
+        var workoutsFailed = 0
+        val refused = mutableListOf<RefusedHealthItem>()
+
+        /** Set when the server cannot be reached or takes nothing now, so further slices would fail too. */
+        var blockedBy: Exception? = null
+
+        /** Health Connect could not read the nights or workouts of a window. The rest is still sent first. */
+        var readFailure: Exception? = null
+
+        fun failed(error: Exception) {
+            if (error !is retrofit2.HttpException || error.code() in setOf(401, 403, 404, 408, 428, 429, 502, 503, 504)) blockedBy = error
+        }
+
+        fun refuse(what: String, day: String, error: retrofit2.HttpException) {
+            refused += RefusedHealthItem(what, day, com.dossiermd.ui.friendlyWriteError(error, "no reason given"))
+        }
+
+        /** Nights count: a phone that shares only sleep has no readings. */
+        val foundAny get() = found > 0 || sleepFound
+
+        fun result(incremental: Boolean, complete: Boolean, moreToSend: Boolean = false) = HealthSyncResult(
+            count = accepted,
+            incremental = incremental,
+            submitted = found - readingsSkippedCloud - skippedStored - heldForKeys,
+            sleepImported = sleepImported,
+            sleepFailed = sleepFailed,
+            sleepFound = sleepFound,
+            workoutsFailed = workoutsFailed,
+            skippedCloud = skippedCloud + readingsSkippedCloud,
+            skippedStored = skippedStored,
+            heldForKeys = heldForKeys,
+            refused = refused,
+            complete = complete,
+            moreToSend = moreToSend,
+            blockedBy = blockedBy,
+        )
+    }
+
+    /** Send what Health Connect holds from [since] to [until]. False when a part could not be read, or
+     *  did not reach the server and still can. A failed upload of readings throws. With [changedSince],
+     *  only what an app wrote after that, and the totals of the days it wrote for. */
+    private suspend fun importHealthWindow(
+        run: HealthRun, since: Instant, until: Instant, mode: HealthImportMode, changedSince: Instant? = null,
+    ): Boolean {
+        val familyId = run.familyId
+        val memberId = run.memberId
+        val keepStored = mode == HealthImportMode.ADD_MISSING
+        var unsent = 0
+        val foundBefore = run.found
+        val heldBefore = run.heldForKeys
         // `rawApi`, like every background uploader here: `repo.api`'s known-offline
         // short-circuit fails the call without trying while the process is marked offline,
         // which a worker's process can stay for as long as it lives (no screen, no recovery).
         suspend fun upload(chunk: List<MeasurementCreate>, backgroundWrite: String?) {
             try {
-                val receipt = rawApi.batchDevice(
+                val receipt = boundedUpload { rawApi.batchDevice(
                     familyId,
                     MeasurementBatch(
-                        source_id = sourceId,
+                        source_id = run.sourceId,
                         keep_stored = keepStored && backgroundWrite == null,
                         measurements = chunk,
                     ),
                     backgroundWrite = backgroundWrite,
-                )
-                accepted += receipt.measurements.size
-                readingsSkippedCloud += receipt.skipped_cloud
-                skippedStored += receipt.skipped_stored
+                ) }
+                run.accepted += receipt.measurements.size
+                run.readingsSkippedCloud += receipt.skipped_cloud
+                run.skippedStored += receipt.skipped_stored
+                receipt.rejected.forEach { refusal ->
+                    chunk.getOrNull(refusal.index)?.let { row -> run.refused += refusedReading(row, refusal.detail) }
+                }
             } catch (e: retrofit2.HttpException) {
                 // Defence in depth: the server no longer 404s a batch over a deleted source
                 // (app/api/measurement.py batch_log_measurements treats an unknown-but-not-
@@ -3391,8 +3627,8 @@ class DossierMDRepository(
         // keys sends them. Any other failure fails the sync, as above.
         suspend fun sendKeyed(atLeast: Int) {
             // Once refused, the rest would be too: a full year has many.
-            if (heldForKeys > 0) {
-                heldForKeys += keyedRows.size
+            if (run.heldForKeys > 0) {
+                run.heldForKeys += keyedRows.size
                 keyedRows.clear()
             }
             // A replacement goes after the reading it replaces, which may still wait above.
@@ -3403,54 +3639,44 @@ class DossierMDRepository(
                     upload(chunk, null)
                 } catch (e: retrofit2.HttpException) {
                     if (e.code() != 428) throw e
-                    heldForKeys += chunk.size
+                    run.heldForKeys += chunk.size
                 }
                 keyedRows.subList(0, chunk.size).clear()
             }
         }
+        fun row(it: com.dossiermd.health.HcSample) = MeasurementCreate(
+            member_id = memberId,
+            metric_type = it.metricType,
+            custom_metric = it.customMetric,
+            value = it.value,
+            value2 = it.value2,
+            unit = it.unit,
+            measured_at = DateTimeFormatter.ISO_INSTANT.format(it.measuredAt),
+            source = "health_app",
+            // The originating app under Health Connect (Fitbit / Samsung Health / …), for
+            // per-reading provenance. Null for aggregated daily totals (no single origin).
+            source_app = it.originApp?.take(120),
+            total_day = it.totalDay?.toString(),
+            // The server replaces only the same phone writer (health_app and device count as one
+            // source family, keyed by source_app), so other apps' and manual readings at the
+            // same time stay. A day's total grows, so every sync replaces it.
+            overwrite = !keepStored || it.totalDay != null,
+        )
         // Each part is sent as it is read: a year of heart rate does not fit in memory.
-        val readComplete = health.readSamples(since, until, grantedPermissions) { part ->
+        val readComplete = health.readSamples(since, until, run.granted, changedSince) { part ->
             // Collapse only exact duplicates. Identical values from different writers stay apart
             // so the server can drop the cloud-covered one and keep the other.
             val samples = part.distinct()
-            val rows = samples.map {
-                MeasurementCreate(
-                    member_id = memberId,
-                    metric_type = it.metricType,
-                    custom_metric = it.customMetric,
-                    value = it.value,
-                    value2 = it.value2,
-                    unit = it.unit,
-                    measured_at = DateTimeFormatter.ISO_INSTANT.format(it.measuredAt),
-                    source = "health_app",
-                    // The originating app under Health Connect (Fitbit / Samsung Health / …), for
-                    // per-reading provenance. Null for aggregated daily totals (no single origin).
-                    source_app = it.originApp?.take(120),
-                    total_day = it.totalDay?.toString(),
-                    // The server replaces only the same phone writer (health_app and device count as one
-                    // source family, keyed by source_app), so other apps' and manual readings at the
-                    // same time stay. A day's total grows, so every sync replaces it.
-                    overwrite = !keepStored || it.totalDay != null,
-                )
-            }
-            found += rows.size
+            val rows = samples.map(::row)
+            run.found += rows.size
             // A full year goes up with the keys: without them the server does not find a reading
             // that came from an archive or another app, and would store it twice.
-            rows.forEach { (if (!incremental || needsVaultKeysToReplace(it)) keyedRows else keylessRows) += it }
+            rows.forEach { (if (mode != HealthImportMode.INCREMENTAL || needsVaultKeysToReplace(it)) keyedRows else keylessRows) += it }
             sendKeyless(HEALTH_BATCH + 1)
             sendKeyed(HEALTH_BATCH + 1)
         }
         sendKeyless(1)
         sendKeyed(1)
-        // Sleep sessions and workouts go up one POST per item, and each can fail on its own. Every
-        // failure used to vanish into runCatching, and the cursor then advanced on the measurements
-        // alone — BACKFILL_LOOKBACK_DAYS behind it, a night that failed a week ago was never re-read.
-        // So both loops count what did not upload, and any item a later sync could still send holds
-        // the cursor (UNSENT, below).
-        var sleepImported = 0
-        var sleepFailed = 0
-        var workoutsFailed = 0
-        var unsent = 0
         // Import sleep sessions with their stage segments (powers the hypnogram). Dedup by
         // night_of so re-syncs don't create duplicate health_app entries.
         val zone = java.time.ZoneId.systemDefault()
@@ -3465,26 +3691,42 @@ class DossierMDRepository(
         // The server keeps one entry per night, so of several sessions ending on one day the most
         // sleep is offered first. A session without stages counts for half its length: a similar one
         // with stages wins over it, a nap with stages does not.
-        val sessions = health.readSleepSessions(since, until, grantedPermissions)
+        // A night belongs to the window it ends in, and may begin before it.
+        // From midnight, or a nap after [since] would take the place of that day's night.
+        val sleepSince = since.atZone(zone).toLocalDate().atStartOfDay(zone).toInstant()
+        val sessions = try {
+            health.readSleepSessions(sleepSince.minus(1, ChronoUnit.DAYS), until, run.granted, changedSince)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            run.readFailure = run.readFailure ?: e
+            unsent++
+            emptyList()
+        }
+            .filter { it.end >= sleepSince && (until == run.until || it.end < until) }
             .sortedByDescending { asleepMinutes(it) ?: (java.time.Duration.between(it.start, it.end).seconds / 120.0) }
+        val firstDay = since.atZone(zone).toLocalDate().toString()
+        val lastDay = until.atZone(zone).toLocalDate().toString()
         if (sessions.isNotEmpty()) {
+            run.sleepFound = true
             // A failed duplicate check sends no night: read as "none on the server yet" it
             // re-POSTed every night in the window (a whole year on a first sync) as a burst of
             // 409s. They are counted instead and hold the cursor, as the workout loop below does
             // and the iOS twin (DossierMDRepository.swift syncHealth) does.
             val existingNights = try {
-                api.sleepEntries(familyId, memberId)
+                boundedUpload { rawApi.sleepEntries(familyId, memberId, start = firstDay, end = lastDay) }
                     .filter { it.source == "health_app" }
                     .map { it.night_of }
                     .toMutableSet()
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                run.failed(e)
                 null
             }
             if (existingNights == null) {
                 val nights = sessions.map { it.end.atZone(zone).toLocalDate() }.distinct().size
-                sleepFailed += nights
+                run.sleepFailed += nights
                 unsent += nights
             } else sessions.forEach { s ->
                 val night = s.end.atZone(zone).toLocalDate().toString()
@@ -3496,8 +3738,8 @@ class DossierMDRepository(
                     SleepStage(it.stage, DateTimeFormatter.ISO_INSTANT.format(it.start), DateTimeFormatter.ISO_INSTANT.format(it.end))
                 }.ifEmpty { null }
                 val asleep = asleepMinutes(s)
-                val upload = uploadHealthItem {
-                    api.createSleep(
+                val upload = uploadHealthItem(run::failed, { run.refuse("Sleep", night, it) }) {
+                    rawApi.createSleep(
                         familyId,
                         idempotencyKey = idempotencyKey,
                         body = SleepEntryCreate(
@@ -3514,12 +3756,12 @@ class DossierMDRepository(
                     )
                 }
                 when (upload) {
-                    HealthItemUpload.STORED -> { existingNights += night; sleepImported++ }
+                    HealthItemUpload.STORED -> { existingNights += night; run.sleepImported++ }
                     HealthItemUpload.ALREADY_STORED -> existingNights += night
-                    HealthItemUpload.SKIPPED_CLOUD -> skippedCloud++
-                    HealthItemUpload.REFUSED -> sleepFailed++
+                    HealthItemUpload.SKIPPED_CLOUD -> run.skippedCloud++
+                    HealthItemUpload.REFUSED -> run.sleepFailed++
                     // The next sync sends it. Another session of that night must not take its place now.
-                    HealthItemUpload.UNSENT -> { existingNights += night; sleepFailed++; unsent++ }
+                    HealthItemUpload.UNSENT -> { existingNights += night; run.sleepFailed++; unsent++ }
                 }
             }
         }
@@ -3527,10 +3769,13 @@ class DossierMDRepository(
         // the flat exercise-minutes metric. Re-syncs skip a session whose Health Connect ID is on
         // the record, and one that is there without it ([StoredWorkout]). Route points ride the normal create path
         // (server computes the Tier-0 summary + encrypts the track).
-        val startDay = since.atZone(zone).toLocalDate().toString()
         var workoutsListed = false
         var existing: MutableList<StoredWorkout>? = null
-        health.readExerciseSessions(since, until, grantedPermissions) { hcWorkouts ->
+        // One that another app began just before midnight may be the same workout.
+        val firstWorkoutDay = since.atZone(zone).toLocalDate().minusDays(1).toString()
+        try { health.readExerciseSessions(since, until, run.granted, changedSince) { page ->
+            // One that began before this window belongs to the one before it.
+            val hcWorkouts = page.filter { mode != HealthImportMode.ADD_MISSING || it.start >= since }
             // The server refuses only a second copy of the same ID. So a lookup that failed is not
             // "none on the server yet": read that way, it would re-POST workouts that are stored
             // without one. Send none this time, and keep the window open instead.
@@ -3538,10 +3783,11 @@ class DossierMDRepository(
                 workoutsListed = true
                 val listed = try {
                     // Every page of the window, or none: a prefix would re-POST the unread rest.
-                    api.workoutSessionHistory(familyId, memberId, start = startDay, end = null).takeIf { it.complete }?.items
+                    boundedUpload { rawApi.workoutSessionHistory(familyId, memberId, start = firstWorkoutDay, end = lastDay) }.takeIf { it.complete }?.items
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    run.failed(e)
                     null
                 }
                 existing = listed
@@ -3564,7 +3810,7 @@ class DossierMDRepository(
                 val minutes = java.time.Duration.between(w.start, w.end).toMinutes()
                 if (minutes <= 0) return@forEach
                 if (known == null) {
-                    workoutsFailed++
+                    run.workoutsFailed++
                     unsent++
                     return@forEach
                 }
@@ -3577,11 +3823,17 @@ class DossierMDRepository(
                     known[typedIn] = workout
                     return@forEach
                 }
+                // With its reading first: once the workout is known, a retry would leave the reading out.
+                if (changedSince != null) {
+                    run.found++
+                    keyedRows += row(health.exerciseMinutes(w.start, w.end).copy(originApp = w.originApp))
+                    sendKeyed(1)
+                }
                 // Keyed per synced workout, as each night above: a re-send of this request (an auth
                 // refresh) replays its receipt; a later sync skips it by the read above.
                 val idempotencyKey = java.util.UUID.randomUUID().toString()
-                val upload = uploadHealthItem {
-                    api.logWorkout(
+                val upload = uploadHealthItem(run::failed, { run.refuse("Workout", day, it) }) {
+                    rawApi.logWorkout(
                         familyId,
                         idempotencyKey = idempotencyKey,
                         body = WorkoutSessionCreate(
@@ -3606,47 +3858,41 @@ class DossierMDRepository(
                 }
                 when (upload) {
                     HealthItemUpload.STORED, HealthItemUpload.ALREADY_STORED -> known += workout
-                    HealthItemUpload.SKIPPED_CLOUD -> skippedCloud++
-                    HealthItemUpload.REFUSED -> workoutsFailed++
-                    HealthItemUpload.UNSENT -> { workoutsFailed++; unsent++ }
+                    HealthItemUpload.SKIPPED_CLOUD -> run.skippedCloud++
+                    HealthItemUpload.REFUSED -> run.workoutsFailed++
+                    HealthItemUpload.UNSENT -> { run.workoutsFailed++; unsent++ }
                 }
             }
+        } } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            if (e is java.io.IOException || e is retrofit2.HttpException) run.failed(e)
+            run.readFailure = run.readFailure ?: e
+            unsent++
         }
-        // Only advance the cursor once we've actually imported something. An empty sync
-        // must NOT pin the window to "now", or backfilled history (older timestamps) is
-        // never seen on later syncs. Nights count: a phone that shares only sleep has no readings.
         // A successful batch commits every valid row; omitted rows are permanent validation
         // skips or validated duplicate merges (app/api/measurement.py), not transient failures.
         // Failed uploads throw; incomplete Health Connect reads, unsent sleep/workouts and
         // readings held for the family's keys keep the window open, so the cursor never moves
         // past data still eligible for retry.
-        if ((found > 0 || sessions.isNotEmpty()) && readComplete && unsent == 0 && heldForKeys == 0) {
+        val complete = readComplete && unsent == 0 && run.heldForKeys == heldBefore
+        if (complete && run.found == foundBefore && sessions.isNotEmpty()) {
             // Nights alone post no readings, and only the batch records the sync on the source. The
             // nights are stored already, so a failure here only leaves "last synced" behind.
-            if (found == 0) {
-                try {
-                    upload(emptyList(), Network.BACKGROUND_WRITE_VALUE)
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                }
+            try {
+                upload(emptyList(), Network.BACKGROUND_WRITE_VALUE)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
             }
-            tokens.setLastSync(DateTimeFormatter.ISO_INSTANT.format(until))
         }
-        return HealthSyncResult(
-            count = accepted,
-            incremental = incremental,
-            submitted = found - readingsSkippedCloud - skippedStored - heldForKeys,
-            sleepImported = sleepImported,
-            sleepFailed = sleepFailed,
-            sleepFound = sessions.isNotEmpty(),
-            workoutsFailed = workoutsFailed,
-            skippedCloud = skippedCloud + readingsSkippedCloud,
-            skippedStored = skippedStored,
-            heldForKeys = heldForKeys,
-            complete = readComplete && unsent == 0 && heldForKeys == 0,
-        )
+        return complete
     }
+
+    /** One request of a sync, bounded: on a link that trickles, the socket timeouts never fire. */
+    private suspend fun <T : Any> boundedUpload(send: suspend () -> T): T =
+        kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.LONG_REQUEST_DEADLINE_MS) { send() }
+            ?: throw java.net.SocketTimeoutException("no answer in time")
 
     /** A workout on the record, as far as the Health Connect sync needs it to know it again. */
     private class StoredWorkout(
@@ -3697,8 +3943,10 @@ class DossierMDRepository(
         UNSENT,
     }
 
-    private suspend fun uploadHealthItem(send: suspend () -> Unit): HealthItemUpload = try {
-        send()
+    private suspend fun uploadHealthItem(
+        unsent: (Exception) -> Unit, refused: (retrofit2.HttpException) -> Unit, send: suspend () -> Unit,
+    ): HealthItemUpload = try {
+        boundedUpload { send() }
         HealthItemUpload.STORED
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
@@ -3711,11 +3959,12 @@ class DossierMDRepository(
                 }.getOrDefault(false)
                 if (cloud) HealthItemUpload.SKIPPED_CLOUD else HealthItemUpload.ALREADY_STORED
             }
-            401, 403, 408, 428, 429 -> HealthItemUpload.UNSENT
-            in 400..499 -> HealthItemUpload.REFUSED
-            else -> HealthItemUpload.UNSENT
+            401, 403, 408, 428, 429 -> { unsent(e); HealthItemUpload.UNSENT }
+            in 400..499 -> { refused(e); HealthItemUpload.REFUSED }
+            else -> { unsent(e); HealthItemUpload.UNSENT }
         }
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        unsent(e)
         HealthItemUpload.UNSENT
     }
 

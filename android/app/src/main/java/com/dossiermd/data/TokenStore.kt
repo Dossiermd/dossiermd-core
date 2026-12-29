@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
@@ -678,6 +679,12 @@ class TokenStore(
     // "_v2": the v1 cursor advanced even on empty syncs, pinning the window to "now"
     // and hiding backfilled history. Bumping the key resets that stale cursor once.
     private val lastSync = stringPreferencesKey("last_sync_v2")
+    // Older days still to send: what is left of the first import, and days written late.
+    private val healthPending = stringSetPreferencesKey("health_pending")
+    // Health Connect's changes feed: where we are in it, the record types it is for, and when it was read.
+    private val healthChangesToken = stringPreferencesKey("health_changes_token")
+    private val healthChangesTypes = stringSetPreferencesKey("health_changes_types")
+    private val healthChangesAt = stringPreferencesKey("health_changes_at")
     private val healthGranted = stringPreferencesKey("health_access_granted")
     private val theme = stringPreferencesKey("theme_mode")
     private val accent = stringPreferencesKey("accent")
@@ -1746,9 +1753,30 @@ class TokenStore(
      *  the next sync instead of reusing a dead id forever. */
     suspend fun clearHealthSourceId() = editPrefs { it.remove(sourceId) }.let { }
     suspend fun lastSync(): String? = context.dataStore.data.first()[lastSync]
-    suspend fun setLastSync(iso: String) = editPrefs { it[lastSync] = iso }.let { }
+    /** [pending]: the older days still to send. */
+    suspend fun setLastSync(iso: String, pending: Set<String> = emptySet()) = editPrefs {
+        it[lastSync] = iso
+        it[healthPending] = pending
+    }.let { }
+    suspend fun healthPending(): Set<String> = context.dataStore.data.first()[healthPending].orEmpty()
 
-    suspend fun clearLastSync() = editPrefs { it.remove(lastSync) }.let { }
+    suspend fun clearLastSync() = editPrefs {
+        listOf(lastSync, healthChangesToken, healthChangesAt).forEach { key -> it.remove(key) }
+        listOf(healthChangesTypes, healthPending).forEach { key -> it.remove(key) }
+    }.let { }
+
+    suspend fun healthChangesToken(): String? = context.dataStore.data.first()[healthChangesToken]
+    suspend fun healthChangesTypes(): Set<String> = context.dataStore.data.first()[healthChangesTypes].orEmpty()
+    suspend fun healthChangesAt(): java.time.Instant? =
+        context.dataStore.data.first()[healthChangesAt]?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
+
+    /** In one edit: once the feed has moved on, only [pending] still names what it reported. */
+    suspend fun setHealthChanges(token: String, types: Set<String>, at: java.time.Instant, pending: Set<String>) = editPrefs {
+        it[healthChangesToken] = token
+        it[healthChangesTypes] = types
+        it[healthChangesAt] = at.toString()
+        it[healthPending] = pending
+    }.let { }
 
     /** Whether Health Connect access was confirmed granted on a prior check — armed while we
      *  hold access, so a later loss (revoked in system settings, or reset by an OS/app update)

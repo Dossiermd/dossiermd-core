@@ -99,6 +99,7 @@ fun proposalKindLabel(kind: String): String = when (kind) {
     "new" -> "New appointment"
     "reschedule" -> "Changed appointment"
     "cancel" -> "Cancelled appointment"
+    "cancel_series" -> "Cancelled repeating appointment"
     else -> kind
 }
 
@@ -113,6 +114,12 @@ private fun zoneCity(tz: String): String = tz.substringAfterLast('/').replace('_
 /** The editor's switch that gives a reminder without a zone the account's.
  *  TWIN: web/src/lib/zoneNote.ts ↔ iOS UI/Inbox.swift. */
 fun adoptZoneLabel(accountTz: String): String = "Use ${zoneCity(accountTz)} time"
+
+/** The dose schedule editor's line under that switch: it moves the whole family's reminders.
+ *  TWIN: web/src/lib/zoneNote.ts ↔ iOS UI/Inbox.swift. */
+fun adoptZoneHint(accountTz: String): String =
+    "Everyone's reminders for this will come at these times in ${zoneCity(accountTz)}. " +
+        "After you save, check which of today's doses are marked as taken."
 
 /** The "N forwarded emails to file" line; null when nothing is waiting. */
 fun homeInboxLine(n: Int): String? = when {
@@ -152,6 +159,9 @@ fun inboxNotificationTitle(kind: String): String? = when (kind) {
 fun proposalActions(kind: String, matched: Boolean): List<String> = when (kind) {
     "reschedule" -> if (matched) listOf("update", "add", "skip") else listOf("add", "skip")
     "cancel" -> if (matched) listOf("cancel", "skip") else listOf("skip")
+    "cancel_series" -> if (matched) listOf("cancel_series", "cancel", "skip") else listOf("skip")
+    // A new date for a series whose last visit was cancelled: a rebooked visit, or the open one moved.
+    "new" -> if (matched) listOf("add", "update", "skip") else listOf("add", "skip")
     else -> listOf("add", "skip")
 }
 
@@ -161,7 +171,8 @@ fun defaultProposalAction(kind: String, matched: Boolean): String = proposalActi
 fun proposalActionLabel(action: String, kind: String, matched: Boolean): String = when (action) {
     "add" -> if (kind == "reschedule" && matched) "Add as new" else "Add to calendar"
     "update" -> "Update this event"
-    "cancel" -> "Cancel this event"
+    "cancel" -> if (kind == "cancel_series") "Cancel only this visit" else "Cancel this event"
+    "cancel_series" -> "Cancel the whole series"
     "skip" -> "Skip"
     else -> action
 }
@@ -321,7 +332,7 @@ fun isoToEpochMs(iso: String?): Long? {
 
 /** What the user chose for one appointment proposal, plus any edits made in the event form. */
 data class ProposalChoice(
-    val action: String, // add | update | cancel | skip
+    val action: String, // add | update | cancel | cancel_series | skip
     val eventId: String? = null,
     val date: String? = null,
     val time: String? = null,
@@ -329,18 +340,22 @@ data class ProposalChoice(
     val location: String? = null,
 )
 
-/** The choice before the user touches a proposal: the twin's default action; only update/cancel
- *  target the matched event. */
-fun defaultProposalChoice(p: InboxProposalOut): ProposalChoice {
-    val action = defaultProposalAction(p.kind, p.match_event_id != null)
-    return ProposalChoice(action, if (action == "update" || action == "cancel") p.match_event_id else null)
+/** The actions that change the matched event. */
+private val EVENT_ACTIONS = setOf("update", "cancel", "cancel_series")
+
+/** What a proposal will do now: the user's choice while the proposal still offers it, else the
+ *  default. The server matches again on every read, so the event is always the one on screen. Only
+ *  [EVENT_ACTIONS] target it. */
+fun currentChoice(p: InboxProposalOut, chosen: ProposalChoice?): ProposalChoice {
+    val offered = proposalActions(p.kind, p.match_event_id != null)
+    return withAction(p, chosen, chosen?.action?.takeIf { it in offered } ?: offered.first())
 }
 
-/** Switch a proposal's action, keeping any edits; only update/cancel target the matched event. */
+/** Switch a proposal's action, keeping any edits; only [EVENT_ACTIONS] target the matched event. */
 fun withAction(p: InboxProposalOut, prev: ProposalChoice?, action: String): ProposalChoice =
     (prev ?: ProposalChoice(action)).copy(
         action = action,
-        eventId = if (action == "update" || action == "cancel") p.match_event_id else null,
+        eventId = if (action in EVENT_ACTIONS) p.match_event_id else null,
     )
 
 /** Seed for the canonical event form's draft mode: the user's edits, else the proposal. */
@@ -491,7 +506,7 @@ fun buildFileRequest(
         `private` = keepPrivate,
         parts = fileParts,
         appointments = proposals.map { p ->
-            val c = if (keepPrivate) ProposalChoice("skip") else choices[p.proposal_id] ?: defaultProposalChoice(p)
+            val c = if (keepPrivate) ProposalChoice("skip") else currentChoice(p, choices[p.proposal_id])
             InboxFileAppointment(
                 proposal_id = p.proposal_id,
                 action = c.action,

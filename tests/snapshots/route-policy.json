@@ -10929,7 +10929,8 @@
         "app.schemas.inbound_mail.InboxItemDetailOut",
         "app.services.inbound_mail.actions.owned_item",
         "app.services.inbound_mail.filing.record_kinds",
-        "app.services.inbound_mail.process.load_matched_summary"
+        "app.services.inbound_mail.process.load_matched_summary",
+        "app.services.supplement.account_day"
       ],
       "endpoint": "app.api.inbox.inbox_item",
       "middleware": 0,

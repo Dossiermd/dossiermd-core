@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { eventChronologicalOrder, isEventOverdue, isReminderDue, isReminderEvent, reminderDueOrder, reminderLapses, reminderTimeNote, showsInReminders } from "./schedule";
 import type { CalendarEvent } from "./types";
-import { adoptZoneLabel } from "./zoneNote";
+import { adoptZoneHint, adoptZoneLabel } from "./zoneNote";
 
 // Shared with Android ui/ReminderDueTest.kt and iOS ReminderDueTests.swift.
 const fixture = JSON.parse(readFileSync("../tests/fixtures/reminder_due_v1.json", "utf8")) as {
@@ -12,7 +12,7 @@ const fixture = JSON.parse(readFileSync("../tests/fixtures/reminder_due_v1.json"
   chronological: string[];
   buckets: { now: string; due: string[]; upcoming: string[] }[];
   notes: Record<string, string>;
-  adopt_zone: { zone: string; label: string };
+  adopt_zone: { zone: string; label: string; hint: string };
 };
 const ids = (events: CalendarEvent[]) => events.map((e) => e.id);
 
@@ -47,5 +47,6 @@ describe("reminder due vectors", () => {
     const notes = fixture.events.map((e) => [e.id, reminderTimeNote(e, fixture.today)]).filter(([, note]) => note);
     expect(Object.fromEntries(notes)).toEqual(fixture.notes);
     expect(adoptZoneLabel(fixture.adopt_zone.zone)).toBe(fixture.adopt_zone.label);
+    expect(adoptZoneHint(fixture.adopt_zone.zone)).toBe(fixture.adopt_zone.hint);
   });
 });

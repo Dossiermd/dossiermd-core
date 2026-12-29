@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -199,10 +201,10 @@ private fun HealthConnectContent(
         else if (status == null) TextButton(onClick = { refresh++ }) { Text("Retry access") }
         else if (status.available) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                onClick = connect.start,
-                enabled = !vm.syncing && self != null, modifier = Modifier.weight(1f),
+                onClick = { if (vm.syncing) vm.cancelHealthSync() else connect.start() },
+                enabled = self != null, modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp),
-            ) { Text(if (vm.syncing) "Syncing…" else "Sync now") }
+            ) { Text(if (vm.syncing) "Cancel sync" else "Sync now") }
             OutlinedButton(shape = RoundedCornerShape(12.dp), onClick = { activityAction.launch { context.startActivity(Intent(repo.health.settingsAction)) }; refresh++ }) { Text("Permissions") }
         } else Button(onClick = {
             activityAction.launch { context.startActivity(healthConnectStoreIntent()) }
@@ -362,8 +364,8 @@ fun SamsungHealthCard(
 
         val syncButton: @Composable () -> Unit = {
             Button(
-                onClick = connect.start,
-                enabled = !vm.syncing && session.selfMemberId != null,
+                onClick = { if (vm.syncing) vm.cancelHealthSync() else connect.start() },
+                enabled = session.selfMemberId != null,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (vm.syncing) {
@@ -372,6 +374,8 @@ fun SamsungHealthCard(
                         color = MaterialTheme.colorScheme.onPrimary,
                         strokeWidth = 2.dp,
                     )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Cancel sync")
                 } else {
                     Text("Sync now")
                 }
