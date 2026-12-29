@@ -12,7 +12,11 @@ from app.db import get_session
 from app.deps import CurrentUser, get_dispatcher, get_redis, require_family_member
 from app.realtime import publish_change
 from app.schemas import ParserErrorOut
-from app.schemas.inbound_mail import InboxFileRequest, InboxFileResult
+from app.schemas.inbound_mail import (
+    InboxFileConflictResponse,
+    InboxFileRequest,
+    InboxFileResult,
+)
 from app.services.inbound_mail.filing import file_item
 from app.tasks import TaskDispatcher, commit_and_run_followups
 
@@ -28,6 +32,10 @@ router = APIRouter(prefix="/families/{family_id}/inbox", tags=["inbox"])
             "description": (
                 "File or archive could not be read safely; includes zip_password_invalid."
             ),
+        },
+        409: {
+            "model": InboxFileConflictResponse,
+            "description": "A medication needs its duplicate review, or a record changed.",
         },
         413: {
             "model": ParserErrorOut,

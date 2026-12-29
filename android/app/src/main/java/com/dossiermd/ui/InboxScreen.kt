@@ -54,12 +54,14 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.EventCreate
 import com.dossiermd.data.InboxAcceptRequest
 import com.dossiermd.data.InboxFileNewAppointment
+import com.dossiermd.data.InboxFileRequest
 import com.dossiermd.data.InboxItemDetailOut
 import com.dossiermd.data.InboxItemOut
 import com.dossiermd.data.InboxPartOut
 import com.dossiermd.data.InboxProposalOut
 import com.dossiermd.data.InsuranceClaimOut
 import com.dossiermd.data.MedicalExpenseOut
+import com.dossiermd.data.RegimenDuplicateReviewDetail
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.ui.design.Button
@@ -201,6 +203,10 @@ private fun inboxScanRefusalMessage(failure: Throwable): String? {
     ), detail)
 }
 
+private data class AskedMedication(
+    val refused: ReviewedMedication, val req: InboxFileRequest, val reviews: Map<Int, RegimenDuplicateReviewDetail>,
+)
+
 /** One forwarded email: read it, pick the person, choose attachments and appointments, File.
  *  Held items can be accepted; failed ones retried; anything discarded.
  *  TWIN: web/src/components/inbox/InboxItemView.tsx ↔ ios/DossierMD/Screens/InboxScreen.swift. */
@@ -337,6 +343,43 @@ private fun InboxItemForm(
         }, onSuccess = onSuccess)
     }
 
+    // The medication a refused filing asks about, with the filing as it was sent and the reviews
+    // answered so far. TWIN: web InboxItemView ↔ iOS InboxItemState.
+    var asked by remember(itemId) { mutableStateOf<AskedMedication?>(null) }
+    fun file(req: InboxFileRequest, reviews: Map<Int, RegimenDuplicateReviewDetail>) {
+        var refused: ReviewedMedication? = null
+        act(block = {
+            try {
+                sendFiling(req, reviews) { repo.api.fileInboxItem(fid, itemId, it) }
+            } catch (failure: retrofit2.HttpException) {
+                refused = reviewedMedication(failure, req.member_id) ?: throw failure
+            }
+        }, state = filing, onSuccess = {
+            val review = refused
+            if (review != null) asked = AskedMedication(review, req, reviews)
+            else {
+                val name = members.firstOrNull { it.id == req.member_id }?.display_name.orEmpty()
+                Toast.makeText(context, "Filed to $name", Toast.LENGTH_SHORT).showUnlessLocked()
+                InboxRefresh.bump()
+                DocumentsRefresh.bump()
+                // An open Medications screen reloads (web invalidates ["supplements"]). Insurance
+                // has no refresh signal on Android yet; it reads on open.
+                if (req.medications.isNotEmpty()) SupplementsRefresh.bump()
+                onDone()
+            }
+        })
+    }
+    asked?.let { (refused, req, reviews) ->
+        // No link to the existing entry: following it would lose what was typed here.
+        RegimenDuplicateReview(
+            review = refused.review,
+            person = members.firstOrNull { it.id == refused.review.member_id }?.display_name,
+            restart = req.medications.getOrNull(refused.position)?.supplement_id != null,
+            onConfirm = { asked = null; file(req, reviews + (refused.position to refused.review)) },
+            onBack = { asked = null },
+        )
+    }
+
     ScreenColumn(inboxItemTitle(d?.subject, d?.from_address), eyebrow = "Inbox") {
         when {
             detailState == null -> CircularProgressIndicator(Modifier.size(20.dp))
@@ -471,16 +514,7 @@ private fun InboxItemForm(
                                     // An "off" nobody chose is left out: the server applies the
                                     // setting as it is when the email is filed.
                                 ).copy(`private` = if (keepPrivate) true else privateChoice)
-                                act(block = { repo.api.fileInboxItem(fid, itemId, req) }, state = filing, onSuccess = {
-                                    val name = members.firstOrNull { it.id == req.member_id }?.display_name.orEmpty()
-                                    Toast.makeText(context, "Filed to $name", Toast.LENGTH_SHORT).showUnlessLocked()
-                                    InboxRefresh.bump()
-                                    DocumentsRefresh.bump()
-                                    // An open Medications screen reloads (web invalidates ["supplements"]). Insurance
-                                    // has no refresh signal on Android yet; it reads on open.
-                                    if (req.medications.isNotEmpty()) SupplementsRefresh.bump()
-                                    onDone()
-                                })
+                                file(req, emptyMap())
                             },
                         )
                     }

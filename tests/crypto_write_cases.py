@@ -1184,9 +1184,9 @@ async def _supplement_cells(session, row, *, edited=False):
     name = "Edited supplement" if edited else "Synthetic supplement"
     event = await session.scalar(select(CalendarEvent).where(CalendarEvent.supplement_id == row.id))
     assert event is not None
-    # A create without supply snapshots no `supply` key: the plaintext predates supply tracking.
+    # An unused `supply` or `save_to_catalog` leaves no key: the plaintext predates both.
     intent = _supplement_request(row.member_id).model_dump(
-        mode="json", exclude={"confirm_duplicate", "review_version", "supply"}
+        mode="json", exclude={"confirm_duplicate", "review_version", "supply", "save_to_catalog"}
     )
     intent["name"] = "synthetic supplement"
     return [

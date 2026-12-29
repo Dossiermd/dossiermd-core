@@ -184,10 +184,6 @@ class CreateIdempotencyHeaderTest {
         createWorkoutPlan("fam-1", com.google.gson.Gson().fromJson("""{"name":"W2B plan","days":[]}""", WorkoutPlanCreate::class.java), it)
     }
 
-    @Test fun w2b_createSupplementCatalog() = assertKeyed("/families/fam-1/supplement-catalog") {
-        createSupplementCatalog("fam-1", com.google.gson.Gson().fromJson("""{"name":"W2B supplement","kind":"supplement"}""", SupplementCatalogCreate::class.java), it)
-    }
-
     @Test fun w2b_createReportTemplate() = assertKeyed("/families/fam-1/report-templates") {
         createReportTemplate("fam-1", com.google.gson.Gson().fromJson("""{"member_id":"m","name":"W2B report","sections":[]}""", ReportTemplateCreate::class.java), it)
     }

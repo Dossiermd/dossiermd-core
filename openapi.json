@@ -17694,6 +17694,63 @@
         "title": "InboxCountsOut",
         "type": "object"
       },
+      "InboxDuplicateReviewDetail": {
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/RegimenDuplicateCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "code": {
+            "enum": [
+              "regimen_duplicate_review_required",
+              "regimen_duplicate_review_changed"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "medication": {
+            "title": "Medication",
+            "type": "integer"
+          },
+          "member_id": {
+            "format": "uuid",
+            "title": "Member Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "review_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Version"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "member_id",
+          "kind",
+          "candidates",
+          "medication"
+        ],
+        "title": "InboxDuplicateReviewDetail",
+        "type": "object"
+      },
       "InboxFileAppointment": {
         "properties": {
           "action": {
@@ -17828,6 +17885,26 @@
           }
         },
         "title": "InboxFileClaim",
+        "type": "object"
+      },
+      "InboxFileConflictResponse": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InboxDuplicateReviewDetail"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "InboxFileConflictResponse",
         "type": "object"
       },
       "InboxFileExpense": {
@@ -44171,87 +44248,6 @@
         "title": "SummaryTrendOut",
         "type": "object"
       },
-      "SupplementCatalogCreate": {
-        "properties": {
-          "category": {
-            "anyOf": [
-              {
-                "maxLength": 30,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Category"
-          },
-          "default_dose": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Default Dose"
-          },
-          "default_unit": {
-            "anyOf": [
-              {
-                "maxLength": 20,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Default Unit"
-          },
-          "form": {
-            "anyOf": [
-              {
-                "maxLength": 30,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Form"
-          },
-          "kind": {
-            "default": "supplement",
-            "maxLength": 20,
-            "title": "Kind",
-            "type": "string"
-          },
-          "name": {
-            "maxLength": 160,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "unii": {
-            "anyOf": [
-              {
-                "maxLength": 20,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unii"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "title": "SupplementCatalogCreate",
-        "type": "object"
-      },
       "SupplementCatalogItemOut": {
         "properties": {
           "category": {
@@ -44529,6 +44525,11 @@
               }
             ],
             "title": "Route"
+          },
+          "save_to_catalog": {
+            "default": false,
+            "title": "Save To Catalog",
+            "type": "boolean"
           },
           "schedule": {
             "anyOf": [
@@ -76505,6 +76506,16 @@
             },
             "description": "File or archive could not be read safely; includes zip_password_invalid."
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxFileConflictResponse"
+                }
+              }
+            },
+            "description": "A medication needs its duplicate review, or a record changed."
+          },
           "413": {
             "content": {
               "application/json": {
@@ -90784,85 +90795,6 @@
           }
         },
         "summary": "Catalog",
-        "tags": [
-          "supplements"
-        ]
-      },
-      "post": {
-        "operationId": "create_food_families__family_id__supplement_catalog_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "family_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Family Id",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Optional opaque create key; the same key replays the original acknowledgement within the supported retry horizon.",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional opaque create key; the same key replays the original acknowledgement within the supported retry horizon.",
-              "title": "Idempotency-Key"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SupplementCatalogCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SupplementCatalogItemOut"
-                }
-              }
-            },
-            "description": "Original create result or previously committed acknowledgement"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Create Food",
         "tags": [
           "supplements"
         ]

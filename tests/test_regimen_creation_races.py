@@ -81,7 +81,7 @@ class RaceRun:
             self.release_holder.set()
 
     async def active_count(self):
-        from app.services.supplement import _live_on
+        from app.services.supplement import live_on
 
         async with self.harness.observer() as session:
             rows = (
@@ -91,7 +91,7 @@ class RaceRun:
             ).all()
             return sum(
                 bool(
-                    _live_on(
+                    live_on(
                         s,
                         datetime.datetime(2026, 9, 7, 12, tzinfo=datetime.UTC),
                         datetime.date(2026, 9, 7),

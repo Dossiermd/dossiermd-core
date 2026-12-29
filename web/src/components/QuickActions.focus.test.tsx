@@ -18,7 +18,7 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "./ui/dialog";
 import postcss from "postcss";
 import tailwindcss from "tailwindcss";
 
-const state = vi.hoisted(() => ({ members: vi.fn(), cycle: vi.fn(), catalog: vi.fn(), create: vi.fn(), supplement: vi.fn(), dose: vi.fn(), regimens: vi.fn(), selectMember: vi.fn(), setPageNavigator: vi.fn(), epoch: 1 }));
+const state = vi.hoisted(() => ({ members: vi.fn(), cycle: vi.fn(), create: vi.fn(), supplement: vi.fn(), dose: vi.fn(), regimens: vi.fn(), selectMember: vi.fn(), setPageNavigator: vi.fn(), epoch: 1 }));
 vi.mock("@/lib/api", async original => ({
   ...await original<typeof import("@/lib/api")>(),
   sessionEpoch: () => state.epoch,
@@ -29,7 +29,6 @@ vi.mock("@/lib/api", async original => ({
     if (key === "listSupplements") return state.regimens;
     if (key === "listMembers") return state.members;
     if (key === "listCycle") return state.cycle;
-    if (key === "createCustomSupplement") return state.catalog;
     if (key === "unitUsage") return async () => ({ member_limit: 10, user_limit: 10 });
     if (key === "inboxCounts") return async () => ({ ready: 0, held: 0, failed: 0 });
     if (key === "featureFlags") return async () => demoFeatureFlags;
@@ -104,7 +103,6 @@ beforeEach(() => {
   localStorage.clear(); state.epoch = 1;
   state.members.mockReset().mockResolvedValue(demoMembers);
   state.cycle.mockReset().mockResolvedValue([]);
-  state.catalog.mockReset().mockResolvedValue({ id: "catalog" });
   state.create.mockReset().mockResolvedValue({ id: "reading" });
   state.supplement.mockReset().mockResolvedValue({ id: "supplement" });
   state.dose.mockReset().mockResolvedValue({ id: "dose" });
@@ -414,7 +412,7 @@ for (const source of ["Quick add", "Search or jump to"] as const) {
       await waitFor(() => expect(document.activeElement).toBe(launcher));
       expect(returned).toHaveBeenCalledTimes(1);
       expect(state.supplement).toHaveBeenCalledTimes(1);
-      expect(state.catalog).not.toHaveBeenCalled(); expect(state.dose).not.toHaveBeenCalled();
+      expect(state.dose).not.toHaveBeenCalled();
     });
   }
   for (const unavailable of ["empty", "failed"] as const) {
@@ -428,7 +426,7 @@ for (const source of ["Quick add", "Search or jump to"] as const) {
         await user().click(screen.getByRole("link", { name: "Other route" }));
         await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "People" })));
         expect(state.create).not.toHaveBeenCalled(); expect(state.supplement).not.toHaveBeenCalled();
-        expect(state.dose).not.toHaveBeenCalled(); expect(state.catalog).not.toHaveBeenCalled();
+        expect(state.dose).not.toHaveBeenCalled();
       });
     }
   }

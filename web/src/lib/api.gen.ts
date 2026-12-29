@@ -7484,8 +7484,7 @@ export interface paths {
         /** Catalog */
         get: operations["catalog_families__family_id__supplement_catalog_get"];
         put?: never;
-        /** Create Food */
-        post: operations["create_food_families__family_id__supplement_catalog_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -15826,6 +15825,29 @@ export interface components {
             /** Ready */
             ready: number;
         };
+        /** InboxDuplicateReviewDetail */
+        InboxDuplicateReviewDetail: {
+            /** Candidates */
+            candidates: components["schemas"]["RegimenDuplicateCandidate"][];
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "regimen_duplicate_review_required" | "regimen_duplicate_review_changed";
+            /** Kind */
+            kind: string;
+            /** Medication */
+            medication: number;
+            /**
+             * Member Id
+             * Format: uuid
+             */
+            member_id: string;
+            /** Message */
+            message: string;
+            /** Review Version */
+            review_version?: string | null;
+        };
         /** InboxFileAppointment */
         InboxFileAppointment: {
             /**
@@ -15858,6 +15880,11 @@ export interface components {
             /** File */
             file?: string | null;
             update?: components["schemas"]["InsuranceClaimUpdate"] | null;
+        };
+        /** InboxFileConflictResponse */
+        InboxFileConflictResponse: {
+            /** Detail */
+            detail: components["schemas"]["InboxDuplicateReviewDetail"] | string;
         };
         /**
          * InboxFileExpense
@@ -25610,26 +25637,6 @@ export interface components {
             /** Older Count */
             older_count: number;
         };
-        /** SupplementCatalogCreate */
-        SupplementCatalogCreate: {
-            /** Category */
-            category?: string | null;
-            /** Default Dose */
-            default_dose?: number | null;
-            /** Default Unit */
-            default_unit?: string | null;
-            /** Form */
-            form?: string | null;
-            /**
-             * Kind
-             * @default supplement
-             */
-            kind: string;
-            /** Name */
-            name: string;
-            /** Unii */
-            unii?: string | null;
-        };
         /** SupplementCatalogItemOut */
         SupplementCatalogItemOut: {
             /** Category */
@@ -25731,6 +25738,11 @@ export interface components {
             review_version?: string | null;
             /** Route */
             route?: string | null;
+            /**
+             * Save To Catalog
+             * @default false
+             */
+            save_to_catalog: boolean;
             schedule?: components["schemas"]["DoseSchedule"] | null;
             /** Source Url */
             source_url?: string | null;
@@ -42972,6 +42984,15 @@ export interface operations {
                     "application/json": components["schemas"]["ParserErrorOut"];
                 };
             };
+            /** @description A medication needs its duplicate review, or a record changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxFileConflictResponse"];
+                };
+            };
             /** @description Aggregate upload or decoded size limit exceeded. */
             413: {
                 headers: {
@@ -50424,45 +50445,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalogueBusyOut"];
-                };
-            };
-        };
-    };
-    create_food_families__family_id__supplement_catalog_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional opaque create key; the same key replays the original acknowledgement within the supported retry horizon. */
-                "Idempotency-Key"?: string | null;
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SupplementCatalogCreate"];
-            };
-        };
-        responses: {
-            /** @description Original create result or previously committed acknowledgement */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SupplementCatalogItemOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

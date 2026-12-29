@@ -26,7 +26,7 @@ from app.deps import (
 )
 from app.localization import is_valid_timezone
 from app.models.audit import ActorType, AuditAction
-from app.models.supplement import Supplement, SupplementCatalogItem, SupplementIntake
+from app.models.supplement import Supplement, SupplementIntake
 from app.realtime import publish_change
 from app.schemas import (
     IdempotentReplayOut,
@@ -34,7 +34,6 @@ from app.schemas import (
     RegimenConflictResponse,
     StockEventIn,
     StockEventOut,
-    SupplementCatalogCreate,
     SupplementCatalogItemOut,
     SupplementCreate,
     SupplementIntakeCreate,
@@ -69,7 +68,6 @@ from app.services.supplement import (
     ScheduleLabelTimeConflict,
     account_day,
     assert_create_replay,
-    create_catalog_item,
     create_supplement,
     intake_day,
     list_supplements,
@@ -800,71 +798,3 @@ async def catalog(
         )
         for item, is_custom in rows
     ]
-
-
-@router.post(
-    "/supplement-catalog",
-    response_description="Original create result or previously committed acknowledgement",
-    response_model=SupplementCatalogItemOut,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_food(
-    family_id: uuid.UUID,
-    request: Request,
-    req: SupplementCatalogCreate,
-    current: CurrentUser = Depends(require_locked_family_member),
-    idempotency_key: str | None = Header(
-        default=None,
-        alias="Idempotency-Key",
-        description=(
-            "Optional opaque create key; the same key replays the original "
-            "acknowledgement within the supported retry horizon."
-        ),
-    ),
-    session: AsyncSession = Depends(get_session),
-) -> SupplementCatalogItemOut:
-    reservation = await reserve(
-        session,
-        request,
-        current.user_id,
-        form_endpoint("supp_catalog", family_id),
-        resource=SupplementCatalogItem,
-    )
-    if isinstance(reservation, Replayed):
-        row = await session.get(
-            SupplementCatalogItem, reservation.resource_id, populate_existing=True
-        )
-        if row is None or row.family_id != family_id:
-            raise HTTPException(404, "supp catalog not found")
-        result = SupplementCatalogItemOut(
-            id=row.id,
-            kind=row.kind,
-            name=row.name,
-            default_dose=row.default_dose,
-            default_unit=row.default_unit,
-            form=row.form,
-            category=row.category,
-            unii=row.unii,
-            source=row.source,
-            is_custom=True,
-        )
-        await session.commit()
-        return result
-    fields = req.model_dump()
-    fields["source"] = "custom"  # a family's own catalog entry (never a seed/import)
-    item = await create_catalog_item(session, family_id, fields)
-    if reservation is not None:
-        reservation.resource_id = item.id
-    await session.commit()
-    return SupplementCatalogItemOut(
-        id=item.id,
-        kind=item.kind,
-        name=item.name,
-        default_dose=item.default_dose,
-        default_unit=item.default_unit,
-        form=item.form,
-        category=item.category,
-        unii=item.unii,
-        source=item.source,
-        is_custom=True,
-    )

@@ -913,15 +913,22 @@ private fun RegimenContent(
         // No `ended_on`: the server ends the period on the schedule's own day.
         repo.api.updateSupplement(fid, regimen.id, SupplementUpdate(active = false).toBody())
     }
+    // A course started again asks how long this time, so its new period ends too.
+    // TWIN: web components/RegimenDuplicateReview.tsx useRegimenRestart ↔ iOS Screens/SupplementsScreen.swift.
+    var restartCourse by remember { mutableStateOf<SupplementOut?>(null) }
     // A restart that would make a second active entry of one name asks first; never confirmed by itself.
-    var restartReview by remember { mutableStateOf<Pair<SupplementOut, com.dossiermd.data.RegimenDuplicateReviewDetail>?>(null) }
-    fun reactivateRegimen(regimen: SupplementOut, review: com.dossiermd.data.RegimenDuplicateReviewDetail? = null) = detailWrite(
+    var restartReview by remember { mutableStateOf<RestartReview?>(null) }
+    fun sendRestart(regimen: SupplementOut, bodyJson: String, review: com.dossiermd.data.RegimenDuplicateReviewDetail? = null) = detailWrite(
         "Couldn't reactivate ${regimen.name}.", regimenVocabulary(regimen.kind).start,
-        handled = { failure -> duplicateReview(failure, regimen.member_id, regimen.kind)?.let { restartReview = regimen to it } != null },
+        handled = { failure -> duplicateReview(failure, regimen.member_id, regimen.kind)?.let { restartReview = RestartReview(regimen, bodyJson, it) } != null },
     ) {
-        sendRegimen(confirmingDuplicate("""{"active":true}""", review)) {
+        sendRegimen(confirmingDuplicate(bodyJson, review)) {
             repo.api.updateSupplement(fid, regimen.id, it.toRequestBody(JSON_BODY))
         }
+        restartCourse = null
+    }
+    fun reactivateRegimen(regimen: SupplementOut) {
+        if (regimen.is_course) { message = null; restartCourse = regimen } else sendRestart(regimen, """{"active":true}""")
     }
     // The two-pane detail pane. Controls DISABLE while this regimen's dose is pending — they
     // never unmount, so a swipe elsewhere cannot make Edit and Log dose vanish for five seconds.
@@ -1311,12 +1318,24 @@ private fun RegimenContent(
         )
     }
 
-    restartReview?.let { (regimen, review) ->
+    restartCourse?.let { regimen ->
+        RestartCourseDialog(
+            regimen, busy = detailBusy, error = message,
+            onDismiss = { if (!detailBusy) { message = null; restartCourse = null } },
+            onStart = { days ->
+                message = null
+                val end = restartedCourseEnd(regimen.started_on, scheduleDayOf(regimen, today()), days)
+                sendRestart(regimen, """{"active":true,"ended_on":"$end"}""")
+            },
+        )
+    }
+
+    restartReview?.let { (regimen, bodyJson, review) ->
         RegimenDuplicateReview(
             review = review, person = memberList.find { it.id == review.member_id }?.display_name, restart = true,
-            onConfirm = { restartReview = null; reactivateRegimen(regimen, review) },
+            onConfirm = { restartReview = null; sendRestart(regimen, bodyJson, review) },
             onBack = { restartReview = null },
-            onView = { k, person, id -> restartReview = null; onOpenItem(k, person, id) },
+            onView = { k, person, id -> restartReview = null; restartCourse = null; onOpenItem(k, person, id) },
         )
     }
 
@@ -2000,17 +2019,6 @@ private fun courseEnd(startIso: String, daysStr: String): String? {
     return runCatching {
         java.time.LocalDate.parse(startIso).plusDays((days - 1).toLong()).toString()
     }.getOrNull()
-}
-
-// Inclusive course length between two ISO dates, for prefilling the edit form.
-private fun courseDaysBetween(startIso: String?, endIso: String?): String {
-    if (startIso == null || endIso == null) return ""
-    return runCatching {
-        val n = java.time.temporal.ChronoUnit.DAYS.between(
-            java.time.LocalDate.parse(startIso), java.time.LocalDate.parse(endIso),
-        ) + 1
-        if (n > 0) n.toString() else ""
-    }.getOrDefault("")
 }
 
 /** Drop a trailing ".0" so "5.0 mg" reads "5 mg" but "2.5 mg" stays.
@@ -2767,9 +2775,6 @@ internal fun AddSupplementDialog(
     // control stays locked while it is in flight or unresolved. TWIN: web AddSupplementDialog.
     val addWrite = rememberCreateFormWrite(repo, familyId, "add-$kind")
     val busy = addWrite.editsLocked
-    // "Save to my ${noun}s": the catalogue parent is its own keyed create, frozen with the
-    // attempt; once confirmed it is never recreated when only the regimen's answer was lost.
-    var catalogParent by remember { mutableStateOf<SupplementCatalogParent?>(null) }
     var confirmDiscard by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
@@ -2793,7 +2798,7 @@ internal fun AddSupplementDialog(
     var isCourse by remember { mutableStateOf(draft?.is_course ?: false) } // finite course vs ongoing
     // course length in days
     var courseDays by remember {
-        mutableStateOf(draft?.takeIf { it.is_course }?.let { courseDaysBetween(it.started_on, it.ended_on) }.orEmpty())
+        mutableStateOf(draft?.takeIf { it.is_course }?.let { courseLength(it.started_on, it.ended_on) }.orEmpty())
     }
     var intakeTiming by remember { mutableStateOf(draft?.intake_timing.orEmpty()) } // food/water relationship ("" = unset)
     var sourceUrl by remember { mutableStateOf(draft?.source_url.orEmpty()) }
@@ -2888,6 +2893,8 @@ internal fun AddSupplementDialog(
             exclude_from_processing = if (draftMode) false else keepPrivate.takeIf { it || privacyTouched },
             schedule = toSave,
             supply = if (draftMode) null else (supplyBody(supply, supplyForm, asNeeded) as? SupplyBody.Track)?.supply,
+            // Stored with the entry, by the same request: a corrected entry corrects it too.
+            save_to_catalog = (saveToCatalog && mode == "custom" && !draftMode && !keepPrivate).takeIf { it },
         )
     }
 
@@ -2957,7 +2964,7 @@ internal fun AddSupplementDialog(
                     onClick = create@{
                         if (!canSave) return@create
                         timingRefusal = null; lastRefused = false
-                        // Capture amount + unit and the rest of the draft before the catalog await.
+                        // Capture amount + unit and the rest of the draft before the write.
                         // Twins: iOS SupplementDialogs.swift AddSupplementDialog; web AddSupplementDialog.tsx.
                         val request = buildRequest()
                         // A draft is the Inbox's to file: nothing is written here.
@@ -2965,44 +2972,10 @@ internal fun AddSupplementDialog(
                             onDraft(request)
                             return@create
                         }
-                        val saveCatalog = saveToCatalog && mode == "custom"
-                        // Refused → new key; confirmed → kept for this entry attempt only; an unconfirmed
-                        // one keeps its key only for an IDENTICAL body (nextCatalogParentKey).
-                        val prior = catalogParent
-                        catalogParent = if (!saveCatalog) null else com.dossiermd.data.SupplementCatalogCreate(
-                            kind = kind,
-                            name = request.name,
-                            default_dose = request.dose,
-                            default_unit = request.dose_unit,
-                            form = request.form,
-                            category = request.supplement_class,
-                        ).let { body ->
-                            val key = nextCatalogParentKey(prior?.key, prior?.body, prior?.refused == true,
-                                prior?.confirmedId != null, prior?.entryKey, body, addWrite.snapshot?.key)
-                            if (prior != null && key == prior.key) prior else SupplementCatalogParent(key, body)
-                        }
-                        // One bounded keyed write (the form deadline): the catalogue pre-step shares
-                        // it, and at the deadline the outcome is unknown, so Retry replays both keys.
+                        // One bounded keyed write (the form deadline): at the deadline the outcome is
+                        // unknown, so Retry replays the same key.
                         addWrite.runKeyed(repo, familyId, memberId, "supplements", request,
                             write = { frozen ->
-                                // Custom tab only: the reusable catalog item is created first, as part
-                                // of THIS save (twins: the food "Save to my foods" parent; web
-                                // AddSupplementDialog). Its failure reaches the keyed runner, so a lost
-                                // answer is Retry under this same parent key; only a definitive refusal
-                                // lets the next Save freeze a new parent. Catalog picks already exist.
-                                catalogParent?.takeIf { it.confirmedId == null }?.let { parent ->
-                                    val created = try {
-                                        regimenOwnedRequest(onAuthorizationError) {
-                                            repo.api.createSupplementCatalog(frozen.owner.familyId, parent.body, parent.key)
-                                        }
-                                    } catch (refusal: retrofit2.HttpException) {
-                                        // Only a definitive refusal frees the next Save to mint a new parent.
-                                        if (refusal.code() in 400..499 && !OfflinePolicy.isUnreachable(refusal)) catalogParent = parent.copy(refused = true)
-                                        throw refusal
-                                    }
-                                    validateFormReceipt(created)
-                                    catalogParent = parent.copy(confirmedId = created.id, entryKey = frozen.key)
-                                }
                                 try {
                                     regimenOwnedRequest(onAuthorizationError) {
                                         sendRegimen(frozen.bodyJson) { repo.api.addSupplement(frozen.owner.familyId, frozen.copy(bodyJson = it).requestBody(), frozen.key) }
@@ -3015,7 +2988,7 @@ internal fun AddSupplementDialog(
                                 }
                             },
                             // Who the server holds it for: the frozen person, replayed on a retry.
-                            onSuccess = { saved -> catalogParent = null; onSaved(saved.member_id) })
+                            onSuccess = { saved -> onSaved(saved.member_id) })
                     },
                 ) { Text(if (addWrite.busy) "Saving…" else regimenVocabulary(kind).add) }
         },
@@ -3256,7 +3229,8 @@ internal fun AddSupplementDialog(
 
                     // Custom tab only — mirror the web "Save to my supplements/medications for
                     // next time". Not on a draft: saving to the catalogue is a write of its own.
-                    if (mode == "custom" && !draftMode) {
+                    // Nor on a private item: the catalogue is the whole family's.
+                    if (mode == "custom" && !draftMode && !keepPrivate) {
                         ToggleRow(
                             "Save to my ${noun}s for next time",
                             saveToCatalog,
@@ -3269,18 +3243,6 @@ internal fun AddSupplementDialog(
         },
     )
 }
-
-/** "Save to my supplements/medications": the catalogue row frozen with the regimen attempt, under
- *  its own key; [confirmedId] is set once the server acknowledged it. TWIN: iOS SupplementDialogs.swift. */
-internal data class SupplementCatalogParent(
-    val key: String,
-    val body: com.dossiermd.data.SupplementCatalogCreate,
-    val confirmedId: String? = null,
-    /** The server definitively refused this parent (nothing filed): the next Save mints a new key. */
-    val refused: Boolean = false,
-    /** The entry attempt (its key) the confirmation belongs to: only that entry keeps the parent. */
-    val entryKey: String? = null,
-)
 
 // --- edit dialog ----------------------------------------------------------
 
@@ -3428,7 +3390,7 @@ internal fun EditSupplementDialog(
     val keptTiming = remember { legacyTiming(supplement) }
     var isCourse by remember { mutableStateOf(supplement.is_course) }
     var courseDays by remember {
-        mutableStateOf(if (supplement.is_course) courseDaysBetween(courseStart(supplement.started_on, supplement.spans), supplement.ended_on) else "")
+        mutableStateOf(if (supplement.is_course) courseLength(courseStart(supplement.started_on, supplement.spans), supplement.ended_on) else "")
     }
     var intakeTiming by remember { mutableStateOf(supplement.intake_timing.orEmpty()) } // "" = unset
     var sourceUrl by remember { mutableStateOf(supplement.source_url.orEmpty()) }
