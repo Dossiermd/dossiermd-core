@@ -91,6 +91,32 @@ class HubLauncherShortcutsTest {
         api.assertNoUnmatchedRequests()
     }
 
+    @Test fun aPrivateHubWithoutItsKeyLeavesTheOtherPinsWorking() = runBlocking {
+        val current = com.dossiermd.data.HubSummaryOut("uuid", "mem-1", record_id = "a", title = "Current hub", inherited_private = false)
+        val redirected = com.dossiermd.data.HubOut("uuid", "mem-1", record_id = "a", title = "Current hub",
+            default_window = com.dossiermd.data.HubWindow(preset = "90d"), inherited_private = false)
+        val currentSession = session.copy(me = session.me.copy(favorite_hubs = listOf("r:p:0", "r:a:0")))
+        api.onHubRecordsJson(Gson().toJson(listOf(asthma)))
+            .on("families/$FAMILY_ID/members/mem-1/hubs", Gson().toJson(listOf(current)))
+            .on("families/$FAMILY_ID/hubs/r:a:0", Gson().toJson(redirected))
+            .on("families/$FAMILY_ID/hubs/r:p:0", """{"detail":{"code":"vault_private_key_required"}}""", statusCode = 428)
+        HubShortcutFavorites.sync(currentSession)
+        HubLauncherShortcuts.rebuild(context, api.repository(), currentSession)
+        Assert.assertEquals(listOf("hub-uuid"), manager.dynamicShortcuts.map { it.id })
+        Assert.assertEquals(mapOf("r:a:0" to "uuid"), HubShortcutFavorites.aliases(currentSession))
+        // Its star stays in the list that the next star writes.
+        Assert.assertEquals(listOf("r:p:0"), toggledFavoriteHubs(currentSession.me.favorite_hubs, "uuid", listOf("r:a:0")))
+        api.assertNoUnmatchedRequests()
+    }
+
+    @Test fun anyOtherRefusalOfAPinStillFailsTheWholeResolution() = runBlocking {
+        for ((status, body) in listOf(428 to """{"detail":{"code":"vault_locked"}}""", 403 to """{"detail":"Refused"}""")) {
+            api.on("families/$FAMILY_ID/hubs/r:p:0", body, statusCode = status)
+            val failure = runCatching { resolveHubFavorites(api.repository().api, FAMILY_ID, listOf("r:p:0"), emptyList()) }.exceptionOrNull()
+            Assert.assertEquals(status, (failure as? retrofit2.HttpException)?.code())
+        }
+    }
+
     @Test fun publishesHubLabelsAndValidatedMainActivityIntentsAndClearsOnSessionEnd() = runBlocking {
         api.onHubRecordsJson( Gson().toJson(listOf(asthma,
             asthma.copy(id = "private", exclude_from_processing = true),

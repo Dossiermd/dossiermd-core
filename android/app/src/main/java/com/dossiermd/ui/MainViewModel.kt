@@ -295,12 +295,19 @@ class MainViewModel(
         (repo.tokens.reminderPublication.currentRetirement ?: reminderTeardown)?.finish()
     }
 
-    internal suspend fun adoptReminderSession(session: Session, onReadFailure: ((String) -> Unit)? = null): Boolean {
+    internal suspend fun adoptReminderSession(loaded: Session, onReadFailure: ((String) -> Unit)? = null): Boolean {
         if (repo.tokens.requiresRefreshSignIn()) { showRefreshSignIn(); return false }
         val publication = repo.tokens.reminderPublication
         val identity = repo.tokens.reminderAdoptionIdentity() ?: return false
-        val scope = ReminderScope(session.me.id, session.activeFamilyId)
         val previous = (auth as? AuthState.LoggedIn)?.session
+        // A read without the family's key doesn't say which person this login is; the open session does.
+        val session = if (loaded.selfLocked && previous?.me?.id == loaded.me.id && previous.activeFamilyId == loaded.activeFamilyId) {
+            loaded.copy(selfMemberId = previous.selfMemberId ?: loaded.selfMemberId,
+                selfUnknown = loaded.selfUnknown && previous.selfUnknown)
+        } else {
+            loaded
+        }
+        val scope = ReminderScope(session.me.id, session.activeFamilyId)
         val oldLease = publication.capture()
         if ((oldLease != null && oldLease.scope != scope) ||
             (previous != null && (previous.me.id != session.me.id || previous.activeFamilyId != session.activeFamilyId))) {
@@ -1134,6 +1141,8 @@ class MainViewModel(
                                 com.dossiermd.data.offline.ReplayTrigger.SESSION_READY,
                             )
                         }
+                        // Without the family's key every read of the saved copy would be refused.
+                        if (fresh.selfLocked) return@launch
                         val publication = VaultRefreshGuard()
                         recoveryPublication = publication
                         recoverySnapshotOwner = owner
@@ -1379,22 +1388,36 @@ class MainViewModel(
      *  (a same-family reconnect); that guard means it would NEVER adopt a session whose family
      *  just changed underneath it. This unconditionally installs the fresh read instead. */
     suspend fun adoptErasedFamilySession() {
-        if (leaveSessionFamilyId != null) {
-            // A pending leave's refresh also adopts a changed family, and retries. Start it afresh, so
-            // it reads after the erase; two reads at once would end each other. The caller waits one
-            // read's time at most, and the refresh goes on behind it.
-            pauseLeaveRecovery()
-            refreshAfterLeave()
-            withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) { leaveSessionJob?.join() }
-            return
-        }
-        stopRecovery()
         val epoch = reminderLifecycleEpoch
         val identity = repo.tokens.reminderAdoptionIdentity()
-        val fresh = repo.loadSession()
-        currentCoroutineContext().ensureActive()
-        if (sessionEnding || epoch != reminderLifecycleEpoch || identity != repo.tokens.reminderAdoptionIdentity()) return
-        adoptReminderSession(fresh)
+        fun current() = !sessionEnding && epoch == reminderLifecycleEpoch &&
+            identity == repo.tokens.reminderAdoptionIdentity()
+        var attempt = 1
+        while (true) {
+            if (leaveSessionFamilyId != null) {
+                // A pending leave's refresh also adopts a changed family, and retries. Start it afresh, so
+                // it reads after the erase; two reads at once would end each other. The caller waits one
+                // read's time at most, and the refresh goes on behind it.
+                pauseLeaveRecovery()
+                refreshAfterLeave()
+                withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) { leaveSessionJob?.join() }
+                return
+            }
+            stopRecovery()
+            val fresh = try {
+                repo.loadSession()
+            } catch (ended: CancellationException) {
+                // A profile answer or another session read ended this one. Recovery never adopts a
+                // changed family, so read again, or the app stays on the deleted one.
+                currentCoroutineContext().ensureActive()
+                if (!current() || attempt == 3) throw ended
+                attempt += 1
+                continue
+            }
+            currentCoroutineContext().ensureActive()
+            if (current()) adoptReminderSession(fresh)
+            return
+        }
     }
 
     /** Recover an accepted leave through the normal guarded /me read, never another leave POST.
@@ -2704,6 +2727,7 @@ class MainViewModel(
         if (loggingIn || !authRetries.canRetry(action)) return
         startSignIn { heldBefore ->
             val session = try {
+                passkeys.requireSupported()
                 val begin = withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { repo.passkeyFactorBegin(challenge) }
                 if (begin == null) { signInTimedOut(heldBefore); return@startSignIn }
                 val assertion = passkeys.assertion(begin.options.toString())

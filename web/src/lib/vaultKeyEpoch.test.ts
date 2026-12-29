@@ -5,7 +5,7 @@ import { vi } from "vitest";
 vi.unmock("@/lib/api");
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ApiError, LOCAL_PHI_CLEARED_EVENT, api, deviceId, hasSession, isSessionRejected, sessionIdentity } from "@/lib/api";
+import { ApiError, LOCAL_PHI_CLEARED_EVENT, api, assistantChatStream, deviceId, hasSession, isSessionRejected, sessionIdentity } from "@/lib/api";
 import { establishSession as saveTokens, storedSession } from "@/lib/browserSession.apiTestSupport";
 import { VAULT_KEYS_CHANGED } from "@/lib/clientSignal";
 import { resetOfflineState } from "@/lib/offlineState";
@@ -14,7 +14,7 @@ import {
   wrapKeyToXwing, wrapUserPrivateBundle, xwingDecaps, xwingKeygenDerand, type SignedGrantEpochWire,
 } from "@/lib/tnoCrypto";
 import {
-  VAULT_LOCKED_EVENT, clearVaultCustody, getUnlockedTier1ForEscrow, heldKeyEpoch, isDemoSession, markDemoSession, markOpaqueSession,
+  VAULT_LOCKED_EVENT, clearVaultCustody, familyKeyState, getUnlockedTier1ForEscrow, heldKeyEpoch, isDemoSession, markDemoSession, markOpaqueSession, notePendingFamilyKeys,
   setServerKeyConfirmHandler, storeVaultBundles, unlockFromVaultKeys,
 } from "@/lib/vaultCustody";
 
@@ -186,6 +186,36 @@ describe("request(): 428 vault_key_epoch_mismatch", () => {
   });
 });
 
+describe("assistantChatStream(): 428 vault_key_epoch_mismatch", () => {
+  const streamed = () => ({ ok: true, status: 200, headers: new Headers({ "content-type": "text/event-stream" }),
+    body: new Response('data: {"type":"token","text":"Hi"}\n\ndata: {"type":"done","thread_id":"t1"}\n\n').body }) as unknown as Response;
+  const asks = () => sendsTo("/assistant/chat/stream");
+
+  it("refreshes that family's bundle and asks once more with the new key", async () => {
+    fetchMock.mockResolvedValueOnce(mismatch()).mockResolvedValueOnce(vaultKeys([demoBundle(familyId, 2, 0x55)]))
+      .mockResolvedValueOnce(streamed());
+    const seen: string[] = [];
+    await expect(assistantChatStream(familyId, { question: "q" }, (t) => seen.push(t))).resolves.toEqual({ thread_id: "t1", citations: [] });
+    expect(seen).toEqual(["Hi"]);
+    expect(asks()).toHaveLength(2);
+    expect(await heldKeyEpoch(familyId)).toBe(2);
+  });
+
+  it("asks nothing again when the new key can't be had, and says so without ending the session", async () => {
+    fetchMock.mockResolvedValueOnce(mismatch()).mockResolvedValueOnce(vaultKeys([]));
+    await expect(assistantChatStream(familyId, { question: "q" }, () => {})).rejects.toMatchObject({ status: 428, message: VAULT_KEYS_CHANGED });
+    expect(asks()).toHaveLength(1);
+    expect(hasSession()).toBe(true);
+  });
+
+  it("never loops on a second mismatch", async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      String(url).endsWith("/auth/vault-keys") ? vaultKeys([demoBundle(familyId, 2, 0x55)]) : mismatch(2, 1));
+    await expect(assistantChatStream(familyId, { question: "q" }, () => {})).rejects.toMatchObject({ status: 428, message: VAULT_KEYS_CHANGED });
+    expect(asks()).toHaveLength(2);
+  });
+});
+
 describe("unlockFromVaultKeys: one family, bound to the wrap's own epoch", () => {
   const muk = () => fill(0x77);
   const xwingSeed = fill(0x12), edSeed = fill(0x23);
@@ -217,11 +247,66 @@ describe("unlockFromVaultKeys: one family, bound to the wrap's own epoch", () =>
     expect((await getUnlockedTier1ForEscrow(otherFamilyId))?.dkStandard).toEqual(fill(0x61));
   });
 
+  it("takes no copy as old as the keys it holds", async () => {
+    const vk = await keys([await wrapped(familyId, 1, 0x55)]);
+    expect(await unlockFromVaultKeys(vk, muk(), { onlyFamily: familyId })).toBe(0);
+    expect((await getUnlockedTier1ForEscrow(familyId))?.dkStandard).toEqual(fill(0x11));
+    expect(familyKeyState(familyId)).toBeNull();
+  });
+
   it("refuses a wrap presented at another epoch than the one it is bound to", async () => {
     const vk = await keys([await wrapped(familyId, 2, 0x55, 3)]);
-    await expect(unlockFromVaultKeys(vk, muk(), { onlyFamily: familyId })).rejects.toThrow(/signature/);
+    expect(await unlockFromVaultKeys(vk, muk(), { onlyFamily: familyId })).toBe(0);
+    expect(familyKeyState(familyId)).toBe("unreadable");
     expect(await heldKeyEpoch(familyId)).toBe(1);
     expect((await getUnlockedTier1ForEscrow(familyId))?.dkStandard).toEqual(fill(0x11));
+  });
+
+  it("opens every family it can and names the one it can't, whatever is wrong with that one's wrap", async () => {
+    await clearVaultCustody();
+    const good = await wrapped(otherFamilyId, 4, 0x61);
+    const fine = await wrapped(familyId, 1, 0x11);
+    const badSignature = b64uDecode(fine.signature);
+    badSignature[0] ^= 0xff;
+    for (const bad of [
+      { ...fine, wrapped_vk: "AAAA" },
+      { ...fine, wrapped_vk: "" },
+      { ...fine, signature: b64uEncode(badSignature) },
+      { ...fine, pub_vault: good.pub_vault },
+      await wrapped(familyId, 1, 0x11, 2),
+    ]) {
+      expect(await unlockFromVaultKeys(await keys([bad, good]), muk())).toBe(1);
+      expect([await heldKeyEpoch(familyId), await heldKeyEpoch(otherFamilyId)]).toEqual([null, 4]);
+      expect([familyKeyState(familyId), familyKeyState(otherFamilyId)]).toEqual(["unreadable", null]);
+    }
+    // A copy that opens clears it.
+    expect(await unlockFromVaultKeys(await keys([fine, good]), muk())).toBe(2);
+    expect(familyKeyState(familyId)).toBeNull();
+    // A bad copy of a key that is already held at that epoch changes nothing.
+    expect(await unlockFromVaultKeys(await keys([{ ...fine, wrapped_vk: "AAAA" }, good]), muk())).toBe(1);
+    expect(await heldKeyEpoch(familyId)).toBe(1);
+    expect(familyKeyState(familyId)).toBeNull();
+  });
+
+  it("still fails the whole unlock when the login's own keys do not open", async () => {
+    await clearVaultCustody();
+    await expect(unlockFromVaultKeys(await keys([await wrapped(familyId, 1, 0x11)]), fill(0x78))).rejects.toThrow();
+    expect(await heldKeyEpoch(familyId)).toBeNull();
+    expect(familyKeyState(familyId)).toBeNull();
+  });
+
+  it("forgets an unreadable family once nothing is sealed for this login any more, and at sign-out", async () => {
+    await clearVaultCustody();
+    const bad = { ...await wrapped(familyId, 1, 0x11), wrapped_vk: "AAAA" };
+    await unlockFromVaultKeys(await keys([bad]), muk());
+    notePendingFamilyKeys({ family_keys: [], pending_family_keys: [{ family_id: familyId, key_epoch: 2, code: "awaiting_family_key" }] });
+    expect(familyKeyState(familyId)).toBe("waiting");
+    notePendingFamilyKeys({ family_keys: [], pending_family_keys: [] });
+    expect(familyKeyState(familyId)).toBeNull();
+    await unlockFromVaultKeys(await keys([bad]), muk());
+    expect(familyKeyState(familyId)).toBe("unreadable");
+    await clearVaultCustody();
+    expect(familyKeyState(familyId)).toBeNull();
   });
 
   it("keeps the highest epoch it adopted across sign-out: a later sign-in refuses an older wrap", async () => {
@@ -244,7 +329,8 @@ describe("unlockFromVaultKeys: one family, bound to the wrap's own epoch", () =>
     const sig = await ed25519Sign(attackerSeed, concatBytes(utf8Bytes("dm-fmk-sig-v3|"), aad, utf8Bytes("|"), b64uDecode(fk.wrapped_vk)));
     const forged = { ...fk, signature: b64uEncode(sig), signer_user_id: userId.toUpperCase(),
       signer_pub_user_sign: b64uEncode(await ed25519PublicKeyFromSeed(attackerSeed)) };
-    await expect(unlockFromVaultKeys(await keys([forged]), muk(), { onlyFamily: familyId })).rejects.toThrow(/signature/);
+    expect(await unlockFromVaultKeys(await keys([forged]), muk(), { onlyFamily: familyId })).toBe(0);
+    expect(familyKeyState(familyId)).toBe("unreadable");
     expect(await heldKeyEpoch(familyId)).toBe(1);
   });
 

@@ -101,7 +101,7 @@ export function ScheduleScreeningDialog({
 
   return (
     <>
-    <Dialog open={open} onOpenChange={(next) => { if (!next) { if (save.snapshot) setConfirmLeave(true); else onClose(); } }}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next) { if (save.unconfirmed) setConfirmLeave(true); else onClose(); } }}>
       <DialogContent>
         <form aria-describedby={save.error ? errorId : undefined}
           onSubmit={(e) => {

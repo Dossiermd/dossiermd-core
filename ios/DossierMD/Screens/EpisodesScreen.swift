@@ -540,7 +540,7 @@ private struct AddEpisodeDialog: View {
     private var saving: Bool { write.saving }
     private func close() {
         guard !write.saving else { return }
-        if write.snapshot != nil { leaving = true } else { onDismiss() }
+        if write.unconfirmed { leaving = true } else { onDismiss() }
     }
 
     @State private var kind = "migraine"
@@ -671,7 +671,7 @@ private struct AddEpisodeDialog: View {
             notes = initial.notes ?? ""
             aura = initial.fields?["aura"] == "yes"
         }
-        .interactiveDismissDisabled(saving || write.snapshot != nil)
+        .interactiveDismissDisabled(saving || write.unconfirmed)
         .presentationDetents([.medium, .large])
     }
 }

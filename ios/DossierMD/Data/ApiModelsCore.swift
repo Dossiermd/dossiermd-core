@@ -591,7 +591,8 @@ struct Me: Codable, Hashable, Identifiable {
     // Shared public-demo account (read-only server-side). The field
     // rides along for contract parity with web.
     @DefaultFalse var is_demo: Bool = false
-    @DefaultEmptyList var units: [UnitDto] = []
+    // Required: an answer without it must not read as "in no family", which wipes the offline copy.
+    var units: [UnitDto]
     @CodableDefault<UncheckedEmailStatusSource> var email_status: String = "unchecked"
     var pending_email: String?
     // TOTP on, or any passkey. Nil (an older server, an old snapshot) is unknown: no prompt.
@@ -1385,6 +1386,13 @@ struct DemoVaultBundleOut: Codable, Hashable {
     var priv_vault_private_seed: String? = nil
 }
 
+/// A family this login belongs to whose key no owner has shared with it yet.
+struct PendingFamilyKeyOut: Codable, Hashable {
+    var family_id: String
+    var key_epoch: Int
+    var code: String
+}
+
 struct VaultKeysOut: Codable, Hashable {
     var user_id: String
     var has_secret_key: Bool
@@ -1393,6 +1401,7 @@ struct VaultKeysOut: Codable, Hashable {
     var wrapped_user_keys: String? = nil
     var wrapped_vk_journal: String? = nil
     var family_keys: [FamilyMemberKeyOut]? = nil
+    var pending_family_keys: [PendingFamilyKeyOut]? = nil
     var demo_bundles: [DemoVaultBundleOut]? = nil
     var vault_epoch: [String: JSONValue]
 }

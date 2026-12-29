@@ -89,7 +89,7 @@ function serve(parse: () => Promise<Response>) {
       parsed.push(JSON.parse(String(init?.body)));
       return parse();
     }
-    return json([]);
+    return json(url.pathname.endsWith("/members") ? demoMembers : []);
   });
   return parsed;
 }
@@ -427,14 +427,15 @@ describe("VoiceAssistantDialog", () => {
     expect(toast.success).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) }));
   });
 
-  // Whose journal is the login's own comes from the roster. Unresolved, that is unknown
-  // (`undefined`: the api then seals every dictated note), never "nobody" (null), which would let
-  // a note for the person's own journal leave as plain text.
-  it("names the login's own person for sealing, and says 'unknown' while the roster is still loading", async () => {
-    serve(async () => json(INTENT));
+  // Whose journal is the login's own comes from the roster, never from "nobody" (null) while it is
+  // loading, which would let a note for the person's own journal leave as plain text.
+  it("a dictated note waits for the people list, and saves nothing when the list can't load", async () => {
+    serve(async () => json({ ...INTENT, actions: [{ ...INTENT.actions[0], kind: "journal", journal_text: "Slept badly", journal_tags: [] }] }));
     vi.mocked(api.applyVoiceBatch).mockResolvedValue(APPLIED);
     const qc = mount();
     await reviewTyped();
+    // A list from before this login was linked to its person must not decide.
+    qc.setQueryData(["members", "fam_demo"], demoMembers.map((m) => ({ ...m, user_id: null })));
     fireEvent.click(confirmButton());
     await waitFor(() => expect(api.applyVoiceBatch).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.applyVoiceBatch).mock.calls[0][3]).toEqual({ sealAuthorUserId: demoMe.id, sealMemberId: "mem_self" });
@@ -442,17 +443,26 @@ describe("VoiceAssistantDialog", () => {
 
     const fetchSpy = vi.mocked(globalThis.fetch);
     const served = fetchSpy.getMockImplementation()!;
+    let answer!: (r: Response) => void;
     fetchSpy.mockImplementation(async (input, init) =>
-      fetchUrl(input).pathname.endsWith("/members") ? new Promise<Response>(() => {}) : served(input, init));
+      fetchUrl(input).pathname.endsWith("/members") ? new Promise<Response>((r) => { answer = r; }) : served(input, init));
     qc.clear();
     const second = mount();
     second.removeQueries({ queryKey: ["members", "fam_demo"], exact: true });
     await reviewTyped();
     fireEvent.click(confirmButton());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.applyVoiceBatch).toHaveBeenCalledTimes(1);
+    answer({ ok: false, status: 503, statusText: "busy", headers: new Headers(), json: async () => ({ detail: "busy" }) } as unknown as Response);
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load your people. Check your connection and try again.");
+    expect(api.applyVoiceBatch).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(answer).toBeTruthy());
+    await new Promise((r) => setTimeout(r, 20));
+    answer(json(demoMembers));
     await waitFor(() => expect(api.applyVoiceBatch).toHaveBeenCalledTimes(2));
-    const seal = vi.mocked(api.applyVoiceBatch).mock.calls[1][3]!;
-    expect(seal.sealAuthorUserId).toBe(demoMe.id);
-    expect(seal.sealMemberId).toBeUndefined();
+    expect(vi.mocked(api.applyVoiceBatch).mock.calls[1][3]).toEqual({ sealAuthorUserId: demoMe.id, sealMemberId: "mem_self" });
   });
 
   it("a replay also releases its model", async () => {

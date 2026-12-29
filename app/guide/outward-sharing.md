@@ -21,7 +21,8 @@ link.
   and otherwise by the daily `end_finished_emergency_holds` job, which asks the service what it
   still keeps and ends every hold whose request isn't waiting and whose released link can't be
   replaced any more. So a path that ends access needs no call of its own. A decline is final for that
-  Share B; an ended request is not, and may be made again.
+  Share B; an ended request is not, and may be made again. The emailed link declines a released
+  request too: the contact keeps the link they have, but can't replace it.
 - **Services:** `app/security/outward_seal.py` (the `DMOS` v1 envelope, password KDF, CEK with the
   flags byte in `info`, the family-key wraps, emergency shares; the server uses only
   `parse_header` and `verify_auth`, the rest is reference + fixture generator

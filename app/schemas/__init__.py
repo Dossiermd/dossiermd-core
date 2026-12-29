@@ -6473,6 +6473,10 @@ class SupplementOut(SupplementOutBase):
     schedule_from: datetime.date | None = None
     # The clock time of today's reminder that a dose in ``doses_today`` was logged from, per dose.
     answered_times: list[str] = Field(default_factory=list)
+    # From yesterday to six days ahead, the days whose reminders are not at ``reminder_times``: a
+    # day without any, or a cycle's on-day whose reminder was moved. Other days use
+    # ``reminder_times``.
+    reminder_times_by_day: dict[datetime.date, list[str]] = Field(default_factory=dict)
 
 
 class SupplementIntakeOut(BaseModel):
@@ -6529,7 +6533,7 @@ class SupplementCatalogItemOut(BaseModel):
 class SupplementCatalogCreate(BaseModel):
     kind: str = Field(default="supplement", max_length=20)
     name: str = Field(min_length=1, max_length=160)
-    default_dose: float | None = Field(default=None, ge=0)
+    default_dose: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     default_unit: str | None = Field(default=None, max_length=20)
     form: str | None = Field(default=None, max_length=30)
     category: str | None = Field(default=None, max_length=30)
