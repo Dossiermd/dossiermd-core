@@ -97,7 +97,7 @@ class SecurityPageTest : ConsolePageHarness() {
         openConsole(
             "POST admin/secops/respond/secure-account" to """{"user_id":"$USER","sessions_revoked":true,"tokens_revoked":2,
                 "passkeys_removed":1,"password_invalidated":true,"notice":"sent","planted":{"document_links":1,"report_links":0,
-                "intake_links":0,"connection_codes":0,"claim_grants":0,"emergency_grants":0,"invitations":0,
+                "intake_links":0,"connection_codes":0,"claim_grants":0,"emergency_grants":0,"emergency_requests":0,"invitations":0,
                 "schedules_paused":0,"failed":true}}""",
         )
         openAlert()

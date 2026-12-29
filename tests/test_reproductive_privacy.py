@@ -576,6 +576,7 @@ async def test_forwarded_mail_edit_cannot_restore_private_reminder_name(client):
                 wanted=[(proposal, action)],
                 uid_hashes={},
                 targets={row.id: row},
+                kept=set(),
                 link_doc_id=None,
                 principal=Principal.user(uid),
                 today=datetime.date.today(),

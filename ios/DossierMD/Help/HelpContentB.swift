@@ -820,9 +820,14 @@ private let privacySecurity: [HelpArticle] = [
                 ]
             ),
             .Para(
-                "Each entry shows who acted — you, another member, or a background worker (like the search " +
-                    "indexer) — plus the action and when it happened. Background jobs run under their own identity, so " +
-                    "automated access is just as visible as your own."
+                "Each entry shows who acted — you, another member, someone from a connected family, or a background " +
+                    "worker (like the search indexer) — plus the action and when it happened. Background jobs run under " +
+                    "their own identity, so automated access is just as visible as your own."
+            ),
+            .Para(
+                "When someone from a connected family acts here, such as asking for an emergency report, the entry " +
+                    "starts with “Connected family” and that family's name. After the two families disconnect, it says " +
+                    "“Another family”."
             ),
             .Steps(
                 [

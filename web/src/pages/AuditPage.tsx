@@ -117,7 +117,7 @@ export function AuditPage() {
     <div className="">
       <PageHeader
         title="Activity log"
-        description="Every action in this family — by you, co-members, and background services — newest first."
+        description="Every action in this family — by you, co-members, connected families, and background services — newest first."
       />
 
       <SectionCard className="mb-4">

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import uuid
+from collections.abc import Collection
 from dataclasses import replace
 from typing import cast
 
@@ -122,7 +123,12 @@ OTHER_VISIT = (
     "This email cancels a visit on another day of a repeating appointment. "
     "Skip it here and check the calendar."
 )
-MOVED_AND_CANCELLED = "This email both changes and cancels one appointment. Skip one of the two."
+TWO_CHANGES = "Two of these choices are for the same appointment. Skip one of the two."
+ALREADY_MARKED = (
+    "That appointment is already marked as attended, missed or cancelled. "
+    "Open the email again to see what is still planned."
+)
+CANCELLING = frozenset({"cancel", "cancel_series"})
 NOTHING_TO_CHANGE = "Nothing to change"
 LISTED_TWICE = "That record is listed twice."
 NOT_FILED = "That file isn't being filed."
@@ -293,6 +299,37 @@ async def _scan(
     )
 
 
+async def _other_visits(
+    session: AsyncSession,
+    target: CalendarEvent,
+    named: Collection[uuid.UUID],
+    kept: Collection[datetime.date],
+    today: datetime.date,
+) -> list[CalendarEvent]:
+    """The coming visits of ``target``'s series that were added one by one (a rebooked visit is).
+    One that is private, that this filing names or adds itself, or that is on a day the email
+    names by itself, is left alone."""
+    if target.external_uid_hash is None:
+        return []
+    return list(
+        await session.scalars(
+            select(CalendarEvent).where(
+                CalendarEvent.family_id == target.family_id,
+                CalendarEvent.member_id == target.member_id,
+                CalendarEvent.external_uid_hash == target.external_uid_hash,
+                CalendarEvent.event_type == EventType.appointment,
+                CalendarEvent.status == EventStatus.scheduled,
+                CalendarEvent.scheduled_for >= today,
+                CalendarEvent.treatment_cycle_id.is_(None),
+                CalendarEvent.supplement_id.is_(None),
+                CalendarEvent.id.not_in(list(named)),
+                CalendarEvent.scheduled_for.not_in(list(kept)),
+                *public_event_filters(),
+            )
+        )
+    )
+
+
 async def _apply_appointments(
     session: AsyncSession,
     *,
@@ -301,6 +338,7 @@ async def _apply_appointments(
     wanted: list[tuple[InboxProposalOut, InboxFileAppointment]],
     uid_hashes: dict[str, str],
     targets: dict[uuid.UUID, CalendarEvent],
+    kept: Collection[datetime.date],
     link_doc_id: uuid.UUID | None,
     principal: Principal,
     today: datetime.date,
@@ -344,16 +382,28 @@ async def _apply_appointments(
         # the UID a series already has.
         if uid_hash and (action.action == "update" or target.external_uid_hash is None):
             target.external_uid_hash = uid_hash
-        if action.action == "cancel":
-            # As in the calendar: a repeating appointment goes on with its next visit.
-            await resolve_event(
-                session,
-                target,
-                principal,
-                status=EventStatus.cancelled,
-                today=today,
-                cipher=cipher,
-            )
+        cancelled: list[CalendarEvent] = []
+        if action.action in CANCELLING:
+            # As in the calendar: a repeating appointment goes on, unless the series is cancelled.
+            cancelled = [target]
+            if action.action == "cancel_series":
+                cancelled += await _other_visits(session, target, {*targets, *ids}, kept, today)
+                if target.scheduled_for < today:
+                    # It may have taken place: it stops repeating and stays for the person to mark.
+                    target.recurrence_interval = target.recurrence_unit = None
+                    target.recurrence_weekdays = None
+                    target.recurrence_until = target.recurrence_count = None
+                    cancelled.remove(target)
+            for event in cancelled:
+                await resolve_event(
+                    session,
+                    event,
+                    principal,
+                    status=EventStatus.cancelled,
+                    today=today,
+                    cipher=cipher,
+                    ends_series=action.action == "cancel_series",
+                )
         else:  # update
             await update_reminder_timing(
                 session,
@@ -382,7 +432,7 @@ async def _apply_appointments(
         elif private and target.title_ciphertext[1] != SLOT_PRIVATE:
             # The email it now links to is private, so its text moves under the private key.
             _encrypt_into(cipher, target, decrypt_event(cipher, target), private=True)
-        if action.action == "update":  # resolve_event audits a cancellation itself
+        if target not in cancelled:  # resolve_event audits a cancellation itself
             await record_audit(
                 session,
                 actor_type=principal.actor_type,
@@ -453,12 +503,11 @@ async def file_item(
     private = msg.is_private or await creation_private(
         session, family_id=family_id, explicit=req.private
     )
-    updated, cancelled = (
-        {a.event_id for _p, a in wanted if a.action == kind} for kind in ("update", "cancel")
-    )
-    # Applied to one row, the cancellation would hit the date it was just moved to.
-    if (updated & cancelled) - {None}:
-        raise HTTPException(422, MOVED_AND_CANCELLED)
+    event_changes = {(a.event_id, a.action) for _p, a in wanted if a.event_id is not None}
+    # Applied to one row, a cancellation would hit the date it was just moved to, and the whole
+    # series would go with a visit.
+    if len({event_id for event_id, _action in event_changes}) != len(event_changes):
+        raise HTTPException(422, TWO_CHANGES)
     if private and any(a.action in {"add", "update"} for _p, a in wanted):
         raise HTTPException(422, "A private item can't add or change appointments.")
     if private and req.has_records():
@@ -554,7 +603,7 @@ async def file_item(
     # Resolve every update/cancel before external writes. SQL rollback cannot undo
     # blob-store writes; a stale or cross-person target must write nothing.
     target_ids = {
-        action.event_id for _proposal, action in wanted if action.action in {"update", "cancel"}
+        action.event_id for _proposal, action in wanted if action.action in {"update", *CANCELLING}
     }
     targets = {}
     if target_ids:
@@ -594,11 +643,19 @@ async def file_item(
                 is_reminder_event(event) and event.recurrence_interval is not None
             ):
                 raise HTTPException(status.HTTP_409_CONFLICT, REMINDER_APPOINTMENT)
-        # Every visit of a series is its own row: only the visit the email names is cancelled.
+        # Every visit of a series is its own row: only the visit the email names is cancelled,
+        # unless the email cancels them all.
         for proposal, action in wanted:
-            if action.action == "cancel" and action.event_id is not None:
+            if action.action not in CANCELLING or action.event_id is None:
+                continue
+            if targets[action.event_id].status != EventStatus.scheduled:
+                raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_MARKED)
+            if proposal.kind != "cancel_series":
                 event = targets[action.event_id]
-                if event.recurrence_interval is not None and event.scheduled_for != proposal.date:
+                if event.recurrence_interval is not None and event.scheduled_for not in (
+                    proposal.date,
+                    summary.proposal_visits_on.get(proposal.proposal_id),
+                ):
                     raise HTTPException(status.HTTP_409_CONFLICT, OTHER_VISIT)
     # Record targets: one table at a time — claims, expenses, medications — each the
     # filing person's (or, for a claim/expense, family-wide) in the path family.
@@ -814,6 +871,14 @@ async def file_item(
             wanted=wanted,
             uid_hashes=summary.proposal_uid_hashes,
             targets=targets,
+            # The email's other visits have their own choice, also when it was "skip".
+            kept={
+                day
+                for p in summary.proposals
+                if p.kind != "cancel_series"
+                for day in (p.date, summary.proposal_visits_on.get(p.proposal_id))
+                if day is not None
+            },
             link_doc_id=link_doc_id,
             principal=principal,
             today=today,

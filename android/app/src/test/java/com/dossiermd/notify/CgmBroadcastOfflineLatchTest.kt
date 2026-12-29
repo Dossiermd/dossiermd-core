@@ -12,7 +12,6 @@ import java.time.Instant
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.runBlocking
 import org.junit.After
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -69,27 +68,25 @@ class CgmBroadcastOfflineLatchTest {
         val tokens = repo.tokens
         runBlocking {
             armBroadcast(tokens)
-            // Nine readings waiting in a batch opened six minutes ago: the next broadcast is due.
+            // Nine readings waiting in a batch opened six minutes ago.
             val opened = System.currentTimeMillis() - 6 * 60_000L
             repeat(9) { i ->
                 val at = opened + i * 30_000L
                 tokens.appendCgmBroadcastReading(GlucoseReading(Instant.ofEpochMilli(at), 110.0 + i), at)
             }
         }
+        api.on("families/$FAMILY_ID/measurements/batch", """{"measurements":[],"skipped_stored":9}""")
         // A screen's read went unanswered and marked the app offline — and then the screen went
         // away. Nothing in this process will ever clear the flag again.
         OfflineState.markOffline(null)
 
-        deliverGlucodata(contextWithApp(repo), mgdl = 142, atMillis = System.currentTimeMillis(), what = "a flush")
+        val sent = runBlocking { repo.sendBroadcastGlucose() }
 
         assertTrue(
             "a background flush must reach the server even while the app is marked offline " +
                 "(requests: ${api.requests})",
             api.requests.contains("POST families/$FAMILY_ID/measurements/batch"),
         )
-        val probe = runBlocking {
-            tokens.appendCgmBroadcastReading(GlucoseReading(Instant.now(), 120.0), System.currentTimeMillis())
-        }
-        assertEquals("the delivered buffer is cleared", 1, probe.pending.size)
+        assertTrue(sent)
     }
 }

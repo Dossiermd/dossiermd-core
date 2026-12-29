@@ -5624,7 +5624,7 @@ data class InboxPartOut(
 
 data class InboxProposalOut(
     val proposal_id: String,
-    val kind: String, // new | reschedule | cancel
+    val kind: String, // new | reschedule | cancel | cancel_series
     val date: String, // YYYY-MM-DD
     val time: String? = null, // HH:MM
     val end_time: String? = null,
@@ -5673,7 +5673,7 @@ data class InboxFilePart(
 @com.google.gson.annotations.JsonAdapter(InboxFileAppointmentAdapter::class)
 data class InboxFileAppointment(
     val proposal_id: String,
-    val action: String, // add | update | cancel | skip
+    val action: String, // add | update | cancel | cancel_series | skip
     val event_id: String? = null,
     val date: String? = null,
     val time: String? = null,
