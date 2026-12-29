@@ -703,7 +703,13 @@ class DossierMDRepository(
      * for this login; a stored copy settles the prompt itself.
      * TWIN: web `api.unlockVaultInPlace` ↔ iOS `DossierMDRepository.unlockVaultInPlace`.
      */
-    suspend fun unlockVaultInPlace(familyId: String, email: String, password: String, secretKey: String?): Boolean =
+    suspend fun unlockVaultInPlace(
+        familyId: String,
+        email: String,
+        password: String,
+        secretKey: String?,
+        admission: () -> com.dossiermd.ui.SigninAttemptProof? = { null },
+    ): Boolean =
         withContext(Dispatchers.Default) {
             val login = tokens.loginGeneration()
             val generation = tokens.sessionOwnerGeneration()
@@ -711,7 +717,8 @@ class DossierMDRepository(
             val vk = rawApi.vaultKeys()
             requireServerKeysVerified(vk.vault_epoch)
             val (proof, muk) = com.dossiermd.security.OpaqueAccount.reauthProofAndKey(email, password, secretKey) {
-                rawApi.opaqueReauthStart(OpaqueProofStartIn(ke1 = it))
+                val admitted = admission()
+                rawApi.opaqueReauthStart(OpaqueProofStartIn(ke1 = it, preauth_nonce = admitted?.nonce, attempt_grant = admitted?.grant))
             }
             try {
                 // Clears the charged attempt. The keys open without it.
@@ -1294,23 +1301,26 @@ class DossierMDRepository(
         email: String,
         current: String,
         next: String,
+        admission: () -> com.dossiermd.ui.SigninAttemptProof? = { null },
         secondFactor: suspend () -> com.dossiermd.ui.SecondFactor,
     ): Unit = credentialChangeLock.withLock {
         // An earlier change with no known outcome first: a second one would replace its ID.
         if (!settlePendingChange()) throw IOException("an earlier change is unsettled")
         suspend fun attempt() {
+            // Asked for first: a cancelled passkey prompt spends no attempt and no mailed code.
+            val factor = secondFactor()
             val (vaultKeys, prepared) = preparedPasswordChange?.invoke() ?: beforeChange(com.dossiermd.security.OpaqueAccount.PASSWORD_CHANGE_NOT_PREPARED) {
                 val vaultKeys = api.vaultKeys()
                 if (vaultKeys.has_secret_key) throw com.dossiermd.security.OpaqueAccount.Refusal(com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE)
+                val admitted = admission()
                 vaultKeys to withContext(Dispatchers.Default) {
                     com.dossiermd.security.OpaqueAccount.changePasswordFinish(email, current, next, null, vaultKeys) { ke1, blinded ->
-                        kotlinx.coroutines.runBlocking { api.opaqueChangePasswordStart(OpaqueChangePasswordStartIn(ke1, blinded)) }
+                        kotlinx.coroutines.runBlocking { api.opaqueChangePasswordStart(OpaqueChangePasswordStartIn(ke1, blinded, admitted?.nonce, admitted?.grant)) }
                     }
                 }
             }
             val (finish, credential) = prepared
             try {
-                val factor = secondFactor()
                 val body = finish.copy(totp_code = factor.totpCode, passkey_handle = factor.passkey?.handle, passkey_assertion = factor.passkey?.assertion)
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
                     sendPasswordChange { id -> api.opaqueChangePasswordFinish(body.copy(change_id = id)) }

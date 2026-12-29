@@ -1277,6 +1277,8 @@ export function ZeroKnowledgeCustodyCard() {
   // The OPAQUE exchange proves the password only; the enrolled second factor rides the commit.
   const strictFactor = useSecondFactor(activeUnit?.id, strictPrompt !== null);
   const keyFactor = useSecondFactor(activeUnit?.id, !!mintedSecretKey);
+  // A mailed sign-in code goes with the start of the exchange, the step that waits.
+  const admission = useReauthOwner();
 
   const vaultKeys = useQuery({
     queryKey: ["vault-keys", owner],
@@ -1299,6 +1301,7 @@ export function ZeroKnowledgeCustodyCard() {
     setStrictPassword("");
     setStrictSecretKey("");
     strictFactor.reset();
+    admission.clear();
   };
   const toggleStrict = useMutation({
     mutationFn: async (nextStrict: boolean) => {
@@ -1361,6 +1364,8 @@ export function ZeroKnowledgeCustodyCard() {
           tier1.privVaultSeed.fill(0);
         }
       }
+      // Asked for before the start: a cancelled passkey prompt spends no attempt and no mailed code.
+      const factor = await strictFactor.fields();
       // Proof of the current credential, the same exchange the Secret Key rebind below performs:
       // the server answers KE1 with KE2, and only the right password (and Secret Key) yields KE3.
       const hasSecretKey = Boolean(vaultKeys.data?.has_secret_key);
@@ -1372,6 +1377,7 @@ export function ZeroKnowledgeCustodyCard() {
       const challenge = await api.setStrictTno({
         family_id: activeUnit.id,
         rebind_ke1: b64uEncode(cState.ke1),
+        ...admission.take(),
       });
       let proof: { rebind_ceremony_id: string; rebind_ke3: string } | null = null;
       // An account with no OPAQUE record gets no challenge; the server then applies its own
@@ -1396,7 +1402,7 @@ export function ZeroKnowledgeCustodyCard() {
         strict_tno: nextStrict,
         recovery_hsm_wrapped: escrowWrapped,
         ...proof,
-        ...(proof ? await strictFactor.fields() : {}),
+        ...(proof ? factor : {}),
       });
       return out;
     },
@@ -1421,6 +1427,8 @@ export function ZeroKnowledgeCustodyCard() {
         throw new Error("Missing enrollment state.");
       }
       const isRotating = Boolean(vaultKeys.data.has_secret_key);
+      // Before the start, as in `toggleStrict`.
+      const factor = await keyFactor.fields();
       const cState = await opaqueClientStartLogin({
         password: confirmPassword,
         userIdentity: user.email.trim().toLowerCase(),
@@ -1433,6 +1441,7 @@ export function ZeroKnowledgeCustodyCard() {
         family_id: activeUnit.id,
         rebind_blinded_element: b64uEncode(blindedElement),
         rebind_ke1: b64uEncode(cState.ke1),
+        ...admission.take(),
       });
 
       const rebindCeremonyId = step1.rebind_ceremony_id ?? null;
@@ -1485,7 +1494,7 @@ export function ZeroKnowledgeCustodyCard() {
           rebind_ke3: b64uEncode(ke3),
           ...rebind,
           wrapped_vk_journal: rebind.wrapped_vk_journal,
-          ...await keyFactor.fields(),
+          ...factor,
         }).catch((err: unknown) => {
           if (!outcomeUnknown(err)) throw err;
           setKeyUnconfirmed(true);
@@ -1512,6 +1521,7 @@ export function ZeroKnowledgeCustodyCard() {
       setMintedSecretKey(null);
       setKeyUnconfirmed(false);
       keyFactor.reset();
+      admission.clear();
       void qc.invalidateQueries({ queryKey: ["vault-keys"] });
     },
     onError: (err) => {
@@ -1610,6 +1620,7 @@ export function ZeroKnowledgeCustodyCard() {
                   />
                 </Field>
                 <SecondFactorFields id="strict-sk" factor={keyFactor} disabled={enrollSecretKey.isPending} />
+                <OwnerCodeFields owner={admission} disabled={enrollSecretKey.isPending} />
               </div>
               <Button
                 size="sm"
@@ -1617,7 +1628,7 @@ export function ZeroKnowledgeCustodyCard() {
                   !confirmPassword ||
                   !keyFactor.complete ||
                   (Boolean(vaultKeys.data?.has_secret_key) && !currentSecretKey.trim()) ||
-                  enrollSecretKey.isPending
+                  enrollSecretKey.isPending || admission.busy
                 }
                 onClick={() => enrollSecretKey.mutate()}
               >
@@ -1634,6 +1645,7 @@ export function ZeroKnowledgeCustodyCard() {
                   setConfirmPassword("");
                   setCurrentSecretKey("");
                   keyFactor.reset();
+                  admission.clear();
                 }}
               >
                 {keyUnconfirmed ? SECRET_KEY_SAVED : "Cancel"}
@@ -1657,7 +1669,7 @@ export function ZeroKnowledgeCustodyCard() {
           </DialogHeader>
           <form className="space-y-4" onSubmit={(e) => {
             e.preventDefault();
-            if (strictPrompt === null || toggleStrict.isPending || !strictPassword || !strictFactor.complete) return;
+            if (strictPrompt === null || toggleStrict.isPending || admission.busy || !strictPassword || !strictFactor.complete) return;
             if (vaultKeys.data?.has_secret_key && !strictSecretKey.trim()) return;
             toggleStrict.mutate(strictPrompt);
           }}>
@@ -1685,6 +1697,7 @@ export function ZeroKnowledgeCustodyCard() {
               </Field>
             )}
             <SecondFactorFields id="strict-toggle" factor={strictFactor} disabled={toggleStrict.isPending} />
+            <OwnerCodeFields owner={admission} disabled={toggleStrict.isPending} />
             <FormError message={toggleStrict.isError
               ? reauthErrorMessage(toggleStrict.error) ?? (toggleStrict.error instanceof Error ? toggleStrict.error.message : "Could not save this change. Try again.")
               : null} />
@@ -1696,6 +1709,7 @@ export function ZeroKnowledgeCustodyCard() {
                 type="submit"
                 disabled={
                   toggleStrict.isPending ||
+                  admission.busy ||
                   !strictPassword ||
                   !strictFactor.complete ||
                   (Boolean(vaultKeys.data?.has_secret_key) && !strictSecretKey.trim())
